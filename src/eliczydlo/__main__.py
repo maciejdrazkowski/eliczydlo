@@ -4148,16 +4148,21 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
+    if wynik.dekret_id is not None:
+        print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.rozrachunek_id is not None:
         print(
             f"  rozrachunek z odbiorcą: id={wynik.rozrachunek_id} "
             f"(konto {wynik.konto_rozrachunkowe}, termin {termin.isoformat()})"
         )
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
     conn.close()
-    return 0
+    # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
+    return 1 if wynik.nie_dokonczono is not None else 0
 
 
 def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
@@ -4359,18 +4364,25 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    print(
-        f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
-        f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
-    )
+    if wynik.kpir_wpis_id is not None:
+        print(
+            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+        )
+    if wynik.odmowa_kpir is not None:
+        print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.ostrzezenie_zapisu is not None:
         print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
     _wypisz_eksport(wynik.eksport)
 
     conn.close()
-    return 0
+    # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
+    return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
 
 
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
@@ -4511,18 +4523,27 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    # Faktura JEST w KSeF: odmowa KPiR albo niedokończony zapis wraca wynikiem, a nie wyjątkiem.
+    # Wtedy wypisujemy zdania z numerem KSeF i zakazem ponownego wystawienia, a pola puste pomijamy.
+    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
+    if wynik.sciezka_pdf is not None or zastrzezenie is None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
-        print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
-    elif wynik.kpir_wpis_id is None:
-        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
-    else:
+        if wynik.dekret_id is not None:
+            print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
+    elif wynik.kpir_wpis_id is not None:
         print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
+    elif zastrzezenie is None:
+        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+    if zastrzezenie is not None:
+        for linia in zastrzezenie.splitlines():
+            print(f"  {linia}")
     conn.close()
-    return 0
+    return 1 if zastrzezenie is not None else 0
 
 
 def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
@@ -4535,7 +4556,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.klienci import polecenia
     from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
-    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if (args.pozycja is None) == (args.kwota_zaplaty is None):
@@ -4629,7 +4650,9 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
-    print(f"  różnica: netto {dane.netto}, VAT {dane.vat}, brutto {dane.brutto}")
+    # `dane` jest `None`, gdy awaria po wysyłce przyszła przed ich zbudowaniem: wtedy nie ma kwot do pokazania.
+    if dane is not None:
+        print(f"  różnica: netto {dane.netto}, VAT {dane.vat}, brutto {dane.brutto}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
@@ -4638,22 +4661,32 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_terminu:
         print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: zdanie z usługi idzie na końcu,
+    # a pola, których zapis nie wytworzył, nie są drukowane jako wynik.
+    zastrzezenie = zastrzezenie_po_wysylce(wynik)
+    if zastrzezenie is None or wynik.sciezka_pdf is not None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
-        print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
+        if wynik.kpir_wpis_id is not None:
+            print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE: {wynik.ostrzezenie_zapisu}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
         # Ksiegi spółki: każdy dekret korekty (storno i nowy) wypisany pozycja po pozycji.
-        for dekret_id in (wynik.dekret_id, *wynik.dekrety_dodatkowe):
+        for dekret_id in (d for d in (wynik.dekret_id, *wynik.dekrety_dodatkowe) if d is not None):
             print(f"  dekret {dekret_id}:")
             for pozycja in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id):
                 print(f"    {pozycja.strona} {pozycja.konto_numer} {pozycja.kwota:.2f}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     conn.close()
-    return 0
+    if zastrzezenie is not None:
+        for linia in zastrzezenie.splitlines():
+            print(f"  {linia}")
+    return 1 if zastrzezenie is not None else 0
 
 
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
@@ -6361,10 +6394,12 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
         if w_ksiegach
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
+    zaliczki = [] if w_ksiegach else uslugi_faktury.zaliczki_nierozliczone(conn)
     conn.close()
 
     if not braki:
         print("Wszystkie wysłane faktury mają komplet wpisów w księgach.")
+        _wypisz_zaliczki_nierozliczone(zaliczki)
         return 0
 
     print(f"Faktury z niedokończonym księgowaniem: {len(braki)}")
@@ -6391,6 +6426,56 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
             )
         else:
             print(f"    domknij:     faktury dokoncz-ksiegowanie --faktura {f.faktura_id}")
+    _wypisz_zaliczki_nierozliczone(zaliczki)
+    return 0
+
+
+def _wypisz_zaliczki_nierozliczone(zaliczki) -> None:
+    """Zaliczki bez przychodu w KPiR. Informacja, nie blokada zamknięcia miesiąca: zaliczka
+    czeka na fakturę ROZ albo na wykonanie (`faktury wykonanie-zaliczki`), gdy pokryła całość."""
+    if not zaliczki:
+        return
+    print()
+    print(f"Zaliczki bez przychodu w KPiR: {len(zaliczki)} (nie blokują zamknięcia miesiąca)")
+    for z in zaliczki:
+        print(f"  zaliczka {z.numer} (id={z.faktura_id}), wystawiona {z.data_wystawienia or '?'}")
+    print(
+        "    jeśli zamówienie zostało wykonane, a zaliczka pokryła je w całości: "
+        "faktury wykonanie-zaliczki --zaliczka ID --data RRRR-MM-DD"
+    )
+
+
+def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
+    """`faktury wykonanie-zaliczki` — przychód z zaliczki, która pokryła całe zamówienie.
+
+    Cenę zamówienia program bierze z XML zaliczki; odmawia, gdy zaliczka jej nie pokrywa. Dzień wykonania
+    podaje właściciel. Netto zaliczki wpada do KPiR w dniu wykonania (art. 14 ust. 1c PIT)."""
+    from eliczydlo.klienci import polecenia
+
+    try:
+        data_wykonania = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.zaksieguj_wykonanie_zaliczki(
+            cfg,
+            conn,
+            args.zaliczka,
+            data_wykonania=data_wykonania,
+            kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
+        )
+    except (FakturyError, KpirError) as e:
+        print(str(e))
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Przychód z zaliczki {wynik.numer} zaksięgowany w dniu {data_wykonania.isoformat()}.")
+    print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}, netto {wynik.netto} zł")
+    for sciezka in wynik.eksport:
+        print(f"  eksport: {sciezka}")
     return 0
 
 
@@ -6466,14 +6551,19 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         conn.close()
 
     if w_ksiegach:
-        print(f"Domknięto dekretację faktury {wynik_dekretacji.faktura.numer}.")
+        print(f"Domknięto księgowanie faktury {wynik_dekretacji.faktura.numer}.")
         if wynik_dekretacji.dekret_id is not None:
             print(f"  dekret:                id={wynik_dekretacji.dekret_id}")
         if wynik_dekretacji.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik_dekretacji.rejestr_vat_id}")
+        _wypisz_wizualizacje(wynik_dekretacji.wizualizacja)
         return 0
 
-    print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
+    if wynik.odmowa_kpir is not None:
+        print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: KPiR odmówił.")
+        print(f"  ODMOWA KPiR: {wynik.odmowa_kpir}")
+    else:
+        print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
     if wynik.kpir_wpis_id is not None:
         print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}")
     if wynik.rejestr_vat_id is not None:
@@ -6481,7 +6571,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     _wypisz_wizualizacje(wynik.wizualizacja)
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
-    return 0
+    return 1 if wynik.odmowa_kpir is not None else 0
 
 
 def _polecenie_podatki_reguly(args: argparse.Namespace) -> int:
@@ -12686,28 +12776,43 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    # Faktura już istnieje: pól, których zapis nie wytworzył, nie drukuje się jako wyniku, a kod wyjścia to 1.
+    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
+    if wynik.sciezka_pdf is not None or zastrzezenie is None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, uslugi_faktury.WynikWystawieniaIZaksiegowania):
-        print(
-            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
-            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
-        )
+        if wynik.kpir_wpis_id is not None:
+            print(
+                f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+                f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+            )
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
-        print(f"  dekret ksiąg rachunkowych: id={wynik.dekret_id}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.dekret_id is not None:
+            print(f"  dekret księgowań rachunkowych: id={wynik.dekret_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         if wynik.rozrachunek_id is not None:
             print(f"  rozrachunek: id={wynik.rozrachunek_id}")
-    print(f"  plan nr {args.plan} oznaczony `wystawiona`.")
+    if zastrzezenie is not None:
+        for linia in zastrzezenie.splitlines():
+            print(f"  {linia}")
+        print(
+            f"  plan nr {args.plan} zostaje `wystawiana`: księgi nie są domknięte. Po karencji "
+            f"(30 minut) `faktury plan wznow --id {args.plan}` dopisze brakujące wpisy bez ponownej wysyłki."
+        )
+    else:
+        print(f"  plan nr {args.plan} oznaczony `wystawiona`.")
 
     _zapisz_slad_srodowiska_cli(
         cfg, args, opis="faktury wystaw-z-planu — jednorazowe środowisko", conn=conn
     )
     conn.close()
-    return 0
+    return 1 if zastrzezenie is not None else 0
 
 
 def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace) -> list[dict]:
@@ -18036,6 +18141,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     niezaksiegowane_parser.set_defaults(faktury_polecenie="niezaksiegowane")
 
+    wykonanie_zaliczki_parser = faktury_sub.add_parser(
+        "wykonanie-zaliczki",
+        help="przychód z zaliczki, która pokryła całe zamówienie: netto wpada do KPiR w dniu wykonania",
+    )
+    wykonanie_zaliczki_parser.add_argument(
+        "--zaliczka", type=int, required=True, metavar="ID", help="id zaliczki ZAL z listy `faktury niezaksiegowane`"
+    )
+    wykonanie_zaliczki_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
+    )
+    wykonanie_zaliczki_parser.set_defaults(faktury_polecenie="wykonanie-zaliczki")
+
     dokoncz_parser = faktury_sub.add_parser(
         "dokoncz-ksiegowanie",
         help="dopisz brakujące wpisy do ksiąg dla wysłanej faktury (bez ponownej wysyłki)",
@@ -21727,6 +21844,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "faktury_polecenie", None) == "dokoncz-ksiegowanie"
     ):
         return _polecenie_faktury_dokoncz_ksiegowanie(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wykonanie-zaliczki":
+        return _polecenie_faktury_wykonanie_zaliczki(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "email":
         return _polecenie_faktury_email(args)

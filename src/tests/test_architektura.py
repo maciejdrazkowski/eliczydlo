@@ -1560,10 +1560,13 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
 }
 
-#: Funkcje `uslugi.faktury` pod bramą — cztery, wszystkie z toru KPiR.
+#: Funkcje `uslugi.faktury` pod bramą — pięć, wszystkie z toru KPiR.
 _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dokoncz_ksiegowanie": lambda cfg, conn: uslugi_faktury.dokoncz_ksiegowanie(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
+    ),
+    "zaksieguj_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, 1, data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "koryguj_i_zaksieguj": lambda cfg, conn: uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -1611,6 +1614,20 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     "zaliczki_do_rozliczenia": (
         "odczyt zaliczek ZAL do rozliczenia fakturą ROZ, bez zapisu i bez wpływu "
         "na KPiR; brama stoi przy wystawieniu ROZ (`wystaw`)"
+    ),
+    "zaliczki_nierozliczone": (
+        "odczyt informacyjny zaliczek bez wpisu KPiR, bez zapisu; CLI pokazuje go tylko na torze "
+        "KPiR (`faktury niezaksiegowane`), a na księgach spółki nie woła go nikt"
+    ),
+    "nie_dokonczono_po_wysylce": (
+        "zapis zdania i śladu PO wysyłce do KSeF (faktura już w KSeF); nie odmawia przed krokiem nieodwracalnym"
+    ),
+    "zastrzezenie_po_wysylce": "czysty odczyt wyniku po wysyłce: zdanie dla właściciela, bez zapisu",
+    "odswiez_pdf_po_zatwierdzeniu": (
+        "PDF po zatwierdzonym zapisie; błąd PDF-u wraca jako powód, nie jako odmowa przed KSeF"
+    ),
+    "faktura_do_domkniecia_po_zatwierdzeniu": (
+        "odczyt z dziennika, czy po zatwierdzeniu zostało coś do domknięcia; bez zapisu i bez wysyłki"
     ),
 }
 

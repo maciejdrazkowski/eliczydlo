@@ -387,6 +387,17 @@ def _sprawdz_zaliczki_do_rozliczenia(
                 f"Zaliczka {numer} jest już rozliczona fakturą {juz[0]}. Druga faktura "
                 "rozliczająca taką zaliczkę zliczałaby VAT dwa razy.",
                 kod="faktury.wystaw_faktury")
+        # Przychód z zaliczki ujęty przy wykonaniu (`zaksieguj_wykonanie_zaliczki`) już jest w KPiR
+        # netto zaliczki. ROZ wniosłaby pełne netto zamówienia drugi raz, więc odmowa przed numerem.
+        wpis_kpir = conn.execute(
+            "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+            (zaliczka_id,),
+        ).fetchone()
+        if wpis_kpir is not None:
+            raise FakturyError(
+                f"Zaliczka {numer} ma już przychód w KPiR (wpis id={wpis_kpir[0]}), ujęty przy wykonaniu "
+                "zamówienia. Faktura rozliczeniowa wniosłaby pełne netto zamówienia drugi raz.",
+                kod="faktury.wystaw_faktury")
 
 
 def _sprawdz_sprzedaz_poza_zawieszeniem(

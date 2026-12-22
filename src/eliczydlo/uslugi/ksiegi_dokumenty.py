@@ -533,21 +533,27 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
     return wynik
 
 
+def _polecenie_dokonczenia(faktura_id: int) -> str:
+    """Polecenie domknięcia dla ksiąg spółki. `--termin` jest wymagany przez CLI (reguła 5), więc
+    komunikat go podaje; przy samym PDF-ie termin nie jest używany, ale polecenie musi przejść."""
+    return f"faktury dokoncz-ksiegowanie --faktura {faktura_id} --termin RRRR-MM-DD"
+
+
 @dataclass(frozen=True)
 class WynikDokonczeniaDekretacji:
     """Co powstało z dokończenia dekretacji faktury w torze ksiąg —
-    lustro `uslugi.faktury.WynikDokonczenia` bez pól `eksport` i
-    `wizualizacja`.
+    lustro `uslugi.faktury.WynikDokonczenia` bez pola `eksport`.
 
     Eksport JEST wołany (patrz `dokoncz_dekretacje` niżej)
     — nie ma go tylko w tym wyniku: listę zapisanych plików
     pokazuje wołającemu tor KPiR, a tor ksiąg nie ma dziś ekranu ani
-    polecenia, które by ją czytało. Wizualizacji nie ma, bo dokończenie
-    dekretacji nie dotyka PDF-a faktury."""
+    polecenia, które by ją czytało. Wizualizacja jest: dokończenie
+    odtwarza PDF faktury, gdy po wysyłce go zabrakło."""
 
     faktura: FakturaNiezaksiegowana
     dekret_id: int | None
     rejestr_vat_id: int | None
+    wizualizacja: uslugi_faktury.OdswiezenieWizualizacji = uslugi_faktury.OdswiezenieWizualizacji()
 
 
 def dokoncz_dekretacje(
@@ -576,6 +582,10 @@ def dokoncz_dekretacje(
         do_zrobienia = [
             f for f in niezaksiegowane_w_ksiegach(conn) if f.faktura_id == faktura_id
         ]
+        if not do_zrobienia:
+            # Dekret i rejestr są, a po zatwierdzeniu został błąd PDF-u albo eksportu: domknięcie to odtworzenie PDF-u i eksport.
+            pdf = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id)
+            do_zrobienia = [pdf] if pdf is not None else []
         if not do_zrobienia:
             raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w "
@@ -637,9 +647,13 @@ def dokoncz_dekretacje(
             )
 
         eksportuj_po_zmianie(cfg, conn, faktura.rok)
+        wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id)
 
     return WynikDokonczeniaDekretacji(
-        faktura=faktura, dekret_id=dekret_id, rejestr_vat_id=rejestr_vat_id
+        faktura=faktura,
+        dekret_id=dekret_id,
+        rejestr_vat_id=rejestr_vat_id,
+        wizualizacja=wizualizacja,
     )
 
 
@@ -997,15 +1011,69 @@ def stornuj_dekret_faktury(
 @dataclass(frozen=True)
 class WynikWystawieniaIZadekretowania:
     wystawienie: WynikWystawienia
-    dane: DaneFaktury
-    sciezka_pdf: Path
-    dekret_id: int
+    #: `None` tylko, gdy zapis po wysyłce padł zanim zbudowano dane (patrz `nie_dokonczono`).
+    dane: DaneFaktury | None
+    #: `None`, gdy dekret albo PDF nie doszedł do skutku (patrz `nie_dokonczono`).
+    sciezka_pdf: Path | None
+    #: `None`, gdy dekret nie został zapisany (wycofany razem z resztą zapisu).
+    dekret_id: int | None
     rozrachunek_id: int | None
     konto_rozrachunkowe: str | None
-    rejestr_vat_id: int
+    rejestr_vat_id: int | None
     #: Dekrety pomocnicze tej samej faktury: wpłata zaliczki (ZAL) albo rozliczenie zaliczek (ROZ).
     #: Pusto dla FV.
     dekrety_dodatkowe: tuple[int, ...] = ()
+    #: Zdanie dla właściciela, gdy faktura jest w KSeF, a zapis po wysyłce padł wyjątkiem. `None`, gdy zapis
+    #: się dopełnił. Wtedy nie wolno wysyłać ponownie: numer KSeF jest już zajęty.
+    nie_dokonczono: str | None = None
+
+
+def _sprawdz_dekret_przed_numerem(
+    conn: sqlite3.Connection,
+    *,
+    seria: Seria,
+    dane: DaneFaktury,
+    termin: date | None,
+    konta: Mapping[str, str] | None,
+) -> None:
+    """Dekret faktury spółki sprawdzony PRZED rezerwacją numeru i wysyłką (reguła 8).
+
+    Lustro `_zadekretuj_fakture`: te same schematy, kwoty, daty operacji i NIP-y, ale bez zapisu. Zamknięty
+    okres odmawia tym samym predykatem co `dziennik.zaksieguj` (`wymagaj_okres_otwarty`), a brak konta albo NIP-u
+    przy analityce odmawia `zbuduj_pozycje` (czysta). Konto spoza planu kont sprawdza dopiero zapis."""
+    netto_zaliczek = sum((z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00"))
+    kwoty_dokumentu = KwotyDokumentu(netto=dane.netto, vat=dane.vat, brutto=dane.brutto)
+    # (schemat, kwoty, data operacji, NIP przekazywany do dekretu)
+    kroki: list[tuple[str, KwotyDokumentu, date, str | None]]
+    if seria == "FV":
+        kroki = [("sprzedaz_krajowa", kwoty_dokumentu, dane.data_sprzedazy, dane.nabywca.nip)]
+    elif seria == "ZAL" and dane.zaliczka is not None:
+        data_zaplaty = dane.zaliczka.data_otrzymania
+        kroki = [
+            ("zaliczka_wplata", kwoty_dokumentu, data_zaplaty, None),
+            ("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, None),
+        ]
+    elif seria == "ROZ" and termin is not None:
+        kroki = [
+            (
+                "sprzedaz_krajowa",
+                KwotyDokumentu(netto=dane.netto + netto_zaliczek, vat=dane.vat, brutto=dane.brutto + netto_zaliczek),
+                dane.data_sprzedazy,
+                dane.nabywca.nip,
+            ),
+            (
+                "rozliczenie_zaliczki",
+                KwotyDokumentu(netto=netto_zaliczek, vat=Decimal("0.00"), brutto=netto_zaliczek),
+                dane.data_sprzedazy,
+                dane.nabywca.nip,
+            ),
+        ]
+    else:
+        # Brak zaliczki albo terminu ROZ to odmowy `_zadekretuj_fakture`, które padną w tej samej kolejności.
+        return
+    for schemat, kwoty, data_operacji, nip in kroki:
+        ksiegi_model.wymagaj_okres_otwarty(conn, data_operacji)
+        ksiegi_dekretacja.zbuduj_pozycje(ksiegi_dekretacja.schemat(schemat), kwoty, konta=konta, nip=nip)
 
 
 def sprawdz_walute_ksiegowa(waluta: str) -> None:
@@ -1334,6 +1402,10 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
+    # Dekret i zamknięty okres sprawdzone PRZED numerem i wysyłką: odmowa po KSeF cofałaby zapis.
+    _sprawdz_dekret_przed_numerem(
+        conn, seria=seria, dane=zbuduj_dane(f"{seria}/{rok}/0"), termin=termin, konta=konta
+    )
     with operacja(conn, kontekst):
         # Wznowienie przerwanego szkicu bez flagi idzie po jego zapisanym wskazaniu, tak jak w `faktury.wystaw`.
         zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
@@ -1358,89 +1430,140 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             http=http,
         )
 
-        # Drugie wywołanie `zbuduj_dane` i doklejenie rachunku — z tego
-        # samego powodu, co w `uslugi.faktury.wystaw_i_zaksieguj`:
-        # `wystaw` rozstrzyga rachunek własny dopiero po stronie bazy,
-        # a wołający nie ma jak go wpisać z góry. Bez tego PDF pokazywałby
-        # pustą linijkę mimo zapisanego wiersza i mimo XML-a w KSeF.
-        dane = replace(
-            zbuduj_dane(wynik.numer),
-            rachunek_iban=wynik.rachunek_iban,
-            rachunek_bank=wynik.rachunek_bank,
-        )
-        srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-        sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+        dane: DaneFaktury | None = None
+        try:
+            # Drugie wywołanie `zbuduj_dane` i doklejenie rachunku — z tego
+            # samego powodu, co w `uslugi.faktury.wystaw_i_zaksieguj`:
+            # `wystaw` rozstrzyga rachunek własny dopiero po stronie bazy,
+            # a wołający nie ma jak go wpisać z góry. Bez tego PDF pokazywałby
+            # pustą linijkę mimo zapisanego wiersza i mimo XML-a w KSeF.
+            dane = replace(
+                zbuduj_dane(wynik.numer),
+                rachunek_iban=wynik.rachunek_iban,
+                rachunek_bank=wynik.rachunek_bank,
+            )
+            srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+            sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
 
-        # Ścieżka PDF, dekret i rejestr VAT w JEDNEJ transakcji — z tego
-        # samego powodu, dla którego zrobiła to dla KPiR:
-        # awaria po dekrecie zostawiłaby fakturę zaksięgowaną w księgach i
-        # poza rejestrem VAT, czyli deklarację niezgodną z księgą, bez
-        # żadnego sygnału, że tak się stało.
-        with transakcja(conn):
-            core_dziennik.zapisz_probe(
-                conn,
-                operacja="faktura_dekretacja",
-                encja="faktura_sprzedazy",
-                dane_przed={
-                    "faktura_id": wynik.faktura_id,
-                    "numer": wynik.numer,
-                    "nr_ksef": wynik.nr_ksef,
-                    "status_ksef": wynik.status,
-                },
-                encja_id=wynik.faktura_id,
-            )
-            conn.execute(
-                "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                (str(sciezka_pdf), wynik.faktura_id),
-            )
-            dokument_id = _dowod_faktury(
-                conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
-            )
-            if zastepuje_fakture_id is not None:
-                _zdejmij_ujecie_odrzuconej(
-                    conn, zastepuje_fakture_id, numer_zastepczej=wynik.numer
+            # Ścieżka PDF, dekret i rejestr VAT w JEDNEJ transakcji — z tego
+            # samego powodu, dla którego zrobiła to dla KPiR:
+            # awaria po dekrecie zostawiłaby fakturę zaksięgowaną w księgach i
+            # poza rejestrem VAT, czyli deklarację niezgodną z księgą, bez
+            # żadnego sygnału, że tak się stało.
+            with transakcja(conn):
+                core_dziennik.zapisz_probe(
+                    conn,
+                    operacja="faktura_dekretacja",
+                    encja="faktura_sprzedazy",
+                    dane_przed={
+                        "faktura_id": wynik.faktura_id,
+                        "numer": wynik.numer,
+                        "nr_ksef": wynik.nr_ksef,
+                        "status_ksef": wynik.status,
+                    },
+                    encja_id=wynik.faktura_id,
                 )
-            dekret, dekrety_dodatkowe = _zadekretuj_fakture(
-                conn,
-                seria=seria,
-                dane=dane,
-                dokument_id=dokument_id,
-                termin=termin,
-                konta=konta,
-            )
-            _zapisz_pomocnicze(
-                conn,
-                seria=seria,
-                faktura_id=wynik.faktura_id,
-                dekrety_dodatkowe=dekrety_dodatkowe,
-            )
-            rejestr_vat_id = rv_model.zasilanie_sprzedaz(
-                conn, wynik.faktura_id, gtu=gtu, tp=tp
-            )
-            po_zatwierdzeniu(
-                conn,
-                lambda: wizualizacja.generuj_pdf(
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
+                    (str(sciezka_pdf), wynik.faktura_id),
+                )
+                dokument_id = _dowod_faktury(
+                    conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
+                )
+                if zastepuje_fakture_id is not None:
+                    _zdejmij_ujecie_odrzuconej(
+                        conn, zastepuje_fakture_id, numer_zastepczej=wynik.numer
+                    )
+                dekret, dekrety_dodatkowe = _zadekretuj_fakture(
+                    conn,
+                    seria=seria,
+                    dane=dane,
+                    dokument_id=dokument_id,
+                    termin=termin,
+                    konta=konta,
+                )
+                _zapisz_pomocnicze(
+                    conn,
+                    seria=seria,
+                    faktura_id=wynik.faktura_id,
+                    dekrety_dodatkowe=dekrety_dodatkowe,
+                )
+                rejestr_vat_id = rv_model.zasilanie_sprzedaz(
+                    conn, wynik.faktura_id, gtu=gtu, tp=tp
+                )
+            # Zapis jest zatwierdzony: błąd PDF albo eksportu nie cofa dekretu ani rejestru VAT.
+            # Wraca w `nie_dokonczono`, a zapisane pola zostają.
+            niedokonczone: list[str] = []
+            sciezka_wynik: Path | None = sciezka_pdf
+            try:
+                wizualizacja.generuj_pdf(
                     dane,
                     wynik.sciezka_xml.read_bytes(),
                     srodowisko=srodowisko_pdf,
                     nr_ksef=wynik.nr_ksef,
                     sciezka_wyjsciowa=sciezka_pdf,
                     marka=marka,
+                )
+            except Exception as blad_pdf:
+                sciezka_wynik = None
+                niedokonczone.append(
+                    uslugi_faktury.nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad="faktura_dekretacja",
+                        blad=blad_pdf,
+                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                    )
+                )
+
+            try:
+                eksportuj_po_zmianie(cfg, conn, rok)
+            except Exception as blad_eksportu:
+                niedokonczone.append(
+                    uslugi_faktury.nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad="faktura_dekretacja",
+                        blad=blad_eksportu,
+                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                    )
+                )
+
+            return WynikWystawieniaIZadekretowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=sciezka_wynik,
+                dekret_id=dekret.dekret_id,
+                rozrachunek_id=dekret.rozrachunek_id,
+                konto_rozrachunkowe=dekret.konto_rozrachunkowe,
+                rejestr_vat_id=rejestr_vat_id,
+                dekrety_dodatkowe=dekrety_dodatkowe,
+                nie_dokonczono="\n\n".join(niedokonczone) or None,
+            )
+        except Exception as blad:
+            # Faktura jest już w KSeF (`wynik`): każdy błąd po wysyłce wraca wynikiem z numerem, nie wyjątkiem.
+            return WynikWystawieniaIZadekretowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=None,
+                dekret_id=None,
+                rozrachunek_id=None,
+                konto_rozrachunkowe=None,
+                rejestr_vat_id=None,
+                nie_dokonczono=uslugi_faktury.nie_dokonczono_po_wysylce(
+                    conn,
+                    faktura_id=wynik.faktura_id,
+                    numer=wynik.numer,
+                    nr_ksef=wynik.nr_ksef,
+                    slad="faktura_dekretacja",
+                    blad=blad,
+                    polecenie=_polecenie_dokonczenia(wynik.faktura_id),
                 ),
             )
-
-        eksportuj_po_zmianie(cfg, conn, rok)
-
-        return WynikWystawieniaIZadekretowania(
-            wystawienie=wynik,
-            dane=dane,
-            sciezka_pdf=sciezka_pdf,
-            dekret_id=dekret.dekret_id,
-            rozrachunek_id=dekret.rozrachunek_id,
-            konto_rozrachunkowe=dekret.konto_rozrachunkowe,
-            rejestr_vat_id=rejestr_vat_id,
-            dekrety_dodatkowe=dekrety_dodatkowe,
-        )
 
 
 # ---------------------------------------------------------------------

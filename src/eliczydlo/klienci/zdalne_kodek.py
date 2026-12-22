@@ -206,6 +206,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.faktury:FakturaNiezaksiegowana",
     "eliczydlo.uslugi.faktury:OdswiezenieWizualizacji",
     "eliczydlo.uslugi.faktury:WynikDokonczenia",
+    "eliczydlo.uslugi.faktury:WynikWykonaniaZaliczki",
     "eliczydlo.uslugi.faktury:WynikWystawieniaIZaksiegowania",
     "eliczydlo.uslugi.harmonogram:StanAutomatu",
     "eliczydlo.uslugi.import_historii:WierszImportu",

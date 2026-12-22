@@ -1580,6 +1580,86 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
 
 
+def test_zamkniety_okres_spolki_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zamknięty okres obrotowy odmawia PRZED rezerwacją numeru i wysyłką (C140#1): po KSeF
+    dekret cofałby się razem z rejestrem VAT, a faktura zostałaby w rejestrze krajowym bez ksiąg."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    # Zamknięcie okresu wymaga polityki rachunkowości (program nie wybiera wariantu sprawozdania sam):
+    # rekomendacja w całości, uchwalona przed początkiem okresu, jak w `test_ksiegi_zamkniecie`.
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamkniecie"), okres_id=okres.id)
+
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=_TERMIN,
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+        )
+
+    assert exc.value.kod == "ksiegi.okres_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+
+
+def test_blad_eksportu_po_zapisie_spolki_wraca_wynikiem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Eksport księg pada PO zatwierdzeniu dekretu i rejestru VAT: wynik niesie zdanie o niedokończeniu
+    i zakaz ponownej wysyłki, a zapisane dekret i rejestr zostają."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    def zablokowany(*_a: object, **_kw: object) -> list[Path]:
+        raise PermissionError("plik eksportu otwarty w Excelu")
+
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", zablokowany)
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+    )
+
+    assert wynik.nie_dokonczono is not None
+    assert "PermissionError" in wynik.nie_dokonczono
+    assert "NIE WYSTAWIAJ" in wynik.nie_dokonczono
+    assert wynik.dekret_id is not None, "dekret zatwierdzony przed eksportem zostaje"
+    assert wynik.rejestr_vat_id is not None
+
+
 def test_kompozycja_zostawia_zrzut_ksiag_w_katalogu_eksportu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

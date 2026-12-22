@@ -445,9 +445,11 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
         raise RuntimeError("awaria po wysyłce")
 
     monkeypatch.setattr(uslugi_faktury.rv_model, "zasilanie_sprzedaz", wybuchnij)
-    with pytest.raises(RuntimeError, match="awaria po wysyłce"):
-        _koryguj(cfg, conn, ksef)
+    przerwana = _koryguj(cfg, conn, ksef)
     monkeypatch.undo()
+    # Awaria po wysyłce wraca wynikiem z numerem KSeF, a zapis KPiR i rejestru VAT się wycofuje (reguła 8).
+    assert przerwana.nie_dokonczono is not None and "awaria po wysyłce" in przerwana.nie_dokonczono
+    assert przerwana.kpir_wpis_id is None and przerwana.rejestr_vat_id is None
 
     [brak] = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert brak.numer == "FK/2026/1" and brak.brak_kpir and brak.brak_rejestru_vat
@@ -702,3 +704,64 @@ def test_cli_koryguj_spolce_idzie_do_ksiag_nie_do_kpir(tmp_path, wywolania, caps
     assert "Nie ma faktury sprzedaży o numerze FV/2026/2" in out
     assert "a nie podatkową księgę przychodów i rozchodów" not in out
     assert wywolania == []
+
+
+def _wynik_korekty_po_wysylce(**pola):
+    """Wynik usługi korekty po wysyłce do KSeF. CLI nie niesie `http`, więc adapter jest podmieniany;
+    sprawdzamy to, co CLI robi z takim wynikiem, a nie samo KSeF."""
+    from eliczydlo.faktury.wystaw import WynikWystawienia
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+
+    wystawienie = WynikWystawienia(
+        faktura_id=9,
+        numer="FK/2026/1",
+        status="wyslana",
+        tryb_wystawienia="online",
+        nr_ksef="KSEF-KOREKTA-1",
+        sciezka_xml=Path("FK-2026-1.xml"),
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=[],
+        rachunek_iban="PL61109010140000071219812874",
+        rachunek_bank=None,
+    )
+    domyslne = {"dane": None, "sciezka_pdf": None, "kpir_wpis_id": None, "rejestr_vat_id": None}
+    return WynikWystawieniaIZaksiegowania(wystawienie=wystawienie, eksport=[], **{**domyslne, **pola})
+
+
+def test_cli_koryguj_po_awarii_przed_danymi_nie_czyta_kwot_z_none(tmp_path, monkeypatch, capsys):
+    """Awaria po wysyłce, zanim zbudowano dane korekty, daje `dane=None`. CLI ma wtedy
+    nie drukować różnicy kwot i zakończyć się kodem 1, a nie `AttributeError` po wysłaniu."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.klienci import polecenia
+
+    wynik = _wynik_korekty_po_wysylce(
+        nie_dokonczono="Faktura FK/2026/1 JEST w KSeF, ale program nie dokończył zapisu."
+    )
+    monkeypatch.setattr(polecenia, "koryguj_fakture", lambda *a, **k: wynik)
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
+    assert "różnica" not in capsys.readouterr().out
+
+
+def test_cli_koryguj_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
+    from eliczydlo.__main__ import main
+    from eliczydlo.klienci import polecenia
+
+    zdanie = (
+        "Faktura FK/2026/1 (numer KSeF KSEF-KOREKTA-1) (id=9) jest w KSeF, ale wpisu w KPiR nie ma: "
+        "zamknięty miesiąc\n"
+        "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
+        "SKUTEK: rejestr VAT jest zasilony, przychód w KPiR nie."
+    )
+    wynik = _wynik_korekty_po_wysylce(
+        sciezka_pdf=Path("FK-2026-1.pdf"), rejestr_vat_id=4, odmowa_kpir=zdanie
+    )
+    monkeypatch.setattr(polecenia, "koryguj_fakture", lambda *a, **k: wynik)
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
+    wydruk = capsys.readouterr().out
+    assert "KSEF-KOREKTA-1" in wydruk
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in wydruk
+    assert "zasilono rejestr VAT" in wydruk

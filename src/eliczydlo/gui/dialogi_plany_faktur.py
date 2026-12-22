@@ -42,6 +42,7 @@ from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
+from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
@@ -406,6 +407,10 @@ class PlanyFakturDialog(QDialog):
             zdanie += f"\nNumer KSeF: {wystawienie.nr_ksef}"
         zdanie += f"\nPDF: {wynik.sciezka_pdf}"
         QMessageBox.information(self, "Plan zatwierdzony", zdanie)
+        # Faktura z planu jest już w KSeF: odmowa KPiR albo niedokończony zapis wraca tu, nie jako sukces.
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        if zastrzezenie is not None:
+            QMessageBox.warning(self, "Plan w KSeF: zapis niedokończony", zastrzezenie)
 
     def _odrzuc(self) -> None:
         plan = self._zaznaczony_plan()

@@ -1567,7 +1567,7 @@ def test_wznow_odmowa_ksiegowania_po_ksef_wraca_wynikiem_bez_wysylki(repo, capsy
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
     assert wyslano == []
-    assert "zamkniętym miesiącu" in capsys.readouterr().out
+    assert "miesiąc 2026-07 jest zamknięty" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "przyjeta" and faktura["nr_ksef"] == _KSEF_NUMBER
