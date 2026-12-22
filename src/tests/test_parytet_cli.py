@@ -737,6 +737,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
         # `faktury ponow-wysylke` woła adapter, a ten przechodzi do usługi wysyłki zapisanej treści.
         (_MODUL_ADAPTERA, "ponow_wysylke_zapisanej"),
+        # `faktury zamknij-szkic`: CLI woła adapter wprost; odmowy (potwierdzenie, KSeF, karencja) stoją przed zapisem.
+        (_MODUL_ADAPTERA, "zamknij_szkic_nie_do_ponowienia"),
         (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
