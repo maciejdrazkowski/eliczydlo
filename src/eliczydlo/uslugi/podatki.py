@@ -2944,8 +2944,8 @@ def ustaw_chorobowa_wspolnika(
     miesiąca jest odmową: program nie liczy chorobowej za część miesiąca. Miesiące przed dniem zmiany zachowują
     składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od tego dnia (wpłacona
     składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty DRA, więc zwraca
-    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie nic jeszcze nie
-    zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
+    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa, dopóki w okresie nie ma zmian z dniem. Gdy taka poprawka zmienia składkę rozliczonych miesięcy,
+    wymaga potwierdzenia korekty DRA i wypisuje te miesiące."""
     uslugi_kpir.wymagaj_kpir(cfg)
     odpowiedz = chorobowa_tekst.strip().lower()
     if odpowiedz not in ("tak", "nie"):
@@ -2980,11 +2980,12 @@ def ustaw_chorobowa_wspolnika(
             return f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od początku okresu."
 
         zmiany = podatki_wspolnik.zmiany_chorobowej(conn, okres.id)
+        poczatek = okres.obowiazuje_od.replace(day=1)
+        if od == poczatek:
+            # Pierwszy dzień okresu oznacza odpowiedź od początku okresu, nie zmianę, więc idzie tą samą drogą co bez dnia.
+            od = None
         if od is None:
-            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
-                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
-            )
-            if zmiany or rozliczone_okresu:
+            if zmiany:
                 raise NieprawidloweDaneError(
                     "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia z wniosku złożonego w ZUS: "
                     "podaj pierwszy dzień miesiąca (RRRR-MM-DD), od którego obowiązuje.",
@@ -2993,16 +2994,35 @@ def ustaw_chorobowa_wspolnika(
             przed = okres.chorobowa
             if przed == chorobowa:
                 return f"Odpowiedź o chorobową bez zmian w okresie wspólnika nr {okres.id}."
+            # Poprawka odpowiedzi od początku okresu zmienia składkę każdego rozliczonego miesiąca, w którym odpowiedź
+            # wypada inaczej, więc te miesiące idą do korekty DRA i wymagają potwierdzenia.
+            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+            )
+            do_korekty = tuple(
+                miesiac
+                for miesiac in rozliczone_okresu
+                if podatki_wspolnik.chorobowa_po_zmianach(przed, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+                != podatki_wspolnik.chorobowa_po_zmianach(chorobowa, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+            )
+            if do_korekty and not potwierdzam_korekte_dra:
+                raise _odmowa_bez_korekty_dra(poczatek, do_korekty)
             podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
             dziennik.zapisz(
                 conn,
                 operacja="okres_wspolnika_chorobowa",
                 encja="okres_wspolnika",
                 encja_id=okres.id,
-                dane_przed={"chorobowa": przed},
-                dane_po={"chorobowa": chorobowa},
+                dane_przed={"chorobowa": przed, "od": poczatek.isoformat()},
+                dane_po={
+                    "chorobowa": chorobowa,
+                    "od": poczatek.isoformat(),
+                    "miesiace_do_korekty_dra": list(do_korekty),
+                },
             )
-            return f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}."
+            return _komunikat_korekty(
+                f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}.", do_korekty
+            )
 
         if od.day != 1:
             # Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za część miesiąca, ale tylko przy objęciu
@@ -3048,14 +3068,7 @@ def ustaw_chorobowa_wspolnika(
             != podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, po_zmianach, _pierwszy_dzien_miesiaca(miesiac))
         )
         if do_korekty and not potwierdzam_korekte_dra:
-            raise NieprawidloweDaneError(
-                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
-                f"{', '.join(do_korekty)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
-                "więc bez potwierdzenia nic się nie zmienia.\n"
-                "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
-                "potwierdzenia w oknie i na stronie).",
-                kod="podatki.korekta_dra_bez_potwierdzenia",
-            )
+            raise _odmowa_bez_korekty_dra(od, do_korekty)
         przed_od = podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, od)
         podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres.id, od=od, chorobowa=chorobowa)
         dziennik.zapisz(
@@ -3242,6 +3255,18 @@ def zapisz_skladke_reczna(
             dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}"},
         )
         return id_wpisu
+
+
+def _odmowa_bez_korekty_dra(od: date, miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
+    """Odmowa zmiany odpowiedzi o chorobową, która zmienia składkę za rozliczone miesiące: program nie składa korekty DRA."""
+    return NieprawidloweDaneError(
+        f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
+        f"{', '.join(miesiace)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
+        "więc bez potwierdzenia nic się nie zmienia.\n"
+        "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+        "potwierdzenia w oknie i na stronie).",
+        kod="podatki.korekta_dra_bez_potwierdzenia",
+    )
 
 
 def _komunikat_korekty(tekst: str, miesiace: tuple[str, ...]) -> str:
