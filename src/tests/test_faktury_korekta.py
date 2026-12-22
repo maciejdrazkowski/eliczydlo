@@ -452,6 +452,55 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
     # Faktura i korekta nie zostały na liście niezaksięgowanych.
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
+def test_korekta_typ_2_w_innym_miesiacu_ksieguje_sie_w_miesiacu_korekty(cfg, conn):
+    """Ręcznie: FV/2026/1 z 10.09.2026 na 600,00 zł netto (VAT 138,00). Korekta TypKorekty=2 z 19.10.2026
+    obniża ją do 500,00 zł netto (VAT 115,00): różnica -100,00 zł netto i -23,00 zł VAT (23 %).
+    Skutek idzie w miesiącu wystawienia korekty: KPiR 2026-10 (data zdarzenia 19.10), rejestr VAT i JPK_V7M
+    za 2026-10. Wrzesień zostaje bez zmian: rejestr VAT faktury 600,00 / 138,00 w okresie 2026-09 i JPK za
+    2026-09 bez korekty. Miesiące są różne, więc zamiana typów 1 i 2 zmienia wynik i test to wychwyci."""
+    with httpx.Client(transport=httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))) as client:
+        nabywca = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+        fv = _wystaw_fv(cfg, conn, client, nabywca=nabywca, netto="600.00", dzien=date(2026, 9, 10),
+                        termin=date(2026, 9, 17), tp=False).wystawienie
+        assert fv.numer == "FV/2026/1"
+
+        kor = _koryguj(cfg, conn, client, numer_korygowanej="FV/2026/1", typ_korekty=2,
+                       nowe_netto={1: Decimal("500.00")})
+        assert kor.wystawienie.numer == "FK/2026/1"
+        assert (kor.dane.netto, kor.dane.vat) == (Decimal("-100.00"), Decimal("-23.00"))
+
+    conn.row_factory = sqlite3.Row
+    kpir = conn.execute(
+        "SELECT miesiac, data_zdarzenia, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
+        (kor.kpir_wpis_id,),
+    ).fetchone()
+    assert (kpir["miesiac"], kpir["data_zdarzenia"], kpir["kol11_razem_przychod"]) == ("2026-10", "2026-10-19", "-100.00")
+    rv_kor = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?", (kor.rejestr_vat_id,)
+    ).fetchone()
+    assert (rv_kor["okres"], rv_kor["k_19"], rv_kor["k_20"]) == ("2026-10", "-100.00", "-23.00")
+    rv_fv = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (fv.faktura_id,)
+    ).fetchone()
+    assert (rv_fv["okres"], rv_fv["k_19"], rv_fv["k_20"]) == ("2026-09", "600.00", "138.00")
+
+    def wiersze_jpk(okres: str) -> dict[str, tuple[str | None, str | None]]:
+        xml = v7m.generuj(conn, cfg, okres).sciezka_xml.read_bytes()
+        WalidatorXSD(_XSD_JPK).waliduj_lub_wyjatek(xml)
+        korzen = etree.fromstring(xml)
+        ns = {"j": korzen.nsmap[None]}
+        return {
+            w.findtext("j:DowodSprzedazy", namespaces=ns): (
+                w.findtext("j:K_19", namespaces=ns),
+                w.findtext("j:K_20", namespaces=ns),
+            )
+            for w in korzen.iterfind(".//j:SprzedazWiersz", ns)
+        }
+
+    assert wiersze_jpk("2026-10") == {"FK/2026/1": ("-100.00", "-23.00")}
+    assert wiersze_jpk("2026-09") == {"FV/2026/1": ("600.00", "138.00")}
+
+
 def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
     wynik = v7m.generuj(conn, cfg, "2026-10")
@@ -815,6 +864,20 @@ def test_cli_koryguj_zly_zapis_pozycji(tmp_path, wywolania, capsys, pozycja):
     assert wywolania == []
 
 
+def test_cli_koryguj_ta_sama_pozycja_dwa_razy_odmawia_przed_usluga(tmp_path, wywolania, capsys):
+    """`--pozycja 1:900.00 --pozycja 1:90.00` to sprzeczność. Bez odmowy CLI wzięłby ostatnią wartość (90,00 zł)
+    i poszedłby do KSeF, więc usługa nie może zostać wywołana."""
+    from eliczydlo.__main__ import main
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    argv = [*_ARGV_KORYGUJ, "--pozycja", "1:90.00"]
+    assert main(["--config", str(plik), *argv]) == 1
+    out = capsys.readouterr().out
+    assert "BŁĄD: --pozycja" in out
+    assert "podana dwa razy" in out
+    assert wywolania == []
+
+
 def test_cli_koryguj_spolce_idzie_do_ksiag_nie_do_kpir(tmp_path, wywolania, capsys):
     """Spółka nie dostaje już odmowy KPiR w dyspozytorze: tor wybiera `_polecenie_faktury_koryguj`
     (`prowadzi_ksiegi_handlowe`). Bez faktury w bazie korekta odmawia przed numerem,
@@ -864,7 +927,9 @@ def test_cli_koryguj_po_awarii_przed_danymi_nie_czyta_kwot_z_none(tmp_path, monk
 
     plik = _podmiot_cli(tmp_path, "jdg")
     assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
-    assert "różnica" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "JEST w KSeF" in out
+    assert "różnica" not in out
 
 
 def test_cli_koryguj_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
