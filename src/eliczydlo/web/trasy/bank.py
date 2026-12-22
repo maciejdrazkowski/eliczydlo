@@ -21,6 +21,7 @@ sam decyduje, gdzie leży kopia oryginału.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -125,6 +126,30 @@ def _opis_kandydata(kandydat: Any) -> str:
         return "brak propozycji"
     # Id faktury idzie do opisu, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
     return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
+
+
+def _adres_widoku(request: Request) -> str:
+    """Adres ekranu banku z okresem, z którego przyszła wysyłka, dla odsyłacza „Odśwież widok”. Przeglądarka
+    podaje go w `HX-Current-URL`; obcy albo brakujący adres to sam ekran."""
+    adres = urlsplit(request.headers.get("HX-Current-URL", ""))
+    if adres.path != EKRAN.sciezka or not adres.query:
+        return EKRAN.sciezka
+    return f"{EKRAN.sciezka}?{adres.query}"
+
+
+def _odpowiedz_akcji(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+    """Wynik akcji na ekranie banku. Przeładowanie (`HX-Refresh`) gubi tekst odpowiedzi, więc gdy wynik ma
+    `zostaje_na_ekranie` (ostrzeżenie z zapisu, kandydat do przejrzenia, powód pominięcia), zostaje na ekranie
+    z odsyłaczem „Odśwież widok”. Samo potwierdzenie przeładowuje widok."""
+    zostaje = bool(wynik.get("zostaje_na_ekranie"))
+    return odpowiedz_wyniku(
+        request,
+        tytul,
+        wynik,
+        stan,
+        odswiez_widok=not zostaje,
+        odswiez=_adres_widoku(request) if zostaje else "",
+    )
 
 
 def _strona(
@@ -367,7 +392,7 @@ def rozstrzygnij(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             if wybor == "brak":
                 polecenia.oznacz_bez_dopasowania(
                     kon.cfg,
@@ -391,7 +416,10 @@ def rozstrzygnij(
                 data_zlecenia=data_zlecenia.strip() or None,
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
-            return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
+            return {
+                "tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst,
+                "zostaje_na_ekranie": bool(rozstrzygniecie.uwagi),
+            }
 
         # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
         # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
@@ -402,7 +430,7 @@ def rozstrzygnij(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", wynik, stan)
 
 
 @router.post("/bank/data-zlecenia")

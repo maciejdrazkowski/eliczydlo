@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -145,6 +146,55 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     assert baza_ksiegowa.execute(
         "SELECT count(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (bez_dopasowania,)
     ).fetchone()[0] == 1
+
+
+_ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Dopisek kontroli zakupu (art. 108g, 105a) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
+    uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
+    monkeypatch.setattr(
+        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+    )
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": "1",
+            "wybor": "zakup",
+            "faktura_id": "7",
+        },
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "art. 108g" in odp.text and "art. 105a" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_bez_uwag_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Samo potwierdzenie bez uwag przeładowuje widok (`HX-Refresh`), jak dotąd."""
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/3")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez uwag fala3")
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+        },
+    )
+    assert odp.status_code == 200 and "dopasowana do faktury sprzedaz" in odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
 
 
 @pokrywa_mutacje("ustaw_date_zlecenia")
