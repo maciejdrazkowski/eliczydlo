@@ -160,7 +160,7 @@ def _straz_pliku_upo(
             raise VatJpkError(
                 f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
                 f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
-                "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
+                f"i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz {tabela} i plik "
                 "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
                 kod="jpk.upo_kolizja_srodowisk",
             )
@@ -183,16 +183,18 @@ def _straz_pliku_upo(
 
 @dataclass(frozen=True)
 class WynikPrzeniesieniaUPO:
-    #: (id wiersza, stara ścieżka, nowa ścieżka) dla przeniesionych plików testowych.
-    przeniesione: tuple[tuple[int, str, str], ...]
+    #: (tabela wysyłki, id wiersza, stara ścieżka, nowa ścieżka) dla przeniesionych plików testowych.
+    #: Id jest unikalne dopiero w parze z tabelą, bo V7M i V7K mają własne liczniki.
+    przeniesione: tuple[tuple[str, int, str, str], ...]
     #: wiersze, które już wskazują plik z `-TEST-` (przebieg ponowny: nic do zrobienia).
     juz_przeniesione: int
 
 
 def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> WynikPrzeniesieniaUPO:
     """Serwis: UPO z wysyłki testowej zapisane przed poprawką mają nazwę bez znacznika
-    (`JPK_V7M_<okres>-UPO.xml`), tę samą co produkcyjne. Polecenie przenosi każdy taki
-    plik na `JPK_V7M_<okres>-TEST-UPO.xml` i poprawia `sciezka_upo` w wierszu testowym.
+    (`JPK_V7M_<okres>-UPO.xml` i `JPK_V7K_<okres>-UPO.xml`), tę samą co produkcyjne. Polecenie przenosi
+    każdy taki plik na `..._<okres>-TEST-UPO.xml` i poprawia `sciezka_upo` w wierszu testowym, w tabeli
+    V7M albo V7K zależnie od rodzaju pliku.
 
     Bezpieczne do ponownego uruchomienia: wiersz wskazujący już plik z `-TEST-` jest
     pomijany. Odmawia, gdy plik docelowy już istnieje (nic nie nadpisuje). Plik produkcyjny
@@ -200,18 +202,21 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
     plik, na który patrzy wiersz `srodowisko='test'`, i tylko gdy nikt inny go nie wskazuje."""
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
-        wiersze = conn.execute(
-            "SELECT id, okres, sciezka_upo FROM jpk_v7m_wysylka "
-            "WHERE srodowisko = 'test' AND sciezka_upo IS NOT NULL"
-        ).fetchall()
-        przeniesione: list[tuple[int, str, str]] = []
+        wiersze: list[tuple[str, str, sqlite3.Row]] = []
+        for rodzaj, tabela in _TABELA_WYSYLKI_PO_RODZAJU.items():
+            for wiersz in conn.execute(
+                f"SELECT id, okres, sciezka_upo FROM {tabela} "
+                "WHERE srodowisko = 'test' AND sciezka_upo IS NOT NULL"
+            ).fetchall():
+                wiersze.append((rodzaj, tabela, wiersz))
+        przeniesione: list[tuple[str, int, str, str]] = []
         juz = 0
-        for wiersz in wiersze:
+        for rodzaj, tabela, wiersz in wiersze:
             stara = Path(wiersz["sciezka_upo"])
             if "-TEST-" in stara.name:
                 juz += 1
                 continue
-            nowa = stara.with_name(nazwa_upo(wiersz["okres"], "test"))
+            nowa = stara.with_name(nazwa_upo(wiersz["okres"], "test", rodzaj=rodzaj))
             if nowa.exists():
                 raise VatJpkError(
                     f"Plik {nowa} już istnieje — przeniesienie UPO testowego za {wiersz['okres']} "
@@ -220,7 +225,7 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
                 )
             if not stara.exists():
                 raise VatJpkError(
-                    f"Brak pliku UPO testowego {stara} (wiersz jpk_v7m_wysylka id={wiersz['id']}).",
+                    f"Brak pliku UPO testowego {stara} (wiersz {tabela} id={wiersz['id']}).",
                     kod="jpk.upo_przeniesienie_brak_pliku",
                 )
             # Plik dostaje nową nazwę przez przeniesienie (zachowuje bajty), a dopiero potem
@@ -229,18 +234,18 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
             stara.replace(nowa)
             with transakcja(conn):
                 conn.execute(
-                    "UPDATE jpk_v7m_wysylka SET sciezka_upo = ? WHERE id = ?",
+                    f"UPDATE {tabela} SET sciezka_upo = ? WHERE id = ?",
                     (str(nowa), wiersz["id"]),
                 )
                 dziennik.zapisz(
                     conn,
                     operacja="jpk_upo_przeniesione",
-                    encja="jpk_v7m_wysylka",
+                    encja=tabela,
                     encja_id=wiersz["id"],
                     dane_przed={"sciezka_upo": str(stara)},
                     dane_po={"sciezka_upo": str(nowa), "okres": wiersz["okres"]},
                 )
-            przeniesione.append((wiersz["id"], str(stara), str(nowa)))
+            przeniesione.append((tabela, wiersz["id"], str(stara), str(nowa)))
     return WynikPrzeniesieniaUPO(przeniesione=tuple(przeniesione), juz_przeniesione=juz)
 
 

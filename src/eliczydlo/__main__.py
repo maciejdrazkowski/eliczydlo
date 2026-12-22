@@ -5587,8 +5587,8 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    for id_wiersza, stara, nowa in wynik.przeniesione:
-        print(f"przeniesiono (wiersz {id_wiersza}): {stara} -> {nowa}")
+    for tabela, id_wiersza, stara, nowa in wynik.przeniesione:
+        print(f"przeniesiono ({tabela} id {id_wiersza}): {stara} -> {nowa}")
     print(
         f"Przeniesiono {len(wynik.przeniesione)} plik(i) UPO testowego; "
         f"już przeniesionych wcześniej: {wynik.juz_przeniesione}."

@@ -1775,6 +1775,32 @@ def test_zamkniecie_probe_v7k_przyjetej_zapisuje_wysylke_w_tabeli_kwartalnej(con
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 
+def test_przenies_stare_upo_obejmuje_wysylke_v7k(tmp_path, conn, kontekst):
+    """Testowe UPO V7K zapisane przed poprawką nazwy (bez `-TEST-`) dostaje nazwę z znacznikiem jak V7M."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    stary = katalog / "JPK_V7K_2026-09-UPO.xml"
+    stary.write_bytes(b"<UPO>v7k</UPO>")
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-09', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(stary),),
+    )
+    conn.commit()
+
+    wynik = uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
+
+    nowy = katalog / "JPK_V7K_2026-09-TEST-UPO.xml"
+    assert [(t, s, n) for t, _, s, n in wynik.przeniesione] == [("jpk_v7k_wysylka", str(stary), str(nowy))]
+    assert not stary.exists()
+    assert nowy.read_bytes() == b"<UPO>v7k</UPO>"
+    assert conn.execute("SELECT sciezka_upo FROM jpk_v7k_wysylka").fetchone()[0] == str(nowy)
+
+
 def test_zamknij_probe_odrzucona_w_v7k_nie_ma_numeru(tmp_path, conn, kontekst):
     # Plik kwartalny ma własną tabelę prób. Bez tego otwarta próba V7K blokowałaby wysyłkę na stałe.
     conn.execute(
