@@ -161,6 +161,22 @@ def test_pary_pokrywajace_rodzaj_nie_dopuszczaja_stawki_z_wiersza_nadrzednego():
     with pytest.raises(KpirError) as blad_zmiany:
         kst_slownik.stawka_do_zmiany_na_rok("511", Decimal("0.18"), DZIEN)
     assert blad_zmiany.value.kod == "kpir.kst_niejednoznaczny"
+    # Zmiana na rok liczy się od stawki składnika, który ma jedną z dwóch stawek pary (20 % albo 25 %).
+    assert kst_slownik.stawka_do_zmiany_na_rok("511", Decimal("0.20"), DZIEN) == Decimal("0.20")
+    assert kst_slownik.stawka_do_zmiany_na_rok("511", Decimal("0.25"), DZIEN) == Decimal("0.25")
+
+
+@pytest.mark.parametrize(("stawka", "oczekiwana"), [("0.14", "0.14"), ("0.18", "0.18")])
+def test_symbol_z_dwiema_stawkami_zmiana_na_rok_liczy_od_stawki_skladnika(stawka, oczekiwana):
+    # 745: trolejbusy i ciężarówki elektryczne 14 %, pozostałe elektryczne 18 %. Składnik z jedną z
+    # tych stawek (wprowadzony wprost) to punkt zmiany na rok; program nie wybiera stawki za niego.
+    assert kst_slownik.stawka_do_zmiany_na_rok("745", Decimal(stawka), DZIEN) == Decimal(oczekiwana)
+
+
+def test_symbol_z_dwiema_stawkami_zmiana_na_rok_odmawia_stawki_spoza_pary():
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_do_zmiany_na_rok("745", Decimal("0.10"), DZIEN)
+    assert blad.value.kod == "kpir.kst_niejednoznaczny"
 
     # 581: wibratory 25 % są węższe; reszta rodzaju to 20 %, a 18 % z wiersza 58 odpada.
     with pytest.raises(KpirError) as blad_581:

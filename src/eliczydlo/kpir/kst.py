@@ -133,7 +133,7 @@ def _zwezony(w: rejestr_regul.WierszWykazu, symbol: str) -> bool:
 
 def _reszta(symbol: str, pasujace: list[rejestr_regul.WierszWykazu]) -> list[rejestr_regul.WierszWykazu]:
     """Wiersze, które dają resztę rodzaju dla tego symbolu: niezwężone, a wiersz z `wyjatki` (np. 47)
-    nie dotyczy symbolu, który sam jest wyjątkiem (np. 479). Wtedy reszta przechodzi do wyższego wiersza."""
+    nie dotyczy symbolu, który sam jest wyjątkiem (np. 472). Wtedy reszta przechodzi do wyższego wiersza."""
     return [
         w
         for w in pasujace
@@ -174,7 +174,8 @@ def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
 def stawka_do_zmiany_na_rok(kst: str, stawka_skladnika: Decimal, na_dzien: date) -> Decimal:
     """Stawka Wykazu, od której liczy się zmiana stawki na rok (art. 22i ust. 9 PIT).
 
-    Dla symbolu bez wiersza węższego to `stawka_z_wykazu`. Dla wiersza węższego niż rodzaj
+    Dla symbolu bez wiersza węższego to `stawka_z_wykazu`, a gdy ma dwie stawki, stawka
+    składnika, jeśli jest jedną z nich. Dla wiersza węższego niż rodzaj
     (kioski w 103) stawki wiersza nie wolno podać całemu rodzajowi, ale składnik ma stawkę
     zapisaną przy wprowadzeniu: zmiana liczy się od niej, o ile jest jedną z dwóch stawek
     Wykazu dla tego symbolu (wąskiej albo ogólnej). Inna stawka to odmowa; program nie
@@ -182,10 +183,16 @@ def stawka_do_zmiany_na_rok(kst: str, stawka_skladnika: Decimal, na_dzien: date)
     pasujace = _pasujace_wiersze(kst, na_dzien)
     najdluzszy = max(len(w.symbol_kst) for w in pasujace)
     symbol = symbol_wykazu(kst)
+    najlepsze = {w.stawka for w in pasujace if len(w.symbol_kst) == najdluzszy}
     wezsze = [
         w for w in pasujace if len(w.symbol_kst) == najdluzszy and _zwezony(w, symbol)
     ]
     if not wezsze:
+        # Symbol bez wiersza węższego z dwiema stawkami (745, 511), których pozycje razem
+        # pokrywają rodzaj: punktem zmiany jest stawka składnika, jeśli jest jedną z nich.
+        # Inna odmawia tak jak przy przyjęciu.
+        if stawka_skladnika in najlepsze:
+            return stawka_skladnika
         return stawka_z_wykazu(kst, na_dzien)
     dopuszczalne = {w.stawka for w in wezsze}
     ogolne = _reszta(symbol, pasujace)
