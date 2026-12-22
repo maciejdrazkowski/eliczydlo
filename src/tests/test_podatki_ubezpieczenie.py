@@ -68,8 +68,11 @@ def test_pesel_z_poprawna_cyfra_kontrolna_przechodzi_przy_zapisie(tmp_path, conn
 
 def test_duplikat_pesel_rzuca_czytelny_blad(tmp_path, conn):
     _osoba(conn, pesel="12345678903")
-    with pytest.raises(PodatkiError, match="123456"):
+    with pytest.raises(PodatkiError, match="123456") as blad:
         _osoba(conn, imie="Inny", nazwisko="Inny", pesel="12345678903")
+    # Ręcznie: 12345678903 to 6 cyfr jawnie i 5 kropek. `match` pasuje też do pełnego numeru, więc sprawdzam oba.
+    assert "12345678903" not in str(blad.value)
+    assert "123456•••••" in str(blad.value)
 
 
 def test_maskuj_pesel_pokazuje_szesc_pierwszych_cyfr(tmp_path, conn):
@@ -272,6 +275,48 @@ def test_preferencje_przechodza_po_przerwie_ponad_60_miesiecy(tmp_path, conn):
     zapis = ub.ulgi_okresu(conn, oid)[0]
     assert zapis.id == ulga_id
     assert zapis.byly_pracodawca is False
+
+
+@pytest.mark.parametrize(
+    ("rodzaj", "kod", "do", "podstawa"),
+    [
+        ("preferencyjne_skladki", "05 70 00", None, "art. 18a ust. 1"),
+        ("ulga_na_start", "05 40 00", date(2026, 6, 30), "art. 18 ust. 1"),
+    ],
+)
+@pytest.mark.parametrize(("koniec", "przechodzi"), [(date(2021, 1, 1), True), (date(2021, 1, 2), False)])
+def test_granica_60_miesiecy_przerwy_obu_rodzajow_ulg(tmp_path, conn, rodzaj, kod, do, podstawa, koniec, przechodzi):
+    """Poprzedni okres kończy się 1.01.2021, nowy zaczyna się 1.01.2026. Od 1.01.2021 do 1.01.2026 mija dokładnie
+    60 miesięcy (ręcznie: 2021-01 .. 2025-12), czyli „co najmniej 60 miesięcy” z art. 18a ust. 2 pkt 1 u.s.u.s.,
+    więc ulga przechodzi. Koniec 2.01.2021 to 59 miesięcy i 30 dni: odmowa. Próg z `_dodaj_miesiace(-60)` zmieniony
+    o miesiąc przewraca co najmniej jedną z tych par, dla obu rodzajów ulg."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2018, 1, 1), obowiazuje_do=koniec, kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu=kod)
+    if przechodzi:
+        ulga_id = ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj=rodzaj,
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=do,
+            podstawa_prawna=podstawa,
+            byly_pracodawca=False,
+        )
+        assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+    else:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            ub.zapisz_ulge(
+                conn,
+                okres_ubezpieczenia_id=oid,
+                rodzaj=rodzaj,
+                obowiazuje_od=date(2026, 1, 1),
+                obowiazuje_do=do,
+                podstawa_prawna=podstawa,
+                byly_pracodawca=False,
+            )
+        assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+        assert ub.ulgi_okresu(conn, oid) == ()
 
 
 def test_maly_zus_plus_nie_przyjmuje_odpowiedzi_o_pracodawce(tmp_path, conn):
