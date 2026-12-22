@@ -221,8 +221,8 @@ def test_styczen_nastepnego_roku_wchodzi_do_sumy(conn: sqlite3.Connection):
     assert r.roczna_podstawa == Decimal("17000.00")
 
 
-def test_dochod_ponizej_minimum_daje_doplate(conn: sqlite3.Connection):
-    """Kierunek ujemny: składka roczna wyższa od sumy miesięcznych.
+def test_dochod_ponizej_minimum_daje_nadplate(conn: sqlite3.Connection):
+    """Kierunek dodatni (nadpłata): składka roczna niższa od sumy miesięcznych.
 
     Ręcznie: dochód roczny 2026 = 3 000 (jeden miesiąc). Składki
     miesięczne: siedem miesięcy, z czego za sierpień podstawą jest lipcowe
@@ -631,6 +631,9 @@ def test_zmiana_formy_od_stycznia_nie_blokuje_rozliczenia_poprzedniego_roku(conn
 
     # 4,9 % × 72 000 zł = 3 528 zł, więcej niż minimum (432,54 zł za miesiąc).
     assert r.skladka_roczna == Decimal("3528.00")
+    # Ręcznie: 6 × 432,54 (VII, IX–I) + 588,00 (VIII, od lipcowego dochodu 12 000 zł po 4,9 %) = 3 183,24.
+    # 3 183,24 − 3 528,00 = −344,76: to dopłata, a nie nadpłata.
+    assert (r.kierunek, r.roznica) == ("dopłata", Decimal("-344.76"))
     assert (styczen.miesiac, styczen.forma, styczen.dochod_podstawy) == ("2027-01", "skala", Decimal("0"))
     assert styczen.skladka == rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2027, 1, 1))
 
