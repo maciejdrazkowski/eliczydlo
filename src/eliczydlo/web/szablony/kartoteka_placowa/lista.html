@@ -67,12 +67,12 @@
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
-      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, wymagane=False) }}
-      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, wymagane=False) }}
+      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow) }}
+      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
       {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
-      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia) }}
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, wymagane=False) }}
       {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem") }}
     {% endcall %}
   </details>
@@ -98,12 +98,12 @@
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zarzad_inny_platnik) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.dzielo_na_rzecz_pracodawcy) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-", biezaca=wartosci_umowy.pit2) }}
-      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.pit2_platnikow) }}
-      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.wniosek_31c) }}
+      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", biezaca=wartosci_umowy.pit2_platnikow) }}
+      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", biezaca=wartosci_umowy.wniosek_31c) }}
       {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-", biezaca=wartosci_umowy.ppk) }}
       {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wartosc=wartosci_umowy.ppk_rezygnacja, wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy", prefiks="skoryguj-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"{% if wartosci_umowy.chorobowe %} checked{% endif %}> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
-      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-", biezaca=wartosci_umowy.oswiadczenie) }}
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.oswiadczenie) }}
       {{ pole("oswiadczenie_data", "Data oświadczenia", wartosc=wartosci_umowy.oswiadczenie_data, wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}
     {% endcall %}
     {% else %}
@@ -201,7 +201,7 @@
       {{ pole("nazwisko_rodowe", "Nazwisko rodowe", prefiks="dane-") }}
       {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", prefiks="dane-") }}
       {{ pole("kod_zawodu", "Kod wykonywanego zawodu", podpowiedz="6 cyfr", tryb="numeric", wzorzec="[0-9]{6}", prefiks="dane-") }}
-      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="3 cyfry", tryb="numeric", wzorzec="[0-9]{3}", prefiks="dane-") }}
+      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="np. 07R; kody 01R–16R", wzorzec="0[1-9]R|1[0-6]R", prefiks="dane-") }}
       <h3>Adres zameldowania</h3>
       {{ pole("zameldowanie_kod", "Kod pocztowy", podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
       {{ pole("zameldowanie_miejscowosc", "Miejscowość", podpowiedz="do 26 znaków", prefiks="dane-") }}

@@ -32,11 +32,11 @@ from datetime import date
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui import okno_glowne, polecenia, styl
 from eliczydlo.gui.screens import skrzynka as modul_ekranu
 from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -206,6 +206,8 @@ def _ekran(qtbot, cfg, watek) -> EkranSkrzynka:
     ekran = EkranSkrzynka(cfg, watek)
     qtbot.addWidget(ekran)
     ekran._pole_okres.setText(OKRES)
+    # Okno przekazuje mapę celów; tu wszystkie etykiety słownika są otwieralne.
+    ekran.ustaw_cele_otwieralne(frozenset(okno_glowne._CELE_SKRZYNKI))
     return ekran
 
 
@@ -1134,6 +1136,7 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wpis_krs"))
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
@@ -1155,6 +1158,8 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    # Zapis zdarzenia pyta o rodzaj i datę przed wysłaniem; test je potwierdza.
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     ekran = _ekran(qtbot, cfg, watek)
     indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
     assert indeks >= 0
@@ -1163,6 +1168,103 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
     qtbot.waitUntil(lambda: wywolania == [("wykreslenie", "2028-03-20", "", "")], timeout=5000)
+
+
+def test_formularz_zdarzenia_startuje_bez_rodzaju_i_daty(qtbot, monkeypatch, watek_gotowy):
+    """Nowy formularz nie zgaduje rodzaju ani daty: „Zapisz datę” bez obu odmawia i nie woła usługi."""
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    ostrzezenia: list[object] = []
+    monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **_k: ostrzezenia.append(a))
+    ekran = _ekran(qtbot, cfg, watek)
+    assert ekran._zdarzenie_rodzaj.currentData() == ""
+    assert ekran._zdarzenie_data.date() == ekran._zdarzenie_data.minimumDate()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_zdarzenie.click()
+    assert wywolania == []
+    assert len(ostrzezenia) == 1
+
+
+def test_zapis_zdarzenia_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
+    """Odmowa w oknie potwierdzenia zostawia dziennik zdarzeń: usługa nie jest wołana, a zgoda idzie z rodzajem i datą."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
+        wywolania.append((rodzaj, data.isoformat()))
+        return None
+
+    monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    pytania: list[tuple[object, ...]] = []
+
+    def pytaj(*argumenty, **_k):
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wykreslenie"))
+    ekran._zdarzenie_data.setDate(QDate(2028, 3, 20))
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_zdarzenie.click()
+    assert len(pytania) == 1
+    assert "2028-03-20" in pytania[0][2]
+    assert wywolania == []
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    ekran._przycisk_zdarzenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("wykreslenie", "2028-03-20")], timeout=5000)
+
+
+def test_cel_spoza_mapy_okna_wylacza_przycisk_z_powodem(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Usługa może nadać etykietę, której okno nie ma dla tej formy prawnej (np. „Księgi”
+    na KPiR). Przycisk zostaje wyłączony z powodem, a nie włączony i martwy."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(
+        monkeypatch,
+        _skrzynka_sztuczna(
+            (_pozycja(zrodlo="Przekształcenie", cel_nawigacji="Księgi"),)
+        ),
+    )
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran.ustaw_cele_otwieralne(frozenset({"Historia"}))
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+
+    assert ekran.zaznaczona_pozycja() is not None
+    assert not ekran._przycisk_przejdz.isEnabled()
+    assert ekran._przycisk_przejdz.text() == "Przejdź do ekranu"
+    assert "nie ma ekranu" in ekran._przycisk_przejdz.toolTip()
+
+
+def test_mapa_celow_okna_obejmuje_wszystkie_etykiety_uslug():
+    """Każda etykieta `cel_nawigacji`, którą usługi Skrzynki i rozliczenia nadają w wywołaniach
+    `PozycjaSkrzynki`/`Problem`/`_BrakTerminu`, ma wpis w mapie celów okna (dla co najmniej jednej formy).
+    Zbiór idzie z drzewa składni, więc nowa etykieta bez wpisu czerwieni ten test."""
+    import ast
+    from pathlib import Path
+
+    katalog_uslug = Path(modul_ekranu.__file__).resolve().parents[2] / "uslugi"
+    emitowane: set[str] = set()
+    for plik in ("skrzynka.py", "rozliczenie.py"):
+        drzewo = ast.parse((katalog_uslug / plik).read_text(encoding="utf-8"))
+        for wezel in ast.walk(drzewo):
+            if isinstance(wezel, ast.keyword) and wezel.arg == "cel_nawigacji":
+                for stala in ast.walk(wezel.value):
+                    if isinstance(stala, ast.Constant) and isinstance(stala.value, str) and stala.value:
+                        emitowane.add(stala.value)
+
+    assert {"Księgi rachunkowe", "Podatki lokalne", "Rozliczenie miesiąca"} <= emitowane
+    mapowane = (
+        set(okno_glowne._CELE_SKRZYNKI)
+        | set(okno_glowne._CELE_SKRZYNKI_KSIEGI_HANDLOWE)
+        | set(okno_glowne._CELE_SKRZYNKI_SPOLKA_CYWILNA)
+    )
+    assert sorted(emitowane - mapowane) == []
 
 
 def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):

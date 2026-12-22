@@ -47,6 +47,8 @@ class WierszKpir:
     kol19_uwagi: str | None
     przychod_narastajaco: Decimal
     koszty_narastajaco: Decimal
+    #: Wynagrodzenie w naturze z kol. 14 (0, gdy nie zapisano). Już odjęte od kosztów narastająco.
+    wynagrodzenie_natura: Decimal = Decimal("0")
 
 
 def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
@@ -57,7 +59,10 @@ def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
     wiersz po wierszu)."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM kpir_wpis WHERE rok = ? ORDER BY lp", (rok,)
+        "SELECT k.*, COALESCE(n.kwota, '0') AS natura FROM kpir_wpis k "
+        "LEFT JOIN wynagrodzenie_natura n ON n.kpir_wpis_id = k.id "
+        "WHERE k.rok = ? ORDER BY k.lp",
+        (rok,),
     ).fetchall()
 
     wynik: list[WierszKpir] = []
@@ -73,9 +78,10 @@ def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
         kol15 = Decimal(w["kol15_pozostale_wydatki"])
         kol16 = Decimal(w["kol16_razem_wydatki"])
         kol18 = Decimal(w["kol18_koszty_br"])
+        natura = Decimal(w["natura"])
 
         przychod_suma += kol11
-        koszty_suma += kolumny.koszty_do_dochodu(kol12, kol13, kol16)
+        koszty_suma += kolumny.koszty_do_dochodu(kol12, kol13, kol16, natura)
 
         wynik.append(
             WierszKpir(
@@ -102,6 +108,7 @@ def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
                 kol19_uwagi=w["kol19_uwagi"],
                 przychod_narastajaco=przychod_suma,
                 koszty_narastajaco=koszty_suma,
+                wynagrodzenie_natura=natura,
             )
         )
     return tuple(wynik)

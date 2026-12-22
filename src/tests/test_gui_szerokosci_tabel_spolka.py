@@ -74,7 +74,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
 
 ROK = 2026
-NIP_SPOLKA = "1132986013"
+NIP_SPOLKA = "1132986010"
 
 #: Rozmiar okna z re-weryfikacji naprawy — TEN SAM, którego używa
 #: `scripts/zrzuty_gui_spolka.py` (`okno.resize(1180, 820)`). Test na

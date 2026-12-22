@@ -472,8 +472,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     steps:
+      - name: Bramka zielonego biegu tests.yml dla tego commita
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Tag nie uruchamia tests.yml (biegnie na push do main), więc wydanie sprawdza jego wynik
+          # dla dokładnie tego commita. Bez tej bramki wydanie mogło pójść z czerwonym albo
+          # anulowanym biegiem testów.
+          zielone="$(gh api "repos/$GH_REPO/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
+          if [ "$zielone" -lt 1 ]; then
+            echo "::error::Brak zielonego biegu tests.yml dla $GITHUB_SHA: wydanie odmówione."
+            exit 1
+          fi
+
       - name: Pobranie repozytorium (CHANGELOG i skrypty wydania)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

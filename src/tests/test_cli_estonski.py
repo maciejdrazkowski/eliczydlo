@@ -115,6 +115,24 @@ def test_wplata_nadplaty_odmawia(tmp_path: Path, capsys) -> None:
     assert "przekroczyłyby należny ryczałt" in capsys.readouterr().out
 
 
+def test_cofniecie_wplaty_odmawia_ponad_wplacone(tmp_path: Path, capsys) -> None:
+    # Ukryte zyski 5 000 zł: ryczałt 500 zł. Wpłata 10 zł, cofnięcie 11 zł odmawia, 10 zł przechodzi.
+    plik = _przygotuj(tmp_path)
+    main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
+    main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    assert _status_roku(plik, 2027) == 0
+    main(_argv(plik, "podstawa", "dodaj", "--rodzaj", "ukryte_zyski", "--data", "2027-03-15",
+               "--kwota", "5000", "--opis", "wypłata"))
+    assert main(_argv(plik, "podstawa", "zaplac", "--id", "1", "--kwota", "10")) == 0
+    capsys.readouterr()
+
+    assert main(_argv(plik, "podstawa", "cofnij-wplate", "--id", "1", "--kwota", "11")) == 1
+    assert "Nie cofa się więcej" in capsys.readouterr().out
+
+    assert main(_argv(plik, "podstawa", "cofnij-wplate", "--id", "1", "--kwota", "10")) == 0
+    assert "ma zapłacone 0.00 zł z 500.00 zł" in capsys.readouterr().out
+
+
 def test_cit8e_za_rok_2026_odmawia_z_numerem_wzoru(tmp_path: Path, capsys) -> None:
     plik = _przygotuj(tmp_path)
     main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
@@ -160,3 +178,33 @@ def test_podstawa_w_roku_bez_statusu_odmawia(tmp_path: Path, capsys) -> None:
     wyjscie = capsys.readouterr().out
     assert kod == 1
     assert wyjscie.startswith("ODMOWA: Nie ma statusu stawki ryczałtu za 2027 rok")
+
+
+def test_zestawienie_wypisuje_oswiadczenia_przy_zawiadomieniu(tmp_path: Path, capsys) -> None:
+    plik = _przygotuj(tmp_path)
+    main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
+    main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    capsys.readouterr()
+
+    kod = main(_argv(plik, "zestawienie", "--rok", "2026"))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "ZAW-RD od 2026-01-01: złożone 2026-01-20." in wyjscie
+    for warunek in WARUNKI:
+        assert f"  {warunek}: tak" in wyjscie
+
+
+def test_zestawienie_w_kolejnym_roku_widzi_zawiadomienie_a_przed_nim_nie(tmp_path: Path, capsys) -> None:
+    plik = _przygotuj(tmp_path)
+    main(_argv(plik, "oswiadczenia", "--od", "2026-01-01", "--tak", *WARUNKI))
+    main(_argv(plik, "zawiadomienie", "--od", "2026-01-01", "--data-zlozenia", "2026-01-20", "--stawka", "maly"))
+    capsys.readouterr()
+
+    assert main(_argv(plik, "zestawienie", "--rok", "2027")) == 0
+    wyjscie = capsys.readouterr().out
+    assert "ZAW-RD od 2026-01-01: złożone 2026-01-20." in wyjscie
+    assert "Brak zawiadomienia ZAW-RD" not in wyjscie
+
+    assert main(_argv(plik, "zestawienie", "--rok", "2025")) == 0
+    assert "Brak zawiadomienia ZAW-RD za 2025 rok." in capsys.readouterr().out

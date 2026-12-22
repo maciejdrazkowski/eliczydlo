@@ -237,14 +237,6 @@ def zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> tuple
     return podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
 
 
-#: Zastrzeżenie przy każdej kwocie zaliczki: program nie prowadzi składek wspólnika, więc nie odlicza ich z podstawy.
-#: Kwota jest wtedy wyższa od należnej (art. 30c ust. 2 PIT). Wspólne dla CLI, okna i strony.
-ZASTRZEZENIE_BEZ_SKLADEK = (
-    "Nie odliczono składek społecznych i zdrowotnej wspólnika (art. 30c ust. 2 PIT), bo program ich nie prowadzi: "
-    "kwota może być zawyżona."
-)
-
-
 def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[str, ...]:
     """Zaliczki PIT wspólników za `miesiac` jako zdania informacyjne ekranu Płatności.
 
@@ -260,6 +252,6 @@ def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[
     return tuple(
         f"Zaliczka PIT wspólnika {z.nazwa} ({z.udzial.numerator}/{z.udzial.denominator}) za {miesiac}: "
         f"{formatuj_kwote(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
-        f"kwota nie wchodzi do zobowiązań spółki. {ZASTRZEZENIE_BEZ_SKLADEK}"
+        f"kwota nie wchodzi do zobowiązań spółki. {z.zastrzezenie}"
         for z in zaliczki_miesiaca
     )

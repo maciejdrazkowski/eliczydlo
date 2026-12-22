@@ -122,6 +122,8 @@ def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert "data_otrzymania" not in parametry
+    # Strona nie wpisuje daty wystawienia w pole sprzedaży, nawet gdy data otrzymania jest pusta.
+    assert parametry["pola"]["data_sprzedazy"] == ""
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "blad", zadanie
     assert "daty otrzymania" in str(zadanie.wynik)
@@ -130,17 +132,107 @@ def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Strona nie wpisuje „vat” za użytkownika: bez wyboru zadanie niesie pusty tryb, a odmowa idzie z usługi."""
+def test_zal_z_data_sprzedazy_innej_niz_otrzymania_odmawia_przed_numerem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """P_6 zaliczki to data otrzymania zapłaty. Zapłata 2026-08-20, wystawienie 2026-08-25 i wpisana sprzedaż
+    2026-08-25 to sprzeczność: worker odmawia w zadaniu, zanim rezerwuje numer."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
-    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
-    del dane["tryb_vat"]
+    dane = _formularz_zal(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
+        data_otrzymania="2026-08-20",
+        data_sprzedazy="2026-08-25",
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "data sprzedaży to data otrzymania zapłaty (2026-08-20)" in str(zadanie.wynik)
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_blad_zadania_pod_tym_tokenem_mowi_dlaczego_nie_wystawi_drugi_raz(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zadanie, które padło w workerze, zostaje pod swoim tokenem. Poprawiony formularz tym tokenem dostaje 409
+    z treścią zadania (stan i powód błędu), a nie gołą informacją o użytym tokenie. Brak daty otrzymania odmawia
+    przed numerem, więc zostaje jedno zadanie w stanie `blad`, zero faktur i żadnego drugiego zadania."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    zla = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_otrzymania="")
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=zla).status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "blad"
+
+    poprawiona = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_otrzymania="2026-08-25")
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=poprawiona)
+
+    assert odp.status_code == 409, odp.text
+    assert "zakończyło się błędem" in odp.text
+    assert "daty otrzymania" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@DWA_TORY
+def test_formularz_nie_zaznacza_trybu_vat_ani_stawki(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Przeglądarka wysyła to, co zaznaczone w HTML: bez wyboru nie ma ani trybu VAT, ani stawki 23 %."""
+    html = klient.get("/faktury-zaliczkowe").text
+
+    tryb = re.search(r'<select id="tryb_vat"[^>]*>(.*?)</select>', html, re.S)
+    assert tryb is not None, "strona nie pokazuje listy Tryb VAT"
+    assert re.search(r'<select id="tryb_vat"[^>]* required', html), "Tryb VAT nie jest wymagany"
+    assert re.match(r'\s*<option value="" selected>', tryb.group(1)), "pierwsza opcja Trybu VAT nie jest pusta"
+
+    stawka = re.search(r'<input[^>]*name="pozycja_stawka_vat"[^>]*>', html)
+    assert stawka is not None, "strona nie pokazuje pola Stawka VAT"
+    assert 'value=""' in stawka.group(0), "pole Stawka VAT ma wpisaną wartość"
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Strona nie wpisuje „vat” za użytkownika: pusty wybór przychodzi jako pusty tryb, a odmowa idzie z usługi."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", tryb_vat="")
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
     assert odp.status_code == 200, odp.text
     zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     assert json.loads(zadania[0][0])["pola"]["tryb_vat"] == ""
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_brak_stawki_pozycji_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Serwer nie dokłada stawki 23 %, gdy pola brakuje: zadanie niesie pustą stawkę, a odmowa idzie z usługi."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+    del dane["pozycja_stawka_vat"]
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0])["pozycje"][0]["stawka_vat"] == ""
+
+
+def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C249#4: etykieta każe pisać NIP bez myślników. Fraza budowana z pola z myślnikami nie zgadzała się z
+    tym, co człowiek wpisze, więc zlecenie było odrzucane. Po normalizacji frazy wpisany NIP bez myślników wystarcza."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, nabywca_nip="111-111-11-11", potwierdzenie=f"WYSLIJ {srodowisko} 1111111111"
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert len(wiersze(ustawienia, "SELECT id FROM kolejka_zadan")) == 1
 
 
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
@@ -186,6 +278,23 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
 
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
+def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C249#2: termin płatności dotyczy tylko spółki. Pusty termin u JDG nie trafia do zadania. Bez poprawki
+    kolejka odmawia (pole 'termin' ma typ str, a ma ''), wiec zadania nie ma."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki="1", termin=""
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(rodzaj, stan) for rodzaj, stan, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
+    assert "termin" not in json.loads(zadania[0][2])
+
+
 @JDG
 def test_wykonanie_zamowienia_oplaconego_w_calosci_daje_przychod_w_dniu_wykonania(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna

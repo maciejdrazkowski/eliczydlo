@@ -1,8 +1,9 @@
 """Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ).
 
 Strona zleca wystawienie przez kolejkę (`faktura_zaliczkowa`), tak jak kreator FV: wysyłka do KSeF
-idzie wyłącznie przez workera, środowisko bierze z sesji, a odmowy (zły zestaw, numer
-zaliczki) wychodzą PRZED kolejką i nie zużywają tokenu operacji. Ten sam adapter co okno i CLI
+idzie wyłącznie przez workera, środowisko bierze z sesji. Odmowa rodzaju albo potwierdzenia wychodzi PRZED
+kolejką i nie zużywa tokenu. Braki i złe dane (kwota, data, numer zaliczki) odmawia zadanie w workerze, przed
+numerem faktury; to zadanie kończy się błędem pod tym samym tokenem. Ten sam adapter co okno i CLI
 (`klienci.polecenia.wystaw_zaliczke_z_formularza`).
 """
 
@@ -31,7 +32,10 @@ _RODZAJE = {"ZAL": "faktura zaliczkowa", "ROZ": "faktura rozliczeniowa"}
 
 
 def _fraza(srodowisko: str, nip: str) -> str:
-    return f"WYSLIJ {srodowisko.upper()} {nip}"
+    """Fraza wysyłki z NIP nabywcy bez myślników i spacji, jak każe etykieta formularza. Pole bywa z myślnikami,
+    więc fraza bierze z niego same cyfry; zgodność z tym, co człowiek wpisze, sprawdza `sprawdz_potwierdzenie`."""
+    cyfry = "".join(znak for znak in nip if znak.isdigit())
+    return f"WYSLIJ {srodowisko.upper()} {cyfry}".rstrip()
 
 
 @router.get(EKRAN.sciezka)
@@ -106,7 +110,7 @@ def wystaw(
     pozycja_ilosc: str = Form("1"),
     pozycja_jm: str = Form("szt"),
     pozycja_cena_netto: str = Form(""),
-    pozycja_stawka_vat: str = Form("23"),
+    pozycja_stawka_vat: str = Form(""),
     kwota_zaplaty: str = Form(""),
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),
@@ -173,7 +177,10 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            parametry["termin"] = termin
+            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
+            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            if termin.strip():
+                parametry["termin"] = termin.strip()
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

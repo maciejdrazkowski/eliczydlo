@@ -27,6 +27,7 @@ pytestmark = pytest.mark.gui
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate
@@ -39,6 +40,7 @@ from eliczydlo.gui.screens import remanenty as ekran_remanenty
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 ROK = 2026
@@ -176,7 +178,7 @@ def test_potwierdzenie_remanentu_poczatkowego_pokazuje_date_spisu(
     MUTACJA-DOWOD: usunięcie `data_spisu=` przy `_PotwierdzRemanentDialog` w
     `_nowy_remanent_poczatkowy` — etykieta „Data spisu:” znika z potwierdzenia.
     """
-    cfg, watek, _ = watek_gotowy
+    cfg, watek, sciezka_bazy = watek_gotowy
     ekran = _zbuduj_ekran(qtbot, cfg, watek)
     _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_nowy_poczatkowy.isEnabled()
@@ -196,11 +198,20 @@ def test_potwierdzenie_remanentu_poczatkowego_pokazuje_date_spisu(
     monkeypatch.setattr(ekran_zamkniecia._RemanentPoczatkowyDialog, "exec", formularz_spis_pusty_z_data_spisu)
     monkeypatch.setattr(ekran_zamkniecia._PotwierdzRemanentDialog, "exec", potwierdzenie_odrzucone)
 
+    wyslane = _przechwyc_wysylke(monkeypatch, ekran)
     ekran._przycisk_nowy_poczatkowy.click()
 
     assert len(potwierdzenia) == 1
     teksty = [etykieta.text() for etykieta in potwierdzenia[0].findChildren(QLabel)]
     assert any("Data spisu: 31.12.2025." in tekst for tekst in teksty), teksty
+    # Odrzucone potwierdzenie: żadne zlecenie nie wyszło, a baza nie ma ani remanentu, ani wpisu KPiR.
+    assert wyslane == []
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert int(conn.execute("SELECT COUNT(*) FROM remanent").fetchone()[0]) == 0
+        assert int(conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]) == 0
+    finally:
+        conn.close()
 
 
 # --- stan 3: pusty pierwotny -------------------------------------------
@@ -536,6 +547,334 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
         assert not ekran._przycisk_nowy_poczatkowy.isEnabled()
         assert not ekran._przycisk_nowy_koncowy.isEnabled()
         assert not ekran._przycisk_eksportuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- ciągłość remanentów po zapisie -------------------------------------
+
+
+def test_niezgodny_remanent_poczatkowy_ostrzega_obiema_kwotami(qtbot, watek_gotowy, monkeypatch):
+    """Koniec 2025 to remanent 45 000,00 zł, a początkowy 2026 wpisany na 4 500,00 zł. Różnica to
+    4 500,00 − 45 000,00 = −40 500,00 zł (dochód roczny zależy od tej różnicy, art. 24 ust. 2 ustawy o PIT).
+    Okno ma to pokazać po zapisie tym samym tekstem co wiersz poleceń, a nie tylko napisać „zapisany”.
+
+    MUTACJA-DOWOD: usunięcie wywołania `_ostrzez_o_niezgodnosci` po zapisie — ostrzeżenie nie pada.
+    """
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(
+        ekran_remanenty.QMessageBox,
+        "warning",
+        lambda *args: ostrzezenia.append(args),
+    )
+    ciaglosc = kpir_model.CiaglaoscRemanentow(
+        stan="niezgodne",
+        rok=ROK,
+        rok_poprzedni=ROK - 1,
+        remanent_poczatkowy=Decimal("4500.00"),
+        remanent_koncowy_poprzedni=Decimal("45000.00"),
+        roznica=Decimal("-40500.00"),
+    )
+
+    ekran._ostrzez_o_niezgodnosci(ciaglosc)
+
+    assert len(ostrzezenia) == 1
+    tekst = ostrzezenia[0][2]
+    assert "4500.00" in tekst and "45000.00" in tekst and "-40500.00" in tekst, tekst
+    assert "NIE zgadza się" in tekst
+
+
+def test_zgodny_remanent_nie_ostrzega(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(ekran_remanenty.QMessageBox, "warning", lambda *args: ostrzezenia.append(args))
+    ciaglosc = kpir_model.CiaglaoscRemanentow(
+        stan="zgodne",
+        rok=ROK,
+        rok_poprzedni=ROK - 1,
+        remanent_poczatkowy=Decimal("45000.00"),
+        remanent_koncowy_poprzedni=Decimal("45000.00"),
+        roznica=Decimal("0.00"),
+    )
+
+    ekran._ostrzez_o_niezgodnosci(ciaglosc)
+
+    assert ostrzezenia == []
+
+
+# --- rok ekranu z nagłówka programu ------------------------------------
+
+
+def test_rok_ekranu_idzie_z_naglowka_nie_z_zegara(qtbot, watek_gotowy):
+    """Nagłówek programu na 2025, a zegar w chwili budowy okna może być inny. Ekran ma pokazać rok z nagłówka
+    (`ustaw_rok`), a pole nie może być zmienione ręcznie, bo wtedy ekran pokazałby inny rok niż reszta okna.
+    Ręcznie: nagłówek 2025 daje `_rok() == 2025`; sam zegar dawałby rok bieżący, czyli inny.
+
+    MUTACJA-DOWOD: `_pole_rok` z `date.today().year` bez `ustaw_rok` — rok ekranu zostaje z zegara.
+    """
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRemanenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran.ustaw_rok(2025)
+    assert ekran._rok() == 2025
+    assert not ekran._pole_rok.isEnabled()
+
+    ekran._ustaw_stan_przyciskow(False)
+    assert not ekran._pole_rok.isEnabled(), "odblokowanie po odświeżeniu pozwoliłoby zmienić rok ręcznie"
+
+
+# --- ścieżki zapisu z ekranu: druga brama i wysyłka -----------------------
+
+
+def _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path):
+    return _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        przygotuj=lambda conn: _wstaw_remanent(conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="45000.00"),
+    )
+
+
+def _przechwyc_wysylke(monkeypatch, ekran) -> list[tuple]:
+    """Zapisy idą przez `_kontekst.wyslij`; test czyta, co by poszło do wątku, bez czekania na bazę."""
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *args, **kwargs: wyslane.append(args))
+    return wyslane
+
+
+def test_zapis_koncowego_wysyla_date_31_12_roku_ekranu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Spis pusty na 31.12.2026: po obu bramach zapis idzie z rokiem ekranu i datą 31.12 tego roku.
+    Ręcznie: spis pusty to wartość 0,00 zł. Zapisany remanent końcowy ma datę 2026-12-31, nie inną.
+
+    MUTACJA-DOWOD: podmiana `date(dane.rok, 12, 31)` na `date.today()` w `_nowy_remanent_koncowy`.
+    """
+    cfg, watek, _ = _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_nowy_koncowy.isEnabled()
+
+        def formularz_spis_pusty(self):
+            self._pole_spis_pusty.setChecked(True)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentKoncowyDialog, "exec", formularz_spis_pusty)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_koncowy.click()
+
+        assert len(wyslane) == 1
+        _watek, id_polecenia, funkcja, rok, data_spisu, wartosc = wyslane[0]
+        assert id_polecenia == ekran_remanenty._POL_ZAPISZ_KONCOWY
+        assert funkcja is polecenia.zapisz_remanent_koncowy
+        assert (rok, data_spisu) == (ROK, date(ROK, 12, 31))
+        assert wartosc == Decimal("0")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zapis_poczatkowego_wysyla_date_spisu_z_formularza(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Spis początkowy na 31.12.2025 dla roku 2026 (§ 20 ust. 2 rozporządzenia): data z formularza, nie z
+    dzisiaj i nie 1.01. Rok to rok ekranu, 2026."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_nowy_poczatkowy.isEnabled()
+
+        def formularz_z_data_spisu(self):
+            self._data_spisu.setDate(QDate(ROK - 1, 12, 31))
+            self._pole_spis_pusty.setChecked(True)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentPoczatkowyDialog, "exec", formularz_z_data_spisu)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_poczatkowy.click()
+
+        assert len(wyslane) == 1
+        _watek, id_polecenia, funkcja, rok, data_spisu, wartosc = wyslane[0]
+        assert id_polecenia == ekran_remanenty._POL_ZAPISZ_POCZATKOWY
+        assert funkcja is polecenia.zapisz_remanent_poczatkowy
+        assert (rok, data_spisu) == (ROK, date(ROK - 1, 12, 31))
+        assert wartosc == Decimal("0")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowana_druga_brama_nie_wysyla_zapisu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Anuluj” w potwierdzeniu remanentu końcowego nie może nic zapisać: zapis nieodwracalny idzie
+    tylko po drugiej bramie.
+
+    MUTACJA-DOWOD: usunięcie `if potwierdzenie.exec() != ...: return` w `_nowy_remanent_koncowy`.
+    """
+    cfg, watek, _ = _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        def formularz_spis_pusty(self):
+            self._pole_spis_pusty.setChecked(True)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentKoncowyDialog, "exec", formularz_spis_pusty)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Rejected
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_koncowy.click()
+
+        assert wyslane == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowany_formularz_nie_otwiera_drugiej_bramy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Anuluj” w samym formularzu remanentu początkowego kończy przebieg: potwierdzenie się nie otwiera
+    i nic nie idzie do wątku."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        potwierdzenia: list[object] = []
+        monkeypatch.setattr(
+            ekran_zamkniecia._RemanentPoczatkowyDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Rejected,
+        )
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: potwierdzenia.append(self) or QDialog.DialogCode.Accepted,
+        )
+        wyslane = _przechwyc_wysylke(monkeypatch, ekran)
+
+        ekran._przycisk_nowy_poczatkowy.click()
+
+        assert potwierdzenia == []
+        assert wyslane == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- zatwierdzony zapis z ekranu: skutek w bazie (bez przechwytywania wysyłki) ---
+
+
+def _pozycja_testowa() -> kpir_model.PozycjaRemanentu:
+    """Ręcznie: 2 szt. po 10,00 zł to 20,00 zł wartości spisu."""
+    return kpir_model.PozycjaRemanentu(
+        nazwa="Towar testowy",
+        ilosc=Decimal("2"),
+        jm="szt.",
+        cena_jednostkowa=Decimal("10.00"),
+        zbior="remanent",
+        stawka_vat=None,
+    )
+
+
+def _asercje_zapisu_remanentu(sciezka_bazy, *, typ: str, data: str) -> None:
+    """Świeży odczyt bazy po zdarzeniu: jeden remanent danego typu z datą, wartością 20,00 zł
+    i jedną pozycją (nazwa, ilość, cena, wartość) równą wpisanej w formularzu."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT id, data, wartosc FROM remanent WHERE rok = ? AND typ = ?", (ROK, typ)
+        ).fetchall()
+        assert len(wiersze) == 1, wiersze
+        remanent_id, zapisana_data, wartosc = wiersze[0]
+        assert zapisana_data == data
+        assert Decimal(wartosc) == Decimal("20")
+        pozycje = conn.execute(
+            "SELECT nazwa, ilosc, cena_jednostkowa, wartosc FROM pozycja_remanentu WHERE remanent_id = ?",
+            (remanent_id,),
+        ).fetchall()
+        assert [
+            (nazwa, Decimal(ilosc), Decimal(cena), Decimal(wart)) for nazwa, ilosc, cena, wart in pozycje
+        ] == [("Towar testowy", Decimal("2"), Decimal("10"), Decimal("20"))]
+    finally:
+        conn.close()
+
+
+def test_zatwierdzony_zapis_poczatkowego_trafia_do_bazy_z_data_i_pozycja(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Zatwierdzony remanent początkowy na 31.12.2025 (dla roku 2026) z jedną pozycją 2 szt. × 10,00 zł
+    ma w bazie remanent typu poczatkowy z datą 2025-12-31 i wartością 20,00 zł oraz tę pozycję.
+
+    MUTACJA-DOWOD: usunięcie `pozycje=pozycje` przy wysyłce w `_nowy_remanent_poczatkowy` (zapis bez pozycji).
+    """
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_nowy_poczatkowy.isEnabled()
+
+        def formularz_z_pozycja(self):
+            self._data_spisu.setDate(QDate(ROK - 1, 12, 31))
+            self._pozycje_wynik = [_pozycja_testowa()]
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentPoczatkowyDialog, "exec", formularz_z_pozycja)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+
+        with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_ZAPISZ_POCZATKOWY):
+            ekran._przycisk_nowy_poczatkowy.click()
+
+        _asercje_zapisu_remanentu(sciezka_bazy, typ="poczatkowy", data="2025-12-31")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zatwierdzony_zapis_koncowego_trafia_do_bazy_z_data_31_12_i_pozycja(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Zatwierdzony remanent końcowy z jedną pozycją 2 szt. × 10,00 zł na 31.12 roku ekranu ma w bazie
+    remanent typu koncowy z datą 2026-12-31 i wartością 20,00 zł oraz tę pozycję. Remanent początkowy
+    z setupu (45 000,00 zł) zostaje nietknięty.
+
+    MUTACJA-DOWOD: usunięcie `pozycje=pozycje` przy wysyłce w `_nowy_remanent_koncowy` (zapis bez pozycji).
+    """
+    cfg, watek, sciezka_bazy = _uruchom_watek_z_poczatkowym(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_nowy_koncowy.isEnabled()
+
+        def formularz_z_pozycja(self):
+            self._pozycje_wynik = [_pozycja_testowa()]
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_zamkniecia._RemanentKoncowyDialog, "exec", formularz_z_pozycja)
+        monkeypatch.setattr(
+            ekran_zamkniecia._PotwierdzRemanentDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+
+        with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_ZAPISZ_KONCOWY):
+            ekran._przycisk_nowy_koncowy.click()
+
+        _asercje_zapisu_remanentu(sciezka_bazy, typ="koncowy", data=f"{ROK}-12-31")
     finally:
         watek.zatrzymaj()
         watek.wait()

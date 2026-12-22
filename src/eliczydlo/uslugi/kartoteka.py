@@ -659,7 +659,8 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     przychodzą dopiero PO wysyłce do KSeF. Zamknięty okres przychodu pyta
     JEDEN predykat dla obu torów
     (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`); na torze KPiR
-    dochodzi brak remanentu początkowego roku przychodu.
+    dochodzi data po zakończeniu działalności (`uslugi.kpir.wymagaj_przed_zakonczeniem`),
+    a potem brak remanentu początkowego roku przychodu.
 
     Tor ksiąg pyta o miesiąc DATY SPRZEDAŻY, bo dekretacja spółki
     (`uslugi.ksiegi_dokumenty.zadekretuj_fakture_sprzedazy`) wybiera okres
@@ -671,8 +672,10 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     i woła te same funkcje co `kpir.model.zaksieguj_przychod`.
     Wołana PRZED rezerwacją numeru i przed oznaczeniem planu."""
     from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.ksiegi import model as ksiegi_model
     from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
     from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
+    from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         miesiac = data_sprzedazy.strftime("%Y-%m")
@@ -685,8 +688,12 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
                 "w okresie bieżącym.",
                 kod="kartoteka.plan_okres_zamkniety",
             )
+        # Brak okresu obejmującego datę nie jest „zamkniętym” (`czy_miesiac_zamkniety` daje wtedy False),
+        # a dekretacja i tak odmówi po wysyłce. Odmowa `okres_nieznany` stoi więc przed numerem.
+        ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
         return
     dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia)
+    wymagaj_przed_zakonczeniem(cfg, conn, dzien)
     kpir_model.wymagaj_remanent(conn, dzien.year)
     kpir_model.wymagaj_miesiac_otwarty(conn, okres_miesieczny(dzien))
 

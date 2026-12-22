@@ -99,6 +99,16 @@ def test_ryczalt_zlecenia_12_procent_bez_kup_i_skladek():
     assert (w.zaliczka, w.podstawa_pit, w.kup) == (Decimal("24"), Decimal("200"), Decimal("0"))
 
 
+def test_zlecenie_bez_wynagrodzenia_z_zasilkiem_liczy_sie_bez_ryczaltu():
+    # Brutto 0 i zasiłek płatnika 1000 zł: zasiłek nie ma składek ani KUP, więc podstawa to 1000 zł. Zaliczka 12 %
+    # z art. 41 ust. 1: 1000 × 12 % = 120 zł. Netto: 1000 − 120 = 880 zł. Pozycja bez wynagrodzenia nie idzie ryczałtem.
+    w = _wylicz(
+        brutto=Decimal("0"), zasilek_platnika=Decimal("1000"), zakres=ZAKRES_ZLECENIE, kup="brak",
+        pit2=False, art_41=True, ryczalt=False,
+    )
+    assert (w.podstawa_pit, w.zaliczka, w.netto) == (Decimal("1000"), Decimal("120"), Decimal("880"))
+
+
 def test_zasilek_platnika_wchodzi_do_zaliczki_i_netto_poza_skladki():
     # Ten sam pracownik co w pierwszym teście (brutto 6000,00, KUP 250 zł, PIT-2) plus zasiłek
     # 1000,00 zł wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT: przychód z innych źródeł).

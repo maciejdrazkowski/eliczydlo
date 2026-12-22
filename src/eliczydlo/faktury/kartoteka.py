@@ -394,6 +394,12 @@ def _pozycje_szablonu_z_tekstu(tekst: str) -> tuple[dict[str, Any], ...]:
     return tuple(wiersze)
 
 
+#: Stawki, które przy każdej fakturze wymagają odpowiedzi człowieka (np I: czy nabywca rozlicza podatek;
+#: 0 WDT: czy wystawiający jest pośrednikiem). Szablon takiej odpowiedzi nie przechowuje, więc plan z szablonu
+#: zawsze odmówiłby przy zatwierdzeniu. Odmowa przy zapisie szablonu, a nie dopiero przy każdym terminie.
+STAWKI_WYMAGAJACE_ODPOWIEDZI = ("np I", "0 WDT")
+
+
 def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[str, Any]]) -> str:
     if not pozycje:
         raise NieprawidloweDaneError(
@@ -404,6 +410,15 @@ def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[
         if obce:
             raise NieprawidloweDaneError(
                 f"Pozycja {numer} szablonu ma nieznane pola: {', '.join(obce)}.",
+                kod="kartoteka.zle_dane",
+            )
+        stawka = str(wiersz.get("stawka_vat", ""))
+        if stawka in STAWKI_WYMAGAJACE_ODPOWIEDZI:
+            raise NieprawidloweDaneError(
+                f"Pozycja {numer} szablonu: stawka „{stawka}” wymaga odpowiedzi przy każdej fakturze "
+                "(np I: czy nabywca rozlicza podatek; 0 WDT: czy wystawiający jest pośrednikiem), "
+                "a szablon jej nie przechowa. Taką fakturę wystaw zwykłym formularzem (`faktury wystaw`) "
+                "albo z planu „podobnej”.",
                 kod="kartoteka.zle_dane",
             )
         _napis("nazwa pozycji", wiersz.get("nazwa"), maks=512)

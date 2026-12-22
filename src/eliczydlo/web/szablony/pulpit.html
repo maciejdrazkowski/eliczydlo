@@ -62,7 +62,7 @@
     <div class="karta-naglowek"><h2 id="naglowek-blokady"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#uwaga"/></svg>Do uzupełnienia</h2></div>
     <ul class="lista-uwag{% if not blokady %} brak{% endif %}" id="blokady">{% for b in blokady %}<li>{{ b }}</li>{% else %}<li>Brak blokad.</li>{% endfor %}</ul>
     <h2>{{ naglowek_luk }}</h2>
-    <ul class="lista-uwag{% if not luki %} brak{% endif %}" id="luki">{% for l in luki %}<li>{{ l }}</li>{% else %}<li>Brak luk do dziś.</li>{% endfor %}</ul>
+    <ul class="lista-uwag{% if not luki %} brak{% endif %}" id="luki">{% for l in luki %}<li>{{ l }}</li>{% else %}<li>{{ luki_napis }}</li>{% endfor %}</ul>
   </section>
 </div>
 
@@ -73,8 +73,8 @@
     <span class="plakietka plakietka-{{ remanent_rodzaj }}" id="remanent">{{ remanent }}</span>
   </div>
   <div class="stan-podsumowanie">
-    <p><span>Miesiące z wpisami</span> <strong>{{ kafle.z_wpisami }} z {{ kafle.wszystkie }}</strong></p>
-    <p>{{ kafle.bez_wpisow }} mies. bez ani jednego wpisu</p>
+    <p><span>Miesiące z wpisami</span> <strong>{% if kafle.liczone %}{{ kafle.z_wpisami }} z {{ kafle.wszystkie }}{% else %}NIE WIADOMO{% endif %}</strong></p>
+    {% if kafle.liczone %}<p>{{ kafle.bez_wpisow }} mies. bez ani jednego wpisu</p>{% else %}<p>{{ kafle.napis_nieliczone }}</p>{% endif %}
   </div>
   {% if miesiace %}
   <div class="tabela-przewijana">

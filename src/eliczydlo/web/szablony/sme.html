@@ -24,6 +24,14 @@
   {% else %}
   {{ komunikat("uwaga", "Brak numeru EX. Faktura ze zwolnieniem SME nie przejdzie, dopóki go nie wpiszesz.") }}
   {% endif %}
+  <details class="sekcja">
+    <summary>Rezygnacja ze zwolnienia w państwach (art. 113b ust. 10 ustawy o VAT)</summary>
+    <p class="przytlumiony">Program liczy dzień skuteczności z daty zgłoszenia: od pierwszego miesiąca następnego kwartału, a gdy zgłoszono w ostatnim miesiącu kwartału, od drugiego. Gdy rezygnujesz ze wszystkich państw, numer EX zostaje dezaktywowany.</p>
+    {% call formularz("/sme/rezygnacja", "wynik-rezygnacja", token_rezygnacja, "Zapisz rezygnację") %}
+      {{ pole("panstwa", "Państwa, z których rezygnujesz, po przecinku", podpowiedz="np. DE") }}
+      {{ pole("zlozono", "Dzień zgłoszenia rezygnacji w urzędzie", typ="date") }}
+    {% endcall %}
+  </details>
   <details class="sekcja"{% if not profil %} open{% endif %}>
     <summary>Wpisz numer EX z decyzji naczelnika urzędu skarbowego</summary>
     {% call formularz("/sme/zwolnienie", "wynik-zwolnienie", token_zwolnienie, "Zapisz numer EX") %}
@@ -68,6 +76,19 @@
   </details>
 </section>
 
+<section aria-labelledby="naglowek-korekta-kursu">
+  <div class="karta-naglowek"><h2 id="naglowek-korekta-kursu">Korekta kursu EBC waluty roku {{ rok }}</h2></div>
+  <p class="przytlumiony">Korekta zapisuje stary i nowy kurs w dzienniku wraz z powodem. Program wskaże faktury tej waluty z roku, które mogły dostać numer ze zwolnieniem przy starym kursie.</p>
+  {% call formularz("/sme/kurs-waluty-popraw", "wynik-popraw-kurs-waluty", token_popraw_kurs_waluty, "Popraw kurs waluty") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK") }}
+    {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
+    {{ pole("kurs", "Poprawny kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal") }}
+    {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027") }}
+    {{ pole("powod", "Powód korekty", podpowiedz="np. literówka w kursie") }}
+  {% endcall %}
+</section>
+
 <section aria-labelledby="naglowek-obrot">
   <div class="karta-naglowek"><h2 id="naglowek-obrot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Obrót UE wobec limitu, rok {{ rok }}</h2></div>
   <dl>
@@ -86,7 +107,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_informacja }}">
     <input type="hidden" name="rok" value="{{ rok }}">
-    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=0, pusta="— wybierz —") }}
     <button type="submit">Pobierz informację kwartalną</button>
   </form>
 </section>
@@ -96,7 +117,7 @@
   <p class="przytlumiony">Program nie wysyła informacji. Gdy złożysz ją w e-Urzędzie Skarbowym, zapisz dzień złożenia: pozycja kwartału znika ze Skrzynki.</p>
   {% call formularz("/sme/zlozenie", "wynik-zlozenie", token_zlozenie, "Odnotuj złożenie") %}
     <input type="hidden" name="rok" value="{{ rok }}">
-    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=0, pusta="— wybierz —") }}
     {{ pole("data", "Dzień złożenia", typ="date") }}
   {% endcall %}
 </section>

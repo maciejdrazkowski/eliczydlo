@@ -604,6 +604,98 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
     assert "nie istnieje" in ponowne.text
 
 
+@pokrywa_mutacje("odrzuc_propozycje_bankowa")
+def test_odrzucenie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Odmowa „brak propozycji” nic nie zapisuje, więc token zostaje otwarty: gdy pojawi się reguła
+    tytułu, poprawione wysłanie tym samym tokenem odrzuca propozycję."""
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis="DRA 26M10 bez rachunku")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "od", "pozycja_id": str(pozycja_id)}
+
+    bez_propozycji = klient.post("/bank/propozycja-odrzuc", data=dane)
+    assert "nie ma propozycji" in bez_propozycji.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+    klient.post(
+        "/bank/regula-dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "wzorzec": "DRA 26M10",
+            "rodzaj": "prowizja",
+            "etykieta": "",
+        },
+    )
+    odp = klient.post("/bank/propozycja-odrzuc", data=dane)
+    assert odp.status_code == 200 and "odrzucona" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT decyzja FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == "odrzucona"
+
+
+@pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
+def test_cofniecie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Brak decyzji do cofnięcia to odmowa bez zapisu. Gdy decyzja już jest, ten sam token ją cofa."""
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis="DRA 26M11 bez rachunku")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "cf", "pozycja_id": str(pozycja_id)}
+
+    bez_decyzji = klient.post("/bank/propozycja-cofnij", data=dane)
+    assert "nie ma decyzji" in bez_decyzji.text
+
+    baza_ksiegowa.execute(
+        "INSERT INTO bank_propozycja_decyzja (pozycja_id, decyzja) VALUES (?, 'odrzucona')", (pozycja_id,)
+    )
+    odp = klient.post("/bank/propozycja-cofnij", data=dane)
+    assert odp.status_code == 200 and "decyzja cofnięta" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("dodaj_regule_bankowa")
+def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pusty wzorzec odmawia bez zapisu, a poprawione pole wysyła się tym samym tokenem."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rg", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
+
+    pusty = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": ""})
+    assert "nie może być pusta" in pusty.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
+
+    odp = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
+    assert odp.status_code == 200 and "Reguła #1 dodana" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("dodaj_regule_bankowa")
+def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
+    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
+    pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
+    assert pierwsza.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("usun_regule_bankowa")
+def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Nieznane id reguły odmawia bez zapisu. Gdy reguła o tym id powstanie, ten sam token ją usuwa."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "ru", "regula_id": "1"}
+
+    bez_reguly = klient.post("/bank/regula-usun", data=dane)
+    assert "nie istnieje" in bez_reguly.text
+
+    klient.post(
+        "/bank/regula-dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "wzorzec": "Prowizja za prowadzenie",
+            "rodzaj": "prowizja",
+            "etykieta": "",
+        },
+    )
+    odp = klient.post("/bank/regula-usun", data=dane)
+    assert odp.status_code == 200 and "Reguła #1 usunięta" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
+
+
 def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
     wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
@@ -763,7 +855,7 @@ def test_rozstrzygniecie_rozjazdu_sald_zapisuje_decyzje_bez_przepinania(klient, 
         "/bank/salda-rozstrzygnij",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": TOKEN + "b",
+            "token_operacji": TOKEN + "a",
             "wyciag_id": str(wyciag_id),
             "uzasadnienie": "bank poprawi wyciąg w kolejnym dniu",
         },
@@ -810,7 +902,8 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, c
     assert "wymaga kursu" in bez_kursu.text
     assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
 
-    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "4,2500", "token_operacji": TOKEN + "k2"})
+    # Ten sam token co odmowa: przeglądarka wysyła poprawione pole z formularza, który nie dostaje nowego tokenu.
+    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "4,2500", "token_operacji": TOKEN + "k1"})
 
     assert z_kursem.status_code == 200 and "dopasowana" in z_kursem.text
     assert baza_ksiegowa.execute("SELECT kurs_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "4.2500"
@@ -849,7 +942,7 @@ def test_rozstrzygniecie_zakupu_z_mpp_bierze_odpowiedz_z_formularza(klient, csrf
     assert "podlega MPP" in bez_odpowiedzi.text
     assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
 
-    z_odpowiedzia = klient.post("/bank/rozstrzygnij", data={**dane, "mpp": "nie", "token_operacji": TOKEN + "m2"})
+    z_odpowiedzia = klient.post("/bank/rozstrzygnij", data={**dane, "mpp": "nie", "token_operacji": TOKEN + "m1"})
 
     assert z_odpowiedzia.status_code == 200 and "dopasowana" in z_odpowiedzia.text
     assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == 0

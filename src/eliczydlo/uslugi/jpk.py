@@ -29,7 +29,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
@@ -240,14 +240,19 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
     return WynikPrzeniesieniaUPO(przeniesione=tuple(przeniesione), juz_przeniesione=juz)
 
 
-def zamknij_probe_odrzucona(
-    conn: sqlite3.Connection, okres: str, srodowisko: str, *, kontekst: Kontekst
+def zamknij_probe(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, numer_referencyjny: str, kontekst: Kontekst
 ) -> int:
-    """Serwis: zamyka nierozstrzygniętą próbę wysyłki jako odrzuconą, gdy operator
-    SPRAWDZIŁ w e-Urzędzie Skarbowym, że deklaracja za `okres` nie jest zarejestrowana.
-    Wymaga tego, bo otwarta próba blokuje każdą kolejną wysyłkę za okres i środowisko;
-    zamknięcie bez sprawdzenia mogłoby dać drugą deklarację w urzędzie. Zapis w dzienniku
-    niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    """Serwis: zamyka nierozstrzygniętą próbę wysyłki za `okres` na bramkę `srodowisko` według tego,
+    jak rozstrzygnął ją urząd, sprawdzone przez operatora w e-Urzędzie Skarbowym.
+
+    `numer_referencyjny` podany (po przycięciu) znaczy, że urząd deklarację PRZYJĘŁ pod tym numerem:
+    wynik `wyslane`, a numer trafia do wiersza jako dowód przyjęcia. Pusty znaczy, że deklaracji za
+    `okres` w urzędzie NIE MA: wynik `odrzucone`. Bez rozstrzygnięcia próba blokuje każdą kolejną
+    wysyłkę za okres i środowisko, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację.
+    Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    numer = numer_referencyjny.strip()
+    wynik = "wyslane" if numer else "odrzucone"
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Miesięczny i kwartalny plik mają osobne tabele prób, a za jeden miesiąc składa się jeden z nich.
@@ -264,9 +269,15 @@ def zamknij_probe_odrzucona(
             proba_id = int(wiersz["id"])
             conn.execute(
                 f"UPDATE {tabela} SET zakonczono_ts = "
-                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
-                (proba_id,),
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = ?, numer_referencyjny = ? WHERE id = ?",
+                (wynik, numer or None, proba_id),
             )
+            if numer:
+                potwierdzenie = (
+                    f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
+                )
+            else:
+                potwierdzenie = "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana"
             dziennik.zapisz(
                 conn,
                 operacja="jpk_proba_zamknieta_recznie",
@@ -277,10 +288,7 @@ def zamknij_probe_odrzucona(
                     "srodowisko": srodowisko,
                     "szczegoly": wiersz["szczegoly"],
                 },
-                dane_po={
-                    "wynik": "odrzucone",
-                    "potwierdzenie": "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
-                },
+                dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
             )
     return proba_id
 
@@ -443,6 +451,20 @@ def nierozstrzygnieta_proba(
 # wpłaty — identycznie jak wszystkie sąsiednie pola, bez wyjątku dla VAT-u.
 
 
+def otwarte_proby_wysylki(
+    conn: sqlite3.Connection, okres: str, srodowisko: str
+) -> tuple[str, ...]:
+    """Rodzaje JPK (`JPK_V7M`, `JPK_V7K`), których próba wysyłki za `okres` na bramkę `srodowisko`
+    nie ma wyniku. Pusta krotka znaczy, że nic nie wisi. Okno czyta to przy pokazaniu okresu i po błędzie
+    wysyłki: próba zostaje otwarta, gdy awaria nastąpiła po wysłaniu żądania, a sam wyjątek tego nie mówi."""
+    rodzaje: list[str] = []
+    if nierozstrzygnieta_proba(conn, okres, srodowisko) is not None:
+        rodzaje.append("JPK_V7M")
+    if nierozstrzygnieta_proba(conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k") is not None:
+        rodzaje.append("JPK_V7K")
+    return tuple(rodzaje)
+
+
 @dataclass(frozen=True)
 class WynikWysylkiIZapisu:
     okres: str
@@ -484,6 +506,18 @@ def zwrot_zapisany_v7k(conn: sqlite3.Connection, okres: str) -> str | None:
         return None
     zwrot: str | None = wiersz[0]
     return zwrot
+
+
+def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodzaj: str, okres: str) -> None:
+    """Plik pod tą ścieżką jest starszy niż wpis dziennika, gdy jego nowa treść czeka w `plik_oczekujacy`
+    (zapis po commicie nie udał się albo proces został ubity). Wysłanie wysłałoby poprzedni XML, więc odmowa
+    stoi PRZED wierszem próby: `plik ponow` najpierw zapisuje oczekujące bajty."""
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Nic nie wysłano. Uruchom `eliczydlo plik ponow`, a potem wyślij deklarację ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
 
 
 def _wymagaj_zgodnosci_pliku_v7m(
@@ -584,6 +618,17 @@ def _zamknij_probe_po_bledzie(
             )
 
 
+def _zapisz_numer_referencyjny_probie(
+    conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
+) -> None:
+    """Numer referencyjny z InitUpload trafia do wiersza próby od razu. Próba przerwana później
+    (błąd sieci, wyczerpany budżet odpytywania) zostaje z numerem, a nie z samą treścią błędu."""
+    with transakcja(conn):
+        conn.execute(
+            f"UPDATE {tabele.proba} SET numer_referencyjny = ? WHERE id = ?", (numer, proba_id)
+        )
+
+
 def wyslij_v7m_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -615,8 +660,9 @@ def wyslij_v7m_i_zapisz(
 
     Układ jest więc trzyczęściowy:
 
-    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowa nieznanego
-       środowiska, sprawdzenie nierozstrzygniętej próby i zapis wiersza
+    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowy przed sesją (środowisko,
+       kwota przychodu i dane autoryzujące bramki, `jpk_bramka.sprawdz_przed_sesja`),
+       sprawdzenie nierozstrzygniętej próby i zapis wiersza
        `proba_wysylki_jpk` (migracja 0015). Zatwierdzony ZANIM cokolwiek
        poleci do urzędu, więc proces zabity w locie zostawia wiersz bez
        `zakonczono_ts` — czyli jawne „wyszliśmy i nie wiemy".
@@ -704,6 +750,7 @@ def wyslij_v7m_i_zapisz(
             # przechodzi schemę jeszcze raz, TU, przed wierszem próby.
             # Ten sam walidator co generator (`core.xsd`), nie druga
             # implementacja tej samej reguły.
+            _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7M", okres)
             xml_bytes = sciezka_xml.read_bytes()
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
@@ -719,6 +766,16 @@ def wyslij_v7m_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
+            # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
+            # uzupełnieniu configu nie może zostać ślad blokujący kolejne podejście.
+            jpk_bramka.sprawdz_przed_sesja(
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
+            )
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
                 "VALUES (?, ?, ?)",
@@ -738,6 +795,9 @@ def wyslij_v7m_i_zapisz(
                 # Bajty XML bierze bramka z `xml_bytes`; ścieżka niesie tylko nazwę w
                 # `FileName` i paczce, więc testowa wysyłka ma znacznik `-TEST-` bez kopii pliku.
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
+                na_numer_referencyjny=lambda numer: _zapisz_numer_referencyjny_probie(
+                    conn, _TABELE_V7M, proba_id, numer
+                ),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy transportu (zerwane połączenie, timeout) nie
@@ -903,6 +963,7 @@ def wyslij_v7k_i_zapisz(
             # Ponowna walidacja XSD pliku z dysku, jak w V7M: od generowania do
             # wysyłki plik może się zmienić albo uszkodzić. Odmowa stoi PRZED
             # wierszem próby, bo sesja urzędu nie powstała.
+            _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7K", okres)
             xml_bytes = sciezka_xml.read_bytes()
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"
@@ -918,6 +979,14 @@ def wyslij_v7k_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
+            jpk_bramka.sprawdz_przed_sesja(
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
+            )
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
                 "VALUES (?, ?, ?)",
@@ -934,6 +1003,9 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 client=client,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
+                na_numer_referencyjny=lambda numer: _zapisz_numer_referencyjny_probie(
+                    conn, _TABELE_V7K, proba_id, numer
+                ),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
@@ -1149,7 +1221,13 @@ def generuj_st(
     CLI (`jpk st --rok`) nie woła `jpk.st.generuj` bezpośrednio: plik
     wygenerowany z terminala nie zostawiłby żadnego wpisu w dzienniku."""
     with operacja(conn, kontekst):
-        wynik = jpk_st.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        wynik = jpk_st.generuj(
+            conn,
+            cfg,
+            rok,
+            data_wytworzenia=data_wytworzenia,
+            nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
+        )
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_st",
