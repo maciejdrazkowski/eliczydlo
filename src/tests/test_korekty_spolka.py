@@ -21,7 +21,8 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import FakturyError, KsiegiError
+from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bledy import BankError, FakturyError, KsiegiError
 from eliczydlo.faktury import numeracja, wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury
@@ -1315,6 +1316,40 @@ def test_ponowny_ruch_przy_czynnym_dekrecie_odmawia_i_nic_nie_zmienia(spolka, ks
         == 0
     )
     assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("0")
+
+
+def test_ruch_zaliczki_blokuje_przypisanie_do_faktury_do_storna(spolka, ksef) -> None:
+    """E-3: ZAL 1230,00 zł, korekta na 615,00 zł, zwrot -615,00 z wyciągu (12.04.2027) z czynnym dekretem. Przypisanie tej
+    pozycji do faktury odmawia `bank.pozycja_juz_rozstrzygnieta` przed zapisem: bez przypisania, bez wiersza
+    przydziału, jeden wiersz ruchu. Po stornie dekretu zwrotu wiersz ruchu znika i `sprawdz_niezajeta`, czyli ta sama
+    blokada, którą przechodzi każde rozstrzygnięcie, przestaje odmawiać."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    faktura_id = zal.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(
+        conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-blokuje-przypisanie"
+    )
+    zwrot = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki"), pozycja_id=pozycja_id, faktura_id=faktura_id
+    )
+
+    with pytest.raises(BankError) as blad:
+        bank_dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert "ruch zaliczki" in str(blad.value)
+    assert conn.execute("SELECT faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone() == (None, None)
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
+    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+        (pozycja_id, zwrot.dekret_id)
+    ]
+
+    ksiegi_dziennik.stornuj_czerwonym(
+        conn, dekret_id=zwrot.dekret_id, data_zaksiegowania=date(2027, 4, 13), opis="Storno zwrotu zaliczki z wyciągu"
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+    assert bank_dopasowanie.sprawdz_niezajeta(conn, pozycja_id) is None
 
 
 def test_zwrot_z_zaliczki_odrzuconej_w_ksef_odmawia(spolka, ksef) -> None:
