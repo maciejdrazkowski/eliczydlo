@@ -621,7 +621,8 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
         qtbot.addWidget(ekran)
         assert ekran._przycisk_dodaj.isEnabled()
 
-        ekran.pokaz_procedure_dodania()
+        # Klik, a nie wywołanie slotu: bez podłączenia `clicked` przycisk byłby czynny i nic by nie robił.
+        ekran._przycisk_dodaj.click()
     finally:
         watek.zatrzymaj()
         watek.wait()
