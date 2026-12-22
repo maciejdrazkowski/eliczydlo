@@ -1849,20 +1849,6 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
         )
 
 
-def _przychod_ppk_po_ustaniu_umowy(
-    umowa: UmowaPlacowa, pierwszy: date, *, brutto: Decimal, natura: Decimal, ppk_przychod: Decimal
-) -> bool:
-    """Pozycja niesie tylko przychód PPK z przekazania (brutto 0, bez natury), a umowa skończyła się przed
-    miesiącem należności. Nie ma wynagrodzenia, więc nie ma składek liczonych za cały miesiąc umowy."""
-    return (
-        brutto == 0
-        and natura == 0
-        and ppk_przychod > 0
-        and umowa.obowiazuje_do is not None
-        and umowa.obowiazuje_do < pierwszy
-    )
-
-
 def _sprawdz_dni_przepracowane(
     umowa: UmowaPlacowa,
     dni: int | None,
@@ -2243,8 +2229,8 @@ def _licz_pozycje(
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
         )
-    przychod_ppk_po_ustaniu = samochod is None and _przychod_ppk_po_ustaniu_umowy(
-        umowa, pierwszy, brutto=brutto, natura=natura_kwota, ppk_przychod=ppk_przychod or Decimal(0)
+    przychod_ppk_po_ustaniu = samochod is None and kartoteka.przychod_ppk_po_ustaniu_umowy(
+        umowa.obowiazuje_do, pierwszy, brutto=brutto, natura=natura_kwota, ppk_przychod=ppk_przychod or Decimal(0)
     )
     _sprawdz_dni_przepracowane(
         umowa, dni_przepracowane, pierwszy, ostatni, przychod_ppk_po_ustaniu=przychod_ppk_po_ustaniu
@@ -4953,8 +4939,8 @@ def zatwierdz_liste_plac(
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
                 kod="place.kod",
             )
-        if pozycja.dni_przepracowane is None and not _przychod_ppk_po_ustaniu_umowy(
-            umowa, pierwszy, brutto=pozycja.brutto, natura=pozycja.natura, ppk_przychod=pozycja.ppk_przychod
+        if pozycja.dni_przepracowane is None and not kartoteka.przychod_ppk_po_ustaniu_umowy(
+            umowa.obowiazuje_do, pierwszy, brutto=pozycja.brutto, natura=pozycja.natura, ppk_przychod=pozycja.ppk_przychod
         ):
             _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         po_osobie[umowa.ubezpieczony_id] = (

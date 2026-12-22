@@ -21,6 +21,7 @@ to niedziela, więc termin toru 20-dniowego za 2026-11 wypada 21.12.2026
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -33,6 +34,8 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -395,3 +398,188 @@ def test_wczesniejszy_plik_dra_dostaje_nazwe_nieaktualny(tmp_path, kontekst):
         assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").is_file()
     finally:
         conn.close()
+
+
+# --- przychod PPK po ustaniu umowy i liste robocza (uwagi 2 i 3 recenzji W02, runda 2) ---
+
+
+@pytest.fixture
+def rejestr_2027(monkeypatch):
+    """Stawki FP, FS i FGSP od 1.01.2027 (wartosci z 2026, tylko na potrzeby testu)."""
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def _umowa_do(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst,
+    *,
+    obowiazuje_od: str,
+    obowiazuje_do: str | None,
+    ppk: str = "nie_uczestniczy",
+    pit2: bool = False,
+    wniosek_31c: bool = False,
+) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst=obowiazuje_od,
+        obowiazuje_do_tekst=obowiazuje_do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=pit2,
+        ppk=ppk,
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        wniosek_31c=wniosek_31c,
+    )
+
+
+def _lista_do(cfg: Konfiguracja, conn: sqlite3.Connection, kontekst, *, miesiac: str, wyplata: str, numer: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=wyplata,
+        numer_tekst=numer,
+    )
+
+
+def _stopa_do(cfg: Konfiguracja, conn: sqlite3.Connection, kontekst) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+@pytest.mark.parametrize(
+    "obowiazuje_do, brutto, natura, ppk, oczekiwane",
+    [
+        # Umowa do 31.12.2026, przekazanie PPK 150 zl w styczniu 2027: sam przychod PPK, bez wynagrodzenia.
+        (date(2026, 12, 31), "0", "0", "150", True),
+        # Prawdziwa wyplata po ustaniu umowy: brutto ponad 0, zostaje zwykly obowiazek DRA.
+        (date(2026, 12, 31), "1000", "0", "150", False),
+        # Natura to przychod, od ktorego placi sie skladki, wiec nie jest to sam przychod PPK.
+        (date(2026, 12, 31), "0", "300", "150", False),
+        # Bez przychodu PPK to zwykla pozycja bez wynagrodzenia, nie ta regula.
+        (date(2026, 12, 31), "0", "0", "0", False),
+        # Umowa jeszcze obejmuje miesiąc należności (do 31.01.2027): reguła nie dotyczy.
+        (date(2027, 1, 31), "0", "0", "150", False),
+        # Bez daty końca umowy nie widać, że skończyła się przed miesiącem należności.
+        (None, "0", "0", "150", False),
+    ],
+)
+def test_predykat_przychodu_ppk_po_ustaniu_umowy(obowiazuje_do, brutto, natura, ppk, oczekiwane):
+    wynik = place_kartoteka.przychod_ppk_po_ustaniu_umowy(
+        obowiazuje_do,
+        date(2027, 1, 1),
+        brutto=Decimal(brutto),
+        natura=Decimal(natura),
+        ppk_przychod=Decimal(ppk),
+    )
+    assert wynik is oczekiwane
+
+
+def test_przychod_ppk_po_ustaniu_nie_czyni_platnikiem_ani_nie_wchodzi_do_rca(
+    tmp_path, conn, kontekst, rejestr_2027
+):
+    """Umowa do 31.12.2026 z PIT-2 i wnioskiem z art. 31c. Grudniowa wyplata 10 000 zl, wplata PPK pracodawcy
+    1,5 % = 150 zl przekazana 10.01.2027 wchodzi do listy stycznia jako przychod PPK pozycji z brutto 0.
+    Od 1.01.2027 nie ma juz umowy ani wynagrodzenia: DRA za styczen nie jest wymagana, Skrzynka nie ma terminu
+    15.02.2027, a RCA nie ma osoby, bo 150 zl przychodu PPK nie tworzy skladek."""
+    cfg = _cfg(tmp_path)
+    _stopa_do(cfg, conn, kontekst)
+    umowa_id = _umowa_do(
+        cfg, conn, kontekst, obowiazuje_od="2026-01-01", obowiazuje_do="2026-12-31",
+        ppk="uczestniczy", pit2=True, wniosek_31c=True,
+    )
+    grudzien = _lista_do(cfg, conn, kontekst, miesiac="2026-12", wyplata="2026-12-31", numer="12/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=grudzien, umowa_id=umowa_id, brutto_tekst="10000"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=grudzien, dzisiaj=date(2026, 12, 31))
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=grudzien, data_tekst="2027-01-10"
+    )
+    styczen = _lista_do(cfg, conn, kontekst, miesiac="2027-01", wyplata="2027-01-29", numer="1/2027")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=styczen, umowa_id=umowa_id, brutto_tekst="0"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=styczen, dzisiaj=date(2027, 1, 29))
+
+    assert place_kartoteka.czy_platnik_skladek(conn, "2027-01") is False
+    assert uslugi_zus.wymog_dra_rca(conn, "2027-01").wymagana is False
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2027-01") is False
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj=date(2027, 1, 16))
+    assert _terminy_dra(terminy) == [], [t.opis for t in terminy]
+    zbiory, fp_fs, fgsp = uslugi_zus._zbierz_osoby(conn, [place_lista.odczytaj_liste(conn, styczen)])
+    assert zbiory == {}
+    assert (fp_fs, fgsp) == (Decimal("0"), Decimal("0"))
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=date(2027, 2, 1))
+    assert odmowa.value.kod == "zus.dra_rca_brak_osob"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
+
+
+def test_lista_robocza_z_wyplata_po_ustaniu_umowy_daje_termin_i_odmowe_dra(
+    tmp_path, conn, kontekst, rejestr_2027
+):
+    """Umowa skonczyla sie 31.12.2026. Lista za grudzien z wyplata 10.01.2027 jest jeszcze robocza i niesie
+    6000 zl brutto. Wyplata w styczniu wymaga DRA za styczen, wiec w Skrzynce jest termin 15.02.2027 (poniedzialek),
+    a DRA odmawia z powodem, ze lista jest robocza. Predykat dla zatwierdzonych list (domyslny) nadal daje False,
+    wiec kwoty i zalegloci z zatwierdzonych list sie nie zmieniaja."""
+    cfg = _cfg(tmp_path)
+    _stopa_do(cfg, conn, kontekst)
+    umowa_id = _umowa_do(cfg, conn, kontekst, obowiazuje_od="2026-10-01", obowiazuje_do="2026-12-31")
+    grudzien = _lista_do(cfg, conn, kontekst, miesiac="2026-12", wyplata="2027-01-10", numer="12/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=grudzien, umowa_id=umowa_id, brutto_tekst="6000,00"
+    )
+
+    assert place_kartoteka.czy_platnik_skladek(conn, "2027-01") is False
+    assert place_kartoteka.czy_platnik_skladek(conn, "2027-01", z_roboczymi=True) is True
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2027-01") is False
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj=date(2027, 1, 16))
+    assert [t.data for t in _terminy_dra(terminy)] == [date(2027, 2, 15)], [t.opis for t in terminy]
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=date(2027, 2, 1))
+    assert odmowa.value.kod == "zus.dra_rca_lista_robocza"
+    assert "robocza" in str(odmowa.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
+
+
+def test_dra_wlasciciela_jdg_odmawia_przy_roboczej_liscie_platnika(tmp_path, conn, kontekst):
+    """JDG: umowa skonczyla sie 30.11.2026, a lista za listopad (wyplata 10.12.2026) jest robocza z 6000 zl brutto.
+    Predykat dla zatwierdzonych list jest False, a robocza lista czyni DRA platnika wymagana, wiec deklaracja
+    wlasciciela za grudzien odmawia z kodem listy roboczej, zamiast wysylac plik bez osob z tej listy."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _stopa_do(cfg, conn, kontekst)
+    umowa_id = _umowa_do(cfg, conn, kontekst, obowiazuje_od="2026-10-01", obowiazuje_do="2026-11-30")
+    listopad = _lista_do(cfg, conn, kontekst, miesiac="2026-11", wyplata="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=listopad, umowa_id=umowa_id, brutto_tekst="6000,00"
+    )
+    assert place_kartoteka.czy_platnik_skladek(conn, "2026-12") is False
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=date(2026, 12, 21))
+    assert odmowa.value.kod == "zus.dra_rca_lista_robocza"
+    assert not (
+        cfg.sciezka("biezace") / "2026" / "zus" / "2026-12-dra-01-kedu.xml"
+    ).exists()

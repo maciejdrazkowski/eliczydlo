@@ -1748,7 +1748,7 @@ def _reguly_dra(
     )[0]
     pierwszy = termin.data_ustawowa.replace(day=1)
     okres = _okres_z_daty(pierwszy - timedelta(days=1))
-    dotyczy = place_kartoteka.czy_platnik_skladek(conn, okres)
+    dotyczy = place_kartoteka.czy_platnik_skladek(conn, okres, z_roboczymi=True)
     return () if dotyczy is False else (regula,)
 
 

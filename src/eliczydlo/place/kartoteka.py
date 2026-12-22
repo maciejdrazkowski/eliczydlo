@@ -609,7 +609,23 @@ def umowy_w_miesiacu(conn: sqlite3.Connection, okres: str) -> list[UmowaPlacowa]
     return [_z_wiersza(conn, w) for w in wiersze]
 
 
-def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
+def przychod_ppk_po_ustaniu_umowy(
+    obowiazuje_do: date | None, pierwszy: date, *, brutto: Decimal, natura: Decimal, ppk_przychod: Decimal
+) -> bool:
+    """Pozycja niesie tylko przychód PPK z przekazania (brutto 0, bez natury), a umowa skończyła się przed
+    miesiącem należności `pierwszy`. Nie ma wynagrodzenia, więc nie ma składek liczonych za cały miesiąc umowy
+    i pozycja nie czyni płatnikiem ani nie wchodzi do RCA. Ten predykat jest jeden dla zapisu pozycji,
+    `czy_platnik_skladek` i zbioru osób DRA/RCA."""
+    return (
+        brutto == 0
+        and natura == 0
+        and ppk_przychod > 0
+        and obowiazuje_do is not None
+        and obowiazuje_do < pierwszy
+    )
+
+
+def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bool = False) -> bool:
     """Czy w tym miesiącu płatnik ma kogoś do zgłoszenia w DRA.
 
     True, gdy umowa z kodem tytułu nachodzi na miesiąc albo zatwierdzona lista z pozycją z kodem
@@ -618,21 +634,43 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
     umowy). Nieodpłatne powołanie (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego
     tytuł żyje w `okres_ubezpieczenia`, nie tutaj.
 
+    Pozycja z samym przychodem PPK po ustaniu umowy (`przychod_ppk_po_ustaniu_umowy`) nie czyni płatnikiem.
+    Listy robocze liczą się tylko z `z_roboczymi=True`: tak liczy termin DRA w Skrzynce i odmowę DRA z powodem,
+    że lista jest robocza. Kwoty, zaległości i stopa idą z zatwierdzonych list, więc reszta wołających zostaje
+    przy domyślnym `False`.
+
     Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
     dalej są zgłaszane przez płatnika."""
     pierwszy, ostatni = granice_miesiaca(okres)
-    wiersz = conn.execute(
+    umowa = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
-        "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? "
-        "UNION ALL "
-        "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "WHERE l.status = 'zatwierdzona' AND p.kod_tytulu IS NOT NULL "
-        "AND substr(l.data_wyplaty, 1, 7) = ? "
-        "LIMIT 1",
-        (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat(), okres),
+        "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
+        (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),
     ).fetchone()
-    return wiersz is not None
+    if umowa is not None:
+        return True
+    stany = ("zatwierdzona", "roboczy") if z_roboczymi else ("zatwierdzona",)
+    pozycje = conn.execute(
+        "SELECT p.brutto, p.natura, p.ppk_przychod, l.miesiac_naleznosci, u.obowiazuje_do "
+        "FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "LEFT JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        f"WHERE l.status IN ({', '.join('?' * len(stany))}) AND p.kod_tytulu IS NOT NULL "
+        "AND substr(l.data_wyplaty, 1, 7) = ?",
+        (*stany, okres),
+    ).fetchall()
+    for brutto, natura, ppk, miesiac_naleznosci, obowiazuje_do in pozycje:
+        if przychod_ppk_po_ustaniu_umowy(
+            None if obowiazuje_do is None else date.fromisoformat(obowiazuje_do),
+            granice_miesiaca(miesiac_naleznosci)[0],
+            brutto=Decimal(str(brutto)),
+            natura=Decimal(str(natura)),
+            ppk_przychod=Decimal(str(ppk)),
+        ):
+            continue
+        return True
+    return False
 
 
 def wstaw_umowe(

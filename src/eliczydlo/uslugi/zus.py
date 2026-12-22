@@ -251,6 +251,12 @@ def dra_kedu(
                 "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
+        if place_kartoteka.czy_platnik_skladek(conn, okres, z_roboczymi=True):
+            raise NieprawidloweDaneError(
+                f"Za wypłaty w {okres} jest lista robocza z osobami zgłaszanymi przez płatnika. Zatwierdź ją "
+                "i złóż DRA z osobami (`zus dra-rca-kedu`); ta deklaracja za ten miesiąc nie powstanie.",
+                kod="zus.dra_rca_lista_robocza",
+            )
         return _dra_kedu_zapisz(
             cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, ostatnia=ostatnia, korekta=korekta
         )
@@ -808,9 +814,10 @@ def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
     """Wymagana DRA z osobami zgłoszonymi, gdy umowa z kodem tytułu nachodzi na
     `okres` (`place_kartoteka.czy_platnik_skladek`, ta sama reguła, którą `dra_kedu`
     odmawia przy osobach). Bez takiej umowy nie ma kogo zgłaszać: nieodpłatne
-    powołanie i właściciel JDG bez pracowników nie liczą się w RCA."""
+    powołanie i właściciel JDG bez pracowników nie liczą się w RCA. Lista robocza z wypłatą w `okres`
+    też czyni DRA wymaganą: wtedy `dra_rca_kedu_platnika` odmawia z powodem "lista robocza"."""
     kedu.sprawdz_format_okresu(okres)
-    if place_kartoteka.czy_platnik_skladek(conn, okres):
+    if place_kartoteka.czy_platnik_skladek(conn, okres, z_roboczymi=True):
         return WymogDraRca(
             okres=okres,
             wymagana=True,
@@ -952,6 +959,7 @@ def _zbierz_osoby(
     fgsp = _ZERO
     przed_0268: list[str] = []
     for lista in zatwierdzone:
+        pierwszy = place_kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0]
         for pozycja in place_lista.pozycje_listy(conn, lista.id):
             umowa = place_kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
             if umowa is None:
@@ -959,6 +967,15 @@ def _zbierz_osoby(
                     f"Pozycja {pozycja.id} wskazuje nieistniejącą umowę.",
                     kod="zus.dra_rca_brak_umowy",
                 )
+            if place_kartoteka.przychod_ppk_po_ustaniu_umowy(
+                umowa.obowiazuje_do,
+                pierwszy,
+                brutto=pozycja.brutto,
+                natura=pozycja.natura,
+                ppk_przychod=pozycja.ppk_przychod,
+            ):
+                # Sam przychód PPK z przekazania po ustaniu umowy nie czyni płatnikiem i nie wchodzi do DRA ani RCA.
+                continue
             if pozycja.kod_tytulu is not None and umowa.kod_tytulu is None:
                 # Student do 26 lat: od migracji 0268 jego umowa nie ma kodu, a pozycja zatwierdzona wcześniej
                 # niesie składki ze starego zakresu. Zatwierdzonej listy program nie przelicza, więc takiej pozycji
