@@ -162,7 +162,56 @@ def test_zmiana_adresu_nie_kasuje_malzonka_i_zapisuje_stan_przed_i_po(jdg):
     assert wpisy[0][0] is None
     przed, po = json.loads(wpisy[1][0]), json.loads(wpisy[1][1])
     assert (przed["nr_domu"], po["nr_domu"]) == ("1", "2")
-    assert przed["malzonek_nip"] == po["malzonek_nip"] == pesel_malzonka
+    # Dane osób nie idą do dziennika (zasada z `_DANE_OSOB_W_PIT36`): ani PESEL-u, ani imienia, nazwiska, daty urodzenia.
+    for dane in (przed, po):
+        assert dane["malzonek"] == "jest"
+        assert not {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"} & dane.keys()
+        assert pesel_malzonka not in json.dumps(dane)
+        assert "Anna" not in json.dumps(dane)
+        assert "1982-03-04" not in json.dumps(dane)
+    assert przed["malzonek_przychod"] == po["malzonek_przychod"] == "12000,00"
+    assert "malzonek_zmieniony" not in po
+
+
+def test_dziennik_po_zapisie_ma_stan_cywilny_i_kwoty_osobno_bez_danych_osob(jdg):
+    """Wpis w dzienniku powstaje po obu zapisach (adres, małżonek, rozliczenie) i niesie to, co się zmieniło: stan
+    cywilny i kwoty małżonka osobno. Zmiana tylko imienia małżonka daje `malzonek_zmieniony`, a samego imienia
+    w wpisie nie ma."""
+    cfg, conn = jdg
+    adres = dict(
+        wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo", miejscowosc="Testowo",
+        kod_pocztowy="00-001", ulica="Testowa", nr_lokalu="", nr_domu="1",
+    )
+    malzonek = dict(
+        malzonek_nip="80010100109", malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+        malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+    )
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, **adres, **malzonek)
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, 2026, **adres, **{**malzonek, "malzonek_imie": "Ewa"},
+        stan_cywilny="malzenstwo_caly_rok",
+        malzonek_osobno_dochod="1000,00",
+        malzonek_osobno_skladki_spoleczne="100,00",
+    )
+
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
+        ("dane_pit36_zapisane",),
+    ).fetchall()
+    assert len(wpisy) == 2
+    przed, po = json.loads(wpisy[1][0]), json.loads(wpisy[1][1])
+    assert przed["stan_cywilny"] == ""
+    assert po["stan_cywilny"] == "malzenstwo_caly_rok"
+    assert "malzonek_osobno_dochod" not in przed
+    assert po["malzonek_osobno_dochod"] == "1000,00"
+    assert po["malzonek_osobno_skladki_spoleczne"] == "100,00"
+    assert "malzonek_zmieniony" not in przed
+    assert po["malzonek_zmieniony"] == "tak"
+    for dane in (przed, po):
+        assert not {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"} & dane.keys()
+        for tekst in ("80010100109", "Anna", "Ewa", "1982-03-04"):
+            assert tekst not in json.dumps(dane)
 
 
 def pola_malzonka(pola: dict[str, str]) -> dict[str, str]:

@@ -4798,6 +4798,44 @@ def _rozliczenie_z_napisow(
     return stan, osobno
 
 
+#: Pola zeznania PIT-36, których dziennik nie bierze: identyfikator (PESEL albo NIP), imię, nazwisko i datę
+#: urodzenia małżonka. Zasada jak w `_DANE_OSOB_W_ULGACH`: dane osób zostają w tabelach, dziennik ma adres i kwoty.
+_DANE_OSOB_W_PIT36 = frozenset(
+    {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"}
+)
+
+
+def _do_dziennika_pit36(pola: dict[str, str]) -> dict[str, str]:
+    """Pola zeznania do dziennika: bez danych osób (zob. `_DANE_OSOB_W_PIT36`). Znacznik `malzonek`
+    (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
+    if not pola:
+        return {}
+    bez_osob = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36}
+    bez_osob["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
+    return bez_osob
+
+
+def _zapisz_dziennik_pit36(
+    conn: sqlite3.Connection, rok: int, przed: dict[str, str], po: dict[str, str]
+) -> None:
+    """Ślad zmiany zeznania PIT-36 za `rok`. Wołane po obu zapisach w tej samej transakcji, więc w dzienniku
+    jest stan cywilny i kwoty małżonka osobno. `malzonek_zmieniony` (`tak`) w `dane_po` znaczy, że małżonek
+    był wpisany przed i po zmianie, a jego dane osobowe (bez wpisu do dziennika) się różnią."""
+    obecny = "malzonek_przychod" in przed and "malzonek_przychod" in po
+    zmieniony = obecny and any(przed.get(k) != po.get(k) for k in _DANE_OSOB_W_PIT36)
+    dane_po = _do_dziennika_pit36(po)
+    if zmieniony:
+        dane_po["malzonek_zmieniony"] = "tak"
+    dziennik.zapisz(
+        conn,
+        operacja="dane_pit36_zapisane",
+        encja="zeznanie_pit36_dane",
+        encja_id=rok,
+        dane_przed=_do_dziennika_pit36(przed) or None,
+        dane_po=dane_po or None,
+    )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4809,7 +4847,8 @@ def zapisz_dane_pit36(
     """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
     małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
-    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
+    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`). Ślad w dzienniku pisze
+    `zapisz_dane_pit36_z_napisow`, bo to ono zapisuje też stan cywilny i kwoty osobno."""
     uslugi_kpir.wymagaj_kpir(cfg)
     _sprawdz_dane_pit36(adres, malzonek)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
@@ -4821,18 +4860,7 @@ def zapisz_dane_pit36(
     if malzonek is not None and malzonek.sposob_zaliczek is not None:
         _sprawdz_sposob_malzonka(malzonek.sposob_zaliczek)
     with transakcja(conn):
-        przed = _pola_zapisanych_pit36(conn, rok)
         pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
-        # Zapis zastępuje cały wiersz roku. Dziennik trzyma stan sprzed zmiany i po niej, żeby zmiana adresu
-        # nie kasowała małżonka bez śladu.
-        dziennik.zapisz(
-            conn,
-            operacja="dane_pit36_zapisane",
-            encja="zeznanie_pit36_dane",
-            encja_id=rok,
-            dane_przed=przed or None,
-            dane_po=_pola_zapisanych_pit36(conn, rok),
-        )
 
 
 def zapisz_dane_pit36_z_napisow(
@@ -4955,8 +4983,10 @@ def zapisz_dane_pit36_z_napisow(
         usun_malzonka_osobno=usun_malzonka_osobno,
     )
     with transakcja(conn):
+        przed = _pola_zapisanych_pit36(conn, rok)
         zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
         pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)
+        _zapisz_dziennik_pit36(conn, rok, przed, _pola_zapisanych_pit36(conn, rok))
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
