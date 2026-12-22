@@ -29,6 +29,8 @@ def _wpis(**zmiany):
     dane = dict(
         rodzaj="dywidenda",
         rok_obrotowy=2026,
+        poczatek_roku=date(2026, 1, 1),
+        koniec_roku=date(2026, 12, 31),
         uchwala=UCHWALA,
         dzien_dywidendy=date(2027, 7, 1),
         podstawa_zaliczki_grosze=None,
@@ -47,7 +49,9 @@ def test_dywidenda_z_uchwaly_i_wyplaty_przechodzi_kontrole():
 def test_dywidenda_za_rok_ktory_trwa_odmawia_mimo_poprawnej_wyplaty():
     # Uchwała 30.06.2027 zapada w trwającym roku 2027, a nie po 31.12.2027 (KSH art. 231 § 1).
     with pytest.raises(NieprawidloweDaneError) as blad:
-        podatki_dywidenda.sprawdz_wpis(**_wpis(rok_obrotowy=2027))
+        podatki_dywidenda.sprawdz_wpis(
+            **_wpis(rok_obrotowy=2027, poczatek_roku=date(2027, 1, 1), koniec_roku=date(2027, 12, 31))
+        )
     assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
 
 
@@ -58,7 +62,10 @@ def test_dywidenda_uchwalona_po_koncu_roku_obrotowego_przechodzi():
 
 def test_zaliczka_za_rok_ktory_trwa_przechodzi_do_polowy_podstawy():
     # Zaliczka 10 000 zł przy podstawie 20 000 zł: dokładnie połowa, dozwolona w trakcie roku (KSH art. 194, 195 § 1).
-    wpis = _wpis(rodzaj="zaliczka", rok_obrotowy=2027, dzien_dywidendy=None, podstawa_zaliczki_grosze=2_000_000)
+    wpis = _wpis(
+        rodzaj="zaliczka", rok_obrotowy=2027, poczatek_roku=date(2027, 1, 1), koniec_roku=date(2027, 12, 31),
+        dzien_dywidendy=None, podstawa_zaliczki_grosze=2_000_000,
+    )
     assert podatki_dywidenda.sprawdz_wpis(**wpis) == date(2027, 7, 15)
 
 
@@ -268,3 +275,46 @@ def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_nie_zgaduje():
 def test_nieznany_kierunek_pozyczki_odmawia():
     with pytest.raises(ValueError, match="nieznany kierunek"):
         pcc.rozstrzygnij_pozyczke_wspolnika("kto-wie")
+
+
+# Okres 1.07.2026 do 30.06.2027 wpisany jako rok 2026 (pierwszy rok spółki). Koniec okresu to 30.06.2027, nie 31.12.2026.
+_OKRES_PIERWSZY = dict(poczatek_roku=date(2026, 7, 1), koniec_roku=date(2027, 6, 30))
+
+
+def test_uchwala_w_dniu_konca_okresu_odmawia_i_komunikat_podaje_okres():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_dywidenda.sprawdz_wpis(
+            **_wpis(
+                **_OKRES_PIERWSZY, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 6, 30),
+                data_wyplaty=date(2027, 6, 30),
+            )
+        )
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+    assert "Okres ksiąg za ten rok trwa od 01.07.2026 do 30.06.2027." in str(blad.value)
+
+
+def test_uchwala_dzien_po_koncu_okresu_przechodzi():
+    wpis = _wpis(
+        **_OKRES_PIERWSZY, uchwala=date(2027, 7, 1), dzien_dywidendy=date(2027, 7, 1), data_wyplaty=date(2027, 7, 15),
+    )
+    assert podatki_dywidenda.sprawdz_wpis(**wpis) == date(2027, 7, 15)
+
+
+def test_brak_ksiag_odmawia_z_przyjetym_koniecem_roku_31_12():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_dywidenda.sprawdz_wpis(
+            **_wpis(
+                poczatek_roku=None, koniec_roku=date(2026, 12, 31), uchwala=date(2026, 12, 31),
+                dzien_dywidendy=date(2026, 12, 31), data_wyplaty=date(2026, 12, 31),
+            )
+        )
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+    assert "Ksiąg za rok obrotowy 2026 nie ma, więc przyjęto koniec roku 31.12.2026." in str(blad.value)
+
+
+def test_zaliczka_w_trakcie_okresu_przechodzi_mimo_uchwaly_przed_koncem():
+    wpis = _wpis(
+        rodzaj="zaliczka", **_OKRES_PIERWSZY, uchwala=date(2027, 3, 15), dzien_dywidendy=None,
+        data_wyplaty=date(2027, 3, 15), kwota_grosze=1_000_000, podstawa_zaliczki_grosze=2_000_000,
+    )
+    assert podatki_dywidenda.sprawdz_wpis(**wpis) == date(2027, 3, 15)

@@ -490,12 +490,13 @@ class EkranDeklaracjePlace(QWidget):
     def _pokaz_dywidende(self, wynik: WynikDywidendy) -> None:
         wpis = self._wpis_dywidendy
         assert wpis is not None, "wynik dywidendy bez wpisu"
+        okres = f" {wynik.okres_opis}" if wynik.okres_opis else ""
         ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         self._werdykt_wyniku.setText(
             f"Zapisano wypłatę ({wynik.rodzaj}) za rok obrotowy {wpis['rok_obrotowy']}: "
             f"podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
-            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{ostrzezenia}"
+            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{okres}{ostrzezenia}"
         )
 
     def _pokaz_odsetki(self, wynik: WynikOdsetek) -> None:
@@ -859,7 +860,7 @@ class EkranDeklaracjePlace(QWidget):
     def _dywidenda(self) -> None:
         # Rok obrotowy pyta samo okno: karta „Rok podatkowy” służy PIT-4R, PIT-8AR i PIT-11, a dywidendę wypłaca się w innym roku.
         pola = (
-            ("Rok obrotowy, za który zysk (RRRR):", "rok_obrotowy"),
+            ("Rok, w którym kończy się rok obrotowy (RRRR):", "rok_obrotowy"),
             ("Rodzaj (dywidenda albo zaliczka):", "rodzaj"),
             ("Wspólnik:", "wspolnik"),
             ("Dzień uchwały (RRRR-MM-DD):", "uchwala"),
@@ -877,7 +878,8 @@ class EkranDeklaracjePlace(QWidget):
         rok_obrotowy = wpisane["rok_obrotowy"].strip()
         if not (rok_obrotowy.isdigit() and len(rok_obrotowy) == 4):
             QMessageBox.warning(
-                self, "Dywidenda", "Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
+                self, "Dywidenda",
+                "Rok, w którym kończy się rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
             )
             return
         try:
