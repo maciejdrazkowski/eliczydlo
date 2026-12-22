@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import formularz with context %}
 {% block tytul %}OSS{% endblock %}
 {% block podtytul %}<p class="podtytul">Procedura OSS przy sprzedaży na odległość do konsumentów w innych państwach UE (art. 130a-130d ustawy o VAT). Program niczego nie wysyła.</p>{% endblock %}
 {% block tresc %}
@@ -19,13 +20,12 @@
 <section aria-labelledby="naglowek-rejestracja">
   <div class="karta-naglowek"><h2 id="naglowek-rejestracja">Zgłoszenie do procedury</h2></div>
   <p class="podtytul">Jedna rejestracja na podmiot. Zgłoszenie składa się w e-Urzędzie Skarbowym; program tylko zapisuje datę.</p>
-  <form method="post" action="/oss/rejestracja">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_rejestracja }}">
+  {% call formularz("/oss/rejestracja", "wynik-oss-rejestracja", token_rejestracja, "Zarejestruj w OSS") %}
     <label for="rejestracja-oss">Od dnia (RRRR-MM-DD)</label>
     <input type="text" id="rejestracja-oss" name="data_rejestracji" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
-    <button type="submit">Zarejestruj w OSS</button>
-  </form>
+    <label for="potwierdzenie-rejestracji-oss">Potwierdzenie: wpisz dokładnie „ZAREJESTRUJ OSS OD” i datę z pola powyżej</label>
+    <input type="text" id="potwierdzenie-rejestracji-oss" name="potwierdzenie" required autocomplete="off">
+  {% endcall %}
 </section>
 
 <section aria-labelledby="naglowek-korekta">

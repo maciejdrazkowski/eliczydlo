@@ -69,17 +69,55 @@ def test_rejestracja_zapisuje_date_i_drugi_raz_odmawia(klient, konto, zegar, ust
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/rejestracja",
-        data={"csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01"},
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-12-01",
+        },
     )
     assert "Rejestracja w OSS od 2026-12-01 zapisana." in odp.text
     assert baza_ksiegowa.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2026-12-01",)]
 
     odp = klient.post(
         "/oss/rejestracja",
-        data={"csrf": csrf, "token_operacji": "token-oss-drugi-0123456789", "data_rejestracji": "2027-01-01"},
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-drugi-0123456789", "data_rejestracji": "2027-01-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2027-01-01",
+        },
     )
     assert "Podatnik jest już zarejestrowany w OSS" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_rejestracja").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zarejestruj_oss")
+def test_rejestracja_bez_potwierdzenia_odmawia_i_poprawiona_wykonuje_sie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Brak potwierdzenia i potwierdzenie z inną datą to odmowa bez zapisu. Ta sama operacja (ten sam token)
+    po poprawieniu wykonuje się: odmowa nie zamyka tokenu."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/rejestracja",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2027-01-01", "potwierdzenie": ""},
+    )
+    assert "Potwierdzenie nie zgadza się" in odp.text
+    odp = klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2027-01-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-01-01",
+        },
+    )
+    assert "Potwierdzenie nie zgadza się" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_rejestracja").fetchone()[0] == 0
+    odp = klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2027-01-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2027-01-01",
+        },
+    )
+    assert "Rejestracja w OSS od 2027-01-01 zapisana." in odp.text
+    assert baza_ksiegowa.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2027-01-01",)]
 
 
 @pokrywa_mutacje("korekta_rejestracji_oss")
@@ -87,7 +125,10 @@ def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, u
     csrf = zaloguj(klient, zegar)
     klient.post(
         "/oss/rejestracja",
-        data={"csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01"},
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-12-01",
+        },
     )
     odp = klient.post(
         "/oss/korekta",

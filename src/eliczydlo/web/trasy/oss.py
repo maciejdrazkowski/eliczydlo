@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import OssError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.akcje import potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 
@@ -146,9 +146,15 @@ def oss(
 
 @router.post(f"{EKRAN.sciezka}/rejestracja")
 def rejestracja(
-    request: Request, token_operacji: str = Form(""), data_rejestracji: str = Form("")
+    request: Request,
+    token_operacji: str = Form(""),
+    data_rejestracji: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
+        # Data rejestracji decyduje, od kiedy sprzedaż do konsumentów w UE idzie w kraju konsumenta, więc
+        # zapis idzie dopiero po wpisaniu tej daty w potwierdzeniu (tak jak w oknie).
+        potwierdz(potwierdzenie, f"ZAREJESTRUJ OSS OD {data_rejestracji.strip()}")
         polecenia.zarejestruj_oss(
             kon.cfg, kon.conn, data_rejestracji=data_rejestracji, kontekst=kon.kontekst("oss: rejestracja")
         )
@@ -162,6 +168,8 @@ def rejestracja(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-oss-rejestracja",
     )
 
 
