@@ -142,6 +142,17 @@ def _pasujace_wiersze(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWyka
     return pasujace
 
 
+def wiersze_wykazu(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWykazu]:
+    """Wiersze Wykazu pasujące do symbolu, a pusta lista, gdy Wykaz symbolu nie zna albo nie
+    obowiązuje na dzień. Wtedy nie ma z czym porównać stawki podanej wprost, więc to nie odmowa."""
+    try:
+        return _pasujace_wiersze(kst, na_dzien)
+    except KpirError as blad:
+        if blad.kod == "kpir.kst_bez_stawki":
+            return []
+        raise
+
+
 def _zwezony(w: rejestr_regul.WierszWykazu, symbol: str) -> bool:
     """Czy wiersz daje odmowę bez stawki wprost dla tego symbolu. Wiersz z `reszta` (2, 46, 47)
     obejmuje resztę rodzaju, więc dla dłuższego symbolu pod nim jest zwykłą stawką. Odmawia tylko,

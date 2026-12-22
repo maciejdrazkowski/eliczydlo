@@ -147,6 +147,56 @@ def _sprawdz_rodzaj_stawki(
             )
 
 
+def _sprawdz_stawke_wykazu(
+    kst: str,
+    data_przyjecia: date,
+    podana: Decimal | None,
+    stawka: Decimal,
+    metoda: str,
+    uzywany: bool,
+    rodzaj_skladnika: str | None,
+) -> None:
+    """Stawka podana wprost przy nowym środku z symbolem w Wykazie nie może być wyższa od Wykazu:
+    podwyższenie z art. 22i ust. 2 wymaga przypadku, którego przy przyjęciu program nie wybiera za
+    podatnika. Degresywna idzie od stawki z Wykazu (art. 22k ust. 1). Używany środek (art. 22j)
+    i WNiP (art. 22m) mają stawkę indywidualną, więc tej reguły nie dotyczą."""
+    if podana is None or uzywany or rodzaj_skladnika == "wnip" or metoda == "jednorazowa":
+        return
+    wiersze = kst_slownik.wiersze_wykazu(kst, data_przyjecia)
+    if not wiersze:
+        return
+    dopuszczalne = {w.stawka for w in wiersze}
+    if stawka > max(dopuszczalne):
+        raise KpirError(
+            f"Stawka {_procent_tekst(stawka)} jest wyższa niż stawka z Wykazu dla KŚT {kst!r} "
+            f"({_procent_tekst(max(dopuszczalne))}). Podwyższenie wymaga przypadku z art. 22i ust. 2 "
+            "ustawy o PIT, którego program nie wybiera za podatnika. Przyjmij według Wykazu, a stawkę "
+            "podwyższ zmianą na rok (art. 22i ust. 9).",
+            kod="kpir.stawka_wyzsza_niz_wykaz",
+        )
+    if metoda == "degresywna" and stawka not in dopuszczalne:
+        raise KpirError(
+            f"Odpis degresywny liczy się od stawki z Wykazu dla KŚT {kst!r} (art. 22k ust. 1 ustawy o PIT), "
+            f"a podana stawka {_procent_tekst(stawka)} do niej nie należy. Podaj stawkę z Wykazu albo metodę "
+            "liniową.",
+            kod="kpir.degresywna_nie_z_wykazu",
+        )
+
+
+def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool) -> None:
+    """Grupa 1 KŚT to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne,
+    a symbol KŚT tego nie mówi (Wykaz zna budynki i lokale niemieszkalne, pozycje 10 i 121). Program
+    nie zgaduje, więc bez potwierdzenia odmawia."""
+    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1":
+        return
+    raise KpirError(
+        "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
+        "Symbol KŚT tego nie mówi: potwierdź, że składnik nie jest budynkiem ani lokalem mieszkalnym "
+        "(--potwierdzam-niemieszkalny).",
+        kod="kpir.budynek_bez_potwierdzenia",
+    )
+
+
 def przyjmij_srodek_trwaly(
     conn: sqlite3.Connection,
     nazwa: str,
@@ -167,8 +217,12 @@ def przyjmij_srodek_trwaly(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
+    potwierdzam_niemieszkalny: bool = False,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
+
+    `potwierdzam_niemieszkalny`: składnik z grupy 1 KŚT (budynki i lokale) przyjmuje się tylko,
+    gdy podatnik potwierdzi, że nie jest to budynek ani lokal mieszkalny (art. 22c pkt 2).
 
     `kurs_euro`: średni kurs euro z art. 22k ust. 12 (dzień roboczy października roku
     poprzedzającego przyjęcie). Wymagany przy metodzie jednorazowej, bo od niego zależy
@@ -253,12 +307,12 @@ def przyjmij_srodek_trwaly(
         stawka = stawka_amortyzacji_roczna
     if not (Decimal("0") < stawka <= Decimal("1")):
         raise ValueError("Stawka amortyzacji roczna musi być w przedziale (0, 1].")
-    if metoda == "jednorazowa" and rodzaj_skladnika == "wnip":
-        # Art. 22k ust. 7 dotyczy wyłącznie środków trwałych. Odpis jednorazowy WNiP do 10 000 zł
-        # wynika z art. 22f ust. 3, poza tą ewidencją, więc program go nie księguje.
+    if rodzaj_skladnika == "wnip" and metoda != "liniowa":
+        # Art. 22k ust. 1 i 7 dotyczą maszyn, urządzeń i środków transportu, a odpis jednorazowy WNiP
+        # do 10 000 zł wynika z art. 22f ust. 3, poza tą ewidencją. Dla WNiP zostaje metoda liniowa.
         raise KpirError(
-            "Jednorazowy odpis dotyczy środków trwałych (art. 22k ust. 7 ustawy o PIT), nie WNiP. "
-            "Dla WNiP wybierz metodę liniową.",
+            f"Metoda {metoda!r} dotyczy maszyn, urządzeń i środków transportu (art. 22k ust. 1 i 7 ustawy "
+            "o PIT), nie WNiP. Dla WNiP wybierz metodę liniową.",
             kod="kpir.metoda_niedozwolona",
         )
     if kst_slownik.grunt_bez_wykazu(kst):
@@ -268,6 +322,8 @@ def przyjmij_srodek_trwaly(
             kod="kpir.grunt_nieamortyzowany",
         )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
+    _sprawdz_stawke_wykazu(kst, data_przyjecia, stawka_amortyzacji_roczna, stawka, metoda, uzywany, rodzaj_skladnika)
+    _sprawdz_potwierdzenie_niemieszkalny(kst, rodzaj_skladnika, potwierdzam_niemieszkalny)
     if metoda == "degresywna":
         _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
@@ -630,6 +686,14 @@ def uzupelnij_dane_jpk_st(
     danych deklaracji po fakcie musi zostawiać ślad, kto i kiedy je
     wpisał."""
     _waliduj_dane_jpk_st(rodzaj_skladnika, sposob_nabycia)
+    if rodzaj_skladnika == "wnip":
+        # WNiP ma okres z art. 22m i stawkę podaną wprost, a te sprawdza tylko przyjęcie. Uzupełnienie
+        # ustawiłoby rodzaj bez tej kontroli, więc program go nie przyjmuje.
+        raise KpirError(
+            "WNiP podaje się przy przyjęciu środka, z rodzajem, okresem i stawką (art. 22m ustawy o PIT). "
+            "Uzupełnienie go nie sprawdza okresu ani metody, więc program tego nie przyjmuje.",
+            kod="kpir.wnip_tylko_przy_przyjeciu",
+        )
     if wydatki_nabycia is not None and wydatki_nabycia < 0:
         raise ValueError("Wydatki na nabycie nie mogą być ujemne.")
 
@@ -656,6 +720,12 @@ def uzupelnij_dane_jpk_st(
         ).fetchone()
         if przed is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if rodzaj_skladnika is not None and przed["rodzaj_skladnika"] not in (None, rodzaj_skladnika):
+            # Od rodzaju zależy okres i zasady odpisów, a odpisy mogły już wejść do księgi.
+            raise KpirError(
+                f"Rodzaju składnika nie zmienia się po przyjęciu: jest ustawiony „{przed['rodzaj_skladnika']}”.",
+                kod="kpir.rodzaj_skladnika_ustalony",
+            )
 
         ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in zmiany)
         conn.execute(
