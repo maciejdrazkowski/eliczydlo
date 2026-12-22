@@ -1690,7 +1690,7 @@ def _opis_dokonczenia(wynik: Any) -> str:
         czesci.append(f"dekret {wynik.dekret_id}")
     if wynik.rejestr_vat_id is not None:
         czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
-    tekst = "Dokončono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
+    tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst

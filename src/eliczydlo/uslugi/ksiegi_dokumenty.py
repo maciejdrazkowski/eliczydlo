@@ -1747,7 +1747,7 @@ def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int)
     if okres is not None:
         raise KsiegiError(
             f"JPK obejmujący {okres} (albo późniejszy okres, który go niesie) jest złożony albo wysłany bez "
-            "znanego wyniku, a zdjęcie ujecia odrzuconej faktury zmieniłoby ten okres. Program nie koryguje "
+            "znanego wyniku, a zdjęcie ujęcia odrzuconej faktury zmieniłoby ten okres. Program nie koryguje "
             "złożonego JPK.",
             kod="ksiegi.zastepcza_po_wyslanym_jpk",
         )

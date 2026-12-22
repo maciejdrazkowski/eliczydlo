@@ -538,9 +538,9 @@ def zaksieguj_wykonanie_zaliczki(
     data_wykonania: date,
     kontekst: Kontekst,
 ) -> WynikWykonaniaZaliczki:
-    """`faktury wykonanie-zaliczki`: przychod z zaliczek, które pokryły całe zamówienie.
+    """`faktury wykonanie-zaliczki`: przychód z zaliczek, które pokryły całe zamówienie.
 
-    Ta sama funkcja usługi co wiersz polecenia (reguła 4 AGENTS.md), więc okno i strona mają tę samą drogę."""
+    Ta sama funkcja usługi co wiersz poleceń (reguła 4 AGENTS.md), więc okno i strona mają tę samą drogę."""
     return uslugi_faktury.zaksieguj_wykonanie_zaliczki(
         cfg, conn, zaliczki_ids, data_wykonania=data_wykonania, kontekst=kontekst
     )

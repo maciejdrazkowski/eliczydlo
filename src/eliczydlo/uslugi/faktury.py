@@ -1061,12 +1061,12 @@ def _sprawdz_nowy_miesiac_zastepczej(conn: sqlite3.Connection, odrzucona_id: int
 
 def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
     """Wiersz rejestru VAT odrzuconej faktury nie zejdzie, gdy JPK za jego okres (albo za późniejszy, który go
-    niesie) jest złożony albo wysłany bez wyniku. Ta sama reguła przed numerem i przy zdejmowaniu ujecia."""
+    niesie) jest złożony albo wysłany bez wyniku. Ta sama reguła przed numerem i przy zdejmowaniu ujęcia."""
     okres = rv_model.okres_wiersza_zamkniety_jpk(conn, odrzucona_id)
     if okres is not None:
         raise FakturyError(
             f"JPK obejmujący {okres} (albo późniejszy okres, który go niesie) jest złożony albo wysłany bez "
-            "znanego wyniku, a zdjęcie ujecia odrzuconej faktury zmieniłoby ten okres. Wymagałoby to korekty "
+            "znanego wyniku, a zdjęcie ujęcia odrzuconej faktury zmieniłoby ten okres. Wymagałoby to korekty "
             "złożonego JPK, której program nie robi.",
             kod="faktury.zastepcza_po_wyslanym_jpk",
         )
@@ -1125,7 +1125,7 @@ def _zdejmij_ujecie(
 ) -> None:
     """Zdejmuje ujęcie jednej odrzuconej faktury (KPiR w jej miesiącu i wiersz rejestru VAT).
 
-    Odmowa JPK pada przed jakimkolwiek zapisem, bo wołający (dokończenie też) wykonuje to w transakcji."""
+    Odmowa JPK pada przed zapisem, a wołający (dokończenie też) wykonuje tę funkcję w transakcji, którą wycofa się w całości."""
     _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona["id"])
     wpisy = conn.execute(
         "SELECT rok, miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "

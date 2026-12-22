@@ -661,7 +661,7 @@ def _zbuduj_zaliczke_w_ratach(numer: str) -> DaneFaktury:
 def test_wykonanie_dwoch_zaliczek_pokrywajacych_zamowienie_ksieguje_obie(conn, cfg, kontekst):
     """Ręcznie: dwie zaliczki po 615,00 zł brutto na zamówienie 1230,00 zł brutto. Suma równa się całości, więc
     wykonanie księguje netto każdej zaliczki (615,00 / 1,23 = 500,00 zł) w dniu wykonania: razem 1000,00 zł,
-    dwa wpisy KPiR, każdy powiązany ze swoją zaliczką. Przed poprawką odmowa: pojedyncza zaliczka nie pokrywa całości."""
+    dwa wpisy KPiR, każdy powiązany ze swoją zaliczką. Pojedyncza z tych zaliczek nie pokrywa całości, więc sama by odmawiała."""
     zal_ids: list[int] = []
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         for _ in range(2):
