@@ -907,12 +907,23 @@ def test_zlecenie_do_200_zl_ryczalt_12_procent(tmp_path, conn, kontekst):
     # Zlecenie wymaga godzin (art. 8a ust. 1): 4 godziny daje 50 zł za godzinę przy 200 zł i 37,50 zł
     # przy 150 zł, czyli powyżej minimalnej stawki godzinowej 31,40 zł.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
     _stopa(cfg, conn, kontekst)
+    # Należność jest na umowę (art. 30 ust. 1 pkt 5a), a jeden miesiąc ma jedną umowę zlecenia do ryczałtu,
+    # więc każdy przypadek to osobna umowa z własną należnością w swoim miesiącu i na osobnej liście.
+    przypadki = (
+        ("200", "200,00", "2026-10-01", "2026-10-31", "2026-11-10"),
+        ("150", "150,00", "2026-11-01", "2026-11-30", "2026-12-10"),
+        ("200,01", "200,01", "2026-12-01", "2026-12-31", "2027-01-10"),
+    )
     wyniki = {}
-    for numer, brutto in enumerate(("200", "150", "200,01"), start=1):
-        # Jedna umowa ma jedną pozycję na liście, więc każdy przypadek ma własną listę.
-        lista_id = _lista(cfg, conn, kontekst, numer=f"{numer}/2026")
+    for brutto, naleznosc, od, do, data_wyplaty in przypadki:
+        umowa_id = _umowa(
+            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+            od=od, do=do, kwota_naleznosci=naleznosc,
+        )
+        lista_id = _lista(
+            cfg, conn, kontekst, miesiac=od[:7], data_wyplaty=data_wyplaty, numer=f"{od[5:7]}/2026",
+        )
         pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
             brutto_tekst=brutto, godziny_tekst="4",

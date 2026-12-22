@@ -859,17 +859,26 @@ def test_pit11_pomija_zlecenie_ryczaltowe_bo_idzie_do_pit8ar(tmp_path, conn, kon
     # Zlecenie wymaga godzin (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu): 4 godziny daje 50 zł za godzinę,
     # 40 godzin daje 75 zł za godzinę, oba powyżej minimalnej stawki 31,40 zł na 2026 r.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20")
+    # Należność jest na umowę (art. 30 ust. 1 pkt 5a), więc zlecenie 200 zł i zlecenie 3000 zł to dwie umowy,
+    # każda w swoim miesiącu: jeden miesiąc ma jedną umowę zlecenia do ryczałtu.
+    umowa_ryczalt = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-01-01", do="2026-10-31", kwota_naleznosci="200,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_ryczalt = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_id, brutto_tekst="200",
+        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_ryczalt, brutto_tekst="200",
         godziny_tekst="4",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt)
+    umowa_skala = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-11-01", kwota_naleznosci="3000,00",
+    )
     lista_skala = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_id, brutto_tekst="3000",
+        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_skala, brutto_tekst="3000",
         godziny_tekst="40",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_skala)

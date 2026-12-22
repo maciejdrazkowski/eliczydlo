@@ -93,7 +93,8 @@ def rejestr_2027(monkeypatch):
 
 def _umowa(cfg, conn, *, pesel: str, rodzaj: str = "umowa_o_prace", kup: str = "podstawowe",
            pit2: bool = False, pit2_platnikow: int = 1, wniosek_31c: bool = False,
-           od: str = "2027-01-01", kod: str | None = "011000", nazwisko: str = "Testowa") -> int:
+           od: str = "2027-01-01", kod: str | None = "011000", nazwisko: str = "Testowa",
+           kwota_naleznosci: str | None = None) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -114,6 +115,7 @@ def _umowa(cfg, conn, *, pesel: str, rodzaj: str = "umowa_o_prace", kup: str = "
         dzielo_na_rzecz_pracodawcy=False if rodzaj == "umowa_o_dzielo" else None,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        kwota_naleznosci=kwota_naleznosci,
     )
 
 
@@ -219,9 +221,12 @@ def test_umowa_o_dzielo_kup_20_bez_skladek(jdg, rejestr_2027):
 
 
 def test_umowa_o_dzielo_ryczalt_do_200(jdg, rejestr_2027):
-    """Dzieło 150 zł: ryczałt 12% bez KUP, zaliczka 18, netto 132."""
+    """Dzieło 150 zł: ryczałt 12% bez KUP, zaliczka 18, netto 132. Należność umowy 150 zł (art. 30 ust. 1 pkt 5a)."""
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None)
+    umowa = _umowa(
+        cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None,
+        kwota_naleznosci="150,00",
+    )
     lista = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
     wiersz = _pozycja_wiersz(conn, _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="150"))
     assert wiersz["zaliczka"] == Decimal("18")
