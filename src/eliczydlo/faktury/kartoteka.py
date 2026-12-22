@@ -33,7 +33,7 @@ from typing import Any
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import PozycjaFaktury, podsumuj_pozycje
+from eliczydlo.faktury.model import PozycjaFaktury, podsumuj_pozycje, sprawdz_tryb_stawek
 
 #: Klucze jednego wiersza pozycji w kształcie formularza (`klienci
 #: .formularze_faktury.WierszPozycji`); taka lista idzie do JSON-a
@@ -91,6 +91,8 @@ class SzablonCykliczny:
     gtu: str
     tp: bool
     usluga_budowlana: bool
+    usluga_art19a_5pkt4: bool
+    usluga_okresowa: bool
     co_ile_miesiecy: int
     dzien_wystawienia: int
     #: Data PIERWSZEGO terminu wystawienia.
@@ -167,6 +169,18 @@ def _napis(pole: str, wartosc: object, *, maks: int) -> str:
             kod="kartoteka.zle_dane",
         )
     return wynik
+
+
+def nip_szablonu(nabywca_nip: object) -> str:
+    """NIP nabywcy szablonu jako dziesięć cyfr. Myślniki i spacje się zdejmuje (jak w KPiR); inny zapis
+    to odmowa, bo plan z szablonu wystawia fakturę krajową z tym NIP-em, a XSD FA(3) chce dziesięciu cyfr."""
+    tekst = _napis("NIP nabywcy", nabywca_nip, maks=32).replace("-", "").replace(" ", "")
+    if len(tekst) != 10 or not (tekst.isascii() and tekst.isdigit()):
+        raise NieprawidloweDaneError(
+            f"Pole „NIP nabywcy” ma mieć 10 cyfr (myślniki i spacje można pominąć), otrzymano „{nabywca_nip}”.",
+            kod="kartoteka.zle_dane",
+        )
+    return tekst
 
 
 def _kwota(pole: str, wartosc: str) -> Decimal:
@@ -254,17 +268,27 @@ def pozycje_kartoteki(
     return tuple(_pozycja_z_wiersza(w) for w in wiersze)
 
 
-def ustaw_cene_pozycji(conn: sqlite3.Connection, pozycja_id: int, cena_netto: str) -> None:
-    """Zmienia cenę netto definicji. Historia cen to dziennik zdarzeń
-    (wołający dopisuje wpis), nie drugi wiersz w tej tabeli."""
+def ustaw_cene_pozycji(conn: sqlite3.Connection, pozycja: PozycjaKartoteki, cena_netto: str) -> None:
+    """Zmienia cenę netto definicji. Cenę sprawdza ta sama granica co dodanie pozycji
+    (`_pozycja_probna`: liczba, nieujemna), więc ujemna cena nie trafia do kartoteki ani do szablonów.
+    Historia cen to dziennik zdarzeń (wołający dopisuje wpis), nie drugi wiersz w tej tabeli."""
     cena = _kwota("cena netto", cena_netto)
+    # Ilość 1 to tylko próbka, jak przy `dodaj_pozycje`; nazwa, jednostka i stawka idą z istniejącej definicji.
+    _pozycja_probna(
+        nazwa=pozycja.nazwa,
+        ilosc=Decimal("1"),
+        jm=pozycja.jm,
+        cena_netto=cena,
+        stawka_vat=pozycja.stawka_vat,
+        zalacznik_15=pozycja.zalacznik_15,
+    )
     conn.execute(
         """
         UPDATE pozycja_kartoteki
         SET cena_netto = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE id = ?
         """,
-        (str(cena), pozycja_id),
+        (str(cena), pozycja.id),
     )
 
 
@@ -461,6 +485,8 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         gtu=wiersz["gtu"],
         tp=bool(wiersz["tp"]),
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
+        usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
+        usluga_okresowa=bool(wiersz["usluga_okresowa"]),
         co_ile_miesiecy=int(wiersz["co_ile_miesiecy"]),
         dzien_wystawienia=int(wiersz["dzien_wystawienia"]),
         od=date.fromisoformat(wiersz["od"]),
@@ -487,6 +513,8 @@ def dodaj_szablon(
     gtu: str,
     tp: bool,
     usluga_budowlana: bool,
+    usluga_art19a_5pkt4: bool,
+    usluga_okresowa: bool,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -496,7 +524,7 @@ def dodaj_szablon(
     odmawiany z góry (nie istnieje w każdym miesiącu). Kody GTU sprawdza
     wołający (`rejestr_vat.model.kody_gtu`) i podaje posortowane."""
     nazwa_wzor = _napis("nazwa szablonu", nazwa, maks=256)
-    nip_wzor = _napis("NIP nabywcy", nabywca_nip, maks=32)
+    nip_wzor = nip_szablonu(nabywca_nip)
     nazwa_nabywcy = _napis("nazwa nabywcy", nabywca_nazwa, maks=512)
     adres_l1 = _napis("adres nabywcy, linia 1", nabywca_adres_l1, maks=512)
     adres_l2 = _napis("adres nabywcy, linia 2", nabywca_adres_l2, maks=512)
@@ -533,16 +561,32 @@ def dodaj_szablon(
             "być ten sam dzień, bo `od` jest pierwszym terminem cyklu.",
             kod="kartoteka.zle_dane",
         )
+    if usluga_budowlana and usluga_art19a_5pkt4:
+        raise NieprawidloweDaneError(
+            "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik.",
+            kod="kartoteka.zle_dane",
+        )
+    if usluga_art19a_5pkt4 and termin_platnosci_dni is None:
+        raise NieprawidloweDaneError(
+            "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
+            "a program nie zgaduje daty. Podaj termin płatności w dniach.",
+            kod="kartoteka.zle_dane",
+        )
     pozycje_tekst = _pozycje_szablonu_do_tekstu(pozycje)
+    try:
+        sprawdz_tryb_stawek(tryb_vat, [str(wiersz.get("stawka_vat", "")) for wiersz in pozycje])
+    except ValueError as e:
+        raise NieprawidloweDaneError(str(e), kod="kartoteka.zle_dane") from e
     cur = conn.execute(
         """
         INSERT INTO szablon_cykliczny (
             nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2,
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
             termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
+            usluga_art19a_5pkt4, usluga_okresowa,
             co_ile_miesiecy, dzien_wystawienia, od
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -559,6 +603,8 @@ def dodaj_szablon(
             gtu,
             1 if tp else 0,
             1 if usluga_budowlana else 0,
+            1 if usluga_art19a_5pkt4 else 0,
+            1 if usluga_okresowa else 0,
             co_ile_miesiecy,
             dzien_wystawienia,
             od.isoformat(),

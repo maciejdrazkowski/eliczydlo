@@ -116,8 +116,8 @@ def test_platnosci_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksieg
     tekst = tekst_strony(odp)
     assert dane.pozycje
     for p in dane.pozycje:
-        # Kolumna „Kwota do zapłaty” idzie do przelewu: kwota bez separatora tysięcy.
-        plain = p.kwota_tekst if p.kwota is None else f"{kwota_do_przelewu(p.kwota)} {WALUTA}"
+        # Kolumna „Kwota do zapłaty” niesie resztę po wpłatach (jak kod QR), bez separatora tysięcy.
+        plain = p.kwota_tekst if p.pozostalo is None else f"{kwota_do_przelewu(p.pozostalo)} {WALUTA}"
         assert p.nazwa in tekst and plain in tekst
         assert ETYKIETY_STATUSU[p.status] in tekst
         if p.rachunek:
