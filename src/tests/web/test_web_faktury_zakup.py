@@ -1735,3 +1735,13 @@ def test_pobranie_po_zakonczeniu_daje_nowy_token_a_kolejne_pobranie_jest_nowym_z
     drugie = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji, nowy_token), "od_daty": ""})
     assert drugie.status_code == 200, drugie.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_pull'") == 2
+
+
+def test_oba_przyciski_kursu_nbp_na_zakupie_odswiezaja_token(klient, csrf_sesji, baza_ksiegowa):
+    """C243#3: PIT i VAT dzielą pole `token_kurs_nbp`, a kolejka odmawia drugiego zlecenia tym samym tokenem z innym
+    dniem albo walutą (409). Oba przyciski dostają więc `data-nowy-token-kurs`, żeby `ui.js` podstawił nowy token po
+    każdej odpowiedzi. Bez atrybutu drugi klik trafia w konflikt, którego ekran nie pokazuje."""
+    html = klient.get("/faktury-zakup?rok=2026").text
+    przyciski = re.findall(r'<button[^>]*hx-post="/faktury-zakup/kurs-nbp"[^>]*>', html)
+    assert len(przyciski) == 2, przyciski
+    assert all("data-nowy-token-kurs" in przycisk for przycisk in przyciski)
