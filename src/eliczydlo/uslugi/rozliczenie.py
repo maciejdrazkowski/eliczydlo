@@ -1407,6 +1407,21 @@ def _stan_kroku_wyliczen_ksiegi(
     return "Zakończone", ""
 
 
+#: Okres `RRRR-MM` z miesiącem 01-12. Liczy się kształt napisu, nie jego wartość.
+_OKRES = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def _sprawdz_okres(okres: str) -> None:
+    """Odmowa, gdy `okres` nie ma postaci RRRR-MM. Bez tego `2026-3` albo `2026.03` przechodzą
+    przez porównania napisów i kontrola pokazuje „nie znalazła nieprawidłowości” dla miesiąca,
+    którego filtry nie trafiają. Odmowa obowiązuje wszystkie klienty: okno, stronę i CLI."""
+    if _OKRES.fullmatch(okres) is None:
+        raise RozliczenieError(
+            f"Okres {okres!r} nie jest w postaci RRRR-MM (miesiąc 01-12).",
+            kod="rozliczenie.okres_zly",
+        )
+
+
 def _dzis() -> date:
     return zegar.teraz().date()
 
@@ -1502,6 +1517,7 @@ def stan_miesiaca(
     Kroki 1, 3 i 5 rozgałęziają się u siebie (`_problemy_dokumenty`,
     `_problemy_kontrola`, `_problemy_wysylki` — ten ostatni wcale, bo
     próby wysyłki KSeF nie zależą od rodzaju księgi)."""
+    _sprawdz_okres(okres)
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     okres_obrotowy = (

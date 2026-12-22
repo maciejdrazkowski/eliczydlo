@@ -20,12 +20,15 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.faktury import numeracja, wizualizacja
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.ksiegi import rozrachunki
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -33,7 +36,10 @@ from tests.conftest import kontekst_testowy
 from tests.test_faktury_korekta import _KSeF
 from tests.test_zaliczki_spolka import (
     _KONTO_ODBIORCY,
+    _NABYWCA,
     _NIP_ODBIORCY,
+    _POZYCJE,
+    _SPRZEDAWCA,
     _TERMIN,
     _roz,
     _zal,
@@ -43,11 +49,13 @@ from tests.test_zaliczki_spolka import (
 _NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
 
 #: Numery KSeF kolejnych wysyłek. Każdy test zaczyna od indeksu 0 (fixture `ksef` jest nowa dla testu):
-#: test korekty ZAL: ZAL=0, korekta=1; test korekty ROZ: ZAL=0, ROZ=1, korekta=2.
+#: test korekty ZAL: ZAL=0, korekta=1; test korekty ROZ: ZAL=0, ROZ=1, korekta=2; korekta ROZ po zerowej
+#: zaliczce: ZAL=0, korekta ZAL=1, ROZ=2, korekta ROZ=3.
 _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
     "1122003017-20270405-1A2B3C400003-13",
+    "1122003017-20270410-1A2B3C400004-14",
 ]
 #: Data korekty, wspólna dla obu testów (po dacie faktur, typ 2).
 _DATA_KOREKTY = date(2027, 4, 10)
@@ -67,6 +75,17 @@ def _saldo(conn: sqlite3.Connection, konto: str) -> Decimal:
         (konto,),
     ).fetchone()[0]
     return Decimal(grosze) / 100
+
+
+def _wiersz_rejestru_vat(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Decimal, Decimal]:
+    """Wiersz `rejestr_vat_sprzedaz` faktury: okres, netto i VAT stawki 23 % (k_19, k_20). Faktura ma jeden wiersz."""
+    wiersze = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchall()
+    assert len(wiersze) == 1, wiersze
+    okres, netto, vat = wiersze[0]
+    return okres, Decimal(str(netto)), Decimal(str(vat))
 
 
 def _wn_rowna_ma(conn: sqlite3.Connection) -> None:
@@ -100,6 +119,61 @@ def _wystaw_zal(cfg, conn, ksef, kwota: str):
     )
 
 
+def _fv_spolki(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=_POZYCJE,
+    )
+
+
+def test_korekta_typ_1_w_spolce_zostaje_w_okresie_faktury_pierwotnej(spolka, ksef) -> None:
+    """FV 1000,00 zł netto z 10.03.2027 (VAT 230,00), korekta TypKorekty=1 z 10.04.2027 na 1100,00 zł netto.
+
+    Ręcznie, 23 %: różnica netto 1100 - 1000 = +100,00; VAT +23,00.
+    Typ 1 ujmuje skutek w okresie faktury pierwotnej, więc wiersz rejestru korekty ma okres 2027-03,
+    a nie 2027-04 (tak by było przy typie 2). Podwyżka wymaga terminu płatności (jak w FV). Obniżenie z TypKorekty=1
+    program odmawia (art. 29a ust. 13), więc test go nie używa. Oba wiersze rejestru leżą w marcu, a księgi się bilansują.
+    """
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    assert fv.wystawienie.nr_ksef == _KSEF_NUMERY[0]
+    assert _wiersz_rejestru_vat(conn, fv.wystawienie.faktura_id) == ("2027-03", Decimal("1000.00"), Decimal("230.00"))
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=date(2027, 4, 10),
+        termin_platnosci=_TERMIN,
+        dzisiaj=date(2027, 4, 10),
+        http=ksef,
+    )
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
+    _sprawdz_bilans(conn)
+
+
 def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef) -> None:
     """ZAL 1230,00 zł brutto, potem korekta na 615,00 zł (TypKorekty=2, 10.04.2027).
 
@@ -128,6 +202,7 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
         przyczyna="zmniejszenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         http=ksef,
     )
 
@@ -138,6 +213,9 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
     assert _saldo(conn, "221") == Decimal("-115.00")
     assert _saldo(conn, "700") == Decimal("0")
     assert korekta.dekrety_dodatkowe == ()
+    # Rejestr VAT: korekta niesie różnicę. Ręcznie, 23 %: netto 1000,00 − 500,00 = −500,00; VAT 230,00 − 115,00 = −115,00;
+    # okres to miesiąc wystawienia korekty (TypKorekty=2): 2027-04.
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-04", Decimal("-500.00"), Decimal("-115.00"))
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
@@ -194,6 +272,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
         przyczyna="zmniejszenie zamówienia",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         termin_platnosci=_TERMIN,
         http=ksef,
     )
@@ -201,11 +280,17 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[2]
     assert korekta.dekret_id != roz.dekret_id
     assert korekta.rozrachunek_id is not None
+    # Stary rozrachunek ROZ ma zostać domknięty przez storno dokumentu. Same salda kont tego nie pokazują: bez tej asercji
+    # storno zrobione zwykłym czerwonym zapisem też przechodziłoby, a rozrachunek 615 zł zostałby otwarty.
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).rozliczony
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY).sprawdz()  # rzuca przy niezgodności
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("0")
     assert _saldo(conn, "221") == Decimal("-207.00")
     assert _saldo(conn, "700") == Decimal("-900.00")
     assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("492.00")
+    # Rejestr VAT: ręcznie, 23 %: netto 1000,00 − 900,00 = −100,00; VAT 230,00 − 207,00 = −23,00; okres 2027-04.
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-04", Decimal("-100.00"), Decimal("-23.00"))
     # Stary rozrachunek zostaje zamknięty po stornie obu dekretów: otwarte jest tylko 492 z korekty.
     assert [(r.id, r.pozostalo) for r in rozrachunki.rozrachunki(conn, tylko_otwarte=True)] == [
         (korekta.rozrachunek_id, Decimal("492.00"))
@@ -215,6 +300,78 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
     assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ROZ"
     assert etree.fromstring(xml).findtext(".//f:NrKSeFFaKorygowanej", namespaces=_NS) == _KSEF_NUMERY[1]
+
+
+def test_korekta_roz_czesciowo_oplacony_odmawia_bez_wysylki(spolka, ksef) -> None:
+    """R093#5: ROZ 615,00 zł na rozrachunku 200.NIP z częściową wpłatą 300,00 zł. Korekta zamieniłaby rozrachunek na
+    nowy, a program wpłat nie przenosi, więc `ksiegi.korekta_rozliczona` odmawia przed numerem FK: bez szkicu, bez
+    dekretu i bez wysyłki (licznik żądań w mocku KSeF). Ręcznie: 615,00 − 300,00 = 315,00 zł pozostało."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    zal_id = zal.wystawienie.faktura_id
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+    wplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("0"), vat=Decimal("0"), brutto=Decimal("300.00")
+        ),
+        data_operacji=_DATA_KOREKTY,
+        data_zaksiegowania=_DATA_KOREKTY,
+        opis="Częściowa wpłata na ROZ",
+        nip=_NIP_ODBIORCY,
+        dokument_id=None,
+    )
+    assert wplata.zapis_rozrachunkowy_id is not None
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=roz.rozrachunek_id,
+        zapis_id=wplata.zapis_rozrachunkowy_id,
+        kwota=Decimal("300.00"),
+    )
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).pozostalo == Decimal("315.00")
+
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    wysylki: list[httpx.Request] = []
+    odpowiedz = _KSeF(_KSEF_NUMERY)
+
+    def _licznik(request: httpx.Request) -> httpx.Response:
+        wysylki.append(request)
+        return odpowiedz(request)
+
+    with httpx.Client(transport=httpx.MockTransport(_licznik)) as licznik:
+        with pytest.raises(KsiegiError) as blad:
+            ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("korekta ROZ"),
+                numer_korygowanej=roz.wystawienie.numer,
+                nowe_netto={1: Decimal("900.00")},
+                przyczyna="zmniejszenie zamówienia",
+                typ_korekty=2,
+                data_wystawienia=_DATA_KOREKTY,
+                dzisiaj=_DATA_KOREKTY,
+                termin_platnosci=_TERMIN,
+                http=licznik,
+            )
+    assert blad.value.kod == "ksiegi.korekta_rozliczona"
+    assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert wysylki == []
 
 
 def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:
@@ -249,6 +406,7 @@ def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:
             przyczyna="zmniejszenie zamówienia",
             typ_korekty=2,
             data_wystawienia=_DATA_KOREKTY,
+            dzisiaj=_DATA_KOREKTY,
             termin_platnosci=None,
             http=ksef,
         )
@@ -295,6 +453,7 @@ def test_korekta_odmawia_przed_numerem_gdy_okres_stornowanego_dekretu_zamkniety(
             przyczyna="zmniejszenie zaliczki",
             typ_korekty=2,
             data_wystawienia=_DATA_KOREKTY,
+            dzisiaj=_DATA_KOREKTY,
             http=ksef,
         )
 
@@ -343,6 +502,7 @@ def test_zwrot_nadplaty_zaliczki_z_wyciagu_po_korekcie(spolka, ksef) -> None:
         przyczyna="zmniejszenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         http=ksef,
     )
     pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-615")
@@ -395,6 +555,9 @@ def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> 
         przyczyna="podwyższenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
         http=ksef,
     )
     assert _saldo(conn, "130") == Decimal("615.00")
@@ -433,6 +596,411 @@ def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> 
     assert _saldo(conn, "130") == Decimal("1230.00")
 
 
+def test_korekta_zal_do_zera_zwraca_cala_zaliczke_bez_nowego_dekretu(spolka, ksef) -> None:
+    """ZAL 1230,00 zł brutto (netto 1000,00, K_P 230,00), korekta KOR_ZAL do 0,00 zł (TypKorekty=2, 10.04.2027).
+
+    Ręcznie: wpłata Wn 130 1230 / Ma 201 1230 zostaje, bo pieniądze są na rachunku. Storno faktury zaliczkowej
+      Ma 201 230 / Wn 221 230 zdejmuje ją w całości. Nowego dekretu nie ma: zaliczka 0,00 nie niesie zapisów.
+    Salda po korekcie: 130 = +1230; 201 = −1230 (cała wpłata to zobowiązanie wobec nabywcy do zwrotu z wyciągu);
+      221 = 0; 700 = 0.
+    Rejestr VAT: korekta niesie różnicę 0 − 1230: netto −1000,00, VAT −230,00, okres 2027-04.
+    XML: P_15ZK = 1230,00 (kwota przed korektą), P_15 = −1230,00 (różnica brutto).
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+
+    assert korekta.wystawienie.numer.startswith("FK/2027/")
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert korekta.dekret_id is None
+    assert korekta.rozrachunek_id is None
+    assert korekta.dekrety_dodatkowe == ()
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1230.00")
+    assert _saldo(conn, "221") == Decimal("0")
+    assert _saldo(conn, "700") == Decimal("0")
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-1000.00"), Decimal("-230.00"),
+    )
+    _sprawdz_bilans(conn)
+
+    xml = korekta.wystawienie.sciezka_xml.read_bytes()
+    assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ZAL"
+    assert etree.fromstring(xml).findtext(".//f:P_15ZK", namespaces=_NS) == "1230.00"
+    assert etree.fromstring(xml).findtext(".//f:P_15", namespaces=_NS) == "-1230.00"
+
+
+def test_roz_po_zerowej_zaliczce_bez_dekretu_rozliczenia(spolka, ksef) -> None:
+    """ZAL 1230,00 zł skorygowana do 0,00 zł, potem ROZ na 1000,00 zł netto z terminem 20.04.2027.
+
+    Ręcznie: zamówienie 1000 netto, VAT 230, brutto 1230. Zaliczka 0,00 nie ma netto do odjęcia, więc ROZ
+      ma do zapłaty 1230,00 zł. Dekret sprzedaży Wn 200.NIP 1230 / Ma 700 1000 / Ma 221 230. Dekretu rozliczenia
+      zaliczki nie ma, bo zero nie niesie zapisów, a rozrachunek 1230 zostaje otwarty.
+    Salda po ROZ: 130 = +1230 (wpłata zostaje); 201 = −1230 (zobowiązanie wobec nabywcy); 221 = −230;
+      700 = −1000; 200.NIP = +1230. Razem zero.
+    Rejestr VAT ROZ: netto 1000,00, VAT 230,00, okres 2027-04 (data wystawienia ROZ 05.04.2027).
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal_id = zal.wystawienie.faktura_id
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+
+    assert roz.wystawienie.nr_ksef == _KSEF_NUMERY[2]
+    assert roz.dekret_id is not None
+    assert roz.rozrachunek_id is not None
+    assert roz.dekrety_dodatkowe == ()
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1230.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+    assert _saldo(conn, "700") == Decimal("-1000.00")
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).pozostalo == Decimal("1230.00")
+    assert _wiersz_rejestru_vat(conn, roz.wystawienie.faktura_id) == (
+        "2027-04", Decimal("1000.00"), Decimal("230.00"),
+    )
+    _sprawdz_bilans(conn)
+
+
+def test_korekta_roz_po_zerowej_zaliczce_bez_dekretu_pomocniczego(spolka, ksef) -> None:
+    """ZAL 1230,00 zł skorygowana do 0,00 zł, ROZ na 1000,00 zł netto (termin 20.04.2027), potem korekta ROZ
+    na 900,00 zł netto (TypKorekty=2, 10.04.2027).
+
+    Ręcznie: korekta ROZ bez zaliczki do odjęcia. Zamówienie 900 netto, VAT 207, brutto 1107.
+      Storno odwraca dekret ROZ w całości (Ma 700 1000, Ma 221 230, Wn 200.NIP 1230). Nowy dekret:
+      Wn 200.NIP 1107 / Ma 700 900 / Ma 221 207. Dekretu rozliczenia nie było przed ani nie ma po korekcie.
+    Salda po korekcie: 130 = +1230; 201 = −1230; 221 = −207; 700 = −900; 200.NIP = +1107. Razem zero.
+    Rejestr VAT korekty: netto 900 − 1000 = −100,00; VAT 207 − 230 = −23,00; okres 2027-04.
+    Brak dekretu pomocniczego przy zerowej zaliczce to prawidłowy stan, nie zgubiony dekret.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal_id = zal.wystawienie.faktura_id
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ROZ"),
+        numer_korygowanej=roz.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        http=ksef,
+    )
+
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[3]
+    assert korekta.dekret_id is not None
+    assert korekta.dekret_id != roz.dekret_id
+    assert korekta.rozrachunek_id is not None
+    assert korekta.dekrety_dodatkowe == ()
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).rozliczony
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1230.00")
+    assert _saldo(conn, "221") == Decimal("-207.00")
+    assert _saldo(conn, "700") == Decimal("-900.00")
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1107.00")
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-100.00"), Decimal("-23.00"),
+    )
+    _sprawdz_bilans(conn)
+
+
+def _ustal_polityke(conn) -> None:
+    """Polityka rachunkowości potrzebna, by okres dało się zamknąć (te same wartości co w teście zamknięcia)."""
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=date(2027, 1, 1),
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+
+
+def test_faktura_po_zwyklej_korekcie_nie_jest_niezaksiegowana_i_nie_blokuje_zamkniecia(spolka, ksef) -> None:
+    """Zwykła korekta stornuje dekret faktury i księguje nowy na dokumencie korekty. Faktura pierwotna ma wtedy tylko
+    dekret stornowany, a to nie jest brak dekretu: stan po korekcie niesie dekret korekty.
+
+    FV 1000,00 zł netto z 10.03.2027, korekta z 10.04.2027 na 900,00 zł (TypKorekty=2). Lista niezaksięgowanych
+    jest pusta, więc zamknięcie okresu przechodzi.
+    """
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="rabat",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    assert korekta.dekret_id is not None
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+
+    _ustal_polityke(conn)
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie"), okres_id=okres.id)
+    assert uslugi_ksiegi.okresy(conn)[0].status == "zamkniety"
+
+
+def test_korekta_zal_do_zera_nie_jest_niezaksiegowana_i_nie_blokuje_zamkniecia(spolka, ksef) -> None:
+    """F1: korekta ZAL do 0,00 nie ma dekretu z definicji, więc ani ona, ani zaliczka nie są brakiem dekretu.
+
+    ZAL 1230,00 zł z 10.03.2027, korekta do 0,00 z 10.04.2027. Dekret zaliczki stornowany, rejestr VAT korekty
+    niesie różnicę (netto −1000,00, VAT −230,00). Lista niezaksięgowanych jest pusta, więc zamknięcie roku,
+    które odmawia przy takim wpisie, przechodzi.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    assert korekta.dekret_id is None
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-1000.00"), Decimal("-230.00"),
+    )
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+
+    _ustal_polityke(conn)
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie"), okres_id=okres.id)
+    assert uslugi_ksiegi.okresy(conn)[0].status == "zamkniety"
+
+
+def test_reczne_dekretowanie_korekty_zaliczki_do_zera_odmawia_bez_zapisu(spolka, ksef) -> None:
+    """F1: `ksiegi dekret sprzedaz` na korekcie ZAL do 0,00 to odmowa przed zapisem. Dekret takiej FK
+    kwotowałby to samo drugi raz (storno zaliczki i wiersz rejestru już to ujmują)."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    zapisy_przed = conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ręczne dekretowanie korekty"),
+            faktura_id=korekta.wystawienie.faktura_id,
+            termin=_TERMIN,
+        )
+
+    assert blad.value.kod == "ksiegi.korekta_do_zera"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy_przed
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+
+
+def test_zwykla_faktura_bez_dekretu_zostaje_na_liscie_niezaksiegowanych(spolka, ksef) -> None:
+    """F1, wyjątek jest wąski: zwykła FV bez dekretu i bez wiersza rejestru ma brak dekretu i brak rejestru,
+    więc dalej jest na liście i blokuje zamknięcie. Wystawiona samym `faktury_wystaw.wystaw`, bez kroku dekretacji."""
+    cfg, conn = spolka
+    fv = faktury_wystaw.wystaw(
+        cfg, conn, _fv_spolki, rok=2027, nabywca_nip=_NIP_ODBIORCY, http=ksef,
+    )
+    [brak] = [f for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) if f.faktura_id == fv.faktura_id]
+    assert (brak.brak_kpir, brak.brak_rejestru_vat) == (True, True)
+
+
+def test_korekta_fv_do_zera_zwraca_cala_fakture_bez_nowego_dekretu(spolka, ksef) -> None:
+    """F5: korekta FV do 0,00 w spółce zwraca całą fakturę: storno dekretu, bez nowego dekretu i bez wpisu na liście.
+    Dotąd zrywała się dopiero po wysyłce do KSeF (`ksiegi.dekret_pusty`), bo pusty dekret nie przechodził przez pre-check.
+
+    Ręcznie: FV 1000,00 zł netto, VAT 230,00, brutto 1230,00 z 10.03.2027. Dekret Wn 200.NIP 1230 / Ma 700 1000 / Ma 221 230.
+    Korekta do 0,00 z 10.04.2027 (TypKorekty=2): storno tego dekretu, nowego nie ma.
+    Salda po korekcie: 200.NIP = 0; 700 = 0; 221 = 0. Rejestr VAT korekty: netto 0 − 1000 = −1000,00, VAT −230,00, 2027-04.
+    """
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV do zera"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("0.00")},
+        przyczyna="odstąpienie od umowy",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+
+    assert korekta.dekret_id is None
+    assert korekta.rozrachunek_id is None
+    assert korekta.dekrety_dodatkowe == ()
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("0")
+    assert _saldo(conn, "700") == Decimal("0")
+    assert _saldo(conn, "221") == Decimal("0")
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-1000.00"), Decimal("-230.00"),
+    )
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+    _sprawdz_bilans(conn)
+
+
+def test_korekta_roz_do_zera_odmawia_przed_numerem(spolka, ksef) -> None:
+    """F5, druga gałąź: korekta ROZ do 0,00 nie ma wyjścia w księgach, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
+    Odmowa pada w budowie treści, przed rezerwacją numeru i wysyłką do KSeF, a nic nie zostaje zapisane."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal_id = zal.wystawienie.faktura_id
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ROZ do zera"),
+            numer_korygowanej=roz.wystawienie.numer,
+            nowe_netto={1: Decimal("0.00")},
+            przyczyna="odstąpienie od umowy",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            termin_platnosci=_TERMIN,
+            dzisiaj=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
 def test_zwrot_nadplaty_zaliczki_mpp_liczy_cala_wplate(spolka, ksef) -> None:
     """ZAL 1230,00 zł wpłacona w MPP: Wn 131 230 (VAT) i Wn 130 1000 (reszta), Ma 201 1230. Korekta na 615,00 zł
     daje nadpłatę 615,00 zł. Zwrot 615,00 zł z rachunku bieżącego odchodzi, bo nadpłatę liczy się z całej
@@ -464,6 +1032,7 @@ def test_zwrot_nadplaty_zaliczki_mpp_liczy_cala_wplate(spolka, ksef) -> None:
         przyczyna="zmniejszenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         http=ksef,
     )
     pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-mpp-615")
@@ -505,6 +1074,9 @@ def test_doplata_z_wyciagu_na_rachunku_vat_ksieguje_131(spolka, ksef) -> None:
         przyczyna="podwyższenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
         http=ksef,
     )
     conn.execute(
@@ -529,10 +1101,6 @@ def test_doplata_z_wyciagu_na_rachunku_vat_ksieguje_131(spolka, ksef) -> None:
     _sprawdz_bilans(conn)
 
 
-#: Cztery wysyłki: ZAL 1, korekta 1, ZAL 2, korekta 2. Test przypisania tej samej pozycji do innej zaliczki.
-_KSEF_NUMERY_CZTERY = [*_KSEF_NUMERY, "1122003017-20270412-1A2B3C400004-14"]
-
-
 def _korekta_do_615(cfg, conn, http, zal):
     return ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
         cfg,
@@ -543,6 +1111,7 @@ def _korekta_do_615(cfg, conn, http, zal):
         przyczyna="zmniejszenie zaliczki",
         typ_korekty=2,
         data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
         http=http,
     )
 
@@ -586,7 +1155,7 @@ def test_storno_zwrotu_zdejmuje_wiersz_i_pozycja_idzie_do_innej_zaliczki(spolka,
     ZAL 2 1230,00 zł z korektą na 615,00 zł ma nadpłatę 615,00; ta sama pozycja zwraca 615,00 na ZAL 2:
     nadpłata ZAL 2 = 0, ZAL 1 = 615,00. Bez zdjęcia wiersza drugie przypisanie pada na `ksiegi.pozycja_uzyta`."""
     cfg, conn = spolka
-    with httpx.Client(transport=httpx.MockTransport(_KSeF(_KSEF_NUMERY_CZTERY))) as ksef4:
+    with httpx.Client(transport=httpx.MockTransport(_KSeF(_KSEF_NUMERY))) as ksef4:
         zal1 = _wystaw_zal(cfg, conn, ksef4, "1230.00")
         _korekta_do_615(cfg, conn, ksef4, zal1)
         pozycja_id = _wstaw_pozycje_wyciagu(

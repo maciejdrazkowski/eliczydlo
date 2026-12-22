@@ -114,6 +114,18 @@ def test_potwierdzony_maly_podatnik_ma_9_procent_w_zaliczce(spolka):
     assert zaliczka.stawka == Decimal("0.09")
 
 
+def test_status_z_roku_poprzedniego_nie_daje_9_procent_w_zaliczce(spolka):
+    """Scenariusz z uwagi C184#3: kartoteka od 2026-01-01 ze statusem małego podatnika, a okres 2027
+    potwierdzony bez pytania o status. Zaliczka za marzec 2027 nie idzie 9%, bo status nie jest
+    potwierdzony na 2027 (program nie zgaduje). Kod odmowy: podatki.cit_status_niepotwierdzony_na_rok."""
+    cfg, conn, okres_id, _ = spolka
+    conn.execute("UPDATE profil_cit SET obowiazuje_od = '2026-01-01'")
+    conn.commit()
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_status_niepotwierdzony_na_rok"
+
+
 def test_wylaczenie_z_ust_1a_daje_19_procent(spolka):
     cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, ust_1a=True)
@@ -315,6 +327,44 @@ def test_zaliczki_przekroczenie_limitu_w_czerwcu_od_czerwca_19_procent(spolka):
 
     _dopisz_przychod(conn, date(2027, 6, 10), Decimal("1000000"))
     assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
+
+
+def _karta_profilu(status: str, obowiazuje_od: date) -> podatki_cit.ProfilCit:
+    return podatki_cit.ProfilCit(
+        id=1,
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=None,
+        status_podatnika=status,
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test",
+    )
+
+
+def _okres_obrotowy(nazwa: str, od: date, do: date) -> ksiegi_model.OkresObrotowy:
+    return ksiegi_model.OkresObrotowy(id=1, nazwa=nazwa, data_od=od, data_do=do, status="otwarty")
+
+
+@pytest.mark.parametrize(
+    ("okres", "obowiazuje_od", "potwierdzony"),
+    [
+        # Rok kalendarzowy jako okres: status z tego roku potwierdza, z poprzedniego nie.
+        (_okres_obrotowy("2027", date(2027, 1, 1), date(2027, 12, 31)), date(2027, 1, 1), True),
+        (_okres_obrotowy("2027", date(2027, 1, 1), date(2027, 12, 31)), date(2026, 1, 1), False),
+        # Pierwszy okres 1.09.2026–31.12.2027: kartoteka z jego początku potwierdza także 2027.
+        (_okres_obrotowy("2026/2027", date(2026, 9, 1), date(2027, 12, 31)), date(2026, 9, 1), True),
+        # Okres 1.07.2026–30.06.2027: kartoteka z 1.07.2026 potwierdza, kartoteka sprzed okresu już nie.
+        (_okres_obrotowy("2026/2027", date(2026, 7, 1), date(2027, 6, 30)), date(2026, 7, 1), True),
+        (_okres_obrotowy("2026/2027", date(2026, 7, 1), date(2027, 6, 30)), date(2026, 1, 1), False),
+        # Dzień bez okresu obrotowego nie ma roku podatkowego.
+        (None, date(2027, 1, 1), False),
+    ],
+)
+def test_status_malego_potwierdzony_na_rok_podatkowy_a_nie_kalendarzowy(okres, obowiazuje_od, potwierdzony):
+    assert _karta_profilu("maly", obowiazuje_od).status_potwierdzony_w(okres) is potwierdzony
+
+
+def test_status_pozostaly_nie_zalezy_od_okresu():
+    assert _karta_profilu("pozostaly", date(2026, 1, 1)).status_potwierdzony_w(None) is True
 
 
 def test_rozpoczynajacy_9_procent_bez_wylaczen_a_z_ust_1a_19_procent(spolka):

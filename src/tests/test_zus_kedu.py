@@ -320,6 +320,48 @@ def test_xii_bez_rozliczenia_w_kwietniu_buduje_dra_bez_bloku():
     assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
 
 
+def test_dra_wakacje_skladkowe_bez_pracownikow_daje_plik_z_dwoma_rca(tmp_path, monkeypatch):
+    """Wakacje składkowe właściciela JDG bez pracowników (grudzień 2026): `dra_kedu` nie odmawia, tylko idzie przez
+    `dra_rca_kedu_platnika`, czyli jeden plik KEDU z dwoma raportami RCA (z budżetem i za siebie) i DRA. Ręcznie od
+    podstawy 5652,00 zł: E 19,52 % = 1103,27 zł, R 8 % = 452,16 zł, chorobowe 2,45 % = 138,47 zł, wypadkowe 1,67 % = 94,39 zł,
+    wszystko z budżetu. IV.10–12 = 1103,27 / 452,16 / 1555,43, IV.28–30 = 138,47 / 94,39 / 232,86, IV.37 = 0,00."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    budzet = podatki_skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000",
+        podstawa=Decimal("5652.00"),
+        podstawa_chorobowej=Decimal("5652.00"),
+        emerytalne=Decimal("1103.27"),
+        rentowe=Decimal("452.16"),
+        chorobowe=Decimal("138.47"),
+        wypadkowe=Decimal("94.39"),
+        budzet_emerytalne=Decimal("1103.27"),
+        budzet_rentowe=Decimal("452.16"),
+        budzet_chorobowe=Decimal("138.47"),
+        budzet_wypadkowe=Decimal("94.39"),
+    )
+    monkeypatch.setattr(podatki_skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac: budzet)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    xml = etree.fromstring(wynik.xml)
+    rca = xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)
+    assert len(rca) == 2
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p1/k:p1") == "0514"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "1788.29"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p1/k:p1") == "0510"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "1"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p11") == "452.16"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p28") == "138.47"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "232.86"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:X", namespaces=NS) == []
+    # Płatności biorą kwotę z tej samej ścieżki: IX.02 (432,54 zł zdrowotnej) minus zdrowotna właściciela = 0,00 zł.
+    assert uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("0.00")
+    conn.close()
+
+
 def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
     with pytest.raises(KonfiguracjaError):
@@ -591,7 +633,7 @@ def test_producent_bez_wpisu_daje_domene_projektu(tmp_path: Path, wpis: str | No
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
     if wpis is not None:
-        plik_config.write_text(f"{tresc}\n[zus]\n{wpis}\n", encoding="utf-8")
+        plik_config.write_text(tresc.replace("[zus]\n", f"[zus]\n{wpis}\n", 1), encoding="utf-8")
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     assert cfg.zus_producent_programu == "eliczydlo.pl"
 
@@ -609,7 +651,7 @@ def test_producent_z_configu_trafia_do_naglowka_i_plik_przechodzi_xsd(tmp_path: 
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
     plik_config.write_text(
-        tresc + '\n[zus]\nproducent_programu = "  firma.example/ksiegowosc  "\n',
+        tresc.replace('[zus]\n', '[zus]\nproducent_programu = "  firma.example/ksiegowosc  "\n', 1),
         encoding="utf-8",
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
@@ -636,7 +678,7 @@ def test_producent_za_dlugi_odmowa_przy_odczycie_configu(tmp_path: Path):
     tresc = plik_config.read_text(encoding="utf-8")
     za_dlugi = "a" * (core_config.PRODUCENT_PROGRAMU_LIMIT_ZNAKOW + 1)
     plik_config.write_text(
-        tresc + f'\n[zus]\nproducent_programu = "{za_dlugi}"\n', encoding="utf-8"
+        tresc.replace('[zus]\n', f'[zus]\nproducent_programu = "{za_dlugi}"\n', 1), encoding="utf-8"
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     with pytest.raises(KonfiguracjaError, match="producent_programu"):
@@ -647,7 +689,7 @@ def test_producent_liczba_w_toml_odmowa(tmp_path: Path):
     plik_config, _cfg, conn = _baza(tmp_path)
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
-    plik_config.write_text(tresc + "\n[zus]\nproducent_programu = 123\n", encoding="utf-8")
+    plik_config.write_text(tresc.replace("[zus]\n", "[zus]\nproducent_programu = 123\n", 1), encoding="utf-8")
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     with pytest.raises(KonfiguracjaError, match="cudzysłowie"):
         _ = cfg.zus_producent_programu
@@ -660,7 +702,7 @@ def test_producent_z_znakiem_poza_xml_odmowa(tmp_path: Path):
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
     plik_config.write_text(
-        tresc + '\n[zus]\nproducent_programu = "firma\\u0001x"\n', encoding="utf-8"
+        tresc.replace('[zus]\n', '[zus]\nproducent_programu = "firma\\u0001x"\n', 1), encoding="utf-8"
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     with pytest.raises(KonfiguracjaError, match="XML"):
@@ -745,10 +787,40 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
         symbol="s",
         wersja="1",
         termin_przesylania="6",
+        nazwa_skrocona="Testowa",
         podstawa_er=Decimal("0.00"),
     )
     pola.update(zmiany)
     return kedu.DaneDRA(**pola)
+
+
+def test_dra_wlasciciela_niesie_nazwe_skrocona_w_ii_p6():
+    """Poradnik ZUS DRA: pole 06 to nazwa skrócona płatnika także dla JDG. Program wpisuje ją z configu, bez zgadywania.
+    Przed poprawką II.p6 w DRA właściciela nie było, więc asercja była czerwona."""
+    root = etree.fromstring(kedu.buduj_xml(_dane_dra(nazwa_skrocona="Jan Testowy JDG"), katalog_xsd=XSD_DIR))
+    assert root.findtext("k:ZUSDRA/k:II/k:p6", namespaces=NS) == "Jan Testowy JDG"
+    assert root.findtext("k:ZUSDRA/k:II/k:p3", namespaces=NS) == PESEL_TESTOWY
+
+
+def test_zgloszenie_zua_bez_skladki_spolecznej_odmawia_wskazaniem_zza():
+    """Zbieg z etatem albo ulga na start: zakres ma tylko zdrowotne, więc ZUA to błąd rodzaju. Dobrowolnego
+    chorobowego brak, więc generator odmawia przed plikiem."""
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZZA") as blad:
+        _zgloszenie("ZUA", podlega=("zdrowotne",))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zgloszenie_zza_ze_skladka_spoleczna_odmawia_wskazaniem_zua():
+    """ZZA zgłasza tylko do zdrowotnego. Pracownik ze wszystkimi pięcioma składkami to błąd rodzaju."""
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZUA") as blad:
+        _zgloszenie("ZZA", podlega=PODLEGA_PRACOWNIKA)
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zgloszenie_zza_tylko_zdrowotna_przechodzi_xsd():
+    """ZZA z samą zdrowotną przechodzi XSD (I p1 zaznaczone)."""
+    root = etree.fromstring(_zgloszenie("ZZA", podlega=("zdrowotne",)))
+    assert root.findtext("k:ZUSZZA/k:I/k:p1", namespaces=NS) == "true"
 
 
 def test_skala_kwiecien_xii_z_doplata_skali_w_dra_wlasciciela():
@@ -1063,6 +1135,8 @@ DANE_OSOBOWE = kedu.DaneZgloszenia(
 
 #: Pracownik ma wszystkie pięć składek obowiązkowo, chorobowe też (art. 6 ust. 1 pkt 1 u.s.u.s.).
 PODLEGA_PRACOWNIKA = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
+#: ZZA zgłasza tylko do ubezpieczenia zdrowotnego, więc zakres osoby ma samą zdrowotną.
+PODLEGA_ZZA = ("zdrowotne",)
 
 
 def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
@@ -1070,7 +1144,7 @@ def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
         kod_tytulu="011000",
         data_powstania=date(2027, 1, 4),
         dane_osobowe=DANE_OSOBOWE,
-        podlega=PODLEGA_PRACOWNIKA,
+        podlega=PODLEGA_ZZA if rodzaj == "ZZA" else PODLEGA_PRACOWNIKA,
         dobrowolne_chorobowe_od=None,
         nip_platnika="1122003017",
         producent="p",
@@ -1312,8 +1386,9 @@ def test_zua_pracownika_ma_chorobowe_obowiazkowe_i_bez_bloku_viii():
 
 
 def test_zza_nie_niesie_wniosku_o_dobrowolne_chorobowe():
-    """ZZA nie ma wniosku o chorobowe: podanie daty w ZZA to odmowa, a nie cicha zmiana pliku."""
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    """ZZA nie ma wniosku o chorobowe: podanie daty w ZZA to odmowa, a nie cicha zmiana pliku. Wniosek to składka
+    społeczna, więc odmawia reguła rodzaju i komunikat mówi „Złóż ZUA”."""
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZUA") as blad:
         _zgloszenie("ZZA", dobrowolne_chorobowe_od=date(2027, 1, 4))
     assert blad.value.kod == "zus.zgloszenie_dane"
 
@@ -1665,6 +1740,27 @@ def test_dra_cz2_w_generatorze_odmawia_formy_spoza_zasad_ogolnych():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
     assert blad.value.kod == "zus.dra_cz2_forma"
+
+
+def test_dra_cz2_strata_za_rok_idzie_jako_zero_w_iii_3_i_iv_6():
+    """Strata za rok poprzedni: przychód 20 000,00 zł, dochód -12 000,00 zł. Ręcznie: III.3 i IV.6 to 0,00
+    (jak blok XI, ZUS FAQ „Zmiany od 2022 r.”), III.1 i IV.5 to 20 000,00. Przed poprawką generator odmawiał
+    kodem zus.dra_kedu („kwota ujemna”) i DRA za styczeń nie powstawała."""
+    dane = _dane_dra(
+        okres=ROK_DRA_CZ2,
+        dra_cz2=kedu.DaneDraCz2(
+            przychod=Decimal("20000.00"),
+            dochod=Decimal("-12000.00"),
+            podstawa=Decimal(PODSTAWA_MZP),
+            forma="liniowy",
+        ),
+    )
+    xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    cz2 = "/k:KEDU/k:ZUSDRA2"
+    assert _pole(xml, cz2 + "/k:III/k:p1") == "20000.00"
+    assert _pole(xml, cz2 + "/k:III/k:p3") == "0.00"
+    assert _pole(xml, cz2 + "/k:IV/k:p5") == "20000.00"
+    assert _pole(xml, cz2 + "/k:IV/k:p6") == "0.00"
 
 
 def test_zlozona_dra_nie_zmienia_sie_dzien_po_zlozeniu(tmp_path: Path):

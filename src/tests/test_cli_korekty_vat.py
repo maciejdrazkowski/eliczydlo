@@ -101,6 +101,34 @@ def test_zmiana_bez_roku_oddania_to_odmowa_bez_wpisu(jdg, capsys):
         conn.close()
 
 
+def test_dane_srodka_zapisuja_wiersz_a_inne_dane_sa_odmowa(jdg, capsys):
+    # Zakup 2024 za 20 000 zł netto i 10 000 zł VAT: wartość 30 000 zł, więc rodzaj jest wymagany. Pierwszy zapis idzie,
+    # powtórka tych samych danych też, a inny rodzaj to odmowa kodem 1 bez zmiany wiersza.
+    faktura = _zakup_srodka_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "dane-srodka", "--faktura-zakup", str(faktura), "--rok-oddania", "2024", "--nieruchomosc", "nie"
+    ) == 0
+    assert "Dane środka zapisane." in capsys.readouterr().out
+    assert _korekty(
+        jdg, "dane-srodka", "--faktura-zakup", str(faktura), "--rok-oddania", "2024", "--nieruchomosc", "nie"
+    ) == 0
+    capsys.readouterr()
+    assert _korekty(
+        jdg, "dane-srodka", "--faktura-zakup", str(faktura), "--rok-oddania", "2024", "--nieruchomosc", "tak"
+    ) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+
+    cfg = core_config.wczytaj(sciezka_config=jdg)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute(
+            "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchall() == [(2024, 0)]
+    finally:
+        conn.close()
+
+
 def test_zmiana_z_rokiem_i_rodzajem_wypisuje_harmonogram_k44(jdg, capsys):
     # Oddany w 2024, VAT 10 000 zł, zmiana w 2026 na pełne: rata 10 000 / 5 = 2000 zł, lata 2026-2028,
     # czyli 3 x 2000 zł w deklaracjach za pierwszy okres 2027, 2028 i 2029 (art. 91 ust. 2 i 3).

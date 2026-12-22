@@ -2511,6 +2511,17 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             ):
                 print(f"  {zdanie}")
+        elif polecenie == "dane-srodka":
+            polecenia.zapisz_dane_srodka_vat(
+                cfg,
+                conn,
+                faktura_zakupu_id=args.faktura_zakup,
+                rok_oddania_tekst=args.rok_oddania or "",
+                miesiac_oddania_tekst=args.miesiac_oddania or "",
+                nieruchomosc_tekst=args.nieruchomosc or "",
+                kontekst=_kontekst(cfg, "korekty-vat dane-srodka"),
+            )
+            print("Dane środka zapisane.")
         elif polecenie == "ulga-zle-dlugi":
             okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
                 cfg,
@@ -2555,7 +2566,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print("Podaj polecenie: lista albo uzupelnij.")
                 return 2
         else:
-            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
+            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, dane-srodka, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
             return 2
     except (KonfiguracjaError, NieprawidloweDaneError, VatJpkError, ArithmeticError) as e:
         print(f"ODMOWA: {e}")
@@ -5126,6 +5137,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
             data_wystawienia=data_wystawienia,
             termin_platnosci=args.termin,
             srodowisko=args.srodowisko,
+            przyczyna_od_wystawienia={"tak": True, "nie": False}.get(args.przyczyna_od_wystawienia),
+            data_przyczyny=args.data_przyczyny,
         )
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
@@ -8983,9 +8996,6 @@ def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             umowa_id=args.umowa,
             kod_przyczyny="",
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, f"zus zgloszenie {args.rodzaj}"),
         )
@@ -9015,9 +9025,6 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
             rodzaj="ZWUA",
             umowa_id=args.umowa,
             kod_przyczyny=args.przyczyna,
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, "zus wyrejestrowanie"),
             okres_id=args.okres,
@@ -9047,9 +9054,6 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             umowa_id=None,
             kod_przyczyny=args.przyczyna,
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, f"zus zgloszenie-wspolnika {args.rodzaj}"),
             wspolnik=True,
@@ -9067,7 +9071,8 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
 
 
 def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
-    """`zus zgloszenie-platnika --data-wpisu --organ --data-skladek`: odmowa, spółka z KRS nie składa ZPA (NIP-8 idzie do US).
+    """`zus zgloszenie-platnika`: odmowa, spółka z KRS nie składa ZPA (NIP-8 idzie do US). Polecenie nie ma
+    argumentów: dane uzupełniające zgłasza się do urzędu skarbowego poza programem.
     Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -9079,9 +9084,6 @@ def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
             rodzaj="ZPA",
             umowa_id=None,
             kod_przyczyny="",
-            data_wpisu_tekst=args.data_wpisu,
-            organ=args.organ,
-            data_skladek_tekst=args.data_skladek,
             dzis=date.today(),
             kontekst=_kontekst(cfg, "zus zgloszenie-platnika"),
         )
@@ -19381,9 +19383,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_zrodlo_sub.add_parser("lista", help="zakupy z częściowym odliczeniem bez źródła proporcji")
     kv_zrodlo_uzupelnij = kv_zrodlo_sub.add_parser("uzupelnij", help="wpisz źródło proporcji do zakupu bez źródła")
     kv_zrodlo_uzupelnij.add_argument("--faktura-zakup", type=int, required=True)
+    from eliczydlo.rejestr_vat.model import PODSTAWY_CZESCIOWEGO
+
     kv_zrodlo_uzupelnij.add_argument(
-        "--podstawa", required=True, choices=["art90", "szacunek_ust8"],
-        help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8",
+        "--podstawa", required=True, choices=PODSTAWY_CZESCIOWEGO,
+        help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8; "
+        "pojazd_86a: połowa VAT z pojazdu (art. 86a); prewspolczynnik_86_2a: prewspółczynnik z art. 86 ust. 2a",
+    )
+    kv_dane = korekty_vat_sub.add_parser(
+        "dane-srodka", help="rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3)"
+    )
+    kv_dane.add_argument("--faktura-zakup", type=int, required=True)
+    kv_dane.add_argument(
+        "--rok-oddania", default=None, metavar="RRRR",
+        help="rok oddania do użytkowania; potrzebny, gdy środka nie ma w ewidencji",
+    )
+    kv_dane.add_argument(
+        "--miesiac-oddania", default=None, metavar="MM",
+        help="miesiąc oddania (1-12); przy wartości do 15 000 zł bez ewidencji",
+    )
+    kv_dane.add_argument(
+        "--nieruchomosc", choices=["tak", "nie"], default=None,
+        help="nieruchomość albo prawo wieczystego użytkowania gruntu; przy wartości powyżej 15 000 zł",
     )
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
 
@@ -21323,6 +21344,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "korygowanej; bez flagi korekta go nie podaje"
         ),
     )
+    koryguj_parser.add_argument(
+        "--przyczyna-od-wystawienia",
+        dest="przyczyna_od_wystawienia",
+        choices=["tak", "nie"],
+        default=None,
+        help=(
+            "przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2) wymagane: "
+            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa z TypKorekty=1), `nie`, gdy powstała później"
+        ),
+    )
+    koryguj_parser.add_argument(
+        "--data-przyczyny",
+        dest="data_przyczyny",
+        type=date.fromisoformat,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help=(
+            "przy `--przyczyna-od-wystawienia nie` w miesiącu innym niż korekta: dzień, w którym przyczyna "
+            "powstała; program nie zgaduje okresu, a inny miesiąc niż korekty odmawia z instrukcją"
+        ),
+    )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     koryguj_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -23244,14 +23286,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="ID",
         help="identyfikator okresu właściciela z kartoteki zamiast najnowszego zakończonego tytułu; odmowa wymienia kandydatów",
     )
-    zus_platnik_parser = zus_sub.add_parser(
+    zus_sub.add_parser(
         "zgloszenie-platnika",
         help="spółka z KRS nie składa ZPA: program odmawia, dane uzupełniające idą do US (NIP-8)",
-    )
-    zus_platnik_parser.add_argument("--data-wpisu", required=True, metavar="RRRR-MM-DD", help="data wpisu do KRS")
-    zus_platnik_parser.add_argument("--organ", required=True, help="sąd rejestrowy z postanowienia o wpisie")
-    zus_platnik_parser.add_argument(
-        "--data-skladek", required=True, metavar="RRRR-MM-DD", help="data powstania obowiązku opłacania składek"
     )
     zus_wspolnik_parser = zus_sub.add_parser(
         "zgloszenie-wspolnika",
@@ -25786,6 +25823,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "dane-srodka":
             return _polecenie_korekty_vat(args)
 
     if args.polecenie == "vat-spolki":

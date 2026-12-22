@@ -55,7 +55,7 @@ def test_koszty_do_dochodu_sumuje_12_13_16_nie_14_15_osobno():
     # -> koszty do dochodu = 2000 + 500 + 1000 = 3500.
     # (NIE 2000+500+300+700+1000=4500 — to byłoby podwójne liczenie
     # kol.14/15, bo są już wewnątrz kol.16.)
-    wynik = kolumny.koszty_do_dochodu(Decimal("2000"), Decimal("500"), Decimal("1000"))
+    wynik = kolumny.koszty_do_dochodu(Decimal("2000"), Decimal("500"), Decimal("1000"), Decimal("0"))
     assert wynik == Decimal("3500")
 
 

@@ -1290,20 +1290,16 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     return f"{zdanie} {wynik.opis_kosztu}"
 
 
-#: Skąd wzięła się proporcja przy częściowym odliczeniu (migracja 0407): te same cztery kody co
-#: `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`. Strona nie importuje modułów z sqlite3, więc lista leży tutaj.
-_ZRODLA_PROPORCJI = ("art90", "szacunek_ust8", "pojazd_86a", "prewspolczynnik_86_2a")
-
 
 def _podstawa(prawo: str, napis: str) -> str | None:
     """Źródło proporcji tylko przy `czesciowe`. Brak albo obca wartość to odmowa przed zapisem: program nie zgaduje."""
     if prawo != "czesciowe":
         return None
     kod = napis.strip()
-    if kod not in _ZRODLA_PROPORCJI:
+    if kod not in polecenia.OPISY_ZRODEL_PROPORCJI:
         raise HTTPException(
             status_code=400,
-            detail="Wybierz źródło proporcji: art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a.",
+            detail="Wybierz źródło proporcji: " + ", ".join(polecenia.OPISY_ZRODEL_PROPORCJI) + ".",
         )
     return kod
 
