@@ -276,6 +276,21 @@ def test_pobranie_teki_bez_wczesniejszego_zbudowania_to_404(klient, csrf_sesji, 
     assert odp.status_code == 404
     assert not list(ustawienia.cfg.sciezka("eksport").glob("teka-ksiegowa-*.zip"))
 
+@DWA_TORY
+def test_formularz_teki_wysyla_htmx_do_miejsca_na_wynik(klient, csrf_sesji, forma_prawna):
+    # Bez hx-post przeglądarka dostawała goły fragment z wynikiem zamiast wyniku w tym ekranie. Formularz ma zwykłe
+    # method=post (bez JS), hx-post z tym samym adresem i hx-target na miejsce wyniku pod przyciskiem.
+    html = klient.get(f"/dokumenty?okres={OKRES}").text
+    formularz = re.search(rf'<form[^>]*action="/dokumenty/teka\?okres={OKRES}"[^>]*>', html)
+
+    assert formularz is not None, html
+    assert 'method="post"' in formularz.group(0)
+    assert f'hx-post="/dokumenty/teka?okres={OKRES}"' in formularz.group(0)
+    assert 'hx-target="#wynik-teka"' in formularz.group(0)
+    assert 'id="wynik-teka"' in html
+    assert ">Zbuduj tekę</button>" in html
+
+
 def test_teka_zly_okres_to_400_bez_pliku_i_bez_dziennika(klient, csrf_sesji, ustawienia):
     for zly in ("2026-13", "abc", ""):
         odp = klient.post(f"/dokumenty/teka?okres={zly}", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
