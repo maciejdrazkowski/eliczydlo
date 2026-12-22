@@ -17,6 +17,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.rejestr_vat import nabycie
 from tests.conftest import REPO_ROOT
 from tests.test_rejestr_vat_nabycie_towarow import _faktura, cfg_i_baza  # noqa: F401 (fikstura bazy)
@@ -195,6 +196,7 @@ def test_wdt_z_faktura_offline_przechodzi_zbierz_i_xml(cfg_i_baza, przypadek, oc
     assert wdt[0].kwoty == {"k_21": Decimal("1000.00")}
     assert wdt[0].znacznik == oczekiwany
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     xml = jpk_v7m.generuj(conn, cfg, "2026-09", data_wytworzenia=datetime(2026, 10, 20, 8, 0, 0)).xml_bytes
     assert WalidatorXSD(_XSD).waliduj(xml).ok is True
     assert _znaczniki(xml, "SprzedazWiersz") == [oczekiwany]
@@ -223,6 +225,7 @@ def test_dosylka_po_zaksiegowaniu_daje_nr_ksef_z_faktury_nie_z_rejestru(cfg_i_ba
     assert wiersz.nr_ksef == numer
     assert wiersz.znacznik is None
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     xml = jpk_v7m.generuj(conn, cfg, "2026-09", data_wytworzenia=datetime(2026, 10, 20, 8, 0, 0)).xml_bytes
     assert WalidatorXSD(_XSD).waliduj(xml).ok is True
     numery = [e.text for e in etree.fromstring(xml).iter() if etree.QName(e).localname == "NrKSeF"]

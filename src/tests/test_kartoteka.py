@@ -193,7 +193,8 @@ def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
         "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
         "cena_netto": "50.00", "stawka_vat": "23", "zalacznik_15": False,
     }
-    # M1: zmiana ceny PO migawce nie zmienia wiersza faktury.
+    # Nowe odczytanie bierze cenę z kartoteki. Migawkę w szablonie i w planie sprawdza
+    # `test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu`.
     uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "99.00", kontekst=kontekst_testowy("cena"))
     assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99.00"
 
@@ -764,7 +765,7 @@ def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, c
     )
     with pytest.raises(KpirError) as blad:
         uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
-            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1)
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
         )
     assert blad.value.kod == "kpir.po_zakonczeniu"
 
@@ -831,7 +832,14 @@ def test_plan_na_ksiegach_handlowych_wystawia_dekretuje_i_zasila_rejestr_vat(spo
         ("700", "Ma", Decimal("6000.00")),
         ("221", "Ma", Decimal("1380.00")),
     ]
+    # Rozrachunek na koncie 200 niesie termin z planu (10.03 + 14 dni) i kwotę brutto 7380.00 (738000 groszy).
     assert wynik.rozrachunek_id is not None
+    termin, kwota_grosze = conn.execute(
+        "SELECT r.termin, z.kwota_grosze FROM rozrachunek AS r JOIN zapis AS z ON z.id = r.zapis_id "
+        "WHERE r.id = ?",
+        (wynik.rozrachunek_id,),
+    ).fetchone()
+    assert (termin, kwota_grosze) == ("2027-03-24", 738000)
     assert wynik.rejestr_vat_id > 0
     status, numer = conn.execute(
         "SELECT status, numer FROM plan_faktury WHERE id = ?", (plan_id,)
@@ -892,6 +900,13 @@ def test_wznow_planu_spolki_dokoncza_dekretacje(spolka):
         "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
         (faktura_id,),
     ).fetchone()[0] == 1
+    # Termin rozrachunku z wznowienia: 10.03.2027 + 14 dni = 24.03.2027, kwota 7380.00 (738000 groszy).
+    termin, kwota_grosze = conn.execute(
+        "SELECT r.termin, z.kwota_grosze FROM rozrachunek AS r JOIN zapis AS z ON z.id = r.zapis_id "
+        "WHERE z.dekret_id = ?",
+        (int(dekret["id"]),),
+    ).fetchone()
+    assert (termin, kwota_grosze) == ("2027-03-24", 738000)
 
 
 def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, capsys):
@@ -1711,13 +1726,17 @@ def test_wznow_bez_sieci_przy_wyslana_daje_odmowe_a_nie_slad_stosu(repo, capsys,
     def brak_sieci(*_argumenty, **_nadpisania):
         raise httpx.ConnectError("test: brak sieci")
 
+    _mock_metadanych(monkeypatch, [])
     monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", brak_sieci)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    # Świeży plan odmówiłby wcześniej (karencja), zanim dojdzie do pytania sesji; postarzamy go jak w sąsiednich testach.
+    _postarz_plan(repo)
     capsys.readouterr()
     assert _wznow(repo) == 1
     wydruk = capsys.readouterr().out
     assert wydruk.startswith("ODMOWA:")
+    assert "Nie udało się zapytać KSeF" in wydruk
     assert "Traceback" not in wydruk
     assert wyslano == []
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
@@ -1946,6 +1965,105 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
 
     assert pola["nabywca_rozlicza_podatek"] is rozlicza
     assert pola["vat_ue_posrednik"] is posrednik
+
+
+def test_cena_ujemna_pozycji_odmowa_bez_zmiany_kartoteki_i_dziennika(conn):
+    """Ujemna cena z `pozycje cena` nie wchodzi do kartoteki: ta sama granica co przy dodaniu pozycji.
+    Cena 50,00 zostaje, a w dzienniku nie ma wpisu zmiany ceny."""
+    pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        conn, nazwa="Hosting", jm="mies", cena_netto="50.00", stawka_vat="23",
+        zalacznik_15=False, kontekst=kontekst_testowy("dodaj"),
+    )
+    with pytest.raises(ValueError, match="Cena netto nie może być ujemna"):
+        uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "-50", kontekst=kontekst_testowy("cena"))
+    assert fak_kartoteka.pozycja_po_id(conn, pozycja_id).cena_netto == Decimal("50.00")
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_kartoteki_cena'"
+    ).fetchone()[0] == 0
+
+
+def test_szablon_zapisuje_nip_dziesiecioma_cyframi_i_odmawia_zlego_trybu(conn):
+    """Szablon z NIP-em z kreskami zapisuje się jako 5260001246 (dziesięć cyfr: 526-000-12-46).
+    NIP o złej długości, zwolnienie z art. 113 z pozycją 23 i tryb vat z pozycją zw to odmowa
+    zapisu, bez wiersza w szablon_cykliczny."""
+    szablon_id = _szablon(conn, nabywca_nip="526-000-12-46")
+    assert fak_kartoteka.szablon_po_id(conn, szablon_id).nabywca_nip == "5260001246"
+    with pytest.raises(ValueError, match="10 cyfr"):
+        _szablon(conn, nabywca_nip="12345")
+    with pytest.raises(ValueError, match="stawkę 'zw'"):
+        _szablon(conn, pozycje=(_wiersz(stawka="23"),))
+    with pytest.raises(ValueError, match="nie może mieć pozycji ze stawką 'zw'"):
+        _szablon(conn, tryb_vat="vat", pozycje=(_wiersz(stawka="zw"),))
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 1
+
+
+def test_plan_podobnej_z_faktury_w_walucie_albo_oss_odmawia_zapisu(repo, capsys):
+    """C214#5: waluta i OSS czytane z tabel faktury, nie z XML (`odtworz` nie niesie waluty, więc
+    bez tego sprawdzenia plan z faktury w euro wystawiłby złotówki z kwotami w euro). Faktura w EUR
+    i faktura z pozycją OSS to odmowa zapisu przed numerem planu: zero wierszy w `plan_faktury`."""
+    _baza_do_wystawienia(repo, capsys)
+    capsys.readouterr()
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE numer = 'FV/2026/1'")
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 1
+    assert "walucie obcej albo w procedurze OSS" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
+
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE faktura_sprzedazy SET waluta = 'PLN' WHERE numer = 'FV/2026/1'")
+        polaczenie.execute(
+            "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto' "
+            "WHERE faktura_id = (SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1')"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 1
+    assert "walucie obcej albo w procedurze OSS" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
+
+
+def test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu(repo, capsys):
+    """Migawka ceny: szablon z `--z-kartoteki` zapisuje cenę z chwili zapisu. Zmiana ceny w kartotece
+    po zapisie nie wchodzi do planu z `cykliczne uruchom`, a na fakturę idzie cena z planu.
+    Oczekiwane liczone ręcznie: pozycja z kartoteki 120,00 netto, ilość 1, plan ma 120.00, a nie 99.00."""
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "pozycje", "dodaj", "--nazwa", "Media wspólne", "--jm", "mies",
+        "--cena", "120.00", "--stawka", "23",
+    ) == 0
+    assert _uruchom(
+        repo, "faktury", "cykliczne", "dodaj", "--nazwa", "Najem biura",
+        "--nip", NIP_NABYWCY, "--nazwa-nabywcy", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--tryb-vat", "vat", "--miejsce", "Warszawa",
+        "--sprzedawca-adres-l1", "ul. Własna 1", "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--termin-dni", "7", "--gtu", "12,01", "--tp",
+        "--z-kartoteki", "1:1",
+        "--pozycja", "Najem biura:1:mies:3000.00:23",
+        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+    ) == 0
+    assert _uruchom(repo, "pozycje", "cena", "--id", "1", "--cena", "99.00") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "cykliczne", "uruchom", "--do", "2026-03-31") == 0
+    plany = _zapytaj(repo, "SELECT pozycje FROM plan_faktury ORDER BY id")
+    assert len(plany) == 2
+    pozycje = json.loads(plany[0]["pozycje"])
+    assert pozycje[1]["nazwa"] == "Media wspólne"
+    assert pozycje[1]["cena_netto"] == "120.00"
 
 
 def test_plan_spolki_bez_okresu_odmawia_przed_numerem(spolka):

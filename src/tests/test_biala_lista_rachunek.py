@@ -266,3 +266,44 @@ def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
         f.faktura_zakupu_id
         for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
     ] == [faktura_id]
+
+
+def _zasiej_zakup_walutowy(conn, *, nip: str | None, brutto: str, numer: str) -> None:
+    # `nr_ksef` jest NOT NULL i UNIQUE (migracja 0002), więc zakup bez KSeF dostaje własny identyfikator importu.
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca zagraniczny', ?, '2026-08-20',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', 'EUR', ?, '0.00', ?,
+                'x.xml', 'hash', 'ok')
+        """,
+        (f"IMPORT-{numer}", numer, nip, NIP_TESTOWY, brutto, brutto),
+    )
+    conn.commit()
+
+
+def test_zagraniczny_dostawca_bez_nip_nie_wchodzi_na_liste(conn):
+    """Faktura z UE na 20 000 EUR bez polskiego NIP. Wykaz MF nie ma jej rachunku, a naprawa
+    `sprawdz-rachunek --nip None` nie da się wykonać, więc pozycja wisiałaby na stałe."""
+    _zasiej_zakup_walutowy(conn, nip=None, brutto="20000.00", numer="FZ/UE")
+
+    assert uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn) == []
+
+
+def test_pozycja_bialej_listy_podaje_walute_faktury_nie_zlote(conn):
+    """Polski dostawca, 10 000 EUR, bez kursu w bazie: lista nie wie, czy próg przekracza, więc faktura
+    zostaje (program nie zgaduje). Tekst pozycji ma kwotę w euro, nie w złotych."""
+    from eliczydlo.uslugi import skrzynka
+
+    _zasiej_zakup_walutowy(conn, nip=_NIP_DOSTAWCY, brutto="10000.00", numer="FZ/EUR")
+
+    (faktura,) = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    assert faktura.waluta == "EUR"
+    (pozycja,) = skrzynka._pozycje_bialej_listy(conn)
+    assert pozycja.tytul == "Zapłata 10000,00 EUR — rachunek dostawcy niesprawdzony na białej liście"
