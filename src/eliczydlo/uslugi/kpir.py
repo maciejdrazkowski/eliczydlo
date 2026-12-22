@@ -588,6 +588,14 @@ def _wymagaj_miesiaca_korekty(
             # Zamknięty miesiąc kosztu pierwotnego program nie zmienia: korekta wchodzi w miesiąc otrzymania
             # z kosztem zero, a zmiana kosztu wraca w wyniku jako zdanie do poprawy w PIT.
             otrzymano = _miesiac_otrzymania_korekty(wiersz[2], wiersz[3])
+            if kpir_model.czy_miesiac_zamkniety(conn, otrzymano):
+                # Oba zamknięte: żadna data nie jest do zaksięgowania, więc odmowa nie kieruje do zamkniętego miesiąca.
+                raise KpirError(
+                    f"Miesiąc {pierwotny} kosztu faktury pierwotnej i miesiąc {otrzymano} otrzymania korekty "
+                    f"{wiersz[3]} są oba zamknięte. Program nie zapisze tej korekty w KPiR: nie zmienia zamkniętego "
+                    "miesiąca kosztu pierwotnego i nie wpisuje kosztu do zamkniętego miesiąca otrzymania.",
+                    kod="kpir.korekta_bledu_oba_zamkniete",
+                )
             if miesiac != otrzymano:
                 raise KpirError(
                     f"Miesiąc {pierwotny} kosztu faktury pierwotnej korekty {wiersz[3]} jest zamknięty, więc program "

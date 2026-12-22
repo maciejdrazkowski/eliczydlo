@@ -718,6 +718,37 @@ def test_opis_korekty_przy_zamknietym_miesiacu_z_dluga_nazwa_zostawia_poczatek_n
     )
 
 
+def test_korekta_bledu_oba_miesiace_zamkniete_odmawia_bez_odsylania_do_zamknietego(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Zakup 1000 zł w 12.2026, korekta błędu -300 zł przyjęta 10.03.2027, a oba miesiące zamknięte. Każda próba zapisu
+    # odmawia kodem `kpir.korekta_bledu_oba_zamkniete`: oba są zamknięte i program nie zapisze korekty. Odmowa nie wskazuje
+    # zamkniętego miesiąca jako miejsca zapisu, a KPiR nie dostaje wpisu.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    kpir_zamkniecie.zamknij_miesiac(conn_uslugi, "2026-12")
+    kpir_zamkniecie.zamknij_miesiac(conn_uslugi, "2027-03")
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
+
+    for miesiac in ("2026-12", "2027-03"):
+        with pytest.raises(KpirError) as blad:
+            uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+                cfg, conn_uslugi, korekta, miesiac=miesiac, kolumna_kosztu="15", odliczenie="pelne",
+                przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+            )
+        assert blad.value.kod == "kpir.korekta_bledu_oba_zamkniete"
+        assert "2026-12" in str(blad.value)
+        assert "2027-03" in str(blad.value)
+        assert "zaksięguj" not in str(blad.value)
+
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0]
+    assert liczba == 0
+
+
 def test_opis_ponad_limit_nawet_bez_nazwy_odmawia_przed_zapisem(conn_uslugi):
     # Tabela NBP o 160 znakach (sztucznie długa, żeby przekroczyć limit): sam prefiks i dopiski mają ponad 256 znaków.
     # Program nie skraca dopisków, więc odmawia kodem przed zapisem wpisu i nic nie zostaje w KPiR.
