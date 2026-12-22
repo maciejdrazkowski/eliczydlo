@@ -1087,7 +1087,9 @@ def test_strona_pokazuje_naped_dla_745_bez_odpowiedzi(klient, konto, zegar, usta
         "/srodki-trwale/przyjmij",
         data=_dane(csrf, nazwa="Elektryk", kst="745", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="300000", stawka="14"),
     )
-    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    wiersz = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()
+    assert wiersz is not None, "przyjęcie KŚT 745 bez kategorii nie zapisało środka"
+    sid = wiersz[0]
     baza_ksiegowa.execute(
         "UPDATE srodek_trwaly SET kategoria_samochodu = NULL, samochod_osobowy = NULL WHERE id = ?", (sid,)
     )
