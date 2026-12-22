@@ -1284,10 +1284,6 @@ def zaleglosci(
             # próg co dla innych miesięcy: art. 44 ust. 15 (zaliczki z ust. 3
             # i 3f–3h; różnica do 1000 zł włącznie nie podlega wpłacie,
             # powyżej — cała różnica).
-            # Art. 44 ust. 10 ustawy o PIT: zawieszenie w całości wyklucza zaliczkę za miesiąc, a przy kwartalnej za cały
-            # kwartał. Przychód zawieszonego miesiąca wchodzi do narastającej podstawy, więc zaliczka nadrabia go po wznowieniu (art. 44 ust. 13).
-            if podatki_deklaracja.kwartal_zawieszony(conn, okres) if okres in okresy_kwartalne else zawieszony:
-                continue
             rok = int(okres[:4])
             termin_zaliczki = terminy_zaliczki.get(okres)
             if termin_zaliczki is None:
