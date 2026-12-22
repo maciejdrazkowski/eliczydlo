@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -33,6 +32,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.cit8 import Cit8Wynik
@@ -108,7 +108,7 @@ class PanelCit8(QGroupBox):
         self._kwota_odliczenia = QLineEdit()
         self._kwota_odliczenia.setPlaceholderText("np. 50000,00")
         dzis = date.today()
-        self._jednorazowe = QCheckBox(
+        self._jednorazowe = PoleWyboruZawijane(
             f"jednorazowo do {rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, dzis)} zł "
             f"(zamiast do {rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, dzis)}% straty)"
         )
@@ -144,7 +144,7 @@ class PanelCit8(QGroupBox):
         uklad_przyciski.addWidget(self._przycisk_odczyt)
         uklad_przyciski.addWidget(self._przycisk_plik)
 
-        uklad_strata = QHBoxLayout()
+        uklad_strata = RzadZawijany()
         uklad_strata.addWidget(QLabel("Strata z roku:"))
         uklad_strata.addWidget(self._rok_straty)
         uklad_strata.addWidget(QLabel("kwota (zł):"))
@@ -152,7 +152,7 @@ class PanelCit8(QGroupBox):
         uklad_strata.addWidget(self._przycisk_strata)
         uklad_strata.addWidget(self._przycisk_usun_strate)
 
-        uklad_odliczenie = QHBoxLayout()
+        uklad_odliczenie = RzadZawijany()
         uklad_odliczenie.addWidget(QLabel("Odliczenie straty z roku:"))
         uklad_odliczenie.addWidget(self._strata_odliczenia)
         uklad_odliczenie.addWidget(QLabel("kwota (zł):"))
