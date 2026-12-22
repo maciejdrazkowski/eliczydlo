@@ -1233,6 +1233,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
             _POL_DANE_OSOBY,
+            _POL_DANE_OSOBY_STAN,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_ZNACZNIK,

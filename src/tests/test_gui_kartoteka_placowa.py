@@ -1507,3 +1507,34 @@ def test_korekta_zlecenia_z_okna_nowa_kwota_zapisuje_sie(qtbot, watek_z_zlecenie
 
     qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 1, timeout=5000)
     assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("150"), 0)]
+
+
+class _WpisPeselu:
+    """Zastępuje `QInputDialog` w `kartoteka_placowa`: użytkownik wpisał PESEL z błędną cyfrą kontrolną."""
+
+    @staticmethod
+    def getText(*_args, **_kwargs) -> tuple[str, bool]:
+        return "12345678901", True
+
+
+def test_blad_odczytu_danych_osoby_odblokowuje_okno(qtbot, watek_z_umowa, monkeypatch):
+    """Odczyt „Dane do zgłoszenia ZUS” z PESEL-em o złej cyfrze kontrolnej: odmowa usługi trafia do okna
+    (`pokaz_blad_domenowy`), a nie do odbiorcy domyślnego. Przycisk wraca do stanu aktywnego.
+    Bez trasy błędu przycisk zostaje wyszarzony do ponownego wejścia na ekran."""
+    cfg, watek, _sciezka = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    domyslne: list[object] = []
+    watek.router_bledow.ustaw_domyslnego(lambda id_polecenia, _wyjatek: domyslne.append(id_polecenia))
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek))
+    monkeypatch.setattr(modul_ekranu, "QInputDialog", _WpisPeselu)
+
+    ekran._dane_osoby()
+
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "cyfrę kontrolną" in str(odmowy[0])
+    assert domyslne == []
+    assert ekran._przycisk_dane_osoby.isEnabled()
