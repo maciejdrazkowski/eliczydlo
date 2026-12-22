@@ -363,20 +363,22 @@ def test_zaplata_za_fakture_do_progu_nie_zaczyna_terminu_zaw_nr(conn):
 
 
 def test_koszt_zaksiegowanej_faktury_bierze_kwote_z_kpir(conn):
-    """Faktura 1 000 zł netto + 230 zł VAT, zaksięgowana w KPiR z kwotą 1 150 zł (kol. 12). Komunikat liczy koszt z KPiR,
-    a nie z netto: wartość z netto (1 000 zł) dałaby inny podział kosztu i fałszywe wyłączenie."""
-    faktura = _zasiej_fakture_z_vat(conn, "1000.00", "230.00", "1230.00", "2026-12-15", "FZ/K9")
+    """Faktura 24 600 zł brutto (netto 20 000 zł, VAT 4 600 zł), zaksięgowana w KPiR z kwotą 21 000 zł (kol. 12).
+    Zapłata 10 000 zł spoza wykazu w 12.2026. Komunikat liczy koszt z KPiR, a nie z netto, więc wyłączenie to 8 536,59 zł."""
+    faktura = _zasiej_fakture_z_vat(conn, "20000.00", "4600.00", "24600.00", "2026-12-15", "FZ/K9")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-k9")
     conn.execute(
         "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol12_zakup_towarow, zrodlo_typ, zrodlo_id) "
-        "VALUES (2026, 1, '2026-12', '2026-12-15', 'Faktura zakupu', '1150.00', 'faktura_zakupu', ?)",
+        "VALUES (2026, 1, '2026-12', '2026-12-15', 'Faktura zakupu', '21000.00', 'faktura_zakupu', ?)",
         (faktura,),
     )
     conn.commit()
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
 
-    assert wynik.wylaczenia == ()
-    assert wynik.ostrzezenia == ()
+    # 10 000 zł x 21 000 zł / 24 600 zł = 8 536,59 zł. Z netto (20 000 zł) wyszłoby 8 130,08 zł.
+    assert wynik.wylaczenia == ((2026, 12, Decimal("8536.59")),)
     assert "Nie wiadomo" not in wynik.tekst
 
 
