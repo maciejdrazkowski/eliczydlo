@@ -85,6 +85,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -3336,6 +3337,7 @@ STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU = "Niedostępne przed końcem roku"
 
 POZYCJA_PIT36L = "PIT-36L"
 POZYCJA_PIT36 = "PIT-36"
+POZYCJA_PIT28 = "PIT-28"
 POZYCJA_SKLADKA_ROCZNA = "Roczna składka zdrowotna"
 POZYCJA_REMANENT_KONCOWY = "Remanent końcowy"
 POZYCJA_SRODKI_TRWALE = "Środki trwałe"
@@ -3371,6 +3373,9 @@ OPISY_POZYCJI: dict[str, str] = {
     ),
     POZYCJA_PIT36: (
         "Zeznanie roczne na podstawie podatkowej księgi przychodów i rozchodów, rok w całości na skali."
+    ),
+    POZYCJA_PIT28: (
+        "Zeznanie roczne ryczałtowca z ewidencji przychodów, rok w całości na ryczale."
     ),
     POZYCJA_SKLADKA_ROCZNA: (
         "Podsumowanie i rozliczenie składki zdrowotnej za cały rok."
@@ -3551,10 +3556,12 @@ def _pozycja_pit36l(
             status=STATUS_WYMAGA_UZUPELNIENIA,
             powod=str(blad),
         )
-    # Rok w całości na skali rozlicza PIT-36 (jego pozycja to PIT-36, nie PIT-36L). Pozostałe
-    # formy idą do PIT-36L, którego silnik odmawia z powodem, gdy forma nie jest liniowa.
+    # Rok w całości na skali rozlicza PIT-36, a w całości na ryczałcie PIT-28 (jego silnik czyta
+    # ewidencję ryczałtu). Pozostałe formy, także mieszane, idą do PIT-36L, którego silnik odmawia
+    # z powodem, gdy forma nie jest liniowa: rok mieszany to odmowa, a nie zgadywanie.
     skala = formy == {"skala"}
-    nazwa = POZYCJA_PIT36 if skala else POZYCJA_PIT36L
+    ryczalt = formy == {"ryczalt"}
+    nazwa = POZYCJA_PIT36 if skala else POZYCJA_PIT28 if ryczalt else POZYCJA_PIT36L
     opis = OPISY_POZYCJI[nazwa]
     if not stawki_dostepne:
         return PozycjaListyKontrolnej(
@@ -3566,6 +3573,8 @@ def _pozycja_pit36l(
     try:
         if skala:
             pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        elif ryczalt:
+            uslugi_ryczalt.pit28_roczny(conn, rok=rok)
         else:
             pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
