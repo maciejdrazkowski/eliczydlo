@@ -109,7 +109,8 @@ def test_pfron_wplata_zawsze_niesie_zastrzezenie_o_obnizeniach():
         dzien=DZIEN_GRUDNIA,
     )
     assert wynik.kwota == Decimal("3030")
-    assert "art. 21 ust. 2b" in wynik.zastrzezenie
+    # Zastrzeżenie wymienia wskaźnik 2 % jednym zdaniem: „art. 21 ust. 2a i 2b” (`place/pfron.py`), więc szukamy tej formy.
+    assert "art. 21 ust. 2a i 2b" in wynik.zastrzezenie
     assert "ust. 8" in wynik.zastrzezenie
     assert "art. 22" in wynik.zastrzezenie
 
