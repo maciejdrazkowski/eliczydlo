@@ -55,7 +55,7 @@ import dataclasses
 import json
 from collections.abc import Callable
 from datetime import date
-from typing import cast
+from typing import NamedTuple, cast
 
 import httpx
 from PySide6.QtCore import QDate, Qt, Signal
@@ -144,7 +144,8 @@ _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
 )
 _ZDANIE_BEZ_WPISU_O_WYSTAWIENIU = (
     "Serwer zakończył to polecenie, ale nie ma wpisu o wystawieniu faktury — faktury NIE "
-    "potwierdzono. Sprawdź listę faktur sprzedaży, zanim wystawisz ją ponownie."
+    "potwierdzono. Sprawdź listę faktur sprzedaży i „Przerwane wysyłki” na ekranie faktur, "
+    "zanim wystawisz ją ponownie. Wysyłka mogła zostać przerwana po otwarciu próby."
 )
 
 _KOLUMNY_POZYCJI = (
@@ -217,8 +218,14 @@ class _BannerWznowienia(powloka.Banner):
         return self.tresc()
 
 
-#: Zlecenie wysyłki zapamiętane przy potwierdzeniu: polecenie, argumenty pozycyjne i nazwane.
-_Zlecenie = tuple[Callable[..., object], tuple[object, ...], dict[str, object]]
+class _Zlecenie(NamedTuple):
+    """Zlecenie wysyłki zapamiętane przy potwierdzeniu. `opis` to wpis do dziennika w `wyslij`
+    i nie idzie do polecenia; `kwargs` to argumenty nazwane polecenia."""
+
+    polecenie: Callable[..., object]
+    args: tuple[object, ...]
+    opis: str
+    kwargs: dict[str, object]
 
 
 class KreatorFakturyDialog(QDialog):
@@ -617,16 +624,9 @@ class KreatorFakturyDialog(QDialog):
 
         combo_stawka = QComboBox()
         combo_stawka.addItems(list(STAWKI_DOPUSZCZONE))
-        # Domyślna stawka nowego wiersza to "zw" — zgodna z domyślnym
-        # trybem VAT kreatora (`_combo_tryb_vat`, "zwolniony_113") i z
-        # RZECZYWISTYM trybem firmy na dziś (`faktury.model` docstring:
-        # niezarejestrowana jako VAT czynny). Bez tego pierwszy wiersz
-        # miałby "23" (pierwszy element `STAWKI_DOPUSZCZONE`), co
-        # `DaneFaktury.__post_init__` odrzuca dla trybu zwolnionego —
-        # użytkownik musiałby zgadnąć, że trzeba zmienić stawkę zanim w
-        # ogóle wpisze nazwę pozycji.
-        if "zw" in STAWKI_DOPUSZCZONE:
-            combo_stawka.setCurrentText("zw")
+        # Brak stawki z góry: stawka VAT trafia do KSeF, a program jej nie zgaduje. Pusty wybór odmawia
+        # przy podsumowaniu (`DaneFaktury.__post_init__`), a wiersz niedotknięty jest pomijany.
+        combo_stawka.setCurrentIndex(-1)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_STAWKA, combo_stawka)
         self._poszerz_kolumne_stawki(combo_stawka)
 
@@ -961,9 +961,13 @@ class KreatorFakturyDialog(QDialog):
 
         try:
             waluta = self._pole_waluta.text().strip().upper() or "PLN"
-            kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+            dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+            kurs = None if dane_waluty is None else dane_waluty.kurs
             sumy = podsumuj_pozycje(
                 pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+            )
+            rownowartosc = (
+                None if dane_waluty is None else (dane_waluty.netto_pln, dane_waluty.vat_pln, dane_waluty.brutto_pln)
             )
         except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))
@@ -977,7 +981,9 @@ class KreatorFakturyDialog(QDialog):
             srodowisko,
             parent=self,
             waluta=waluta,
+            tryb_vat=self._combo_tryb_vat.currentText(),
             tryb=self._tryb_wystawienia(),
+            rownowartosc_zl=rownowartosc,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -989,9 +995,10 @@ class KreatorFakturyDialog(QDialog):
         if self._watek.tryb_zdalny:
             zlecenie = self._zlecenie_zdalne(nip, termin_platnosci)
         else:
-            zlecenie = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
-            if zlecenie is None:
+            zlecenie_lokalne = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
+            if zlecenie_lokalne is None:
                 return
+            zlecenie = zlecenie_lokalne
         self._ostatnia_wysylka = zlecenie
         self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
 
@@ -999,12 +1006,18 @@ class KreatorFakturyDialog(QDialog):
         """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
-        assert self._ostatnia_wysylka is not None
-        polecenie, args, kwargs = self._ostatnia_wysylka
+        zlecenie = self._ostatnia_wysylka
+        assert zlecenie is not None
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
         self._ustaw_wysylke_w_toku(True)
         self._kontekst.wyslij(
-            self._watek, _POL_WYSTAW, polecenie, *args, potwierdzono_9a=potwierdzono_9a, **kwargs
+            self._watek,
+            _POL_WYSTAW,
+            zlecenie.polecenie,
+            *zlecenie.args,
+            opis=zlecenie.opis,
+            potwierdzono_9a=potwierdzono_9a,
+            **zlecenie.kwargs,
         )
 
     def _zlecenie_lokalne(
@@ -1016,11 +1029,11 @@ class KreatorFakturyDialog(QDialog):
         except BladFormularzaFakturyError as e:
             QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
             return None
-        return (
+        return _Zlecenie(
             polecenia.wystaw_fakture,
             (zbuduj_dane,),
+            f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
                 "tryb": self._tryb_wystawienia(),
                 "rok": self._rok,
                 "nabywca_nip": nip,
@@ -1160,11 +1173,11 @@ class KreatorFakturyDialog(QDialog):
         self._nierozstrzygniete = None
         self._przycisk_sprawdz_stan.setVisible(False)
         self._etykieta_siec.setText("")
-        return (
+        return _Zlecenie(
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
             (),
+            f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
                 "rok": self._rok,
                 "nabywca_nip": nip,
                 "srodowisko": self._stan.ksef_srodowisko,
@@ -1336,9 +1349,12 @@ class KreatorFakturyDialog(QDialog):
 
     @staticmethod
     def _tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
+        # Status `wyslana` to tryb online bez numeru jeszcze: sesja przyjęta, numer w drodze. Nie wolno
+        # wtedy pisać o trybie offline, bo użytkownik wystawiłby fakturę drugi raz.
+        brak = "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" if status == "wyslana" else "(brak — tryb offline)"
         return (
             f"Wystawiono fakturę {numer} — status: {status}.\n"
-            f"Numer KSeF: {nr_ksef or '(brak — tryb offline)'}"
+            f"Numer KSeF: {nr_ksef or brak}"
         )
 
     def _stan_polecenia_blad(self, token: object, wyjatek: object) -> None:

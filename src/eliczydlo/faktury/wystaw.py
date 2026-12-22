@@ -582,10 +582,10 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             kod="faktury.metoda_kasowa_korekta",
         )
     if probe.nabywca.rodzaj_id != "brak_id":
-        if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip) is None:
+        if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip, dzien) is None:
             raise FakturyError(
                 "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "
-                "VAT. Sprawdź NIP nabywcy w wykazie (kontrahenci), od tego zależy termin 180 dni "
+                f"VAT na dzień dostawy {dzien.isoformat()}. Sprawdź NIP nabywcy na ten dzień: kontrahenci sprawdz NIP --data {dzien.isoformat()}. Od tego zależy termin 180 dni "
                 "(art. 21 ust. 1 pkt 2 ustawy o VAT).",
                 kod="faktury.metoda_kasowa_nabywca",
             )

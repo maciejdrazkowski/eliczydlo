@@ -64,7 +64,12 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    potwierdz_stawke_cit_testowo,
+    uzupelnij_braki_konfiguracji,
+)
 
 #: Rok 2026, bo `screens.podatki._przelicz_zaliczke` sprawdza
 #: `stawki.czy_dostepne(rok)` PRZED zleceniem polecenia i dla roku bez
@@ -89,6 +94,9 @@ def spolka(tmp_path):
         data_rozpoczecia=_START,
         forma_prawna="sp_zoo",
     )
+    # Szablon zostawia pola do uzupełnienia (m.in. status VAT); okno odmawia ich odczytu, więc podmiot
+    # testowy ma być gotowy do pracy, jak w pozostałych testach okien.
+    uzupelnij_braki_konfiguracji(wynik.plik_config)
     return core_config.wczytaj(sciezka_config=wynik.plik_config), wynik.sciezka_bazy
 
 

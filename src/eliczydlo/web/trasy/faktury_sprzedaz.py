@@ -94,7 +94,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst, waluta_do_napisu
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -271,7 +271,7 @@ def dodaj_raport_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy")
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/usun")
@@ -298,7 +298,9 @@ def usun_raport_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Usunięcie raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-usun"
+    )
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/storno")
@@ -328,7 +330,9 @@ def storno_raportu_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Storno raportu kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Storno raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-storno"
+    )
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa")
@@ -357,7 +361,9 @@ def zaplata_kasowa(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Zapłata na metodzie kasowej", wynik, stan, odnow_token="tok-zaplata-kasowa"
+    )
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa/cofnij")
@@ -394,7 +400,9 @@ def cofnij_zaplate_kasowa(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty kasowej", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Cofnięcie zapłaty kasowej", wynik, stan, odnow_token=f"tok-cofnij-{rodzaj}-{nr}"
+    )
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -661,6 +669,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         ],
         "srodowisko": srodowisko.upper(),
         "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
+        "ostrzezenie_9a": podglad.ostrzezenie_9a or "",
         "status": plan.status,
         "token_wystaw": operacje.nowy_token(),
         "token_wznow": operacje.nowy_token(),
@@ -953,14 +962,14 @@ def uruchom_cykliczne(
 
 
 def _wiersz_startowy() -> dict[str, str]:
-    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”, stawka „zw”;
-    nazwa i cena puste (wiersz z tych wartości jest „nietknięty”)."""
+    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”. Stawki VAT nie ma wartości startowej:
+    program nie zgaduje stawki, która trafia do KSeF. Nazwa, cena i stawka puste to wiersz „nietknięty”."""
     return {
         "nazwa": "",
         "ilosc": "1",
         "jm": "szt",
         "cena_netto": "",
-        "stawka_vat": "zw",
+        "stawka_vat": "",
         "zalacznik_15": "nie",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
@@ -1267,15 +1276,23 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 blad=komunikat,
             )
             return strona_ekranu(request, kon, "faktury/kreator.html", kontekst, status=400)
+        waluta = waluta_do_napisu(f.pola.get("waluta", ""))
         widok = {
             "per_stawka": [
-                {"stawka": stawka, "netto": kwota(n), "vat": kwota(v), "brutto": kwota(b)}
+                {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
             ],
-            "netto": kwota(podsumowanie.netto),
-            "vat": kwota(podsumowanie.vat),
-            "vat_panstwa": kwota(podsumowanie.vat_panstwa) if podsumowanie.vat_panstwa else "",
-            "brutto": kwota(podsumowanie.brutto),
+            "netto": kwota(podsumowanie.netto, waluta),
+            "vat": kwota(podsumowanie.vat, waluta),
+            "vat_panstwa": kwota(podsumowanie.vat_panstwa, waluta) if podsumowanie.vat_panstwa else "",
+            "brutto": kwota(podsumowanie.brutto, waluta),
+            "rownowartosc_zl": (
+                f"netto {kwota(podsumowanie.netto_pln)}, VAT {kwota(podsumowanie.vat_pln)}, "
+                f"brutto {kwota(podsumowanie.brutto_pln)}"
+                if podsumowanie.brutto_pln is not None
+                else ""
+            ),
+            "status_vat": ETYKIETY_TRYBOW.get(f.pola.get("tryb_vat", ""), ""),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
             "tp": "tak" if f.tp else "nie",
@@ -1891,7 +1908,7 @@ def dodaj_pozycje_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "pozycje_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji, odnow_token="tok-pozycja-dodaj")
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/cena")
@@ -1915,7 +1932,9 @@ def ustaw_cene_pozycji_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Cena pozycji kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(
+        request, "Cena pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-cena-{identyfikator}"
+    )
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/stan")
@@ -1941,7 +1960,9 @@ def zmien_stan_pozycji_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Stan pozycji kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(
+        request, "Stan pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-stan-{identyfikator}"
+    )
 
 
 @router.post("/faktury-sprzedaz/szablony")
@@ -2027,4 +2048,4 @@ def dodaj_szablon_cykliczny(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "szablon_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji)
+    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji, odnow_token="tok-szablon-dodaj")

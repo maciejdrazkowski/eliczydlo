@@ -1477,6 +1477,7 @@ def _przygotuj_korekte(
     data_wystawienia: date,
     termin_platnosci: date | None,
     kpir: bool = True,
+    srodowisko: str | None = None,
 ) -> _PlanKorekty:
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8).
 
@@ -1512,6 +1513,20 @@ def _przygotuj_korekte(
             "'przyjeta', z numerem KSeF) — korekta wskazuje ją numerem KSeF. "
             "Faktura odrzucona dostaje fakturę zastępczą (`faktury wystaw --zastepuje`), "
             "nie korektę.", kod="faktury.korekta_niedozwolona")
+    # Korekta idzie do tego samego środowiska KSeF, w którym przyjęto fakturę korygowaną. Numer KSeF z jednego
+    # środowiska w drugim nie istnieje, a wysłanej korekty nie da się cofnąć, więc odmowa idzie przed numerem.
+    przyjeta_w = conn.execute(
+        "SELECT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NOT NULL "
+        "AND wynik IN ('przyjeta', 'wyslana') ORDER BY id DESC LIMIT 1",
+        (f["id"],),
+    ).fetchone()
+    docelowe = srodowisko or cfg.ksef_srodowisko_domyslne
+    if przyjeta_w is not None and przyjeta_w["srodowisko"] != docelowe:
+        raise FakturyError(
+            f"Faktura {numer_korygowanej} została przyjęta w KSeF środowiska {przyjeta_w['srodowisko']!r}, "
+            f"a korekta szłaby do {docelowe!r}. Korekta idzie tam, gdzie faktura korygowana: podaj "
+            f"--srodowisko {przyjeta_w['srodowisko']}.",
+            kod="faktury.korekta_niedozwolona")
     # Odtworzenie treści z XML nie czyta waluty ani identyfikatora nabywcy
     # zagranicznego, więc stan „przed” byłby zbudowany z PLN i polskiego NIP-u.
     # Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
@@ -1556,6 +1571,17 @@ def _przygotuj_korekte(
                 f"Zaliczka {numer_korygowanej} jest już ujęta w KPiR przy wykonaniu zamówienia. "
                 "Korekta zaliczki po wykonaniu zmieniłaby przychód, którego program nie przelicza.",
                 kod="faktury.korekta_niedozwolona")
+        # ROZ z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) mogła zostać przyjęta, choć jej szkic stoi w
+        # `robocza`. Odmowa jak przy korekcie faktury: program nie zgaduje, czy ROZ już odjęło zaliczkę.
+        otwarta_roz = conn.execute(
+            "SELECT r.id, r.numer FROM rozliczenie_zaliczki AS rz "
+            "JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id "
+            "WHERE rz.zaliczka_id = ? AND EXISTS ("
+            "SELECT 1 FROM proba_wysylki_ksef AS p WHERE p.faktura_id = r.id AND p.zakonczono_ts IS NULL)",
+            (f["id"],),
+        ).fetchone()
+        if otwarta_roz is not None:
+            odmow_gdy_otwarta(conn, otwarta_roz["id"], otwarta_roz["numer"])
         # Zaliczka rozliczona fakturą ROZ: korekta zmieniłaby kwotę, którą ROZ już odjęło.
         rozliczona = conn.execute(
             "SELECT r.numer FROM rozliczenie_zaliczki AS rz "
@@ -1723,6 +1749,7 @@ def koryguj_i_zaksieguj(
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
+        srodowisko=srodowisko,
     )
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     zbuduj_dane = plan.zbuduj_dane

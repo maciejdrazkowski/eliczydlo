@@ -654,14 +654,15 @@ def _faktura_spolki_bez_ksiegowania(conn: sqlite3.Connection, *, data: date) -> 
     """Faktura spółki `offline` z pozycją i dowodem, bez dekretu i bez
     rejestru VAT — stan, w jakim przerwane wystawienie planu zostawia bazę:
     `wystaw` zarezerwował numer i zapisał wiersz, a transakcja z dekretacją
-    się nie dokonała."""
+    się nie dokonała. GTU i TP są zapisane jak przy każdym wystawieniu (bez GTU i bez TP),
+    więc dokończenie nie prosi o oznaczenia, których faktura nigdy nie miała."""
     cur = conn.execute(
         """
         INSERT INTO faktura_sprzedazy (
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
-            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
-        ) VALUES (?, 2027, 1, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'offline', 'offline', ?)
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml, gtu, tp
+        ) VALUES (?, 2027, 1, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'offline', 'offline', ?, '', 0)
         """,
         (
             "FV/2027/1",

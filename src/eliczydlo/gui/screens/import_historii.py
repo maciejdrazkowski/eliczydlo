@@ -71,9 +71,10 @@ _ROZCIAGANA_PODGLAD = 8
 _ROZCIAGANA_REJESTR = 3
 
 _PODPISEK = (
-    "Podgląd czyta pliki i rejestr, niczego nie zapisuje. Duplikat (numer i NIP "
-    "nabywcy już w rejestrze) zostaje przy zatwierdzeniu pominięty; plik "
-    "nieczytelny odmawia całego zatwierdzenia. Import nie wysyła niczego do KSeF."
+    "Podgląd czyta pliki i rejestr, niczego nie zapisuje. Duplikat (ten sam plik "
+    "już w rejestrze) zostaje przy zatwierdzeniu pominięty; ten sam numer, nabywca "
+    "i data z inną treścią oraz plik nieczytelny odmawiają całego zatwierdzenia. "
+    "Import nie wysyła niczego do KSeF."
 )
 
 
