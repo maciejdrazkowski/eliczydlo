@@ -1310,6 +1310,11 @@ class ParaBezRoznicyKursowej:
     #: Waluta rachunku, z którego zapłacono; None, gdy kartoteka rachunku jej nie ma.
     rachunek_waluta: str | None
 
+    @property
+    def waluta_kwoty(self) -> str:
+        """Podpis `kwota`: wyciąg podaje ją w walucie rachunku, a nie faktury (`waluta`)."""
+        return self.rachunek_waluta or "(waluta rachunku nieznana)"
+
 
 def pary_bez_roznicy_kursowej(conn: sqlite3.Connection) -> tuple[ParaBezRoznicyKursowej, ...]:
     """Czysty ODCZYT: pary z automatu (FK ustawione, `pewne`) w walucie obcej bez wiersza `roznica_kursowa`.

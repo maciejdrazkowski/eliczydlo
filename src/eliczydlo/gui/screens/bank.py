@@ -1378,7 +1378,7 @@ class EkranBank(QWidget):
         for w, p in enumerate(pary):
             self._tabela_pary_bez_roznicy.setItem(w, 0, QTableWidgetItem(f"#{p.pozycja_id}"))
             self._tabela_pary_bez_roznicy.setItem(w, 1, QTableWidgetItem(p.data_waluty.isoformat()))
-            self._tabela_pary_bez_roznicy.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(p.kwota)} {p.waluta}"))
+            self._tabela_pary_bez_roznicy.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(p.kwota)} {p.waluta_kwoty}"))
             self._tabela_pary_bez_roznicy.setItem(w, 3, QTableWidgetItem(f"{p.typ} {p.numer}"))
             self._tabela_pary_bez_roznicy.setItem(w, 4, QTableWidgetItem(p.waluta))
         if pary:
@@ -1560,8 +1560,11 @@ class EkranBank(QWidget):
             "Znacznik MPP",
             f"Czy zapłacono za fakturę zakupu #{zaplata.faktura_zakupu_id} w mechanizmie podzielonej płatności "
             f"(MPP)? Zapłata #{zaplata.pozycja_id} z {zaplata.data_waluty.isoformat()}, "
-            f"{formatuj_kwote(zaplata.kwota)} zł.\n\nTak: zapłacono w MPP. Nie: zwykłym przelewem.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            f"{formatuj_kwote(zaplata.kwota)} zł.\n\nTak: zapłacono w MPP. Nie: zwykłym przelewem. "
+            "Anuluj: znacznik zostaje pusty.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+            # Zamknięcie okna klawiszem Esc to rezygnacja, a nie odpowiedź „nie”.
+            QMessageBox.StandardButton.Cancel,
         )
         if odpowiedz not in (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No):
             return
@@ -1583,7 +1586,7 @@ class EkranBank(QWidget):
         tekst, zatwierdzono = QInputDialog.getText(
             self,
             "Różnica kursowa",
-            f"Pozycja #{para.pozycja_id} ({para.typ} {para.numer}, {formatuj_kwote(para.kwota)} {para.waluta}, "
+            f"Pozycja #{para.pozycja_id} ({para.typ} {para.numer}, {formatuj_kwote(para.kwota)} {para.waluta_kwoty}, "
             f"{para.data_waluty.isoformat()}).\n\n"
             "Przy rachunku w walucie faktury wpisz kurs NBP z ostatniego dnia roboczego przed zapłatą "
             "(np. 4,2500). Przy rachunku w złotych wpisz kwotę w walucie faktury, którą przelew pokrywa "

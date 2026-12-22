@@ -725,6 +725,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "dopytaj_status_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
+        (_MODUL_ADAPTERA, "wycen_zobowiazania_walutowe"),
+        (_MODUL_ADAPTERA, "wyceny_zobowiazan"),
+        (_MODUL_ADAPTERA, "cofnij_wycene_zobowiazania"),
         # `podatki podstawa-etatu-zamknij` woła adapter wprost; odmowa bez potwierdzenia korekty DRA jest w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zamknij_podstawe_etatu"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
@@ -752,6 +755,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
         (_MODUL_ADAPTERA, "ustaw_dzialalnosc_art38ae_cit"),
         (_MODUL_ADAPTERA, "zapisz_kurs_roku_art38ae_cit"),
+        # `faktury odepnij-zastepowana`: odmowy (brak szkicu, otwarta próba KSeF) są w usłudze przed zapisem.
+        (_MODUL_ADAPTERA, "odepnij_zastepowana_od_szkicu"),
         # `ksef srodowisko-offline`: adapter woła usługę bez odmowy przed wywołaniem domenowym.
         (_MODUL_ADAPTERA, "ustaw_srodowisko_offline"),
         # `bank import-csv` i `bank rachunek ustaw-walute`: bez odmowy przed wywołaniem domenowym.

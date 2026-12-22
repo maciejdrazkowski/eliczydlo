@@ -345,8 +345,8 @@ def _strona(
                 "id": str(p.pozycja_id),
                 "data": p.data_waluty.isoformat(),
                 "kwota": kwota(p.kwota),
-                "waluta": p.waluta,
-                "faktura": f"{p.typ} {p.numer}",
+                "waluta": p.waluta_kwoty,
+                "faktura": f"{p.typ} {p.numer} ({p.waluta})",
                 "token": operacje.nowy_token(),
             }
             for p in pary_roznicy
