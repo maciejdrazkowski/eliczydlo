@@ -285,7 +285,7 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
 def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
     qtbot, watek_offline, pomost_zadan, monkeypatch, zapisane, oczekiwany_napis
 ):
-    """E028: dialog pokazuje środowisko zapisane przy fakturze, zanim użytkownik wybierze nowe, i mówi, że zapis
+    """Dialog pokazuje środowisko zapisane przy fakturze, zanim użytkownik wybierze nowe, i mówi, że zapis
     można poprawić, dopóki faktura czeka na dosyłkę. Bez etykiety wybór „prod” nadpisywał zapisane „test” w ciemno,
     a dosyłka wysyłała fakturę na produkcję. Wiersz bez zapisu (sprzed migracji 0277) pokazuje „brak”."""
     cfg, watek, sciezka_bazy = watek_offline

@@ -380,7 +380,7 @@ def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg
 
 
 def test_lista_pozycji_pokazuje_opis_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
-    """E028: lista pozycji ryczałtu pokazuje opis, tak jak CLI `estonski zestawienie`. Dwa ukryte zyski z tego samego dnia
+    """Lista pozycji ryczałtu pokazuje opis, tak jak CLI `estonski zestawienie`. Dwa ukryte zyski z tego samego dnia
     i w tej samej kwocie różnią się tylko opisem, więc bez niego użytkownik nie wie, który numer wpisać przy usuwaniu albo
     wpłacie. Przed poprawką linia pozycji kończyła się terminem wpłaty."""
     dwa = dwa_podmioty_jdg_i_spolka
@@ -406,7 +406,7 @@ def test_lista_pozycji_pokazuje_opis_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, p
 
 
 def test_ostrzezenie_pozycji_znika_po_zmianie_roku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
-    """E028: ostrzeżenie dodanej pozycji nie zostaje na ekranie po przełączeniu roku. Przed poprawką doklejało się do
+    """Ostrzeżenie dodanej pozycji nie zostaje na ekranie po przełączeniu roku. Przed poprawką doklejało się do
     każdego zestawienia, także za inny rok. Ostrzeżenie o podziale z 2026 bez ksiąg jest warunkiem wstępnym."""
     dwa = dwa_podmioty_jdg_i_spolka
     _przygotuj(dwa.spolka, zawiadomienie=True)
@@ -434,7 +434,7 @@ def test_ostrzezenie_pozycji_znika_po_zmianie_roku(qtbot, dwa_podmioty_jdg_i_spo
 
 
 def test_zapis_inny_niz_dodanie_zdejmuje_ostrzezenie_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
-    """E028: po usunięciu albo wpłacie ostrzeżenie pozycji nie wraca na listę. Odpowiedź zapisu, który nie dopisuje
+    """Po usunięciu albo wpłacie ostrzeżenie pozycji nie wraca na listę. Odpowiedź zapisu, który nie dopisuje
     pozycji, zeruje ostrzeżenia. Dopisanie nowej pozycji je zastępuje (to sprawdza test z dodaniem podziału)."""
     dwa = dwa_podmioty_jdg_i_spolka
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)

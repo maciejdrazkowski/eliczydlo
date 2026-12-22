@@ -177,7 +177,7 @@ def test_zdarzenie_wysylki_z_okna_wykonuje_wlasciwe_polecenie(
 def test_lista_call_off_pokazuje_numer_zdarzenia_wysylki_zamknietej(
     qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """E029 niska: przejęcie całej wysyłki (15 000 zł, 15.01.2027) zamyka ją, więc znika z „Otwarte wysyłki”. Numer
+    """Przejęcie całej wysyłki (15 000 zł, 15.01.2027) zamyka ją, więc znika z „Otwarte wysyłki”. Numer
     zdarzenia z tej wysyłki idzie do anulowania przejęcia, a CLI i strona podają go z `zdarzenia_call_off`, który obejmuje
     też wysyłki zamknięte. Przed poprawką okno tego nie pokazywało. Data dzisiejsza podmieniona na 1.02.2027, bo
     przejęcie z przyszłości odmawia."""

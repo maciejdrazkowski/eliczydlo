@@ -242,7 +242,7 @@ def test_korekta_z_okna_zdalnego_idzie_jako_potwierdzona(qtbot, watek_gotowy, mo
 def test_przycisk_po_zapisie_z_zastrzezeniem_wraca_dopiero_po_zmianie_numeru(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
-    """E028: korekta FV/2026/2 przyjęta w KSeF, a eksport się nie udał (`nie_dokonczono`). Przycisk stoi dla tej
+    """Korekta FV/2026/2 przyjęta w KSeF, a eksport się nie udał (`nie_dokonczono`). Przycisk stoi dla tej
     faktury. Wskazanie innej faktury go odblokowuje, a powrót do FV/2026/2 znowu blokuje, bo ponowna korekta tej samej
     dawałaby duplikat. Wcześniej przycisk zostawał wyłączony dla każdej faktury, aż do restartu okna."""
     cfg, watek = watek_gotowy
@@ -276,7 +276,7 @@ def test_przycisk_po_zapisie_z_zastrzezeniem_wraca_dopiero_po_zmianie_numeru(
 def test_wynik_nierozstrzygniety_korekty_zostawia_przycisk_wylaczony(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
-    """E028, okno zdalne: po `WynikNierozstrzygniety` korekta mogła dojść do KSeF, więc przycisk zostaje wyłączony dla
+    """Okno zdalne: po `WynikNierozstrzygniety` korekta mogła dojść do KSeF, więc przycisk zostaje wyłączony dla
     tej faktury, jak w kreatorze faktury. Wcześniej błąd włączał go bez względu na wynik."""
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
@@ -346,7 +346,7 @@ def test_wynik_korekty_pokazuje_numer_status_nr_ksef_i_ostrzezenia(qtbot, watek_
 
 
 def test_wynik_korekty_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, monkeypatch):
-    """E028: korekta przyjęta w KSeF, a zapis UPO nie wyszedł. Okno ma to pokazać jak kreator FV i CLI. Przed
+    """Korekta przyjęta w KSeF, a zapis UPO nie wyszedł. Okno ma to pokazać jak kreator FV i CLI. Przed
     poprawką lista ostrzeżeń okna tego pola nie miała, więc „Korekta wystawiona” nie mówiła o UPO."""
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)

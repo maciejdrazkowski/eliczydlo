@@ -376,7 +376,7 @@ def test_udana_zaplata_rr_prawdziwym_dialogiem_zapisuje_dzien_zaplaty(
 def test_zaplata_rr_pokazuje_prawo_do_odliczenia_powod_i_zwrot_w_kpir(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu, tytul, prawo, zwrot
 ):
-    """E029: okno zapłaty VAT RR podaje prawo do odliczenia, powód i zwrot w KPiR, tak jak CLI, a nie samo
+    """Okno zapłaty VAT RR podaje prawo do odliczenia, powód i zwrot w KPiR, tak jak CLI, a nie samo
     „Zapłacono fakturę”. Przed poprawką komunikat nie miał żadnej z tych trzech informacji."""
     cfg, watek, sciezka_bazy = watek_gotowy
     _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
@@ -405,7 +405,7 @@ def test_zaplata_rr_pokazuje_prawo_do_odliczenia_powod_i_zwrot_w_kpir(
 def test_korekta_rr_pokazuje_kwoty_przed_i_po_oraz_zdanie_o_rozliczeniu(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, do_rozliczenia
 ):
-    """E029: korekta VAT RR pokazuje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie o rozliczeniu
+    """Korekta VAT RR pokazuje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie o rozliczeniu
     różnicy. Liczby ręcznie: 10 t po 1000 zł netto to 10000,00 i zwrot 700,00; korekta do 700 zł za tonę to 7000,00
     i zwrot 490,00 (7 % z 7000). Przed poprawką okno mówiło tylko numer korekty."""
     from eliczydlo.uslugi.vat_rr import WynikKorektyRR

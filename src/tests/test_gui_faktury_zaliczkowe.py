@@ -331,7 +331,7 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
 
 
 def test_wystawienie_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
-    """E028/E029: ZAL przyjęta w KSeF, a zapis UPO na dysk nie wyszedł. Okno ma to pokazać jak kreator FV i CLI,
+    """ZAL przyjęta w KSeF, a zapis UPO na dysk nie wyszedł. Okno ma to pokazać jak kreator FV i CLI,
     bo bez tego użytkownik nie wie, że UPO nie ma. Przed poprawką lista ostrzeżeń pomijała to pole."""
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
@@ -406,7 +406,7 @@ def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadk
 def test_blad_listy_nie_zdejmuje_blokady_po_wysylce_z_niepelnym_zapisem(
     qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
 ):
-    """E029: ZAL poszła do KSeF, a zapis nie jest pełny (`nie_dokonczono`), więc „Wystaw dokument” zostaje wyłączony.
+    """ZAL poszła do KSeF, a zapis nie jest pełny (`nie_dokonczono`), więc „Wystaw dokument” zostaje wyłączony.
     Lista zaliczek zlecana po wysyłce kończy się błędem. Wcześniej `_blad` włączał przycisk po każdym błędzie,
     a drugie kliknięcie wysłało drugą fakturę z nowym numerem."""
     cfg, watek = watek_gotowy
@@ -442,7 +442,7 @@ def test_blad_listy_nie_zdejmuje_blokady_po_wysylce_z_niepelnym_zapisem(
 
 
 def test_wynik_nierozstrzygniety_wystawienia_zostawia_przycisk_wylaczony(qtbot, watek_gotowy, zapadka_okien_bledu):
-    """E029, okno zdalne: `WynikNierozstrzygniety` po zleceniu ZAL zostawia „Wystaw dokument” wyłączony, jak w
+    """Okno zdalne: `WynikNierozstrzygniety` po zleceniu ZAL zostawia „Wystaw dokument” wyłączony, jak w
     kreatorze faktury, bo zapis mógł dojść do serwera. Błąd podglądu (bez zapisu) nadal przycisk włącza."""
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
