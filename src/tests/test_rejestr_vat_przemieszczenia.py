@@ -130,6 +130,18 @@ def _dowod(conn, numer: str, data: str) -> None:
     )
 
 
+def _dowod_w_dniu_przemieszczenia_dla_wdt(conn) -> None:
+    """Dowód wywozu w dniu przemieszczenia dla każdego WDT bez dowodu, także z call-off. Dzień przemieszczenia leży
+    przed terminem deklaracji swojego okresu, więc dowód daje 0 %. Testy sprawdzające K_21 i VAT-UE tych WDT wołają to
+    przed asercją; regułę braku dowodu sprawdzają osobne testy."""
+    brak = conn.execute(
+        "SELECT dowod_sprzedazy, data_przemieszczenia FROM rejestr_vat_przemieszczenie WHERE rodzaj = 'wdt' "
+        "AND id NOT IN (SELECT przemieszczenie_id FROM dowod_wywozu_przemieszczenia) ORDER BY id"
+    ).fetchall()
+    for numer, dzien in brak:
+        _dowod(conn, numer, dzien)
+
+
 @pytest.fixture(autouse=True)
 def _dzis_2028(monkeypatch):
     """Terminy w testach wypadają w 2028 r., a rozliczenie z datą późniejszą niż dziś jest odmową.
@@ -566,6 +578,7 @@ def test_rozliczenie_z_przyszla_data_jest_odmowa(cfg_i_baza, monkeypatch):
     monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2028, 1, 11))
     uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
     # WDT 15 000 zł dnia 11.01.2028, obowiązek 15.02.2028, więc JPK za luty.
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("15000.00")
 
 
@@ -586,6 +599,7 @@ def test_czesciowy_powrot_zostawia_reszte_wysylki_otwarta(cfg_i_baza):
     assert [w.id for w in rv_przemieszczenia.otwarte(conn)] == [id_wysylki]
     # Reszta 11 000 zł po terminie jest WDT z art. 13 ust. 3, a nie cała wysyłka 15 000 zł.
     uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("11000.00")
 
 
@@ -622,6 +636,7 @@ def test_czesciowe_ustanie_daje_wdt_za_czesc_a_reszta_wraca(cfg_i_baza):
 
     assert dowod == "WEW/2027/0001"
     # WDT za utracone 1 000 zł, obowiązek 15.10.2027, więc okres 2027-10.
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("1000.00")
     wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
     assert (wiersz.wdt, wiersz.pozostalo, wiersz.zamknieta) == (Decimal("1000.00"), Decimal("14000.00"), False)
@@ -646,6 +661,7 @@ def test_po_czesciowym_ustaniu_rozliczenie_bierze_tylko_reszte(cfg_i_baza):
     uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
 
     # Dwa WDT z jednej wysyłki: 1 000 zł za ustanie w październiku 2027 i 14 000 zł za resztę w lutym 2028.
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("1000.00")
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("14000.00")
     wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
@@ -677,6 +693,7 @@ def test_ustanie_warunkow_daje_wdt_dnia_zdarzenia_i_zamyka_wysylke(cfg_i_baza):
         "15000.00",
         id_wysylki,
     )
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("15000.00")
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
     with pytest.raises(NieprawidloweDaneError, match="zamknięta"):
@@ -715,6 +732,7 @@ def test_czesciowe_przejecie_zmniejsza_wartosc_do_rozliczenia(cfg_i_baza):
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
     )
     assert dowod == "WEW/2028/0001"
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("11000.00")
 
 
@@ -758,6 +776,7 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
         "15000.00",
         id_wysylki,
     )
+    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("15000.00")
     assert vat_dane.zbierz(conn, "2028-02").pozycje == {("WDT", "DE", "123456789", 1): 15000}
 
