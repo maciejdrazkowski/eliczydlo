@@ -241,7 +241,7 @@ class PodgladJPK:
     suma_netto_zakupu: Decimal
     #: Zdania o rozbieżnościach; pusta krotka znaczy zgodność.
     rozbieznosci: tuple[str, ...]
-    #: Zdanie o udziale zapłat MPP przy zwrocie na rachunek VAT (art. 108c ust. 2). Wylicza je usługa
+    #: Zdanie o udziale zapłat MPP w podatku naliczonym (art. 108c ust. 2), niezależnie od zwrotu na rachunek VAT. Wylicza je usługa
     #: z bazy, nie plik, więc `None` także tam, gdzie podgląd idzie z samych bajtów.
     udzial_108c: str | None = None
 
