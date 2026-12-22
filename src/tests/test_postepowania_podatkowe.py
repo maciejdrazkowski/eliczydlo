@@ -23,9 +23,12 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_korekta_uzasadnienie import _zloz_pit36l_2026
 from tests.test_korekta_uzasadnienie import jdg  # noqa: F401  (fixtura: konfiguracja JDG i baza)
+from tests.test_pit36l_xml import _DZIS, _zbuduj_rok_2026
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 from tests.conftest import oznacz_podmiot
 
@@ -427,3 +430,24 @@ def test_doreczenie_nieistniejacego_wpisu_odmawia(podmiot):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=99, data_doreczenia="2027-03-10")
     assert blad.value.kod == "postepowanie.brak_wpisu"
+
+
+def test_zeznanie_pit36l_korekta_w_czasie_kontroli_odmawia_bez_pliku(jdg):
+    """Usługa PIT-36L wywołuje blokadę z art. 81b § 1 pkt 1 (`sprawdz_korekty`, uslugi/podatki.py).
+    Kontrola PIT za 2026 od 1.03.2027 trwa 15.03.2027 (dzień wytworzenia), więc korekta
+    CelZlozenia 2 ma dać odmowę przed zapisem pliku. Złożone zeznanie pierwotne jest w bazie,
+    więc odmowa nie idzie z braku złożenia."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _zloz_pit36l_2026(conn)
+    conn.execute(
+        "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
+        "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'PIT', '2026-01', '2026-12', '2027-03-01')"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(
+            cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2, uzasadnienie="Pomyłka w poz. 47"
+        )
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()

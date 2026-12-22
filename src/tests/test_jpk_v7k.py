@@ -18,7 +18,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import KonfiguracjaError, VatJpkError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -536,3 +536,31 @@ def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn):
 def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn):
     tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
     assert "żaden profil" in tekst
+
+
+def test_korekta_v7k_w_czasie_kontroli_odmawia_bez_pliku(conn, cfg):
+    """Generator JPK_V7K wywołuje blokadę z art. 81b § 1 pkt 1 (`sprawdz_korekty`, jpk/v7k.py).
+    Kwartał 10–12.2026, kontrola VAT od 1.12.2026 trwa 27.12.2026, więc korekta (CelZlozenia 2)
+    ma dać odmowę i nie zostawić pliku. Konfiguracja jak w `test_korekta_po_przyjetym_jpk_v7k`,
+    z jednym wpisem kontroli."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')
+        """
+    )
+    conn.execute(
+        "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
+        "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'VAT', '2026-10', '2026-12', '2026-12-01')"
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+
+    with pytest.raises(PodatkiError) as blad:
+        v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Pominięta faktura")
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    assert not (katalog / "JPK_V7K_2026-12_korekta.xml").exists()
