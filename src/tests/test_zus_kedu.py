@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -927,7 +928,19 @@ OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
     pesel=PESEL_TESTOWY, nazwisko="Testowy", imie="Jan", data_urodzenia=date(1944, 5, 14)
 )
 #: Dane z karty osoby (blok IV): fikcyjne, bez dobrowolnego chorobowego.
-DANE_OSOBOWE = kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="polskie", plec="M")
+DANE_OSOBOWE = kedu.DaneZgloszenia(
+    nazwisko_rodowe="Nowak",
+    obywatelstwo="polskie",
+    plec="M",
+    kod_zawodu="214301",
+    kod_oddzialu_nfz="101",
+    adres_zameldowania=kedu.Adres(
+        kod_pocztowy="00001", miejscowosc="Testowo", gmina=None, ulica="Testowa", numer_domu="1",
+        numer_lokalu=None, telefon=None,
+    ),
+    adres_zamieszkania=None,
+    adres_korespondencyjny=None,
+)
 
 
 #: Pracownik ma wszystkie pięć składek obowiązkowo, chorobowe też (art. 6 ust. 1 pkt 1 u.s.u.s.).
@@ -1038,9 +1051,39 @@ def test_zza_blok_iv_tak_samo_jak_zua():
 @pytest.mark.parametrize(
     ("dane", "nazwa_pola"),
     [
-        (kedu.DaneOsobowe(nazwisko_rodowe=None, obywatelstwo="polskie", plec="M"), "nazwisko rodowe (blok IV p2)"),
-        (kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="  ", plec="M"), "obywatelstwo (blok IV p3)"),
-        (kedu.DaneOsobowe(nazwisko_rodowe="Nowak", obywatelstwo="polskie", plec=None), "płeć (blok IV p4)"),
+        (replace(DANE_OSOBOWE, nazwisko_rodowe=None), "nazwisko rodowe (blok IV p2)"),
+        (replace(DANE_OSOBOWE, obywatelstwo="  "), "obywatelstwo (blok IV p3)"),
+        (replace(DANE_OSOBOWE, plec=None), "płeć (blok IV p4)"),
+        (replace(DANE_OSOBOWE, kod_zawodu=""), "kod wykonywanego zawodu"),
+        (replace(DANE_OSOBOWE, kod_oddzialu_nfz=None), "kod oddziału NFZ"),
+        (
+            replace(DANE_OSOBOWE, adres_zameldowania=replace(DANE_OSOBOWE.adres_zameldowania, kod_pocztowy=None)),
+            "adres zameldowania: kod pocztowy",
+        ),
+        (
+            replace(DANE_OSOBOWE, adres_zameldowania=replace(DANE_OSOBOWE.adres_zameldowania, ulica=" ")),
+            "adres zameldowania: ulica",
+        ),
+        (
+            replace(
+                DANE_OSOBOWE,
+                adres_zamieszkania=kedu.Adres(
+                    kod_pocztowy="00002", miejscowosc=None, gmina=None, ulica="Druga", numer_domu="2",
+                    numer_lokalu=None, telefon=None,
+                ),
+            ),
+            "adres zamieszkania: miejscowość",
+        ),
+        (
+            replace(
+                DANE_OSOBOWE,
+                adres_korespondencyjny=kedu.AdresKorespondencyjny(
+                    kod_pocztowy="00003", miejscowosc="Poczta", ulica="Trzecia", numer_domu=None,
+                    numer_lokalu=None, telefon=None,
+                ),
+            ),
+            "adres do korespondencji: numer domu",
+        ),
     ],
 )
 def test_zua_bez_danych_osobowych_odmawia_z_nazwa_pola(dane, nazwa_pola):
@@ -1048,6 +1091,54 @@ def test_zua_bez_danych_osobowych_odmawia_z_nazwa_pola(dane, nazwa_pola):
         _zgloszenie("ZUA", dane_osobowe=dane)
     assert blad.value.kod == "zus.zgloszenie_brak_danych"
     assert nazwa_pola in str(blad.value)
+
+
+#: Adresy zamieszkania i do korespondencji, różne od zameldowania, do testów bloków XII, XIII, IX i X.
+ADRESY_INNE = dict(
+    adres_zamieszkania=kedu.Adres(
+        kod_pocztowy="00002", miejscowosc="Inne", gmina=None, ulica="Druga", numer_domu="2",
+        numer_lokalu="3", telefon="123456789",
+    ),
+    adres_korespondencyjny=kedu.AdresKorespondencyjny(
+        kod_pocztowy="00003", miejscowosc="Poczta", ulica="Trzecia", numer_domu="4", numer_lokalu=None,
+        telefon=None,
+    ),
+)
+
+
+def test_zua_niesie_kod_zawodu_nfz_i_adresy_w_blokach_x_vii_xi_xii_xiii():
+    """Kod zawodu w X p1, kod NFZ w VII p2, adresy w XI, XII i XIII. Brak gminy zamieszkania to pominięty element,
+    a skrytka pocztowa (p6 w XIII) nie jest wpisywana. ZUA V niesie tylko kod tytułu."""
+    dane = replace(DANE_OSOBOWE, **ADRESY_INNE)
+    root = etree.fromstring(_zgloszenie("ZUA", dane_osobowe=dane))
+    assert root.findtext("k:ZUSZUA/k:X/k:p1", namespaces=NS) == "214301"
+    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "101"
+    assert root.find("k:ZUSZUA/k:V/k:p2", namespaces=NS) is None
+    assert root.findtext("k:ZUSZUA/k:XI/k:p2", namespaces=NS) == "Testowo"
+    assert root.find("k:ZUSZUA/k:XII/k:p3", namespaces=NS) is None
+    assert root.findtext("k:ZUSZUA/k:XII/k:p6", namespaces=NS) == "3"
+    assert root.findtext("k:ZUSZUA/k:XII/k:p7", namespaces=NS) == "123456789"
+    assert root.findtext("k:ZUSZUA/k:XIII/k:p3", namespaces=NS) == "Trzecia"
+    assert root.findtext("k:ZUSZUA/k:XIII/k:p4", namespaces=NS) == "4"
+    assert root.find("k:ZUSZUA/k:XIII/k:p6", namespaces=NS) is None
+
+
+def test_zza_niesie_kod_zawodu_nfz_i_adresy_w_blokach_v_vi_viii_ix_x():
+    """ZZA: kod zawodu w V p2, kod NFZ w VI p2, adresy w VIII, IX i X."""
+    dane = replace(DANE_OSOBOWE, **ADRESY_INNE)
+    root = etree.fromstring(_zgloszenie("ZZA", dane_osobowe=dane))
+    assert root.findtext("k:ZUSZZA/k:V/k:p2", namespaces=NS) == "214301"
+    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == "00001"
+    assert root.findtext("k:ZUSZZA/k:IX/k:p1", namespaces=NS) == "00002"
+    assert root.findtext("k:ZUSZZA/k:X/k:p1", namespaces=NS) == "00003"
+
+
+def test_zua_bez_ubezpieczenia_zdrowotnego_nie_wymaga_kodu_nfz():
+    """Kod NFZ idzie do VII tylko przy ubezpieczeniu zdrowotnym. Bez niego w karcie plik powstaje bez bloku VII."""
+    dane = replace(DANE_OSOBOWE, kod_oddzialu_nfz=None)
+    root = etree.fromstring(_zgloszenie("ZUA", dane_osobowe=dane, podlega=("emerytalne", "rentowe", "wypadkowe")))
+    assert root.find("k:ZUSZUA/k:VII", namespaces=NS) is None
 
 
 def test_zua_zlecenia_z_dobrowolnym_chorobowym_niesie_wniosek_w_bloku_viii():

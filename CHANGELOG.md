@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Adresy (zameldowania, zamieszkania i do korespondencji), kod wykonywanego zawodu (6 cyfr) i kod oddziału NFZ (3 cyfry) w karcie osoby, wpisywane tak samo przez `place osoba dane`, okno i stronę (migracja 0249). ZUA i ZZA niesie je w blokach X, VII p2, V p2, VI p2, XI–XIII i VIII–X. Adres zamieszkania i do korespondencji podaje się tylko wtedy, gdy różnią się od zameldowania.
 - Dane osoby do zgłoszeń ZUA i ZZA: nazwisko rodowe i obywatelstwo wpisuje się w karcie osoby (`place osoba dane`, okno „Dane do zgłoszenia ZUS…”, strona, migracja 0249), ta sama usługa we wszystkich trzech. Płeć program czyta z PESEL-u. Bez nich zgłoszenie odmawia z nazwą pola.
 - Przekształcenie w spółkę na Skrzynce pracy, w bazie spółki: wpis daty do KRS w oknie (sekcja „Przekształcenie w spółkę”) i na stronie, ta sama usługa co `przeksztalcenie zapisz`. Na stronie zapis wymaga pisemnego potwierdzenia `ZAPISZ WPIS PRZEKSZTAŁCENIA`. Wariant JDG zostaje na Remanentach.
 - Lista okresów zawieszenia na Skrzynce pracy, dla CEIDG i KRS, z usuwaniem wybranego okresu. W oknie usunięcie idzie po pytaniu tak/nie, na stronie po pisemnym potwierdzeniu `USUŃ ZAWIESZENIE`. Ta sama usługa co `podatki zawieszenie usun`.

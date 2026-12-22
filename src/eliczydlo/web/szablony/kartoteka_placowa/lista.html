@@ -165,12 +165,37 @@
     {% endcall %}
   </details>
   <details class="sekcja">
-    <summary>Dane do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo</summary>
+    <summary>Dane do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy</summary>
     <p class="przytlumiony">Art. 36 ust. 10 ustawy o systemie ubezpieczeń społecznych: dane z dokumentów osoby, wpisuje się je raz na osobę. Bez nich zgłoszenie ZUA i ZZA odmawia. Płeć program czyta z PESEL-u.</p>
     {% call formularz("/kartoteka-placowa/dane-osoby", "wynik-dane-osoby", token_dane_osoby, "Zapisz dane") %}
       {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, osoba z umową w kartotece", prefiks="dane-") }}
       {{ pole("nazwisko_rodowe", "Nazwisko rodowe", prefiks="dane-") }}
       {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", prefiks="dane-") }}
+      {{ pole("kod_zawodu", "Kod wykonywanego zawodu", podpowiedz="6 cyfr", tryb="numeric", wzorzec="[0-9]{6}", prefiks="dane-") }}
+      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="3 cyfry", tryb="numeric", wzorzec="[0-9]{3}", prefiks="dane-") }}
+      <h3>Adres zameldowania</h3>
+      {{ pole("zameldowanie_kod", "Kod pocztowy", podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
+      {{ pole("zameldowanie_miejscowosc", "Miejscowość", podpowiedz="do 26 znaków", prefiks="dane-") }}
+      {{ pole("zameldowanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
+      {{ pole("zameldowanie_ulica", "Ulica", podpowiedz="do 30 znaków", prefiks="dane-") }}
+      {{ pole("zameldowanie_dom", "Numer domu", podpowiedz="do 7 znaków", prefiks="dane-") }}
+      {{ pole("zameldowanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
+      {{ pole("zameldowanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
+      <h3>Adres zamieszkania (tylko gdy inny niż zameldowania)</h3>
+      {{ pole("zamieszkanie_kod", "Kod pocztowy", wymagane=False, podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
+      {{ pole("zamieszkanie_miejscowosc", "Miejscowość", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
+      {{ pole("zamieszkanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
+      {{ pole("zamieszkanie_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków", prefiks="dane-") }}
+      {{ pole("zamieszkanie_dom", "Numer domu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
+      {{ pole("zamieszkanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
+      {{ pole("zamieszkanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
+      <h3>Adres do korespondencji (tylko gdy inny)</h3>
+      {{ pole("korespondencja_kod", "Kod pocztowy", wymagane=False, podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
+      {{ pole("korespondencja_miejscowosc", "Miejscowość", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
+      {{ pole("korespondencja_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków", prefiks="dane-") }}
+      {{ pole("korespondencja_dom", "Numer domu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
+      {{ pole("korespondencja_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
+      {{ pole("korespondencja_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
     {% endcall %}
   </details>
   <details class="sekcja">

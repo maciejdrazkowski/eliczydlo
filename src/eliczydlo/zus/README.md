@@ -43,10 +43,12 @@ zgłoszeniem:
 - `data_powstania`: data powstania obowiązku ubezpieczenia. ZUA niesie ją w VI p1 i VII p1 (ubezpieczenie
   zdrowotne), ZZA w VI p1. Blok I p3 (data nadania) wypełnia ZUS, więc program jej nie wpisuje; I p1 (zgłoszenie)
   jest zaznaczone;
-- `dane_osobowe`: `DaneOsobowe` (nazwisko rodowe, obywatelstwo, płeć `K`/`M`) do bloku IV (`t_DEOZ`):
-  p2 nazwisko rodowe, p3 obywatelstwo, p4 płeć. Płeć program czyta z PESEL-u, nazwisko rodowe i
-  obywatelstwo wpisuje człowiek (`place osoba dane`). Brak którejkolwiek odmawia kodem
-  `zus.zgloszenie_brak_danych` z nazwą pola. Imienia p1 program nie wpisuje: kartoteka ma jedno imię,
+- `dane_osobowe`: `DaneZgloszenia` z karty osoby: blok IV (`t_DEOZ`) p2 nazwisko rodowe, p3 obywatelstwo,
+  p4 płeć `K`/`M` (płeć program czyta z PESEL-u); kod wykonywanego zawodu (ZUA X p1, ZZA V p2); kod oddziału
+  NFZ (ZUA VII p2, ZZA VI p2; wymagany, gdy ten blok jest w pliku); adres zameldowania (ZUA XI, ZZA VIII);
+  adres zamieszkania (ZUA XII, ZZA IX) i do korespondencji (ZUA XIII, ZZA X), które podaje się tylko wtedy,
+  gdy różnią się od zameldowania. Brak pola odmawia kodem `zus.zgloszenie_brak_danych` z nazwą pola.
+  Dane wpisuje człowiek (`place osoba dane`, okno, strona); program ich nie zgaduje. Imienia p1 program nie wpisuje: kartoteka ma jedno imię,
   a schemat nie opisuje p1. Przyporządkowanie p2–p4 jest wnioskiem z nazw elementów schematu (`Nazwisko`,
   `Obywatelstwo`, `Plec`) i z kolejności art. 36 ust. 10 u.s.u.s.; schemat nie ma opisów pól, więc w
   decyzjach dla właściciela jest to pozycja do potwierdzenia na wzorze ZUA;
@@ -62,9 +64,9 @@ Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie 
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
 Stopień niepełnosprawności i prawo do emerytury lub renty idą z karty osoby do kodu tytułu (V p1 p2 i p3,
-`place.kartoteka.kod_tytulu_dla_osoby`). Adresy, kod wykonywanego zawodu (ZUA X.01, ZZA V.02) i kod oddziału
-NFZ (ZUA VII.02, ZZA VI.02) program nie wpisuje, bo kartoteka ich nie ma. `opis_zgloszenia` (konsola, okno,
-strona) mówi o tych brakach przy każdym ZUA i ZZA.
+`place.kartoteka.kod_tytulu_dla_osoby`). Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
+`opis_zgloszenia` (konsola, okno, strona) przy każdym ZUA i ZZA mówi tylko o drugim imieniu, którego
+kartoteka nie ma.
 
 Umowa o dzieło (RUD) jest odmawiana kodem `zus.zgloszenie_brak_wzoru`: schemat `kedu_5_7.xsd` nie ma
 typu RUD. Komunikat podaje kanał według zus.pl: formularz do wypełnienia i wydruku z PDF oraz na

@@ -537,22 +537,37 @@ class _StatusOsobyDialog(QDialog):
 
 
 class _DaneZgloszeniaOsobyDialog(QDialog):
-    """„Dane osoby do zgłoszenia” — nazwisko rodowe i obywatelstwo do bloku IV ZUA i ZZA. Program ich nie zgaduje:
-    wpisuje je człowiek z dokumentów osoby."""
+    """„Dane osoby do zgłoszenia”: blok IV (nazwisko rodowe, obywatelstwo), kod zawodu, kod oddziału NFZ i adresy
+    do ZUA i ZZA. Program ich nie zgaduje: wpisuje je człowiek z dokumentów osoby. Dotyczy pracownika z umową
+    i właściciela. Adres zamieszkania i do korespondencji zostawia się pusty, gdy jest taki jak zameldowania."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Dane osoby do zgłoszenia")
         self._pesel = QLineEdit()
-        self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
+        self._pesel.setPlaceholderText("PESEL osoby w kartotece: pracownika albo właściciela")
         self._nazwisko_rodowe = QLineEdit()
         self._obywatelstwo = QLineEdit()
         self._obywatelstwo.setPlaceholderText("np. POLSKIE, do 22 znaków")
+        self._kod_zawodu = QLineEdit()
+        self._kod_zawodu.setPlaceholderText("6 cyfr")
+        self._kod_oddzialu_nfz = QLineEdit()
+        self._kod_oddzialu_nfz.setPlaceholderText("3 cyfry")
+        self._pola_adresu: dict[str, QLineEdit] = {}
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("PESEL:", self._pesel)
         uklad_formularza.addRow("Nazwisko rodowe:", self._nazwisko_rodowe)
         uklad_formularza.addRow("Obywatelstwo:", self._obywatelstwo)
+        uklad_formularza.addRow("Kod wykonywanego zawodu:", self._kod_zawodu)
+        uklad_formularza.addRow("Kod oddziału NFZ:", self._kod_oddzialu_nfz)
+        self._dodaj_adres(uklad_formularza, "zameldowanie", "Adres zameldowania (wymagany)", z_gmina=True)
+        self._dodaj_adres(
+            uklad_formularza, "zamieszkania", "Adres zamieszkania (tylko gdy inny niż zameldowania)", z_gmina=True
+        )
+        self._dodaj_adres(
+            uklad_formularza, "korespondencja", "Adres do korespondencji (tylko gdy inny)", z_gmina=False
+        )
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -564,6 +579,18 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
 
+    def _dodaj_adres(self, uklad: QFormLayout, prefiks: str, naglowek: str, *, z_gmina: bool) -> None:
+        """Pola adresu pod nazwą `<prefiks>_<pole>`, tak jak przyjmuje je usługa `zapisz_dane_zgloszenia_osoby`."""
+        uklad.addRow(QLabel(naglowek))
+        pola: list[tuple[str, str]] = [("kod", "Kod pocztowy:"), ("miejscowosc", "Miejscowość:")]
+        if z_gmina:
+            pola.append(("gmina", "Gmina / dzielnica:"))
+        pola += [("ulica", "Ulica:"), ("dom", "Numer domu:"), ("lokal", "Numer lokalu:"), ("telefon", "Telefon:")]
+        for klucz, etykieta in pola:
+            pole = QLineEdit()
+            self._pola_adresu[f"{prefiks}_{klucz}"] = pole
+            uklad.addRow(etykieta, pole)
+
     def _sprobuj_zaakceptowac(self) -> None:
         brakujace: list[str] = []
         if not self._pesel.text().strip():
@@ -572,17 +599,33 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
             brakujace.append("nazwisko rodowe")
         if not self._obywatelstwo.text().strip():
             brakujace.append("obywatelstwo")
+        if not self._kod_zawodu.text().strip():
+            brakujace.append("kod wykonywanego zawodu")
+        if not self._kod_oddzialu_nfz.text().strip():
+            brakujace.append("kod oddziału NFZ")
+        for klucz, nazwa in (
+            ("zameldowanie_kod", "kod pocztowy zameldowania"),
+            ("zameldowanie_miejscowosc", "miejscowość zameldowania"),
+            ("zameldowanie_ulica", "ulica zameldowania"),
+            ("zameldowanie_dom", "numer domu zameldowania"),
+        ):
+            if not self._pola_adresu[klucz].text().strip():
+                brakujace.append(nazwa)
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
         self.accept()
 
     def dane(self) -> dict[str, object]:
-        return {
+        wynik: dict[str, object] = {
             "pesel_tekst": self._pesel.text().strip(),
             "nazwisko_rodowe": self._nazwisko_rodowe.text().strip(),
             "obywatelstwo": self._obywatelstwo.text().strip(),
+            "kod_zawodu": self._kod_zawodu.text().strip(),
+            "kod_oddzialu_nfz": self._kod_oddzialu_nfz.text().strip(),
         }
+        wynik.update({klucz: pole.text().strip() for klucz, pole in self._pola_adresu.items()})
+        return wynik
 
 
 _RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
@@ -1112,7 +1155,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._watek,
             _POL_DANE_OSOBY,
             polecenia.zapisz_dane_zgloszenia_osoby,
-            opis="Zapis danych osoby do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo.",
+            opis="Zapis danych osoby do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy.",
             **dialog.dane(),
         )
 

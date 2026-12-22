@@ -12,6 +12,7 @@ import pytest
 
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 
+from tests.dane_zgloszenia import DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
@@ -433,16 +434,13 @@ def test_dane_osoby_ze_strony_zapisuja_nazwisko_rodowe_i_obywatelstwo(klient, ko
     _umowa(klient, csrf_sesji)
     odp = klient.post(
         f"{URL}/dane-osoby",
-        data={
-            "csrf": csrf_sesji,
-            "token_operacji": TOKEN + "dane",
-            "pesel": PESEL,
-            "nazwisko_rodowe": "Nowak",
-            "obywatelstwo": "polskie",
-        },
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "dane", "pesel": PESEL, **DANE_OSOBY},
     )
     assert "Zapisano dane osoby do zgłoszenia" in odp.text, odp.text
-    assert wiersze(ustawienia, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony") == [("Nowak", "polskie")]
+    assert wiersze(ustawienia, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony") == [
+        ("Testowa", "polskie")
+    ]
+    assert wiersze(ustawienia, "SELECT kod_zawodu, zameldowanie_kod FROM ubezpieczony") == [("214301", "00001")]
     assert liczba_dziennika(ustawienia, "dane_zgloszenia_osoby_zapisane") == 1
 
 

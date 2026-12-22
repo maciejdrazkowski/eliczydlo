@@ -18,6 +18,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from tests.conftest import NIP_TESTOWY
+from tests.dane_zgloszenia import argumenty_cli
 
 PESEL_ANNA = "90010100009"  # 1990-01-01, pracownik
 PESEL_STUDENTKA = "05261500209"  # 2005-06-15, student do 26 lat (granica 2031-06-15)
@@ -536,18 +537,23 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
-    assert _uruchom(
-        repo, "place", "osoba", "dane",
-        "--pesel", PESEL_ANNA, "--nazwisko-rodowe", "Nowak", "--obywatelstwo", "polskie",
-    ) == 0
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA)) == 0
     assert "Zapisano dane do zgłoszenia ZUA i ZZA" in capsys.readouterr().out
-    assert _zapytaj(repo, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony")[0][:] == ("Nowak", "polskie")
+    assert _zapytaj(repo, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony")[0][:] == ("Testowa", "polskie")
+    assert _zapytaj(
+        repo, "SELECT kod_zawodu, kod_oddzialu_nfz, zameldowanie_kod FROM ubezpieczony"
+    )[0][:] == ("214301", "101", "00001")
 
     assert _uruchom(
         repo, "place", "osoba", "dane",
         "--pesel", PESEL_ANNA, "--nazwisko-rodowe", " ", "--obywatelstwo", "polskie",
     ) == 1
     assert "ODMOWA" in capsys.readouterr().out
+
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA, bez=("kod_zawodu",))) == 1
+    wyjscie = capsys.readouterr().out
+    assert "Brak: kod wykonywanego zawodu" in wyjscie
+    assert "place osoba dane" in wyjscie
 
 
 def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):

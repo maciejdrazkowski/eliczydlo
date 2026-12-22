@@ -29,6 +29,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
 
 PESEL_WLASCICIELA = "75031500005"
@@ -121,7 +122,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
-    conn.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
+    conn.execute(SQL_DANE_OSOBY)
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(

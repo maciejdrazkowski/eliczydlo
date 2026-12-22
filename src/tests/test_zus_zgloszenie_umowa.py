@@ -25,6 +25,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
+from tests.dane_zgloszenia import DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
 
 PESEL_PRACOWNIK = "90010100009"
@@ -71,10 +72,8 @@ def _zxsd_ok(cfg, plik) -> None:
 
 
 def _dane_osoby(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None:
-    """Nazwisko rodowe i obywatelstwo wpisane przez człowieka, tą samą usługą co okno i strona."""
-    uslugi_place.zapisz_dane_zgloszenia_osoby(
-        cfg, conn, kontekst=kontekst, pesel_tekst=pesel, nazwisko_rodowe="Testowa", obywatelstwo="polskie",
-    )
+    """Dane osoby wpisane przez człowieka taką samą usługą co okno i strona."""
+    uslugi_place.zapisz_dane_zgloszenia_osoby(cfg, conn, kontekst=kontekst, pesel_tekst=pesel, **DANE_OSOBY)
 
 
 def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
@@ -366,11 +365,71 @@ def test_dane_osoby_odmawiaja_pustej_i_za_dlugiej_wartosci_bez_zapisu(tmp_path, 
         with pytest.raises(NieprawidloweDaneError) as odmowa:
             uslugi_place.zapisz_dane_zgloszenia_osoby(
                 cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK,
-                nazwisko_rodowe=nazwisko, obywatelstwo=obywatelstwo,
+                **{**DANE_OSOBY, "nazwisko_rodowe": nazwisko, "obywatelstwo": obywatelstwo},
             )
         assert odmowa.value.kod == "place.dane_osoby"
 
     assert conn.execute("SELECT COUNT(*) FROM ubezpieczony WHERE nazwisko_rodowe IS NOT NULL").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "zmiana",
+    [
+        {"kod_zawodu": ""},
+        {"kod_zawodu": "21430"},
+        {"kod_zawodu": "21430A"},
+        {"kod_oddzialu_nfz": "1010"},
+        {"zameldowanie_kod": "0001"},
+        {"zameldowanie_ulica": ""},
+        {"zamieszkanie_miejscowosc": "Inne"},
+    ],
+)
+def test_dane_osoby_odmawiaja_zlego_formatu_i_brakow_bez_zapisu(tmp_path, conn, kontekst, zmiana):
+    """Kod zawodu 6 cyfr, kod NFZ 3 cyfry, kod pocztowy 5 cyfr, wymagane pola adresu. Adres zamieszkania
+    podany tylko po części to brak, nie adres: odmowa bez zapisu."""
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, "2027-01-04")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_place.zapisz_dane_zgloszenia_osoby(
+            cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK, **{**DANE_OSOBY, **zmiana},
+        )
+    assert odmowa.value.kod == "place.dane_osoby"
+    assert conn.execute("SELECT COUNT(*) FROM ubezpieczony WHERE kod_zawodu IS NOT NULL").fetchone()[0] == 0
+
+
+def test_zua_pracownika_niesie_kod_zawodu_nfz_i_adres_zameldowania(tmp_path, conn, kontekst):
+    """Kod zawodu w X p1, kod NFZ w VII p2, adres zameldowania w XI. Kod pocztowy 00-001 idzie do pliku jako 00001.
+    Zamieszkania i korespondencji, których nie ma w karcie, bloku XII i XIII plik nie niesie."""
+    cfg = _cfg(tmp_path)
+    _, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.sciezka.read_bytes())
+    assert root.findtext("k:ZUSZUA/k:X/k:p1", namespaces=NS) == "214301"
+    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZUA/k:XI/k:p1", namespaces=NS) == "00001"
+    assert root.findtext("k:ZUSZUA/k:XI/k:p2", namespaces=NS) == "Testowo"
+    assert root.findtext("k:ZUSZUA/k:XI/k:p3", namespaces=NS) == "Gmina Testowa"
+    assert root.findtext("k:ZUSZUA/k:XI/k:p4", namespaces=NS) == "Testowa"
+    assert root.findtext("k:ZUSZUA/k:XI/k:p5", namespaces=NS) == "1"
+    assert root.find("k:ZUSZUA/k:XII", namespaces=NS) is None
+    assert root.find("k:ZUSZUA/k:XIII", namespaces=NS) is None
+
+
+def test_zza_niesie_kod_zawodu_nfz_i_adres_zameldowania_w_blokach_zza(tmp_path, conn, kontekst):
+    """ZZA: kod zawodu w V p2, kod NFZ w VI p2, adres zameldowania w VIII. Bez zamieszkania i korespondencji
+    bloki IX i X nie wystepują."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst)
+    wynik = uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, dzis=date(2027, 1, 4))
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.sciezka.read_bytes())
+    assert root.findtext("k:ZUSZZA/k:V/k:p2", namespaces=NS) == "214301"
+    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == "00001"
+    assert root.find("k:ZUSZZA/k:IX", namespaces=NS) is None
+    assert root.find("k:ZUSZZA/k:X", namespaces=NS) is None
 
 
 def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, conn):

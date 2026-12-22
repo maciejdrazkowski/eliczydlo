@@ -50,10 +50,10 @@ KANAL_ZLOZENIA = "zus_dra"
 RODZAJ_ZLOZENIA = "ZUS DRA"
 
 #: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
-#: Braki ZUA i ZZA w pliku (art. 36 ust. 10 u.s.u.s.): tych bloków program nie wypełnia, bo schemat nie opisuje ich pól.
+#: Braki ZUA i ZZA, o których program mówi przy każdym pliku. Drugiego imienia (blok IV p1) kartoteka nie ma.
 ZDANIE_BRAKI_ZUA = (
-    "ZUA i ZZA nie niosą adresów, kodu zawodu ani kodu oddziału NFZ: kartoteka ich nie ma, więc program ich nie "
-    "wpisuje. Uzupełnij je w e-Płatniku przed importem."
+    "ZUA i ZZA nie niosą drugiego imienia (blok IV p1): kartoteka ma jedno imię. "
+    "Uzupełnij je w e-Płatniku przed importem."
 )
 ZDANIE_IMPORT_EPLATNIKA = (
     "Program pliku nie wysyła: import do ePłatnika i wysyłkę robi "
@@ -1678,12 +1678,58 @@ def _zapisz_zgloszenie(
     )
 
 
-def _dane_osobowe_zgloszenia(conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.DaneOsobowe:
-    """Blok IV z karty osoby: nazwisko rodowe i obywatelstwo wpisane przez człowieka, płeć z dziesiątej cyfry
-    PESEL-u (ta sama reguła, którą czyta próg wiekowy FP)."""
-    nazwisko_rodowe, obywatelstwo = place_kartoteka.dane_zgloszenia_osoby(conn, osoba.id)
+def _podany_adres(wartosci: dict[str, str | None], prefiks: str) -> bool:
+    """Czy na karcie jest choć jedno pole adresu z tym prefiksem. Bez żadnego adres zamieszkania albo do korespondencji
+    jest taki jak zameldowania, więc bloku nie ma w pliku."""
+    return any(wartosc is not None for klucz, wartosc in wartosci.items() if klucz.startswith(f"{prefiks}_"))
+
+
+def _dane_osobowe_zgloszenia(conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.DaneZgloszenia:
+    """Dane zgłoszenia z karty osoby, wpisane przez człowieka: blok IV, kod zawodu, kod oddziału NFZ i adresy.
+    Płeć z dziesiątej cyfry PESEL-u (ta sama reguła, którą czyta próg wiekowy FP)."""
+    w = place_kartoteka.dane_zgloszenia_osoby(conn, osoba.id)
     plec = "K" if place_obliczenia.plec_z_pesel(osoba.pesel) == "kobieta" else "M"
-    return kedu.DaneOsobowe(nazwisko_rodowe=nazwisko_rodowe, obywatelstwo=obywatelstwo, plec=plec)
+    return kedu.DaneZgloszenia(
+        nazwisko_rodowe=w["nazwisko_rodowe"],
+        obywatelstwo=w["obywatelstwo"],
+        plec=plec,
+        kod_zawodu=w["kod_zawodu"],
+        kod_oddzialu_nfz=w["kod_oddzialu_nfz"],
+        adres_zameldowania=kedu.Adres(
+            kod_pocztowy=w["zameldowanie_kod"],
+            miejscowosc=w["zameldowanie_miejscowosc"],
+            gmina=w["zameldowanie_gmina"],
+            ulica=w["zameldowanie_ulica"],
+            numer_domu=w["zameldowanie_dom"],
+            numer_lokalu=w["zameldowanie_lokal"],
+            telefon=w["zameldowanie_telefon"],
+        ),
+        adres_zamieszkania=(
+            kedu.Adres(
+                kod_pocztowy=w["zamieszkanie_kod"],
+                miejscowosc=w["zamieszkanie_miejscowosc"],
+                gmina=w["zamieszkanie_gmina"],
+                ulica=w["zamieszkanie_ulica"],
+                numer_domu=w["zamieszkanie_dom"],
+                numer_lokalu=w["zamieszkanie_lokal"],
+                telefon=w["zamieszkanie_telefon"],
+            )
+            if _podany_adres(w, "zamieszkanie")
+            else None
+        ),
+        adres_korespondencyjny=(
+            kedu.AdresKorespondencyjny(
+                kod_pocztowy=w["korespondencja_kod"],
+                miejscowosc=w["korespondencja_miejscowosc"],
+                ulica=w["korespondencja_ulica"],
+                numer_domu=w["korespondencja_dom"],
+                numer_lokalu=w["korespondencja_lokal"],
+                telefon=w["korespondencja_telefon"],
+            )
+            if _podany_adres(w, "korespondencja")
+            else None
+        ),
+    )
 
 
 def zgloszenie_do_ubezpieczen(

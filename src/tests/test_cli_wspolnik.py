@@ -17,6 +17,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from tests.conftest import NIP_TESTOWY
+from tests.dane_zgloszenia import argumenty_cli
 
 PESEL_WLASCICIELA = "75031500005"
 
@@ -87,10 +88,7 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     assert [tuple(w) for w in wiersze] == [("2027-03-01", None)]
     assert len(_dziennik(repo, "okres_wspolnika_zapisany")) == 1
 
-    assert _uruchom(
-        repo, "place", "osoba", "dane",
-        "--pesel", PESEL_WLASCICIELA, "--nazwisko-rodowe", "Testowy", "--obywatelstwo", "polskie",
-    ) == 0
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_WLASCICIELA)) == 0
     capsys.readouterr()
 
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 0

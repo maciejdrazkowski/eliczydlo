@@ -24,6 +24,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import oznacz_podmiot
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
 from tests.test_zus_zgloszenie_umowa import _umowa
 
@@ -105,7 +106,7 @@ def test_termin_zua_minely_nie_wraca_na_liste(tmp_path, conn, kontekst):
 def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
-    conn.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
+    conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     wynik = uslugi_zus.zgloszenie_zus(
         cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
@@ -123,7 +124,7 @@ def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
 def test_zlozenie_innego_pliku_nie_zdejmuje_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
-    conn.execute("UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie'")
+    conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     uslugi_zus.zgloszenie_zus(
         cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",

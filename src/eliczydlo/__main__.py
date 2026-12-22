@@ -12416,13 +12416,35 @@ def _polecenie_place_osoba_dane(args: argparse.Namespace) -> int:
             pesel_tekst=args.pesel,
             nazwisko_rodowe=args.nazwisko_rodowe,
             obywatelstwo=args.obywatelstwo,
+            kod_zawodu=args.kod_zawodu,
+            kod_oddzialu_nfz=args.kod_oddzialu_nfz,
+            zameldowanie_kod=args.zameldowanie_kod,
+            zameldowanie_miejscowosc=args.zameldowanie_miejscowosc,
+            zameldowanie_gmina=args.zameldowanie_gmina,
+            zameldowanie_ulica=args.zameldowanie_ulica,
+            zameldowanie_dom=args.zameldowanie_dom,
+            zameldowanie_lokal=args.zameldowanie_lokal,
+            zameldowanie_telefon=args.zameldowanie_telefon,
+            zamieszkanie_kod=args.zamieszkanie_kod,
+            zamieszkanie_miejscowosc=args.zamieszkanie_miejscowosc,
+            zamieszkanie_gmina=args.zamieszkanie_gmina,
+            zamieszkanie_ulica=args.zamieszkanie_ulica,
+            zamieszkanie_dom=args.zamieszkanie_dom,
+            zamieszkanie_lokal=args.zamieszkanie_lokal,
+            zamieszkanie_telefon=args.zamieszkanie_telefon,
+            korespondencja_kod=args.korespondencja_kod,
+            korespondencja_miejscowosc=args.korespondencja_miejscowosc,
+            korespondencja_ulica=args.korespondencja_ulica,
+            korespondencja_dom=args.korespondencja_dom,
+            korespondencja_lokal=args.korespondencja_lokal,
+            korespondencja_telefon=args.korespondencja_telefon,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    print("Zapisano dane do zgłoszenia ZUA i ZZA: nazwisko rodowe i obywatelstwo.")
+    print("Zapisano dane do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy.")
     return 0
 
 
@@ -18774,13 +18796,39 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_dane = place_osoba_sub.add_parser(
         "dane",
-        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe i obywatelstwo (blok IV)",
+        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV)",
     )
     place_osoba_dane.add_argument("--pesel", required=True, metavar="PESEL")
     place_osoba_dane.add_argument("--nazwisko-rodowe", required=True, metavar="NAZWISKO")
     place_osoba_dane.add_argument(
         "--obywatelstwo", required=True, metavar="OBYWATELSTWO", help="tekst do 22 znaków, np. POLSKIE"
     )
+    place_osoba_dane.add_argument(
+        "--kod-zawodu", default="", metavar="KOD", help="6 cyfr, kod wykonywanego zawodu"
+    )
+    place_osoba_dane.add_argument(
+        "--kod-oddzialu-nfz", default="", metavar="KOD", help="3 cyfry, kod oddziału NFZ"
+    )
+    place_osoba_dane.add_argument("--zameldowanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
+    place_osoba_dane.add_argument("--zameldowanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-gmina", default="", metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-ulica", default="", metavar="TEKST", help="do 30 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-dom", default="", metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-lokal", default="", metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
+    place_osoba_dane.add_argument("--zamieszkanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
+    place_osoba_dane.add_argument("--zamieszkanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-gmina", default="", metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-ulica", default="", metavar="TEKST", help="do 30 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-dom", default="", metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-lokal", default="", metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
+    place_osoba_dane.add_argument("--korespondencja-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
+    place_osoba_dane.add_argument("--korespondencja-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--korespondencja-ulica", default="", metavar="TEKST", help="do 30 znaków")
+    place_osoba_dane.add_argument("--korespondencja-dom", default="", metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--korespondencja-lokal", default="", metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--korespondencja-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",

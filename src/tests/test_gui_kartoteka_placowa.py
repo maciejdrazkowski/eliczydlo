@@ -33,6 +33,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.dane_zgloszenia import DANE_OSOBY
 
 PESEL_PRACOWNIKA = "90010100009"
 
@@ -534,6 +535,10 @@ def _dane_osoby_w_oknie(monkeypatch, *, pesel: str, nazwisko_rodowe: str, obywat
         self._pesel.setText(pesel)
         self._nazwisko_rodowe.setText(nazwisko_rodowe)
         self._obywatelstwo.setText(obywatelstwo)
+        self._kod_zawodu.setText(DANE_OSOBY["kod_zawodu"])
+        self._kod_oddzialu_nfz.setText(DANE_OSOBY["kod_oddzialu_nfz"])
+        for klucz, pole in self._pola_adresu.items():
+            pole.setText(DANE_OSOBY[klucz])
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._DaneZgloszeniaOsobyDialog, "exec", wypelnij_i_zatwierdz)
