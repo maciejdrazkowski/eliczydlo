@@ -678,6 +678,26 @@ def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, cs
 
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
+def test_przemieszczenie_wnt_czesciowe_z_proporcja_zapisuje_k_43_1380(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """WNT 10 000,00 zł × 23 % = 2 300,00 zł; proporcja 0,6 daje K_43 = 1 380,00 zł."""
+    oznacz_profil_vat(baza_ksiegowa)
+    dane = _dane_przemieszczenia(csrf_sesji, rodzaj="wnt", stawka="23", odliczenie="czesciowe", wartosc="10000,00")
+    dane["proporcja"] = "0,6"
+
+    odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT k_24, k_43, proporcja_odliczenia FROM rejestr_vat_przemieszczenie") == (
+        "2300.00",
+        "1380.00",
+        "0.6",
+    )
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie")
+@JDG
 def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     oznacz_profil_vat(baza_ksiegowa)
     dane = _dane_przemieszczenia(

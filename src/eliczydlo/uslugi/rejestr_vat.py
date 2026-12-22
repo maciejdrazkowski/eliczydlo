@@ -31,7 +31,7 @@ from pathlib import Path
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
@@ -465,6 +465,7 @@ def zapisz_przemieszczenie(
     nr_vat_ue: str = "",
     stawka: str = "",
     odliczenie: str = "",
+    proporcja: str = "",
     punkt: str = "",
     data_powrotu: str = "",
     opis: str = "",
@@ -491,6 +492,7 @@ def zapisz_przemieszczenie(
                 f"Prawo do odliczenia {odliczenie!r}: wybierz tak, nie albo czesciowe.", kod="rejestr_vat.przemieszczenie"
             )
         prawo = _PRAWO_WNT[odliczenie.strip()]
+    proporcja_wybor = None if not (proporcja or "").strip() else parsuj_proporcje_ulamek(proporcja)
     punkt_wybor = None if not (punkt or "").strip() else punkt.strip()
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -502,6 +504,7 @@ def zapisz_przemieszczenie(
                 nr_vat_ue=nr_vat_ue.strip() or None,
                 stawka=stawka_wybor,
                 prawo_do_odliczenia=prawo,
+                proporcja=proporcja_wybor,
                 punkt=punkt_wybor,
                 data_powrotu=powrot,
                 opis=opis.strip() or None,

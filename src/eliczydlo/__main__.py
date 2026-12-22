@@ -9477,6 +9477,7 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
             nr_vat_ue=args.nr_vat_ue,
             stawka=args.stawka,
             odliczenie=args.odliczenie,
+            proporcja=args.proporcja,
             punkt=args.punkt,
             data_powrotu=args.data_powrotu,
             opis=args.opis,
@@ -20514,7 +20515,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         default="",
         choices=["tak", "nie", "czesciowe"],
-        help="wnt: czy przysługuje pełne prawo do odliczenia VAT z tego nabycia (czesciowe odmawia: brak proporcji)",
+        help="wnt: prawo do odliczenia VAT z tego nabycia: tak (pełne), nie (brak), czesciowe (wymaga --proporcja)",
+    )
+    przemieszczenie_parser.add_argument(
+        "--proporcja", default="", help="wnt z --odliczenie czesciowe: proporcja art. 90, np. 0,6 albo 60%%"
     )
     przemieszczenie_parser.add_argument(
         "--punkt",

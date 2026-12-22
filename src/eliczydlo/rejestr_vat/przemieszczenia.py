@@ -8,7 +8,8 @@ Przemieszczenie nie ma faktury, więc jego dowodem jest dokument WEW (numer
   Podstawa to cena nabycia albo koszt wytworzenia (art. 29a ust. 3). Obowiązek podatkowy
   przypada 15. dnia następnego miesiąca (art. 20 ust. 1), bo nie ma faktury.
 - `wnt`: powrót własnego towaru z innego państwa UE, art. 11 ust. 1. Podstawa idzie do
-  K_23, VAT należny do K_24, a przy prawie do odliczenia naliczony do K_42/K_43. To pozycja
+  K_23, VAT należny do K_24, a przy prawie do odliczenia naliczony do K_42/K_43 (pełnym albo
+  częściowym z proporcją, art. 90). To pozycja
   VAT-UE grupy 2. Obowiązek jak przy WDT (art. 20 ust. 5).
 - `wylaczenie`: przemieszczenie, które nie jest WDT (art. 13 ust. 4 pkt 6–8), np. czasowe
   wysłanie towaru do naprawy i powrót. Nie ma kwot ani VAT-UE, jest tylko ewidencja z art.
@@ -55,7 +56,7 @@ from eliczydlo.rejestr_vat.wewnetrzny import nastepny_dowod_wew
 
 RODZAJE: tuple[str, ...] = ("wdt", "wnt", "wylaczenie")
 STAWKI: tuple[str, ...] = ("23", "8", "5")
-PRAWA_DO_ODLICZENIA: tuple[str, ...] = ("pelne", "brak")
+PRAWA_DO_ODLICZENIA: tuple[str, ...] = ("pelne", "czesciowe", "brak")
 #: Wyłączenia z art. 13 ust. 4, które program obsługuje dokumentem WEW z ewidencją.
 #: Pozostałe pkt (instalacja, eksport, WDT z faktury, sprzedaż na odległość) idą fakturą.
 PUNKTY_WYLACZEN: dict[str, str] = {
@@ -178,6 +179,8 @@ class DokumentPrzemieszczenia:
     ilosc: str | None = None
     #: WDT dnia ustania wyłączenia (art. 13 ust. 5): obowiązek w dniu ustania, nie 15. dnia następnego miesiąca.
     ustanie: bool = False
+    #: Proporcja art. 90 przy WNT z częściowym prawem do odliczenia (0 < p < 1); `None` w pozostałych przypadkach.
+    proporcja: Decimal | None = None
 
     @property
     def okres(self) -> str:
@@ -198,6 +201,7 @@ def przygotuj(
     nr_vat_ue: str | None = None,
     stawka: str | None = None,
     prawo_do_odliczenia: str | None = None,
+    proporcja: Decimal | None = None,
     punkt: str | None = None,
     data_powrotu: date | None = None,
     opis: str | None = None,
@@ -226,8 +230,8 @@ def przygotuj(
                 f"Przemieszczenie z art. 13 ust. 4 pkt {punkt} nie idzie dokumentem WEW. "
                 "Dopuszczone: pkt 6, 7 i 8. Pozostałe przypadki wykazuje się fakturą."
             )
-        if nr_vat_ue is not None or stawka is not None or prawo_do_odliczenia is not None:
-            raise _odmowa("Wyłączenie z art. 13 ust. 4 nie ma numeru VAT UE, stawki ani prawa do odliczenia.")
+        if nr_vat_ue is not None or stawka is not None or prawo_do_odliczenia is not None or proporcja is not None:
+            raise _odmowa("Wyłączenie z art. 13 ust. 4 nie ma numeru VAT UE, stawki, prawa do odliczenia ani proporcji.")
         opis_tekst = (opis or "").strip()
         ilosc_tekst = (ilosc or "").strip()
         if not opis_tekst or not ilosc_tekst:
@@ -269,8 +273,8 @@ def przygotuj(
     nr = _nr_vat_kraju(kod_kraju, nr_vat_ue, "Numer VAT UE")
 
     if rodzaj == "wdt":
-        if stawka is not None or prawo_do_odliczenia is not None:
-            raise _odmowa("WDT z art. 13 ust. 3 ma stawkę 0 % i nie ma prawa do odliczenia.")
+        if stawka is not None or prawo_do_odliczenia is not None or proporcja is not None:
+            raise _odmowa("WDT z art. 13 ust. 3 ma stawkę 0 % i nie ma prawa do odliczenia ani proporcji.")
         return DokumentPrzemieszczenia(
             rodzaj=rodzaj,
             podstawa="art. 13 ust. 3",
@@ -287,18 +291,24 @@ def przygotuj(
     # WNT z art. 11 ust. 1: stawka krajowa na towarze i wybór prawa do odliczenia.
     if stawka not in STAWKI:
         raise _odmowa(f"WNT wymaga stawki krajowej 23, 8 albo 5 %, dostałem {stawka!r}.")
-    if prawo_do_odliczenia == "czesciowe":
-        raise _odmowa(
-            "Częściowe prawo do odliczenia przy WNT z przemieszczenia nie jest obsługiwane: ewidencja WEW nie ma "
-            "pola proporcji (art. 90 ustawy o VAT), a bez niego kwota K_43 byłaby zgadywana. Nic nie zapisano. "
-            "Pełne prawo zapisuje się jako tak, brak jako nie."
-        )
     if prawo_do_odliczenia not in PRAWA_DO_ODLICZENIA:
-        raise _odmowa("Podaj, czy przysługuje prawo do odliczenia VAT z tego WNT: pelne albo brak.")
+        raise _odmowa("Podaj, czy przysługuje prawo do odliczenia VAT z tego WNT: pelne, czesciowe albo brak.")
+    if prawo_do_odliczenia == "czesciowe":
+        if proporcja is None or not (Decimal("0") < proporcja < Decimal("1")):
+            raise _odmowa(
+                "Częściowe prawo do odliczenia przy WNT wymaga proporcji w przedziale (0, 1) z art. 90 ustawy o VAT, "
+                "np. 0,6 dla 60 %. Dla 0 wybierz brak, dla 1 pełne. Nic nie zapisano."
+            )
+    elif proporcja is not None:
+        raise _odmowa("Proporcja ma sens wyłącznie przy częściowym prawie do odliczenia.")
     podatek = _zaokr(wartosc * Decimal(stawka) / Decimal("100"))
     kwoty = {"k_23": wartosc, "k_24": podatek}
     if prawo_do_odliczenia == "pelne":
         kwoty |= {"k_42": wartosc, "k_43": podatek}
+    elif prawo_do_odliczenia == "czesciowe":
+        # K_42 idzie w pełnej wysokości netto, K_43 to VAT razy proporcja (jak `_kolumny_kwot` w rejestrze zakupu).
+        assert proporcja is not None
+        kwoty |= {"k_42": wartosc, "k_43": _zaokr(podatek * proporcja)}
     return DokumentPrzemieszczenia(
         rodzaj=rodzaj,
         podstawa="art. 11 ust. 1",
@@ -311,6 +321,7 @@ def przygotuj(
         data_powrotu=None,
         podatek=podatek,
         kwoty=kwoty,
+        proporcja=proporcja,
     )
 
 
@@ -328,9 +339,9 @@ def zapisz(
         """
         INSERT INTO rejestr_vat_przemieszczenie (
             okres, dowod_sprzedazy, data_przemieszczenia, rodzaj, podstawa, kraj, nr_vat_ue,
-            wartosc, stawka, prawo_do_odliczenia, data_powrotu, powod_braku_vat, call_off_id,
-            k_21, k_23, k_24, k_42, k_43, opis, ilosc, wylaczenie_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            wartosc, stawka, prawo_do_odliczenia, proporcja_odliczenia, data_powrotu, powod_braku_vat,
+            call_off_id, k_21, k_23, k_24, k_42, k_43, opis, ilosc, wylaczenie_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             dokument.okres,
@@ -343,6 +354,7 @@ def zapisz(
             str(dokument.wartosc),
             dokument.stawka,
             dokument.prawo_do_odliczenia,
+            None if dokument.proporcja is None else str(dokument.proporcja),
             None if dokument.data_powrotu is None else dokument.data_powrotu.isoformat(),
             dokument.powod_braku_vat,
             call_off_id,

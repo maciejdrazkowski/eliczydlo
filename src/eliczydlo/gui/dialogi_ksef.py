@@ -868,6 +868,8 @@ class PrzemieszczenieDialog(QDialog):
         self._odliczenie = _lista_wyboru(
             [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie"), ("czesciowe", "Częściowe (proporcja)")]
         )
+        self._proporcja = QLineEdit()
+        self._proporcja.setPlaceholderText("tylko WNT z częściowym prawem: ułamek 0,6 albo 60%")
         self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
@@ -882,6 +884,7 @@ class PrzemieszczenieDialog(QDialog):
         formularz.addRow("Wartość bez VAT", self._wartosc)
         formularz.addRow("Stawka krajowa (tylko WNT)", self._stawka)
         formularz.addRow("Prawo do odliczenia (tylko WNT)", self._odliczenie)
+        formularz.addRow("Proporcja art. 90 (tylko WNT częściowe)", self._proporcja)
         formularz.addRow("Punkt art. 13 ust. 4 (tylko wyłączenie)", self._punkt)
         formularz.addRow("Data powrotu (tylko wyłączenie)", self._data_powrotu)
         formularz.addRow("Opis towaru (wyłączenie, wymagany)", self._opis)
@@ -906,6 +909,7 @@ class PrzemieszczenieDialog(QDialog):
             "wartosc": self._wartosc.text(),
             "stawka": self._stawka.currentData(),
             "odliczenie": self._odliczenie.currentData(),
+            "proporcja": self._proporcja.text().strip(),
             "punkt": self._punkt.currentData(),
             "data_powrotu": self._data_powrotu.text().strip(),
             "opis": self._opis.text().strip(),

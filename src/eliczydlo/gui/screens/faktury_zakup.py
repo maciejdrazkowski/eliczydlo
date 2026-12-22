@@ -1522,6 +1522,7 @@ class EkranFakturyZakupu(QWidget):
                 nr_vat_ue=parametry["nr_vat_ue"],
                 stawka=parametry["stawka"],
                 odliczenie=parametry["odliczenie"],
+                proporcja=parametry["proporcja"],
                 punkt=parametry["punkt"],
                 data_powrotu=parametry["data_powrotu"],
                 opis=parametry["opis"],

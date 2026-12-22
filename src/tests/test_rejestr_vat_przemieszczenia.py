@@ -339,7 +339,7 @@ def test_przemieszczenie_bez_danych_przepisu_jest_odmowa(cfg_i_baza, kwargs, fra
 
 def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    with pytest.raises(NieprawidloweDaneError, match="pelne albo brak"):
+    with pytest.raises(NieprawidloweDaneError, match="pelne, czesciowe albo brak"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
             cfg,
             conn,
@@ -354,12 +354,45 @@ def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
 
-def test_wnt_z_czesciowym_prawem_jest_odmowa_bez_zapisu(cfg_i_baza):
-    """WNT 10 000 zł, stawka 23 %, K_24 = 2 300 zł. Przy proporcji 60 % do odliczenia wchodzi 1 380 zł, ale
-    ewidencja WEW nie ma pola proporcji. Dawniej wybór tak zapisywał K_43 = 2 300 zł (zawyżenie o 920 zł),
-    a wybór nie zerowe K_43. Żadna z tych kwot nie jest 1 380 zł. Teraz odmowa, 0 wierszy."""
+def test_wnt_czesciowe_60_procent_daje_k_43_1380(cfg_i_baza):
+    """WNT 10 000,00 zł × 23 % = K_24 2 300,00 zł. Proporcja 0,6: K_42 = 10 000,00 (netto w pełnej wysokości),
+    K_43 = 2 300,00 × 0,6 = 1 380,00 zł. Przy pełnym prawie K_43 byłoby 2 300,00 (zawyżenie o 920,00 zł)."""
     cfg, conn = cfg_i_baza
-    with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo do odliczenia"):
+    wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="10000,00",
+        stawka="23",
+        odliczenie="czesciowe",
+        proporcja="0,6",
+    )
+    assert wynik.podatek == Decimal("2300.00")
+    assert wynik.kwoty == {
+        "k_23": Decimal("10000.00"),
+        "k_24": Decimal("2300.00"),
+        "k_42": Decimal("10000.00"),
+        "k_43": Decimal("1380.00"),
+    }
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_przemieszczenie"
+    ).fetchone() == ("czesciowe", "0.6", "1380.00")
+    jpk = dane.zbierz(conn, "2027-05")
+    assert (jpk.k_23, jpk.k_24, jpk.k_42, jpk.k_43) == (
+        Decimal("10000.00"),
+        Decimal("2300.00"),
+        Decimal("10000.00"),
+        Decimal("1380.00"),
+    )
+
+
+def test_wnt_czesciowe_bez_proporcji_jest_odmowa_bez_zapisu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="wymaga proporcji"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
             cfg,
             conn,
@@ -371,6 +404,25 @@ def test_wnt_z_czesciowym_prawem_jest_odmowa_bez_zapisu(cfg_i_baza):
             wartosc="10000,00",
             stawka="23",
             odliczenie="czesciowe",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_proporcja_przy_pelnym_prawie_do_odliczenia_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="wyłącznie przy częściowym"):
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wnt",
+            data="2027-04-20",
+            kraj="DE",
+            nr_vat_ue="DE123456789",
+            wartosc="10000,00",
+            stawka="23",
+            odliczenie="tak",
+            proporcja="0,6",
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
@@ -848,6 +900,24 @@ def test_cli_przemieszczenie_wdt_zapisuje_wiersz(repo):
             "WEW/2027/0001",
             "20000.00",
         )
+    finally:
+        conn.close()
+
+
+def test_cli_wnt_czesciowe_z_proporcja_zapisuje_k_43(repo):
+    _profil_vat_w_repo(repo)
+    assert main(
+        [
+            "--config", str(repo / "config.toml"), "rejestr-vat", "przemieszczenie",
+            "--rodzaj", "wnt", "--data", "2027-04-20", "--kraj", "DE", "--nr-vat-ue", "DE123456789",
+            "--wartosc", "10000,00", "--stawka", "23", "--odliczenie", "czesciowe", "--proporcja", "0,6",
+        ]
+    ) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute(
+            "SELECT k_24, k_42, k_43, proporcja_odliczenia FROM rejestr_vat_przemieszczenie"
+        ).fetchone() == ("2300.00", "10000.00", "1380.00", "0.6")
     finally:
         conn.close()
 
