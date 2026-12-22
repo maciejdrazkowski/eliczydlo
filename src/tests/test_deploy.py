@@ -310,6 +310,7 @@ POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
         ("dzialalnosc", "data_rozpoczecia"),
         ("dzialalnosc", "status_vat"),
         ("jpk", "kwota_przychodu_2024"),
+        ("jpk", "kwota_przychodu_2025"),
         ("jpk", "kod_urzedu_skarbowego"),
         ("zus", "rachunek_skladkowy"),
     }
@@ -1116,3 +1117,25 @@ def test_powrot_po_migracji_wraca_do_starszego_commita_i_instaluje_go():
     assert "eliczydlo serwis migruj" in krok
     assert "proba_powrotu" in krok
     assert krok.index("eliczydlo serwis migruj") < krok.index("install -o eliczydlo")
+    # Powrót przywraca config sprzed aktualizacji i zrzut wskazany przez wyjście `serwis migruj`, nie zgadywany z katalogu.
+    assert "/root/config-przed-aktualizacja.toml" in krok
+    assert "Zrzut sprzed migracji" in krok and "/root/migracja-aktualizacja.txt" in krok
+
+
+def test_kwota_przychodu_za_rok_wysylki_jest_w_szablonie_pusta_i_nazwana():
+    """Wysyłka w 2026 r. czyta `kwota_przychodu_2024`, w 2027 r. `kwota_przychodu_2025` (wywołanie z rokiem PIT,
+    czyli rokiem składania minus 2, jak w `jpk/metadane.py`). Oba klucze są we wzorze puste, więc odmowa programu
+    wymienia dokładnie ten klucz."""
+    cfg = core_config.wczytaj(sciezka_config=DEPLOY / "config-serwer.toml")
+    with pytest.raises(core_config.KonfiguracjaError, match="kwota_przychodu_2024"):
+        cfg.kwota_przychodu_za_rok(2024)
+    with pytest.raises(core_config.KonfiguracjaError, match="kwota_przychodu_2025"):
+        cfg.kwota_przychodu_za_rok(2025)
+
+
+def test_aktualizacja_startuje_tylko_jednostki_z_listy_zatrzymanych():
+    """Start po aktualizacji i po powrocie bierze jednostki z linii `ZATRZYMANE` wyniku `instaluj.sh`. Stała lista
+    nazw wystartowałaby to, co przed aktualizacją nie działało (na przykład timer KSeF wyłączony w teście)."""
+    sekcja = _sekcja(INSTRUKCJA, "## Aktualizacja")
+    assert "ZATRZYMANE na czas podmiany:" in sekcja
+    assert "systemctl start eliczydlo-" not in sekcja
