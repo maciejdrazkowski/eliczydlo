@@ -7,7 +7,6 @@ i dla JPK_V7M, więc testy idą przez wszystkie trzy wejścia."""
 
 from __future__ import annotations
 
-import dataclasses
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -23,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
-from eliczydlo.podatki import korekta, pit36l_roczny, pit36l_xml, rejestr_regul
+from eliczydlo.podatki import korekta, pit36l_roczny, pit36l_xml, rejestr_regul, zeznanie_plik
 from eliczydlo.podatki.rejestr_regul import Podstawa
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -201,7 +200,7 @@ def test_baza_przechowuje_uzasadnienie_i_odrzuca_pusty_oraz_obcy_rodzaj(conn: sq
         )
     with pytest.raises(ValueError):
         korekta.zapisz(
-            conn, rodzaj="PIT-36", okres="2026", nadplata=Decimal("1"), uzasadnienie="x"
+            conn, rodzaj="PIT-28", okres="2026", nadplata=Decimal("1"), uzasadnienie="x"
         )
 
 
@@ -214,23 +213,84 @@ def test_zeznanie_korekta_bez_zlozonego_zeznania_odmowa_bez_pliku(jdg):
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje").exists()
 
 
-def test_zeznanie_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
+def _zloz_plik_pit36l(conn: sqlite3.Connection, *, sha256: str | None, zobowiazanie: Decimal) -> None:
+    """Pierwotny plik PIT-36L za 2026 z podatkiem należnym `zobowiazanie`, zapisany przy wygenerowaniu,
+    i złożenie z jego skrótem. `sha256` None: złożenie bez pliku, więc zobowiązania nie ma skd wziąć."""
+    if sha256 is not None:
+        zeznanie_plik.zapisz(
+            conn, rodzaj="PIT-36L", rok=2026, cel_zlozenia=1, sha256=sha256, zobowiazanie=zobowiazanie
+        )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+        sha256_pliku=sha256,
+    )
+
+
+def test_zeznanie_korekta_nadplata_liczy_sie_od_zobowiazania_zlozonego_pliku(jdg):
+    """Nadpłata to zobowiązanie złożonego pliku minus zobowiązanie korekty, nie kwota do dopłaty.
+    Złożony plik miał podatek o 10 001 zł większy niż korekta policzona przez prawdziwe `wylicz`
+    (dane z `_zbuduj_rok_2026`), więc nadpłata 10 001 zł przekracza próg i bez uzasadnienia korekty nie ma."""
     cfg, conn = jdg
     _zbuduj_rok_2026(conn)
-    _zloz_pit36l_2026(conn)
-    prawdziwe = pit36l_roczny.wylicz
-    monkeypatch.setattr(
-        pit36l_roczny,
-        "wylicz",
-        lambda c, rok, **k: dataclasses.replace(
-            prawdziwe(c, rok, **k), kwota_do_doplaty=Decimal("-10000.01")
-        ),
-    )
+    zobowiazanie_korekty = pit36l_roczny.wylicz(
+        conn, 2026, od_dzialalnosci=cfg.data_rozpoczecia
+    ).podatek_nalezny_roczny
+    _zloz_plik_pit36l(conn, sha256="d" * 64, zobowiazanie=zobowiazanie_korekty + Decimal("10001"))
     with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2)
     assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
     assert conn.execute("SELECT COUNT(*) FROM uzasadnienie_korekty").fetchone()[0] == 0
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+
+
+def test_nadplata_z_korekty_z_recenzji_50_000_minus_38_000_przekracza_prog(conn):
+    """Przykład z recenzji: zeznanie pierwotne 50 000 zł podatku, korekta 38 000 zł. Zapłacona dopłata 15 000 zł
+    nie zmienia tego, że nadpłata wynosi 50 000 − 38 000 = 12 000 zł, a to ponad próg 10 000 zł."""
+    _zloz_plik_pit36l(conn, sha256="e" * 64, zobowiazanie=Decimal("50000"))
+    nadplata = zeznanie_plik.nadplata_z_korekty(
+        conn, rodzaj="PIT-36L", rok=2026, zobowiazanie_korekty=Decimal("38000")
+    )
+    assert nadplata == Decimal("12000")
+    with pytest.raises(PodatkiError) as blad:
+        korekta.sprawdz(cel_zlozenia=2, nadplata=nadplata, uzasadnienie=None, na_dzien=_DZIEN)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+
+
+def test_zeznanie_korekta_bez_znanego_zobowiazania_zlozonego_wymaga_uzasadnienia(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _zloz_plik_pit36l(conn, sha256=None, zobowiazanie=Decimal("0"))
+    with pytest.raises(PodatkiError, match="nie zna kwoty") as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+
+
+def test_pierwotne_zeznanie_zapisuje_skrot_i_zobowiazanie_do_pozniejszej_korekty(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    podatek_nalezny = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=cfg.data_rozpoczecia).podatek_nalezny_roczny
+    wiersze = conn.execute("SELECT rodzaj, rok, cel_zlozenia, sha256, zobowiazanie FROM zeznanie_pit_plik").fetchall()
+    assert [tuple(w) for w in wiersze] == [("PIT-36L", 2026, 1, wynik.sha256, str(podatek_nalezny))]
+
+
+def test_korekta_z_uzasadnieniem_niesie_je_w_zalaczniku_ord_zu(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _zloz_pit36l_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(
+        cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2, uzasadnienie="  Pomyłka w poz. 47 "
+    )
+    korzen = etree.fromstring(wynik.xml)
+    assert korzen.find(".//{*}Zalacznik_ORD-ZU/{*}PozycjeSzczegolowe/{*}P_13").text == "Pomyłka w poz. 47"
+    assert korzen.find(".//{*}Zalacznik_ORD-ZU/{*}Naglowek/{*}KodFormularza").text == "ORD-ZU"
 
 
 def test_zeznanie_korekta_z_uzasadnieniem_pisze_obok_zlozonego_i_zapisuje_wiersz(jdg):

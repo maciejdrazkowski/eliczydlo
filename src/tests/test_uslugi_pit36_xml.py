@@ -23,8 +23,9 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import pit36_xml
+from eliczydlo.podatki import pit36_xml, zeznanie_plik
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 ROK = 2026
@@ -159,3 +160,85 @@ def test_polecenie_pit36_dane_ustaw_i_xml(jdg, tmp_path: Path, capsys):
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
     assert "Podatek należny (poz. 306): 20400 zł" in wyjscie
+
+
+def _zloz_pit36(conn, *, sha256: str) -> None:
+    """Złożenie zeznania PIT-36 za ROK z plikiem o podanym skrócie (jak `zlozenia dodaj --plik-zlozony`)."""
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36",
+        zlozono="2027-04-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres=str(ROK),
+        sha256_pliku=sha256,
+    )
+
+
+def test_korekta_pit36_bez_zlozenia_odmawia_i_nie_zapisuje_pliku(jdg):
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_zlozenia"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje").exists()
+
+
+def test_po_zlozeniu_pierwotny_plik_pit36_nie_jest_nadpisywany(jdg):
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    pierwotny = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    _zloz_pit36(conn, sha256=pierwotny.sha256)
+    bajty_przed = pierwotny.sciezka.read_bytes()
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    assert blad.value.kod == "podatki.zeznanie_zlozone"
+    assert pierwotny.sciezka.read_bytes() == bajty_przed
+
+
+def test_korekta_pit36_bez_zmiany_kwot_idzie_obok_zlozonego_z_celem_2(jdg):
+    """Podatek korekty równy złożonemu (20 400 zł), więc nadpłaty nie ma i uzasadnienia nie trzeba."""
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    pierwotny = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    _zloz_pit36(conn, sha256=pierwotny.sha256)
+    korekta = uslugi_podatki.zeznanie_pit36_xml(
+        cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2
+    )
+    assert korekta.sciezka == cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36_korekta.xml"
+    assert korekta.cel_zlozenia == 2
+    assert korekta.uzasadnienie is None
+    assert etree.fromstring(korekta.sciezka.read_bytes()).find(f".//{NS_PIT36}CelZlozenia").text == "2"
+    assert pierwotny.sciezka.exists()
+
+
+def test_korekta_pit36_nadplata_ponad_prog_bez_uzasadnienia_odmowa_z_uzasadnieniem_przechodzi(jdg):
+    """Złożony plik miał podatek 30 401 zł, korekta 20 400 zł (jak w pliku z testu wyżej): nadpłata
+    30 401 − 20 400 = 10 001 zł, czyli ponad próg 10 000 zł z art. 81 § 2b OP."""
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+    zeznanie_plik.zapisz(
+        conn,
+        rodzaj="PIT-36",
+        rok=ROK,
+        cel_zlozenia=1,
+        sha256="c" * 64,
+        zobowiazanie=Decimal("30401"),
+    )
+    _zloz_pit36(conn, sha256="c" * 64)
+    with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+    assert conn.execute("SELECT COUNT(*) FROM uzasadnienie_korekty").fetchone()[0] == 0
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36_korekta.xml").exists()
+
+    wynik = uslugi_podatki.zeznanie_pit36_xml(
+        cfg, conn, ROK, dzis=date(2027, 2, 10), cel_zlozenia=2, uzasadnienie="  Pomyłka w ulgach "
+    )
+    assert wynik.uzasadnienie == "Pomyłka w ulgach"
+    assert [tuple(r) for r in conn.execute("SELECT rodzaj, okres, nadplata FROM uzasadnienie_korekty")] == [
+        ("PIT-36", "2026", "10001")
+    ]
+    assert "Uzasadnienie korekty" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
+    assert "Pomyłka w ulgach" in uslugi_podatki.wydruk_zeznania_pit36(wynik)

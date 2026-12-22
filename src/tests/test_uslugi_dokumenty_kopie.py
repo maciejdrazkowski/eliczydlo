@@ -308,7 +308,10 @@ def test_reczne_przepiecie_dokumentu_z_encja_wplata_albo_umowa_to_odmowa(tmp_pat
 def test_przepiecie_zapisuje_w_dzienniku_poprzednie_powiazanie(tmp_path, conn):
     """Przepięcie dokumentu między zwykłymi encjami zostawia w dzienniku
     `dane_przed` z poprzednim powiązaniem."""
-    wynik = _kopia(_cfg(tmp_path), conn, _plik(tmp_path))
+    # Przepięcie na fakturzę zakupu wymaga dokumentu tego rodzaju (reguła typu w `powiaz_z_encja`).
+    wynik = uslugi_dokumenty.zarejestruj_kopie(
+        _cfg(tmp_path), conn, _plik(tmp_path), rodzaj="faktura_zakupu", kontekst=kontekst_testowy("kopia")
+    )
     pierwsza = _wstaw_fakture_zakupu(conn, "KSEF-R3-3", "hash-r3-3")
     druga = _wstaw_fakture_zakupu(conn, "KSEF-R3-4", "hash-r3-4")
     for cel in (pierwsza, druga):

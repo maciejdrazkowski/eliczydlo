@@ -154,6 +154,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for nabycie in rv_nabycie.wiersze_okresu(conn, okres):
         # Migracja 0167 wymusza kod kraju dla WNT, więc warunek nie gubi wierszy.
         if nabycie.rodzaj == "WNT" and nabycie.kod_kraju_tin is not None:
+            # Numer spoza XSD (np. sprzed kontroli przy zapisie) blokuje cały plik, więc odmawiamy z id wiersza.
+            if not rv_nabycie.nr_vat_ue_poprawny(nabycie.nr_kontrahenta):
+                raise VatUeError(
+                    f"WNT z faktury {nabycie.dowod} (id={nabycie.id}) ma numer dostawcy "
+                    f"{nabycie.nr_kontrahenta!r}, którego informacja VAT-UE nie przyjmie (do 12 znaków: litery, "
+                    "cyfry, + i *). Popraw numer albo usuń to nabycie: rejestr-vat nabycie-usun --id "
+                    f"{nabycie.id}.",
+                    kod="vat_ue.wnt_zly_numer",
+                )
             _dodaj(
                 sumy,
                 (GRUPA_WNT, nabycie.kod_kraju_tin, nabycie.nr_kontrahenta, FLAGA_ZWYKLA),

@@ -911,3 +911,55 @@ def test_korekta_po_zakonczeniu_dzialalnosci_odmawia_przed_numerem_i_wysylka(cfg
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def _przelacz_na_ryczalt(conn) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_ryczaltowiec_nie_wystawia_faktury_przed_numerem_i_wysylka(cfg, conn, ksef, monkeypatch):
+    """Ręcznie: podatnik na ryczałcie wystawia FV na 600,00 zł netto, VAT 138,00 zł. Jego przychód nie idzie do
+    KPiR, a ewidencji ryczałtu program nie zasila, bo punkt art. 12 wybiera podatnik. Odmowa przed numerem i wysyłką."""
+    _przelacz_na_ryczalt(conn)
+
+    def nie_wysylaj(*_a, **_k):
+        raise AssertionError("wysyłka przed odmową dla ryczałtu")
+
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError) as blad:
+        _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                   termin=date(2026, 10, 17), tp=False)
+    assert blad.value.kod == "faktury.forma_ryczalt"
+    assert "ryczalt przychod dodaj" in str(blad.value)
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026) is None
+
+
+def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch):
+    """Ręcznie: korekta FV/2026/2 z 600,00 zł na 900,00 zł netto to +300,00 zł netto i +69,00 zł VAT (23 %).
+    Przy profilu ryczałtu jej przychód nie idzie do KPiR, więc odmowa przed numerem i wysyłką."""
+    _przelacz_na_ryczalt(conn)
+
+    def nie_wysylaj(*_a, **_k):
+        raise AssertionError("wysyłka korekty przed odmową dla ryczałtu")
+
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError) as blad:
+        _koryguj(cfg, conn, ksef)
+    assert blad.value.kod == "faktury.forma_ryczalt"
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None

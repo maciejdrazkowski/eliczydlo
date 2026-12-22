@@ -360,7 +360,7 @@ def test_potwierdzenie_wysylki_pokazuje_p18a_slownie_i_srodowisko(qtbot):
         mpp_obowiazkowy=True,
         mpp_obowiazkowy_opis="obowiązkowy mechanizm podzielonej płatności (MPP)",
     )
-    dialog = PotwierdzenieWysylkiDialog("Gmina Testowa", _NABYWCA_NIP, sumy, "test")
+    dialog = PotwierdzenieWysylkiDialog("Gmina Testowa", _NABYWCA_NIP, sumy, "test", tryb="online")
     qtbot.addWidget(dialog)
 
     etykiety = [w.text() for w in dialog.findChildren(QLabel)]
@@ -369,6 +369,34 @@ def test_potwierdzenie_wysylki_pokazuje_p18a_slownie_i_srodowisko(qtbot):
     assert "20000,00" in polaczone
     assert "obowiązkowy mechanizm podzielonej płatności" in polaczone
     assert "TEST" in polaczone
+
+def test_potwierdzenie_offline24_mowi_o_trybie_nie_o_natychmiastowej_wysylce(qtbot):
+    # Liczby policzone RECZNIE: brutto 1000,00 EUR, jedna pozycja zw, bez MPP.
+    sumy = Sumy(
+        per_stawka={"zw": (Decimal("1000.00"), Decimal("0.00"), Decimal("1000.00"))},
+        netto=Decimal("1000.00"),
+        vat=Decimal("0.00"),
+        brutto=Decimal("1000.00"),
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="nie",
+    )
+    offline = PotwierdzenieWysylkiDialog(
+        "Kontrahent Testowy", _NABYWCA_NIP, sumy, "test", waluta="EUR", tryb="offline"
+    )
+    qtbot.addWidget(offline)
+    tekst_offline = "\n".join(w.text() for w in offline.findChildren(QLabel))
+    assert "Kwota brutto: 1000,00 EUR" in tekst_offline
+    assert "Tryb: offline24" in tekst_offline
+    assert "idzie do KSeF od razu" not in tekst_offline
+    assert "NIEODWRACALNA" not in tekst_offline
+
+    online = PotwierdzenieWysylkiDialog(
+        "Kontrahent Testowy", _NABYWCA_NIP, sumy, "test", waluta="EUR", tryb="online"
+    )
+    qtbot.addWidget(online)
+    tekst_online = "\n".join(w.text() for w in online.findChildren(QLabel))
+    assert "Tryb: online" in tekst_online
+    assert "NIEODWRACALNA" in tekst_online
 
 def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
@@ -1347,6 +1375,13 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
         "exec",
         lambda self: QDialog.DialogCode.Rejected,
     )
+    # Odbiorcy są niepuste: wtedy jedyną bramką przed zleceniem jest odpowiedź dialogu (`exec`).
+    # Bez niej okno zleciłoby wysyłkę, a pusty adres go nie zatrzymuje.
+    monkeypatch.setattr(
+        ekran_modul.WyslijFaktureMailaDialog,
+        "odbiorcy",
+        lambda self: ("nabywca@example.test",),
+    )
     zlecenia: list[object] = []
     monkeypatch.setattr(
         polecenia,
@@ -1356,7 +1391,10 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
 
     ekran._przycisk_email.click()
 
+    # Zlecenie idzie do wątku roboczego, więc sprawdzamy to, co okno ustawia synchronicznie.
     assert zlecenia == []
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._zajety is False
 
 def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
@@ -1792,7 +1830,8 @@ def test_dialog_potwierdzenia_pokazuje_walute_faktury(qtbot):
         ),
     )
     dialog = PotwierdzenieWysylkiDialog(
-        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1)), "test", waluta="EUR"
+        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1)), "test", waluta="EUR",
+        tryb="online",
     )
     qtbot.addWidget(dialog)
 

@@ -234,6 +234,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
             "token_odliczenie_importu": operacje.nowy_token(),
+            "token_adres_dostawcy": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
             "token_anulowania_wewnetrznego": operacje.nowy_token(),
@@ -439,6 +440,7 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
@@ -492,6 +494,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                adres_dostawcy=adres_dostawcy.strip() or None,
                 potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )
             return {
@@ -545,6 +548,33 @@ def odliczenie_importu(
             kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj
         )
     return odpowiedz_operacji(request, "Prawo do odliczenia importu", wynik, stan)
+
+
+@router.post("/faktury-zakup/zagraniczna-adres")
+def adres_dostawcy_zakupu(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    adres: str = Form(""),
+) -> Response:
+    """Adres dostawcy (K_5B) faktury spoza KSeF, która go nie ma: ta sama funkcja co
+    `kpir zaksieguj adres-dostawcy` i adapter. Bez adresu JPK_PKPiR odmawia wiersza."""
+    if not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z komunikatu odmowy JPK.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Import usług")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.uzupelnij_adres_dostawcy_zakupu(
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: adres dostawcy faktury {faktura_id.strip()}"),
+                faktura_id=int(faktura_id),
+                adres=adres,
+            )
+            return {"wynik": f"Adres dostawcy zapisany dla faktury zakupu id={faktura_id.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan)
 
 
 def _odliczenie_importu(tekst: str) -> str | None:
