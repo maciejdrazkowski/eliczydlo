@@ -269,6 +269,10 @@ def skrzynka(request: Request) -> Response:
             }
             for z in polecenia.lista_zawieszen(kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zawieszenia"))
         ]
+        zdarzenia_do_wycofania = [
+            {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+        ]
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
         widoki = []
         for p in pozycje:
