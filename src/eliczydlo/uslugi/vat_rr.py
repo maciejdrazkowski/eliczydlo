@@ -36,6 +36,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
@@ -195,6 +196,19 @@ def dodaj_rolnika(
         return int(cursor.lastrowid or 0)
 
 
+def _wymagaj_vat_czynnego(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:
+    """Fakturę VAT RR wystawia podatnik zarejestrowany jako VAT czynny (art. 116 ust. 1 ustawy o VAT).
+    Status na ten dzień bierze się z profilu, a bez profilu z configu. `utrata` i `nieustalony` też odmawiają:
+    program nie zgaduje, że firma jest czynna."""
+    status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzien)
+    if status != "czynny":
+        raise NieprawidloweDaneError(
+            f"Na {dzien.isoformat()} podmiot ma status VAT {status!r}, a faktura VAT RR wymaga VAT czynnego "
+            "(art. 116 ust. 1 ustawy o VAT). Program nie wystawia faktury RR bez tego statusu.",
+            kod="rr.status_vat_nie_czynny",
+        )
+
+
 def wystaw_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -208,7 +222,8 @@ def wystaw_fakture(
     jednostka: str,
     ilosc: str,
     cena: str,
-    zwiazane_z_dostawa: bool,
+    zwiazane_z_dostawa: bool | None,
+    dostawa_ciagla: bool | None,
 ) -> WynikRR:
     """Wystawia fakturę VAT RR poza KSeF, zapisuje ją w serii RR i wpisuje koszt netto do KPiR
     w miesiącu wystawienia (art. 22 ust. 6b PIT). Zwrot i rejestr VAT rozstrzyga zapłata.
@@ -219,6 +234,19 @@ def wystaw_fakture(
     gdzie wejść). Klasa lub jakość produktu jest obowiązkowa (art. 116 ust. 2 pkt 6 ustawy o VAT);
     bez niej program odmawia, nie wpisuje domyślnej."""
     wymagaj_ksiege_podatkowej(cfg)
+    if zwiazane_z_dostawa is None:
+        raise NieprawidloweDaneError(
+            "Wybierz, czy nabycie jest związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1 ustawy o VAT). "
+            "Program nie zgaduje, bo od tego zależy odliczenie zwrotu.",
+            kod="rr.zwiazane_brak_wyboru",
+        )
+    if dostawa_ciagla is None:
+        raise NieprawidloweDaneError(
+            "Wybierz, czy to dostawa ciągła dłuższa niż miesiąc (art. 116 ust. 5c ustawy o VAT). "
+            "Program nie zgaduje terminu wystawienia.",
+            kod="rr.dostawa_ciagla_brak_wyboru",
+        )
+    _wymagaj_vat_czynnego(cfg, conn, data_wystawienia)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:
         raise NieprawidloweDaneError(
@@ -228,10 +256,17 @@ def wystaw_fakture(
         )
     if data_wystawienia < data_nabycia:
         raise NieprawidloweDaneError("Faktura VAT RR nie może być wystawiona przed nabyciem.", kod="rr.data_wystawienia")
-    if data_wystawienia > dom.najpozniej_wystawiona(data_nabycia):
+    termin = dom.najpozniej_wystawiona(data_nabycia, dostawa_ciagla=dostawa_ciagla)
+    if data_wystawienia > termin and dostawa_ciagla:
+        raise NieprawidloweDaneError(
+            "Przy dostawie ciągłej faktura VAT RR wystawiana najpóźniej 7. dnia miesiąca następującego po "
+            f"miesiącu dostaw, czyli do {termin.isoformat()} (art. 116 ust. 5c ustawy o VAT).",
+            kod="rr.termin_wystawienia",
+        )
+    if data_wystawienia > termin:
         raise NieprawidloweDaneError(
             f"Faktura VAT RR wystawiana najpóźniej 7. dnia od nabycia ({data_nabycia.isoformat()}), czyli do "
-            f"{dom.najpozniej_wystawiona(data_nabycia).isoformat()} (art. 116 ust. 5b ustawy o VAT).",
+            f"{termin.isoformat()} (art. 116 ust. 5b ustawy o VAT).",
             kod="rr.termin_wystawienia",
         )
     klucz = rejestr_regul.VAT_ZWROT_ROLNIK_STAWKA
@@ -466,6 +501,7 @@ def zaplac_fakture(
     )
     decyzja = dom.decyzja_odliczenia(
         zwiazane_z_dostawa=bool(zwiazane),
+        nabywca_vat_czynny=uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, data_zaplaty) == "czynny",
         forma=forma,
         rachunek_zaplaty=rachunek_zaplaty,
         rachunek_rolnika=rachunek_rolnika,
