@@ -1158,7 +1158,7 @@ def wyslij_edeklaracje(
     zadania: worker wysyła tylko bajty o tym skrócie, więc plik nadpisany
     po zleceniu nie wyjdzie. Pusty = jak dotąd (lista plików na ekranie
     Podatki nie zna skrótów). Odmowy 400/404 to ten sam fragment co 409
-    (cel `data-pokaz-odmowe` pokazuje powód), nie surowy JSON."""
+    (`ui.js` wstawia fragment odmowy do celu), nie surowy JSON."""
     try:
         rok_zeznania = _rok_formularza(rok)
         if sha256 and not SKROT_SHA256.fullmatch(sha256):

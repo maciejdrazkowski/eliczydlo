@@ -337,7 +337,7 @@ def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(k
     assert 'id="zap-1-tytul" name="tytul_przelewu">' in tekst
     assert "Do przepisania z wyciągu: Zapłata faktury VAT RR/2027/0001 z 15.04.2027" in tekst
     assert "Zapłać fakturę RR/2027/0001" in tekst
-    assert 'id="wynik-rr-zaplac" aria-live="polite" data-pokaz-odmowe' in tekst
+    assert 'id="wynik-rr-zaplac" aria-live="polite"' in tekst
 
 
 def test_strona_po_zaplacie_nie_ma_formularza_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
@@ -362,10 +362,10 @@ def test_strona_po_zaplacie_nie_ma_formularza_i_pokazuje_odliczenie(klient, csrf
 
 
 def test_strona_zakupu_ma_cele_z_odmowa_dla_formularzy_rr(klient, csrf_sesji, ustawienia):
-    """Formularze RR mają cel z `data-pokaz-odmowe`, bo htmx domyślnie nie podmienia odpowiedzi 400."""
+    """Formularze RR mają cel z `aria-live`, do którego `ui.js` wstawia też odmowy 400."""
     _rolnik_2027(ustawienia)
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
 
-    assert 'id="wynik-rr-wystaw" aria-live="polite" data-pokaz-odmowe' in tekst
-    assert 'id="wynik-rr-rolnik" aria-live="polite" data-pokaz-odmowe' in tekst
+    assert 'id="wynik-rr-wystaw" aria-live="polite"' in tekst
+    assert 'id="wynik-rr-rolnik" aria-live="polite"' in tekst

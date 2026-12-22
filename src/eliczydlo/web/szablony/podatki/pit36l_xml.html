@@ -29,8 +29,7 @@
       <input type="hidden" name="sha256" value="{{ sha256 }}">
       <button type="submit">Wyślij ten plik do bramki testowej</button>
     </form>
-    {# data-pokaz-odmowe: ui.js wstawia też odpowiedzi 400/409 (htmx domyślnie ich nie podmienia), np. „inny SHA-256”. #}
-    <div id="wynik-wysylki-xml" data-pokaz-odmowe aria-live="polite"></div>
+    <div id="wynik-wysylki-xml" aria-live="polite"></div>
   {% endif %}
   <p class="przytlumiony">{{ zdanie_wysylki }}</p>
   <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>

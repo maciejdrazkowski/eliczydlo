@@ -44,7 +44,7 @@
       <input type="text" id="profil-podstawa" name="podstawa" required></div>
       <button type="submit">Ustal kartotekę</button>
     </form>
-    <div id="wynik-profil-ustal" aria-live="polite" data-pokaz-odmowe></div>
+    <div id="wynik-profil-ustal" aria-live="polite"></div>
     <h3>Historia kartotek</h3>
     {{ tabela(kolumny_historii, historia, "Brak zapisanych kartotek.", "historia-kartotek") }}
   </section>
@@ -85,7 +85,7 @@
       <input type="text" id="roznica-dra" name="dra" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM"></div>
       <button type="submit">Ujmij korektę</button>
     </form>
-    <div id="wynik-roznica" aria-live="polite" data-pokaz-odmowe></div>
+    <div id="wynik-roznica" aria-live="polite"></div>
     {% if korekty_do_usuniecia %}
     <h3>Usunięcie korekty</h3>
     <p class="przypis">Usunięcie zmienia dochód podatkowy okresu; korektę można dodać ponownie. Po zamknięciu okresu program odmawia.</p>
@@ -99,7 +99,7 @@
       </select></div>
       <button type="submit">Usuń korektę</button>
     </form>
-    <div id="wynik-roznica-usun" aria-live="polite" data-pokaz-odmowe></div>
+    <div id="wynik-roznica-usun" aria-live="polite"></div>
     {% endif %}
     <h3>Ulga na złe długi (art. 18f CIT)</h3>
     <p class="przypis">Rozrachunki z terminem sprzed {{ zle_dlugi_dni }} dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>

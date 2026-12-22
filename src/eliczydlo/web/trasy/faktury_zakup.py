@@ -905,7 +905,7 @@ def _odliczenie(napis: str) -> str:
 def _odmowa_formularza(request: Request, tytul: str, powod: str) -> Response:
     """Zły zapis pola RR odrzuca się przed `operacje.jednorazowo`, więc token zostaje wolny i poprawka
     z tej samej strony się uda. Powód idzie fragmentem ze statusem 400, bo cel formularza pokazuje
-    odmowy (`data-pokaz-odmowe`), a surowy JSON z `detail` by tam nie był czytelny."""
+    odmowy (wstawia go `ui.js`), a surowy JSON z `detail` by tam nie był czytelny."""
     return odpowiedz_operacji(request, tytul, {"blad": powod}, "wykonano")
 
 

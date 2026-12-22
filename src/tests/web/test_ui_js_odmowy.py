@@ -1,0 +1,62 @@
+"""`ui.js` pokazuje odmowę serwera na każdym formularzu htmx.
+
+htmx sam nie podmienia odpowiedzi 4xx i 5xx, więc bez tego kodu człowiek nie widzi, że operacja się nie udała.
+Prawdziwy plik biegnie w Node z atrapą dokumentu; w CI Node jest w obrazie systemu.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import eliczydlo.web
+
+_UI_JS = Path(eliczydlo.web.__file__).parent / "static" / "ui.js"
+_SKRYPT = r"""
+const fs=require("fs"),vm=require("vm");const zd={};
+function el(){return{attrs:{},className:"",classList:{contains(c){return false},add(){},remove(){},toggle(){}},setAttribute(k,v){this.attrs[k]=v},hasAttribute(k){return k in this.attrs},replaceChildren(x){this.d=x},insertAdjacentElement(w,x){this.po=x},parentNode:{},nextElementSibling:null}}
+const doc={addEventListener(n,f){(zd[n]=zd[n]||[]).push(f)},createElement:el,querySelectorAll:()=>[],querySelector:()=>null,getElementById:()=>null,documentElement:el(),body:el(),forms:[]};
+const w={matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(){}};
+vm.runInNewContext(fs.readFileSync(process.argv[2],"utf8"),{document:doc,window:w,location:{hash:""},history:{},setTimeout,crypto:{},navigator:{},localStorage:{getItem(){return null}},console});
+function odmowa([status, typ, tresc, zywy]) {
+  const cel = el(); if (zywy) cel.attrs["aria-live"] = "polite";
+  const formularz = el();
+  const szczegoly = {target: cel, shouldSwap: status < 400, requestConfig: {elt: formularz},
+    xhr: {status, responseText: tresc, getResponseHeader: () => typ}};
+  zd["htmx:beforeSwap"].forEach(f => f({detail: szczegoly}));
+  return [szczegoly.shouldSwap, cel.d ? cel.d.textContent : null, formularz.po ? formularz.po.textContent : null];
+}
+console.log(JSON.stringify(JSON.parse(process.argv[3]).map(odmowa)));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="test wymaga Node.js")
+def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
+    skrypt = tmp_path / "ui_test.js"
+    skrypt.write_text(_SKRYPT, encoding="utf-8")
+    json_typ, html_typ = "application/json", "text/html; charset=utf-8"
+    odpowiedzi = [
+        (200, html_typ, "<p>Zapisano</p>", True),
+        (400, json_typ, '{"detail": "Zły token"}', True),
+        (400, json_typ, '{"detail": "Zły token"}', False),
+        (409, html_typ, "<p>W toku</p>", True),
+        (403, html_typ, "<!doctype html><html><body></body></html>", True),
+        (500, "text/plain", "Internal Server Error", True),
+    ]
+    bieg = subprocess.run(
+        ["node", str(skrypt), str(_UI_JS), json.dumps(odpowiedzi)],
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=60,
+    )
+    wyniki = json.loads(bieg.stdout)
+    assert wyniki[0] == [True, None, None]
+    assert wyniki[1] == [False, "Zły token", None]
+    # Cel, który nie jest miejscem na wynik, zostaje bez zmian, a powód staje pod formularzem.
+    assert wyniki[2] == [False, None, "Zły token"]
+    # Fragment z powodem wchodzi do celu jak zwykły wynik, cała strona błędu nie.
+    assert wyniki[3] == [True, None, None]
+    assert wyniki[4][0] is False and "403" in wyniki[4][1]
+    assert wyniki[5][0] is False and "sprawdź, czy operacja została zapisana" in wyniki[5][1]

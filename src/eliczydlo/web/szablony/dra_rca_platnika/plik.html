@@ -29,8 +29,7 @@
       <label>Identyfikator (opcjonalnie) <input type="text" name="identyfikator" maxlength="200"></label>
       <button type="submit">Odnotuj złożenie DRA płatnika</button>
     </form>
-    {# data-pokaz-odmowe: ui.js wstawia też odpowiedzi 400/409 (htmx domyślnie ich nie podmienia). #}
-    <div id="wynik-odnotowania-dra-rca" data-pokaz-odmowe aria-live="polite"></div>
+    <div id="wynik-odnotowania-dra-rca" aria-live="polite"></div>
   {% endif %}
   <p><a href="{{ powrot }}">Wróć do ekranu DRA i RCA płatnika</a></p>
 </section>

@@ -29,8 +29,7 @@
       <label>Identyfikator (opcjonalnie) <input type="text" name="identyfikator" maxlength="200"></label>
       <button type="submit">Odnotuj złożenie DRA</button>
     </form>
-    {# data-pokaz-odmowe: ui.js wstawia też odpowiedzi 400/409 (htmx domyślnie ich nie podmienia). #}
-    <div id="wynik-odnotowania-dra" data-pokaz-odmowe aria-live="polite"></div>
+    <div id="wynik-odnotowania-dra" aria-live="polite"></div>
   {% endif %}
   <p class="przytlumiony">{{ zdanie_importu }}</p>
   <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>

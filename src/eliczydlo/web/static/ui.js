@@ -138,15 +138,51 @@
     }, 0);
   });
 
-  // htmx domyślnie nie podmienia odpowiedzi 4xx. Cel z atrybutem data-pokaz-odmowe (np. wynik
-  // wysyłki testowej na stronie pliku XML PIT-36L) dostaje też odmowę 400/404/409 z tekstem powodu.
+  // htmx domyślnie nie podmienia odpowiedzi 4xx i 5xx, więc odmowa zostałaby bez śladu na ekranie, a człowiek
+  // mógłby uznać, że operacja się udała. Fragment HTML z powodem trafia do celu jak zwykły wynik, a powód
+  // z JSON (`detail`) albo ogólne zdanie wstawiamy jako tekst: do celu z aria-live albo pod formularz.
+  function pokazOdmowe(szczegoly, tekst) {
+    var akapit = document.createElement("p");
+    akapit.className = "komunikat komunikat-blad odmowa-serwera";
+    akapit.setAttribute("role", "alert");
+    akapit.textContent = tekst;
+    var cel = szczegoly.target;
+    if (cel && cel.hasAttribute && cel.hasAttribute("aria-live")) {
+      cel.replaceChildren(akapit);
+      return;
+    }
+    var zrodlo = szczegoly.requestConfig && szczegoly.requestConfig.elt;
+    if (!zrodlo || !zrodlo.parentNode) return;
+    var nastepny = zrodlo.nextElementSibling;
+    if (nastepny && nastepny.classList.contains("odmowa-serwera")) nastepny.remove();
+    zrodlo.insertAdjacentElement("afterend", akapit);
+  }
+  function powodOdmowy(xhr) {
+    if (xhr.status >= 500) {
+      return "Serwer zgłosił błąd (" + xhr.status + "). Odśwież stronę i sprawdź, czy operacja została zapisana, "
+        + "zanim ją powtórzysz.";
+    }
+    try {
+      var powod = JSON.parse(xhr.responseText).detail;
+      if (typeof powod === "string" && powod) return powod;
+    } catch (_blad) { /* odpowiedź nie jest JSON-em: zostaje zdanie ogólne */ }
+    return "Serwer odrzucił formularz (" + xhr.status + "). Sprawdź pola albo odśwież stronę.";
+  }
   document.addEventListener("htmx:beforeSwap", function (e) {
     var szczegoly = e.detail;
-    if (szczegoly.target && szczegoly.target.hasAttribute("data-pokaz-odmowe")
-        && [400, 404, 409].indexOf(szczegoly.xhr.status) >= 0) {
+    var kod = szczegoly.xhr.status;
+    if (kod < 400) return;
+    var html = (szczegoly.xhr.getResponseHeader("Content-Type") || "").indexOf("text/html") === 0;
+    if (html && kod < 500 && szczegoly.target && !/<html[\s>]/i.test(szczegoly.xhr.responseText)) {
       szczegoly.shouldSwap = true;
       szczegoly.isError = false;
+      return;
     }
+    if (!szczegoly.shouldSwap) pokazOdmowe(szczegoly, powodOdmowy(szczegoly.xhr));
+  });
+  document.addEventListener("htmx:sendError", function (e) {
+    pokazOdmowe(e.detail, "Brak połączenia z serwerem. Odśwież stronę i sprawdź, czy operacja została zapisana, "
+      + "zanim ją powtórzysz.");
   });
 
   // Wejście z adresem #menu (np. po odświeżeniu) — ten sam stan co kliknięcie.
