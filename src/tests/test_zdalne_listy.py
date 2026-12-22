@@ -262,7 +262,17 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
+        "pobierz_podsumowanie_zamkniecia",
     }
+
+
+def test_podsumowanie_zamkniecia_czyta_serwer():
+    """Okno kroku 7 pokazuje `Artefakt.gotowy` z dysku serwera, na którym leżą JPK i eksporty, więc
+    `pobierz_podsumowanie_zamkniecia` stoi na ODCZYTY_SERWERA. Na ODCZYTY_LOKALNE sprawdzałby dysk kopii
+    laptopa i pokazywał „Niedostępne” przy plikach, które istnieją na serwerze."""
+    assert "pobierz_podsumowanie_zamkniecia" in ODCZYTY_SERWERA
+    assert "pobierz_podsumowanie_zamkniecia" not in ODCZYTY_LOKALNE
 
 
 @pytest.mark.parametrize("funkcja", sorted(UZYCIA))

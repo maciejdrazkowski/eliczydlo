@@ -204,7 +204,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_platnosci_miesiaca",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
-        "pobierz_podsumowanie_zamkniecia",
         "pobierz_pozycje_remanentu",
         "pobierz_prog_uzasadnienia_korekty",
         "pobierz_prognoze_gotowki",
@@ -284,6 +283,9 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
+        # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
+        "pobierz_podsumowanie_zamkniecia",
     }
 )
 
