@@ -572,7 +572,7 @@ def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto,
     assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
     odp = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
     assert odp.status_code == 200, odp.text
-    assert "To wynik wcześniejszego wysyłania tego samego formularza" in odp.text
+    assert "To wynik wcześniejszego wysłania tego samego formularza" in odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(1,)]
 
 
