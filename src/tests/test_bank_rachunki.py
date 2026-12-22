@@ -336,9 +336,19 @@ def test_dezaktywuj_rachunek_jest_idempotentna(conn):
     assert wiersz == (0, "Drugi powod")
 
 
-def test_reaktywacja_w_innej_walucie_odmawia_i_nie_rusza_wiersza(conn):
-    """Znanej waluty nie zmienia się przy reaktywacji (C003#5). Rachunek EUR dodany ponownie w PLN
-    (dawniej domyślne PLN z CLI, usługi i okna) nie może zostać rachunkiem PLN: odmowa, wiersz bez zmian."""
+def _pozycja_na_rachunku(conn, rachunek: str) -> None:
+    """Pozycja wyciągu na rachunku: od tej chwili zmiana znanej waluty jest odmową."""
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji) "
+        "VALUES (?, '2026-09-01', '100.00', 'Wplata', 'wyciag.csv', 'csv', ?)",
+        (rachunek, "test-" + rachunek),
+    )
+    conn.commit()
+
+
+def test_reaktywacja_w_innej_walucie_z_pozycja_odmawia_i_nie_rusza_wiersza(conn):
+    """Znana waluta nie zmienia się przy reaktywacji (C003#5), gdy rachunek ma już pozycje: dopasowania liczono
+    w EUR. Rachunek EUR dodany ponownie w PLN nie może zostać rachunkiem PLN: odmowa, wiersz bez zmian."""
     pierwszy_id = rachunki.wstaw_rachunek(
         conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
         wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
@@ -346,6 +356,7 @@ def test_reaktywacja_w_innej_walucie_odmawia_i_nie_rusza_wiersza(conn):
     )
     rachunki.dezaktywuj_rachunek(conn, pierwszy_id, powod="Zamknięty")
     conn.commit()
+    _pozycja_na_rachunku(conn, _IBAN_OK_1)
 
     with pytest.raises(BankError, match="walutę EUR"):
         rachunki.wstaw_rachunek(
@@ -359,6 +370,104 @@ def test_reaktywacja_w_innej_walucie_odmawia_i_nie_rusza_wiersza(conn):
         "SELECT waluta, aktywny FROM rachunek_bankowy WHERE id = ?", (pierwszy_id,)
     ).fetchone()
     assert wiersz == ("EUR", 0)
+
+
+def test_reaktywacja_bez_pozycji_zmienia_znana_walute(conn):
+    """Rachunek bez pozycji i wyciągu nie ma nic policzonego w swojej walucie, więc reaktywacja w innej walucie
+    ją zmienia, zamiast zostawiać błędną walutę bez wyjścia."""
+    pierwszy_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="EUR", zrodlo="recznie", domyslny=False,
+    )
+    rachunki.dezaktywuj_rachunek(conn, pierwszy_id, powod="Zamknięty")
+    conn.commit()
+
+    drugi_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    conn.commit()
+
+    assert drugi_id == pierwszy_id
+    assert conn.execute(
+        "SELECT waluta, aktywny FROM rachunek_bankowy WHERE id = ?", (pierwszy_id,)
+    ).fetchone() == ("PLN", 1)
+
+
+def _rachunek_w_walucie(conn, waluta: str | None) -> int:
+    rachunek_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="EUR", zrodlo="recznie", domyslny=False,
+    )
+    conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE id = ?", (waluta, rachunek_id))
+    conn.commit()
+    return rachunek_id
+
+
+def _waluta_rachunku(conn, rachunek_id: int) -> str | None:
+    return conn.execute("SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)).fetchone()[0]
+
+
+def test_ustaw_walute_bez_pozycji_zmienia_znana_walute(conn):
+    rachunek_id = _rachunek_w_walucie(conn, "EUR")
+
+    rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
+
+    assert _waluta_rachunku(conn, rachunek_id) == "PLN"
+
+
+def test_ustaw_walute_z_pozycja_odmawia_i_nie_rusza_waluty(conn):
+    rachunek_id = _rachunek_w_walucie(conn, "EUR")
+    _pozycja_na_rachunku(conn, _IBAN_OK_1)
+
+    with pytest.raises(BankError, match="ma już walutę EUR"):
+        rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
+
+    assert _waluta_rachunku(conn, rachunek_id) == "EUR"
+
+
+@pytest.mark.parametrize("rachunek_w_pozycji", [_IBAN_OK_1, "/PL61 1090 1014 0000 0712 1981 2874/PLN"])
+def test_ustaw_walute_z_pozycja_zapisana_starym_parserem_odmawia(conn, rachunek_w_pozycji):
+    # Pozycja zapisana surowym numerem z ukosnikiem albo walutą też liczy się jako pozycja tego rachunku.
+    rachunek_id = _rachunek_w_walucie(conn, "EUR")
+    _pozycja_na_rachunku(conn, rachunek_w_pozycji)
+
+    with pytest.raises(BankError, match="ma już walutę EUR"):
+        rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
+
+
+def test_ustaw_walute_z_wyciagiem_odmawia(conn):
+    rachunek_id = _rachunek_w_walucie(conn, "EUR")
+    conn.execute(
+        "INSERT INTO bank_wyciag (rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_otwarcia, "
+        "data_zamkniecia, zrodlo_pliku, hash_wyciagu, waluta) "
+        "VALUES (?, 'STMT0001', '0.00', '0.00', '2026-09-01', '2026-09-30', 'wyciag.sta', 'test-wyciag', 'EUR')",
+        (_IBAN_OK_1,),
+    )
+    conn.commit()
+
+    with pytest.raises(BankError, match="ma już walutę EUR"):
+        rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
+
+
+def test_ustaw_ta_sama_walute_odmawia_bez_zmiany(conn):
+    rachunek_id = _rachunek_w_walucie(conn, "EUR")
+
+    with pytest.raises(BankError, match="nic do zmiany"):
+        rachunki.ustaw_walute_rachunku(conn, rachunek_id, "EUR")
+
+
+def test_ustaw_walute_brakujacej_zapisuje_ja_mimo_pozycji(conn):
+    # Rachunek bez waluty nie miał nic policzonego w walucie, więc jej ustawienie jest zawsze dozwolone.
+    rachunek_id = _rachunek_w_walucie(conn, None)
+    _pozycja_na_rachunku(conn, _IBAN_OK_1)
+
+    rachunki.ustaw_walute_rachunku(conn, rachunek_id, "EUR")
+
+    assert _waluta_rachunku(conn, rachunek_id) == "EUR"
 
 
 def test_reaktywacja_ustawia_walute_nieznana_zamiast_zgadywac(conn):

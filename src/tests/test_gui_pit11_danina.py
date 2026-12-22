@@ -407,8 +407,8 @@ def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(qtbot, wate
             kontekst=kontekst_testowy(nip=cfg.firma_nip),
             rok=ROK,
             rodzaj_informacji=polecenia.RODZAJE_INFORMACJI_PIT11[0],
-            platnik_nazwa="Pracodawca Testowy Sp. z o.o.",
-            platnik_nip="5252248481",
+            platnik_nazwa="Drugi pracodawca Testowy Sp. z o.o.",
+            platnik_nip="1070000434",
             zrodlo=polecenia.ZRODLA_PIT11[0],
             przychod_tekst="12000,00",
             koszty_tekst="0,00",
@@ -427,3 +427,49 @@ def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(qtbot, wate
         lambda: ekran._tabela.rowCount() == 2 and "Danina należna: 4480 zł." in ekran._danina_tresc.text(),
         timeout=5000,
     )
+
+
+def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_w_oknie_wchodzi_do_bazy(
+    qtbot, watek_pelny_rok, pomost_zadan, monkeypatch
+):
+    """Osobna informacja za inny okres z okna: pierwsza informacja od płatnika zapisuje się zwykle,
+    druga od tego samego płatnika i rodzaju wymaga zaznaczonego potwierdzenia w dialogu. Dowód w bazie:
+    dwa wiersze o tym NIP-ie. Bez przekazania flagi przez okno druga informacja zostałaby odrzucona."""
+    cfg, watek, sciezka_bazy = watek_pelny_rok
+    ekran = EkranPit11Danina(cfg, watek)
+    qtbot.addWidget(ekran)
+    potwierdzenie = {"zaznaczone": False}
+
+    def _exec_wypelniony(self):
+        self._platnik.setText("Drugi pracodawca Testowy Sp. z o.o.")
+        self._nip.setText("1070000434")
+        self._przychod.setText("12000,00")
+        self._koszty.setText("0,00")
+        self._dochod.setText("12000,00")
+        self._zaliczka.setText("0,00")
+        self._skladki.setText("0,00")
+        self._osobna.setChecked(potwierdzenie["zaznaczone"])
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_modul._DodajInformacjeDialog, "exec", _exec_wypelniony)
+
+    _wczytaj_rok(qtbot, ekran, wierszy=1)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ):
+        ekran._przycisk_dodaj.click()
+    # Przycisk wraca dopiero po odpowiedzi listy i daniny (`_gotowe`), a lista bywa gotowa wcześniej.
+    # Klik w wyłączony przycisk nic nie robi, więc drugie kliknięcie czeka na oba warunki naraz.
+    qtbot.waitUntil(
+        lambda: ekran._tabela.rowCount() == 2 and ekran._przycisk_dodaj.isEnabled(),
+        timeout=5000,
+    )
+
+    potwierdzenie["zaznaczone"] = True
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ):
+        ekran._przycisk_dodaj.click()
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 3, timeout=5000)
+
+    liczba = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute("SELECT COUNT(*) FROM informacja_pit WHERE platnik_nip = '1070000434'").fetchone()[0],
+    )
+    assert liczba == 2

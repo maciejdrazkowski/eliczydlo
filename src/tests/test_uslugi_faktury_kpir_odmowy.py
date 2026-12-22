@@ -380,6 +380,7 @@ def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys
         return SimpleNamespace(
             faktura=SimpleNamespace(numer="FV/2026/7"),
             odmowa_kpir=None,
+            nie_dokonczono=None,
             kpir_wpis_id=3,
             rejestr_vat_id=4,
             wizualizacja=None,

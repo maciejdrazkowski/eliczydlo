@@ -16,7 +16,8 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -143,6 +144,45 @@ def test_pusty_dekret_nie_przechodzi_walidacji(qtbot, monkeypatch):
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert ostrzezenia and ostrzezenia[0].startswith("Uzupełnij: ")
     assert "Data operacji" in ostrzezenia[0]
+
+
+def test_dekret_z_wieloma_pozycjami_miesci_przyciski_w_oknie_600_px(qtbot):
+    """Bilans otwarcia z 30 pozycjami (2 domyślne i 28 dodanych) w oknie 600 px wysokości: pozycje idą
+    w przewijanie, a OK i Anuluj zostają w oknie. Przed poprawką wiersze wypychały okno do wysokości
+    ich sumy, więc przyciski wychodziły poza ekran. Oczekiwanie z układu, bez zmierzonej wysokości."""
+    dialog = FormularzDekretu("Bilans otwarcia", ekran_modul._POLA_BILANS, z_opisem_pozycji=False)
+    qtbot.addWidget(dialog)
+    for _ in range(28):
+        dialog._dodaj_pozycje()
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    dialog.resize(700, 600)
+    qtbot.wait(50)
+    przyciski = dialog.findChild(QDialogButtonBox)
+    assert przyciski is not None
+    assert dialog.height() <= 600
+    assert przyciski.geometry().bottom() < dialog.height()
+
+
+def test_dekret_otwiera_sie_z_naglowkiem_i_pierwszymi_pozycjami_bez_resize(qtbot):
+    """„Nowy dekret” ma otworzyć się z widocznym obszarem przewijania, w którym mieszczą się pierwsze
+    pole nagłówka i dwie pierwsze pozycje. Bez własnego rozmiaru w konstruktorze przewijanie z polityką
+    `Ignored` dostaje wysokość 0 i cały formularz zwija się do przycisków. Test sam nie zmienia rozmiaru."""
+    dialog = FormularzDekretu("Nowy dekret", ekran_modul._POLA_DEKRET, z_opisem_pozycji=True)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    przewijanie = dialog.findChild(QScrollArea)
+    assert przewijanie is not None
+    obszar = przewijanie.viewport()
+    pierwsze_pole = dialog._widzety[ekran_modul._POLA_DEKRET[0].klucz]
+    for widzet in (pierwsze_pole, dialog._pozycje[0], dialog._pozycje[1]):
+        gora = widzet.mapTo(obszar, QPoint(0, 0)).y()
+        dol = widzet.mapTo(obszar, QPoint(0, widzet.height())).y()
+        assert gora >= 0 and dol <= obszar.height(), (
+            f"{type(widzet).__name__} poza widocznym obszarem: góra {gora}, dół {dol}, "
+            f"obszar {obszar.height()} px"
+        )
 
 
 # --- ekran: zapisy przez WatekBazy ---

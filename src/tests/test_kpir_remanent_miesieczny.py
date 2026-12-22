@@ -98,17 +98,17 @@ def test_grudzien_zapas_wyzszy_o_100_000_podnosi_zaliczke_o_19_000(conn: sqlite3
 
 
 def test_podstawa_skladki_za_styczen_rosnie_o_100_000_zl_razy_4_9_proc(conn: sqlite3.Connection):
-    """Ręcznie: podstawą składki za styczeń następnego roku jest dochód grudnia narastająco.
-    Bez remanentu 100 000 zł, z zapasem wyższym o 100 000 zł: 200 000 zł. Różnica 100 000 zł
-    × 4,9 % = 4 900 zł więcej składki zdrowotnej za styczeń."""
+    """Ręcznie: podstawą składki za styczeń 2027 jest dochód grudnia 2026, czyli dochód miesiąca z art. 81 ust. 2c
+    pkt 4 ustawy o świadczeniach (narastająco minus dochody poprzednich miesięcy). Cały przychód 100 000 zł jest
+    w styczniu, więc grudzień ma dochód 0 i składka za styczeń to minimum 9 % z 4 806 zł = 432,54 zł. Remanent
+    na 31.12 o 100 000 zł daje grudniowi dochód 100 000 zł, więc składka to 4,9 % z 100 000 zł = 4 900 zł."""
     _firma_z_przychodem_i_poczatkowym(conn)
-    bez = deklaracja.dochod_podstawy_skladki(conn, "2026-12")
-    assert bez == Decimal("100000")
+    assert deklaracja.dochod_podstawy_skladki(conn, "2026-12") == Decimal("0")
+    assert deklaracja.skladka_za_miesiac(conn, "2027-01")[2] == Decimal("432.54")
 
     _remanent_koncowy(conn, "2026-12-31", "100000")
-    z = deklaracja.dochod_podstawy_skladki(conn, "2026-12")
-    assert z == Decimal("200000")
-    assert (z - bez) * Decimal("0.049") == Decimal("4900")
+    assert deklaracja.dochod_podstawy_skladki(conn, "2026-12") == Decimal("100000")
+    assert deklaracja.skladka_za_miesiac(conn, "2027-01")[2] == Decimal("4900.00")
 
 
 def test_remanent_miesieczny_w_czerwcu_wchodzi_do_dochodu_czerwca_i_zaliczki(conn: sqlite3.Connection):

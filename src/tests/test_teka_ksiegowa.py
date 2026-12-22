@@ -373,6 +373,7 @@ def test_zakup_bez_pliku_xml_wpada_do_brakow(
     )
 
     assert any("FZ/2026/12/2" in brak and "XML" in brak for brak in wynik.braki)
+    assert not any("ścieżka w bazie pusta" in brak for brak in wynik.braki)
     with zipfile.ZipFile(wynik.sciezka_zip) as teka:
         assert not any("FZ_2026_12_2" in n for n in teka.namelist())
 
@@ -542,3 +543,26 @@ def test_czesc_zaplaty_za_fakture_z_innego_okresu_jest_na_liscie(
         "rejestr VAT za 2026-12, części z zapłat metody kasowej za faktury sprzedaży z innych okresów: "
         "w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
     )
+
+
+def test_czesci_kasowe_nieliczalne_daja_brak_zamiast_blokady_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gdy części kasowej nie da się policzyć, teka nie wyrzuca wyjątku, tylko wpisuje brak z przyczyną."""
+
+    def _nie_policzy(conn: sqlite3.Connection, okres: str) -> list[object]:
+        raise NieprawidloweDaneError(
+            "Faktura FV/2026/12/9 na metodzie kasowej ma kwotę w K_20.", kod="podatki.vat_kasowy_stawka"
+        )
+
+    monkeypatch.setattr("eliczydlo.podatki.vat_kasowy.wiersze_okresu", _nie_policzy)
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert len(wynik.braki) == 1
+    assert wynik.braki[0].startswith(
+        "rejestr VAT za 2026-12, części z zapłat metody kasowej: nie da się ich policzyć: "
+    )
+    assert "FV/2026/12/9" in wynik.braki[0]

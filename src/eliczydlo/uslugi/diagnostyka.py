@@ -533,6 +533,7 @@ def stan_systemu(
                 teraz=teraz,
                 nazwa_zadania_podmiotu=zadanie_podmiotu,
                 zapytaj_system=lambda: None,
+                wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
             )
         elif harmonogram.system_harmonogramu(cfg) == harmonogram.SYSTEM_SYSTEMD:
             automat = harmonogram.stan_automatu(
@@ -540,6 +541,7 @@ def stan_systemu(
                 teraz=teraz,
                 nazwa_zadania_podmiotu=zadanie_podmiotu,
                 zapytaj_szczegoly=harmonogram.zapytaj_systemd_szczegoly,
+                wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
             )
         else:
             automat = harmonogram.stan_automatu(
@@ -547,6 +549,7 @@ def stan_systemu(
                 teraz=teraz,
                 nazwa_zadania_podmiotu=zadanie_podmiotu,
                 zapytaj_system=None,
+                wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
             )
         blad_automatu: str | None = None
     except Exception as blad:  # noqa: BLE001 — izolacja awarii per obszar, patrz niżej

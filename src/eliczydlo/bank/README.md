@@ -49,7 +49,9 @@ referencja_banku_znorm)`.
 
 `rachunek_wlasny` wchodzi po normalizacji (`rachunki.znormalizuj_rachunek_wlasny`: bez spacji, z PL przed 26 cyframi).
 Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. Ponowny import tego pliku rozpoznaje
-go po treści (`model._istnieje_pod_starym_kluczem`) i nie dopisuje pozycji; hashów w bazie się nie przelicza.
+go po treści (`model._ile_pod_starym_kluczem`): rachunek po normalizacji `:25:`, data waluty, kwota, saldo, referencja,
+opis bez białych znaków, a kontrahent tylko gdy w wierszu jest pusty. Liczy pary, więc dwie identyczne operacje z pliku
+dają dwie pozycje. Pozycja nie zapisuje się ponownie, a hashów w bazie się nie przelicza.
 
 To samo dotyczy wyciągu (`bank_wyciag`, `model._id_wyciagu_pod_starym_kluczem`): wiersz ze starym rachunkiem wraca
 zamiast drugiego wiersza, gdy po normalizacji `:25:` (`rachunki.rachunek_z_pola_25`) mają ten sam numer, salda i datę
@@ -295,8 +297,9 @@ python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Bank („Wgraj wyciąg MT940”) idą przez `uslugi.bank.importuj_mt940_i_eksportuj`.
 
 python -m eliczydlo bank rachunek ustaw-walute --id ID --waluta KOD
-    Ustawia walutę rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje).
-    Znanej waluty nie zmienia i odmawia. Okno Rachunki bankowe i strona robią to samo.
+    Ustawia walutę rachunku własnego (wyciąg CSV jej nie podaje). Rachunek bez waluty dostaje ją zawsze.
+    Znaną walutę zmienia tylko przy rachunku bez pozycji i wyciągu; z pozycjami odmawia z powodem.
+    Okno Rachunki bankowe i strona robią to samo.
 
 python -m eliczydlo bank dopasuj
     `bank.dopasowanie.dopasuj_wszystkie()` na wszystkich niedopasowanych

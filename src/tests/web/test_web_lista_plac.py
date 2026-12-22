@@ -20,7 +20,7 @@ from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele
-from tests.web.pomocnicze_ekranow import TOKEN, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
 from tests.web.pomocnicze_miesiaca import uruchom_cli
 
 PESEL = "90010100009"
@@ -136,6 +136,18 @@ def test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi(klient, konto, csrf_se
     assert pozycje[0]["Netto"] == "4420,43"
     assert pozycje[0]["Zaliczka"] == kwota_do_przelewu(Decimal(zaliczka))
     assert pozycje[0]["Koszt pracodawcy"] == kwota_do_przelewu(Decimal(koszt))
+
+
+def test_objasnienie_ekwiwalentu_mowi_o_miesiacu_nabycia_prawa_do_ekwiwalentu(klient, konto, csrf_sesji, ustawienia):
+    """§ 15 rozporządzenia urlopowego: stałe składniki bierze się z miesiąca nabycia prawa do ekwiwalentu, czyli
+    co do zasady z miesiąca ustania umowy. Stary napis mówił o miesiącu nabycia prawa do urlopu, a to inna data."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert odp.status_code == 200
+    assert "stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy)" in odp.text
+    assert "stałe składniki z miesiąca nabycia prawa do urlopu" not in odp.text
 
 
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")

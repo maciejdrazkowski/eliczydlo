@@ -61,8 +61,8 @@ zgłoszeniem:
 Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie powstaje i funkcja
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
-Stopień niepełnosprawności i prawo do emerytury lub renty idą z karty osoby do kodu tytułu (V p1 p2 i p3,
-`place.kartoteka.kod_tytulu_dla_osoby`). Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
+Stopień niepełnosprawności i prawo do emerytury lub renty idą z historii statusu osoby do kodu tytułu (V p1 p2 i p3,
+`place.kartoteka.kod_tytulu_dla_osoby`), ze statusem z miesiąca, którego dotyczy pozycja, a nie z bieżącej karty. Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
 `opis_zgloszenia` (konsola, okno, strona) przy każdym ZUA i ZZA mówi tylko o drugim imieniu, którego
 kartoteka nie ma.
 
@@ -116,15 +116,15 @@ To samo przesunięcie dotyczy ZWUA: termin 7 dni od ostatniego dnia tytułu (`te
 `zgloszenie_wspolnika(cfg, conn, rodzaj, kod_przyczyny, dzis)` (wybór `wspolnik=True` w `zgloszenie_zus`) bierze
 okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
 
-- ZUA: data powstania obowiązku to dzień wpisu do KRS, termin 7 dni od niego (art. 36 ust. 4 u.s.u.s.);
+- ZUA: data powstania obowiązku to dzień wpisu do KRS, termin 7 dni od niego (art. 36 ust. 4 u.s.u.s.). Przy podstawie z etatu co najmniej minimalnej ZUA odmawia ze wskazówką na ZZA (`podatki.wspolnik_dobrowolny_przy_etacie`), bo składki społeczne są dobrowolne;
 - ZWUA: ostatni dzień tytułu to dzień wykreślenia z KRS, włącznie; wyrejestrowanie idzie z dniem następnym, termin
   7 dni od wykreślenia (art. 36 ust. 11). Okres, który trwa, odmawia: najpierw wpis wykreślenia;
-- ZZA przy tytule `jdg` (sama zdrowotna wspólnika); przy tytule `wspolnik` ZZA odmawia, bo zgłasza się ZUA. ZPA nie jest
+- ZZA przy tytule `jdg` (sama zdrowotna wspólnika); przy tytule `wspolnik` ZZA odmawia, bo zgłasza się ZUA. Przy podstawie z etatu co najmniej minimalnej ZZA idzie niezależnie od tytułu. Po zakończeniu JDG (`[dzialalnosc] data_zakonczenia`) tytuł nie rozstrzyga: ZUA idzie bez wyboru, a ZZA odmawia, chyba że etat co najmniej minimalny. ZPA nie jest
   generowany (art. 43 ust. 5c). Wspólnik i osoba z umowy naraz odmawiają.
 
 Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD-KOD.xml`, identyfikator `wspolnik-RRRR-MM-DD-KOD`), żeby nie nadpisać ZUA właściciela z tej samej daty. KOD to sześć cyfr kodu tytułu (wspólnik: 054300).
 ZUA i ZZA przy zbiegu z JDG wymagają tytułu składek w miesiącu wpisu (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII) oraz chorobową wnioskiem w VIII, gdy odpowiedź w okresie to „tak”; `jdg` zgłasza się ZZA, tylko
-zdrowotną, bo składki społeczne płaci JDG. Bez tytułu zgłoszenie odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
+zdrowotną, bo składki społeczne płaci JDG. Przed końcem JDG bez tytułu zgłoszenie odmawia z `podatki.wspolnik_tytul_nieustalony`; po jej końcu tytułu nie ma. ZWUA nie zależy od tytułu.
 
 Zgłoszenia ZUA, ZZA i ZWUA wspólnika zapisują się w `wspolnik_zgloszenie`. Poprawka dat okresu i jego usunięcie odmawiają, gdy taki wiersz jest. Zgłoszenia przygotowane przed tą tabelą migracja 0360 odtwarza z dziennika po dacie w nazwie pliku (z kodem tytułu albo bez niego). Okres, którego daty zmieniono przed migracją, takiego wiersza nie dostaje.
 
@@ -132,9 +132,10 @@ Zgłoszenia ZUA, ZZA i ZWUA wspólnika zapisują się w `wspolnik_zgloszenie`. P
 
 Okres wspólnika (`okres_wspolnika`) nachodzący na miesiąc DRA właściciela. Tytuł składek to zmiana w `wspolnik_tytul_skladek` (migracja 0360) obowiązująca od pierwszego dnia miesiąca: w danym miesiącu obowiązuje ostatnia zmiana nie późniejsza niż ten miesiąc. Kolumnę `okres_wspolnika.tytul_skladek` z migracji 0195 usuwa 0360, a jej wartość przechodzi na miesiąc początku okresu:
 
-- tytuł `wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą. Gdy właściciel ma za ten miesiąc podstawę z etatu co najmniej minimalnej, składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.): DRA, płatności i ZUA odmawiają (`podatki.wspolnik_dobrowolny_przy_etacie`), a program nie zgłasza ich z tego tytułu. Bez podstawy z etatu i przy etacie poniżej minimum (art. 9 ust. 1a) składki są obowiązkowe.
+- tytuł `wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą. Gdy właściciel ma za ten miesiąc podstawę z etatu co najmniej minimalnej, składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.): program ich nie liczy ani nie zgłasza, DRA niesie kod 05 43 00 z zerem składek społecznych i zdrowotną wspólnika, a płatności i zaliczka PIT idą dalej z tym zerem. Odpowiedź o chorobową nie jest potrzebna (art. 11 ust. 2). Wyjaśnienie na ekranie zaliczki, na stronie, w karcie i we wydruku podaje obie kwoty (podstawę z etatu i minimalne wynagrodzenie) i mówi, że składki rozlicza się w e-Płatniku albo PUE ZUS. Bez podstawy z etatu i przy etacie poniżej minimum (art. 9 ust. 1a) składki są obowiązkowe.
+- po zakończeniu JDG (`[dzialalnosc] data_zakonczenia`) tytuł nie rozstrzyga: składki liczą się jak przy `wspolnik`, a wybrany `jdg` i brak wyboru nie blokują DRA ani płatności.
 - tytuł `jdg`: składki z działalności jak dotychczas; zmienia się tylko zdrowotna wspólnika.
-- brak tytułu w miesiącu przy zbiegu z JDG: odmowa `podatki.wspolnik_tytul_nieustalony` dla DRA i składek miesiąca, z poleceniem `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.
+- brak tytułu w miesiącu przy zbiegu z JDG przed jej końcem: odmowa `podatki.wspolnik_tytul_nieustalony` dla DRA i składek miesiąca, z poleceniem `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.
 
 W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzenia z IV kwartału roku poprzedniego, 9 %) idzie do VI.02 DRA i do bloku XI jako forma „bez formy opodatkowania” (p18 true, p19 podstawa, p20 kwota), obok formy JDG. Pozycja płatności ZUS (`uslugi.zus.skladki_zus_wlasciciela_do_zaplaty`) to IX.02 DRA bez zdrowotnej JDG, która ma własną pozycję, i ta sama kwota idzie do kodu QR. Gdy w miesiącu są osoby zgłoszone przez płatnika (kartoteka płacowa), DRA właściciela odmawia (`zus.dra_kedu_osoby`), a pozycja ZUS w płatnościach pokazuje ten powód zamiast kwoty: składki wspólnika w DRA płatnika (`dra-rca-kedu`) nie są jeszcze wpisane.
 

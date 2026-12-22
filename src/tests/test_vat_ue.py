@@ -28,12 +28,13 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
 from eliczydlo.vat_ue.model import zmiany as roznica_stanow
-from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_parytet_cli_zapisy import _parser as _parser_cli
 
@@ -581,6 +582,60 @@ def test_plik_i_wpis_informacji_opisuja_ten_sam_stan(cfg_i_baza):
     assert sum(kwota for _klucz, kwota in wynik.stan) == 9001
 
 
+def test_korekta_pozycji_nowej_i_usunietej_niesie_tylko_jedna_strone(cfg_i_baza):
+    # Wrzesień 2026, złożona informacja: WDT DE 1000,00 zł (flaga 1) i WDT FR 2500,00 zł.
+    # Po złożeniu faktura DE anulowana (usunięta z informacji) i dodana nowa WDT DE 700,00 zł
+    # z flagą 2 (pośrednik), czyli inna pozycja o tym samym kraju. Ręcznie:
+    #   klucz (WDT, DE, 123456789, 1): BYŁO 1000, JEST 0    -> tylko BYŁO 1000
+    #   klucz (WDT, DE, 123456789, 2): BYŁO 0,   JEST 700   -> tylko JEST 700
+    #   klucz (WDT, FR, 12345678901, 1): BYŁO 2500, JEST 2500 -> bez zmiany, nie wchodzi
+    # Stary kod wpisywał przy każdej pozycji obie strony, z zerem po stronie nieobecnej.
+    cfg, conn = cfg_i_baza
+    usunieta = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    _faktura(conn, 2, nabywca_nip="12345678901", kod="FR", pozycje=(("0 WDT", "2500.00"),))
+    wynik_pierwotny = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+    uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_pierwotny.sha256, zlozono="2026-10-10"
+    )
+
+    # Dowód wywozu wskazuje fakturę kluczem obcym bez ON DELETE (migracja 0168), więc idzie pierwszy.
+    conn.execute("DELETE FROM dowod_wdt_eksportu WHERE faktura_sprzedazy_id = ?", (usunieta,))
+    conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (usunieta,))
+    conn.execute("DELETE FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (usunieta,))
+    conn.execute("DELETE FROM faktura_sprzedazy WHERE id = ?", (usunieta,))
+    conn.commit()
+    _faktura(conn, 3, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "700.00"),), posrednik=1)
+
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+
+    assert wynik.zmiany == (
+        (("WDT", "DE", "123456789", 1), 1000, 0),
+        (("WDT", "DE", "123456789", 2), 0, 700),
+    )
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UEK).waliduj(xml).ok
+    root = etree.fromstring(xml)
+    grupy = _grupy(root, _TNS_VAT_UEK, "Grupa1")
+    assert len(grupy) == 2
+    # Pozycja usunięta niesie tylko BYŁO: brak bloku JEST, a kwota BYŁO to 1000.
+    usunieta_xml, nowa_xml = grupy
+    assert usunieta_xml.find(f"{{{_TNS_VAT_UEK}}}P_DBa") is not None
+    assert _tekst(usunieta_xml, _TNS_VAT_UEK, "P_DBc") == "1000"
+    assert usunieta_xml.find(f"{{{_TNS_VAT_UEK}}}P_DJa") is None
+    assert usunieta_xml.find(f"{{{_TNS_VAT_UEK}}}P_DJc") is None
+    # Pozycja nowa niesie tylko JEST: brak bloku BYŁO, a kwota JEST to 700.
+    assert nowa_xml.find(f"{{{_TNS_VAT_UEK}}}P_DBa") is None
+    assert nowa_xml.find(f"{{{_TNS_VAT_UEK}}}P_DBc") is None
+    assert _tekst(nowa_xml, _TNS_VAT_UEK, "P_DJc") == "700"
+    # Brak fikcyjnej połówki zerowej po żadnej stronie.
+    assert "<" + "P_DBc>0<" not in xml.decode("utf-8")
+    assert "<" + "P_DJc>0<" not in xml.decode("utf-8")
+
+
 def test_naprawa_vat_ue_przechodzi_przez_parser_cli():
     """Polecenia z pola `naprawa` pozycji VAT-UE przechodzą przez parser CLI. Przed poprawką `vat-ue zloz`
     nie miało `--zlozono` (wymagany w `__main__`), więc argparse odrzucał polecenie, które pozycja sama podaje."""
@@ -687,6 +742,58 @@ def test_skrzynka_pokazuje_vat_uek_gdy_zlozona_informacja_przestala_sie_zgadzac(
     skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-10")
     pozycja = next(p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-09")
     assert pozycja.tytul.startswith("VAT-UEK za 2026-09")
+
+
+def _wysylka_call_off(cfg, conn, *, data: str) -> None:
+    """Wysyłka do magazynu (art. 13h) do nabywcy DE987654321, z ewidencją jak w rejestrze call-off."""
+    uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        nazwa_nabywcy="Muster GmbH",
+        nr_vat_nabywcy="DE987654321",
+        nr_vat_wlasny="DE123456789",
+        data_wysylki=data,
+        data_wprowadzenia=data,
+        wartosc="15000,00",
+        adres_magazynu="Lagerstrasse 1, 10115 Berlin",
+        opis="pompy hydrauliczne",
+        ilosc="120 sztuk",
+    )
+
+
+def test_druga_wysylka_call_off_do_tego_samego_nabywcy_nie_daje_korekty(cfg_i_baza):
+    # Ręcznie: dwie wysyłki do DE987654321 w 2026-09 (10.09 i 20.09). Pozycja call-off nie ma kwoty w XML, więc niesie
+    # obecność (1), a nie liczbę wysyłek (2). Po złożeniu VAT-UE druga wysyłka nie zmienia stanu: nie ma VAT-UEK.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _zestaw_wrzesniowy(conn)
+    _wysylka_call_off(cfg, conn, data="2026-09-10")
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+
+    _wysylka_call_off(cfg, conn, data="2026-09-20")
+
+    assert vat_dane.zbierz(conn, _OKRES).pozycje[("CO", "DE", "987654321", 1)] == 1
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "vat_ue.brak_zmian"
+
+
+def test_zlozona_pozycja_call_off_z_liczba_wieksza_niz_1_nie_daje_falszywej_korekty(cfg_i_baza):
+    # Informacja złożona przed zmianą niesie CO z liczbą 2 (dwie wysyłki zsumowane). Plik nie ma kwoty dla CO, więc
+    # złożony stan to obecność (1). Przy jednej wysyłce w rejestrze korekta nie jest potrzebna.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _zestaw_wrzesniowy(conn)
+    _wysylka_call_off(cfg, conn, data="2026-09-10")
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+    conn.execute("UPDATE vat_ue_informacja_pozycja SET kwota = 2 WHERE grupa = 'CO'")
+    conn.commit()
+
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
 
 
 def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza, monkeypatch):

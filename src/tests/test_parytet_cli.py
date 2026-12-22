@@ -106,6 +106,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
         "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
     ),
+    ("eliczydlo.uslugi.place", "dane_zgloszenia_osoby_stan"): (
+        "odczyt zapisanych danych osoby do zgłoszenia jako tekstów formularza (SELECT); okno i strona wczytują je "
+        "przed zmianą, żeby pusty formularz nie skasował adresów. CLI `place osoba dane` zapisuje podane pola i nie "
+        "ma formularza do wczytania"
+    ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
@@ -735,6 +740,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "otworz_likwidacje"),
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
+        # `kurs uzupelnij --sprzedaz`: odmowy (waluta, status, brak tabeli) są w usłudze.
+        (_MODUL_ADAPTERA, "uzupelnij_kurs_sprzedazy"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
         (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
@@ -779,8 +786,15 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "popraw_kurs_euro_sme"),
+        (_MODUL_ADAPTERA, "ustaw_uprzednie_powiadomienie_sme"),
+        (_MODUL_ADAPTERA, "dezaktywuj_numer_ex_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
+        # `place wyplata-lista` i `place wyplata-usun`: `__main__.py` woła adaptery wprost, a usługa dywidendy
+        # odmawia przed zapisem albo kasowaniem (ten sam predykat co w oknie).
+        (_MODUL_ADAPTERA, "wpisy_wspolnikow"),
+        (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
     }
 )
 

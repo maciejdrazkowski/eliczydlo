@@ -28,6 +28,7 @@
       {{ pole("zaliczka", "Zaliczka pobrana przez płatnika", podpowiedz="np. 0,00", tryb="decimal") }}
       {{ pole("skladki", "Składki społeczne", podpowiedz="np. 0,00", tryb="decimal") }}
       {{ pole("uwagi", "Uwagi", wymagane=False) }}
+      <p class="pole zaznaczane"><label class="zaznacz"><input type="checkbox" name="osobna_za_inny_okres" value="tak"> To osobna informacja za inny okres, a nie korekta</label></p>
     {% endcall %}
   </details>
   {% if opcje_usun %}

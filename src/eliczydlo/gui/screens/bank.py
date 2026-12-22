@@ -81,7 +81,13 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
-from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, RODZAJE_WPLAT_ZUS, PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import (
+    RODZAJE_WPLAT_ZATWIERDZANE,
+    RODZAJE_WPLAT_ZUS,
+    PominietaPozycja,
+    PropozycjaWpisu,
+    Regula,
+)
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -119,6 +125,7 @@ _POL_PROPOZYCJE = "bank_propozycje"
 _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
 _POL_DECYZJE = "bank_decyzje_propozycji"
+_POL_POMINIETE = "bank_pominiete_propozycje"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
@@ -539,6 +546,7 @@ class EkranBank(QWidget):
         self._do_przejrzenia: tuple[WierszDoPrzejrzenia, ...] = ()
         self._pozycja_w_trakcie_rozstrzygania: int | None = None
         self._propozycje: tuple[PropozycjaWpisu, ...] = ()
+        self._pominiete: tuple[PominietaPozycja, ...] = ()
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
         self._rozjazdy: tuple[RozjazdSalda, ...] = ()
         self._reguly: tuple[Regula, ...] = ()
@@ -938,6 +946,12 @@ class EkranBank(QWidget):
         )
         self._kontekst.wyslij(
             self._watek,
+            _POL_POMINIETE,
+            polecenia.pobierz_pominiete_propozycje_bankowe,
+            okres,
+        )
+        self._kontekst.wyslij(
+            self._watek,
             _POL_DECYZJE,
             polecenia.pobierz_decyzje_propozycji_bankowe,
             okres,
@@ -952,6 +966,7 @@ class EkranBank(QWidget):
         self._do_przejrzenia = ()
         self._pozycja_w_trakcie_rozstrzygania = None
         self._propozycje = ()
+        self._pominiete = ()
         self._decyzje = ()
         self._rozjazdy = ()
         self._wiersze_roznic = ()
@@ -1028,6 +1043,8 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_PROPOZYCJE:
             self._ustaw_zajety(False)
             self._ustaw_propozycje(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_POMINIETE:
+            self._ustaw_pominiete(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ROZSTRZYGNIJ_SALDA:
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu_salda()
@@ -1217,17 +1234,30 @@ class EkranBank(QWidget):
             )
             self._tabela_propozycji.setItem(w, 2, QTableWidgetItem(p.opis))
             self._tabela_propozycji.setItem(w, 3, QTableWidgetItem(_etykieta_propozycji(p)))
-        if propozycje:
-            self._etykieta_propozycji.setText(
-                f"{len(propozycje)} propozycji czeka na decyzję. Zaznacz wiersz "
+        self._odswiez_etykiete_propozycji()
+        self._selekcja_propozycji_zmieniona()
+
+    def _ustaw_pominiete(self, pominiete: tuple[PominietaPozycja, ...]) -> None:
+        self._pominiete = pominiete
+        self._odswiez_etykiete_propozycji()
+
+    def _odswiez_etykiete_propozycji(self) -> None:
+        """Etykieta nad tabelą propozycji: liczba propozycji albo brak, a pod spodem pozycje pominięte z powodem."""
+        if self._propozycje:
+            tekst = (
+                f"{len(self._propozycje)} propozycji czeka na decyzję. Zaznacz wiersz "
                 "i kliknij „Zatwierdź…” albo „Odrzuć”."
             )
         else:
-            self._etykieta_propozycji.setText(
+            tekst = (
                 "Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku "
                 "podatkowego, rachunku składkowego ani żadnej reguły tytułu."
             )
-        self._selekcja_propozycji_zmieniona()
+        for m in self._pominiete:
+            tekst += (
+                f"\nPominięta pozycja #{m.pozycja_id} z {m.data_waluty}, kwota {formatuj_kwote(m.kwota)}: {m.powod}."
+            )
+        self._etykieta_propozycji.setText(tekst)
 
     def _ustaw_zaplaty_bez_daty(self, zaplaty: tuple[ZaplataBezDatyZlecenia, ...]) -> None:
         self._zaplaty_bez_daty = zaplaty

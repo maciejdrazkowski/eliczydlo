@@ -281,18 +281,22 @@ def test_preferencje_przechodza_po_przerwie_ponad_60_miesiecy(tmp_path, conn):
 
 
 @pytest.mark.parametrize(
-    ("rodzaj", "kod", "do", "podstawa"),
+    ("rodzaj", "kod", "do", "podstawa", "koniec", "przechodzi"),
     [
-        ("preferencyjne_skladki", "05 70 00", None, "art. 18a ust. 1"),
-        ("ulga_na_start", "05 40 00", date(2026, 6, 30), "art. 18 ust. 1"),
+        ("preferencyjne_skladki", "05 70 00", None, "art. 18a ust. 1", date(2020, 12, 31), True),
+        ("preferencyjne_skladki", "05 70 00", None, "art. 18a ust. 1", date(2021, 1, 1), False),
+        ("ulga_na_start", "05 40 00", date(2026, 6, 30), "art. 18 ust. 1", date(2020, 12, 31), True),
+        # Ulga na start liczy 60 miesięcy od dnia zakończenia (b036daeb8), więc 60 miesięcy od 1.01.2021 mija 1.01.2026
+        # i ulga przechodzi. Odmowa przy tym dniu byłaby sprzeczna z tą regułą.
+        ("ulga_na_start", "05 40 00", date(2026, 6, 30), "art. 18 ust. 1", date(2021, 1, 1), True),
     ],
 )
-@pytest.mark.parametrize(("koniec", "przechodzi"), [(date(2020, 12, 31), True), (date(2021, 1, 1), False)])
 def test_granica_60_miesiecy_przerwy_obu_rodzajow_ulg(tmp_path, conn, rodzaj, kod, do, podstawa, koniec, przechodzi):
     """Poprzedni okres kończy się 31.12.2020, nowy zaczyna się 1.01.2026. Okres 60 miesięcy przed startem to
-    2021-01 .. 2025-12 (ręcznie: 5 lat po 12 miesięcy). Poprzedni okres nie prowadzi w żadnym z nich, więc ulga
-    przechodzi. Koniec 1.01.2021 to działalność prowadzona w styczniu 2021, czyli w jednym z tych 60 miesięcy: odmowa
-    (art. 18a ust. 2 pkt 1 u.s.u.s.). Przed poprawką próg przesunięty o dzień przepuszczał 1.01.2021."""
+    2021-01 .. 2025-12 (ręcznie: 5 lat po 12 miesiącach). Poprzedni okres nie prowadzi w żadnym z nich, więc ulga
+    przechodzi. Składki preferencyjne liczą pełne miesiące: koniec 1.01.2021 to działalność prowadzona w styczniu 2021,
+    czyli w jednym z tych 60 miesięcy, więc odmowa (art. 18a ust. 2 pkt 1 u.s.u.s.). Ulga na start liczy od dnia
+    zakończenia, więc przy końcu 1.01.2021 przechodzi (parametry tabeli)."""
     uid = _osoba(conn)
     _okres(conn, uid, obowiazuje_od=date(2018, 1, 1), obowiazuje_do=koniec, kod_tytulu="05 10 00")
     oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu=kod)

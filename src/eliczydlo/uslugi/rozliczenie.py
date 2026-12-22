@@ -108,6 +108,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
@@ -206,7 +207,9 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
             conn,
             pierwszy_dzien_okresu=dzien.replace(day=1),
             ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
-            data_wytworzenia=dzien,
+            # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
+            # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
+            data_wytworzenia=_dzis(),
         )
     except KonfiguracjaError as blad:
         blokady.append(str(blad))
@@ -1549,7 +1552,7 @@ def stan_miesiaca(
     # PIT i wpisy KPiR, tylko o okres obrotowy, kartotekę podatkową spółki
     # (bez niej nie wiadomo, czy stawka CIT to 9% czy 19% — `podatki.cit
     # .profil_cit_nieustalony`) i o dekrety miesiąca.
-    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
     status_4: Status
     powod_4: str
     if ksiegi_handlowe:
@@ -1878,7 +1881,13 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
             )
         miesiace = _miesiace_okresu_obrotowego(okres_obrotowy)
     else:
-        miesiace = [f"{rok}-{numer:02d}" for numer in range(1, 13)]
+        # Bez ksiąg miesiące po końcu działalności (wpis przekształcenia albo config) nie mają co zamykać.
+        koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+        miesiace = [
+            f"{rok}-{numer:02d}"
+            for numer in range(1, 13)
+            if koniec is None or f"{rok}-{numer:02d}" <= koniec.strftime("%Y-%m")
+        ]
 
     _odmow_gdy_miesiace_niegotowe(cfg, conn, miesiace, f"roku {rok}")
 
@@ -2409,11 +2418,22 @@ def _ryczalt_kwartalny_wyliczenie(cfg: Konfiguracja, conn: sqlite3.Connection, o
     )
 
 
+def _koniec_przed_okresem_albo_brak(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+    """`zakonczenie_przed_okresem` dla kroków 4 i 6. Rozjazd daty końca daje tu `None`: PIT i składka idą wtedy do
+    `dane_zaliczki`, które odmawia z obiema datami w ich pozycjach, a VAT i pozostałe zobowiązania zostają."""
+    try:
+        return zakonczenie_przed_okresem(cfg, conn, okres)
+    except KpirError:
+        return None
+
+
 def _kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu na ryczałcie z wpłatami kwartalnymi."""
-    if zakonczenie_przed_okresem(cfg, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
+    if zakonczenie_przed_okresem(cfg, conn, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
         return None
-    return kwartal_po_zakonczeniu(cfg, okres, kwartalne=uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres))
+    return kwartal_po_zakonczeniu(
+        cfg, conn, okres, kwartalne=uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres)
+    )
 
 
 def _pozycje_kwartalne_po_zakonczeniu(
@@ -2421,7 +2441,7 @@ def _pozycje_kwartalne_po_zakonczeniu(
 ) -> tuple[PozycjaWyliczenia, ...]:
     """Karta zaliczki za kwartał w miesiącu 3 kwartału po zakończeniu działalności: PIT-36L (skala, liniowy) albo
     zaliczka ryczałtu. Poza tym miesiącem nie ma karty, więc `()`. Ten sam zbiór kart czyta krok 4 i Wyliczenia."""
-    koniec = zakonczenie_przed_okresem(cfg, okres)
+    koniec = zakonczenie_przed_okresem(cfg, conn, okres)
     if koniec is None:
         return ()
     if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None:
@@ -2458,6 +2478,7 @@ def _wyliczenia_miesiaca_po_zakonczeniu(
         razem_tekst=_KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł",
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
         policzono_ts="",
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         razem=razem,
     )
 
@@ -2533,7 +2554,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         return _wyliczenia_miesiaca_spolki_cywilnej(cfg, conn, okres)
     if _prowadzi_ksiegi(cfg):
         return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
-    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
     if koniec_dzialalnosci is not None:
         return _wyliczenia_miesiaca_po_zakonczeniu(cfg, conn, okres, koniec_dzialalnosci)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
@@ -3913,13 +3934,16 @@ def _zobowiazanie_skladek_spolecznych_jdg(
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    # Po miesiącu zakończenia tytuł do ubezpieczenia ustał, więc pozycji nie ma także przy otwartym okresie.
+    if _koniec_przed_okresem_albo_brak(cfg, conn, okres) is not None:
+        return None
     if not skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
         return None
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA, str(blad), zaplacono
@@ -4308,7 +4332,7 @@ def _platnosci_miesiaca_jdg(
     z rejestru i profilu, więc nie przepada razem z PIT."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
-    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
     # Miesiąc 3 kwartału po końcu niesie zaliczkę za kwartał (PIT albo ryczałt), więc nie jest „nie dotyczy”.
     kwartal_pit = (
         uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None

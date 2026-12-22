@@ -511,7 +511,7 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
             "zakonczono": "2026-08-25",
         },
     )
-    assert "nie została wykonana drugi raz" not in tekst_widoczny(poprawiony.text)
+    assert "nic nie zapisano drugi raz" not in tekst_widoczny(poprawiony.text)
     assert wiersze(
         baza_ksiegowa,
         "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
@@ -581,6 +581,19 @@ def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("prod",)]
+
+
+def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Faktura offline ma zapisane środowisko 'test'. Karta pokazuje je nad wyborem i nie mówi, że go brakuje.
+    Bez tego użytkownik wybrałby 'prod', nadpisał zapis, a dosyłka wysłałaby fakturę do produkcyjnego KSeF."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+
+    assert strona.status_code == 200
+    assert "Zapisane środowisko tej faktury: test." in strona.text
+    assert "Faktura sprzed migracji 0277" not in strona.text
+    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in strona.text
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")

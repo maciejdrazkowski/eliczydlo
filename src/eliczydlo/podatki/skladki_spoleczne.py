@@ -35,9 +35,11 @@ a składki za miesiąc idą do kolumny budżetu (art. 16 ust. 4a), nie do ubezpi
 * `05 43 00`: wspólnik jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 u.s.u.s.). Gdy okres wspólnika nachodzi
   na miesiąc z wybranym tytułem `wspolnik`, składki liczy się od najniższej podstawy pełnego ZUS (60 % prognozy),
   bez preferencji i bez Małego ZUS Plus; chorobowa nie jest opłacana. Zbieg z okresem JDG bez wyboru tytułu to odmowa
-  (`podatki.wspolnik_tytul_nieustalony`). Przy podstawie z etatu co najmniej minimalnej
-  składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.), więc tytuł `wspolnik` to odmowa
-  (`podatki.wspolnik_dobrowolny_przy_etacie`).
+  (`podatki.wspolnik_tytul_nieustalony`). Po zakończeniu JDG tytuł nie rozstrzyga i składki liczą się jak przy
+  `wspolnik`. Przy podstawie z etatu co najmniej minimalnej składki społeczne wspólnika są dobrowolne (art. 9 ust. 1
+  u.s.u.s.): program ich nie liczy, miesiąc ma zero składek społecznych przy kodzie 05 43 00, a odpowiedź o chorobową
+  nie jest potrzebna (chorobowa wymaga obowiązkowych emerytalnego i rentowych, art. 11 ust. 2). Wyjaśnienie podaje
+  obie kwoty. Zdrowotna wspólnika zostaje.
 
 Okres, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach
 preferencyjnych liczy się od najniższej podstawy zmniejszonej proporcjonalnie
@@ -132,18 +134,22 @@ class SkladkiSpoleczne:
     (art. 20 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
     Fundusz Solidarnościowy (blok VII DRA, art. 259–261 ustawy o rynku
     pracy), `fgsp` — na FGŚP (dla przedsiębiorcy bez pracowników zawsze
-    0,00, art. 9–10 ustawy o ochronie roszczeń pracowniczych)."""
+    0,00, art. 9–10 ustawy o ochronie roszczeń pracowniczych). `fp_fs` jest
+    `None`, gdy FP albo FS się należy, a rejestr nie ma stawki na ten rok: kwota
+    jest wtedy nieznana, nie zero. Odmowę niesie `odmowa_fp_fs`, a zgłasza ją
+    dopiero `fp_fs_kwota`, czyli miejsce, które tej kwoty potrzebuje."""
 
     #: Postać kanoniczna okresu (sześć cyfr), np. '057000'.
     kod_tytulu: str
     podstawa: Decimal
-    podstawa_er: Decimal
     podstawa_chorobowej: Decimal
     emerytalne: Decimal
     rentowe: Decimal
     chorobowe: Decimal
     wypadkowe: Decimal
-    fp_fs: Decimal = Decimal("0.00")
+    fp_fs: Decimal | None = Decimal("0.00")
+    #: Odmowa rejestru za FP albo FS na rok; ustawiona dokładnie wtedy, gdy `fp_fs` jest `None`.
+    odmowa_fp_fs: PodatkiError | None = None
     fgsp: Decimal = Decimal("0.00")
     #: Część kwot należnych finansowana z budżetu za wakacje składkowe (art. 16 ust. 4a).
     budzet_emerytalne: Decimal = Decimal("0.00")
@@ -189,18 +195,26 @@ class SkladkiSpoleczne:
         return nalezne - self.budzet_suma
 
     @property
+    def fp_fs_kwota(self) -> Decimal:
+        """FP i FS za miesiąc jako kwota. Gdy stawki na rok nie ma w rejestrze, zgłasza tę samą odmowę,
+        którą rejestr zgłaszał przy liczeniu; kwota jest nieznana, nie zero."""
+        if self.fp_fs is None:
+            assert self.odmowa_fp_fs is not None
+            raise self.odmowa_fp_fs
+        return self.fp_fs
+
+    @property
     def suma_do_zaplaty(self) -> Decimal:
         """Składki społeczne i FP/FS w IX.02 DRA: IV.37 + VII.03 (FGŚP = 0,00);
-        zdrowotna dochodzi w `uslugi.zus`."""
-        return self.suma + self.fp_fs + self.fgsp
+        zdrowotna dochodzi w `uslugi.zus`. Przy nieznanym FP odmawia (`fp_fs_kwota`)."""
+        return self.suma + self.fp_fs_kwota + self.fgsp
 
 
 def _zlote_bez_skladki(kod_tytulu: str) -> SkladkiSpoleczne:
-    """Tytuł bez składek społecznych z działalności (zbieg, ulga na start)."""
+    """Tytuł bez składek społecznych z działalności (zbieg, ulga na start) i dobrowolne składki wspólnika."""
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=Decimal("0.00"),
-        podstawa_er=Decimal("0.00"),
         podstawa_chorobowej=Decimal("0.00"),
         emerytalne=Decimal("0.00"),
         rentowe=Decimal("0.00"),
@@ -347,7 +361,7 @@ def _odmowa_niepelnego_miesiaca(
     if dni_podlegania < dni_miesiaca:
         raise OdmowaMiesiacaRecznego(
             f"Składki Małego ZUS Plus za {miesiac} liczą się za {dni_podlegania} z {dni_miesiaca} dni: "
-            "okres zaczyna się w trakcie miesiąca albo w nim jest zawieszenie. "
+            "okres zaczyna się w trakcie miesiąca, kończy razem z działalnością albo w nim jest zawieszenie. "
             "Podstawę MZP program wyznacza "
             "z dochodu za rok poprzedni (art. 18c ust. 3–4 u.s.u.s.) i nie ma "
             "reguły, jak ją zmniejszyć za część miesiąca. Składkę za ten "
@@ -374,8 +388,8 @@ def _podstawa_za_miesiac_startu(
     miesiac: str,
     kod_tytulu: str,
 ) -> Decimal:
-    """Podstawa za miesiąc, w którym okres zaczyna się w trakcie (art. 18 ust. 9 u.s.u.s.):
-    najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
+    """Podstawa za miesiąc, w którym okres zaczyna się w trakcie albo kończy razem z działalnością
+    (art. 18 ust. 9 i 10 u.s.u.s.): najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
     zaokrąglona do grosza. Okres od pierwszego dnia miesiąca, także kontynuacja z
     poprzedniego okresu, ma podstawę zadeklarowaną bez zmian.
 
@@ -386,9 +400,9 @@ def _podstawa_za_miesiac_startu(
     if zadeklarowana != najnizsza:
         raise OdmowaMiesiacaRecznego(
             f"W miesiącu {miesiac} składki liczą się za {dni_podlegania} z {dni_miesiaca} dni "
-            f"(start okresu albo zawieszenie w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
+            f"(start okresu, zawieszenie albo koniec działalności w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
             f"wyższą niż najniższa "
-            f"{najnizsza} zł. Program nie ma reguły dla pierwszego miesiąca z taką podstawą "
+            f"{najnizsza} zł. Program nie ma reguły dla niepełnego miesiąca z taką podstawą "
             "(art. 18 ust. 8a i 9 u.s.u.s.), więc składkę za ten miesiąc rozlicz w e-Płatniku "
             "albo w PUE ZUS. Kwotę składek za ten miesiąc można wpisać ręcznie (CLI `podatki skladka-reczna`, "
             "okno, strona): odblokuje ona zaliczkę PIT i kartę składki zdrowotnej.",
@@ -460,31 +474,49 @@ def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) ->
         )
 
 
-def wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn: sqlite3.Connection, poczatek: date) -> None:
-    """Odmowa, gdy tytuł wspólnika (05 43 00) miałby objąć składki społeczne właściciela z etatem co najmniej
-    minimalnym za miesiąc `poczatek`.
+class DobrowolneSkladkiWspolnika(NamedTuple):
+    """Podstawa z etatu, która za miesiąc czyni składki społeczne wspólnika dobrowolnymi, i minimalne
+    wynagrodzenie, z którym ją porównano (art. 18 ust. 4 pkt 5a u.s.u.s.)."""
 
-    Art. 9 ust. 1 u.s.u.s.: pracownik spełniający warunki do obowiązkowego objęcia z innych tytułów podlega
-    ubezpieczeniom tylko z tytułu stosunku pracy, a z innych może być objęty dobrowolnie, na swój wniosek.
-    Art. 9 ust. 1a przywraca obowiązek z innych tytułów dopiero, gdy podstawa z etatu jest niższa od minimalnego
-    wynagrodzenia (art. 18 ust. 4 pkt 5a). Brak podstawy z etatu za miesiąc oznacza brak etatu: wtedy wspólnik
-    podlega obowiązkowo (art. 6 ust. 1 pkt 5), więc odmowy nie ma. Program nie zgaduje etatu: odmowa idzie
-    tylko z zapisanej podstawy."""
-    miesiac = poczatek.strftime("%Y-%m")
+    etat: Decimal
+    minimum: Decimal
+
+
+def dobrowolne_skladki_wspolnika(conn: sqlite3.Connection, poczatek: date) -> DobrowolneSkladkiWspolnika | None:
+    """Składki społeczne z tytułu wspólnika za miesiąc `poczatek` są dobrowolne, gdy podstawa z etatu za ten miesiąc
+    nie jest niższa niż minimalne wynagrodzenie (art. 9 ust. 1 u.s.u.s.: z innych tytułów objęcie jest dobrowolne, na
+    wniosek). Wtedy program składek nie liczy ani nie zgłasza, a zdrowotna wspólnika zostaje. Podstawa niższa od
+    minimalnego wynagrodzenia przywraca obowiązek (art. 9 ust. 1a), więc wynik to `None`. Brak podstawy z etatu za
+    miesiąc oznacza brak etatu: wspólnik podlega obowiązkowo (art. 6 ust. 1 pkt 5), też `None`. Program nie zgaduje
+    etatu."""
     etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
-        conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=miesiac
+        conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=poczatek.strftime("%Y-%m")
     )
     if etat is None:
-        return
-    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)
-    if etat >= minimum:
-        raise PodatkiError(
-            f"Podstawa z etatu {etat} zł za miesiąc {miesiac} nie jest niższa niż minimalne wynagrodzenie "
-            f"{minimum} zł (art. 18 ust. 4 pkt 5a). Składki społeczne z tytułu wspólnika są wtedy dobrowolne, "
-            "na wniosek (art. 9 ust. 1 u.s.u.s.), a program ich nie liczy ani nie zgłasza do ZUS. "
-            "Wybierz tytuł składek `jdg`: CLI `podatki wspolnik-okres --tytul-skladek jdg`.",
-            kod=podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY,
-        )
+        return None
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(poczatek.year, poczatek.month, 1)
+    )
+    if etat < minimum:
+        return None
+    return DobrowolneSkladkiWspolnika(etat=etat, minimum=minimum)
+
+
+def zdanie_o_dobrowolnych_skladkach_wspolnika(conn: sqlite3.Connection, miesiac: str, kod_tytulu: str) -> str:
+    """Wyjaśnienie dla ekranu, strony i wydruku: za `miesiac` ('RRRR-MM') tytuł wspólnika daje zero składek
+    społecznych, bo są dobrowolne. Pusty napis, gdy `kod_tytulu` to nie 05 43 00 albo składki są obowiązkowe.
+    Podaje obie kwoty, z których wynika dobrowolność, i mówi, kto rozlicza składki poza programem."""
+    if kod_tytulu != podatki_wspolnik.KOD_TYTULU:
+        return ""
+    dobrowolne = dobrowolne_skladki_wspolnika(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
+    if dobrowolne is None:
+        return ""
+    return (
+        f" Składki społeczne z tytułu wspólnika za {miesiac} są dobrowolne: podstawa z etatu {dobrowolne.etat} zł "
+        f"nie jest niższa niż minimalne wynagrodzenie {dobrowolne.minimum} zł (art. 9 ust. 1 ustawy o systemie "
+        "ubezpieczeń społecznych). Kto złożył wniosek o dobrowolne ubezpieczenie, rozlicza je w e-Płatniku albo "
+        "PUE ZUS, bo program ich nie liczy."
+    )
 
 
 def _wymagaj_zbiegu_w_miesiacu(
@@ -787,7 +819,6 @@ def _kwoty_od_zadeklarowanej(
     return SkladkiSpoleczne(
         kod_tytulu=kod_tytulu,
         podstawa=podstawa,
-        podstawa_er=podstawa,
         podstawa_chorobowej=podstawa_chorobowej,
         emerytalne=_kwota_skladki(podstawa, stawka_emerytalna),
         rentowe=_kwota_skladki(podstawa, stawka_rentowa),
@@ -845,6 +876,11 @@ def _plec_i_urodzenie(pesel: str) -> tuple[str, date]:
     return plec, urodzenie
 
 
+class _BrakStawkiFpFs(PodatkiError):
+    """Stawki FP albo FS nie ma w rejestrze na rok, bo ustawa budżetowa jeszcze nie weszła w życie.
+    Nie przerywa liczenia składek: `_z_fp_fs` zostawia kwotę FP nieznaną, a odmowę zgłasza `fp_fs_kwota`."""
+
+
 def _skladka_fp_fs(
     conn: sqlite3.Connection,
     podstawa: Decimal,
@@ -857,7 +893,7 @@ def _skladka_fp_fs(
     mężczyźni 60+ — wiek na pierwszy dzień miesiąca) i stawkami z ustawy
     budżetowej (`FP_STAWKA` + `FS_STAWKA`, liczone jedną kwotą sumy stóp —
     art. 5 ust. 2 ustawy o Funduszu Solidarnościowym; rok bez ustawy
-    budżetowej → odmowa).
+    budżetowej → `_BrakStawkiFpFs`, który `_z_fp_fs` zamienia w kwotę nieznaną).
     Próg minimalnego wynagrodzenia (art. 259 ust. 1 „w przeliczeniu na miesiąc”)
     sprawdza `podstawa_miesieczna`, gdy podano: za część miesiąca to podstawa
     zadeklarowana, a kwota schodzi od `podstawa` proporcjonalnie. Podstawa niższa od
@@ -878,9 +914,30 @@ def _skladka_fp_fs(
         (poczatek.month, poczatek.day) < (urodzenie.month, urodzenie.day)
     ) >= (55 if plec == "kobieta" else 60):
         return Decimal("0.00")
-    stawka_fp = rejestr_regul.wartosc(rejestr_regul.FP_STAWKA, poczatek)
-    stawka_fs = rejestr_regul.wartosc(rejestr_regul.FS_STAWKA, poczatek)
+    try:
+        stawka_fp = rejestr_regul.wartosc(rejestr_regul.FP_STAWKA, poczatek)
+        stawka_fs = rejestr_regul.wartosc(rejestr_regul.FS_STAWKA, poczatek)
+    except PodatkiError as brak:
+        raise _BrakStawkiFpFs(str(brak), kod=brak.kod) from brak
     return _kwota_skladki(podstawa, stawka_fp + stawka_fs)
+
+
+def _z_fp_fs(
+    wynik: SkladkiSpoleczne,
+    conn: sqlite3.Connection,
+    podstawa: Decimal,
+    poczatek: date,
+    *,
+    podstawa_miesieczna: Decimal | None = None,
+) -> SkladkiSpoleczne:
+    """Dokłada FP i FS do wyniku miesiąca. Brak stawki na rok zostawia kwotę nieznaną (`fp_fs` None),
+    a odmowę zgłasza miejsce, które kwoty potrzebuje. Próg minimalnego wynagrodzenia, PESEL i próg wieku
+    nadal odmawiają od razu, bo od nich zależy, czy FP w ogóle się należy."""
+    try:
+        fp_fs = _skladka_fp_fs(conn, podstawa, poczatek, podstawa_miesieczna=podstawa_miesieczna)
+    except _BrakStawkiFpFs as brak:
+        return replace(wynik, fp_fs=None, odmowa_fp_fs=brak)
+    return replace(wynik, fp_fs=fp_fs, odmowa_fp_fs=None)
 
 
 def _miesiace_w_zakresie(
@@ -1190,6 +1247,7 @@ def odliczenie_zaplacone_w_roku(
     *,
     rok: int,
     miesiac_startowy: str,
+    miesiac_koncowy: str | None = None,
     data_zakonczenia: date | None = None,
 ) -> Decimal:
     """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
@@ -1200,19 +1258,23 @@ def odliczenie_zaplacone_w_roku(
     `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
     Nadpłata za okres nie zwiększa odliczenia, ani wpłata za okres, który odliczyły lata wcześniejsze.
 
-    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
-    jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`). Miesiące po `data_zakonczenia`
-    nie mają składki należnej ani kartoteki, więc nie odmawiają. Wpłata za miesiąc do zakończenia,
-    dokonana już po zakończeniu w tym samym roku, nadal wchodzi do odliczenia (liczy się dzień wpłaty).
+    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy` do
+    `miesiac_koncowy` włącznie) nie jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
+    `miesiac_koncowy` to miesiąc zakończenia działalności w roku zamkniętym przed grudniem
+    (remanent końcowy); bez niego zakres sięga grudnia, jak w roku pełnym. Miesiące po zakończeniu
+    (`miesiac_koncowy` albo `data_zakonczenia`) nie mają składki należnej ani kartoteki, więc nie odmawiają.
+    Wpłata za miesiąc do zakończenia, dokonana już po zakończeniu w tym samym roku, nadal wchodzi do
+    odliczenia (liczy się dzień wpłaty).
     """
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    koniec = miesiac_koncowy or f"{rok:04d}-12"
     sprawdz_zaplacone_za_miesiace(
         conn,
         rok=rok,
         miesiace=[
             miesiac
             for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13))
-            if miesiac >= miesiac_startowy
+            if miesiac_startowy <= miesiac <= koniec
         ],
         data_zakonczenia=data_zakonczenia,
     )
@@ -1326,7 +1388,7 @@ def _przytnij_er_do_limitu(
     wynik: SkladkiSpoleczne, podstawa_er: Decimal, poczatek: date
 ) -> SkladkiSpoleczne:
     """Emerytalne i rentowe od podstawy przyciętej do kwoty, która zostaje w roku (art. 19 ust. 3 u.s.u.s.).
-    `podstawa_er` to przycięta podstawa E/R i trafia do wyniku. `podstawa` i chorobowa zostają pełne, bo
+    `podstawa_er` to przycięta podstawa E/R i trafia do wyniku jako `er_po_limicie`. `podstawa` i chorobowa zostają pełne, bo
     wypadkowa i chorobowa nie podlegają limitowi. Część z budżetu nie może być większa niż należna."""
     emerytalne = _kwota_skladki(
         podstawa_er, rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
@@ -1336,7 +1398,6 @@ def _przytnij_er_do_limitu(
     )
     return replace(
         wynik,
-        podstawa_er=podstawa_er,
         emerytalne=emerytalne,
         rentowe=rentowe,
         budzet_emerytalne=min(wynik.budzet_emerytalne, emerytalne),
@@ -1455,7 +1516,19 @@ def _skladki_miesiaca_bez_limitu(
     if podatki_profil.zawieszony_caly_okres(conn, poczatek, koniec):
         return _zlote_bez_skladki("")
     wlasciciel = _id_wlasciciela(conn)
-    okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec)
+    # Okres zamknięty w dniu zakończenia działalności obejmuje cały czas tytułu: dni po nim nie są dziurą w
+    # kartotece, tylko częścią miesiąca bez ubezpieczenia (art. 18 ust. 9 i 10 u.s.u.s.).
+    koniec_tytulu = koniec
+    if (
+        data_zakonczenia is not None
+        and poczatek <= data_zakonczenia < koniec
+        and any(
+            o.obowiazuje_do == data_zakonczenia
+            for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel)
+        )
+    ):
+        koniec_tytulu = data_zakonczenia
+    okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec_tytulu)
 
     tryby = {o.kod_tytulu[:4] for o in okresy}
     if len(tryby) > 1:
@@ -1475,7 +1548,7 @@ def _skladki_miesiaca_bez_limitu(
     wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
     if wakacje:
         _wymagaj_jednych_wakacji_w_roku(conn, wlasciciel, miesiac)
-    dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec)
+    dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec_tytulu)
     dni_miesiaca = (koniec - poczatek).days + 1
     if wakacje and tryb not in (*KOD_STANDARADOWE, *KOD_MALY_ZUS_PLUS, *KOD_PREFERENCYJNE):
         raise PodatkiError(
@@ -1578,13 +1651,9 @@ def _skladki_miesiaca_bez_limitu(
             poczatek,
             chorobowe_oplacana=chorobowe_oplacana,
         )
-        wynik = replace(
-            wynik,
-            fp_fs=_skladka_fp_fs(
-                conn, podstawa, poczatek, podstawa_miesieczna=podstawa_zadeklarowana
-            ),
+        return _z_fp_fs(
+            wynik, conn, podstawa, poczatek, podstawa_miesieczna=podstawa_zadeklarowana
         )
-        return wynik
 
     if tryb == KOD_WSPOLPRACUJACY:
         raise PodatkiError(
@@ -1675,14 +1744,12 @@ def _skladki_miesiaca_bez_limitu(
         wynik = _kwoty_preferencyjne(
             conn, okres, poczatek, dni_podlegania, dni_miesiaca, miesiac
         )
-        return replace(
+        return _z_fp_fs(
             wynik,
-            fp_fs=_skladka_fp_fs(
-                conn,
-                wynik.podstawa,
-                poczatek,
-                podstawa_miesieczna=Decimal(str(okres.podstawa_deklarowana)),
-            ),
+            conn,
+            wynik.podstawa,
+            poczatek,
+            podstawa_miesieczna=Decimal(str(okres.podstawa_deklarowana)),
         )
 
     if tryb in KOD_MALY_ZUS_PLUS:
@@ -1733,7 +1800,7 @@ def _skladki_miesiaca_bez_limitu(
             poczatek,
             chorobowe_oplacana=chorobowe_oplacana,
         )
-        wynik = replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+        wynik = _z_fp_fs(wynik, conn, podstawa, poczatek)
         if wakacje:
             # Art. 18d: za miesiąc wakacji podstawą jest ta sama podstawa z art. 18c.
             return _na_budzet_panstwa(wynik)
@@ -1757,10 +1824,12 @@ def _skladki_wspolnika(
     Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
     Chorobowa jest dobrowolna (art. 11 ust. 2 u.s.u.s.): odpowiedź właściciela w okresie decyduje o 2,45%.
     Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
-    daje odmowę z `okres_obejmujacy_miesiac`. Przy etacie co najmniej minimalnym składki społeczne są
-    dobrowolne, więc odmowa z `wymagaj_wspolnika_bez_etatu_art_9_ust_1`."""
+    daje odmowę z `okres_obejmujacy_miesiac`. Przy etacie co najmniej minimalnym składki społeczne są dobrowolne
+    (art. 9 ust. 1 u.s.u.s.): zero z kodem 05 43 00 i bez pytania o chorobową, bo dobrowolna chorobowa wymaga
+    obowiązkowych emerytalnego i rentowych (art. 11 ust. 2)."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
-    wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, poczatek)
+    if dobrowolne_skladki_wspolnika(conn, poczatek) is not None:
+        return _zlote_bez_skladki(podatki_wspolnik.KOD_TYTULU)
     chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
     if chorobowa is None:
         raise PodatkiError(
@@ -1777,7 +1846,7 @@ def _skladki_wspolnika(
         poczatek,
         chorobowe_oplacana=chorobowa,
     )
-    return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+    return _z_fp_fs(wynik, conn, podstawa, poczatek)
 def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:
     """Zwolnienie z art. 17a przysługuje za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.).
     Zapis odmawia drugiego miesiąca, ale wpisy sprzed tej kontroli mogą go mieć. Program nie wybiera, który
@@ -1830,6 +1899,7 @@ def _na_budzet_panstwa(wynik: SkladkiSpoleczne) -> SkladkiSpoleczne:
     return replace(
         wynik,
         fp_fs=Decimal("0.00"),
+        odmowa_fp_fs=None,
         budzet_emerytalne=wynik.emerytalne,
         budzet_rentowe=wynik.rentowe,
         budzet_chorobowe=wynik.chorobowe,
