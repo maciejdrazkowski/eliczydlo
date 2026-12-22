@@ -38,11 +38,11 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
 * zaliczka zapłacona z groszami (poz. 103–136 są w pełnych złotych).
 
 Sposób zaliczek (P_17 kwartalny, P_18 uproszczony) idzie z profilu, a miesięczne nie zgłaszają
-nic. Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
+nic. Składki społeczne zapłacone w roku idą do P_40 (art. 26 ust. 1 pkt 2 lit. a) z
+`dane.odliczenie_skladek_spolecznych`; ich zbieg tytułów (kod 05 10, README, sekcja „Co robi”) pilnuje
+`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`, a inny kod tytułu to odmowa. Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
 korekta (P_7), informacje dodatkowe (P_11–P_16 i P_19–P_21), zwolnienia (P_22–P_27),
-działy specjalne (P_33–P_37), składki społeczne (P_40 — z działalności
-zero, zbieg tytułów, kod 05 10, README, sekcja „Co robi”; inny kod
-tytułu to odmowa w `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`), ulgi P_42–P_49, część G.1–G.3 i G.5
+działy specjalne (P_33–P_37), ulgi P_42–P_49, część G.1–G.3 i G.5
 (P_51–P_66, P_68, P_69, P_71), doliczenia i podatek zagraniczny (P_75–
 P_77), PIT/O (P_79), podatek z art. 30g (P_91–P_102, P_116–P_129, P_138),
 P_139–P_144, część M (P_147–P_170), P_171, OPP (P_172–P_175), kontakt i
@@ -302,12 +302,16 @@ def pozycje(
     strata_roku = max(-dochod, _ZERO)
     # „Suma odliczeń nie może przekroczyć dochodu z poz. 30” (objaśnienie
     # części F). `pit36l_roczny` ucina podstawę w zerze tym samym skutkiem.
-    p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod_dodatni)
+    # Składki społeczne (poz. 40) odejmują się przed zdrowotną i stratą (art. 26 ust. 1 pkt 2 lit. a
+    # i art. 30c ust. 2 pkt 1), więc poz. 41 i podstawa liczą się z dochodu po nich.
+    p40 = min(dane.odliczenie_skladek_spolecznych, dochod_dodatni)
+    dochod_po_p40 = dochod_dodatni - p40
+    p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod_po_p40)
     strata = dane.strata_odliczona
-    if strata + p41 > dochod_dodatni:
+    if strata + p41 > dochod_po_p40:
         raise PodatkiError(
             f"Rok {dane.rok}: odliczenie straty ({strata} zł) i składki zdrowotnej ({p41} zł) razem "
-            f"przekraczają dochód z poz. 30 ({dochod_dodatni} zł). Objaśnienia wzoru nie mówią, którą kwotę "
+            f"przekraczają dochód po składkach społecznych ({dochod_po_p40} zł). Objaśnienia wzoru nie mówią, którą kwotę "
             "wpisać w poz. 39 i 41 w takim przypadku. Złóż zeznanie ręcznie z wydruku "
             "`podatki pit36l --rok`.",
             kod="podatki.zeznanie_nieobslugiwane",
@@ -317,9 +321,9 @@ def pozycje(
     # oraz 61 i 66”; poz. 70: „Do kwoty z poz. 67 należy dodać kwotę z poz.
     # 68, a następnie odjąć kwotę z poz. 69”; poz. 72: „Od kwoty z poz. 70
     # należy odjąć kwotę z poz. 71” — poz. 39 to odliczona strata, poz. 41 składka,
-    # pozycje 35–38, 40, 42–49, 52, 61, 66, 68, 69 i 71 są zerowe (nieobsługiwane),
-    # więc 50 = 67 = 70 = 72.
-    p50 = dochod_dodatni - p41 - strata
+    # pozycje 35–38, 42–49, 52, 61, 66, 68, 69 i 71 są zerowe (nieobsługiwane),
+    # więc 50 = 67 = 70 = 72. Poz. 40 to składki społeczne zapłacone w roku, nie zero.
+    p50 = dochod_po_p40 - p41 - strata
     p73 = p50.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
     if p73 != dane.podstawa_opodatkowania:
         raise AssertionError(f"poz. 73 {p73} ≠ podstawa {dane.podstawa_opodatkowania}")
@@ -365,6 +369,10 @@ def pozycje(
     if strata != _ZERO:
         tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza", "P_39"))
         zeznanie.append(Pozycja("P_39", "Straty z lat ubiegłych", strata))
+    if p40 > _ZERO:
+        zeznanie.append(
+            Pozycja("P_40", "Składki na ubezpieczenia społeczne (art. 26 ust. 1 pkt 2 lit. a)", p40)
+        )
     if p41 > _ZERO:
         zeznanie.append(
             Pozycja("P_41", "Składki na ubezpieczenie zdrowotne (art. 30c ust. 2 pkt 2)", p41)
