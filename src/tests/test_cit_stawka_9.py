@@ -51,6 +51,12 @@ def test_zaokraglenie_polowa_idzie_w_gore():
     assert nbp.przelicz_euro(Decimal("1500"), Decimal("0.5")) == Decimal("1000")
 
 
+def test_zaokraglenie_dokladnej_polowy_tysiaca_idzie_w_gore():
+    # 5000 euro × 0,5 = 2 500 zł = 2,5 tys. zł. Połowa w górę daje 3 tys. zł (3 000 zł).
+    # ROUND_HALF_EVEN i ROUND_HALF_DOWN dają 2 tys. zł (2 000 zł), więc zmiana trybu czerwieni ten test.
+    assert nbp.przelicz_euro(Decimal("5000"), Decimal("0.5")) == Decimal("3000")
+
+
 def test_przeliczenie_odmawia_zerowego_kursu():
     with pytest.raises(NieprawidloweDaneError):
         nbp.przelicz_euro(Decimal("2000000"), Decimal("0"))
