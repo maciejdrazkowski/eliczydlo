@@ -271,7 +271,13 @@ def _zloz_plik_pit36l(conn: sqlite3.Connection, *, sha256: str | None, zobowiaza
     i złożenie z jego skrótem. `sha256` None: złożenie bez pliku, więc zobowiązania nie ma skd wziąć."""
     if sha256 is not None:
         zeznanie_plik.zapisz(
-            conn, rodzaj="PIT-36L", rok=2026, cel_zlozenia=1, sha256=sha256, zobowiazanie=zobowiazanie
+            conn,
+            rodzaj="PIT-36L",
+            rok=2026,
+            cel_zlozenia=1,
+            sha256=sha256,
+            zobowiazanie=zobowiazanie,
+            zaliczki_nie_przez_podatnika=Decimal("0"),
         )
     zlozenia_model.zapisz(
         conn,

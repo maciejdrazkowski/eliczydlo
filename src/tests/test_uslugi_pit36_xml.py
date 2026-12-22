@@ -407,6 +407,7 @@ def test_korekta_pit36_nadplata_ponad_prog_bez_uzasadnienia_odmowa_z_uzasadnieni
         cel_zlozenia=1,
         sha256="c" * 64,
         zobowiazanie=Decimal("30401"),
+        zaliczki_nie_przez_podatnika=Decimal("0"),
     )
     _zloz_pit36(conn, sha256="c" * 64)
     with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
