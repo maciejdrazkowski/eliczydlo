@@ -2525,6 +2525,7 @@ def popraw_profil(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
     Nie zakłada nowego okresu i nie zmienia wcześniejszych, zamkniętych miesięcy: to zadanie
@@ -2549,6 +2550,8 @@ def popraw_profil(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            podstawa_przejscia=podstawa_przejscia,
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
         dziennik.zapisz(
             conn,
@@ -2607,7 +2610,9 @@ def zaplanuj_zmiane_profilu(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
@@ -2624,7 +2629,6 @@ def zaplanuj_zmiane_profilu(
     `zapisz_profil_podatkowy`, patrz jej docstring i
     `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    podatki_profil.wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -2641,12 +2645,15 @@ def zaplanuj_zmiane_profilu(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wyczysc_nip=wyczysc_nip,
             wylaczenia_art113=wylaczenia_art113,
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
             podstawa_przejscia=podstawa_przejscia,
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
         dziennik.zapisz(
             conn,
@@ -2661,8 +2668,11 @@ def zaplanuj_zmiane_profilu(
                 "podstawa_przejscia": podstawa_przejscia,
             },
         )
+        przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
+            conn, dzien=obowiazuje_od, podstawa=podstawa_przejscia
+        )
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
-    return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+    return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=(*ostrzezenia, *przejscie_v7k))
 
 
 @dataclass(frozen=True)

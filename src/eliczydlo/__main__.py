@@ -3940,7 +3940,9 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wyczysc_nip=args.wyczysc_nip,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            wyczysc_wylaczenia_art113=args.wyczysc_wylaczenia_art113,
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
@@ -3991,6 +3993,7 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            podstawa_przejscia=args.podstawa_przejscia,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -20134,6 +20137,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
     )
     profil_zaplanuj.add_argument(
+        "--wyczysc-nip", action="store_true",
+        help="usuwa NIP urzędu z nowego profilu; bez tej flagi brak --nip-urzedu bierze NIP z zastepowanego profilu",
+    )
+    profil_zaplanuj.add_argument(
+        "--wyczysc-wylaczenia-art113", action="store_true",
+        help="usuwa odpowiedź o wyłączenia z art. 113 ust. 13 (brak odpowiedzi); bez tej flagi brak --wylaczenia-art113 bierze ją z zastepowanego profilu",
+    )
+    profil_zaplanuj.add_argument(
         "--podstawa-przejscia", default=None, choices=list(PODSTAWY_POWROTU_NA_MIESIECZNE),
         help=(
             "powrót z kwartalnych na miesięczne: dobrowolny (art. 99 ust. 4 ustawy o VAT, po 4 kwartałach "
@@ -20197,6 +20208,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_popraw.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma, a jej zmianę robi `ustaw-metode-kasowa`",
+    )
+    profil_popraw.add_argument(
+        "--podstawa-przejscia", default=None, choices=list(PODSTAWY_POWROTU_NA_MIESIECZNE),
+        help=(
+            "powrót z kwartalnych na miesięczne, gdy profil kwartalny zamykany jest tą korektą: dobrowolny (po 4 kwartałach "
+            "z deklaracjami kwartalnymi) albo obowiązkowa: prog_zal15, import_33a, brak_terminala, limit_sprzedazy"
+        ),
     )
     profil_popraw.add_argument(
         "--wyczysc-nip", action="store_true",

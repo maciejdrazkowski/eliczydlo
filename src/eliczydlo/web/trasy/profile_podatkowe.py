@@ -488,6 +488,8 @@ def zaplanuj(
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
     podstawa_przejscia: str = Form(""),
+    wyczysc_nip: str = Form(""),
+    wyczysc_wylaczenia_art113: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -509,7 +511,9 @@ def zaplanuj(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            wyczysc_nip=wyczysc_nip == "tak",
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113 == "tak",
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
@@ -552,6 +556,7 @@ def popraw(
     metoda_kasowa: str = Form(""),
     wyczysc_nip: str = Form(""),
     wyczysc_wylaczenia_art113: str = Form(""),
+    podstawa_przejscia: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -581,6 +586,7 @@ def popraw(
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
             (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),

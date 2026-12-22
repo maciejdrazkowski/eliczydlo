@@ -285,7 +285,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
-        if zmiana:
+        if zmiana or korekta is not None:
             uklad_formularza.addRow("Podstawa przejścia (powrót z kwartalnych na miesięczne):", self._podstawa_przejscia)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
@@ -1283,6 +1283,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
     def _potwierdz_kurs(self) -> None:
