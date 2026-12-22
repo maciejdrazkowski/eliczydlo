@@ -490,17 +490,64 @@ def _termin_art_47_par_3(zobowiazanie: str, okres: str) -> date:
     return terminarz_model.przesun_na_dzien_roboczy(ustawowa)
 
 
+def _okres_pasuje_do_decyzji(decyzja: uslugi_decyzje.DecyzjaOrganu, zaleglosc: Zaleglosc) -> bool:
+    """Zaliczka PIT jest jedną pozycją na rok, narastająco (art. 44 ust. 15 ustawy o PIT), więc
+    decyzja za jeden miesiąc obejmuje część kwoty tej pozycji. Dopasowuje się więc po roku, a kwota
+    decyzji schodzi z kwoty pozycji. Pozostałe zobowiązania dopasowują się po okresie."""
+    if decyzja.zobowiazanie == "zaliczka-pit":
+        return decyzja.okres[:4] == zaleglosc.okres[:4]
+    return decyzja.okres == zaleglosc.okres
+
+
+def _reszta_po_decyzjach(
+    zaleglosc: Zaleglosc,
+    reszta: Decimal,
+    objete: list[uslugi_decyzje.DecyzjaOrganu],
+    dzisiaj: date,
+) -> Zaleglosc:
+    """Część zobowiązania nieobjęta decyzją. Zostaje z terminem ustawowym pozycji, bo decyzja
+    przesunęła tylko kwotę, którą obejmuje. Odsetki liczone są od reszty, nie od całej kwoty."""
+    objeta = sum((d.kwota for d in objete), Decimal("0"))
+    dni = (dzisiaj - zaleglosc.termin).days
+    zdanie = (
+        f"{zaleglosc.obowiazek} za {zaleglosc.okres}: w ewidencji wpłat brakuje "
+        f"{formatuj_kwote(reszta)} zł, termin {zaleglosc.termin:%d.%m.%Y} minął "
+        f"{dni} dni temu. Decyzja organu obejmuje {formatuj_kwote(objeta)} zł "
+        "w ratach; reszta nie jest objęta decyzją, więc jej termin się nie przesuwa."
+    )
+    return _z_odsetkami(
+        replace(
+            zaleglosc,
+            brakuje=reszta,
+            dni_po_terminie=dni,
+            odsetki=None,
+            odsetki_odmowa=None,
+            zdanie=zdanie,
+        ),
+        dzisiaj,
+    )
+
+
 def _przez_decyzje_organu(
     conn: sqlite3.Connection, pozycje: list[Zaleglosc], dzisiaj: date
 ) -> list[Zaleglosc]:
-    """Decyzja obowiązująca na `dzisiaj` zastępuje pozycje wpłaty tego zobowiązania
-    i okresu pozycjami rat. Złożenie (np. DRA) to osobny obowiązek i zostaje."""
+    """Decyzja obowiązująca na `dzisiaj` obejmuje kwotę (sumę rat) z brakującej kwoty pozycji
+    tego zobowiązania i okresu. Reszta zostaje pozycją, a rata staje się pozycją rat. Złożenie
+    (np. DRA) to osobny obowiązek i zostaje."""
     aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
-    zostaw = [
-        z
-        for z in pozycje
-        if not any(d.okres == z.okres and _pasuje_do_decyzji(d.zobowiazanie, z) for d in aktywne)
-    ]
+    zostaw: list[Zaleglosc] = []
+    for z in pozycje:
+        objete = [
+            d
+            for d in aktywne
+            if _okres_pasuje_do_decyzji(d, z) and _pasuje_do_decyzji(d.zobowiazanie, z)
+        ]
+        if not objete:
+            zostaw.append(z)
+            continue
+        reszta = (z.brakuje or Decimal("0")) - sum((d.kwota for d in objete), Decimal("0"))
+        if reszta > 0:
+            zostaw.append(_reszta_po_decyzjach(z, reszta, objete, dzisiaj))
     for decyzja in aktywne:
         zostaw.extend(_pozycje_rat(decyzja, dzisiaj))
     return zostaw
