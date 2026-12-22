@@ -402,6 +402,7 @@ def test_reczna_zaplata_nie_traktuje_rozdzielonej_pozycji_jak_niedopasowanej(con
     pozycją. Ręczna zapłata 600,00 zł za fakturę 1230,00 zł tego samego dnia to inna wpłata: zapisuje się."""
     faktura_id = _sprzedaz_kasowa(conn)
     inna_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", nr_ksef=None)
+    _ustaw_sume_sprzedazy(conn, inna_id)
     pozycja_id = _pozycja_wyciagu(conn, data="2026-09-20", kwota="600.00", hash_pozycji="hash-u5-rozdzial")
     conn.execute(
         "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 60000)",
