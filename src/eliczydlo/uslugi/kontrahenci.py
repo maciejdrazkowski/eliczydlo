@@ -46,6 +46,11 @@ if TYPE_CHECKING:
     from eliczydlo.bank.dopasowanie import Obowiazek108g
 
 
+def _dzis() -> date:
+    """Dzisiejszy dzień dla odmowy daty z przyszłości. Osobny punkt, żeby testy mogły ustawić zegar."""
+    return date.today()
+
+
 def sprawdz_i_zapisz_cache(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -962,7 +967,7 @@ def zapisz_zaplate_bez_rachunku(
                     f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
                     kod="zaplata.brak_faktury",
                 )
-            if data > (date.today() if dzisiaj is None else dzisiaj):
+            if data > (_dzis() if dzisiaj is None else dzisiaj):
                 raise NieprawidloweDaneError(
                     f"Zapłata z dnia {data.isoformat()} jest z przyszłości. Wpisz dzień, w którym zapłacono.",
                     kod="zaplata.data_z_przyszlosci",
@@ -1038,6 +1043,44 @@ def cofnij_zaplate_bez_rachunku(
                 dane_po={"powod": powod},
             )
     return Decimal(wiersz[2])
+
+
+@dataclass(frozen=True)
+class FakturaZZaplataBezRachunku:
+    """Faktura zakupu z zapisem `zaplata_bez_rachunku`, do cofnięcia. Lista jest niezależna od „Do zapłaty”:
+    zapłacona faktura z tej listy wypada, a pomyłkowa zapłata na pełną kwotę ma zostać dostępna do cofnięcia."""
+
+    faktura_zakupu_id: int
+    numer_faktury: str
+    sprzedawca_nazwa: str
+    #: Dzień i kwota ostatniej zapłaty bez rachunku tej faktury: to ją cofa `cofnij_zaplate_bez_rachunku`.
+    data_ostatniej: date
+    kwota_ostatniej: Decimal
+
+
+def faktury_z_zaplata_bez_rachunku(conn: sqlite3.Connection) -> tuple[FakturaZZaplataBezRachunku, ...]:
+    """Faktury zakupu z co najmniej jednym zapisem `zaplata_bez_rachunku`, w kolejności pierwszego takiego zapisu.
+    Wiersz niesie ostatni zapis tej faktury (najwyższe id), czyli ten, który cofa `cofnij_zaplate_bez_rachunku`."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, z.data, z.kwota "
+            "FROM zaplata_bez_rachunku AS z JOIN faktura_zakupu AS f ON f.id = z.faktura_zakupu_id "
+            "ORDER BY z.id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    ostatnie: dict[int, FakturaZZaplataBezRachunku] = {}
+    for w in wiersze:
+        ostatnie[int(w["id"])] = FakturaZZaplataBezRachunku(
+            faktura_zakupu_id=int(w["id"]),
+            numer_faktury=w["numer_faktury"],
+            sprzedawca_nazwa=w["sprzedawca_nazwa"] or "",
+            data_ostatniej=date.fromisoformat(w["data"]),
+            kwota_ostatniej=Decimal(w["kwota"]),
+        )
+    return tuple(ostatnie.values())
 
 
 def _kwota_zaplaty(tekst: str) -> Decimal:

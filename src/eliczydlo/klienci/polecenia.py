@@ -2935,6 +2935,13 @@ def pobierz_faktury_do_sprawdzenia_rachunku(
     return uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)
 
 
+def pobierz_faktury_z_zaplata_bez_rachunku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.FakturaZZaplataBezRachunku, ...]:
+    """Faktury z zapłatą bez rachunku, które można cofnąć: ta sama funkcja co CLI, okno i strona."""
+    return uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn)
+
+
 def sprawdz_rachunek_dostawcy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -479,6 +479,15 @@ def _remanent_koncowy_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _zapis_zaplaty_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapisy zapłat bez rachunku w testach idą z datami 2027 r., a zegar CI stoi w 2026 r. Odmowę daty z przyszłości
+    sprawdza `test_zaplata_gotowka_z_przyszlosci_odmowa`, który podmienia zegar sam."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    monkeypatch.setattr(uslugi_kontrahenci, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
 def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zaliczki wspólników liczą się po końcu miesiąca, a testy liczą miesiące 2027 r., które dla zegara CI
     jeszcze trwają. Odmowę za trwający miesiąc sprawdza `test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki`."""

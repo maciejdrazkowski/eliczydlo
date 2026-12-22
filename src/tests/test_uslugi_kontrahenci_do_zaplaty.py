@@ -11,7 +11,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-from tests.conftest import oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu
 
 
@@ -58,6 +58,34 @@ def _faktura_spoza_ksef(conn, *, numer: str, brutto: str) -> None:
         (f"POZA-KSEF/IE1234567FA/{numer}", numer, brutto, brutto, brutto),
     )
     conn.commit()
+
+
+def test_zaplata_gotowka_na_pelna_kwote_zostaje_do_cofniecia(conn):
+    # Faktura 2 000 zł, poniżej progu, zapłacona gotówką w całości: wypada z „Do zapłaty”, ale zapis zostaje
+    # na liście do cofnięcia, żeby pomyłkę dało się cofnąć w oknie i na stronie.
+    _faktura_zakupu(conn, nr="KSEF-GOTOWKA", netto="2000.00", data_wystawienia="2026-12-01")
+    faktura = int(conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = 'KSEF-GOTOWKA'").fetchone()[0])
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 12, 10),
+        kwota_tekst="2000,00",
+        kontekst=kontekst_testowy("zaplata gotowka pelna"),
+    )
+
+    assert uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)) == ()
+    lista = uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn)
+    assert [(p.faktura_zakupu_id, p.data_ostatniej, p.kwota_ostatniej) for p in lista] == [
+        (faktura, date(2026, 12, 10), Decimal("2000.00"))
+    ]
+
+    uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        powod="pomyłka",
+        kontekst=kontekst_testowy("cofnij zaplate"),
+    )
+    assert uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn) == ()
 
 
 def test_faktury_spoza_ksef_nie_niosa_sztucznego_numeru_ani_tytulu_zbiorczego(conn):

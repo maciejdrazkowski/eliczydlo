@@ -8,7 +8,7 @@ art. 3 ust. 2 DU/2026/1371)."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -572,14 +572,18 @@ def test_zaplata_gotowka_ponad_brutto_odmowa(conn):
     assert liczba == 1
 
 
-def test_zaplata_gotowka_z_przyszlosci_odmowa(conn):
+def test_zaplata_gotowka_z_przyszlosci_odmowa(conn, monkeypatch):
+    """Zegar ustawiony na 22.12.2026: zapłata z 23.12.2026 to odmowa, a z dnia dzisiejszego przechodzi."""
+    monkeypatch.setattr(uslugi_kontrahenci, "_dzis", lambda: date(2026, 12, 22))
     faktura = _zasiej_fakture(conn, "1000.00", "2026-08-20", "FZ/GOT-2")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zaplac_gotowke(conn, faktura, "1000.00", (date.today() + timedelta(days=1)).isoformat())
+        _zaplac_gotowke(conn, faktura, "1000.00", "2026-12-23")
 
     assert blad.value.kod == "zaplata.data_z_przyszlosci"
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    _zaplac_gotowke(conn, faktura, "1000.00", "2026-12-22")
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
 def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
