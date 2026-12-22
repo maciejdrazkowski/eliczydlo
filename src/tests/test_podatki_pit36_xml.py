@@ -503,6 +503,9 @@ def test_pozycje_zaliczek_wplat_i_dochodu_w_zeznaniu(conn: sqlite3.Connection):
     assert Decimal(_pozycja(xml, "P_328")) == Decimal("0")
     assert Decimal(_pozycja(xml, "P_361")) == Decimal("500")
     assert Decimal(_pozycja(xml, "P_419")) == Decimal("500")
+    # Podatek 600 zł minus wpłacone 500 zł: dopłata 100 zł, a nadpłaty (P_435) nie ma.
+    assert Decimal(_pozycja(xml, "P_433")) == Decimal("100")
+    _brak_pozycji(xml, "P_435")
     assert Decimal(_pozycja(xml, "P_210")) == Decimal("35000")
     assert Decimal(_pozycja(xml, "P_340")) == sum((z.nalezna for z in zaliczki), Decimal("0"))
     assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_208")
