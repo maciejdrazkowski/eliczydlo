@@ -9820,6 +9820,29 @@ def _polecenie_rejestr_vat_raport_kasy_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_raport_kasy_storno(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat raport-kasy-storno"),
+            dowod=args.numer,
+            data_storna=args.data,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
     from eliczydlo.bank import rozrachunki
 
@@ -20107,6 +20130,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     raport_kasy_usun_parser.add_argument(
         "numer", metavar="RO/RRRR/NNNN", help="numer raportu z rejestru VAT, np. RO/2026/0003"
     )
+    raport_kasy_storno_parser = rejestr_vat_sub.add_parser(
+        "raport-kasy-storno",
+        help="storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: nowy wiersz z minusem w otwartym miesiącu",
+    )
+    raport_kasy_storno_parser.add_argument(
+        "numer", metavar="RO/RRRR/NNNN", help="numer raportu z rejestru VAT, np. RO/2026/0003"
+    )
+    raport_kasy_storno_parser.add_argument(
+        "--data",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="dzień storna; musi być w otwartym miesiącu i nie może być wcześniej niż dzień raportu",
+    )
     wewnetrzny_parser = rejestr_vat_sub.add_parser(
         "dokument-wewnetrzny",
         help="dowód WEW dla nieodpłatnego przekazania, użycia albo świadczenia (VAT należny bez faktury)",
@@ -23457,6 +23493,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_raport_kasy(args)
         if args.rejestr_vat_polecenie == "raport-kasy-usun":
             return _polecenie_rejestr_vat_raport_kasy_usun(args)
+        if args.rejestr_vat_polecenie == "raport-kasy-storno":
+            return _polecenie_rejestr_vat_raport_kasy_storno(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich

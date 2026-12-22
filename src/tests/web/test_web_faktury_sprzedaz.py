@@ -528,6 +528,32 @@ def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 1
 
 
+@pokrywa_mutacje("storno_raportu_kasy")
+@JDG
+def test_storno_raportu_kasy_wpisuje_ujemny_ro_w_miesiacu_storna(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """RO 1230,00 zł brutto na 23 % (netto 1000,00, VAT 230,00) storno z 11.12.2026 to RO/2026/0002 z kwotami
+    ze znakiem minus: K_19 −1000,00, K_20 −230,00. Oryginał zostaje w rejestrze, a numer storna idzie z roku storna."""
+    klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},
+    )
+
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy/storno",
+        data={**_podstawa(csrf_sesji), "numer": "RO/2026/0001", "data_storna": "2026-12-11", "potwierdzenie": "RO/2026/0001"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Storno RO/2026/0002" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 2
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = 'RO/2026/0002'") == (
+        "-1000.00",
+        "-230.00",
+    )
+
+
 @JDG
 def test_usuniecie_raportu_kasy_bez_zgodnego_potwierdzenia_to_odmowa(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna

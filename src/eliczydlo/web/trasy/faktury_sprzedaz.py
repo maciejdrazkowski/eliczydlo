@@ -193,6 +193,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
+            "token_storno_raportu_kasy": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
             "zaplaty": [
                 {
@@ -299,6 +300,36 @@ def usun_raport_kasy(
             kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/raport-kasy/storno")
+def storno_raportu_kasy(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    data_storna: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: ta sama funkcja co
+    `rejestr-vat raport-kasy-storno` i okno. Numer trzeba wpisać ponownie jako potwierdzenie; zgodność
+    sprawdza się PRZED zapisem. Data storna idzie jako napis, a usługa odmawia złej daty."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, numer.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.storno_raportu_kasy(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: storno raportu kasy (RO)"),
+                dowod=numer.strip(),
+                data_storna=data_storna.strip(),
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Storno raportu kasy (RO)", wynik, stan)
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa")
