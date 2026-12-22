@@ -1450,6 +1450,12 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         obowiazuje_do_tekst="2026-12-31",
         potwierdzam_korekte_dra=False,
     ),
+    "dezaktywuj_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
+    ),
+    "przywroc_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.przywroc_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
+    ),
     "popraw_podstawe_okresu": lambda cfg, conn: uslugi_podatki.popraw_podstawe_okresu(
         cfg,
         conn,
@@ -1571,6 +1577,28 @@ def _osoba_r8(conn: sqlite3.Connection) -> int:
     )
 
 
+def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
+    """Usługa zamyka tylko otwarte okno podstawy z etatu, więc najpierw takie okno zakłada osobie spółki."""
+    uid = _osoba_r8(conn)
+    uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=uid,
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="4806,00",
+    )
+    return uslugi_podatki.zamknij_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=uid,
+        miesiac_do="2026-12",
+        potwierdzam_korekte_dra=False,
+    )
+
+
 #: Lista B z założeń: funkcje `uslugi.podatki` JAWNIE WSPÓLNE dla obu form.
 #: Bramy nie dostają i dostać nie mogą — ewidencja wpłat jest jedna dla
 #: obu form (od migracji 0037 przyjmuje `zaliczka_cit`), almanach
@@ -1612,6 +1640,8 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         miesiac_do=None,
         kwota_tekst="4806,00",
     ),
+    # Zamknięcie otwartego okna: ostatni miesiąc podaje właściciel, program nie zgaduje końca.
+    "zamknij_podstawe_etatu": _zamknij_etat_r8,
     "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
         cfg, conn, ubezpieczony_id=_osoba_r8(conn)
     ),
@@ -1926,8 +1956,9 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 45 and len(_R8_JAWNIE_WSPOLNE) == 18, (
-        "Zestawienie wylicza 45 funkcji pod bramą i 18 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 47 and len(_R8_JAWNIE_WSPOLNE) == 19, (
+        "Zestawienie wylicza 47 funkcji pod bramą i 19 jawnie wspólnych; "
+        "zamknięcie okna podstawy z etatu `zamknij_podstawe_etatu` jest wspólne jak jej zapis; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -2080,6 +2111,7 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
         "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"
     ),
+    "powod_po_zakonczeniu": "odczyt: zdanie, dlaczego wpis po dniu zakończenia nie wejdzie do księgi; nic nie zapisuje",
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
@@ -4328,6 +4360,13 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         wspolnik="Wspólnik Pierwszy",
         data=date(2027, 3, 10),
         kwota=Decimal("20000"),
+    ),
+    "pozyczka_wspolnika.lista": lambda cfg, conn: uslugi_pozyczka.lista(cfg, conn),
+    "pozyczka_wspolnika.usun": lambda cfg, conn: uslugi_pozyczka.usun(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: usunięcie pożyczki"),
+        wpis_id=1,
     ),
 }
 

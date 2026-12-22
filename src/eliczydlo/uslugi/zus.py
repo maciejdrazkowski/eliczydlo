@@ -264,7 +264,12 @@ def dra_kedu(
                 "(art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych).",
                 kod="zus.zawieszenie",
             )
-        if zawieszony and wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_JDG:
+        if (
+            zawieszony
+            and wspolnik is not None
+            and podatki_wspolnik.tytul_skladek_na_miesiac(conn, wspolnik.id, place_kartoteka.granice_miesiaca(okres)[0])
+            == podatki_wspolnik.TYTUL_JDG
+        ):
             # Zdrowotna wspólnika zostaje w DRA, ale przy tytule jdg tryb składek nie podaje kodu tytułu dla zawieszonego
             # miesiąca (składki JDG zerowe), a program nie zgaduje kodu do pliku.
             raise NieprawidloweDaneError(
@@ -2644,20 +2649,24 @@ def zgloszenie_wspolnika(
         )
     okres = podatki_wspolnik.okres_do_zgloszenia(conn)
     if rodzaj in ("ZUA", "ZZA"):
-        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa.
-        if okres.tytul_skladek is None:
+        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa. Tytuł z miesiąca wpisu:
+        # zgłoszenie jest za dzień wpisu, a tytuł może się potem zmienić od innego miesiąca.
+        tytul_skladek = podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres.id, okres.obowiazuje_od)
+        if tytul_skladek is None:
             raise NieprawidloweDaneError(
                 "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
                 "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
                 kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
             )
     if rodzaj == "ZUA":
-        if okres.tytul_skladek != podatki_wspolnik.TYTUL_WSPOLNIK:
+        if tytul_skladek != podatki_wspolnik.TYTUL_WSPOLNIK:
             raise NieprawidloweDaneError(
                 "Przy tytule jdg składki społeczne płaci JDG, więc wspólnik zgłasza się tylko do ubezpieczenia "
                 "zdrowotnego: to ZZA, nie ZUA.",
                 kod="zus.zgloszenie_dane",
             )
+        # Zgłoszenie z emerytalnymi i rentowymi to obowiązek, którego przy etacie co najmniej minimalnym nie ma (art. 9 ust. 1).
+        podatki_skladki_spoleczne.wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, okres.obowiazuje_od)
         # Wniosek o dobrowolne chorobowe zaczyna się od `obowiazuje_od` (`zgloszenie_do_ubezpieczen` daje tam
         # `dobrowolne_chorobowe_od`), więc bierze odpowiedź obowiązującą w tym dniu. Ta sama funkcja liczy
         # chorobową w DRA za ten miesiąc (`_skladki_wspolnika`), więc wniosek i składka nie mogą się rozjechać.
@@ -2672,31 +2681,46 @@ def zgloszenie_wspolnika(
                 kod=podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA,
             )
         zakres = (*ZAKRES_WSPOLNIKA, "chorobowe") if chorobowa else ZAKRES_WSPOLNIKA
-        return zgloszenie_do_ubezpieczen(
+        wynik = zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
         )
+        conn.execute(
+            "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', ?)",
+            (okres.id, str(wynik.sciezka)),
+        )
+        return wynik
     if rodzaj == "ZZA":
-        if okres.tytul_skladek != podatki_wspolnik.TYTUL_JDG:
+        if tytul_skladek != podatki_wspolnik.TYTUL_JDG:
             raise NieprawidloweDaneError(
                 "Przy tytule wspólnika zgłasza się ZUA (składki społeczne i zdrowotna), nie ZZA.",
                 kod="zus.zgloszenie_dane",
             )
-        return zgloszenie_do_ubezpieczen(
+        wynik = zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZZA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",
             zakres=("zdrowotne",),
         )
+        conn.execute(
+            "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZZA', ?)",
+            (okres.id, str(wynik.sciezka)),
+        )
+        return wynik
     if okres.obowiazuje_do is None:
         raise NieprawidloweDaneError(
             "Okres wspólnika trwa, bo nie wpisano wykreślenia z KRS, więc nie ma ostatniego dnia do "
             "wyrejestrowania. Wpisz wykreślenie (`podatki wspolnik-zamknij --do`), a potem zgłoś ZWUA.",
             kod="zus.zgloszenie_tytul_trwa",
         )
-    return wyrejestrowanie_zwua(
+    wynik = wyrejestrowanie_zwua(
         cfg, conn, umowa_id=None, kod_przyczyny=kod_przyczyny, dzis=dzis,
         kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_do, klucz_pliku="wspolnik",
     )
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZWUA', ?)",
+        (okres.id, str(wynik.sciezka)),
+    )
+    return wynik
 
 
 def zgloszenie_zus(

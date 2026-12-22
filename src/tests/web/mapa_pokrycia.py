@@ -127,6 +127,8 @@ MAPA: dict[str, Wpis] = {
     "zamknij_wylaczenie": Wpis("faktury_zakup", "2"),
     "ustanie_wylaczenia": Wpis("faktury_zakup", "2"),
     "anuluj_przemieszczenie": Wpis("faktury_zakup", "2"),
+    "zapisz_dowod_przemieszczenia": Wpis("faktury_zakup", "2"),
+    "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -332,9 +334,11 @@ MAPA: dict[str, Wpis] = {
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
+    "wznow_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
     "zapisz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
     "zakoncz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "anuluj_zakonczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     "zapisz_doreczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
@@ -351,14 +355,20 @@ MAPA: dict[str, Wpis] = {
     "zapisz_pismo_organu": Wpis("korespondencja_urzedu", "5"),
     "zapisz_odbior_pisma": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_schemat": Wpis("korespondencja_urzedu", "5"),
+    "zapisz_mdr_otrzymano": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_stosowanie": Wpis("korespondencja_urzedu", "5"),
     "zapisz_przekazanie_mdr": Wpis("korespondencja_urzedu", "5"),
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    # Kartoteka płacowa (`/kartoteka-placowa/podstawa-etatu-zamknij`) woła tę samą funkcję; jej test HTTP też ma
+    # `@pokrywa_mutacje`, a mapa trzyma jeden ekran na funkcję.
+    "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "przywroc_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
@@ -368,7 +378,6 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_dane_zgloszenia_osoby": Wpis("kartoteka_placowa", "5"),
-    "dane_zgloszenia_osoby_stan": Wpis("kartoteka_placowa", "5"),
     "zapisz_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "zamknij_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "usun_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
@@ -411,6 +420,7 @@ MAPA: dict[str, Wpis] = {
     "usun_wpis_wspolnika": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
+    "usun_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
     "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
@@ -420,6 +430,8 @@ MAPA: dict[str, Wpis] = {
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    # Wynagrodzenie płatnika bez ujęcia w księgach oznaczone ręcznie: ten sam ekran co odnotowanie DRA.
+    "oznacz_wynagrodzenie_ujete_recznie": Wpis("dra_rca_platnika", "5c"),
     # Lista nieobecności DRA: usunięcie wpisu z roboczej listy i zasiłku ZUS przed złożeniem DRA.
     "usun_nieobecnosc_listy_plac": Wpis("dra_rca_platnika", "5c"),
     "usun_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
@@ -524,6 +536,8 @@ MAPA: dict[str, Wpis] = {
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
+    "popraw_okres_wspolnika": Wpis("podatki", "w3"),
+    "usun_okres_wspolnika": Wpis("podatki", "w3"),
     "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
     "ustaw_chorobowa_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),

@@ -43,7 +43,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
@@ -55,9 +55,13 @@ from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_w_zakresie_dzialalnosci,
+    tekst_po_zakonczeniu,
+    tekst_skladki_po_zakonczeniu,
+    zakonczenie_przed_okresem,
 )
 
 #: Odmowy silnika zaliczki/składki, które ekran pokazuje jako „nieznana”
@@ -353,6 +357,26 @@ def _wplaty_klientow(
     return tuple(gotowe), Skladnik.kwota_z(suma_vat), pominiete
 
 
+def _zaliczka_ryczaltu_kwartalu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Skladnik | None:
+    """Zaliczka ryczałtu za kwartał w miesiącu 3 po końcu działalności, `None`, gdy okres takiej zaliczki nie niesie.
+    Kwotę liczy ta sama usługa co Płatności, więc rezerwa i ekran pokazują tę samą liczbę."""
+    if int(okres[5:7]) % 3 != 0:
+        return None
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
+    if profil is None or profil.forma_opodatkowania != "ryczalt":
+        return None
+    if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        return None
+    try:
+        kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+            cfg, conn, rok=int(okres[:4]), kwartal=int(okres[5:7]) // 3, kurs_euro=None
+        )
+    except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+        return Skladnik.nieznana(str(blad))
+    return Skladnik.kwota_z(kwartalna.zaliczka)
+
+
 def _pit_i_zdrowotna_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -375,6 +399,29 @@ def _pit_i_zdrowotna_miesiaca(
                 "składkę zdrowotną płaci osoba fizyczna prowadząca "
                 "działalność, nie spółka"
             ),
+        )
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    if koniec_dzialalnosci is not None:
+        if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is None:
+            # Za miesiąc po końcu działalności PIT i składka to prawdziwe zero, nie brak wiedzy: nic nie należy.
+            zdanie = tekst_po_zakonczeniu(koniec_dzialalnosci, okres)
+            kwartalna = _zaliczka_ryczaltu_kwartalu(cfg, conn, okres)
+            if kwartalna is None:
+                return Skladnik.nie_dotyczy(zdanie), Skladnik.nie_dotyczy(zdanie)
+            return kwartalna, Skladnik.nie_dotyczy(tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres))
+        # Miesiąc 3 kwartału niesie zaliczkę za kwartał, a składki za ten miesiąc nie ma.
+        zdanie_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
+        try:
+            dane = uslugi_podatki.dane_zaliczki(
+                cfg, conn, koniec_dzialalnosci.strftime("%Y-%m")
+            ).wynik
+        except (PodatkiError, NieprawidloweDaneError) as blad:
+            if blad.kod not in _KODY_NIEZNANEJ:
+                raise
+            return Skladnik.nieznana(str(blad)), Skladnik.nie_dotyczy(zdanie_skladki)
+        return (
+            Skladnik.kwota_z(uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(dane)),
+            Skladnik.nie_dotyczy(zdanie_skladki),
         )
     try:
         podatki_profil.obowiazujacy(
@@ -550,13 +597,19 @@ def _zaliczka_miesiaca(
         if blad.kod != "podatki.brak_profilu":
             raise
         raise _NieznanaMiesiaca(str(blad)) from blad
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
     try:
-        wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
+        wynik = uslugi_podatki.dane_zaliczki(
+            cfg, conn, okres if koniec_dzialalnosci is None else koniec_dzialalnosci.strftime("%Y-%m")
+        ).wynik
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ:
             raise
         raise _NieznanaMiesiaca(str(blad)) from blad
-    return wynik.zaliczka_biezaca, wynik.skladka_zdrowotna
+    if koniec_dzialalnosci is None:
+        return wynik.zaliczka_biezaca, wynik.skladka_zdrowotna
+    # Miesiąc 3 kwartału po końcu (`_miesiace_zakresu`): zaliczka za kwartał, bez składki za ten miesiąc.
+    return uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(wynik), Decimal("0")
 
 
 class _NieznanaMiesiaca(Exception):
@@ -564,16 +617,21 @@ class _NieznanaMiesiaca(Exception):
     Treść idzie 1:1 do `Skladnik.powod` wiersza."""
 
 
-def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
-    """Miesiące roku `rok` włączone do należnych PIT/zdrowotnej: od
-    początku działalności (w roku rozpoczęcia) do `do_m` — miesiące
-    sprzed działalności nie istnieją dla silnika zaliczki. Rok wcześniejszy
-    niż rok rozpoczęcia daje pustą listę: należne zero jest wtedy faktem
-    (działalność nie istniała), nie brakiem wiedzy."""
+def _miesiace_zakresu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> list[str]:
+    """Miesiące roku `rok` włączone do należnych PIT/zdrowotnej: od początku działalności (w roku
+    rozpoczęcia) do `do_m`. Miesiące sprzed działalności nie istnieją dla silnika zaliczki. Rok wcześniejszy niż
+    rok rozpoczęcia daje pustą listę: należne zero jest wtedy faktem (działalność nie istniała), nie brakiem
+    wiedzy. Po końcu działalności zostaje tylko miesiąc 3 kwartału z zaliczką za kwartał: za pozostałe miesiące
+    po końcu silnik odmawia."""
     if cfg.data_rozpoczecia.year > rok:
         return []
     start = cfg.data_rozpoczecia.month if cfg.data_rozpoczecia.year == rok else 1
-    return [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
+    return [
+        okres
+        for okres in (f"{rok}-{m:02d}" for m in range(start, do_m + 1))
+        if zakonczenie_przed_okresem(cfg, okres) is None
+        or uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None
+    ]
 
 
 def _vat_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Decimal | None, str]:
@@ -728,7 +786,7 @@ def zestawienie_roczne(
         wybierz: Callable[[tuple[Decimal, Decimal]], Decimal],
     ) -> Skladnik:
         suma = Decimal("0")
-        for okres in _miesiace_zakresu(cfg, rok, do_m):
+        for okres in _miesiace_zakresu(cfg, conn, rok, do_m):
             try:
                 suma += wybierz(_zaliczka_miesiaca(cfg, conn, okres))
             except _NieznanaMiesiaca as blad:

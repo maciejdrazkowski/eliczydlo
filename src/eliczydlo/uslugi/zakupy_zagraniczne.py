@@ -36,7 +36,7 @@ from pathlib import Path
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -179,6 +179,7 @@ def _prawo_importu(
     dzien: date,
     usluga_zwolniona: bool | None,
     nieczynny: bool,
+    proporcja_szacunkowa: Decimal | None = None,
 ) -> prawo_odliczenia.Wybor:
     """Prawo, proporcja, źródło proporcji i udział importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
     zbędny i jest odmową; przy VAT wybór jest wymagany, a proporcja z art. 90 liczy się z roku
@@ -193,7 +194,16 @@ def _prawo_importu(
     if nieczynny:
         _odrzuc_odliczenie_nieczynnego(odliczenie)
         return prawo_odliczenia.Wybor("brak", None, None, None)
-    return prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, dzien.year)
+    return prawo_odliczenia.prawo_do_odliczenia(
+        conn, odliczenie, dzien.year, proporcja_szacunkowa=proporcja_szacunkowa
+    )
+
+
+def _opcjonalna_proporcja(tekst: str | None) -> Decimal | None:
+    """Proporcja szacunkowa (art. 90 ust. 8) jako ułamek, tak jak `--proporcja`; pusta to brak."""
+    if tekst is None or not tekst.strip():
+        return None
+    return parsuj_proporcje_ulamek(tekst)
 
 
 def _vat_nieodliczony_wg_prawa(podatek: Decimal, prawo: str | None, proporcja: str | None) -> Decimal:
@@ -343,7 +353,7 @@ def _proporcja_inna(zapisana: str | None, nowa: Decimal | None) -> bool:
 def _korekta_kosztu_po_zmianie(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
-    prawo: str,
+    prawo: str | None,
     proporcja: Decimal | None,
     *,
     miesiac: str,
@@ -402,6 +412,7 @@ def ustaw_odliczenie(
     odliczenie: str | None,
     rodzaj_zmiany: str | None = None,
     vat_zaksiegowany: str | None = None,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`).
@@ -451,7 +462,9 @@ def ustaw_odliczenie(
                 f"Brak faktury zakupu id={faktura_zakupu_id} z obowiązkiem podatkowym VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        prawo, proporcja, podstawa_czesciowego, udzial = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+        prawo, proporcja, podstawa_czesciowego, udzial = prawo_odliczenia.prawo_do_odliczenia(
+            conn, odliczenie, rok, proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa)
+        )
         zapisane_prawo, zapisana_proporcja = conn.execute(
             "SELECT prawo_do_odliczenia_importu, proporcja_odliczenia_importu FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
@@ -539,6 +552,7 @@ def _dodaj_towar_art17(
     stawka_vat: str | None,
     oswiadczenie_art17: bool | None,
     zaplata_calosc: bool | None,
+    proporcja_szacunkowa: str | None = None,
 ) -> WynikZakupuZagranicznego:
     """Dostawa towaru z art. 17 ust. 1 pkt 5 jako faktura spoza KSeF: koszt w KPiR i wpisy po obu
     stronach rejestru w jednej transakcji, tak jak przy imporcie usług. Pola usługowe (zwolnienie
@@ -571,7 +585,9 @@ def _dodaj_towar_art17(
             "więc pole zostaw puste.",
             kod=_KOD_ART17,
         )
-    prawo, proporcja, podstawa_czesciowego, udzial = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+    prawo, proporcja, podstawa_czesciowego, udzial = prawo_odliczenia.prawo_do_odliczenia(
+        conn, odliczenie, rok, proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa)
+    )
     zakup = towar_art17.przygotuj(
         numer_faktury=numer_faktury,
         nazwa_dostawcy=nazwa_dostawcy,
@@ -692,6 +708,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     tabela_nbp: str | None = None,
     kurs_vat: str | None = None,
     tabela_vat: str | None = None,
+    proporcja_szacunkowa: str | None = None,
     usluga_zwolniona: bool | None = None,
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
@@ -773,6 +790,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             stawka_vat=stawka_vat,
             oswiadczenie_art17=oswiadczenie_art17,
             zaplata_calosc=zaplata_calosc,
+            proporcja_szacunkowa=proporcja_szacunkowa,
         )
     if not (data_zaplaty or "").strip():
         raise NieprawidloweDaneError(
@@ -787,7 +805,12 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     dzien = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
     nieczynny = usluga_zwolniona is not True and _nieczynny_na(conn, dzien)
     prawo, proporcja, podstawa_czesciowego, udzial = _prawo_importu(
-        conn, odliczenie, dzien, usluga_zwolniona, nieczynny
+        conn,
+        odliczenie,
+        dzien,
+        usluga_zwolniona,
+        nieczynny,
+        _opcjonalna_proporcja(proporcja_szacunkowa),
     )
 
     zakup = import_uslug.przygotuj(

@@ -7,13 +7,15 @@ Test od strony właściciela: skutek w wierszu bazy i komunikat na wyjściu. Lic
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 def _config_spolka(katalog: Path) -> Path:
@@ -181,7 +183,7 @@ def test_cli_pozyczka_od_wspolnika_zwolniona_bez_pozycji(tmp_path: Path, capsys)
 
     kod = main(
         _argv(
-            plik, "pozyczka-wspolnika", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
             "--data", "2027-03-10", "--kwota", "20000",
         )
     )
@@ -203,8 +205,8 @@ def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsy
 
     kod = main(
         _argv(
-            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
-            "--data", "2027-03-10", "--kwota", "50000,50", "--podatnik-vat", "nie",
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "50000,50", "--oprocentowana", "nie",
         )
     )
 
@@ -214,33 +216,13 @@ def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsy
     assert "płaci wspólnik (art. 4 pkt 7" in wyjscie
 
 
-def test_cli_pozyczka_dla_wspolnika_bez_podatnika_vat_to_odmowa_bez_zapisu(tmp_path: Path, capsys) -> None:
+def test_cli_pozyczka_dla_wspolnika_oprocentowana_nie_podlega_pcc(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 
     kod = main(
         _argv(
-            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
-            "--data", "2027-03-10", "--kwota", "100000",
-        )
-    )
-
-    wyjscie = capsys.readouterr().out
-    assert kod == 1
-    assert "ODMOWA: Wpisz, czy spółka udziela pożyczki jako podatnik VAT" in wyjscie
-    conn = db.polacz(tmp_path / "dane" / "k.db")
-    try:
-        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
-    finally:
-        conn.close()
-
-
-def test_cli_pozyczka_dla_wspolnika_podatnik_vat_zwalnia_z_pcc(tmp_path: Path, capsys) -> None:
-    plik = _config_spolka(tmp_path)
-
-    kod = main(
-        _argv(
-            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
-            "--data", "2027-03-10", "--kwota", "100000", "--podatnik-vat", "tak",
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "100000", "--oprocentowana", "tak",
         )
     )
 
@@ -256,7 +238,7 @@ def test_cli_pozyczka_nieznany_kierunek_to_odmowa_bez_zapisu(tmp_path: Path, cap
     with pytest.raises(SystemExit):
         main(
             _argv(
-                plik, "pozyczka-wspolnika", "--kierunek", "kto_wie", "--wspolnik", "Wspólnik Pierwszy",
+                plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "kto_wie", "--wspolnik", "Wspólnik Pierwszy",
                 "--data", "2027-03-10", "--kwota", "20000",
             )
         )
@@ -269,6 +251,51 @@ def test_cli_pozyczka_nieznany_kierunek_to_odmowa_bez_zapisu(tmp_path: Path, cap
         conn.close()
 
 
+def test_cli_pozyczka_dla_wspolnika_bez_oprocentowania_odmawia_bez_zapisu(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "50000,50",
+        )
+    )
+
+    assert kod == 1
+    assert "ODMOWA: Podaj, czy pożyczka dla wspólnika jest oprocentowana" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_pozyczka_lista_i_usun_zostawia_slad_w_dzienniku(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    assert main(
+        _argv(
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "20000",
+        )
+    ) == 0
+    capsys.readouterr()
+
+    assert main(_argv(plik, "pozyczka-wspolnika", "lista")) == 0
+    assert "1: od_wspolnika, wspólnik Wspólnik Pierwszy, z 10.03.2027, 20000.00 zł" in capsys.readouterr().out
+
+    assert main(_argv(plik, "pozyczka-wspolnika", "usun", "--id", "1")) == 0
+    assert "Usunięto pożyczkę nr 1." in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
+        slad = conn.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'pozyczka_wspolnika' ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in slad] == [("pozyczka_wspolnika_wpis",), ("pozyczka_wspolnika_usuniecie",)]
+
+
 _POLECENIA_WSPOLNIKA = {
     "dywidenda": [
         "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
@@ -279,7 +306,7 @@ _POLECENIA_WSPOLNIKA = {
         "odsetki-wspolnika", "--wspolnik", "Wspólnik Pierwszy", "--kwota", "5000", "--wyplata", "2027-03-10",
     ],
     "pozyczka-wspolnika": [
-        "pozyczka-wspolnika", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+        "pozyczka-wspolnika", "dodaj", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
         "--data", "2027-03-10", "--kwota", "20000",
     ],
 }
@@ -304,3 +331,72 @@ def test_cli_wspolnik_u_jdg_to_odmowa_bez_zapisu(dwa_podmioty_jdg_i_spolka, caps
     finally:
         conn.close()
     assert zapisane == [0, 0, 0]
+
+
+def _okres_w_bazie(katalog: Path, *, nazwa: str, od: date, do: date) -> None:
+    conn = db.polacz(katalog / "dane" / "k.db")
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY), nazwa=nazwa, data_od=od, data_do=do,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_cli_dywidenda_podaje_okres_roku_obrotowego_innego_niz_kalendarzowy(tmp_path: Path, capsys) -> None:
+    """Pierwszy rok spółki 1.07.2026 do 30.06.2027 wpisany jako 2026. Uchwała 1.07.2027 jest dzień po końcu okresu,
+    więc zapis, a wyjście mówi, za jaki okres zapisano wypłatę."""
+    plik = _config_spolka(tmp_path)
+    _okres_w_bazie(tmp_path, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-07-01", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000", "--wyplata", "2027-07-15",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        wiersze = conn.execute("SELECT rok_obrotowy, pit_grosze FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(2026, 190000)]
+
+
+def test_cli_dywidenda_uchwala_w_dniu_konca_okresu_odmawia_z_okresem_i_nic_nie_zapisuje(
+    tmp_path: Path, capsys
+) -> None:
+    plik = _config_spolka(tmp_path)
+    _okres_w_bazie(tmp_path, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-06-30",
+            "--kwota", "10000", "--wyplata", "2027-06-30",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: Dywidenda za rok obrotowy 2026" in wyjscie
+    assert "od 01.07.2026 do 30.06.2027" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_dywidenda_rok_obrotowy_ma_opis_konca_roku_w_pomocy(capsys) -> None:
+    with pytest.raises(SystemExit) as koniec:
+        main(["place", "dywidenda", "--help"])
+    assert koniec.value.code == 0
+    tekst = " ".join(capsys.readouterr().out.split())
+    assert "rok, w którym kończy się rok obrotowy, np. 2026 dla roku od 1.07.2025 do 30.06.2026" in tekst

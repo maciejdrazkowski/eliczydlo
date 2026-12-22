@@ -3,7 +3,7 @@
 
 Odczyt: `polecenia.lista_umow_placowych`, `polecenia.stan_stop_wypadkowych` i `polecenia.lista_podstaw_etatu`.
 Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
-otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu i zgłoszenia ZUS w KEDU
+otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu (zapis i zamknięcie) i zgłoszenia ZUS w KEDU
 5.7 (ZUA, ZZA, ZWUA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
 rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi tylko w formularzu dodania, nigdy nie wraca
 w wyniku ani na stronę (tam wyłącznie zamaskowany).
@@ -409,6 +409,7 @@ def kartoteka_placowa(
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
+            "token_podstawa_etatu_zamknij": operacje.nowy_token(),
         },
     )
 
@@ -783,6 +784,39 @@ def podstawa_etatu_strona(
         operacja="podstawa_etatu_dodaj",
         odmowa_zwalnia_token=True,
         tytul="Dodanie podstawy z etatu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-zamknij")
+def zamknij_podstawe_etatu_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    miesiac_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    """Zamknięcie podstawy z etatu osoby z kartoteki: ta sama usługa co okno profilu i CLI `podatki podstawa-etatu-zamknij`."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ostatni miesiąc okna": miesiac_do})
+        return polecenia.zamknij_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie podstawy z etatu osoby nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_do=miesiac_do.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_zamknij",
+        odmowa_zwalnia_token=True,
+        tytul="Zamknięcie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

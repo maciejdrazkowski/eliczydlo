@@ -19,7 +19,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wezwanie as dokument_wezwania
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3, odtworz_z_bazy
-from eliczydlo.ksiegi import dziennik, osoba, plan_kont
+from eliczydlo.ksiegi import dekretacja, dziennik, osoba, plan_kont
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as rozr
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -307,6 +307,144 @@ def test_przygotuj_odmawia_gdy_zaplata_rozliczona_w_ksiegach_spolki(conn, cfg, t
     with pytest.raises(FakturyError) as blad_wystaw:
         _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
     assert blad_wystaw.value.kod == "wezwanie.oplacona"
+
+
+def _zasiej_ksiegi(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, int]:
+    """Dokument faktury, plan kont, okres, osoba odpowiedzialna i konto rozrachunkowe kontrahenta.
+    Zwraca (konto rozrachunkowe, identyfikator dokumentu)."""
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, kwota_brutto, sciezka, "
+        "zrodlo, encja_typ, encja_id) VALUES ('faktura_sprzedazy', 'FV/2026/7/1', '1111111111', '2026-06-10', "
+        "'1000.00', 'faktury/FV_2026_7_1.xml', 'wystawienie', 'faktura_sprzedazy', ?)",
+        (faktura_id,),
+    )
+    conn.commit()
+    plan_kont.zasiej_plan_kont(conn, obowiazuje_od=date(2026, 1, 1))
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    konto = rozr.zapewnij_konto_rozrachunkowe(
+        conn, nip="1111111111", obowiazuje_od=date(2026, 1, 1), konto_syntetyczne="200"
+    )
+    dokument_id = conn.execute(
+        "SELECT id FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    conn.commit()
+    return konto, dokument_id
+
+
+def _zaksieguj_sprzedaz(
+    conn: sqlite3.Connection, *, konto: str, dokument_id: int, kwota: Decimal
+) -> tuple[int, int]:
+    """Dekret sprzedaży (Wn konto rozrachunkowe, Ma 700) i jego otwarty rozrachunek.
+    Zwraca (identyfikator dekretu, identyfikator rozrachunku)."""
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 6, 10),
+        data_zaksiegowania=date(2026, 6, 10),
+        opis="Sprzedaż FV/2026/7/1",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", kwota),
+            PozycjaDekretu("700", "Ma", kwota),
+        ],
+        dokument_id=dokument_id,
+    )
+    zapis_faktury = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)
+    ).fetchone()[0]
+    rozrachunek_id = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=TERMIN)
+    conn.commit()
+    return dekret_id, rozrachunek_id
+
+
+def _zasiej_roz_z_zaliczka(conn: sqlite3.Connection, tmp_path: Path) -> tuple[int, str, int]:
+    """Faktura ROZ: rozrachunek sprzedaży 10 000,00 zł (7 000,00 zł reszty i 3 000,00 zł zaliczki),
+    zdjęty 3 000,00 zł dekretem rozliczenia zaliczek. Brutto faktury w bazie to reszta do zapłaty.
+    Zwraca (identyfikator faktury, konto rozrachunkowe, identyfikator rozrachunku)."""
+    faktura_id = _zasiej_fakture(conn, tmp_path, brutto="7000.00")
+    konto, dokument_id = _zasiej_ksiegi(conn, faktura_id)
+    _, rozrachunek_id = _zaksieguj_sprzedaz(
+        conn, konto=konto, dokument_id=dokument_id, kwota=Decimal("10000.00")
+    )
+    rozliczenie_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 6, 10),
+        data_zaksiegowania=date(2026, 6, 10),
+        opis="Rozliczenie zaliczek w fakturze FV/2026/7/1",
+        pozycje=[
+            PozycjaDekretu("201", "Wn", Decimal("3000.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("3000.00")),
+        ],
+    )
+    zapis_rozliczenia = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (rozliczenie_id, konto)
+    ).fetchone()[0]
+    rozr.rozlicz(
+        conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_rozliczenia, kwota=Decimal("3000.00")
+    )
+    conn.execute(
+        "INSERT INTO dekret_pomocniczy_faktury (dekret_id, faktura_id, rola) "
+        "VALUES (?, ?, 'rozliczenie_zaliczek')",
+        (rozliczenie_id, faktura_id),
+    )
+    conn.commit()
+    return faktura_id, konto, rozrachunek_id
+
+
+def test_przygotuj_roz_z_zaliczka_daje_wezwanie_na_reszte(conn, cfg, tmp_path):
+    """Rozliczenie zaliczek w fakturze ROZ nie jest zapłatą: zaliczka 3 000,00 zł jest częścią faktury,
+    a zapłaty reszty nie ma. Wezwanie na 7 000,00 zł, nie odmowa."""
+    faktura_id, _, _ = _zasiej_roz_z_zaliczka(conn, tmp_path)
+
+    propozycja = wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+
+    assert propozycja.zaleglosc == Decimal("7000.00")
+
+
+def test_przygotuj_roz_odmawia_gdy_reszta_zaplacona_gotowka(conn, cfg, tmp_path):
+    """Gotówka za resztę faktury ROZ zdejmuje rozrachunek zapisem spoza faktury, więc wezwanie byłoby
+    nieprawdziwe. Ręcznie: 7 000,00 zł gotówką zdjęte z rozrachunku 7 000,00 zł."""
+    faktura_id, konto, rozrachunek_id = _zasiej_roz_z_zaliczka(conn, tmp_path)
+    wplata_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 6, 30),
+        data_zaksiegowania=date(2026, 6, 30),
+        opis="Zapłata gotówką reszty",
+        pozycje=[
+            PozycjaDekretu("100", "Wn", Decimal("7000.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("7000.00")),
+        ],
+    )
+    zapis_wplaty = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (wplata_id, konto)
+    ).fetchone()[0]
+    rozr.rozlicz(conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_wplaty)
+    conn.commit()
+
+    with pytest.raises(FakturyError) as blad:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.oplacona"
+
+
+def test_przygotuj_po_stornie_i_ponownym_dekrecie_daje_wezwanie(conn, cfg, tmp_path):
+    """Storno dekretu domyka stary rozrachunek swoim zapisem, a ponowne zadekretowanie otwiera nowy.
+    Żadnej zapłaty nie ma, więc wezwanie na 1 000,00 zł. Odmowa wynikałaby ze stornowanego dekretu."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    konto, dokument_id = _zasiej_ksiegi(conn, faktura_id)
+    pierwszy_dekret, _ = _zaksieguj_sprzedaz(
+        conn, konto=konto, dokument_id=dokument_id, kwota=Decimal("1000.00")
+    )
+    dekretacja.stornuj_dekret(
+        conn,
+        dekret_id=pierwszy_dekret,
+        data_zaksiegowania=date(2026, 6, 20),
+        opis="Storno sprzedaży FV/2026/7/1",
+    )
+    conn.commit()
+    _zaksieguj_sprzedaz(conn, konto=konto, dokument_id=dokument_id, kwota=Decimal("1000.00"))
+
+    propozycja = wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+
+    assert propozycja.zaleglosc == Decimal("1000.00")
 
 
 def test_przygotuj_odmawia_bez_terminu_w_dokumencie(conn, cfg, tmp_path):

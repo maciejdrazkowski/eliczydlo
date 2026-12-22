@@ -674,7 +674,7 @@ def _p39_okresu(
     """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
     (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
     może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
-    albo po powrocie w trakcie kwartału, art. 99 ust. 4 i 5 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
+    albo po powrocie na miesiące, art. 99 ust. 3c–3e, 5 i 6 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
 
     Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
     nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
@@ -1015,19 +1015,25 @@ def _zbierz(
     # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
     zakup_przemieszczen: list[WierszZakupu] = []
-    for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
-        (okres,),
-    ).fetchall():
+    # WDT z przemieszczenia wykazuje się jak WDT z faktury (art. 42 ust. 12 i 14 ustawy o VAT): ze stawką 0 % w okresie
+    # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
+    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
+        conn, okres, kwartalny=kwartalny
+    )
+    odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
+    wnt_przemieszczen = [
+        (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
+        for p in conn.execute(
+            "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
+            (okres,),
+        ).fetchall()
+    ]
+    # Kolejność wierszy po id przemieszczenia, jak wcześniej (WDT i WNT w jednym ciągu).
+    for p, kwoty_sprzedazy in sorted([*wnt_przemieszczen, *wdt_przemieszczen], key=lambda para: para[0]["id"]):
         nazwa = (
             f"Przemieszczenie własnego towaru do {p['kraj']}"
             if p["rodzaj"] == "wdt"
             else f"Przemieszczenie własnego towaru z {p['kraj']}"
-        )
-        kwoty_sprzedazy = (
-            {"k_21": _dec(p["k_21"])}
-            if p["rodzaj"] == "wdt"
-            else {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])}
         )
         sprzedaz.append(
             WierszSprzedazy(
@@ -1439,7 +1445,8 @@ def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal
     if zobowiazanie is not None and Decimal(zobowiazanie[0]) != p_51:
         raise NieprawidloweDaneError(
             f"Obniżenie za {okres} liczy się z Z = {zobowiazanie[0]} zł, a P_51 wynosi {p_51} zł: wpis jest do "
-            "przeliczenia. Usuń go poleceniem obnizenie-usun i wpisz ponownie z bieżącą kwotą.",
+            "przeliczenia. Najpierw wygeneruj JPK za ten okres ponownie, bo zapisany P_51 może pochodzić z wcześniejszych "
+            "danych. Jeśli Z nadal się nie zgadza, usuń wpis poleceniem obnizenie-usun i wpisz go ponownie z bieżącą kwotą.",
             kod=KOD_OBNIZENIE_NIEAKTUALNE,
         )
     return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)

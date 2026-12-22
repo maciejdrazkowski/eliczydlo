@@ -32,8 +32,9 @@ przy przejściu z metody miesięcznej, V7M.
 
 W pliku V7M P_39 to P_62 najnowszej deklaracji przed okresem, z V7M albo z V7K
 za koniec kwartału (`jpk.dane._p62_poprzedniej_deklaracji`). Tak działa przejście
-z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót w trakcie kwartału
-(art. 99 ust. 5), bo wtedy poprzedni miesiąc nie ma deklaracji.
+z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót na miesiące (art. 99 ust. 3c–3e,
+5 i 6 ustawy o VAT: deklaracje miesięczne od pierwszego miesiąca kwartału, w którym zaszła
+przyczyna, albo następnego), bo ostatnia deklaracja przed okresem jest wtedy kwartalna.
 
 JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
 

@@ -715,10 +715,10 @@ class UzupelnijKursZakupuDialog(QDialog):
             )
         uklad.addWidget(QLabel(opis))
         self._nbp = QRadioButton("Pobierz kurs z NBP (ostatni dzień roboczy przed wystawieniem)")
-        self._reczny = QRadioButton("Wpisz kurs i tabelę z tabeli NBP")
+        self._reczny = QRadioButton("Wpisz kurs i tabelę z tabel NBP")
         self._nbp.setChecked(True)
-        # Ręczny wpis zapisuje kurs PIT, a ten jest już w fakturze, więc gdy brakuje tylko kursu VAT, zostaje NBP.
-        self._reczny.setEnabled(wiersz.kurs_nbp is None)
+        # Kurs PIT jest już w fakturze, gdy brakuje tylko kursu VAT: wtedy ręcznie wpisuje się tylko VAT.
+        self._pit_do_wpisu = wiersz.kurs_nbp is None
         uklad.addWidget(self._nbp)
         uklad.addWidget(self._reczny)
 
@@ -727,8 +727,14 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._pole_kurs.setPlaceholderText("kurs, np. 4,3100")
         self._pole_tabela = QLineEdit()
         self._pole_tabela.setPlaceholderText("tabela, np. 173/A/NBP/2026")
-        formularz.addRow("Kurs:", self._pole_kurs)
-        formularz.addRow("Tabela:", self._pole_tabela)
+        self._pole_kurs_vat = QLineEdit()
+        self._pole_kurs_vat.setPlaceholderText("kurs VAT, np. 4,3000 (gdy waluty nie ma w tabeli A)")
+        self._pole_tabela_vat = QLineEdit()
+        self._pole_tabela_vat.setPlaceholderText("tabela VAT, np. 173/B/NBP/2026")
+        formularz.addRow("Kurs PIT:", self._pole_kurs)
+        formularz.addRow("Tabela PIT:", self._pole_tabela)
+        formularz.addRow("Kurs VAT:", self._pole_kurs_vat)
+        formularz.addRow("Tabela VAT:", self._pole_tabela_vat)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(
@@ -742,23 +748,39 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._nbp.toggled.connect(self._odswiez)
         self._pole_kurs.textChanged.connect(self._odswiez)
         self._pole_tabela.textChanged.connect(self._odswiez)
+        self._pole_kurs_vat.textChanged.connect(self._odswiez)
+        self._pole_tabela_vat.textChanged.connect(self._odswiez)
         self._odswiez()
 
     def _odswiez(self, *_argumenty: object) -> None:
         reczny = self._reczny.isChecked()
-        self._pole_kurs.setEnabled(reczny)
-        self._pole_tabela.setEnabled(reczny)
-        gotowe = self.z_nbp() or bool(self.kurs() and self.tabela())
+        pit = reczny and self._pit_do_wpisu
+        self._pole_kurs.setEnabled(pit)
+        self._pole_tabela.setEnabled(pit)
+        self._pole_kurs_vat.setEnabled(reczny)
+        self._pole_tabela_vat.setEnabled(reczny)
+        # Gdy kurs PIT brakuje, ręczny wpis musi go podać; gdy jest, wystarczy kurs VAT.
+        if self._pit_do_wpisu:
+            gotowe_reczny = bool(self.kurs() and self.tabela())
+        else:
+            gotowe_reczny = bool(self.kurs_vat() and self.tabela_vat())
+        gotowe = self.z_nbp() or (reczny and gotowe_reczny)
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
 
     def z_nbp(self) -> bool:
         return self._nbp.isChecked()
 
     def kurs(self) -> str:
-        return self._pole_kurs.text().strip()
+        return self._pole_kurs.text().strip() if self._pit_do_wpisu else ""
 
     def tabela(self) -> str:
-        return self._pole_tabela.text().strip()
+        return self._pole_tabela.text().strip() if self._pit_do_wpisu else ""
+
+    def kurs_vat(self) -> str:
+        return self._pole_kurs_vat.text().strip()
+
+    def tabela_vat(self) -> str:
+        return self._pole_tabela_vat.text().strip()
 
 
 class ParametryZakupuZagranicznego(TypedDict):
@@ -783,6 +805,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     usluga_zwolniona: bool | None
     vat_do_kosztow: bool | None
     odliczenie: str | None
+    proporcja_szacunkowa: str | None
     opis: str | None
     towar_art17: bool
     stawka_vat: str | None
@@ -986,6 +1009,86 @@ class PrzemieszczenieDialog(QDialog):
             "opis": self._opis.text().strip(),
             "ilosc": self._ilosc.text().strip(),
         }
+
+
+class PrzemieszczenieDowodDialog(QDialog):
+    """Dowód wywozu WDT z przemieszczenia PRZED wywołaniem `polecenia.zapisz_dowod_przemieszczenia`: ta sama funkcja
+    co CLI i strona (reguła 4). Żadne pole nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dowód wywozu przemieszczenia")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Przed terminem deklaracji daje "
+                "0 %, po terminie program wykazuje go korektą."
+            )
+        )
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer WEW/RRRR/NNNN z komunikatu przemieszczenia")
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD: dzień, w którym dowód przyszedł")
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("np. numer CMR, MRN, potwierdzenie wywozu")
+        formularz.addRow("Numer przemieszczenia", self._numer)
+        formularz.addRow("Dzień otrzymania dowodu", self._data)
+        formularz.addRow("Opis dowodu", self._dokument)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz dowód")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_dowod_przemieszczenia`."""
+        return {
+            "numer": self._numer.text().strip(),
+            "data_otrzymania": self._data.text().strip(),
+            "dokument": self._dokument.text(),
+        }
+
+
+class PrzemieszczenieStawkaDialog(QDialog):
+    """Stawka krajowa WDT z przemieszczenia bez dowodu PRZED wywołaniem `polecenia.zapisz_stawke_przemieszczenia`:
+    ta sama funkcja co CLI i strona (reguła 4). Stawki nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Stawka krajowa przemieszczenia")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Stawka krajowa dla WDT z przemieszczenia, gdy dowodu wywozu nie ma (art. 42 ust. 12 ustawy o VAT). "
+                "Stawkę wpisuje się przy dokumencie, program jej nie zgaduje."
+            )
+        )
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer WEW/RRRR/NNNN z komunikatu przemieszczenia")
+        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")])
+        formularz.addRow("Numer przemieszczenia", self._numer)
+        formularz.addRow("Stawka krajowa", self._stawka)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz stawkę")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_stawke_przemieszczenia`."""
+        return {"numer": self._numer.text().strip(), "stawka_vat": self._stawka.currentData()}
 
 
 class CallOffZdarzenieDialog(QDialog):
@@ -1280,6 +1383,8 @@ class ZakupZagranicznyDialog(QDialog):
         self._kolumna.setCurrentIndex(self._kolumna.findData("15"))
         self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
         self._odliczenie = _combo_odliczenia_importu()
+        self._proporcja_szacunkowa = QLineEdit()
+        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji")
         self._opis = QLineEdit()
         self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
         self._stawka = QComboBox()
@@ -1319,6 +1424,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
+        formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
         formularz.addRow("", self._towar_art17)
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._potwierdz_art_28b)
@@ -1378,6 +1484,7 @@ class ZakupZagranicznyDialog(QDialog):
             "usluga_zwolniona": self._zwolniona.currentData(),
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
             "odliczenie": self._odliczenie.currentData(),
+            "proporcja_szacunkowa": self._proporcja_szacunkowa.text().strip() or None,
             "opis": self._opis.text().strip() or None,
             "towar_art17": self._towar_art17.isChecked(),
             "stawka_vat": self._stawka.currentData(),
@@ -1550,6 +1657,9 @@ class OdliczenieImportuDialog(QDialog):
         formularz = QFormLayout()
         self._odliczenie = _combo_odliczenia_importu()
         formularz.addRow("Prawo do odliczenia VAT:", self._odliczenie)
+        self._proporcja_szacunkowa = QLineEdit()
+        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji")
+        formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
         # Rodzaj zmiany jest potrzebny tylko, gdy zmiana wypada w innym miesiącu niż import. Pusty wybór to brak
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
@@ -1572,6 +1682,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def odliczenie(self) -> str | None:
         return self._odliczenie.currentData()
+
+    def proporcja_szacunkowa(self) -> str | None:
+        return self._proporcja_szacunkowa.text().strip() or None
 
     def rodzaj_zmiany(self) -> str | None:
         return self._rodzaj.currentData()

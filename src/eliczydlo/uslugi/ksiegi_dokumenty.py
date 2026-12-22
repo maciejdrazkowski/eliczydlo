@@ -100,6 +100,7 @@ from eliczydlo.faktury.wystaw import (
     WynikWystawienia,
 )
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
@@ -1394,9 +1395,10 @@ def zadekretuj_fakture_zakupu(
     brutto = _dec(faktura["brutto"])
     # Koszt należy do okresu wykonania, a nie wystawienia (art. 6 ust. 1 ustawy o rachunkowości). Faktura
     # wystawiona przed wykonaniem zostaje przy dniu wystawienia, bo dekret nie wyprzedza dowodu.
-    data_operacji = data_wystawienia
-    if faktura["data_wykonania"] is not None:
-        data_operacji = min(data_wystawienia, _data(faktura["data_wykonania"]))
+    data_operacji = ksef_widok.data_operacji_zakupu(
+        data_wystawienia,
+        None if faktura["data_wykonania"] is None else _data(faktura["data_wykonania"]),
+    )
     kurs: KursDekretu | None = None
     if str(faktura["waluta"]) != "PLN":
         dzien_operacji = _dzien_operacji_zakupu(faktura)
@@ -1919,6 +1921,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     http: httpx.Client | None = None,
     seria: Seria = "FV",
     zaliczki_ids: tuple[int, ...] = (),
+    zbycie_srodka_trwalego: bool = False,
 ) -> WynikWystawieniaIZadekretowania:
     """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
     DEKRET w dzienniku księgowań, rozrachunek z odbiorcą, zasilenie
@@ -1988,6 +1991,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             gtu=gtu,
             tp=tp,
             zaliczki_ids=zaliczki_ids,
+            zbycie_srodka_trwalego=zbycie_srodka_trwalego,
             http=http,
         )
 

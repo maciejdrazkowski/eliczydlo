@@ -26,6 +26,7 @@ import pytest
 
 import eliczydlo
 from eliczydlo.klienci import polecenia
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.kursy import nbp
 from eliczydlo.podatki import profil as podatki_profil
@@ -585,6 +586,36 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
 
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+@JDG
+def test_odliczenie_importu_przekazuje_proporcje_szacunkowa_od_czlowieka(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """Strona przekazuje proporcję szacunkową z pola formularza do usługi, tak samo jak CLI i okno.
+    Przed poprawką formularz jej nie miał, więc usługa dostawała `None` i nie było jak wybrać art. 90 ust. 8."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    wywolania: list[dict] = []
+    monkeypatch.setattr(
+        klienci_polecenia,
+        "ustaw_odliczenie_zakupu_zagranicznego",
+        lambda *_args, **kwargs: wywolania.append(kwargs),
+    )
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={
+            **_podstawa(csrf_sesji, "token-proporcja-szacunkowa-1"),
+            "faktura_id": "1",
+            "odliczenie": "proporcja-art90",
+            "proporcja_szacunkowa": "0,6",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert [w["proporcja_szacunkowa"] for w in wywolania] == ["0,6"]
 
 
 @SPOLKA
@@ -1803,6 +1834,75 @@ def test_anulowanie_przemieszczenia_na_stronie_zdejmuje_wpis_z_jpk(
         ustawienia,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.przemieszczenie.anulowanie'",
     ) == 1
+
+
+@pokrywa_mutacje("zapisz_dowod_przemieszczenia")
+@JDG
+def test_dowod_wywozu_przemieszczenia_na_stronie_zapisuje_sie_i_odmawia_drugiego(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    # Dzień programu ustawiony, bo dowód z datą 10.05.2027 nie może wyprzedzać zegara maszyny.
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 6, 1))
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
+    dowod = {
+        **_podstawa(csrf_sesji, "token-dowod-przemieszczenia"),
+        "numer": "WEW/2027/0001",
+        "data_otrzymania": "2027-05-10",
+        "dokument": "CMR 2027/0001",
+    }
+    odp = klient.post("/faktury-zakup/przemieszczenie/dowod", data=dowod)
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano dowód wywozu przemieszczenia WEW/2027/0001 z dnia 2027-05-10" in odp.text
+    assert wiersz(ustawienia, "SELECT data_otrzymania, dokument FROM dowod_wywozu_przemieszczenia") == (
+        "2027-05-10",
+        "CMR 2027/0001",
+    )
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'",
+    ) == 1
+
+    drugi = klient.post(
+        "/faktury-zakup/przemieszczenie/dowod",
+        data={**dowod, **_podstawa(csrf_sesji, "token-dowod-przemieszczenia-2")},
+    )
+    assert drugi.status_code == 400, drugi.text
+    assert "ma już dowód wywozu" in drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 1
+
+
+@pokrywa_mutacje("zapisz_stawke_przemieszczenia")
+@JDG
+def test_stawka_krajowa_przemieszczenia_na_stronie_zapisuje_sie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie/stawka",
+        data={
+            **_podstawa(csrf_sesji, "token-stawka-przemieszczenia"),
+            "numer": "WEW/2027/0001",
+            "stawka_vat": "23",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano stawkę krajową 23 % dla przemieszczenia WEW/2027/0001." in odp.text
+    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == ("23",)
+
+    zla = klient.post(
+        "/faktury-zakup/przemieszczenie/stawka",
+        data={
+            **_podstawa(csrf_sesji, "token-stawka-przemieszczenia-zla"),
+            "numer": "WEW/2027/0001",
+            "stawka_vat": "7",
+        },
+    )
+    assert zla.status_code == 400, zla.text
+    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == ("23",)
 
 
 @pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
