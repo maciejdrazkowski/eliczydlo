@@ -2561,7 +2561,12 @@ def domknij_rozrachunki_z_wyciagu(
                 continue
             rozrachunek_id, _konto = znaleziony
 
-            kwota = abs(pozycja.kwota)
+            # Ręczne rozliczenie tej wpłaty z `wyciag_pozycja_id` już zdjęło część przydziału. Domknięcie
+            # księguje więc tylko resztę, a nie całą pozycję drugi raz.
+            rozliczone_g = ksiegi_rozrachunki.rozliczone_z_pozycji(
+                conn, pozycja_id=pozycja.pozycja_id, encja_typ=encja_typ, faktura_id=faktura_id
+            )
+            kwota = abs(pozycja.kwota) - Decimal(rozliczone_g) / Decimal(100)
             rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
             # Rozrachunek rozliczony już ręcznie nie ma czego zdjąć. Bez tej odmowy `rozlicz` rzuca
             # wyjątek przy kwocie `None`, a dekret wpłaty zdjąłby drugi raz tę samą należność.
@@ -2573,6 +2578,17 @@ def domknij_rozrachunki_z_wyciagu(
                             f"Faktura {encja_typ} #{faktura_id} ma już rozliczony rozrachunek "
                             "(pozostało 0,00 zł). Wpłata z wyciągu nie ma czego zdjąć; sprawdź, "
                             "czy to nie druga zapłata tej samej należności."
+                        ),
+                    )
+                )
+                continue
+            if kwota <= 0:
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Cała kwota wpłaty na fakturę {encja_typ} #{faktura_id} została już rozliczona ręcznie "
+                            "z tej pozycji wyciągu. Nie ma czego księgować."
                         ),
                     )
                 )
@@ -2617,7 +2633,16 @@ def domknij_rozrachunki_z_wyciagu(
                 przydzial = None
                 if typ == "sprzedaz":
                     przydzial = _kwota_przydzialu(conn, pozycja_id=pozycja.pozycja_id, faktura_id=faktura_id)
-                if przydzial is not None and przydzial != int(powiazana["kwota_grosze"]):
+                uznane_inne = 0
+                if przydzial is not None:
+                    uznane_inne = ksiegi_rozrachunki.rozliczone_z_pozycji(
+                        conn,
+                        pozycja_id=pozycja.pozycja_id,
+                        encja_typ=encja_typ,
+                        faktura_id=faktura_id,
+                        pomin_zapis_id=int(powiazana["zapis_rozrachunkowy_id"]),
+                    )
+                if przydzial is not None and przydzial - uznane_inne != int(powiazana["kwota_grosze"]):
                     pominiete.append(
                         PominietaPozycja(
                             pozycja_id=pozycja.pozycja_id,

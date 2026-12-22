@@ -88,7 +88,8 @@ przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo 
 Rozdzielona wpłata (`wyciag_pozycja_przypisanie`) jest robotą osobno dla każdej faktury: jej przydział
 zdejmuje rozrachunek tej faktury. Domknięcie zapamiętuje dekret wpłaty w `wyciag_pozycja_dekret_wplaty`,
 więc po `ksiegi rozrachunki cofnij` ponowne domknięcie zdejmuje dług tym samym zapisem i nie księguje
-wpłaty drugi raz. Dopóki dekret wpłaty jest czynny, nie powstaje drugi. Po stornie dekretu nowe
+wpłaty drugi raz. Rozliczenie przydziału ręcznie (`ksiegi rozrachunki rozlicz` z `wyciag_pozycja_id`) zdejmuje jego
+kwotę z ciągu, więc domknięcie księguje tylko resztę przydziału. Dopóki dekret wpłaty jest czynny, nie powstaje drugi. Po stornie dekretu nowe
 domknięcie zapisuje nowy dekret, a jeśli stornowany dekret miał czynną różnicę kursową, odmawia
 do jej storna.
 

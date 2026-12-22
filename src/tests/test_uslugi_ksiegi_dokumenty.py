@@ -3207,3 +3207,70 @@ def test_domkniecie_pomija_pozycje_z_czynnym_dekretem_innej_faktury(
     assert f"storno dekretu {dekret_id}" in wynik.pominiete[0].powod
     assert _saldo_konta_grosze(conn, "130") == 123000
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_dekret_wplaty").fetchone()[0] == 1
+
+
+def test_reczne_rozliczenie_wplaty_rozdzielonej_ksieguje_tylko_reszte(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 3 recenzji W53. Wpłata 1230,00 zł rozdzielona na fakturę 1230,00 zł (przydział 123000 gr). Ręcznie
+    rozliczono 123,00 zł tej wpłaty na rozrachunku faktury (`ksiegi rozrachunki rozlicz` z `wyciag_pozycja_id`). Domknięcie
+    księguje tylko resztę przydziału: 1107,00 zł. Saldo konta 130 to 123,00 zł ręcznie plus 1107,00 zł z domknięcia,
+    czyli 1230,00 zł co do grosza. Bez poprawki domknięcie księgowało 1230,00 zł drugi raz: saldo 1353,00 zł.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    rozrachunek_id = conn.execute(
+        """
+        SELECT r.id
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ?
+        """,
+        (faktura_id,),
+    ).fetchone()[0]
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+            typ_zrodla, hash_pozycji, pewnosc_dopasowania
+        ) VALUES ('PL61109010140000071219812874', ?, '1230.00', 'Zapłata FV/2027/1',
+                  'wyciag.mt940', 'mt940', 'hash-reczne-3', 'pewne')
+        """,
+        (_ZAPLATA.isoformat(),),
+    )
+    pozycja_id = int(cur.lastrowid or 0)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 123000)",
+        (pozycja_id, faktura_id),
+    )
+    conn.commit()
+    wplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=Decimal("123.00")),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata ręczna za FV/2027/1",
+        nip=_NIP_ODBIORCY,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=wplata.zapis_rozrachunkowy_id,
+        kwota=Decimal("123.00"),
+        wyciag_pozycja_id=pozycja_id,
+    )
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_id]
+    assert [d.kwota for d in wynik.domkniete] == [Decimal("1107.00")]
+    assert wynik.pominiete == ()
+    assert _saldo_konta_grosze(conn, "130") == 123000
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == 0
+    assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []

@@ -887,6 +887,34 @@ def zgodnosc_z_ksiega(
 # ---------------------------------------------------------------------
 
 
+def rozliczone_z_pozycji(
+    conn: sqlite3.Connection,
+    *,
+    pozycja_id: int,
+    encja_typ: str,
+    faktura_id: int,
+    pomin_zapis_id: int | None = None,
+) -> int:
+    """Grosze, które rozliczenia rozrachunków tej faktury zdjęły z pozycji wyciągu: ręcznie z `wyciag_pozycja_id`
+    albo wcześniejszym domknięciem. Domknięcie księguje tylko resztę przydziału, więc tę kwotę od przydziału odejmuje.
+    `pomin_zapis_id` wyłącza rozliczenia własnego zapisu wpłaty, która jest już przypisana do tej faktury węzłem domknięcia."""
+    wiersz = conn.execute(
+        """
+        SELECT COALESCE(SUM(rr.kwota_grosze), 0)
+          FROM rozliczenie_rozrachunku AS rr
+          JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE rr.wyciag_pozycja_id = ?
+           AND dok.encja_typ = ? AND dok.encja_id = ?
+           AND (? IS NULL OR rr.zapis_id <> ?)
+        """,
+        (pozycja_id, encja_typ, faktura_id, pomin_zapis_id, pomin_zapis_id),
+    ).fetchone()
+    return int(wiersz[0])
+
+
 @dataclass(frozen=True)
 class PozycjaWyciaguDoRozliczenia:
     """Robota do zrobienia: pozycja wyciągu (albo przydział rozdzielonej wpłaty na jedną fakturę),
@@ -919,8 +947,9 @@ def pozycje_wyciagu_bez_rozliczenia(
     _ustaw_row_factory(conn)
     # Dwie drogi pozycji. Bez przydziału FK stoi na pozycji i wiersz dotyczy całej pozycji. Rozdzielona wpłata ma
     # FK = NULL i jeden wiersz `wyciag_pozycja_przypisanie` na fakturę; każdy przydział to osobna robota, bo każda
-    # faktura ma własny rozrachunek. Przydział jest zrobiony, gdy jego wpłata zdjęła rozrachunek tej faktury
-    # (powiązanie w `wyciag_pozycja_dekret_wplaty`). Kwota przydziału idzie tekstem w złotych, jak kwota pozycji.
+    # faktura ma własny rozrachunek. Przydział jest zrobiony, gdy rozliczenia rozrachunku tej faktury zdjęły całą jego
+    # kwotę: domknięciem albo ręcznie z `wyciag_pozycja_id` (`rozliczone_z_pozycji`). Kwota przydziału idzie tekstem
+    # w złotych, jak kwota pozycji.
     sql = """
         SELECT * FROM (
         SELECT w.id AS id, w.data_waluty AS data_waluty, w.kwota AS kwota, w.opis AS opis,
@@ -948,15 +977,17 @@ def pozycje_wyciagu_bez_rozliczenia(
                 SELECT 1 FROM zaliczka_ruch_wyciagu AS z
                  WHERE z.pozycja_id = w.id
            )
-           AND NOT EXISTS (
-                SELECT 1 FROM wyciag_pozycja_dekret_wplaty AS l
-                  JOIN rozliczenie_rozrachunku AS rr
-                    ON rr.wyciag_pozycja_id = l.pozycja_id
-                   AND rr.rozrachunek_id = l.rozrachunek_id
-                 WHERE l.pozycja_id = p.pozycja_id
-                   AND l.typ = 'sprzedaz'
-                   AND l.faktura_id = p.faktura_sprzedazy_id
-           )
+           AND p.kwota_grosze > COALESCE((
+                SELECT SUM(rr.kwota_grosze)
+                  FROM rozliczenie_rozrachunku AS rr
+                  JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
+                  JOIN zapis AS z ON z.id = r.zapis_id
+                  JOIN dekret AS d ON d.id = z.dekret_id
+                  JOIN dokument AS dok ON dok.id = d.dokument_id
+                 WHERE rr.wyciag_pozycja_id = p.pozycja_id
+                   AND dok.encja_typ = 'faktura_sprzedazy'
+                   AND dok.encja_id = p.faktura_sprzedazy_id
+           ), 0)
         ) AS s
          WHERE (? IS NULL OR s.data_waluty >= ?)
            AND (? IS NULL OR s.data_waluty <= ?)
