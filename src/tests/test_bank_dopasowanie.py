@@ -788,3 +788,36 @@ def test_tytul_przelewu_za_fakture_zakupu_odmawia_bez_numeru_ksef():
     z numerem KSeF nie da się złożyć: odmowa, nie tytuł bez numeru."""
     with pytest.raises(ValueError, match="nie ma numeru KSeF"):
         dop.tytul_przelewu_za_fakture_zakupu("", "F/1")
+
+
+def test_zatwierdz_dopasowanie_odmawia_zlego_kierunku_stanu_i_braku_faktury(conn):
+    wystawiona = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    robocza = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", status="robocza", pozycje=(("23", "1000.00", "230.00"),))
+    wyplata = _dodaj_pozycje(conn, kwota=Decimal("-500.00"), opis="wypłata")
+    wplyw = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wpłata")
+    for pozycja_id, faktura_id, kod in (
+        (wyplata, wystawiona, "bank.kierunek_platnosci"),
+        (wplyw, robocza, "bank.faktura_niewystawiona"),
+        (wplyw, 999, "bank.nieznana_faktura"),
+    ):
+        with pytest.raises(BankError) as blad:
+            dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+        assert blad.value.kod == kod
+    assert {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)} == {wyplata, wplyw}
+
+
+def test_numer_faktury_dostawcy_stoi_w_opisie_jako_calosc():
+    assert dop._caly_numer("1/12/2026", "zapłata FV 1/12/2026, dziękuję")
+    assert dop._caly_numer("1/12/2026", "FV1/12/2026")
+    for opis in ("FV 11/12/2026", "FV 1/12/20261", "FV 1/12/2026/A", "FV 5/1/12/2026"):
+        assert not dop._caly_numer("1/12/2026", opis), opis
+
+
+def test_dwie_takie_same_operacje_bez_salda_wchodza_obie_a_ponowny_import_nic_nie_dopisuje(conn):
+    pozycja = bank_model.PozycjaWyciagu(
+        rachunek_wlasny="PL0", data_waluty="2026-09-05", kwota=Decimal("-15.00"), opis="opłata",
+        zrodlo_pliku="wyciag.csv", typ_zrodla="csv",
+    )
+    assert len(bank_model.importuj(conn, [pozycja, pozycja]).zaimportowane) == 2
+    ponowny = bank_model.importuj(conn, [pozycja, pozycja])
+    assert (ponowny.zaimportowane, ponowny.pominiete_duplikaty) == ((), 2)

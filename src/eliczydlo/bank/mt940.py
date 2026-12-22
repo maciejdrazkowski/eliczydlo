@@ -98,7 +98,8 @@ _RE_61 = re.compile(
     r"(?P<referencja>[^/\n]*)"
     r"(?://(?P<referencja_dodatkowa>.*))?$"
 )
-_RE_IBAN = re.compile(r"\bPL\d{26}\b")
+#: Rachunek stoi też zaraz za numerem podpola (`~38PL...`), więc granicą są cyfry i litery, nie `\b`.
+_RE_IBAN = re.compile(r"(?<![A-Za-z])PL\d{26}(?!\d)")
 
 #: Tagi rozpoznawane jako istniejące, ale bez wpływu na listę pozycji.
 _TAGI_IGNOROWANE = frozenset({"13", "28", "28C", "34F", "64", "65", "NS"})

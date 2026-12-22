@@ -228,6 +228,7 @@ def zatwierdz_dopasowanie(
             kurs_platnosci=kurs_platnosci,
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
+            roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
         return eksportuj_wyciagi(cfg, conn)
 
@@ -707,7 +708,7 @@ def _wplata_do_dowiazania(
         "SELECT id, data_wplaty, kwota, okres FROM wplata WHERE wyciag_pozycja_id IS NULL AND rodzaj = ?",
         (rodzaj,),
     ).fetchall():
-        kwota_zgodna = parsuj_kwote(str(w["kwota"])) == kwota
+        kwota_zgodna = Decimal(str(w["kwota"])) == kwota
         data_zgodna = str(w["data_wplaty"]) in daty
         okres_zgodny = str(w["okres"]) == okres
         if kwota_zgodna and data_zgodna and okres_zgodny:

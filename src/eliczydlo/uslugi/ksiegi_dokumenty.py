@@ -768,7 +768,7 @@ def _kurs_zakupu_w_walucie(
     ):
         return KursDekretu(
             waluta=waluta,
-            kurs=parsuj_kwote(str(faktura["kurs_nbp"])),
+            kurs=Decimal(str(faktura["kurs_nbp"])),
             tabela=str(faktura["tabela_nbp"]),
             data_kursu=dzien_kursu_faktury,
             zrodlo="faktura",

@@ -27,7 +27,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -314,6 +314,16 @@ def wiersz_pozycji_z_kartoteki(conn: sqlite3.Connection, pozycja_id: int, ilosc:
     return wiersz_pozycji(pozycja, ilosc)
 
 
+def _liczba_zapisana(wartosc: object) -> Decimal:
+    """Liczba z planu albo szablonu: zapisał ją program jako `str(Decimal)`, a zepsuty zapis czyta `parsuj_kwote`,
+    które odmawia zdaniem dla człowieka."""
+    tekst = str(wartosc or "")
+    try:
+        return Decimal(tekst)
+    except InvalidOperation:
+        return parsuj_kwote(tekst)
+
+
 def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> PozycjaFaktury:
     """Wiersz formularza -> pozycja faktury, z tą samą konwersją napisów
     co formularz okna (`klienci.formularze_faktury` używa `parsuj_kwote`
@@ -323,9 +333,9 @@ def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> Pozycja
     try:
         return PozycjaFaktury(
             nazwa=_napis("nazwa", wiersz.get("nazwa"), maks=512),
-            ilosc=parsuj_kwote(str(wiersz.get("ilosc", ""))),
+            ilosc=_liczba_zapisana(wiersz.get("ilosc")),
             jm=_napis("jednostka miary", wiersz.get("jm"), maks=256),
-            cena_netto=parsuj_kwote(str(wiersz.get("cena_netto", ""))),
+            cena_netto=_liczba_zapisana(wiersz.get("cena_netto")),
             stawka_vat=str(wiersz.get("stawka_vat", "")),
             zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
         )

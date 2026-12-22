@@ -233,3 +233,28 @@ def test_wplata_za_korekte_numerem_fk_zdejmuje_tylko_korekte(conn, tmp_path):
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 10, 20))
     assert [f.numer for f in raport.nieoplacone_faktury] == ["FV/2026/2"]
     assert raport.wplaty_bez_faktury == ()
+
+
+def test_wplata_czesciowa_zostawia_reszte_do_zaplaty(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("300.00"), opis="rata")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="sprzedaz")
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.brutto, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1230.00"), Decimal("930.00"))
+    ]
+    assert "930.00 zł (reszta z 1230.00)" in rozrachunki.sformatuj_tekstowo(raport)
+
+    druga = _dodaj_pozycje(conn, kwota=Decimal("930.00"), opis="reszta", data_waluty="2026-09-20")
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="sprzedaz")
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
+def test_wplata_za_fakture_z_korekta_zamyka_oba_dokumenty(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("23", "-100.00", "-23.00"),), koryguje=faktura_id
+    )
+    pozycja = _dodaj_pozycje(conn, kwota=Decimal("1107.00"), opis="za fakture po korekcie")
+    dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
+    assert "FV/2026/1" not in [f.numer for f in rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury]

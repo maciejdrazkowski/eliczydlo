@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.faktury import odtworz as faktury_odtworz
 
 
@@ -43,6 +44,8 @@ class FakturaNieoplacona:
     numer: str
     nabywca_nazwa: str
     brutto: Decimal
+    #: Brutto pomniejszone o wpłaty częściowe z wyciągu.
+    do_zaplaty: Decimal
     #: Waluta faktury (kod ISO); suma w zł bierze tylko "PLN".
     waluta: str
     data_wystawienia: date
@@ -69,13 +72,27 @@ class RaportRozrachunkow:
     wplaty_bez_faktury: tuple[WplataBezFaktury, ...]
 
 
-def _oplacone_faktury_sprzedazy_ids(conn: sqlite3.Connection) -> set[int]:
-    conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT DISTINCT faktura_sprzedazy_id FROM wyciag_pozycja "
-        "WHERE faktura_sprzedazy_id IS NOT NULL"
+def _reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
+    """Kwota, której na fakturę jeszcze nie wpłacono, albo `None`, gdy jest opłacona. Należność to brutto
+    faktury z jej korektami bez własnej płatności, bo jedna wpłata zamyka je razem. Wpłata na rachunek w innej
+    walucie niż faktura ją zamyka: ile waluty pokryła, zapisano przy różnicy kursowej, a nie tutaj."""
+    brutto = _dec(faktura["brutto"])
+    wplaty = conn.execute(
+        "SELECT kwota, rachunek_wlasny FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (faktura["id"],)
     ).fetchall()
-    return {w["faktura_sprzedazy_id"] for w in wiersze}
+    if not wplaty:
+        return brutto
+    if any((waluta_wyciagu(conn, w["rachunek_wlasny"]) or faktura["waluta"]) != faktura["waluta"] for w in wplaty):
+        return None
+    korekty = conn.execute(
+        "SELECT brutto FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? "
+        "AND status IN ('przyjeta', 'wyslana', 'offline') "
+        "AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL)",
+        (faktura["id"],),
+    ).fetchall()
+    naleznosc = brutto + sum((_dec(k["brutto"]) for k in korekty), Decimal("0"))
+    reszta = naleznosc - sum((_dec(w["kwota"]) for w in wplaty), Decimal("0"))
+    return reszta if (reszta > 0) == (brutto > 0) and reszta != 0 else None
 
 
 def zbuduj_raport(
@@ -85,7 +102,6 @@ def zbuduj_raport(
     """Buduje raport rozrachunków na dany dzień — patrz docstring modułu
     dla zasad "opłacona = JOIN" i "termin z dokumentu faktury"."""
     conn.row_factory = sqlite3.Row
-    oplacone_ids = _oplacone_faktury_sprzedazy_ids(conn)
 
     faktury = conn.execute(
         "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia "
@@ -95,7 +111,8 @@ def zbuduj_raport(
 
     nieoplacone: list[FakturaNieoplacona] = []
     for f in faktury:
-        if f["id"] in oplacone_ids:
+        reszta = _reszta_do_zaplaty(conn, f)
+        if reszta is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
         try:
@@ -116,6 +133,7 @@ def zbuduj_raport(
                 numer=f["numer"],
                 nabywca_nazwa=f["nabywca_nazwa"] or "",
                 brutto=_dec(f["brutto"]),
+                do_zaplaty=reszta,
                 waluta=str(f["waluta"]),
                 data_wystawienia=data_wyst,
                 termin_platnosci=termin,
@@ -158,7 +176,10 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
     if not raport.nieoplacone_faktury:
         linie.append("  (brak)")
     for f in raport.nieoplacone_faktury:
-        kwota = f"{f.brutto:>12} {'zł' if f.waluta == 'PLN' else f.waluta}"
+        waluta = "zł" if f.waluta == "PLN" else f.waluta
+        kwota = f"{f.do_zaplaty:>12} {waluta}"
+        if f.do_zaplaty != f.brutto:
+            kwota += f" (reszta z {f.brutto})"
         # Para (termin, dni) jest pełna albo pusta z konstrukcji w
         # `zbuduj_raport`; sprawdzam oba pola, bo to osobne atrybuty.
         if f.termin_platnosci is None or f.dni_po_terminie is None:

@@ -110,3 +110,16 @@ def test_ponowienie_przy_dalszej_awarii_zostawia_wiersz(conn, tmp_path, monkeypa
     assert zapisane == []
     assert len(bledy) == 1
     assert _oczekujace(conn) != [], "wiersz z bajtami musi przetrwać kolejną awarię"
+
+
+def test_nowszy_zapis_tej_samej_sciezki_kasuje_starszy_oczekujacy(conn, tmp_path, monkeypatch):
+    """Ponowienie nie może przywrócić starej deklaracji na miejsce nowej."""
+    cel = tmp_path / "JPK.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, cel)
+    monkeypatch.undo()
+
+    zapisz_wpis_z_plikiem(conn, operacja="test", encja="test_plik", sciezka=cel, bajty=b"nowa tresc")
+    assert ponow_oczekujace(conn) == ([], [])
+    assert cel.read_bytes() == b"nowa tresc"

@@ -258,7 +258,7 @@ def parsuj(
 
         pozycje.append(
             PozycjaWyciagu(
-                rachunek_wlasny=rachunek_wlasny,
+                rachunek_wlasny=re.sub(r"[\s-]", "", rachunek_wlasny).upper(),
                 data_waluty=data_waluty,
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,

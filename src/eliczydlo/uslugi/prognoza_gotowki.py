@@ -752,8 +752,8 @@ def _naleznosci_prognozy(
             NaleznoscPrognozy(
                 numer=f.numer,
                 kontrahent=f.nabywca_nazwa,
-                brutto=f.brutto,
-                brutto_tekst=_kwota_w_walucie(f.brutto, f.waluta),
+                brutto=f.do_zaplaty,
+                brutto_tekst=_kwota_w_walucie(f.do_zaplaty, f.waluta),
                 waluta=f.waluta,
                 termin=f.termin_platnosci,
                 okno=_okno_terminu(f.termin_platnosci, na_dzien),

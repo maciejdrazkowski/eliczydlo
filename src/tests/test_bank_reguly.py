@@ -848,7 +848,8 @@ def _kontekst(opis: str):
 def test_tytul_goly_cit_i_pit_bez_okresu_nie_daje_rodzaju_wplaty():
     """Uwaga 3: CIT bez formularza to płatność z decyzji, nie zaliczka. Goly `PIT` bez
     okresu też nie daje rodzaju; `PIT` z okresem miesięcznym to zaliczka przy skali (test niżej)."""
-    for tytul in ("CIT 26M11", "PIT"):
+    assert bank_reguly._z_tytulu("CIT 26M11", podatek=True)[:2] == ("zaliczka_cit", "2026-11")
+    for tytul in ("CIT", "PIT"):
         assert bank_reguly._z_tytulu(tytul, podatek=True)[0] is None, tytul
     assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
 

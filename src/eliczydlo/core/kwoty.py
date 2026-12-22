@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from eliczydlo.bledy import NieprawidloweDaneError
 
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 _GROSZ = Decimal("0.01")
@@ -37,6 +38,10 @@ def kwota_groszy(grosze: int) -> Decimal:
     return Decimal(grosze) / 100
 
 
+#: Kropka i trzy cyfry po niezerowej części całkowitej („1.500”): tysiące albo ułamek, program nie zgaduje.
+_KROPKA_TYSIECY = re.compile(r"[-+]?[1-9]\d{0,2}\.\d{3}")
+
+
 def parsuj_kwote(tekst: str) -> Decimal:
     """Zamienia napis wpisany przez użytkownika na `Decimal`.
 
@@ -45,7 +50,7 @@ def parsuj_kwote(tekst: str) -> Decimal:
     tysięcy — wycinane przed parsowaniem, więc `"1 234,56"`,
     `"1 234,56"` i `"1234.56"` dają ten sam wynik. Cokolwiek
     innego (litery, więcej niż jeden przecinek/kropka, puste pole)
-    kończy się `NieprawidloweDaneError`.
+    kończy się `NieprawidloweDaneError`. Zapis „1.500” też: to 1500 albo 1,5.
     """
     if not isinstance(tekst, str):
         raise NieprawidloweDaneError(
@@ -59,11 +64,18 @@ def parsuj_kwote(tekst: str) -> Decimal:
     if not oczyszczony:
         raise NieprawidloweDaneError("Podaj kwotę — pole nie może być puste.", kod="kwoty.nieprawidlowa_kwota")
 
+    if _KROPKA_TYSIECY.fullmatch(oczyszczony):
+        raise NieprawidloweDaneError(
+            f"„{tekst}” można czytać na dwa sposoby. Tysiące wpisz bez kropki "
+            f"(„{oczyszczony.replace('.', '')}”), a ułamek z przecinkiem („{oczyszczony.replace('.', ',')}”).",
+            kod="kwoty.nieprawidlowa_kwota",
+        )
     oczyszczony = oczyszczony.replace(",", ".")
 
     wartosc: Decimal | None
     try:
-        wartosc = Decimal(oczyszczony)
+        # `Decimal` czyta też „1e5” i „1_000”, a to nie są zapisy kwoty.
+        wartosc = None if set(oczyszczony) & set("eE_") else Decimal(oczyszczony)
     except InvalidOperation:
         wartosc = None
     #: `Decimal` przyjmuje też „NaN” i „Infinity”; kwota ma być liczbą skończoną.

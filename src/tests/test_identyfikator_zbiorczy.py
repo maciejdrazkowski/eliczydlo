@@ -431,3 +431,15 @@ def test_faktura_spoza_ksef_odmawia_przed_wywolaniem_api(conn, bez_logowania):
 
     assert blad.value.kod == "ksef.zbiorcze_spoza_ksef"
     assert zapytania == []
+
+
+def test_cztery_numery_ksef_nie_mieszcza_sie_w_tytule(conn):
+    # „Za faktury KSeF: ” to 17 znaków, cztery numery po 35 i trzy separatory po 2 to 146, razem 163 ponad 140.
+    numery = [f"1111111111-20260901-ABCDEF12345{n}-0{n}" for n in range(1, 5)]
+    for numer in numery:
+        assert len(numer) == 35
+        _zasiej(conn, numer)
+    za_dlugi = przelew_zbiorczy.tytul_za_faktury(conn, numery)
+    assert za_dlugi.tytul == "" and "140 znaków" in za_dlugi.zdanie
+    # Trzy faktury: 17 + 105 + 4 = 126 znaków.
+    assert len(przelew_zbiorczy.tytul_za_faktury(conn, numery[:3]).tytul) == 126

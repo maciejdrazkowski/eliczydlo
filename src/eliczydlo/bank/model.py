@@ -169,9 +169,16 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
     conn.row_factory = sqlite3.Row
     nowe_id: list[int] = []
     pominiete = 0
+    # Bez salda i referencji dwie prawdziwe takie same operacje mają jeden klucz. Druga w tym samym pliku dostaje
+    # więc numer kolejny, a ponowny import tego pliku daje te same numery i nadal niczego nie dopisuje.
+    wystapienia: dict[str, int] = {}
     with transakcja(conn):
         for pozycja in pozycje:
             hash_pozycji = klucz_idempotencji(pozycja)
+            if pozycja.saldo_po is None and not pozycja.nr_referencyjny_banku:
+                numer = wystapienia[hash_pozycji] = wystapienia.get(hash_pozycji, 0) + 1
+                if numer > 1:
+                    hash_pozycji = hashlib.sha256(f"{hash_pozycji}|{numer}".encode()).hexdigest()
             istniejaca = conn.execute(
                 "SELECT id FROM wyciag_pozycja WHERE hash_pozycji = ?", (hash_pozycji,)
             ).fetchone()

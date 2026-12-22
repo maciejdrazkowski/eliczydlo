@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -510,6 +510,13 @@ def _wiele_faktur_ksef_w_przelewie(
     )
 
 
+def _caly_numer(numer: str, opis: str) -> bool:
+    """Czy `numer` stoi w opisie jako całość: `1/12/2026` nie jest częścią `11/12/2026` ani `1/12/2026/A`."""
+    return (
+        re.search(rf"(?<![0-9/])(?<![0-9A-Za-z]-){re.escape(numer)}(?![0-9A-Za-z])(?![/-][0-9A-Za-z])", opis) is not None
+    )
+
+
 def _dopasuj_zakup(
     conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
 ) -> Kandydat | None:
@@ -540,8 +547,13 @@ def _dopasuj_zakup(
     opis_fold = opis.casefold()
     silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
     for w in kandydaci:
-        numer_ok = bool(w["numer_faktury"]) and w["numer_faktury"].casefold() in opis_fold
-        nip_ok = bool(w["sprzedawca_nip"]) and w["sprzedawca_nip"] in opis
+        nip_ok = bool(w["sprzedawca_nip"]) and _caly_numer(w["sprzedawca_nip"], opis)
+        # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
+        numer_ok = (
+            bool(w["numer_faktury"])
+            and (nip_ok or len(w["numer_faktury"].strip()) > 3)
+            and _caly_numer(w["numer_faktury"].casefold().strip(), opis_fold)
+        )
         # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
         # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
         # ustrukturyzowaną (art. 108g ustawy o VAT).
@@ -784,6 +796,18 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
             if kwota == 0:
                 continue
             kandydat = dopasuj_pozycje(conn, p["id"])
+            if (
+                kandydat is not None
+                and kandydat.pewnosc == "pewne"
+                and kandydat.typ == "zakup"
+                and _brak_odpowiedzi_mpp(conn, p, kandydat.faktura_id)
+            ):
+                # Ta sama odmowa co w ręcznym zatwierdzeniu: program nie wie, czy zapłata poszła w MPP.
+                kandydat = replace(
+                    kandydat,
+                    pewnosc="niepewne",
+                    powod=f"{kandydat.powod}; faktura podlega MPP, a opis wyciągu nie mówi, jak zapłacono",
+                )
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
                 if kandydat.typ == "zakup":
@@ -898,6 +922,45 @@ def _ustal_zaplate_mpp(
     return 1 if odpowiedz else 0
 
 
+def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int) -> bool:
+    try:
+        _ustal_zaplate_mpp(conn, pozycja, faktura_id, None)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_odpowiedzi":
+            raise
+        return True
+    return False
+
+
+def _sprawdz_fakture_dopasowania(conn: sqlite3.Connection, typ: str, faktura_id: int, kwota: Decimal) -> None:
+    """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
+    Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę."""
+    if typ == "sprzedaz":
+        faktura = conn.execute(
+            "SELECT numer, brutto, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()
+    else:
+        faktura = conn.execute(
+            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status "
+            "FROM faktura_zakupu WHERE id = ?",
+            (faktura_id,),
+        ).fetchone()
+    if faktura is None:
+        raise BankError(f"Brak faktury o id={faktura_id}.", kod="bank.nieznana_faktura")
+    if faktura["status"] not in _STATUSY_FAKTURY_WYSTAWIONEJ:
+        raise BankError(
+            f"Faktura {faktura['numer']} nie jest wystawiona (stan: {faktura['status']}), więc nie ma czego opłacić.",
+            kod="bank.faktura_niewystawiona",
+        )
+    wplyw = (_dec(faktura["brutto"]) > 0) == (typ == "sprzedaz")
+    if (kwota > 0) != wplyw:
+        raise BankError(
+            f"Pozycja wyciągu na {kwota} to {'wpływ' if kwota > 0 else 'wypłata'}, a faktura {faktura['numer']} "
+            f"wymaga {'wpływu' if wplyw else 'wypłaty'}. Sprawdź numer faktury.",
+            kod="bank.kierunek_platnosci",
+        )
+
+
 def zatwierdz_dopasowanie(
     conn: sqlite3.Connection,
     pozycja_id: int,
@@ -907,6 +970,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
+    roznica_w_kpir: bool = True,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -924,15 +988,17 @@ def zatwierdz_dopasowanie(
 
     `typ` musi być `'sprzedaz'` albo `'zakup'` (jak `Kandydat.typ`) —
     inna wartość to błąd programisty (`ValueError`), sprawdzony tu
-    wprost, bo żadna kolumna bazy tego nie pilnuje. `faktura_id`
-    nieistniejące w tabeli docelowej złapie sam klucz obcy bazy
-    (`PRAGMA foreign_keys = ON`, `core.db.polacz`) — `IntegrityError`
-    zamiast cichego zapisu śmieciowej wartości."""
+    wprost, bo żadna kolumna bazy tego nie pilnuje. Fakturę, której nie ma,
+    niewystawioną albo o innym kierunku płatności odrzuca `_sprawdz_fakture_dopasowania`.
+
+    `roznica_w_kpir=False` podaje podmiot na księgach rachunkowych: różnicę kursową
+    rozlicza u niego domknięcie rozrachunków, a wpisu KPiR nie ma."""
     if typ not in ("sprzedaz", "zakup"):
         raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
 
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        _sprawdz_fakture_dopasowania(conn, typ, faktura_id, _dec(pozycja["kwota"]))
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
@@ -950,17 +1016,24 @@ def zatwierdz_dopasowanie(
         )
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
-        roznice_kursowe.zaksieguj_pare(
-            conn,
-            pozycja_id=pozycja_id,
-            faktura_id=faktura_id,
-            typ=typ,
-            kwota=_dec(pozycja["kwota"]),
-            data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
-            waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
-            kurs_platnosci=kurs_platnosci,
-            kwota_waluty=kwota_waluty,
-        )
+        if roznica_w_kpir:
+            roznice_kursowe.zaksieguj_pare(
+                conn,
+                pozycja_id=pozycja_id,
+                faktura_id=faktura_id,
+                typ=typ,
+                kwota=_dec(pozycja["kwota"]),
+                data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
+                waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+                kurs_platnosci=kurs_platnosci,
+                kwota_waluty=kwota_waluty,
+            )
+        elif kurs_platnosci is not None or kwota_waluty is not None:
+            raise BankError(
+                "W księgach rachunkowych różnicę kursową liczy domknięcie rozrachunków. Kursu i kwoty w walucie "
+                "nie podaje się przy przypisaniu płatności.",
+                kod="bank.roznica_w_ksiegach",
+            )
         dziennik.zapisz(
             conn,
             operacja="dopasowanie_platnosci_reczne",

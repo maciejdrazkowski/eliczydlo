@@ -20,12 +20,17 @@ _POLECENIE_POBRANIA = "ksef pull"
 
 @dataclass(frozen=True)
 class TytulZbiorczy:
+    #: Pusty, gdy numery KSeF nie mieszczą się w polu tytułu; `zdanie` mówi wtedy, co zrobić.
     tytul: str
     #: Identyfikator zbiorczy z KSeF, gdy obejmuje dokładnie te faktury. `None`, gdy
     #: tytuł niesie numery KSeF.
     identyfikator: str | None
     #: Zdanie dla człowieka: co trafiło do tytułu i co zrobić, żeby był identyfikator.
     zdanie: str
+
+
+#: Pole tytułu przelewu krajowego: 4 wiersze po 35 znaków.
+_TYTUL_MAKS_ZNAKOW = 140
 
 
 def tytul_za_faktury(conn: sqlite3.Connection, nr_ksef: Sequence[str]) -> TytulZbiorczy:
@@ -92,6 +97,16 @@ def tytul_za_faktury(conn: sqlite3.Connection, nr_ksef: Sequence[str]) -> TytulZ
         wiekszy = identyfikator
 
     tytul = "Za faktury KSeF: " + "; ".join(numery)
+    if len(tytul) > _TYTUL_MAKS_ZNAKOW:
+        return TytulZbiorczy(
+            tytul="",
+            identyfikator=None,
+            zdanie=(
+                f"Numery KSeF {len(numery)} faktur nie mieszczą się w tytule przelewu ({_TYTUL_MAKS_ZNAKOW} znaków). "
+                "Zapłać najwyżej trzy faktury jednym przelewem albo wygeneruj dla wszystkich identyfikator zbiorczy "
+                "poleceniem `ksef identyfikator-zbiorczy`."
+            ),
+        )
     if wiekszy is not None:
         zdanie = (
             f"Identyfikator zbiorczy {wiekszy} obejmuje inne faktury niż płacone, więc tytuł niesie "

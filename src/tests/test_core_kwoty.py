@@ -216,3 +216,14 @@ def test_kwota_slownie(kwota, slownie):
 def test_kwota_slownie_poza_zakresem_to_odmowa():
     with pytest.raises(ValueError, match="poza zakresem"):
         kwota_slownie(Decimal("1000000000000"))
+
+
+@pytest.mark.parametrize("tekst", ["1.500", "12.000", "-1.500", "1e5", "1_000"])
+def test_zapis_niejednoznaczny_albo_nieliczbowy_odmawia(tekst):
+    with pytest.raises(NieprawidloweDaneError):
+        parsuj_kwote(tekst)
+
+
+def test_trzy_miejsca_z_przecinkiem_i_ulamek_ponizej_jednosci_przechodza():
+    assert parsuj_kwote("1,500") == Decimal("1.5")
+    assert parsuj_kwote("0.125") == Decimal("0.125")

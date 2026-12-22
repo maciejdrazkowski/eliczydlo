@@ -77,6 +77,8 @@ def zapisz_wpis_z_plikiem(
             dane_po={**(dane_po or {}), "plik_wynikowy": opis_pliku},
             encja_id=encja_id,
         )
+        # Nowsza treść tej samej ścieżki zastępuje starszą: ponowienie zapisu nie może przywrócić starych bajtów.
+        conn.execute("DELETE FROM plik_oczekujacy WHERE sciezka = ?", (str(sciezka),))
         kursor = conn.execute(
             "INSERT INTO plik_oczekujacy (wpis_id, sciezka, bajty) VALUES (?, ?, ?)",
             (wpis_id, str(sciezka), sqlite3.Binary(bajty)),

@@ -122,7 +122,7 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     ten symbol. Goły `PIT` bez okresu nie daje rodzaju: wg rozporządzenia (Dz.U. 2026
     poz. 537, załącznik 2, pole 12 pkt 2) symbol bez formularza wpisuje się przy
     płatności z decyzji, postanowienia albo tytułu wykonawczego, a taka płatność nie
-    jest zaliczką. Goły `CIT` także nie daje rodzaju. `PIT 4R`, `PIT-38`, `CIT-6R`
+    jest zaliczką. Goły `CIT` także nie daje rodzaju, a `CIT` z okresem miesięcznym to zaliczka CIT. `PIT 4R`, `PIT-38`, `CIT-6R`
     to inne formularze. `DRA` i goły `VAT` nic nie wnoszą."""
     tokeny = _TOKEN.findall(_LACZNIKI_UNICODE.sub("-", tytul_znorm))
     klasy: set[str] = set()
@@ -136,6 +136,9 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
         ):
             klasy.add("zaliczka_pit")
         elif token == "cit-8" or (token == "cit" and nastepny == "8"):
+            klasy.add("zaliczka_cit")
+        elif token == "cit" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny):
+            # Tym symbolem program sam opisuje zaliczkę CIT w kodzie QR (`mikrorachunek.SYMBOL_ZALICZKA_CIT`).
             klasy.add("zaliczka_cit")
         elif token == "ppe" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny):
             # Zaliczka ryczałtu (wykaz MF, część II, Lp. 21). Kwartalny okres `RRKk` nie daje
