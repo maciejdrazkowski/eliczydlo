@@ -1,0 +1,210 @@
+"""Ponowienie wysyłki szkicu z zamkniętą próbą ze strony Faktur sprzedaży.
+
+Szkic, którego próba wysyłki została zamknięta jako nie doszła, wysyła się ponownie DOKŁADNIE tym samym XML
+(`faktury.wystaw.ponow_wysylke_zapisanej`). Strona zleca to przez kolejkę (rodzaj `ksef_ponow_wysylke`), jak
+dosyłkę. KSeF jest atrapą: uwierzytelnienie i wysyłka są podstawione, sieci nie ma.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from eliczydlo.bledy import KsefError
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.web import podsumowania_zadan
+from eliczydlo.worker import petla
+from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tekst_widoczny
+from tests.web.pomocnicze_miesiaca import wiersze
+
+TOKEN_PONOW = "token-ponow-0123456789abcdef"
+_NABYWCA_NIP = "1111111111"
+_NR_KSEF = "WEB-PONOW-KSEF-0001"
+
+
+class _ProcesZabityWTrakcieZadania(RuntimeError):
+    """Atrapa za zerwane połączenie po zapisie zamiaru wysyłki, przed poznaniem wyniku."""
+
+
+def _biala_lista(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "requestId": "WEB-PONOW-BL-1",
+                "requestDateTime": "2026-08-25T09:00:00",
+                "subject": {
+                    "name": "Gmina Testowa",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                    "accountNumbers": [],
+                },
+            }
+        },
+    )
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip=_NABYWCA_NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),
+        ),
+    )
+
+
+@pytest.fixture
+def wysylki(monkeypatch) -> list[bytes]:
+    """Każde żądanie wysyłki (bajty XML). Pierwsze pada zerwaniem, kolejne przyjmuje KSeF."""
+    zapisane: list[bytes] = []
+    monkeypatch.setattr(
+        ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
+    )
+
+    def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
+        zapisane.append(xml_bytes)
+        if len(zapisane) == 1:
+            raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
+        return ksef_wyslij.WynikWysylki(
+            session_ref="WEB-PONOW-SESJA",
+            nr_ksef=_NR_KSEF,
+            upo_ref=None,
+            upo_xml=None,
+            status_kod=200,
+            status_opis="OK",
+        )
+
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    return zapisane
+
+
+def _szkic_bez_proby(conn, cfg, monkeypatch) -> int:
+    """Szkic, którego logowanie padło przed zapisem zamiaru: nie ma żadnej próby."""
+    wstaw_rachunek_wlasny_domyslny(conn)
+
+    def _brak_sieci(*_a, **_k):
+        raise httpx.ConnectError("brak połączenia")
+
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", _brak_sieci)
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        with pytest.raises(KsefError):
+            faktury_wystaw.wystaw(
+                cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NABYWCA_NIP, tryb="online", srodowisko="test",
+                http=klient_bl,
+            )
+    return int(conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0])
+
+
+def _szkic_z_zamknieta_proba(conn, cfg, wysylki, monkeypatch) -> int:
+    """Pierwsza wysyłka pada bez wyniku, człowiek zamyka próbę jako nie doszła. Zwraca id faktury."""
+    wstaw_rachunek_wlasny_domyslny(conn)
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        with pytest.raises(_ProcesZabityWTrakcieZadania):
+            faktury_wystaw.wystaw(
+                cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NABYWCA_NIP, tryb="online", srodowisko="test",
+                http=klient_bl,
+            )
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+    ksef_rozstrzygnij.rozstrzygnij_recznie(
+        conn,
+        proba_id,
+        doszla=False,
+        uzasadnienie="sprawdzono w aplikacji KSeF: faktury nie ma",
+        potwierdzono=True,
+    )
+    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+
+
+def test_szkic_bez_proby_nie_ma_akcji_i_nie_zleca_wysylki(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    faktura_id = _szkic_bez_proby(baza_ksiegowa, ustawienia.cfg, monkeypatch)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+    assert strona.status_code == 200
+    assert "Ponów wysyłkę" not in tekst_widoczny(strona.text)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/ponow-wysylke",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOW, "potwierdzenie": "PONOW TEST FV/2026/1"},
+    )
+    assert odp.status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan") == [(0,)]
+
+
+def test_zamknieta_proba_pokazuje_akcje_i_bez_frazy_nic_nie_zleca(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+    assert "Ponów wysyłkę" in tekst_widoczny(strona.text)
+    assert "PONOW TEST FV/2026/1" in tekst_widoczny(strona.text)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/ponow-wysylke",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOW, "potwierdzenie": "tak"},
+    )
+    assert odp.status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan") == [(0,)]
+    assert len(wysylki) == 1, "bez potwierdzenia żadne żądanie nie wychodzi"
+
+
+@pokrywa_mutacje("ponow_wysylke_zapisanej")
+def test_ponowienie_przez_kolejke_wysyla_ten_sam_xml_bajt_w_bajt(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/ponow-wysylke",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOW, "potwierdzenie": "PONOW TEST FV/2026/1"},
+    )
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT rodzaj, parametry, stan FROM kolejka_zadan") == [
+        ("ksef_ponow_wysylke", f'{{"faktura_id": {faktura_id}}}', "oczekuje")
+    ]
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    assert len(wysylki) == 2
+    assert wysylki[1] == wysylki[0], "ponowienie musi wysłać bajt w bajt ten sam XML"
+    assert wiersze(
+        baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("przyjeta", _NR_KSEF)]
+    assert Path(wiersze(baza_ksiegowa, "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]).read_bytes() == wysylki[0]
+
+
+def test_podsumowanie_zadania_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal():
+    """Strona pokazuje id planu w `wystawiana` z wyniku ponowienia, z poleceniem CLI, a bez planu nie pokazuje nic."""
+    wynik = {
+        "numer": "FV/2026/1",
+        "status": "przyjeta",
+        "nr_ksef": _NR_KSEF,
+        "ostrzezenie_pliku_upo": None,
+        "ostrzezenia_bezpieczenstwa": [],
+        "plan_do_wznowienia": 7,
+    }
+    z_planem = " ".join(podsumowania_zadan.podsumuj("ksef_ponow_wysylke", {"wynik": wynik}))
+    assert "Plan cykliczny nr 7" in z_planem
+    assert "faktury plan wznow --id 7" in z_planem
+
+    bez_planu = " ".join(
+        podsumowania_zadan.podsumuj("ksef_ponow_wysylke", {"wynik": {**wynik, "plan_do_wznowienia": None}})
+    )
+    assert "Plan cykliczny" not in bez_planu

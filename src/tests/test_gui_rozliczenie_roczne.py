@@ -592,7 +592,7 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     roku: załącznik dostaje datę dokumentu z pytania okna, a
     `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku wyłącznie po
     `data_dokumentu`. Bez daty panel zostawałby pusty, a ponowne dodanie
-    kończyłoby się odmową duplikatu."""
+    kończyłoby się odmową duplikatu. Test podmienia `QInputDialog` na datę w roku panelu."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
@@ -647,6 +647,10 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         assert _liczba_dokumentow(sciezka_bazy) == 1
         assert wywolania_danych == [ROK, ROK]
         assert ekran._tabela_zalacznikow.rowCount() == 1
+        # Rejestracja z okna zapisuje plik pod nazwą z prefiksem skrótu SHA-256 (`<12 znaków>-nazwa`).
+        assert ekran._tabela_zalacznikow.item(0, 0).text().endswith(f"-{plik.name}")
+        assert ekran._tabela_zalacznikow.item(0, 1).text() == f"{ROK}-03-15"
+        assert ekran._pusty_zalaczniki.text() == ""
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -705,6 +709,42 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
         ][-1]
         assert "już jest" in komunikat.tytul.lower()
         assert _liczba_dokumentow(sciezka_bazy) == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+def test_zalacznik_bez_daty_dokumentu_pokazuje_uzupelnij_i_nie_rejestruje(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Pusta data dokumentu kończyła się po cichu: plik nie wchodził do rejestru i okno nie mówiło dlaczego.
+    Teraz okno pokazuje „Uzupełnij” i nie zleca rejestracji ani nie blokuje ekranu."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+        plik = tmp_path / "bez-daty.pdf"
+        plik.write_bytes(b"%PDF-1.4 bez daty")
+        monkeypatch.setattr(
+            ekran_modul.QFileDialog,
+            "getOpenFileName",
+            staticmethod(lambda *a, **k: (str(plik), "")),
+        )
+        monkeypatch.setattr(
+            ekran_modul.QInputDialog,
+            "getText",
+            staticmethod(lambda *a, **k: ("   ", True)),
+        )
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        ekran._przycisk_zalacznik.click()
+
+        assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+        assert zapadka_okien_bledu.statyczne[0].tekst.startswith("Uzupełnij: data dokumentu")
+        assert ekran._zajety is False
+        assert _liczba_dokumentow(sciezka_bazy) == 0
     finally:
         watek.zatrzymaj()
         watek.wait()

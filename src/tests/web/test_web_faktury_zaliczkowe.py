@@ -291,15 +291,20 @@ def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, ustawienia, forma_prawna):
+def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
     """ROZ z pustym polem terminu (opcjonalnym poza spółką) zleca zadanie, a nie odmawia napisem
-    „ma mieć typ str, a ma ''”. Pusty termin nie trafia do zadania, więc adapter czyta go jako brak."""
+    „ma mieć typ str, a ma ''”. Pusty termin nie trafia do zadania, więc adapter czyta go jako brak.
+    Zaliczka jest prawdziwa: numer nieistniejącej odmawia przed kolejką (`844e04dbf`)."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(
         csrf_sesji,
         rodzaj="ROZ",
         potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
-        zaliczki="ZAL/2026/1",
+        zaliczki=numer,
         termin="",
     )
 
@@ -309,7 +314,7 @@ def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, u
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(r, s) for r, s, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
     parametry = json.loads(zadania[0][2])
-    assert parametry["rodzaj"] == "ROZ" and parametry["zaliczki"] == "ZAL/2026/1"
+    assert parametry["rodzaj"] == "ROZ" and parametry["zaliczki"] == numer
     assert "termin" not in parametry
 
 
@@ -717,6 +722,9 @@ def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ust
         rodzaj="ROZ",
         zaliczki=numer,
         usluga_okresowa="tak",
+        usluga_art19a_ust3_4="tak",
+        okres_od="2026-09-01",
+        okres_do="2026-09-30",
     )
 
     bez_daty = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
@@ -730,4 +738,5 @@ def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ust
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry["pola"]["usluga_okresowa"] is True
+    assert parametry["pola"]["usluga_art19a_ust3_4"] is True
     assert parametry["pola"]["data_sprzedazy"] == "2026-09-30"

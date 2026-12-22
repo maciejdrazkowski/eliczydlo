@@ -282,6 +282,44 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 
 
 @JDG
+def test_formularz_zaksiegowania_ma_pola_korekty(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Formularz `/zaksieguj` niesie przyczynę korekty zakupu z KSeF i potwierdzenie oryginału spoza programu."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    (zaksieguj,) = re.findall(r'action="/faktury-zakup/1/zaksieguj".*?</form>', html, re.S)
+    assert 'name="przyczyna_korekty" value="blad_rachunkowy"' in zaksieguj
+    assert 'name="przyczyna_korekty" value="pozostale"' in zaksieguj
+    assert 'name="oryginal_spoza_programu" value="tak"' in zaksieguj
+    assert "korekta_bledu" not in html
+
+
+@SPOLKA
+def test_formularz_zadekretowania_nie_ma_pol_korekty(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Trasa `/zadekretuj` nie czyta pól korekty kosztu KPiR, więc nie ma ich w jej formularzu."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    (zadekretuj,) = re.findall(r'action="/faktury-zakup/1/zadekretuj".*?</form>', html, re.S)
+    assert 'name="przyczyna_korekty"' not in zadekretuj
+    assert 'name="oryginal_spoza_programu"' not in zadekretuj
+
+
+@JDG
+def test_oryginal_spoza_programu_na_zwyklym_zakupie_odmawia_bez_wpisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Potwierdzenie oryginału jest tylko dla korekty zakupu z KSeF (`kpir.potwierdzenie_nie_korekta`). Zwykła
+    faktura dostaje odmowę z komunikatem (400) i nic nie zapisuje."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, oryginal_spoza_programu="tak")
+    )
+    assert odp.status_code == 400 and "dotyczy tylko korekty zakupu z KSeF" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@JDG
 def test_zaksiegowanie_z_nieznana_przyczyna_korekty_to_400_i_nic_nie_zapisuje(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
@@ -307,7 +345,6 @@ def test_zaksiegowanie_zwyklej_faktury_z_przyczyna_korekty_odmawia_bez_zapisu(
     klient.post(
         "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, przyczyna_korekty="pozostale")
     )
-
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
     assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
 
@@ -437,6 +474,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "nazwa_dostawcy": "Dostawca Alfa Ireland, Limited",
         "kraj_dostawcy": "IE",
         "nr_vat_dostawcy": "IE1234567FA",
+        "adres_dostawcy": "Testowa 1, Dublin",
         "data_wystawienia": "2026-09-08",
         "data_wykonania": "2026-09-08",
         "data_zaplaty": "2026-09-08",

@@ -522,8 +522,20 @@ def test_a3_zmiana_formy_miedzy_latami_nie_odmawia_dla_calego_okresu(
 def test_a3_zmiana_formy_w_srodku_roku_docelowego_nadal_odmawia(
     conn: sqlite3.Connection, atrapa_2027
 ):
-    _profil(conn, "liniowy", date(2026, 7, 14))
-    _zmiana_formy(conn, "skala", date(2027, 2, 1))
+    # `zaplanuj_zmiane` nie przyjmuje zmiany liniowy→skala w środku roku (art. 9a PIT), więc stan z dwiema
+    # formami w 2027 zapisujemy wprost. Guard w `deklaracja.wylicz_narastajaco` ma działać także na taki stan.
+    for forma, od, do in (("liniowy", date(2026, 7, 14), date(2027, 1, 31)), ("skala", date(2027, 2, 1), None)):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=od,
+            obowiazuje_do=do,
+            forma_opodatkowania=forma,
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
     _remanenty(conn, 2026, 2027)
 
     with pytest.raises(PodatkiError):

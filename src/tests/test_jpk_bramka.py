@@ -381,6 +381,21 @@ def test_init_upload_bez_adresow_uploadu_to_odmowa_kontraktu(tmp_path):
         _wyslij(tmp_path, atrapa)
 
 
+@pytest.mark.parametrize(
+    "odpowiedz",
+    [httpx.Response(200, text="<html>strona proxy</html>"), httpx.Response(200, json=["nie", "obiekt"])],
+)
+def test_init_upload_2xx_bez_obiektu_json_to_nie_zgloszono(tmp_path, odpowiedz):
+    """2xx bez obiektu JSON to odpowiedź spoza kontraktu: FinishUpload nie doszedł, więc kod to
+    `nie_zgloszono`, a nie surowy wyjątek dekodowania ani `AttributeError` na liście."""
+    atrapa = AtrapaBramki(init=odpowiedz)
+
+    with pytest.raises(VatJpkError) as blad:
+        _wyslij(tmp_path, atrapa)
+
+    assert blad.value.kod == bramka.KOD_NIE_ZGLOSZONO
+
+
 def test_wiecej_adresow_niz_zadeklarowanych_czesci_to_odmowa(tmp_path):
     odp = _odpowiedz_init()
     import json as modul_json

@@ -317,6 +317,33 @@ def test_rozstrzygnij_zaplata_z_rachunku_pln_bierze_kwote_waluty_z_cli(repo, cap
     assert [Decimal(w[0]) for w in wpisy] == [Decimal("3.60")]
 
 
+def test_cofnij_brak_wraca_do_przejrzenia_i_odmawia_drugi_raz(repo, capsys):
+    """C015#6: `bank rozstrzygnij --brak-dopasowania`, potem `bank cofnij-brak --pozycja` zdejmuje wpis
+    (kod 0, pozycja nie ma wpisu w `wyciag_pozycja_bez_dopasowania`). Drugie cofnięcie to BŁĄD (kod 1)."""
+    _, pozycja_id = _przygotuj_pozycje_niepewna(repo)
+    assert _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--brak-dopasowania") == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "bank", "cofnij-brak", "--pozycja", str(pozycja_id))
+
+    assert kod == 0
+    assert "cofnięto" in capsys.readouterr().out
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wpis = conn.execute(
+            "SELECT 1 FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wpis is None
+
+    kod = _uruchom(repo, "bank", "cofnij-brak", "--pozycja", str(pozycja_id))
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
 def test_bez_daty_zlecenia_wypisuje_zaplate_a_ustaw_zlecenie_ja_zdejmuje(repo, capsys, tmp_path):
     """`bank bez-daty-zlecenia` wypisuje zapłatę za fakturę zakupu dopasowaną bez daty zlecenia. Po
     `bank zlecenie` lista jest pusta. Ten sam odczyt i ta sama usługa co okno i strona."""

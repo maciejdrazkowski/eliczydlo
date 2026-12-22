@@ -21,6 +21,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import db, zegar
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
@@ -125,6 +126,15 @@ def test_ostrzezenie_nie_zmienia_kwot_wpisu(conn, cfg, monkeypatch):
         "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac = '2026-08'"
     ).fetchone()[0]
     assert Decimal(kwota) == Decimal("1000.00")
+
+
+def test_przychod_odmawia_miesiaca_innego_niz_miesiac_zdarzenia(conn, cfg):
+    """Zdarzenie z 10.08.2026 wchodzi do 2026-08. Miesiąc 2026-09 podany przy tej dacie
+    wpisałby przychód do złego miesiąca (i do zaliczki za wrzesień). Odmowa przed zapisem."""
+    with pytest.raises(KpirError) as blad:
+        _przychod(conn, cfg, miesiac="2026-09")
+    assert blad.value.kod == "kpir.data_poza_miesiacem"
+    assert conn.execute("SELECT count(*) FROM kpir_wpis WHERE miesiac = '2026-09'").fetchone()[0] == 0
 
 
 def test_przychod_bez_dowodu_i_bez_faktury_odmawia_w_usludze(conn, cfg):

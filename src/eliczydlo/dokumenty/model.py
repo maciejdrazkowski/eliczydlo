@@ -139,7 +139,7 @@ def podobne(
         _z_wiersza(tuple(w))
         for w in conn.execute(
             f"SELECT {_KOLUMNY} FROM dokument "
-            "WHERE kontrahent_nip = ? AND numer_dokumentu = ? ORDER BY id",
+            "WHERE kontrahent_nip = ? AND TRIM(numer_dokumentu) = ? ORDER BY id",
             (kontrahent_nip, numer_dokumentu),
         )
     ]
@@ -283,6 +283,43 @@ def powiaz_z_encja(
         "UPDATE dokument SET encja_typ = ?, encja_id = ? WHERE id = ?",
         (encja_typ, encja_id, dokument_id),
     )
+
+
+#: Czy faktura zakupu ma ślad w księgach: status księgowania w KPiR, wpis KPiR, wiersz rejestru VAT, środek
+#: trwały albo czynny dekret. Dowód sam w sobie tego nie robi: `encja_typ`/`encja_id` na dokumencie znaczą tylko
+#: wskazanie, a pobranie z KSeF wiąże dokument od razu, przed księgowaniem.
+_ZAPIS_ZAKUPU_SQL = """
+    EXISTS (SELECT 1 FROM faktura_zakupu WHERE id = :id AND status_ksiegowania <> 'niezaksiegowana')
+    OR EXISTS (SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = :id)
+    OR EXISTS (SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = :id)
+    OR EXISTS (SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = :id)
+"""
+_ZAPIS_SPRZEDAZY_SQL = """
+    EXISTS (SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = :id)
+    OR EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = :id)
+"""
+#: Czynny dekret w księgach handlowych wiążący dokument z tą encją. Storno zdejmuje go bez zmiany dokumentu.
+_CZYNNY_DEKRET_SQL = """
+    EXISTS (
+        SELECT 1 FROM dokument dk JOIN dekret d ON d.dokument_id = dk.id
+         WHERE dk.encja_typ = :typ AND dk.encja_id = :id
+           AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
+"""
+
+
+def zapisany_w_ksiegach(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -> bool:
+    """Czy encja ma FAKTYCZNY zapis w księgach. Powiązanie (`encja_typ` na dokumencie) to tylko wskazanie.
+
+    Dwa dokumenty powiązane z jedną fakturą to jeden koszt, a dwa dokumenty wskazujące dwie zapisane faktury to
+    podwójny koszt. Stąd predykat pytający o zapis, nie o samo wskazanie. Dla typów bez własnego wpisu (wyciąg,
+    środek trwały, wpłata, umowa) liczy się tylko czynny dekret."""
+    czesci = [_CZYNNY_DEKRET_SQL]
+    if encja_typ == "faktura_zakupu":
+        czesci.append(_ZAPIS_ZAKUPU_SQL)
+    elif encja_typ == "faktura_sprzedazy":
+        czesci.append(_ZAPIS_SPRZEDAZY_SQL)
+    sql = "SELECT " + " OR ".join(f"({czesc})" for czesc in czesci)
+    return bool(conn.execute(sql, {"typ": encja_typ, "id": encja_id}).fetchone()[0])
 
 
 def odwiaz(conn: sqlite3.Connection, dokument_id: int) -> None:

@@ -360,9 +360,10 @@ def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(
 def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
 ):
-    # C120#4: us\u0142uga odmawia pozycji z przecinkiem w ilo\u015bci (\u201e2,5\u201d). Dialog spisu jest tworzony na nowo przy
-    # ka\u017cdym klikni\u0119ciu, wi\u0119c bez zapami\u0119tania tekst znika\u0142. R\u0119cznie: jedna pozycja \u201eTowar:2,5:kg:4:23:oba\u201d
-    # odrzucona przez `zakonczenie.spis_nieliczbowa`; kolejne otwarcie dialogu ma te same wiersze.
+    # C120#4: usługa odmawia pozycji z ilością, która nie jest liczbą („dwa”). Przecinek w ilości jest
+    # przyjmowany jak w formularzu remanentu, więc przecinkowa pozycja nie daje odmowy. Dialog spisu jest tworzony na
+    # nowo przy każdym kliknięciu, więc bez zapamiętania tekst znikał. Ręcznie: jedna pozycja
+    # „Towar:dwa:kg:4:23:oba” odrzucona przez `zakonczenie.spis_nieliczbowa`; kolejne otwarcie dialogu ma te same wiersze.
     cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
     conn = db.polacz(tmp_path / "test.db")
     try:
@@ -373,7 +374,7 @@ def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     ekran = _zbuduj_ekran(qtbot, cfg, watek)
     _czekaj_na_stan(qtbot, pomost_zadan, ekran)
 
-    wpisane = "Towar:2,5:kg:4:23:oba"
+    wpisane = "Towar:dwa:kg:4:23:oba"
     odmowy: list[BaseException] = []
     monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
@@ -391,7 +392,7 @@ def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
 
-    # Zapami\u0119tane wiersze po odmowie: kolejny dialog startuje z tekstem z pierwszej pr\u00f3by.
+    # Zapamiętane wiersze po odmowie: kolejny dialog startuje z tekstem z pierwszej próby.
     assert ekran._zakonczenie._spis_w_toku == ((wpisane,), False)
     kolejny = ekran_zakonczenia._DialogSpisu(ekran._zakonczenie, poprzednie=ekran._zakonczenie._spis_w_toku)
     assert kolejny._pozycje.toPlainText() == wpisane

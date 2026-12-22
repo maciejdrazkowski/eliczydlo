@@ -197,3 +197,27 @@ def test_rozliczenie_okresowe_z_data_sprzedazy_wpisuje_przychod_na_koniec_okresu
     finally:
         conn.close()
     assert [(m, d, Decimal(k)) for m, d, k in wpisy] == [("2026-10", "2026-10-31", Decimal("1000.00"))]
+
+
+def test_rozliczenie_z_ust3_4_przez_cli_zapisuje_flage_mimo_60_dni(jdg, capsys):
+    """`faktury rozliczenie --usluga-art19a-ust3-4` z okresem do 31.12.2026, wystawiona 28.09.2026 (94 dni przed
+    końcem okresu): art. 106i ust. 8 zdejmuje limit 60 dni, a flaga trafia do kolumny faktury ROZ."""
+    assert main([
+        "--config", str(jdg), "faktury", "zaliczka", "--rok", "2026", "--data", "2026-09-28",
+        "--kwota-zaplaty", "123.00", "--stawka", "23", "--data-otrzymania", "2026-09-28",
+        *_JDG_WSPOLNE,
+    ]) == 0
+    capsys.readouterr()
+    kod = main([
+        "--config", str(jdg), "faktury", "rozliczenie", "--rok", "2026", "--data", "2026-09-28",
+        "--zaliczka", "ZAL/2026/1", "--usluga-art19a-ust3-4", "--data-sprzedazy", "2026-12-31",
+        "--okres-od", "2026-10-01", "--okres-do", "2026-12-31",
+        *_JDG_WSPOLNE,
+    ])
+    assert kod == 0, capsys.readouterr().out
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        flaga = conn.execute("SELECT usluga_art19a_ust3_4 FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0]
+    finally:
+        conn.close()
+    assert flaga == 1

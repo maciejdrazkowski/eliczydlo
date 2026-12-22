@@ -58,6 +58,8 @@ class StanZakonczenia:
     wykaz_dotyczy: bool
     #: Czy wykaz spółki cywilnej wymaga kwoty wypłaconej wspólnikom, której program nie zna.
     wymaga_kwoty_wspolnikom: bool
+    #: Spółka cywilna nie płaci PIT, więc `zapisz_zakonczenie` ją odmawia. Datę zakończenia wpisuje się do configu.
+    spolka_cywilna: bool
 
 
 @dataclass(frozen=True)
@@ -202,6 +204,7 @@ def stan_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanZakoncz
         konsekwencje=konsekwencje_zakonczenia(cfg, conn, koniec) if koniec is not None else (),
         wykaz_dotyczy=uslugi_kpir.wykaz_zakonczenia_dotyczy(cfg),
         wymaga_kwoty_wspolnikom=uslugi_kpir.wykaz_wymaga_kwoty_wspolnikom(cfg),
+        spolka_cywilna=cfg.forma_prawna == "sp_cywilna",
     )
 
 

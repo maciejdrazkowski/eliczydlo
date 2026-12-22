@@ -374,12 +374,10 @@ def test_luka_w_ksiegach_roku_poprzedniego_odmawia_zamiast_zakladac_zera(tmp_pat
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
-    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2026 I poł.", data_od=date(2026, 1, 1), data_do=date(2026, 6, 30)
-    )
-    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
-    )
+    # Luka 01.07-31.12.2026 jest celowa: usługa `otworz_okres_obrotowy` jej nie przepuści (art. 3 ust. 1 pkt 9 UoR),
+    # więc okresy zakłada model.
+    okres_2026 = ksiegi_model.otworz_okres(conn, nazwa="2026 I poł.", data_od=date(2026, 1, 1), data_do=date(2026, 6, 30))
+    okres_2027 = ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,

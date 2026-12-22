@@ -95,6 +95,7 @@ from eliczydlo.bank.reguly import (
     Regula,
 )
 from eliczydlo.bank.salda import RozjazdSalda
+from eliczydlo.bledy import BankError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
@@ -137,6 +138,9 @@ _POL_ODRZUC = "bank_odrzucz_propozycje"
 _POL_DECYZJE = "bank_decyzje_propozycji"
 _POL_POMINIETE = "bank_pominiete_propozycje"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
+_POL_ROZDZIEL_ZAKUPU = "bank_rozdziel_zakupu"
+_POL_COFNIJ_ROZDZIAL_ZAKUPU = "bank_cofnij_rozdzial_zakupu"
+_POL_COFNIJ_BRAK = "bank_cofnij_brak"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
 _POL_REGULY = "bank_reguly"
@@ -561,6 +565,8 @@ class EkranBank(QWidget):
         self._stan: StanRozliczenia | None = None
         self._do_przejrzenia: tuple[WierszDoPrzejrzenia, ...] = ()
         self._pozycja_w_trakcie_rozstrzygania: int | None = None
+        # Rozdział zapłaty zakupu wysłany albo czekający na odpowiedź o MPP: (id pozycji, przydziały). Pusty, gdy nic nie trwa.
+        self._rozdzial_czeka: tuple[int, list[tuple[int, str]]] | None = None
         self._propozycje: tuple[PropozycjaWpisu, ...] = ()
         self._pominiete: tuple[PominietaPozycja, ...] = ()
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
@@ -687,6 +693,13 @@ class EkranBank(QWidget):
         self._przycisk_rozdziel.clicked.connect(self._rozdziel)
         self._przycisk_cofnij_przypisanie = QPushButton("Cofnij przypisanie…")
         self._przycisk_cofnij_przypisanie.clicked.connect(self._cofnij_przypisanie)
+        self._przycisk_cofnij_brak = QPushButton("Cofnij „brak dopasowania”…")
+        self._przycisk_cofnij_brak.clicked.connect(self._cofnij_brak)
+        self._przycisk_rozdziel_zakupu = QPushButton("Rozdziel zapłatę zakupu…")
+        self._przycisk_rozdziel_zakupu.setEnabled(False)
+        self._przycisk_rozdziel_zakupu.clicked.connect(self._rozdziel_zakupu)
+        self._przycisk_cofnij_rozdzial_zakupu = QPushButton("Cofnij rozdział zakupu…")
+        self._przycisk_cofnij_rozdzial_zakupu.clicked.connect(self._cofnij_rozdzial_zakupu)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -700,7 +713,10 @@ class EkranBank(QWidget):
         pasek_do_przejrzenia = QHBoxLayout()
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
         pasek_do_przejrzenia.addWidget(self._przycisk_rozdziel)
+        pasek_do_przejrzenia.addWidget(self._przycisk_rozdziel_zakupu)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_rozdzial_zakupu)
         pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_przypisanie)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_brak)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -981,6 +997,9 @@ class EkranBank(QWidget):
             _POL_ROZNICA_POPRAW,
             _POL_IMPORT_CSV,
             _POL_IMPORT_MT940,
+            _POL_ROZDZIEL_ZAKUPU,
+            _POL_COFNIJ_ROZDZIAL_ZAKUPU,
+            _POL_COFNIJ_BRAK,
             _POL_ZAPLATY_BEZ_DATY,
             _POL_DATA_ZLECENIA,
             _POL_ZAPLATY_BEZ_MPP,
@@ -1070,6 +1089,7 @@ class EkranBank(QWidget):
         self._stan = None
         self._do_przejrzenia = ()
         self._pozycja_w_trakcie_rozstrzygania = None
+        self._rozdzial_czeka = None
         self._propozycje = ()
         self._pominiete = ()
         self._decyzje = ()
@@ -1136,11 +1156,12 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_dopasowania(wynik)  # type: ignore[arg-type]
             self._pokaz()
-        elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL, _POL_COFNIJ_PRZYPISANIE):
+        elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL):
             self._ustaw_zajety(False)
             if isinstance(wynik, WynikRozstrzygniecia) and wynik.ostrzezenia:
                 QMessageBox.warning(self, "Rozstrzygnięcie pozycji", " ".join(wynik.ostrzezenia))
             self._po_rozstrzygnieciu()
+            # Zatwierdzenie zwraca wynik z uwagami kontroli zakupu; „brak dopasowania” nie zwraca nic.
             if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi:
                 QMessageBox.information(self, "Uwagi przy dopasowaniu", wynik.uwagi)
         elif id_polecenia == _POL_ROZLICZ:
@@ -1219,6 +1240,15 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             assert wynik is None or isinstance(wynik, str)
             self._po_cofnieciu(wynik)
+        elif id_polecenia == _POL_COFNIJ_PRZYPISANIE:
+            self._ustaw_zajety(False)
+            self._po_cofnieciu_przypisania()
+        elif id_polecenia == _POL_COFNIJ_BRAK:
+            self._ustaw_zajety(False)
+            self._po_cofnieciu_brak()
+        elif id_polecenia in (_POL_ROZDZIEL_ZAKUPU, _POL_COFNIJ_ROZDZIAL_ZAKUPU):
+            self._ustaw_zajety(False)
+            self._po_rozdziale_zakupu()
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1328,9 +1358,9 @@ class EkranBank(QWidget):
         self._przycisk_rozstrzygnij.setEnabled(
             bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
         )
-        self._przycisk_rozdziel.setEnabled(
-            bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
-        )
+        zaznaczona = bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
+        self._przycisk_rozdziel.setEnabled(zaznaczona)
+        self._przycisk_rozdziel_zakupu.setEnabled(zaznaczona)
 
 
     def _selekcja_propozycji_zmieniona(self) -> None:
@@ -1621,6 +1651,7 @@ class EkranBank(QWidget):
             zaplata.pozycja_id,
             opis=f"Znacznik MPP dla pozycji wyciągu #{zaplata.pozycja_id}.",
             zaplata_mpp=odpowiedz == QMessageBox.StandardButton.Yes,
+            faktura_id=zaplata.faktura_zakupu_id,
         )
 
     def _uzupelnij_roznice(self) -> None:
@@ -1736,6 +1767,133 @@ class EkranBank(QWidget):
             opis=f"Cofnięcie decyzji o pozycji wyciągu #{decyzja.pozycja_id}.",
         )
 
+    def _rozdziel_zakupu(self) -> None:
+        # Kwoty wpisuje właściciel jako `ID:KWOTA;...`, jak w `bank rozdziel-zakupu`. Sumę i resztę sprawdza usługa,
+        # okno tylko zbiera tekst.
+        indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
+            QMessageBox.warning(
+                self, "Rozdziel zapłatę zakupu", "Zaznacz wydatek na liście „do przejrzenia”, który chcesz rozdzielić."
+            )
+            return
+        wiersz = self._do_przejrzenia[indeksy[0].row()]
+        tekst, wpisano = QInputDialog.getText(
+            self,
+            "Rozdziel zapłatę zakupu",
+            f"Faktury zakupu i kwoty z wydatku #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1000,00; 13:230,00:",
+        )
+        if not wpisano:
+            return
+        przydzialy: list[tuple[int, str]] = []
+        for czesc in (c.strip() for c in tekst.split(";")):
+            if not czesc:
+                continue
+            id_txt, dwukropek, kwota = czesc.partition(":")
+            if not dwukropek or not id_txt.strip().isdigit():
+                QMessageBox.warning(
+                    self, "Rozdziel zapłatę zakupu", f"Przydział {czesc!r} ma postać ID:KWOTA, np. 12:1000,00."
+                )
+                return
+            przydzialy.append((int(id_txt), kwota.strip()))
+        if not przydzialy:
+            QMessageBox.warning(
+                self, "Rozdziel zapłatę zakupu", "Podaj przynajmniej jedną fakturę i kwotę, np. 12:1000,00."
+            )
+            return
+        self._rozdzial_czeka = (wiersz.pozycja_id, przydzialy)
+        self._wyslij_rozdzial(None)
+
+    def _wyslij_rozdzial(self, zaplata_mpp: bool | None) -> None:
+        # Odpowiedź o MPP idzie tylko z odpowiedzi właściciela; `None` znaczy, że usługa sama odmówi, gdy jest potrzebna.
+        if self._rozdzial_czeka is None:
+            return
+        pozycja_id, przydzialy = self._rozdzial_czeka
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZDZIEL_ZAKUPU,
+            polecenia.rozdziel_zaplate_zakupu,
+            pozycja_id,
+            opis=f"Rozdział wydatku #{pozycja_id} na {len(przydzialy)} faktur zakupu.",
+            przydzialy=przydzialy,
+            zaplata_mpp=zaplata_mpp,
+        )
+
+    def _cofnij_rozdzial_zakupu(self) -> None:
+        # Id wydatku wpisuje właściciel, bo rozdzielony wydatek nie ma wiersza w „do przejrzenia”.
+        pozycja_id, wpisano = QInputDialog.getInt(
+            self, "Cofnij rozdział zakupu", "Id wydatku z wyciągu:", 1, 1, 2_000_000_000
+        )
+        if not wpisano:
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć rozdział zakupu?",
+            f"Cofnąć rozdział wydatku #{pozycja_id} na faktury zakupu? Faktury wrócą do nieopłaconych.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ROZDZIAL_ZAKUPU,
+            polecenia.cofnij_rozdzial_zakupu,
+            pozycja_id,
+            opis=f"Cofnięcie rozdziału wydatku #{pozycja_id}.",
+        )
+
+    def _cofnij_brak(self) -> None:
+        # Id pozycji wpisuje właściciel, bo pozycja z rozstrzygnięciem „brak dopasowania” nie ma wiersza na tym ekranie.
+        pozycja_id, wpisano = QInputDialog.getInt(
+            self, "Cofnij „brak dopasowania”", "Id pozycji wyciągu:", 1, 1, 2_000_000_000
+        )
+        if not wpisano:
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć rozstrzygnięcie?",
+            f"Cofnąć rozstrzygnięcie „brak dopasowania” pozycji wyciągu #{pozycja_id}? Pozycja wróci do przejrzenia.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_BRAK,
+            polecenia.cofnij_brak_dopasowania,
+            pozycja_id,
+            opis=f"Cofnięcie rozstrzygnięcia „brak dopasowania” pozycji wyciągu #{pozycja_id}.",
+        )
+
+    def _po_cofnieciu_brak(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie „brak dopasowania”",
+            "Rozstrzygnięcie cofnięte — pozycja wróciła do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby ją zobaczyć na liście.",
+        )
+        self._pokaz()
+
+    def _po_rozdziale_zakupu(self) -> None:
+        # Rozdzielona pozycja znika z lokalnej listy „do przejrzenia”: odświeżenie z bazy tej listy nie zmienia.
+        if self._rozdzial_czeka is not None:
+            pozycja_id, _ = self._rozdzial_czeka
+            self._rozdzial_czeka = None
+            self._ustaw_do_przejrzenia(tuple(w for w in self._do_przejrzenia if w.pozycja_id != pozycja_id))
+        QMessageBox.information(
+            self,
+            "Rozdział zapłaty zakupu",
+            "Zmiana zapisana. Rozdzielony wydatek znika z listy „do przejrzenia”, a po cofnięciu na nią wraca.",
+        )
+        self._pokaz()
+
+    def _po_cofnieciu_przypisania(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie przypisania",
+            "Przypisanie cofnięte — pozycja wróciła do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby ją zobaczyć na liście.",
+        )
+        self._pokaz()
+
     def _po_cofnieciu(self, zdanie: str | None) -> None:
         tekst = "Decyzja cofnięta — pozycja wróciła do nierozliczonych."
         QMessageBox.information(
@@ -1843,11 +2001,40 @@ class EkranBank(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_ROZDZIEL_ZAKUPU and self._rozdzial_czeka is not None:
+            if isinstance(wyjatek, BankError) and wyjatek.kod == "bank.mpp_brak_odpowiedzi":
+                # Program nie zgaduje MPP: pytamy właściciela i ponawiamy ten sam rozdział z jego odpowiedzią.
+                odpowiedz = self._zapytaj_o_mpp_rozdzialu(str(wyjatek))
+                if odpowiedz is not None:
+                    self._wyslij_rozdzial(odpowiedz)
+                    return
+            self._rozdzial_czeka = None
         # Odmowa nic nie zmienia w bazie, więc pozycja zostaje na liście. Zapadka „w trakcie” zostaje
         # wyzerowana, bo inaczej następne udane polecenie zdjęłoby z listy pozycję, której nie dotyczyło.
         self._pozycja_w_trakcie_rozstrzygania = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zapytaj_o_mpp_rozdzialu(self, tekst: str) -> bool | None:
+        """Pytanie o MPP po odmowie `bank.mpp_brak_odpowiedzi`. `None`, gdy właściciel anuluje: bez wybranej odpowiedzi
+        rozdział się nie zapisuje, a przycisk „Anuluj” jest domyślny, więc Enter nie wybiera MPP za niego."""
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Rozdział zapłaty zakupu")
+        pytanie.setText(
+            f"{tekst}\n\nCzy zapłacono w MPP? Odpowiedź dotyczy całego przelewu i stosuje się ją tylko do faktur, "
+            "które jej wymagają."
+        )
+        przycisk_tak = pytanie.addButton("Tak, w MPP", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie, zwykłym przelewem", QMessageBox.ButtonRole.NoRole)
+        przycisk_anuluj = pytanie.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
+        pytanie.setDefaultButton(przycisk_anuluj)
+        pytanie.exec()
+        klikniety = pytanie.clickedButton()
+        if klikniety is przycisk_tak:
+            return True
+        if klikniety is przycisk_nie:
+            return False
+        return None
 
     # --- stan przycisków ---
 
@@ -1865,6 +2052,7 @@ class EkranBank(QWidget):
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
             self._przycisk_rozdziel.setEnabled(False)
+            self._przycisk_rozdziel_zakupu.setEnabled(False)
             self._przycisk_rozstrzygnij_salda.setEnabled(False)
             self._przycisk_zatwierdz.setEnabled(False)
             self._przycisk_odrzucz.setEnabled(False)
@@ -2082,11 +2270,21 @@ class EkranBank(QWidget):
         )
 
     def _cofnij_przypisanie(self) -> None:
-        """Cofnięcie przypisania pozycji wyciągu do faktury: numer pozycji z okna, ta sama usługa co CLI i strona."""
+        """Cofnięcie przypisania pozycji wyciągu do faktury: numer pozycji z okna, ta sama usługa co CLI i strona.
+        Id wpisuje właściciel, bo przypisana pozycja nie ma wiersza na tym ekranie. Potwierdzenie przed zapisem,
+        bo cofnięcie zmienia też KPiR (storno różnicy kursowej)."""
         pozycja, ok = QInputDialog.getInt(
             self, "Cofnij przypisanie", "Id pozycji wyciągu, której przypisanie cofasz:", 1, 1, 2147483647
         )
         if not ok:
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć przypisanie?",
+            f"Cofnąć przypisanie pozycji wyciągu #{pozycja} do faktury? Pozycja wróci do przejrzenia. "
+            "Różnica kursowa z KPiR dostanie storno w miesiącu pierwotnego wpisu.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
             return
         # Cofnięcie nie zdejmuje żadnej pozycji z listy „do przejrzenia”, więc nie może zostać zapadki
         # po poprzedniej, odrzuconej operacji (`_po_rozstrzygnieciu` zdjąłby z listy tamtą pozycję).

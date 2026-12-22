@@ -35,6 +35,9 @@ class _DzisiajPoKoncuRoku2025(date):
         return date(2026, 1, 15)
 
 
+_TERMINOWO = ",".join(f"{m:02d}:tak" for m in range(1, 13))
+
+
 def _config_spolka(katalog: Path) -> Path:
     (katalog / "dane").mkdir(exist_ok=True)
     plik = katalog / "config.toml"
@@ -247,7 +250,9 @@ def test_cli_zbuduj_wydruk_pokazuje_wiersz_6_z_listy(tmp_path: Path, capsys, mon
     monkeypatch.setattr(polecenia, "date", _DzisiajZaRokPodatkowy)
     wynik = tmp_path / "pit8ar-2026.xml"
 
-    kod = main(["--config", str(plik), "place", "pit8ar", "zbuduj", "--rok", "2026", "--plik", str(wynik)])
+    kod = main(
+        ["--config", str(plik), "place", "pit8ar", "zbuduj", "--rok", "2026", "--plik", str(wynik), "--terminowo", _TERMINOWO]
+    )
 
     assert kod == 0
     wyjscie = capsys.readouterr().out
@@ -285,7 +290,7 @@ def test_cli_zapisz_po_koncu_roku_zapisuje_plik_z_wierszem_17(tmp_path: Path, ca
         conn.close()
     monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku2025)
 
-    kod = main(["--config", str(plik), "place", "pit8ar", "zapisz", "--rok", "2025"])
+    kod = main(["--config", str(plik), "place", "pit8ar", "zapisz", "--rok", "2025", "--terminowo", "03:tak"])
 
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
