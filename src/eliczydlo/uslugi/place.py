@@ -2902,7 +2902,8 @@ def _licz_pozycje(
             art_41=umowa.rodzaj != "umowa_o_prace",
             kup_staly_przed=suma_miesiaca.kup_staly,
             pomniejszenie_przed=suma_miesiaca.pomniejszenie_pit2,
-            fp_podstawa_przed=suma_miesiaca.podstawa,
+            podstawa_przed_calosc=suma_miesiaca.podstawa,
+            fp_podstawa_przed=suma_miesiaca.podstawa_fp,
             fp_przed=suma_miesiaca.fp_fs,
             # Art. 83 ust. 1 obejmuje umowę o pracę i zlecenie (nie ryczałt, nie powołanie bez umowy o pracę).
             # Zwolnienie z art. 21 ust. 1 pkt 148 i 152–154 nie wyłącza obniżenia: ust. 2a tego przepisu
@@ -3196,6 +3197,7 @@ def dodaj_pozycje_listy_plac(
                 # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
                 ryczalt_zlecenia=wynik.ryczalt_zlecenia,
                 naleznosc_od_uczestnika=naleznosc,
+                zwolniona_fp=wynik.zwolniony_fp_fgsp,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
