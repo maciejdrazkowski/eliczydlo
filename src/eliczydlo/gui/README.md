@@ -237,7 +237,7 @@ połączenia, tylko do odczytu: …”, „Kopia mogła się zestarzeć, odświe
 30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Ten sam stan dostaje
 stopka pulpitu (`EkranPulpit.ustaw_stan_kopii`, napis z `stan_kopii.opis_zrodla`: „Źródło: kopia
 ksiąg z serwera z 14:05, rok 2026.” zamiast „lokalna baza programu”). Po pobraniu kopii
-na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`. Okno przekazuje go ekranom jako `KontekstPowloki.kopia_odswiezona`: ekran z danymi z kopii czyści się tak jak przy zmianie podmiotu i czyta od nowa.
+na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`. Okno przekazuje go ekranom jako `KontekstPowloki.kopia_odswiezona`: ekran z danymi z kopii nie czyści się: wybór, wpisane pola i operacja w toku zostają, a ekran czyta od nowa tylko to, co podał jako `na_odswiezenie_kopii`. Zmiana podmiotu czyści ekran jak dotąd.
 
 **Zapis.** Wątek wysyła z zapisem znacznik kopii, na której użytkownik zdecydował; serwer z
 nowszymi danymi odmawia (`kopia_nieaktualna`), a wątek pobiera nową kopię. Po udanym zapisie wątek

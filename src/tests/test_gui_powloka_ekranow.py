@@ -472,12 +472,12 @@ def test_watek_bez_powloki_odmawia_zamiast_stemplowac_podmiotem_z_konfiguracji(
 # --------------------------------------------------------------------
 
 
-def test_odswiezona_kopia_czysci_ekran_z_lista_jak_zmiana_podmiotu(
-    qtbot, cfg, watek, okno_z_powloka
+def test_odswiezona_kopia_nie_czysci_ekranu_tylko_czyta_od_nowa(
+    qtbot, cfg, watek, okno_z_powloka, monkeypatch
 ):
-    """Kopia z serwera zastępuje dane, na których stoi ekran. Po `kopia_odswiezona` okna ekran z
-    listą czyści się tak samo jak przy zmianie podmiotu, więc przycisk nie wysyła na widoku sprzed
-    odświeżenia. Kontrola pozytywna: przed sygnałem są dwa wiersze z odpowiedzi bieżącej kopii."""
+    """Kopia z serwera tego samego podmiotu nie czyści ekranu: wybór, pola i operacja w toku zostają.
+    Ekran podaje własne czytanie (`odswiez`), więc po `kopia_odswiezona` wysyła nowe zlecenie listy i
+    nadal pokazuje dane, aż przyjdzie odpowiedź. Kontrola pozytywna: dwa wiersze z odpowiedzi bieżącej kopii."""
     ekran = EkranSrodkiTrwale(cfg, watek, okno_z_powloka)
     atrapa = _AtrapaZleceniodawcy()
     ekran._kontekst.wyslij(atrapa, _POL_SRODKI, lambda: None)
@@ -485,9 +485,39 @@ def test_odswiezona_kopia_czysci_ekran_z_lista_jak_zmiana_podmiotu(
     assert ekran._model.rowCount() == 2, (
         "odpowiedź bieżącej kopii nie trafiła na ekran — kontrola pozytywna nie przechodzi"
     )
+    zlecone: list[object] = []
+    monkeypatch.setattr(
+        watek, "wykonaj", lambda id_polecenia, *args, **kwargs: zlecone.append(id_polecenia)
+    )
 
     okno_z_powloka.kontekst_powloki.kopia_odswiezona.emit()
 
-    assert ekran._model.rowCount() == 0, (
-        "odświeżenie kopii nie wyczyściło ekranu — dane sprzed kopii nadal widać i można je wysłać"
-    )
+    assert zlecone == [_POL_SRODKI], "po kopii ekran ma sam przeczytać listę, a nie wyczyścić się"
+    assert ekran._model.rowCount() == 2, "kopia tego samego podmiotu nie może czyścić ekranu"
+
+
+def test_ekran_zbudowany_bez_rodzica_wiaze_sie_przy_zleceniu_po_wpieciu_pod_okno(
+    qtbot, cfg, watek, okno_z_powloka
+):
+    """B3: `OknoGlowne` buduje ekrany bez rodzica i wpina je pod okno dopiero potem. Wiązanie ma się
+    ponawiać przy zleceniu, a nie zostać puste na zawsze. Przyłączenie podmiotu w oknie, które nastało przed
+    pierwszym zleceniem, ma więc wyczyścić ekran przy pierwszym zleceniu, a kolejna zmiana podmiotu też."""
+    ekran = EkranSrodkiTrwale(cfg, watek, None)
+    atrapa = _AtrapaZleceniodawcy()
+    ekran._kontekst.wyslij(atrapa, _POL_SRODKI, lambda: None)
+    ekran._wynik_gotowy(_POL_SRODKI, _srodki(2))
+    assert ekran._model.rowCount() == 2
+
+    ekran.setParent(okno_z_powloka)
+    okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+    assert ekran._model.rowCount() == 2, "przed pierwszym zleceniem ekran jeszcze nie wie o zmianie"
+
+    ekran._kontekst.wyslij(atrapa, _POL_SRODKI, lambda: None)
+
+    assert ekran._kontekst.entity_id == NIP_B
+    assert ekran._model.rowCount() == 0, "zmiana podmiotu przed wiązaniem nie wyczyściła ekranu"
+
+    ekran._wynik_gotowy(_POL_SRODKI, _srodki(1))
+    okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_A)
+    assert ekran._model.rowCount() == 0, "po związaniu zmiana podmiotu ma czyścić ekran jak dotąd"
+    assert ekran._kontekst.entity_id == NIP_A

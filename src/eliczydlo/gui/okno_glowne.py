@@ -1125,8 +1125,8 @@ class OknoGlowne(QMainWindow):
             self._ekran_kartoteka_placowa.odswiez()
 
     def _kopia_odswiezona(self) -> None:
-        """Kopia z serwera zastąpiła dane: ekrany czytające z kopii czyszczą się przez `PowlokaEkranu`,
-        a potem czytają od nowa. Sygnał idzie najpierw, żeby czyszczenie nie zjadło świeżych zleceń."""
+        """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekrany się nie czyścą; każdy, który ma co
+        czytać z kopii, robi to przez `PowlokaEkranu` (`na_odswiezenie_kopii`). Sygnał idzie przed odczytem pulpitu."""
         self.kontekst_powloki.kopia_odswiezona.emit()
         self._odswiez_dane()
 
