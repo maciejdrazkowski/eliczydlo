@@ -908,3 +908,84 @@ def test_storno_odpisu_zdejmuje_wiersz_zapisuje_wpis_ujemny_i_dziennik(klient, k
     )
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'") == 2
+
+
+def test_stawka_na_rok_tym_samym_tokenem_z_inna_stawka_to_nowy_zapis(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: inna stawka pod tym samym tokenem to nowy zapis na ten rok.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Maszyna", kst="803", wartosc="100000,00", stawka="14")
+    csrf = zaloguj(klient, zegar)
+    token = "token-stawki-dwa-0123456789abcdef"
+    rok = str(ROK + 1)
+
+    pierwsza = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="20", podstawa="szybki_postep"),
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+
+    druga = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="18", podstawa="szybki_postep"),
+    )
+    assert druga.status_code == 200, druga.text
+    stawki = [Decimal(s) for (s,) in baza_ksiegowa.execute("SELECT stawka FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek,))]
+    assert stawki == [Decimal("0.18")]
+
+
+def test_odmowa_podwyzszenia_bez_przypadku_zwalnia_token_i_poprawiona_stawka_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Podwyższenie bez przypadku z art. 22i ust. 2 odmawia przed zapisem, więc poprawiona stawka z tym samym tokenem ma się zapisać.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Maszyna", kst="803", wartosc="100000,00", stawka="14")
+    csrf = zaloguj(klient, zegar)
+    token = "token-stawki-zwolnij-0123456789abcdef"
+    rok = str(ROK + 1)
+
+    odmowa = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="20", podstawa=""),
+    )
+
+    assert odmowa.status_code == 409
+    assert "Podwyższenie stawki wymaga przypadku z art. 22i ust. 2" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_stawka_roku") == 0
+
+    poprawiona = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="20", podstawa="szybki_postep"),
+    )
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_stawka_roku") == 1
+
+
+def test_odmowa_nie_srodka_zwalnia_token_i_poprawiony_zakup_sie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zakup spoza listy środków to odmowa przed zapisem, więc poprawiony wybór z tym samym tokenem ma się wykonać.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=10, netto="12300.00", vat="2829.00", brutto="15129.00")
+    polecenia.zaksieguj_fakture_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        faktura,
+        kontekst=_kontekst(ustawienia),
+        miesiac=f"{ROK}-08",
+        srodek_trwaly=True,
+    )
+    csrf = zaloguj(klient, zegar)
+    token = "token-nie-srodek-zwolnij-0123456789"
+
+    odmowa = klient.post(
+        "/srodki-trwale/nie-srodek",
+        data=_dane(csrf, token=token, faktura_zakupu="999", uzasadnienie="materiał zużyty"),
+    )
+
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'") == 0
+
+    poprawiony = klient.post(
+        "/srodki-trwale/nie-srodek",
+        data=_dane(csrf, token=token, faktura_zakupu=str(faktura), uzasadnienie="materiał zużyty"),
+    )
+
+    assert poprawiony.status_code == 200, poprawiony.text[:200]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek' AND encja_id = ?", faktura) == 1
