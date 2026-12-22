@@ -183,8 +183,15 @@ poza `robocza` się nie zmieniły), cofa plan do `czeka` (`cofnij_wystawianie_pr
 wystawienie wznawia ten sam numer. Awaria po próbie wysyłki albo po zapisie faktury zostawia plan
 `wystawiana`, bo powtórka wystawiłaby drugą taką samą fakturę. Wznowienie (`faktury plan wznow --id`,
 okno i strona) najpierw pyta KSeF o numer tej faktury: doszła, to domyka księgi bez wysyłki; nie doszła,
-to plan wraca do `czeka` z tym samym numerem szkicu. Plan z fakturą w toku nie da się porzucić
+to szkic zostaje z tym samym numerem, a plan `wystawiana` czeka na ponowienie wysyłki (`faktury ponow-wysylke --id`),
+potem na wznowienie. Plan z fakturą w toku nie da się porzucić
 (`faktury plan odrzuc` odmawia), bo mogła już wyjść do KSeF.
+
+Szkic zamknięty poleceniem `faktury zamknij-szkic` (opis w `ksef/README.md`) przy wznowieniu daje plan `odrzucona`.
+Komunikat mówi, że szkic zamknięto po próbie, która nie doszła. Rozpoznanie idzie po wpisie dziennika
+`faktura_szkic_zamkniety` tej faktury, nie po powodzie. Z tego planu nie wystawi się drugiej faktury: `odrzucona` nie
+wraca do `czeka`, a szkic z próbą wysyłki tam nie wraca (`cofnij_plan_do_czeka`). Zastępczą wystawia się poleceniem
+`faktury wystaw ... --zastepuje NUMER`, z nowym numerem.
 
 Daty: `--data-wystawienia` nie rusza daty sprzedaży. Data przychodu w PIT to wcześniejsza z dat
 sprzedaży i wystawienia (art. 14 ust. 1c ustawy o PIT), a data sprzedaży trafia na fakturę
