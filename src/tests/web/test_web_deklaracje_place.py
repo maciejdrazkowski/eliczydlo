@@ -258,6 +258,35 @@ def test_wniosek_pit11_zla_data_to_komunikat_bez_wiersza(klient, konto, csrf_ses
     assert wiersze(ustawienia, "SELECT count(*) FROM wniosek_pit11") == [(0,)]
 
 
+@pokrywa_mutacje("zapisz_wniosek_pit11")
+def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_regula_roku(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Wypłata za 2026 jest, więc odmowę daje koniec roku, a nie brak wypłaty. Zegar 4.03.2027:
+    # wniosek z 3.03.2027 nie jest z przyszłości, zostaje tylko reguła roku (art. 42g ust. 1).
+    class _DzisiajPoWniosku(date):
+        @classmethod
+        def today(cls) -> date:
+            return date(2027, 3, 4)
+
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+    monkeypatch.setattr(uslugi_place, "date", _DzisiajPoWniosku)
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pit11/wniosek",
+        rok="2026",
+        pesel=PESEL_PRACOWNIK,
+        data_wniosku="2027-03-03",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "przychodzi po końcu 2026 r." in tekst_widoczny(odp.text)
+    assert "Informacja do" not in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM wniosek_pit11") == [(0,)]
+
+
 @pokrywa_mutacje("wystaw_pit11")
 def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
