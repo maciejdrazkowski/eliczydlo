@@ -495,8 +495,8 @@ def powiazane_wiersze(conn: sqlite3.Connection, okres_id: int) -> dict[str, int]
     Tabele wskazujące okres kluczem obcym czyta ze schematu (`PRAGMA foreign_key_list`), więc tabela dodana później
     z kluczem do okresu jest liczona bez zmiany tej funkcji. Wycena zobowiązań walutowych klucza nie ma: należy do
     okresu przez dzień bilansowy, a wycena bez różnicy nie ma też dekretów, więc jest liczona osobno. Okres z
-    czymkolwiek z tej listy (dekrety, zamknięcie, sprawozdanie, status roku poprzedniego, likwidacja, wycena)
-    nie zmienia się i nie znika."""
+    czymkolwiek z tej listy (dekrety, zamknięcie, sprawozdanie, likwidacja, wycena) nie zmienia się i nie znika;
+    wyjątkiem jest status roku poprzedniego (`_wymagaj_okres_bez_powiazan`)."""
     wynik: dict[str, int] = {}
     tabele = [
         str(wiersz[0])
@@ -531,12 +531,15 @@ def _wymagaj_okres_bez_powiazan(conn: sqlite3.Connection, okres: OkresObrotowy, 
             kod="ksiegi.okres_zamkniety_nie_do_zmiany",
         )
     powiazania = powiazane_wiersze(conn, okres.id)
+    # Status roku poprzedniego opisuje rok przed okresem, a nie jego daty, i nie ma polecenia, które go usuwa. Przy
+    # poprawie zostaje, a przy usunięciu okresu znika razem z nim ze śladem w dzienniku (`usun_okres`).
+    powiazania.pop("status_poprzedniego_roku", None)
     if powiazania:
         opis = ", ".join(f"{tabela} ({ile})" for tabela, ile in sorted(powiazania.items()))
         cofniecie = " Wycenę cofa `ksiegi wycena cofnij`." if "wycena_zobowiazania" in powiazania else ""
         raise KsiegiError(
             f"Okres „{okres.nazwa}” ma powiązane wiersze: {opis}. Okres z dekretami, sprawozdaniem, zamknięciem, "
-            "likwidacją, wyceną zobowiązań albo podanym statusem roku poprzedniego nie da się "
+            "likwidacją albo wyceną zobowiązań nie da się "
             f"{czynnosc}. Bez takich wierszy okres można poprawić albo usunąć.{cofniecie}",
             kod="ksiegi.okres_ma_powiazania",
         )
@@ -707,7 +710,7 @@ def usun_okres(conn: sqlite3.Connection, okres_id: int) -> None:
     """Usuwa okres bez dekretów i powiązań. Dziennik dostaje stan przed usunięciem.
 
     Odmawia, gdy okres jest zamknięty albo ma powiązane wiersze, oraz gdy leży między dwoma okresami: usunięcie
-    zostawiłoby dni bez okresu między nimi."""
+    zostawiłoby dni bez okresu między nimi. Podany status roku poprzedniego znika razem z okresem i jest w dzienniku."""
     with transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         _wymagaj_okres_bez_powiazan(conn, okres, "usunąć")
@@ -719,19 +722,28 @@ def usun_okres(conn: sqlite3.Connection, okres_id: int) -> None:
                 "okresu między nimi. Popraw jego daty zamiast go usuwać.",
                 kod="ksiegi.okres_dziura",
             )
+        dane_przed = _dane_okresu(
+            okres.nazwa,
+            okres.data_od,
+            okres.data_do,
+            okres.pierwszy_po_zmianie_roku,
+            okres.poczatek_roku_obrotowego,
+            okres.podstawa_zamkniecia,
+        )
+        status = conn.execute(
+            "SELECT kategoria, osoba, dzien FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_id,)
+        ).fetchone()
+        if status is not None:
+            dane_przed["status_poprzedniego_roku"] = {
+                "kategoria": status[0], "osoba": status[1], "dzien": status[2]
+            }
+            conn.execute("DELETE FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_id,))
         core_dziennik.zapisz(
             conn,
             operacja="usuniecie_okresu_obrotowego",
             encja="okres_obrotowy",
             encja_id=okres_id,
-            dane_przed=_dane_okresu(
-                okres.nazwa,
-                okres.data_od,
-                okres.data_do,
-                okres.pierwszy_po_zmianie_roku,
-                okres.poczatek_roku_obrotowego,
-                okres.podstawa_zamkniecia,
-            ),
+            dane_przed=dane_przed,
         )
         conn.execute("DELETE FROM okres_obrotowy WHERE id = ?", (okres_id,))
 

@@ -2004,6 +2004,7 @@ def _lata_statusu(
         return None, None
     return (poprzedni, biezacy), status
 
+
 def _ocena(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

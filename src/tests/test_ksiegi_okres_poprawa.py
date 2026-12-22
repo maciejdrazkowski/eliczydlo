@@ -480,9 +480,9 @@ def test_przeniesienie_pierwszego_okresu_za_nastepny_odmawia_bez_zapisu(tmp_path
     conn.close()
 
 
-def test_okresu_z_podanym_statusem_roku_poprzedniego_nie_da_sie_poprawic_ani_usunac(tmp_path: Path):
-    """Status roku poprzedniego (`ksiegi status-roku`) to wpis człowieka przypięty do okresu. Jak inne dane okresu
-    blokuje poprawę i usunięcie: inaczej zostałby przy okresie o innych datach albo zniknąłby razem z nim."""
+def test_status_roku_poprzedniego_zostaje_przy_poprawie_a_przy_usunieciu_znika_ze_sladem(tmp_path: Path):
+    """Status roku poprzedniego (`ksiegi status-roku`) opisuje rok przed okresem i nie ma polecenia, które go usuwa,
+    więc nie może zamykać drogi do poprawy ani usunięcia okresu. Usunięcie zapisuje go w dzienniku."""
     _, conn = _spolka(tmp_path, date(2025, 3, 1))
     kontekst = kontekst_testowy("okresy")
     uslugi_ksiegi.otworz_okres_obrotowy(
@@ -496,17 +496,18 @@ def test_okresu_z_podanym_statusem_roku_poprzedniego_nie_da_sie_poprawic_ani_usu
         kategoria="mikro", osoba="Anna Testowa", dzien=date(2027, 1, 15),
     )
 
-    with pytest.raises(KsiegiError) as poprawa:
-        uslugi_ksiegi.popraw_okres_obrotowy(
-            conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2027,
-            nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 11, 30),
-        )
-    with pytest.raises(KsiegiError) as usuniecie:
-        uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst_testowy("usunięcie"), okres_id=okres_2027)
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2027,
+        nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 11, 30),
+    )
+    assert _okres(conn, okres_2027) == ("2027", date(2027, 1, 1), date(2027, 11, 30), False)
+    assert conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchone()[0] == "mikro"
 
-    for blad in (poprawa, usuniecie):
-        assert blad.value.kod == "ksiegi.okres_ma_powiazania"
-        assert "status_poprzedniego_roku (1)" in str(blad.value)
-    assert _okres(conn, okres_2027) == ("2027", date(2027, 1, 1), date(2027, 12, 31), False)
-    assert conn.execute("SELECT COUNT(*) FROM status_poprzedniego_roku").fetchone()[0] == 1
+    uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst_testowy("usunięcie"), okres_id=okres_2027)
+    assert conn.execute("SELECT COUNT(*) FROM status_poprzedniego_roku").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy WHERE id = ?", (okres_2027,)).fetchone()[0] == 0
+    (slad,) = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'usuniecie_okresu_obrotowego'"
+    ).fetchone()
+    assert "Anna Testowa" in slad and "mikro" in slad
     conn.close()
