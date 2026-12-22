@@ -11625,6 +11625,17 @@ def ustaw_odliczenie_nabycia_ue(
     )
 
 
+def usun_nabycie_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Usuwa nabycie z UE zapisane po błędzie (CLI, okno i strona). Zwraca okres, za który było."""
+    return uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst, nabycie_id=nabycie_id)
+
+
 def zapisz_dowod_wdt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

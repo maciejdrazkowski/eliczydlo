@@ -249,6 +249,15 @@ def _zapisz(
     )
 
 
+#: Numer VAT UE bez prefiksu kraju wg XSD TNrVatUE: najwyżej 12 znaków, litery, cyfry, `+` i `*`.
+#: Ta sama reguła pilnuje `CHECK` w `vat_ue_informacja_pozycja` (migracja 0167).
+_NR_VAT_UE_XSD = re.compile(r"[0-9A-Z+*]{1,12}")
+
+
+def nr_vat_ue_poprawny(nr: str) -> bool:
+    return _NR_VAT_UE_XSD.fullmatch(nr) is not None
+
+
 def zapisz_wnt(
     conn: sqlite3.Connection,
     *,
@@ -278,6 +287,13 @@ def zapisz_wnt(
             f"WNT wymaga dostawcy z państwa UE z numerem VAT UE, a kraj {dostawca.kraj} nie jest "
             "takim państwem. Dostawa z kraju spoza UE to import towarów (art. 33a), nie WNT.",
             kod="rejestr_vat.nabycie_wnt_kraj",
+        )
+    if not nr_vat_ue_poprawny(dostawca.nr_bez_kodu):
+        raise NieprawidloweDaneError(
+            f"Numer VAT UE dostawcy {nr_vat_dostawcy!r} ma {len(dostawca.nr_bez_kodu)} znaków bez prefiksu kraju. "
+            "Informacja VAT-UE przyjmuje do 12 znaków: litery, cyfry, + i *. Przepisz numer z faktury bez "
+            "nadmiarowych znaków.",
+            kod="rejestr_vat.nabycie_wnt_nr",
         )
     return _zapisz(
         conn,
@@ -371,6 +387,19 @@ def ustaw_odliczenie(
                 nabycie_id,
             ),
         )
+
+
+def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
+    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis). Zwraca usunięty wiersz, żeby wywołaący
+    mógł sprawdzić okres. Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
+    wiersz = conn.execute(
+        "SELECT id, okres, rodzaj, dowod, nr_kontrahenta FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+        (nabycie_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+    return wiersz
 
 
 def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia, ...]:
