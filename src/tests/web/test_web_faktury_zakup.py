@@ -1847,7 +1847,7 @@ def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(
 @pokrywa_mutacje("odrzuc_propozycje_reguly")
 @JDG
 def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
