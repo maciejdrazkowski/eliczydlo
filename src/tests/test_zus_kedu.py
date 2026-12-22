@@ -1247,51 +1247,6 @@ def test_termin_wyrejestrowania_7_dni_od_ostatniego_dnia_tytulu():
     assert kedu.termin_wyrejestrowania(date(2027, 9, 30), "ZWUA") == (date(2027, 10, 7), "ZWUA")
 
 
-WPIS_SPOLKI = kedu.WpisRejestrowy(
-    data_wpisu=date(2027, 2, 10),
-    numer_krs="0000123456",
-    organ="Sąd Rejonowy w Testowie, Wydział Gospodarczy KRS",
-)
-
-
-def _zgloszenie_platnika(**zmiany) -> bytes:
-    pola = dict(
-        nazwa="Testowa Spółka z o.o.",
-        nip_platnika="1122003017",
-        wpis=WPIS_SPOLKI,
-        data_powstania_skladek=date(2027, 1, 4),
-        producent="p",
-        symbol="s",
-        wersja="1",
-        katalog_xsd=XSD_DIR,
-    )
-    pola.update(zmiany)
-    return kedu.buduj_zgloszenie_platnika_xml(**pola)
-
-
-def test_zpa_niesie_date_powstania_skladek_w_bloku_iii_p9_i_przechodzi_xsd():
-    root = etree.fromstring(_zgloszenie_platnika())
-    assert root.findtext("k:ZUSZPA/k:I/k:p1", namespaces=NS) == "true"
-    assert root.findtext("k:ZUSZPA/k:II/k:p1", namespaces=NS) == "1122003017"
-    assert root.findtext("k:ZUSZPA/k:III/k:p1", namespaces=NS) == "Testowa Spółka z o.o."
-    assert root.findtext("k:ZUSZPA/k:III/k:p5", namespaces=NS) == "true"
-    assert root.findtext("k:ZUSZPA/k:III/k:p6", namespaces=NS) == "2027-02-10"
-    assert root.findtext("k:ZUSZPA/k:III/k:p7", namespaces=NS) == "0000123456"
-    assert root.findtext("k:ZUSZPA/k:III/k:p8", namespaces=NS) == "Sąd Rejonowy w Testowie, Wydział Gospodarczy KRS"
-    assert root.findtext("k:ZUSZPA/k:III/k:p9", namespaces=NS) == "2027-01-04"
-    # Pola p2 do p4 (jednostka budżetowa, zakład budżetowy, organ założycielski) zostają puste.
-    for pole in ("p2", "p3", "p4"):
-        assert root.find(f"k:ZUSZPA/k:III/k:{pole}", NS) is None
-
-
-@pytest.mark.parametrize("numer_krs", ["123", "00001234567"])
-def test_zpa_numer_krs_bez_10_cyfr_odmawia(numer_krs):
-    wpis = kedu.WpisRejestrowy(data_wpisu=date(2027, 2, 10), numer_krs=numer_krs, organ="Sąd")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _zgloszenie_platnika(wpis=wpis)
-    assert blad.value.kod == "zus.zgloszenie_dane"
-
-
 def test_pesel_z_bledna_cyfra_kontrolna_odmawia():
     osoba = kedu.OsobaZgloszenia(
         pesel="44051401459", nazwisko="Testowy", imie="Jan", data_urodzenia=date(1944, 5, 14)

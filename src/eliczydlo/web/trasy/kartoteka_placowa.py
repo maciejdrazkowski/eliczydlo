@@ -1225,7 +1225,6 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             ("ZUA", "ZUA (zgłoszenie do ubezpieczeń)"),
             ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
-            *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],
         "umowy": [
             {"id": umowa.id, "opis": f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"}
@@ -1233,5 +1232,4 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             if umowa.kod_tytulu is not None
         ],
         "przyczyny": polecenia.KODY_PRZYCZYN_WYREJESTROWANIA,
-        "spolka": polecenia.zpa_dostepne(kon.cfg),
     }

@@ -121,11 +121,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
         "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."
     ),
-    ("eliczydlo.uslugi.zus", "zpa_dostepne"): (
-        "predykat „ZPA dostępne” (spółka z KRS, `forma_prawna = sp_zoo`): tylko odczyt, okno i strona pokazują "
-        "ZPA na liście. CLI `zus zgloszenie-platnika` i ZPA z `zgloszenie_zus` mają ten sam warunek w "
-        "`zgloszenie_platnika_zpa`, która odmawia przed zbudowaniem XML-a, więc JDG nie zgłosi ZPA z żadnego wejścia."
-    ),
     ("eliczydlo.uslugi.zus", "wymog_dra_rca"): (
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "

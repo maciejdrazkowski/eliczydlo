@@ -56,6 +56,9 @@ RODZAJ_ZLOZENIA = "ZUS DRA"
 
 #: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
 #: Braki ZUA i ZZA, o których program mówi przy każdym pliku. Drugiego imienia (blok IV p1) kartoteka nie ma.
+ZDANIE_ZPA_KRS = (
+    "Spółka wpisana do KRS nie zgłasza płatnika do ZUS (ZPA). Dane uzupełniające (nazwę skróconą, datę powstania obowiązku składek, rachunki, adres do korespondencji) zgłasza się do naczelnika urzędu skarbowego (NIP-8) w terminie z art. 43 ust. 1 u.s.u.s. (art. 43 ust. 5c). Program tego zgłoszenia nie tworzy."
+)
 ZDANIE_BRAKI_ZUA = (
     "ZUA i ZZA nie niosą drugiego imienia (blok IV p1): kartoteka ma jedno imię. "
     "Uzupełnij je w e-Płatniku przed importem."
@@ -1596,8 +1599,8 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
 #: ZZA: tylko ubezpieczenie zdrowotne). Zmiana tytułu to ZWUA z ostatnim dniem starego tytułu, a potem ZUA albo ZZA
 #: z nowym (art. 36 ust. 14 u.s.u.s.); wybór rodzaju robi człowiek, bo program nie zna przyczyny zgłoszenia.
 RODZAJE_ZGLOSZENIA_OSOBY = kedu.RODZAJE_ZGLOSZEN
-#: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona. ZPA idzie tylko dla spółki (`zgloszenie_platnika_zpa`).
-RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA", "ZPA")
+#: Rodzaje zgłoszeń ZUS, które zapisuje usługa i wybiera okno oraz strona. ZPA nie ma: spółka z KRS zgłasza dane do US (NIP-8).
+RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA")
 #: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie; generator odmawia kodu spoza tej listy.
 KODY_PRZYCZYN_WYREJESTROWANIA = kedu.KODY_PRZYCZYN_WYREJESTROWANIA
 
@@ -1950,50 +1953,6 @@ def wyrejestrowanie_zwua(
     )
 
 
-def zgloszenie_platnika_zpa(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    data_wpisu: date,
-    organ: str,
-    data_powstania_skladek: date,
-    dzis: date,
-) -> PlikZgloszeniaKedu:
-    """Plik ZPA spółki wpisanej do KRS. Nazwa, NIP i KRS idą z configu (`[firma]`, `[spolka]`), data wpisu, organ
-    rejestrowy i data powstania obowiązku składek wpisuje człowiek. Nie dotyczy JDG (tam nie ma wpisu do KRS)."""
-    if not zpa_dostepne(cfg):
-        raise NieprawidloweDaneError(
-            "ZPA zgłasza płatnika wpisanego do KRS: w configu [firma] forma_prawna musi być sp_zoo.",
-            kod="zus.zgloszenie_brak_wzoru",
-        )
-    xml = kedu.buduj_zgloszenie_platnika_xml(
-        nazwa=cfg.firma_nazwa,
-        nip_platnika=cfg.firma_nip,
-        wpis=kedu.WpisRejestrowy(data_wpisu=data_wpisu, numer_krs=cfg.spolka_krs, organ=organ),
-        data_powstania_skladek=data_powstania_skladek,
-        producent=cfg.zus_producent_programu,
-        symbol=SYMBOL_PROGRAMU,
-        wersja=__version__,
-        katalog_xsd=cfg.sciezka("xsd"),
-    )
-    return _zapisz_zgloszenie(
-        cfg, conn,
-        rodzaj="ZPA",
-        klucz="spolka",
-        xml=xml,
-        kod_tytulu="",
-        data=data_powstania_skladek,
-        termin=None,
-        dzis=dzis,
-    )
-
-
-def zpa_dostepne(cfg: Konfiguracja) -> bool:
-    """Jedyny warunek ZPA: spółka wpisana do KRS, czyli `[firma] forma_prawna = "sp_zoo"`. Usługa odmawia bez niego,
-    a okno i strona pokazują ZPA tylko wtedy, gdy ten sam warunek jest spełniony."""
-    return cfg.forma_prawna == "sp_zoo"
-
-
 def data_z_tekstu(tekst: str, pole: str) -> date:
     """Data z formularza w postaci RRRR-MM-DD. Odmowa domenowa, nie `ValueError`, bo tekst idzie z okna i strony."""
     try:
@@ -2115,14 +2074,8 @@ def _plik_zgloszenia(
     if rodzaj == "ZWUA":
         return wyrejestrowanie_zwua(cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis)
     if rodzaj == "ZPA":
-        return zgloszenie_platnika_zpa(
-            cfg,
-            conn,
-            data_wpisu=data_z_tekstu(data_wpisu_tekst, "Data wpisu do KRS"),
-            organ=organ,
-            data_powstania_skladek=data_z_tekstu(data_skladek_tekst, "Data powstania obowiązku składek"),
-            dzis=dzis,
-        )
+        # Spółka z KRS nie zgłasza płatnika do ZUS (art. 43 ust. 5c u.s.u.s.): program nie tworzy pliku ZPA.
+        raise NieprawidloweDaneError(ZDANIE_ZPA_KRS, kod="zus.zgloszenie_zpa_krs")
     raise NieprawidloweDaneError(
         f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ZWUA, ani ZPA.", kod="zus.zgloszenie_dane"
     )
