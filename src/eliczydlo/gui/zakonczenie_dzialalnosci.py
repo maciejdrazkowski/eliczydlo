@@ -165,10 +165,18 @@ class SekcjaZakonczenia(QGroupBox):
         stan = self._stan
         ma_date = stan is not None and stan.data_zakonczenia is not None
         gotowe = not zajety and stan is not None
-        self._przycisk_zapisz.setEnabled(gotowe and not ma_date)
-        self._przycisk_zapisz.setToolTip(
-            "Data jest już w configu: zmiana wymaga ręcznej edycji config.toml." if ma_date else ""
-        )
+        spolka_cywilna = stan is not None and stan.spolka_cywilna
+        self._przycisk_zapisz.setEnabled(gotowe and not ma_date and not spolka_cywilna)
+        if ma_date:
+            podpowiedz_zapisu = "Data jest już w configu: zmiana wymaga ręcznej edycji config.toml."
+        elif spolka_cywilna:
+            podpowiedz_zapisu = (
+                "Spółka cywilna nie płaci PIT, więc zakończenia nie zapisuje program. "
+                "Datę wpisz do config.toml w sekcji [dzialalnosc] (data_zakonczenia)."
+            )
+        else:
+            podpowiedz_zapisu = ""
+        self._przycisk_zapisz.setToolTip(podpowiedz_zapisu)
         self._przycisk_spis.setEnabled(gotowe and ma_date)
         self._przycisk_spis.setToolTip("" if ma_date else "Najpierw zapisz datę zakończenia.")
         # Wykaz (art. 24 ust. 3a ustawy o PIT) liczy się tylko dla podmiotu płacącego PIT; spisu to nie dotyczy.

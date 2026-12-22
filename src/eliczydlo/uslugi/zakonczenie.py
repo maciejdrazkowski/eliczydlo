@@ -53,6 +53,8 @@ class StanZakonczenia:
     konsekwencje: tuple[str, ...]
     #: Czy podmiot płaci PIT osoby fizycznej. Wykaz składników (art. 24 ust. 3a ustawy o PIT) jest tylko dla niego.
     placi_pit: bool
+    #: Spółka cywilna nie płaci PIT, więc `zapisz_zakonczenie` ją odmawia. Datę zakończenia wpisuje się do configu.
+    spolka_cywilna: bool
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,7 @@ def stan_zakonczenia(cfg: Konfiguracja) -> StanZakonczenia:
         data_zakonczenia=koniec,
         konsekwencje=konsekwencje_zakonczenia(koniec) if koniec is not None else (),
         placi_pit=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
+        spolka_cywilna=cfg.forma_prawna == "sp_cywilna",
     )
 
 
