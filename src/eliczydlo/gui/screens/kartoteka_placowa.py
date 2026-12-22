@@ -28,10 +28,10 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -50,6 +50,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
@@ -168,7 +169,7 @@ _OSWIADCZENIA: tuple[tuple[str, str], ...] = (
 )
 
 
-def _owin(uklad: QHBoxLayout) -> QWidget:
+def _owin(uklad: QLayout) -> QWidget:
     """Owija poziomy pasek kontrolek w `QWidget`, żeby dało się go dodać
     do `Karta.dodaj` — patrz `screens/rachunki_bankowe._owin`, ten sam powód."""
     pojemnik = QWidget()
@@ -1120,6 +1121,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_umow = QTableWidget(0, len(_KOLUMNY_UMOW))
         self._tabela_umow.setHorizontalHeaderLabels(_KOLUMNY_UMOW)
         zastosuj_wyglad_tabeli(self._tabela_umow)
+        self._tabela_umow.setMinimumHeight(200)
         self._tabela_umow.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_umow.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Stretch
@@ -1129,6 +1131,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_stop = QTableWidget(0, len(_KOLUMNY_STOP))
         self._tabela_stop.setHorizontalHeaderLabels(_KOLUMNY_STOP)
         zastosuj_wyglad_tabeli(self._tabela_stop)
+        self._tabela_stop.setMinimumHeight(200)
         self._tabela_stop.horizontalHeader().setSectionResizeMode(
             3, QHeaderView.ResizeMode.Stretch
         )
@@ -1143,6 +1146,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_podstaw = QTableWidget(0, len(_KOLUMNY_PODSTAW))
         self._tabela_podstaw.setHorizontalHeaderLabels(_KOLUMNY_PODSTAW)
         zastosuj_wyglad_tabeli(self._tabela_podstaw)
+        self._tabela_podstaw.setMinimumHeight(200)
         self._werdykt_podstaw = QLabel(_ZDANIE_PODSTAWY_BEZ_OSOBY)
         self._werdykt_podstaw.setWordWrap(True)
         self._osoba_podstaw: int | None = None
@@ -1152,6 +1156,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_znacznikow = QTableWidget(0, len(_KOLUMNY_ZNACZNIKOW))
         self._tabela_znacznikow.setHorizontalHeaderLabels(_KOLUMNY_ZNACZNIKOW)
         zastosuj_wyglad_tabeli(self._tabela_znacznikow)
+        self._tabela_znacznikow.setMinimumHeight(200)
         self._werdykt_znacznikow = QLabel()
         self._werdykt_znacznikow.setWordWrap(True)
         # Potwierdzenie zapisu zależy od tego, co użytkownik wpisał w formularzu, a wynik usługi bywa pusty.
@@ -1212,7 +1217,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz_stope.clicked.connect(self._zakoncz_stope)
         self._tabela_stop.selectionModel().selectionChanged.connect(self._stopa_zmieniona)
 
-        pasek_umow = QHBoxLayout()
+        pasek_umow = RzadZawijany()
         pasek_umow.addWidget(self._przycisk_dodaj_umowe)
         pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
@@ -1230,7 +1235,6 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_zestawienie_pfron)
         pasek_umow.addWidget(self._przycisk_zestawienie_zfss)
         pasek_umow.addWidget(self._przycisk_iwa)
-        pasek_umow.addStretch()
 
         pasek_stop = QHBoxLayout()
         pasek_stop.addWidget(self._przycisk_dodaj_stope)
@@ -1261,8 +1265,8 @@ class EkranKartotekaPlacowa(QWidget):
         karta_znacznikow.dodaj(self._tabela_znacznikow)
         karta_znacznikow.dodaj(self._werdykt_znacznikow)
 
-        tresc = QWidget()
-        uklad_tresci = QVBoxLayout(tresc)
+        # Ekran bywa wyższy niż okno, więc treść przewija się w pionie.
+        uklad_tresci = uklad_przewijany(self)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
         uklad_tresci.addLayout(kafelki)
@@ -1271,17 +1275,6 @@ class EkranKartotekaPlacowa(QWidget):
         uklad_tresci.addWidget(karta_stop)
         uklad_tresci.addWidget(karta_znacznikow)
         uklad_tresci.addWidget(self.panel_zgloszenia_zus)
-
-        # Obszar przewijania, jak w `rachunki_bankowe.py`: dwie karty z tabelami
-        # razem mogą przerosnąć 1180 × 820.
-        przewijanie = QScrollArea()
-        przewijanie.setWidget(tresc)
-        przewijanie.setWidgetResizable(True)
-        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
-
-        uklad = QVBoxLayout(self)
-        uklad.setContentsMargins(0, 0, 0, 0)
-        uklad.addWidget(przewijanie)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
