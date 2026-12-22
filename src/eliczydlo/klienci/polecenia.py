@@ -11359,14 +11359,17 @@ def zloz_ioss(
     zlozono: str,
     identyfikator: str | None,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła."""
+    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła.
+    `dzisiaj` podaje strona ze swojego zegara; bez niego dzień z zegara programu."""
     return uslugi_oss.zloz_deklaracje_ioss(
         conn,
         kontekst=kontekst,
         rok=rok,
         miesiac=miesiac,
         zlozono=_data_oss(zlozono, "zlozono"),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
         identyfikator=identyfikator,
     )
 

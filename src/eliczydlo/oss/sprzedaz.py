@@ -90,21 +90,30 @@ def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
 
 
 def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, Decimal]:
-    """Kurs EBC z ostatniego dnia okresu (kwartału dla VIU-DO, miesiąca dla IOSS), a gdy wtedy nie
-    publikowano, z pierwszego dnia publikacji po nim, także po weekendzie i dniu wolnym TARGET
-    (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs. Dzień bez publikacji
+    """Kurs EBC z ostatniego dnia okresu (kwartału dla VIU-DO, miesiąca dla IOSS). Gdy ostatni dzień nie jest
+    dniem publikacji EBC (weekend, dzień wolny TARGET), kurs bierze się z pierwszego dnia publikacji po nim;
+    gdy jest, kurs z innego dnia go nie zastępuje (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs. Dzień bez publikacji
     nie jest kandydatem, więc wpis kursu w sobotę nie zastępuje kursu z poniedziałku. Brak kursu to
     odmowa: program nie zgaduje."""
     nastepny = pierwszy_dzien_publikacji_ebc_po(koniec)
-    kandydaci = [koniec, nastepny] if dzien_publikacji_ebc(koniec) else [nastepny]
-    for dzien in kandydaci:
-        kurs = _kurs_ebc_z_dnia(conn, dzien)
-        if kurs is not None:
-            return dzien, kurs
-    wymagany = " ani ".join(f"z {dzien.isoformat()}" for dzien in kandydaci)
+    publikowany = dzien_publikacji_ebc(koniec)
+    dzien = koniec if publikowany else nastepny
+    kurs = _kurs_ebc_z_dnia(conn, dzien)
+    if kurs is not None:
+        return dzien, kurs
+    if publikowany:
+        # Gdy EBC publikuje kurs w ostatnim dniu okresu, kurs z innego dnia go nie zastępuje.
+        opis = (
+            f"EBC publikuje kurs {koniec.isoformat()}, ostatniego dnia okresu, więc brak go w tabeli to "
+            f"brak kursu z tego dnia (art. 138g ust. 7 ustawy o VAT)."
+        )
+    else:
+        opis = (
+            f"ostatni dzień okresu to {koniec.isoformat()}, a EBC tego dnia nie publikuje, więc liczy się "
+            f"pierwszy dzień publikacji po nim, {nastepny.isoformat()}."
+        )
     raise OssError(
-        f"Brak kursu EBC {wymagany}: ostatni dzień okresu to {koniec.isoformat()}, a kurs EBC bez publikacji "
-        f"tego dnia przechodzi na pierwszy dzień publikacji po nim, {nastepny.isoformat()}. Wpisz kurs "
+        f"Brak kursu EBC z {dzien.isoformat()}: {opis} Wpisz kurs "
         "poleceniem `oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
         kod="oss.brak_kursu_ebc",
     )

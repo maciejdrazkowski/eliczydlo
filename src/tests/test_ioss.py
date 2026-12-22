@@ -426,16 +426,61 @@ def test_wydruk_ioss_termin_i_kwoty_do_przepisania(cfg_i_baza):
     assert "Kwota podatku należnego ogółem: 48.00 EUR." in tekst
 
 
-def test_zloz_ioss_odnotowuje_viou_do_w_rejestrze_zlozen(cfg_i_baza):
+def test_zloz_ioss_odmawia_przed_koncem_i_bez_wpisow_a_po_nich_odnotowuje(cfg_i_baza):
     cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _zestawienie(conn)
+    # Zegar 5.03.2027: marzec się jeszcze nie skończył, więc deklaracja za marzec to odmowa.
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 3, 5), dzisiaj=date(2027, 3, 5)
+        )
+    assert blad.value.kod == "ioss.za_wczesnie"
+    # Data złożenia przed końcem miesiąca (20.03 przy końcu 31.03) albo z przyszłości (3.04 przy zegarze 2.04).
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 3, 20), dzisiaj=date(2027, 4, 2)
+        )
+    assert blad.value.kod == "ioss.data_zlozenia"
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 3), dzisiaj=date(2027, 4, 2)
+        )
+    assert blad.value.kod == "ioss.data_zlozenia"
+    # Kwiecień 2027 bez wpisów i bez potwierdzenia braku sprzedaży: deklaracja zerowa bez podstawy.
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=4, zlozono=date(2027, 5, 2), dzisiaj=date(2027, 5, 2)
+        )
+    assert blad.value.kod == "ioss.brak_zestawienia"
+    assert not uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres="2027-04")
+    assert not uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres="2027-03")
+    # Po końcu marca, z wpisem za marzec: odnotowanie; drugie złożenie za ten sam miesiąc odmawia.
     wpis_id = uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
     )
     assert wpis_id > 0
     assert uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres="2027-03")
     with pytest.raises(OssError) as blad:
-        uslugi_oss.zloz_deklaracje_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=13, zlozono=date(2027, 4, 20))
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
+        )
+    assert blad.value.kod == "ioss.okres_zlozony"
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=13, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
+        )
     assert blad.value.kod == "ioss.miesiac"
+
+
+def test_zloz_ioss_bez_zgloszenia_odmowa_bez_wiersza(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
+        )
+    assert blad.value.kod == "ioss.brak_zgloszenia"
+    assert not uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres="2027-03")
 
 
 def _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj: date) -> list:
@@ -459,8 +504,11 @@ def test_skrzynka_ioss_przez_przelom_roku_i_zdjecie_po_zlozeniu(cfg_i_baza):
     assert [p.identyfikator for p in pozycje] == ["ioss:2026-12", "ioss:2027-01"]
     # Terminy liczone ręcznie: 31.01.2027 (niedziela) i 28.02.2027 (niedziela), bez przesunięcia (art. 138g ust. 3).
     assert [p.termin for p in pozycje] == [date(2027, 1, 31), date(2027, 2, 28)]
+    uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+        conn, kontekst=_kontekst(), rok=2026, miesiac=12, potwierdzono=date(2027, 1, 2), dzisiaj=date(2027, 1, 2)
+    )
     uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2026, miesiac=12, zlozono=date(2027, 1, 20)
+        conn, kontekst=_kontekst(), rok=2026, miesiac=12, zlozono=date(2027, 1, 20), dzisiaj=dzisiaj
     )
     assert [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj)] == ["ioss:2027-01"]
 
@@ -524,7 +572,8 @@ def _oss(plik: Path, *argv: str) -> int:
     return main(["--config", str(plik), "oss", *argv])
 
 
-def test_cli_ioss_zgloszenie_stan_deklaracja_zloz_ewidencja(plik_config: Path, capsys):
+def test_cli_ioss_zgloszenie_stan_deklaracja_zloz_ewidencja(plik_config: Path, capsys, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 20, 10, 0, tzinfo=timezone.utc))
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
@@ -682,8 +731,12 @@ def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "oss.brak_kursu_ebc"
     assert "2027-03-31" in str(blad.value)
-    # Kurs EBC z dnia następnego (art. 138g ust. 7) wystarcza, a deklaracja liczy się z kursu wpisu.
+    # 31.03.2027 to środa, dzień publikacji EBC: kurs z 1.04 (art. 138g ust. 7) go nie zastępuje.
     _kurs_ebc_dnia(conn, date(2027, 4, 1), "4,25")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,25")
     assert uslugi_oss.deklaracja_ioss(conn, 2027, 3).kurs_pln == Decimal("4.25")
 
 
@@ -856,7 +909,7 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
     assert blad.value.kod == "ioss.brak_wpisu"
     wpis_id = _zestawienie(conn)
     uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
     )
     with pytest.raises(OssError) as blad:
         _zestawienie(conn, netto="5.00")
@@ -938,7 +991,7 @@ def test_cofniecie_odmawia_bez_potwierdzenia_i_po_zlozeniu_viosdo(cfg_i_baza):
         conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
     )
     uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
     )
     with pytest.raises(OssError) as blad:
         uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)

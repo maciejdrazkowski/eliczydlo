@@ -189,13 +189,38 @@ def zloz_deklaracje_ioss(
     rok: int,
     miesiac: int,
     zlozono: date,
+    dzisiaj: date,
     identyfikator: str | None = None,
 ) -> int:
-    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
-    if not 1 <= miesiac <= 12:
-        raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
+    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu.
+
+    Odmawia, gdy miesiąc jeszcze się nie skończył według zegara programu (`dzisiaj`), gdy data złożenia nie
+    leży po końcu miesiąca i nie jest z przyszłości, gdy nie ma zgłoszenia IOSS, gdy za miesiąc nie ma ani wpisów
+    zestawienia, ani potwierdzonego braku sprzedaży (wtedy deklaracja zerowa nie ma podstawy), oraz gdy VIOSS-DO za
+    ten miesiąc jest już odnotowana. Odmowa przed wpisem: w rejestrze złożeń nie powstaje wiersz."""
+    _sprawdz_miesiac(rok, miesiac)
+    koniec = koniec_miesiaca(rok, miesiac)
+    if dzisiaj <= koniec:
+        raise OssError(
+            f"Deklarację za {miesiac:02d}.{rok} można odnotować dopiero po jej końcu ({koniec.isoformat()}), "
+            f"a dziś jest {dzisiaj.isoformat()}.",
+            kod="ioss.za_wczesnie",
+        )
+    if not koniec < zlozono <= dzisiaj:
+        raise OssError(
+            f"Data złożenia to dzień po końcu miesiąca ({koniec.isoformat()}) i nie później niż dziś "
+            f"({dzisiaj.isoformat()}), a podano {zlozono.isoformat()}.",
+            kod="ioss.data_zlozenia",
+        )
     okres = f"{rok:04d}-{miesiac:02d}"
     with operacja(conn, kontekst), transakcja(conn):
+        _sprawdz_okres_zapisu(conn, rok, miesiac)
+        if not sprzedaz.zestawienia_ioss(conn, rok, miesiac) and sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None:
+            raise OssError(
+                f"Za {miesiac:02d}.{rok} nie ma ani wpisów IOSS, ani potwierdzenia braku sprzedaży: deklaracji "
+                "nie odnotowuję bez jednego z nich (`oss ioss-zestawienie-dodaj` albo `oss ioss-brak-sprzedazy`).",
+                kod="ioss.brak_zestawienia",
+            )
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,
