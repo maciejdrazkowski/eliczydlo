@@ -708,12 +708,21 @@ def test_krok10_zamkniecie_okresu_przeksiegowuje_wynik_i_nie_rozbija_bilansu(
     nim: przeksięgowanie wyniku przenosi kwotę z kont wynikowych na 860 i
     nie ma prawa niczego zgubić po drodze."""
     przebieg = spolka_po_pelnym_obiegu
+    # Pieczęć wymaga odpisu za każdy miesiąc roku (`ksiegi._wymagaj_kompletnych_ksiag`), a przebieg liczy tylko
+    # luty. Marzec-grudzień to 10 rat po `_RATA`, więc wynik i bilans maleją o 10 × `_RATA`.
+    for miesiac in range(3, 13):
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            przebieg.conn,
+            kontekst=kontekst_testowy("odpis miesięczny", nip=NIP_SPOLKI_ODBIORCZEJ),
+            srodek_trwaly_id=przebieg.srodek_trwaly_id,
+            miesiac=f"2027-{miesiac:02d}",
+        )
     wynik = uslugi_ksiegi.zamknij_okres(
         przebieg.conn,
         kontekst=kontekst_testowy("zamknięcie okresu", nip=NIP_SPOLKI_ODBIORCZEJ),
         okres_id=przebieg.okres_id,
     )
-    assert wynik.wynik_finansowy == _WYNIK
+    assert wynik.wynik_finansowy == _WYNIK - 10 * _RATA
     assert wynik.dekret_wyniku_id is not None
     assert uslugi_ksiegi.pieczec_okresu(przebieg.conn, przebieg.okres_id) is not None
 
@@ -722,8 +731,8 @@ def test_krok10_zamkniecie_okresu_przeksiegowuje_wynik_i_nie_rozbija_bilansu(
         przebieg.cfg, przebieg.conn, okres_id=przebieg.okres_id
     )
     po_zamknieciu.sprawdz()
-    assert po_zamknieciu.suma_aktywow == _SUMA_BILANSOWA
-    assert po_zamknieciu.suma_pasywow == _SUMA_BILANSOWA
+    assert po_zamknieciu.suma_aktywow == _SUMA_BILANSOWA - 10 * _RATA
+    assert po_zamknieciu.suma_pasywow == _SUMA_BILANSOWA - 10 * _RATA
 
 # ---------------------------------------------------------------------
 # Higiena dowodowa — dokument nie kłamie o kodzie
@@ -808,6 +817,9 @@ _ROK_CLI = _DZIS_CLI.year
 _START_CLI = date(_ROK_CLI, 1, 1)
 _KONIEC_CLI = date(_ROK_CLI, 12, 31)
 _OKRES_CLI = _DZIS_CLI.strftime("%Y-%m")
+#: Pierwszy dzień miesiąca po `_DZIS_CLI`: zegar, przy którym `_OKRES_CLI` już się skończył. Program nie
+#: domyka miesiąca w toku (`rozliczenie._miesiac_trwa`), a status i domknięcie dotyczą `_OKRES_CLI`.
+_PO_MIESIACU_CLI = (_DZIS_CLI.replace(day=1) + timedelta(days=32)).replace(day=1)
 
 #: Faktura sprzedaży nosi datę DZISIEJSZĄ („faktura
 #: datowana na dzis, nie na zaszyty dzien sierpnia"), a termin płatności
@@ -1128,9 +1140,11 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     )
 
     # --- 7. rozliczenie status / skrzynka / pulpit --------------------
-    z_configiem(
-        "rozliczenie status", "rozliczenie", "status", "--okres", _OKRES_CLI
-    )
+    with pytest.MonkeyPatch.context() as zegar:
+        zegar.setattr(uslugi_rozliczenie, "_dzis", lambda: _PO_MIESIACU_CLI)
+        z_configiem(
+            "rozliczenie status", "rozliczenie", "status", "--okres", _OKRES_CLI
+        )
     z_configiem(
         "rozliczenie skrzynka",
         "rozliczenie", "skrzynka", "--na-dzien", _DZIS_CLI.isoformat(),
@@ -1140,9 +1154,11 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     )
 
     # --- 8. rozliczenie domknij (miękkie domknięcie) --------------
-    z_configiem(
-        "rozliczenie domknij", "rozliczenie", "domknij", "--okres", _OKRES_CLI
-    )
+    with pytest.MonkeyPatch.context() as zegar:
+        zegar.setattr(uslugi_rozliczenie, "_dzis", lambda: _PO_MIESIACU_CLI)
+        z_configiem(
+            "rozliczenie domknij", "rozliczenie", "domknij", "--okres", _OKRES_CLI
+        )
 
     # --- 9. jpk v7m — BUDOWA pliku, bez wysyłki -----------------------
     z_configiem("jpk v7m", "jpk", "v7m", "--okres", _OKRES_CLI)
@@ -1518,7 +1534,12 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     # nie niesie (sama Skrzynka ją pokazuje), więc przy porównaniu ją
     # pomijamy; reszta terminów Skrzynki ma się zgadzać co do jednej.
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
-    bloki = [b for b in bloki if "stawki podatkowe na" not in b.split("\n")[0]]
+    dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
+    # Dosyłka faktury z dzisiejszej, offline wystawionej faktury to termin Skrzynki z dokumentu (dziś+1), nie
+    # termin podmiotu: Pulpit go nie niesie, tak jak nie niesie stawek na nowy rok. Musi być dokładnie jedna,
+    # żeby wykluczenie niczego nie omijało po cichu.
+    assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
+    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
     bez_stawek = "\n".join(bloki)
     terminy_skrzynki = terminy_z_wydruku_skrzynki(bez_stawek, przebieg_cli.dzis)
     assert terminy_pulpitu, f"Pulpit spółki bez ani jednego terminu:\n{pulpit}"
