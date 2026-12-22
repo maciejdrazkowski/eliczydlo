@@ -15924,6 +15924,7 @@ def _polecenie_pit37_informacja_dodaj(args: argparse.Namespace) -> int:
             platnik_nip=args.nip,
             zrodlo=args.zrodlo,
             przychod_tekst=args.przychod,
+            osobna_za_inny_okres=args.osobna_za_inny_okres,
             koszty_tekst=args.koszty,
             dochod_tekst=args.dochod,
             zaliczka_tekst=args.zaliczka,
@@ -23144,6 +23145,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pit37_dodaj_parser.add_argument("--platnik", required=True, help="nazwa płatnika")
     pit37_dodaj_parser.add_argument("--nip", required=True, help="NIP płatnika")
+    pit37_dodaj_parser.add_argument(
+        "--osobna-za-inny-okres",
+        action="store_true",
+        help="to osobna informacja od tego płatnika w tym samym źródle, a nie korekta (np. drugi PIT-11 po ponownym zatrudnieniu)",
+    )
     pit37_dodaj_parser.add_argument(
         "--zrodlo", required=True, choices=list(podatki_pit37.ZRODLA),
         help="źródło przychodu (zasiłek z ZUS: inne_zrodla)",

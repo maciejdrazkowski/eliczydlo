@@ -163,8 +163,13 @@ def zapisz(
     skladki_spoleczne: Decimal,
     dzisiaj: date,
     uwagi: str | None = None,
+    osobna_za_inny_okres: bool = False,
 ) -> int:
     """Zapisuje jedną informację od płatnika i zwraca jej `id`.
+
+    Druga informacja od tego samego płatnika, rodzaju i źródła za ten rok odmawia, chyba że
+    `osobna_za_inny_okres=True`: wtedy to osobny dokument (np. PIT-11 na wniosek w trakcie roku, potem
+    ponowne zatrudnienie), który wchodzi do sumy. Korekta to usunięcie starej informacji i wpisanie nowej.
 
     Każda kwota jest wymagana (bez wartości domyślnych). Ujemny może
     być wyłącznie dochód — gdy koszty przekraczają przychód (strata,
@@ -223,12 +228,13 @@ def zapisz(
             "AND rodzaj_informacji = ? AND zrodlo = ?",
             (rok, nip, rodzaj_informacji, zrodlo),
         ).fetchone()
-        if duplikat is not None:
+        if duplikat is not None and not osobna_za_inny_okres:
             raise NieprawidloweDaneError(
                 f"Za {rok} jest już informacja {rodzaj_informacji} od płatnika {nip} "
                 f"w źródle „{NAZWY_ZRODEL[zrodlo]}” (nr {duplikat[0]}). Drugi taki wpis "
                 "zsumowałby dochód dwa razy. Jeśli to korekta, usuń starą informację "
-                f"(`pit37 informacja-usun --id {duplikat[0]}`) i wpisz nową.",
+                f"(`pit37 informacja-usun --id {duplikat[0]}`) i wpisz nową. Jeśli to osobna informacja "
+                "za inny okres (np. drugi PIT-11 po ponownym zatrudnieniu), dopisz `--osobna-za-inny-okres`.",
                 kod="podatki.pit37_informacja",
             )
         kursor = conn.execute(

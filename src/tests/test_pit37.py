@@ -500,3 +500,23 @@ def test_drugi_taki_sam_wpis_odmawia_i_nie_dubluje_dochodu(cfg, conn):
     pit37.usun(conn, id_pierwszego)
     _dodaj(cfg, conn)
     assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("57000.00")
+
+
+def test_osobna_informacja_za_inny_okres_wchodzi_do_sumy_tylko_z_potwierdzeniem(cfg, conn):
+    """Uwaga 5 (recenzja W44): druga informacja PIT-11 od tego samego płatnika i źródła za ten rok bywa osobnym
+    dokumentem (PIT-11 na wniosek w trakcie roku, potem ponowne zatrudnienie), nie korektą. Bez potwierdzenia
+    odmowa; z potwierdzeniem obie wchodzą do zestawienia PIT-37 i do składnika skali, z którego czyta PIT-36 i danina.
+    Ręcznie: 57 000,00 zł + 57 000,00 zł = 114 000,00 zł dochodu; podstawa po składkach 48 774,00 zł × 2 = 97 548,00 zł;
+    zaliczki 4 100 zł × 2 = 8 200 zł."""
+    _dodaj(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="osobna-za-inny-okres"):
+        _dodaj(cfg, conn)
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 1
+
+    _dodaj(cfg, conn, osobna_za_inny_okres=True)
+
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 2
+    assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("114000.00")
+    skladnik = pit37.skladnik_skali(conn, 2026)
+    assert skladnik.podstawa == Decimal("97548.00")
+    assert skladnik.zaliczki == Decimal("8200.00")
