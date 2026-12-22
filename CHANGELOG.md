@@ -7,7 +7,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Rejestr obniżeń z art. 108d oznacza wpis „do przeliczenia” także wtedy, gdy P_51 z ewidencji (np. po dopisanym zakupie) nie zgadza się z Z, nawet bez zapisanej deklaracji.
 - Obniżenie z art. 108d, którego Z nie zgadza się już z P_51: odmowa każe najpierw wygenerować JPK za ten okres ponownie, a dopiero potem usuwać wpis i wpisywać go od nowa.
-- Skrzynka VAT (art. 108e): aktywny rachunek własny bez waluty w kartotece nie daje już zdania, że rachunku nie ma. Program prosi o uzupełnienie waluty rachunku, bo nie zgaduje, że to złotowki.
+- Skrzynka VAT (art. 108e): aktywny rachunek własny bez waluty w kartotece nie daje już zdania, że rachunku nie ma. Program prosi o uzupełnienie waluty rachunku, bo nie zgaduje, że to rachunek w złotych.
 - Wniosek o rachunek VAT: drugie postanowienie do tego samego wniosku jest odmawiane także wtedy, gdy zapisuje się w tej samej chwili co pierwsze; pierwsze postanowienie zostaje.
 - Pożyczka spółki wspólnikowi z datą sprzed 1.01.2026 zapisuje się z komunikatem, że zwolnienie z PCC dla tej daty program nie rozstrzyga, zamiast odmawiać zapisu. Wpis nie tworzy kwoty PCC ani terminu, a rozstrzygnięcie zostaje dla człowieka.
 - Podgląd deklaracji VAT (art. 108c ust. 2): przy spełnionym progu 95 % zdanie o wyłączeniu z art. 56b podaje też granicę zaległości, czyli dwukrotność podatku naliczonego (ust. 4), i wzmiankę o wyłączeniu, gdy podatnik wiedział o wadliwej fakturze (ust. 3).

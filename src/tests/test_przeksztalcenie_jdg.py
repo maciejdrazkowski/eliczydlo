@@ -636,7 +636,7 @@ def test_korekta_spolki_bez_okresu_na_stara_date_nie_wypisuje_niezgodnosci(tmp_p
 
 
 def test_zapis_spolki_odmawia_przy_dekretach_przed_wpisem(tmp_path, conn: sqlite3.Connection):
-    """Ta sama rełega przy zapisie: dekret z 10.07.2026 wyklucza wpis na 15.07.2026, a wpisu nie ma w bazie."""
+    """Ta sama reguła przy zapisie: dekret z 10.07.2026 wyklucza wpis na 15.07.2026, a wpisu nie ma w bazie."""
     _ksiegi_spolki(conn, daty=(date(2026, 7, 10),))
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, date(2026, 7, 15))
@@ -675,7 +675,7 @@ def test_przychod_ryczaltu_z_data_po_wpisie_odmawia_i_nic_nie_zapisuje(
     tmp_path, conn: sqlite3.Connection, monkeypatch
 ):
     """Ryczałtowiec ma przychód z 30.11.2026, więc wpis przekształcenia z 1.10.2026 odmawia jak przy KPiR.
-    Ewidencja ryczzałtu jest w tej samej bazie JDG, a odmowa nie zostawia wpisu ani zdarzenia w dzienniku."""
+    Ewidencja ryczałtu jest w tej samej bazie JDG, a odmowa nie zostawia wpisu ani zdarzenia w dzienniku."""
     monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
     cfg = _cfg(tmp_path)
     _profil_ryczaltu(conn)
@@ -732,7 +732,7 @@ def test_przychod_ryczaltu_po_koncu_ksiegi_odmawia_wpisu_i_korekty(tmp_path, con
 
 def test_przychod_ryczaltu_po_zakonczeniu_dzialalnosci_odmawia(tmp_path, conn: sqlite3.Connection):
     """Bez wpisu przekształcenia koniec księgi to dzień zakończenia z configu. Przychód z 15.10.2026 po zakończeniu
-    30.09.2026 odmawia, a przychod z 30.09 przechodzi."""
+    30.09.2026 odmawia, a przychód z 30.09 przechodzi."""
     cfg = _cfg(tmp_path, zakonczenie=date(2026, 9, 30))
     _profil_ryczaltu(conn)
     _przychod_ryczaltu(cfg, conn, date(2026, 9, 30), dowod="FV/9")

@@ -39,11 +39,11 @@ _KPIR = RODZAJ_KSIEGI["jdg"]
 #: więc nie rozjadą się w zdaniu, które mówi „nie wiadomo”.
 NAPIS_KOMPLETNOSCI_NIE_LICZONEJ = "Kompletność liczona jest tylko dla roku bieżącego."
 NAPIS_LUK_NIE_LICZONYCH = "NIE WIADOMO — luki liczone są tylko dla roku bieżącego."
-#: Społka bez okresu obrotowego na bieżący rok: zakres miesięcy jest pusty, więc bez tego napisu wyglądałby jak
+#: Spółka bez okresu obrotowego na bieżący rok: zakres miesięcy jest pusty, więc bez tego napisu wyglądałby jak
 #: „brak luk”. Program nie wie, czy miesiące nie mają dekretów, czy okresu nie założono, i tego nie zgaduje.
 POWOD_BRAK_OKRESU = (
     "Brak okresu obrotowego na {rok} rok: kompletność miesięcy liczy się z okresów obrotowych, a bez okresu "
-    "program nie wie, czy miesiące są zaksięgowane. Załóż okres: `python -m eliczydlo ksiegi okres otworz`."
+    "program nie wie, czy miesiące są zaksięgowane. Okres zakłada polecenie `ksiegi okres otworz`."
 )
 
 
@@ -99,7 +99,7 @@ class DanePulpitu:
     #: GUI liczy z nich kompletność, bo `stan` dla spółki jest pusty. Dla KPiR i dla innych lat zero.
     miesiace_w_zakresie: int = 0
     miesiace_z_dekretami: int = 0
-    #: `False`, gdy `rok` nie jest bieżącym rokiem kalendarzowym albo społka nie ma okresu na ten rok. Wtedy pusta
+    #: `False`, gdy `rok` nie jest bieżącym rokiem kalendarzowym albo spółka nie ma okresu na ten rok. Wtedy pusta
     #: `miesiace_bez_wpisow` NIE znaczy „brak luk”, tylko „nie liczono”, więc ekrany pokazują NIE WIADOMO zamiast
     #: „Brak luk do dziś.” i „2 z 2”.
     miesiace_liczone: bool = True
@@ -334,7 +334,7 @@ def dane_pulpitu(
             # księgować, jako listę zaniedbań.
             okresy_roku = _okresy_roku(conn, rok)
             if not okresy_roku:
-                # Zakres bylłby pusty i wyglądałby na „brak luk”, więc kompletność się nie liczy.
+                # Zakres byłby pusty i wyglądałby na „brak luk”, więc kompletność się nie liczy.
                 powod_nieliczenia = POWOD_BRAK_OKRESU.format(rok=rok)
             obecne = _miesiace_z_dekretow(conn, okresy_roku)
             zakres = {m for m in _miesiace_okresow(okresy_roku) if od_miesiaca <= m <= do_miesiaca}

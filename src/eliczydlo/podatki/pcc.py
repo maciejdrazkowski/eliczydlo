@@ -57,7 +57,7 @@ POZYCZKA_DLA_WSPOLNIKA = "dla_wspolnika"
 class RozstrzygniecieUmowyPozyczki:
     """Co PCC mówi o pożyczce z udziałem wspólnika: czy spółka ma pozycję i kto płaci."""
 
-    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i). `None`, gdy data prożyczki jest sprzed
+    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i). `None`, gdy data pożyczki jest sprzed
     #: okna progu zwolnienia z rejestru, więc program nie rozstrzyga zwolnienia dla tej daty.
     zwolniona: bool | None
     #: Kto płaci 0,5 % (art. 4 pkt 7), gdy nie jest zwolniona; `None` przy zwolnieniu.
