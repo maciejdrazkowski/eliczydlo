@@ -42,7 +42,16 @@ def _dodaj_wpis_zakupu(conn: sqlite3.Connection, miesiac: str, nr_ksef: str) -> 
     return wpis_id
 
 def test_zamkniecie_ustawia_flage_i_zapisuje_sume_kontrolna(conn: sqlite3.Connection):
-    _dodaj_wpis_zakupu(conn, "2026-07", "ZAM-1")
+    """Suma kontrolna liczy przychód z kol. 11 i koszty z kol. 12, 13 i 16, tak jak `zamknij_miesiac`.
+    Kolumny ustawione tu wprost, bo test sprawdza sumę, a nie księgowanie. Ręcznie: przychód 1000,00 zł;
+    koszty 200,00 + 30,00 + 70,00 = 300,00 zł. Pominięcie kol. 13 dałoby koszty 270,00, a kol. 16 — 230,00."""
+    wpis_id = _dodaj_wpis_zakupu(conn, "2026-07", "ZAM-1")
+    conn.execute(
+        "UPDATE kpir_wpis SET kol11_razem_przychod = ?, kol12_zakup_towarow = ?, "
+        "kol13_koszty_uboczne_zakupu = ?, kol16_razem_wydatki = ? WHERE id = ?",
+        ("1000.00", "200.00", "30.00", "70.00", wpis_id),
+    )
+    conn.commit()
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     assert zamkniecie.czy_zamkniety(conn, "2026-07") is True
@@ -51,6 +60,11 @@ def test_zamkniecie_ustawia_flage_i_zapisuje_sume_kontrolna(conn: sqlite3.Connec
         "SELECT miesiac_zamkniety FROM kpir_wpis WHERE miesiac = '2026-07'"
     ).fetchall()
     assert all(w["miesiac_zamkniety"] == 1 for w in zamkniete)
+
+    suma = conn.execute(
+        "SELECT suma_kontrolna_kpir FROM zamkniecie_miesiaca WHERE okres = '2026-07'"
+    ).fetchone()[0]
+    assert suma == "przychod=1000.00;koszty=300.00"
 
 def test_podwojne_zamkniecie_blokowane(conn: sqlite3.Connection):
     zamkniecie.zamknij_miesiac(conn, "2026-07")

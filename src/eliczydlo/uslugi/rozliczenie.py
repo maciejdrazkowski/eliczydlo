@@ -1437,6 +1437,11 @@ def _miesiac_trwa(okres: str) -> bool:
     return okres >= f"{_dzis():%Y-%m}"
 
 
+def _poza_zakresem(cfg: Konfiguracja, okres: str) -> bool:
+    """`True`, gdy miesiąc `okres` ('RRRR-MM') leży przed początkiem prowadzonej księgi."""
+    return okres < cfg.data_rozpoczecia.strftime("%Y-%m")
+
+
 def stan_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> StanRozliczenia:
@@ -1485,7 +1490,7 @@ def stan_miesiaca(
         okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
     )
     zamkniety = czy_miesiac_zamkniety(cfg, conn, okres)
-    poza_zakresem = okres < cfg.data_rozpoczecia.strftime("%Y-%m")
+    poza_zakresem = _poza_zakresem(cfg, okres)
 
     problemy_1 = _problemy_dokumenty(cfg, conn, okres, rok)
     problemy_2 = _problemy_bank(conn, okres)
@@ -1687,6 +1692,13 @@ def waliduj_gotowosc_miesiaca(
             f"Miesiąc {okres} jeszcze trwa. Zamknięcie pieczętuje księgę za cały miesiąc, więc "
             "możliwe jest dopiero po jego końcu. Tej odmowy nie obchodzi nawet `--mimo-ostrzezen`.",
             kod="rozliczenie.miesiac_trwa",
+        )
+    if _poza_zakresem(cfg, okres):
+        # Jak wyżej: poza podziałem na blokady, bo księgi za ten miesiąc nie ma i nie ma czego pieczętować.
+        raise RozliczenieError(
+            f"Miesiąc {okres} jest przed początkiem prowadzonej księgi ({cfg.data_rozpoczecia.isoformat()}). "
+            "Nie ma w nim czego zamknąć, a pieczęci nie da się cofnąć. Tej odmowy nie obchodzi `--mimo-ostrzezen`.",
+            kod="rozliczenie.miesiac_poza_zakresem",
         )
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
