@@ -6284,8 +6284,8 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
         "zaległości podatkowych (M.P., na podstawie art. 56d Ordynacji podatkowej), "
         "pkt 1; obowiązuje do ogłoszenia następnego obwieszczenia. Dni przed 5.03.2026 wymagają "
-        "daty, od której obowiązywała poprzednia stawka 11 % (stopa lombardowa NBP 4,5 %; "
-        "stawka = 200 % stopy lombardowej + 2 %, art. 56 § 1 OP). Tej daty nie ma w źródłach programu "
+        "daty, od której obowiązywała poprzednia stawka 11 % (obwieszczenie MF z 12.12.2025, "
+        "M.P. 2025 poz. 1252, bez daty wejścia). Tej daty nie ma w źródłach programu "
         "i trzeba ją dopisać jako osobną regułę z początkiem od tego dnia"
     ),
     OPLATA_ZA_POLECENIE: (
