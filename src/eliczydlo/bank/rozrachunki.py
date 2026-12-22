@@ -303,8 +303,14 @@ def zbuduj_raport(
         "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id IS NULL AND CAST(kwota AS REAL) > 0 AND data_waluty <= ? "
         "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
+        # Ruch zaliczki zajmuje wpłatę od dnia, w którym jego dekret jest czynny, a storno zwalnia ją od dnia storna.
+        # Dzień kontrolny decyduje więc o tym, co było na liście w tym dniu, a nie stan dzisiejszy.
+        "AND id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE d.status IN ('zatwierdzony', 'stornowany') AND d.storno_do_dekretu_id IS NULL "
+        "AND d.data_zaksiegowania <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM dekret AS s WHERE s.storno_do_dekretu_id = d.id AND s.data_zaksiegowania <= ?)) "
         "ORDER BY data_waluty, id",
-        (dzien_kontrolny.isoformat(),),
+        (dzien_kontrolny.isoformat(), dzien_kontrolny.isoformat(), dzien_kontrolny.isoformat()),
     ).fetchall()
     wplaty_bez_faktury = tuple(
         WplataBezFaktury(
