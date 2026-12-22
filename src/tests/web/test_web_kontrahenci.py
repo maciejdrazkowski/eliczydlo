@@ -32,7 +32,6 @@ from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -749,28 +748,33 @@ def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_
 
 @pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
 @DWA_TORY
-def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_bez_nowego_tokenu(
+def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_a_powtorka_nie_zapisuje(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz zostaje przy tym
-    # samym tokenie. Skrót danych czyni z tej samej wysyłki powtórkę, a inny wybór faktury to nowy zapis.
+    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Odpowiedź wymienia blok formularzy
+    # na pusty ze świeżym tokenem, a ta sama wysyłka ze starym tokenem to powtórka: jeden wiersz, ten sam komunikat.
     _zasiej(baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu_id": "7",
+        "data_zaplaty": "2026-10-05",
+        "kwota": "24600,00",
+    }
 
-    odp = klient.post(
-        "/kontrahenci/zaplata-bez-rachunku",
-        data={
-            "csrf": csrf_sesji,
-            "token_operacji": TOKEN,
-            "faktura_zakupu_id": "7",
-            "data_zaplaty": "2026-10-05",
-            "kwota": "24600,00",
-        },
-    )
+    odp = klient.post("/kontrahenci/zaplata-bez-rachunku", data=dane)
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert _KOMUNIKAT_ZAPLATY in odp.text
-    bez_nowego_tokenu(odp.text)
+    assert f'value="{TOKEN}"' not in odp.text
+
+    powtorka = klient.post("/kontrahenci/zaplata-bez-rachunku", data=dane)
+
+    assert powtorka.status_code == 200, powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert _KOMUNIKAT_ZAPLATY in powtorka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 1
 
 
 def test_komunikat_kosztu_bez_przeladowania_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):

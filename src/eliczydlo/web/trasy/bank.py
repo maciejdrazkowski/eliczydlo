@@ -750,7 +750,7 @@ def popraw_roznice(
     wiersz = int(roznica_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             poprawa = polecenia.popraw_kwote_roznicy(
                 kon.cfg,
                 kon.conn,

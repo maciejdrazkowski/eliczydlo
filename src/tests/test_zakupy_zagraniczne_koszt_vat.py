@@ -99,7 +99,9 @@ def test_import_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, conn, m
     assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
     assert "bez_limitu" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+    # Fixture zapisuje remanent początkowy jako wpis KPiR (zrodlo_typ = 'remanent_poczatkowy'), więc liczy się
+    # tylko wpis z tej faktury.
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
 
     wynik = _dodaj(
         cfg, conn, _IMPORT_10000, odliczenie="pojazd-50",

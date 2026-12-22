@@ -1252,7 +1252,7 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._uzupelnienie_czeka = None
             # Ostrzeżenie o kwocie do doliczenia do ceny nabycia pokazujemy, zanim widok się odświeży.
-            for ostrzezenie in wynik.ostrzezenia:  # type: ignore[union-attr]
+            for ostrzezenie in wynik.ostrzezenia:  # type: ignore[attr-defined]
                 QMessageBox.information(self, "Zapłata za środek trwały", ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_REGULY:
