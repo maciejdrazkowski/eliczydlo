@@ -4385,6 +4385,18 @@ def zatwierdz_liste_plac(
                 "przy ich ponownym wpisie na nowej liście limit liczy je dwa razy.",
                 kod="place.ekwiwalent",
             )
+    # Ekwiwalent wchodzi do brutto pozycji tej umowy. Bez pozycji kwota nie trafi do DRA ani PIT, a ekwiwalentu
+    # nie da się usunąć osobno: odmowa z drogą wyjścia, zamiast cichej straty.
+    umowy_z_pozycja = {p.umowa_id for p in pozycje}
+    for ekwiwalent in lista_plac.ekwiwalenty_listy(conn, lista_id):
+        if ekwiwalent.umowa_id not in umowy_z_pozycja:
+            raise NieprawidloweDaneError(
+                f"Ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} ({_kwota_tekst(ekwiwalent.kwota)} zł) "
+                "nie ma pozycji na tej liście, więc nie trafi do DRA ani PIT. Dopisz pozycję tej umowy "
+                "(z brutto 0, jeśli nie pracowała) albo usuń roboczą listę (`place lista usun`): "
+                "ekwiwalentu nie da się usunąć osobno.",
+                kod="place.ekwiwalent",
+            )
     _sprawdz_nieobecnosci_przed_zatwierdzeniem(conn, lista, pozycje)
     dnia = dzisiaj if dzisiaj is not None else date.today()
     for pozycja in pozycje:
