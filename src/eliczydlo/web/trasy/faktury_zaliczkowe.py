@@ -62,7 +62,7 @@ def wykonanie(
 ) -> Response:
     """Przychód z zaliczek, które razem pokryły całe zamówienie (`faktury wykonanie-zaliczki`). Zaznaczone
     zaliczki idą do usługi jedną krotką, tak jak w CLI. Dzień wykonania podaje użytkownik; zaliczkę częściową,
-    rozliczoną albo już ujtą odrzuca usługa."""
+    rozliczoną albo już ujętą odrzuca usługa."""
     if not zaliczka or not all(pole.strip().isdigit() for pole in zaliczka):
         raise HTTPException(status_code=400, detail="Wybierz fakturę zaliczkową.")
     try:
