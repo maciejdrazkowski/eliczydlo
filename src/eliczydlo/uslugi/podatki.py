@@ -1807,6 +1807,23 @@ def odbiorca_urzedu_skarbowego(
     return nazwa if nazwa is not None else komunikat
 
 
+def _nazwa_i_symbol_zaliczki_pit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, sp_cywilna: bool
+) -> tuple[str, str]:
+    """Nazwa i symbol wiersza zaliczki PIT z formy profilu za `okres`: liniowy PIT-36L i PPL, skala PIT-36 i PIT.
+    Bez formy z zaliczką PIT (spółka cywilna, ryczałt, brak profilu) symbol to „—”: wiersz nie zgaduje formy,
+    bo symbol kieruje przelew na inne zobowiązanie."""
+    if sp_cywilna:
+        return "Zaliczka PIT", "—"
+    try:
+        symbol = symbol_zaliczki_pit(cfg, conn, okres)
+    except (PodatkiError, KpirError):
+        return "Zaliczka PIT", "—"
+    if symbol == podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY:
+        return podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36L, symbol
+    return podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36, symbol
+
+
 def dane_platnosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date
 ) -> DanePlatnosci:
@@ -1957,6 +1974,7 @@ def dane_platnosci(
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
+    nazwa_pit, symbol_pit = _nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=sp_cywilna)
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
         kwota_pit, wplacono_pit, termin_us
     )
@@ -1974,7 +1992,7 @@ def dane_platnosci(
     zobowiazania: tuple[Zobowiazanie, ...] = (
         Zobowiazanie(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota=kwota_pit_str,
             wplacono=wplac_pit_str,
             do_zaplaty=do_pit_str,
@@ -1982,7 +2000,7 @@ def dane_platnosci(
             status=status_pit,
             odbiorca=odbiorca_us,
             nip=nip,
-            symbol_formularza="PIT-36L",
+            symbol_formularza=symbol_pit,
             instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
@@ -2230,9 +2248,7 @@ class WynikZapisuProfilu:
     ostrzezenia: tuple[str, ...]
 
 
-def _ostrzezenia_urzedu_profilu(
-    kod_urzedu_skarbowego: str, nazwa_urzedu: str, na_dzien: date
-) -> tuple[str, ...]:
+def _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego: str, nazwa_urzedu: str) -> tuple[str, ...]:
     """: profil pozwala wpisać nazwę/adres urzędu wolnym tekstem
      — i to ZOSTAJE źródłem NADRZĘDNYM, bo
     niesie ADRES, którego `podatki.urzedy` (wykaz z XSD, same kody i
@@ -2255,7 +2271,9 @@ def _ostrzezenia_urzedu_profilu(
     (`WynikUrzedu.znaleziono=False`) -> brak ostrzeżenia, bo nie ma z
     czym porównać — to jest „nie było czego sprawdzić", nie „sprawdzone
     i zgodne", i tych dwóch stanów nie wolno pomylić."""
-    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego, na_dzien)
+    # Wykaz na dzień dzisiejszy, nie na datę początku profilu: wpis nie istnieje przed datą pobrania
+    # pliku, więc przy wcześniejszej dacie początku ostrzeżenie znikałoby po cichu.
+    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego)
     if not wynik.znaleziono or wynik.nazwa is None:
         return ()
     if wynik.nazwa.strip().casefold() == nazwa_urzedu.strip().casefold():
@@ -2359,7 +2377,7 @@ def zapisz_profil_podatkowy(
                 "czestotliwosc_jpk": czestotliwosc_jpk,
             },
         )
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
@@ -2452,7 +2470,7 @@ def zaplanuj_zmiane_profilu(
                 "podstawa_przejscia": podstawa_przejscia,
             },
         )
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 

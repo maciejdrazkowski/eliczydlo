@@ -359,7 +359,32 @@ def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path,
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     assert [z.nazwa for z in dane.zobowiazania] == ["PIT-36L", "Składka zdrowotna", "VAT"]
+    # Profil liniowy: zaliczka idzie symbolem PPL (art. 44 ustawy o PIT), nie PIT-36L (zeznanie roczne).
+    assert dane.zobowiazania[0].symbol_formularza == "PPL"
     assert dane.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
+
+
+def test_dane_platnosci_profil_skala_nazywa_zaliczke_pit_formularzem_skali(tmp_path, conn):
+    """Profil skali od 1 stycznia: wiersz zaliczki niesie zeznanie skali PIT-36 i symbol zaliczki PIT, nie
+    PIT-36L z liniowego wzoru. Symbol decyduje, na jakie zobowiązanie trafi przelew (mikrorachunek)."""
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    pit = dane.zobowiazania[0]
+    assert pit.nazwa == "PIT-36"
+    assert pit.symbol_formularza == "PIT"
 
 
 def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
