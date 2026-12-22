@@ -135,7 +135,7 @@ def test_same_puste_wiersze_to_brak_pozycji() -> None:
 
 def test_przygotuj_buduje_dane_z_napisow() -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
-    zbuduj = przygotuj_dane_faktury(_pola(miejsce_wystawienia="  Gdańsk  ", termin_platnosci="2027-04-09"), pozycje, rok_rozpoczecia_dzialalnosci=2027)
+    zbuduj = przygotuj_dane_faktury(_pola(miejsce_wystawienia="  Gdańsk  ", termin_platnosci="2027-04-09"), pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2027)
     dane = zbuduj("FS/1/2027")
     assert dane.numer == "FS/1/2027"
     assert dane.data_wystawienia == date(2027, 3, 10)
@@ -147,7 +147,7 @@ def test_przygotuj_buduje_dane_z_napisow() -> None:
 def test_termin_pusty_albo_brak_to_brak_terminu_a_nie_dzis() -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
     for termin in (None, "", "  "):
-        dane = przygotuj_dane_faktury(_pola(termin_platnosci=termin), pozycje, rok_rozpoczecia_dzialalnosci=2027)("X")
+        dane = przygotuj_dane_faktury(_pola(termin_platnosci=termin), pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2027)("X")
         assert dane.termin_platnosci is None
 
 @pytest.mark.parametrize(
@@ -173,20 +173,20 @@ def test_termin_pusty_albo_brak_to_brak_terminu_a_nie_dzis() -> None:
 def test_brak_albo_zle_pole_naglowka_to_odmowa_z_nazwa_pola(zmiana, pole) -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
     with pytest.raises(BladFormularzaFakturyError) as e:
-        przygotuj_dane_faktury(_pola(**zmiana), pozycje, rok_rozpoczecia_dzialalnosci=2027)
+        przygotuj_dane_faktury(_pola(**zmiana), pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2027)
     assert e.value.pole == pole
     assert pole in str(e.value)
 
 def test_zla_data_mowi_o_formacie_rrrr_mm_dd() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="RRRR-MM-DD"):
-        przygotuj_dane_faktury(_pola(termin_platnosci="24.03.2027"), pozycje_z_wierszy([_WIERSZ]), rok_rozpoczecia_dzialalnosci=2027)
+        przygotuj_dane_faktury(_pola(termin_platnosci="24.03.2027"), pozycje_z_wierszy([_WIERSZ]), rok_rozpoczecia_dzialalnosci=lambda: 2027)
 
 def test_stawka_niezgodna_z_trybem_vat_odmawia_przed_numerem() -> None:
     """`DaneFaktury.__post_init__` odmawiał dopiero w `zbuduj_dane(numer)`,
     czyli po rezerwacji numeru. Teraz odmowa pada przy przygotowaniu."""
     pozycje = pozycje_z_wierszy([replace(_WIERSZ, stawka_vat="23")])
     with pytest.raises(BladFormularzaFakturyError, match="zwolniony_113"):
-        przygotuj_dane_faktury(_pola(tryb_vat="zwolniony_113"), pozycje, rok_rozpoczecia_dzialalnosci=2027)
+        przygotuj_dane_faktury(_pola(tryb_vat="zwolniony_113"), pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2027)
 
 def test_sprzedawca_z_konfiguracji_odmawia_przy_braku_nazwy() -> None:
     class _CfgBezNazwy:
@@ -280,7 +280,7 @@ def test_art19a_bez_terminu_platnosci_odmawia_przed_numerem() -> None:
         przygotuj_dane_faktury(
             _pola(usluga_art19a_5pkt4=True, termin_platnosci=None),
             pozycje,
-            rok_rozpoczecia_dzialalnosci=2026,
+            rok_rozpoczecia_dzialalnosci=lambda: 2026,
         )
 
 
@@ -297,7 +297,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         usluga_art19a_5pkt4=True,
         termin_platnosci="2026-10-30",
     )
-    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=2026)("FS/1/2026")
+    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2026)("FS/1/2026")
     assert dane.usluga_art19a_5pkt4 is True
     assert dzien_kursu_vat(
         dane.data_sprzedazy,
@@ -325,7 +325,7 @@ def _dane_ze_wspolnej(*, termin: str | None) -> DaneFaktury:
         usluga_budowlana=True,
         termin_platnosci=termin,
     )
-    return przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=2027)("FS/7/2027")
+    return przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2027)("FS/7/2027")
 
 def _bez_nazwy_sprzedawcy(dane: DaneFaktury) -> DaneFaktury:
     """Nazwa sprzedawcy to jedyna wartość spoza napisów formularza (idzie
