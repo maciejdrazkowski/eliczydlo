@@ -649,10 +649,15 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
 
     def _przygotuj(conn: sqlite3.Connection) -> None:
         _dodaj_lezacy_dokument(conn, sciezka="i.pdf", data_dokumentu=f"{OKRES}-10")
+        # W świeżej bazie dokument i środek dostają id 1 i mutacja `encja_id = dokument.id` byłaby niewidoczna.
+        # Dokument przenosimy na id 7, a środek zostaje z własnym id, więc oba id muszą się różnić.
+        conn.execute("UPDATE dokument SET id = 7 WHERE sciezka = ?", ("i.pdf",))
+        conn.commit()
         _srodek_id_pojemnik.append(_dodaj_srodek_trwaly(conn))
 
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
     srodek_id = _srodek_id_pojemnik[0]
+    assert srodek_id != 7  # id dokumentu z `_przygotuj`; równość zamaskowałaby mutację `encja_id = dokument.id`
     try:
         ekran = EkranDokumenty(cfg, watek)
         qtbot.addWidget(ekran)
