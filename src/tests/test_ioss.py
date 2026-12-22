@@ -26,6 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz
 from eliczydlo.oss.model import OssPozycja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import inicjacja
@@ -35,6 +36,7 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_oss import _dane, _pozycja, _sprzedaz
+from tests.test_uslugi_zwolnienie_vat import _profil_zwolniony
 
 NIP_SPRZEDAWCY = "1122003017"
 
@@ -731,6 +733,49 @@ def test_kurs_wpisow_zgodny_z_ebc_z_konca_miesiaca(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "ioss.kurs_nie_zgadza_sie_z_ebc"
+
+
+def test_zwolniony_z_vat_nie_zglosi_ioss_od_1_stycznia_2027(cfg_i_baza):
+    # Art. 138b ust. 1a ustawy o VAT: od 1.01.2027 zwolniony z art. 113 nie korzysta z procedury importu.
+    # Zgłoszenie datowane na 2026 rok to nadal zgłoszenie za 2026 i przechodzi.
+    cfg, conn = cfg_i_baza
+    _profil_zwolniony(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zgloszenie(conn, data=date(2027, 1, 4))
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    _zgloszenie(conn, data=date(2026, 12, 1))
+    assert sprzedaz.zgloszenie_ioss(conn) is not None
+
+
+def test_zwolniony_z_vat_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _profil_zwolniony(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
+
+
+def test_od_2027_czynny_po_zwolnieniu_wpis_sprzedazy_dozwolony(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _profil_zwolniony(conn, od=date(2026, 1, 1), do=date(2026, 12, 31))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+        wylaczenia_art113=(),
+    )
+    _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
 
 
 def test_rozne_kursy_w_jednym_miesiacu_to_odmowa(cfg_i_baza):

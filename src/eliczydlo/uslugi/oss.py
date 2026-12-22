@@ -20,11 +20,22 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
 from eliczydlo.oss.model import czy_numer_im, koniec_miesiaca, zaokr
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
 RODZAJ_ZLOZENIA = "VIU-DO"
 RODZAJ_ZLOZENIA_IOSS = "VIOSS-DO"
+
+#: Od 1.01.2027 procedury importu nie stosuje się do podatnika zwolnionego z VAT z art. 113 ust. 1 i 9, art. 113a
+#: i 113b (art. 138b ust. 1a ustawy o VAT, dodany art. 1 pkt 12 ustawy z 22.10.2026, Dz.U. 2026 poz. 1509;
+#: art. 8 tej ustawy). Program zna z kartoteki tylko status „zwolniony”, czyli art. 113 ust. 1 i 9.
+OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS = date(2027, 1, 1)
+
+
+def _zwolniony_z_vat(conn: sqlite3.Connection, dzien: date) -> bool:
+    okres = podatki_status_vat.na_dzien(conn, dzien)
+    return okres is not None and okres.status_vat == "zwolniony"
 
 
 def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date) -> None:
@@ -156,6 +167,13 @@ def zarejestruj_ioss(
             raise OssError(
                 "Podatnik jest już zgłoszony do IOSS. Zmiana numeru IM nie wchodzi w tej wersji programu.",
                 kod="ioss.juz_zgloszony",
+            )
+        if data_zgloszenia >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and _zwolniony_z_vat(conn, data_zgloszenia):
+            raise OssError(
+                "Od 1.01.2027 procedura importu IOSS nie przysługuje podatnikowi zwolnionemu z VAT z art. 113 ust. 1 "
+                "i 9 ustawy o VAT (art. 138b ust. 1a). Profil VAT ma w tym dniu status „zwolniony”, więc zgłoszenie "
+                "odmawiam. Jeśli zwolnienia nie ma, popraw status w profilu zgodnie z faktami.",
+                kod="ioss.zwolnienie_art_113",
             )
         conn.execute(
             "INSERT INTO ioss_rejestracja (id, numer_im, data_zgloszenia, posrednik_numer_im) "
@@ -370,6 +388,17 @@ def zapisz_zestawienie_ioss(
             raise OssError(
                 f"Za {miesiac:02d}.{rok} potwierdzono brak sprzedaży IOSS, więc wpis sprzedaży się z tym nie zgadza.",
                 kod="ioss.potwierdzony_brak",
+            )
+        poczatek = date(rok, miesiac, 1)
+        # Zwolnienie z początku albo z końca miesiąca odmawia wpisu: zmiana statusu w połowie miesiąca nie jest
+        # tu obsługiwana, więc program nie zgaduje, którą część miesiąca dotyczy.
+        if poczatek >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and (
+            _zwolniony_z_vat(conn, poczatek) or _zwolniony_z_vat(conn, koniec_miesiaca(rok, miesiac))
+        ):
+            raise OssError(
+                f"Za {miesiac:02d}.{rok} profil VAT ma status „zwolniony”: od 1.01.2027 procedura importu IOSS nie "
+                "przysługuje takiemu podatnikowi (art. 138b ust. 1a ustawy o VAT), więc wpisu sprzedaży nie zapisuję.",
+                kod="ioss.zwolnienie_art_113",
             )
         cursor = conn.execute(
             "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta, kurs_pln) "
