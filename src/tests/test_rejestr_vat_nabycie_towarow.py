@@ -1121,6 +1121,25 @@ def test_wnt_z_zlym_numerem_w_bazie_blokuje_vat_ue_z_id_i_daje_sie_usunac(cfg_i_
     assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
 
 
+def test_wnt_po_przyjetym_jpk_v7k_nie_znika_przy_usunieciu(cfg_i_baza):
+    # Kwartalny podatnik ma przyjęty JPK_V7K za wrzesień z wierszem WNT. Usunięcie wiersza zmieniłoby plik,
+    # który urząd już ma, więc usunięcie odmawia i wiersz zostaje. Dane fikcyjne: WNT 1000 EUR z 10.09.2026,
+    # kurs 4,30 (4300 zł), złożenie JPK_V7K za 2026-09 przyjęte. Przed poprawką blokada patrzyła tylko na V7M.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7K', '2026-09', '2026-10-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+
+    assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):
     # Zlecenie: WDT z dowodami w terminie, lipiec 10 000 zł, sierpień 20 000 zł, wrzesień 30 000 zł.
     # Dowody 10.08, 10.09 i 10.10 są przed terminem pliku za dany miesiąc (25.08 i 25.09, a za wrzesień 26.10,

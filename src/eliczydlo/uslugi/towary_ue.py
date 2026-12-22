@@ -16,8 +16,8 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.jpk.dane import WARUNEK_JPK
 from eliczydlo.podatki.momenty import obowiazek_wdt
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
@@ -176,13 +176,12 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
                 "bez korekty. Zmiana idzie korektą VAT-UEK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
-        zlozony_jpk = conn.execute(
-            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
-            (okres,),
-        ).fetchone()
-        if zlozony_jpk is not None:
+        # Ta sama reguła co przy poprawie wiersza po stornie i wycofaniu sprzedaży: JPK_V7M i JPK_V7K
+        # (kwartalny niesie wiersz w pliku za ostatni miesiąc kwartału), a także wysyłka bez wyniku.
+        if rv_model.okres_zamkniety_jpk(conn, okres):
             raise NieprawidloweDaneError(
-                f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
+                f"JPK za {okres} (albo jego kwartał) jest już złożony albo wysłany bez wyniku, więc "
+                f"nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         rv_nabycie.usun(conn, nabycie_id=nabycie_id)
