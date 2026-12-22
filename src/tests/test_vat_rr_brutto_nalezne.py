@@ -14,8 +14,18 @@ from decimal import Decimal
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci, prognoza_gotowki, vat_rr
-from tests.test_vat_rr_uslugi import _kontekst, _rolnik, _wystaw, cfg, conn  # noqa: F401 (fixtury RR)
+from tests.test_vat_rr_uslugi import (  # noqa: F401 (fixtury RR)
+    RACHUNEK_ROLNIKA,
+    _kontekst,
+    _rolnik,
+    _wystaw,
+    _zaplac,
+    cfg,
+    conn,
+)
 
 RACHUNEK_WLASNY = "PL0"
 
@@ -109,3 +119,102 @@ def test_prog_15000_po_korekcie_do_brutto_nalezne_nie_do_wiersza_wystawienia(cfg
     _korekta_przed_zaplata(cfg, conn, rr)
 
     assert kontrahenci._przekracza_prog(conn, fz, "PLN", prog) is False
+
+
+def _korekta_po_zaplacie(cfg, conn, faktura_rr_id: int, *, ilosc: str, cena: str = "1000"):
+    return vat_rr.skoryguj_fakture(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_rr_id=faktura_rr_id,
+        data_wystawienia_korekty=date(2027, 4, 25),
+        ilosc=ilosc,
+        cena=cena,
+        oczywista_omylka=False,
+    )
+
+
+def _rozlicz(cfg, conn, korekta_id: int, **zmiany):
+    dane = dict(
+        korekta_id=korekta_id,
+        data_przeplywu=date(2027, 5, 3),
+        rachunek=None,
+        tytul_przelewu=None,
+        dokument_zaplaty=None,
+        dzisiaj=date(2027, 6, 1),
+        dokument_ma_numer_korekty=False,
+    )
+    dane.update(zmiany)
+    return vat_rr.rozlicz_korekte(cfg, conn, kontekst=_kontekst(), **dane)
+
+
+def _suma_zakupow(conn: sqlite3.Connection) -> Decimal:
+    zakupy = prognoza_gotowki._zakupy_prognozy(conn, date(2027, 6, 1))
+    return sum((z.brutto for z in zakupy), Decimal("0"))
+
+
+def test_przelew_10700_dopasowany_po_korekcie_zaplaconej_rr_na_7490(cfg, conn):
+    """Netto 10 000 zł, zwrot 700 zł, brutto 10 700 zł. Zapłata przelewem z odliczeniem, potem korekta po zapłacie do
+    netto 7 000 zł: zwrot 490 zł, brutto należne 7 490 zł. Przelew 10 700 zł płaci kwotę z chwili zapłaty
+    (7 490 minus różnica po zapłacie −3 210), więc dopasowuje się do wiersza wystawienia. Przed poprawką bank brał
+    7 490 zł i przelew 10 700 zł nie miał kandydata."""
+    _rachunek_wlasny_pln(conn)
+    rr = _wystaw(cfg, conn, _rolnik(conn), ilosc="10", cena="1000").id
+    fz = _fz_wystawienia(conn, rr)
+    _zaplac(cfg, conn, rr)
+    _korekta_po_zaplacie(cfg, conn, rr, ilosc="7")
+
+    assert rv_model.brutto_nalezne_zakupu(conn, fz) == Decimal("7490")
+    assert rv_model.kwota_wiersza_zakupu(conn, fz) == Decimal("10700")
+
+    pozycja = _platnosc(conn, kwota="-10700.00", opis="Zapłata za RR/2027/0001")
+    kandydat = dop.dopasuj_pozycje(conn, pozycja)
+
+    assert kandydat is not None
+    assert kandydat.typ == "zakup"
+    assert kandydat.faktura_id == fz
+
+
+def test_prognoza_po_rozliczonym_zwrocie_zaplaconej_rr_daje_7490_bez_podwojenia(cfg, conn):
+    """Ta sama faktura, korekta po zapłacie zwraca 3 210 zł (netto −3 000, zwrot −210) i zwrot jest rozliczony
+    przepływem 3.05.2027. Wiersz wystawienia niesie 10 700 zł, a wiersz VATRRK −3 210 zł: razem 7 490 zł.
+    Przed poprawką wiersz niesie stan bieżący 7 490 zł, a VATRRK dokłada się drugi raz: 4 280 zł."""
+    rr = _wystaw(cfg, conn, _rolnik(conn), ilosc="10", cena="1000").id
+    _zaplac(cfg, conn, rr)
+    korekta = _korekta_po_zaplacie(cfg, conn, rr, ilosc="7")
+    _rozlicz(cfg, conn, korekta.id)
+
+    assert _suma_zakupow(conn) == Decimal("7490")
+
+
+def test_prognoza_po_rozliczonej_doplacie_zaplaconej_rr_daje_11770_bez_podwojenia(cfg, conn):
+    """Zapłacone 10 700 zł, korekta po zapłacie do netto 11 000 zł: zwrot 770 zł, różnica +1 070 zł. Dopłata
+    rozliczona 3.05.2027 na rachunek rolnika z tytułem z numerem i datą korekty. Wiersz wystawienia 10 700 zł plus
+    VATRRK +1 070 zł to 11 770 zł. Przed poprawką było 12 840 zł."""
+    rr = _wystaw(cfg, conn, _rolnik(conn), ilosc="10", cena="1000").id
+    _zaplac(cfg, conn, rr)
+    korekta = _korekta_po_zaplacie(cfg, conn, rr, ilosc="11")
+    rozliczenie = _rozlicz(
+        cfg,
+        conn,
+        korekta.id,
+        rachunek=RACHUNEK_ROLNIKA,
+        tytul_przelewu=dom.tytul_korekty_podpowiedz("RR/2027/0002", date(2027, 4, 25)),
+        dokument_ma_numer_korekty=True,
+    )
+
+    assert rozliczenie.rodzaj == "doplata"
+    assert _suma_zakupow(conn) == Decimal("11770")
+
+
+def test_korekta_po_zaplacie_bez_zmiany_zwrotu_nie_jest_odejmowana(cfg, conn):
+    """Netto 10 000 zł, zwrot 700 zł. Korekta po zapłacie do netto 10 000,01 zł zostawia zwrot 700 zł po zaokrągleniu,
+    więc nie ma wiersza VATRRK i nic nie czeka na rozliczenie. Grosz zostaje w wierszu wystawienia: 10 700,01 zł.
+    Przed poprawką `stan_rr_zakupu` odejmował ten grosz i wiersz wychodził 10 700,00 zł."""
+    rr = _wystaw(cfg, conn, _rolnik(conn), ilosc="10", cena="1000").id
+    fz = _fz_wystawienia(conn, rr)
+    _zaplac(cfg, conn, rr)
+    _korekta_po_zaplacie(cfg, conn, rr, ilosc="1", cena="10000.01")
+
+    assert rv_model.stan_rr_zakupu(conn, fz).brutto == Decimal("10700.01")
+    assert rv_model.kwota_wiersza_zakupu(conn, fz) == Decimal("10700.01")

@@ -348,7 +348,7 @@
     <tbody>
     {% for f in rr_faktury %}
       <tr>
-        <td>{{ f.numer }}{% if f.rodzaj == "korekta" %} (KOREKTA do {{ f.numer_korygowanej }}){% endif %}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
+        <td>{{ f.numer }}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
         <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
         <td>{% if f.rodzaj == "korekta" %}korekta faktury {{ f.numer_korygowanej }}{% if f.do_rozliczenia %}, zwrot albo dopłata do rozliczenia{% elif f.data_przeplywu %}, rozliczona {{ f.data_przeplywu }}{% endif %}{% else %}{{ f.data_zaplaty or "nieopłacona" }}{% endif %}</td>
         <td>{% if f.ma_prawo_odliczenia is none %}—{% elif f.ma_prawo_odliczenia %}tak{% else %}nie: {{ f.powod_odliczenia }}{% endif %}</td>
@@ -436,6 +436,7 @@
               <input type="text" id="roz-{{ f.id }}-tytul" name="tytul_przelewu">
               <label for="roz-{{ f.id }}-dokument">Identyfikator dokumentu zwrotu albo dopłaty (z numerem i datą korekty)</label>
               <input type="text" id="roz-{{ f.id }}-dokument" name="dokument_zaplaty">
+              <label><input type="checkbox" id="roz-{{ f.id }}-ma-numer" name="dokument_ma_numer_korekty" value="tak"> Dokument zapłaty zawiera numer i datę korekty (art. 116 ust. 6c ustawy o VAT)</label>
               <p class="przytlumiony">Do przepisania z wyciagu: {{ f.tytul_przelewu_podpowiedz }}. Zwrot przez rolnika zmniejsza odliczenie, a dopłata daje odliczenie tylko na jego rachunek (art. 116 ust. 6a–6c).</p>
               <button type="submit">Rozlicz korektę</button>
             </form>

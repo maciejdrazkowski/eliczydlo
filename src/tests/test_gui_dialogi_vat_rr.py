@@ -16,12 +16,39 @@ from PySide6.QtCore import QDate
 from eliczydlo.gui.dialogi_vat_rr import (
     KorektaRRDialog,
     RolnikRRDialog,
+    RozliczenieKorektyRRDialog,
     WystawRRDialog,
     ZaplataRRDialog,
     ZmienRolnikaRRDialog,
 )
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
+
+
+def test_dialog_rozliczenia_ok_czeka_tylko_na_dzien_i_przekazuje_potwierdzenie_numeru(qtbot):
+    """OK zależy od dnia: zwrot gotówką bez tytułu jest dozwolony, a odliczenie dopłaty ocenia usługa. Pole
+    „dokument zapłaty zawiera numer i datę korekty” jest domyślnie puste i idzie do usługi jako bool."""
+    okno = RozliczenieKorektyRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+
+    assert okno._dokument_ma_numer.isChecked() is False
+    assert okno._ok.isEnabled() is False
+
+    okno._data_przeplywu.setDate(QDate(2027, 5, 3))
+
+    assert okno._ok.isEnabled() is True
+    assert okno.parametry() == {
+        "korekta_id": 7,
+        "data_przeplywu": date(2027, 5, 3),
+        "rachunek": None,
+        "tytul_przelewu": None,
+        "dokument_zaplaty": None,
+        "dokument_ma_numer_korekty": False,
+    }
+
+    okno._dokument_ma_numer.setChecked(True)
+
+    assert okno.parametry()["dokument_ma_numer_korekty"] is True
 
 
 def _faktura(podpowiedz: str | None) -> WierszRR:

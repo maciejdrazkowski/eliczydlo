@@ -566,8 +566,9 @@ class EkranFakturyZakupu(QWidget):
         self._tabela_rr.setRowCount(len(self._wiersze_rr))
         for wiersz, faktura in enumerate(self._wiersze_rr):
             korekta = faktura.rodzaj == "korekta"
+            # Numer wiersza to numer dokumentu; korektę opisuje kolumna "korekta faktury ..." (jak na stronie).
             kolumny = (
-                f"{faktura.numer} (KOREKTA)" if korekta else faktura.numer,
+                faktura.numer,
                 faktura.data_wystawienia,
                 faktura.rolnik_nazwa,
                 faktura.wartosc_netto,

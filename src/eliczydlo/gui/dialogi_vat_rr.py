@@ -297,29 +297,27 @@ class RozliczenieKorektyRRDialog(QDialog):
         self._tytul.setPlaceholderText("tytuł przelewu z numerem i datą korekty")
         self._dokument = QLineEdit()
         self._dokument.setPlaceholderText("albo identyfikator dokumentu zwrotu lub dopłaty")
+        self._dokument_ma_numer = QCheckBox(
+            "Dokument zapłaty zawiera numer i datę korekty (art. 116 ust. 6c ustawy o VAT)"
+        )
+        self._dokument_ma_numer.setChecked(False)
         formularz = QFormLayout()
         formularz.addRow("Korekta:", QLabel(f"{korekta.numer} z dnia {korekta.data_wystawienia}"))
         formularz.addRow("Dzień zwrotu albo dopłaty:", self._data_przeplywu)
         formularz.addRow("Rachunek rolnika (przy dopłacie):", self._rachunek)
         formularz.addRow("Tytuł przelewu:", self._tytul)
         formularz.addRow("Dokument zwrotu albo dopłaty:", self._dokument)
+        formularz.addRow(self._dokument_ma_numer)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
-        # Usługa odmawia bez dnia i bez dokumentu (tytuł albo identyfikator), więc OK czeka na te dwa.
+        # OK czeka tylko na dzień: zwrot gotówką bez tytułu jest dozwolony, a o odliczeniu dopłaty decyduje usługa.
         self._ok.setEnabled(False)
-        self._data_przeplywu.dateChanged.connect(self._odswiez)
-        self._tytul.textChanged.connect(self._odswiez)
-        self._dokument.textChanged.connect(self._odswiez)
+        self._data_przeplywu.dateChanged.connect(lambda _data: self._ok.setEnabled(self._data_przeplywu.wybrano()))
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
-
-    def _odswiez(self, *_: object) -> None:
-        self._ok.setEnabled(
-            self._data_przeplywu.wybrano() and (bool(self._tytul.text().strip()) or bool(self._dokument.text().strip()))
-        )
 
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.rozlicz_korekte_rr` bez kontekstu."""
@@ -329,6 +327,7 @@ class RozliczenieKorektyRRDialog(QDialog):
             "rachunek": self._rachunek.text() or None,
             "tytul_przelewu": self._tytul.text() or None,
             "dokument_zaplaty": self._dokument.text() or None,
+            "dokument_ma_numer_korekty": self._dokument_ma_numer.isChecked(),
         }
 
 

@@ -583,6 +583,34 @@ def test_korekta_bez_faktury_pierwotnej_odmawia_w_okresie_zaplaty_tego_dostawcy(
     with pytest.raises(NieprawidloweDaneError) as blad_lipca:
         vat_kasowy.zakupy_okresu(conn, "2027-07")
     assert blad_lipca.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+    assert "nie wskazuje faktury korygowanej" in str(blad_lipca.value)
+
+
+def test_korekta_z_faktura_spoza_bazy_nazywa_przyczyne_w_okresie_zaplaty(conn, tmp_path):
+    # Korekta czerwcowa wskazuje NrKSeF faktury, której nie ma w bazie. Lipcowa zapłata tego dostawcy odmawia, a komunikat
+    # mówi, czego brakuje (zero faktur o tym numerze), zamiast powtarzać, że korekta nie wskazuje faktury.
+    zakup = _faktura(
+        conn, nr="C073-35", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (zakup,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-36", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-36.xml", "NIEZNANY-KSEF-0001"),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_lipca:
+        vat_kasowy.zakupy_okresu(conn, "2027-07")
+    assert "a takich faktur w bazie jest 0" in str(blad_lipca.value)
+    assert "nie wskazuje faktury" not in str(blad_lipca.value)
 
 
 def test_faktura_wystawiona_po_korekcie_nie_zatrzymuje_jpk_w_okresie_jej_zaplaty(conn, tmp_path):
@@ -608,4 +636,5 @@ def test_faktura_wystawiona_po_korekcie_nie_zatrzymuje_jpk_w_okresie_jej_zaplaty
     conn.commit()
     _zakup_kasowy(conn, po_korekcie)
 
-    assert len(_kwoty_okresu(conn, "2027-07")) == 1
+    # Zapłacone w całości 1230,00 zł: netto 1000,00 i VAT 230,00 wchodzą do lipca jako jedna pozycja.
+    assert _kwoty_okresu(conn, "2027-07") == [{"k_42": Decimal("1000.00"), "k_43": Decimal("230.00")}]

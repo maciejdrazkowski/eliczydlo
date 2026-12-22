@@ -1627,6 +1627,7 @@ def rr_rozlicz_korekte(
     rachunek: str = Form(""),
     tytul_przelewu: str = Form(""),
     dokument_zaplaty: str = Form(""),
+    dokument_ma_numer_korekty: str = Form(""),
 ) -> Response:
     """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z korekty po zapłacie. Ta sama usługa co CLI `rr rozlicz-korekte`."""
     try:
@@ -1650,6 +1651,7 @@ def rr_rozlicz_korekte(
                 rachunek=rachunek or None,
                 tytul_przelewu=tytul_przelewu or None,
                 dokument_zaplaty=dokument_zaplaty or None,
+                dokument_ma_numer_korekty=dokument_ma_numer_korekty == "tak",
             )
             skutek = (
                 f"odliczenie w okresie {wynik.okres_vat}."

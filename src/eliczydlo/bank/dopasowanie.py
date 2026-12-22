@@ -607,8 +607,9 @@ def _dopasuj_zakup(
     # Wykluczenie już przypisanych faktur — patrz analogiczny komentarz w
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
-    # Brutto należne bierze się z `rv_model.brutto_nalezne_zakupu`, bo wiersz RR z korektą ma w `brutto` kwotę
-    # z wystawienia. SQL bierze zwykłe faktury z tą kwotą w `brutto` i każdą fakturę RR, a grosz sprawdza Python.
+    # Kwota wiersza bierze się z `rv_model.kwota_wiersza_zakupu`: wiersz RR ma w `brutto` kwotę z wystawienia, a
+    # przelew z wyciągu płaci kwotę z chwili zapłaty. SQL bierze zwykłe faktury z tą kwotą w `brutto` i każdą fakturę RR,
+    # a grosz sprawdza Python.
     surowi = conn.execute(
         "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
@@ -620,7 +621,7 @@ def _dopasuj_zakup(
     ).fetchall()
     kandydaci = [
         w for w in surowi
-        if _zaokr(rv_model.brutto_nalezne_zakupu(conn, int(w["id"]))) == _zaokr(kwota_abs)
+        if _zaokr(rv_model.kwota_wiersza_zakupu(conn, int(w["id"]))) == _zaokr(kwota_abs)
     ]
     if not kandydaci:
         return _zakup_z_przypisanym_numerem(conn, opis, waluta)
@@ -1132,8 +1133,8 @@ def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
         return rozrachunki.reszta_do_zaplaty(conn, wiersz)
-    # Brutto po wszystkich korektach: przy korekcie RR po zapłacie reszta to różnica (zwrot albo dopłata).
-    brutto = rv_model.brutto_nalezne_zakupu(conn, faktura_id)
+    # Kwota wiersza, a nie stan bieżący: korekta RR po zapłacie zmienia resztę dopiero przez wiersz VATRRK.
+    brutto = rv_model.kwota_wiersza_zakupu(conn, faktura_id)
     wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
     reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
     return reszta if reszta > 0 else None

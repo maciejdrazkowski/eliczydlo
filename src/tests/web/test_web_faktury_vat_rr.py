@@ -11,6 +11,7 @@ from decimal import Decimal
 from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from eliczydlo.core import db
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_faktur import TOKEN, liczba, wiersz
 from tests.conftest import oznacz_profil_vat
@@ -408,7 +409,7 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
-    assert "RR/2027/0002 (KOREKTA do RR/2027/0001)" in tekst
+    assert "<td>RR/2027/0002</td>" in tekst
     assert "korekta faktury RR/2027/0001" in tekst
 
 
@@ -636,6 +637,38 @@ def test_rozliczenie_korekty_zapisuje_wiersz_rejestru_w_okresie_przeplywu(klient
         1,
     )
     assert 'action="/faktury-zakup/rr/rozlicz-korekte"' not in klient.get("/faktury-zakup?rok=2026").text
+
+
+def test_strona_przekazuje_potwierdzenie_numeru_korekty_do_uslugi(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Pole „dokument zapłaty zawiera numer i datę korekty” idzie do `rozlicz_korekte_rr` jako bool. Domyślnie
+    puste, więc bez zaznaczenia przychodzi False. Pierwsza próba z dniem przed korektą odmawia i zwalnia token,
+    druga z tym samym tokenem i zaznaczonym polem przechodzi."""
+    _zaplacona_korekta_2026(klient, csrf_sesji, ustawienia)
+    assert 'name="dokument_ma_numer_korekty" value="tak">' in klient.get("/faktury-zakup?rok=2026").text
+
+    przekazane: list[bool] = []
+    oryginal = polecenia.rozlicz_korekte_rr
+
+    def przechwyc(*args, **kwargs):
+        przekazane.append(kwargs["dokument_ma_numer_korekty"])
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(polecenia, "rozlicz_korekte_rr", przechwyc)
+    dane = {
+        **_podstawa(csrf_sesji, TOKEN + "p"),
+        "korekta_rr_id": "2",
+        "rachunek": "",
+        "tytul_przelewu": "",
+        "dokument_zaplaty": "",
+    }
+    zle = klient.post("/faktury-zakup/rr/rozlicz-korekte", data={**dane, "data_przeplywu": "2026-05-01"})
+    assert zle.status_code == 400
+    dobre = klient.post(
+        "/faktury-zakup/rr/rozlicz-korekte",
+        data={**dane, "data_przeplywu": "2026-05-10", "dokument_ma_numer_korekty": "tak"},
+    )
+    assert dobre.status_code == 200
+    assert przekazane == [False, True]
 
 
 @pokrywa_mutacje("zmien_rolnika_rr")

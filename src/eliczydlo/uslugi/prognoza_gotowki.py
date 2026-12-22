@@ -823,8 +823,9 @@ def _zakupy_prognozy(
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
         termin, powod = _termin_zakupu(conn, int(w["id"]))
-        # Brutto po korektach RR (`brutto_nalezne_zakupu`), a nie z wiersza wystawienia.
-        brutto = rv_model.brutto_nalezne_zakupu(conn, int(w["id"]))
+        # Kwota wiersza (`kwota_wiersza_zakupu`): wiersz RR z kwotą z chwili zapłaty. Rozliczona korekta wchodzi
+        # osobnym wierszem VATRRK, więc kwota nie zawiera jej drugi raz.
+        brutto = rv_model.kwota_wiersza_zakupu(conn, int(w["id"]))
         wynik.append(
             ZakupNieoplaccony(
                 numer=str(w["numer_faktury"]),

@@ -665,6 +665,8 @@ def stan_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR |
     ust. 6a pkt 1 i ust. 6b ustawy o VAT). Dlatego wiersz wystawienia odejmuje różnicę każdej korekty po zapłacie:
     nierozliczonej też, bo jej zwrot jeszcze nie zmniejszył odliczenia. Suma wiersza i VATRRK daje stan bieżący
     dopiero po rozliczeniu. Korekta przed zapłatą nie jest po zapłacie, więc wchodzi do wiersza wystawienia.
+    Korekta po zapłacie, która nie zmienia kwoty zwrotu, nie ma wiersza VATRRK i nic do rozliczenia, więc nie jest
+    odejmowana: jej różnica zostaje w wierszu wystawienia.
 
     Bez prawa do odliczenia zwrot idzie w KPiR od razu, a wiersz VAT nie niesie kwot (patrz `jpk.dane`), więc
     wtedy wynikiem jest stan bieżący."""
@@ -683,8 +685,11 @@ def stan_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR |
         "WHERE korygowana_id = ? AND rodzaj = 'korekta' AND po_zaplacie = 1",
         (rr_id,),
     ).fetchall():
+        zmiana_zwrotu = Decimal(str(zwrot_po)) - Decimal(str(zwrot_przed))
+        if zmiana_zwrotu == 0:
+            continue
         netto -= Decimal(str(netto_po)) - Decimal(str(netto_przed))
-        zwrot -= Decimal(str(zwrot_po)) - Decimal(str(zwrot_przed))
+        zwrot -= zmiana_zwrotu
     return StanRR(netto=netto, zwrot=zwrot, brutto=netto + zwrot)
 
 
@@ -706,6 +711,18 @@ def kwoty_nalezne_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tu
 def brutto_nalezne_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
     """Brutto należne faktury zakupu po korektach, patrz `kwoty_nalezne_zakupu`."""
     return kwoty_nalezne_zakupu(conn, faktura_zakupu_id)[2]
+
+
+def kwota_wiersza_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """Brutto, które bank i prognoza gotówki czytają jako należność faktury zakupu.
+
+    Wiersz wystawienia faktury VAT RR daje kwotę z chwili zapłaty (`stan_rr_zakupu`): różnice korekt po zapłacie
+    wchodzą do sumy dopiero przez wiersz VATRRK po rozliczeniu, więc nie liczą się dwa razy. Przelew z wyciągu jest
+    płatnością sprzed korekty, więc dopasowanie idzie po tej kwocie. Pozostałe faktury: brutto po korektach."""
+    stan = stan_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.brutto
+    return brutto_nalezne_zakupu(conn, faktura_zakupu_id)
 
 
 def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
