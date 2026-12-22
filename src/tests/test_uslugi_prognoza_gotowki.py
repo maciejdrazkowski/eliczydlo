@@ -1145,3 +1145,42 @@ def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
 
     assert len(salda) == 1
     assert razem == Decimal("520.00")
+
+
+def test_pozycja_samych_odsetek_jest_odsetkami_a_nie_wplata_zero_zl(monkeypatch):
+    # Odsetki od zaliczek do dnia złożenia zeznania (`brakuje` 0) są płatne odsetkami: 238 zł, a nie wiersz 0 zł.
+    # Odmowa odsetek (`odsetki` None) zostaje z powodem w `bez_kwoty`, bez kwoty. Lista zaległości jest tu zastąpiona,
+    # bo test sprawdza tylko prognozę z pozycji.
+    z_odsetkami = uslugi_zaleglosci.Zaleglosc(
+        obowiazek="Zaliczka PIT-36L",
+        czego_brak="odsetki",
+        okres="2027-01",
+        termin=date(2027, 2, 22),
+        termin_ustawowy=date(2027, 2, 22),
+        dni_po_terminie=0,
+        brakuje=Decimal("0"),
+        zdanie="Odsetki za zwłokę do 02.05.2028: 238 zł.",
+        naprawa="",
+        odsetki=Decimal("238"),
+    )
+    bez_odsetek = uslugi_zaleglosci.Zaleglosc(
+        obowiazek="Zaliczka PIT-36L",
+        czego_brak="odsetki",
+        okres="2027-06",
+        termin=date(2027, 7, 20),
+        termin_ustawowy=date(2027, 7, 20),
+        dni_po_terminie=0,
+        brakuje=Decimal("0"),
+        zdanie="Odsetek za zwłokę program nie liczy: brak stawki.",
+        naprawa="",
+        odsetki_odmowa="brak stawki odsetek",
+    )
+    raport = uslugi_zaleglosci.Zaleglosci(
+        na_dzien=date(2028, 5, 3), pozycje=(z_odsetkami, bez_odsetek), nie_sprawdzono=()
+    )
+    monkeypatch.setattr(uslugi_zaleglosci, "zaleglosci", lambda cfg, conn, dzisiaj: raport)
+
+    wplaty, bez_kwoty, _ = uslugi_prognoza._zaleglosci_prognozy(None, None, date(2028, 5, 3))
+
+    assert [(w.nazwa, w.kwota) for w in wplaty] == [("Zaliczka PIT-36L: odsetki (po terminie)", Decimal("238"))]
+    assert [b.termin for b in bez_kwoty] == [date(2027, 7, 20)]

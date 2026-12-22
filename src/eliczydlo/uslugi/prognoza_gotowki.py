@@ -713,27 +713,34 @@ def _zaleglosci_prognozy(
     wplaty: list[WplataPrognozy] = []
     bez_kwoty: list[PozycjaBezKwoty] = []
     for z in raport.pozycje:
-        if z.brakuje is None:
+        # Pozycja samych odsetek (zaliczki do dnia złożenia zeznania) ma `brakuje` 0, więc płatna jest odsetkami.
+        # Bez kwoty (odmowa wyliczenia odsetek) zostaje z powodem w `bez_kwoty`, nie jako 0 zł.
+        kwota = z.odsetki if z.czego_brak == "odsetki" else z.brakuje
+        if not kwota:
             bez_kwoty.append(
                 PozycjaBezKwoty(rodzaj="zaległość", opis=z.zdanie, termin=z.termin)
             )
             continue
         wplaty.append(
             WplataPrognozy(
-                nazwa=f"{z.obowiazek} (po terminie)",
+                nazwa=(
+                    f"{z.obowiazek}: odsetki (po terminie)"
+                    if z.czego_brak == "odsetki"
+                    else f"{z.obowiazek} (po terminie)"
+                ),
                 okres=z.okres,
                 termin=z.termin,
                 okno="po terminie",
-                kwota=z.brakuje,
+                kwota=kwota,
                 zaplacono=None,
-                pozostalo=z.brakuje,
+                pozostalo=kwota,
                 szacunek=False,
                 status="po terminie",
                 odbiorca="",
                 rachunek="",
                 tytul_przelewu="",
-                kwota_tekst=f"{formatuj_kwote(z.brakuje)} zł",
-                pozostalo_tekst=f"{formatuj_kwote(z.brakuje)} zł",
+                kwota_tekst=f"{formatuj_kwote(kwota)} zł",
+                pozostalo_tekst=f"{formatuj_kwote(kwota)} zł",
                 poza_suma=z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA,
             )
         )
