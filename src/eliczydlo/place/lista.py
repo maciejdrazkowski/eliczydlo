@@ -19,7 +19,6 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
-
 from eliczydlo.terminarz.model import termin_wplat_ppk
 
 STATUS_ROBOCZY = "roboczy"
