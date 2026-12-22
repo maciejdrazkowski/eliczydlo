@@ -1543,6 +1543,17 @@ def _przygotuj_korekte(
                 f"Zaliczka {numer_korygowanej} jest już ujęta w KPiR przy wykonaniu zamówienia. "
                 "Korekta zaliczki po wykonaniu zmieniłaby przychód, którego program nie przelicza.",
                 kod="faktury.korekta_niedozwolona")
+        # ROZ z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) mogła zostać przyjęta, choć jej szkic stoi w
+        # `robocza`. Odmowa jak przy korekcie faktury: program nie zgaduje, czy ROZ już odjęło zaliczkę.
+        otwarta_roz = conn.execute(
+            "SELECT r.id, r.numer FROM rozliczenie_zaliczki AS rz "
+            "JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id "
+            "WHERE rz.zaliczka_id = ? AND EXISTS ("
+            "SELECT 1 FROM proba_wysylki_ksef AS p WHERE p.faktura_id = r.id AND p.zakonczono_ts IS NULL)",
+            (f["id"],),
+        ).fetchone()
+        if otwarta_roz is not None:
+            odmow_gdy_otwarta(conn, otwarta_roz["id"], otwarta_roz["numer"])
         # Zaliczka rozliczona fakturą ROZ: korekta zmieniłaby kwotę, którą ROZ już odjęło.
         rozliczona = conn.execute(
             "SELECT r.numer FROM rozliczenie_zaliczki AS rz "
