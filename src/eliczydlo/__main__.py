@@ -15997,7 +15997,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stawka",
         default=None,
         choices=["23", "8", "5"],
-        help="stawka VAT dostawy towaru z --towar-art17 (program nie zna klasyfikacji towaru)",
+        help=(
+            "stawka VAT: wymagana przy imporcie usługi (bez domyślnej), a przy --towar-art17 stawka dostawy towaru "
+            "(program nie zna klasyfikacji towaru)"
+        ),
     )
     zagraniczny_parser.add_argument(
         "--oswiadczenie-art17",

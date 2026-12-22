@@ -670,7 +670,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `usluga_zwolniona`: od 1.01.2027 obowiązkowe (art. 17 ust. 1k), wcześniej
     musi być puste. `odliczenie`: prawo do odliczenia VAT z importu (`pelne`,
     `pojazd-50`, `proporcja-art90`, `brak`); wymagane, gdy import ma VAT, i zbędne
-    przy usłudze zwolnionej.
+    przy usłudze zwolnionej. `stawka_vat`: stawka importu usługi (`23`, `8` albo `5`);
+    wymagana, gdy import ma VAT, i nie ma domyślnej (program nie zgaduje stawki).
 
     Odmowy: `rejestr_vat.zakup_poza_ksef` (dane faktury),
     `rejestr_vat.import_uslug_odliczenie` (prawo do odliczenia),
@@ -733,6 +734,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         opis=opis,
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
+        stawka=stawka_vat,
     )
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")

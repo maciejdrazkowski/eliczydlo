@@ -313,6 +313,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "waluta": "EUR",
         "kwota_netto": "180,00",
         "kwota_vat": "",
+        "stawka_vat": "23",
         "kurs_nbp": "4,3100",
         "tabela_nbp": "173/A/NBP/2026",
         "kurs_vat": "4,3100",

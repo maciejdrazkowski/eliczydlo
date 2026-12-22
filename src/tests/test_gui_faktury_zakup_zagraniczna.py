@@ -84,6 +84,7 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
     dialog._waluta.setText("EUR")
     dialog._netto.setText("180,00")
     dialog._vat.setText("41,40")
+    dialog._stawka.setCurrentIndex(dialog._stawka.findData("23"))
     if z_kursem:
         dialog._kurs.setText("4,3100")
         dialog._tabela.setText("173/A/NBP/2026")

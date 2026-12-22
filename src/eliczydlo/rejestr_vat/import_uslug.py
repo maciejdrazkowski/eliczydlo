@@ -48,10 +48,11 @@ from eliczydlo.rejestr_vat import model as rv
 
 _GROSZ = Decimal("0.01")
 
-#: Kod stawki podatku należnego z importu usług (art. 28b + art. 41 ust. 1 ustawy
-#: o VAT). Procent bierze się z rejestru na dzień obowiązku podatkowego, a podstawą
-#: jest kwota w złotych po kursie NBP.
-STAWKA_IMPORTU_USLUG = "23"
+#: Stawki podatku należnego z importu usług (art. 28b + art. 41 ust. 1 ustawy o VAT).
+#: Procent bierze się z rejestru na dzień obowiązku podatkowego, a podstawą jest kwota
+#: w złotych po kursie NBP. Stawki wybiera użytkownik przy zapisie: program nie zakłada
+#: żadnej, a inna wartość (np. zw) to odmowa.
+STAWKI_IMPORTU_USLUG: tuple[str, ...] = ("23", "8", "5")
 
 #: Od tej daty obowiązku podatkowego pytamy o zwolnienie u usługodawcy: art. 17
 #: ust. 1k ustawy o VAT (wprowadzony ustawą z 4.09.2026, Dz.U. poz. 1270) działa
@@ -188,6 +189,8 @@ class ZakupPozaKSeF:
     tabela_vat: str | None
     #: Zwolnienie u usługodawcy (art. 17 ust. 1k); `None` przed 1.01.2027.
     usluga_zwolniona: bool | None
+    #: Stawka importu (`STAWKI_IMPORTU_USLUG`); `None` przy zwolnieniu u usługodawcy.
+    stawka: str | None
     vat_obcy_do_kosztow: bool | None
     opis: str | None
     netto_pln: Decimal
@@ -257,10 +260,11 @@ def przygotuj(
     opis: str | None = None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None = None,
     proporcja_odliczenia: Decimal | None = None,
+    stawka: str | None = None,
 ) -> ZakupPozaKSeF:
     """Waliduje dane faktury spoza KSeF i przelicza je na złote. Nic nie
-    zgaduje: brak daty wykonania, kursu, numeru tabeli, wyboru co do polskiego
-    VAT, prawa do odliczenia albo (od 1.01.2027) odpowiedzi o zwolnieniu u usługodawcy
+    zgaduje: brak daty wykonania, kursu, numeru tabeli, stawki (23, 8 albo 5), wyboru co do
+    polskiego VAT, prawa do odliczenia albo (od 1.01.2027) odpowiedzi o zwolnieniu u usługodawcy
     to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
@@ -365,9 +369,23 @@ def przygotuj(
             "Wybrano wliczenie VAT do kosztów, ale na fakturze nie ma kwoty VAT.", kod="rejestr_vat.zakup_poza_ksef"
         )
 
+    if vat_potrzebny:
+        if stawka not in STAWKI_IMPORTU_USLUG:
+            opis = "Nie podano stawki" if stawka is None else f"Stawka {stawka!r} nie jest stawką importu usługi"
+            raise NieprawidloweDaneError(
+                f"{opis}. Podaj 23, 8 albo 5 %: program nie zakłada stawki. Inne podstawy (np. zwolnienie) "
+                "rozlicz poza programem.",
+                kod="rejestr_vat.zakup_poza_ksef",
+            )
+    elif stawka is not None:
+        raise NieprawidloweDaneError(
+            "Usługa zwolniona u usługodawcy nie ma importu VAT, więc stawka jest zbędna. Usuń ją.",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+
     podatek_import = (
-        _zaokr(netto_vat_pln * procent_stawki(STAWKA_IMPORTU_USLUG, d_obow))
-        if netto_vat_pln is not None
+        _zaokr(netto_vat_pln * procent_stawki(stawka, d_obow))
+        if netto_vat_pln is not None and stawka is not None
         else None
     )
     return ZakupPozaKSeF(
@@ -386,6 +404,7 @@ def przygotuj(
         kurs_vat=kurs_vat,
         tabela_vat=tabela_v,
         usluga_zwolniona=usluga_zwolniona,
+        stawka=stawka if vat_potrzebny else None,
         vat_obcy_do_kosztow=vat_obcy_do_kosztow if kwota_vat_obcego > 0 else None,
         opis=(opis or "").strip() or None,
         netto_pln=netto_pln,
