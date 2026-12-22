@@ -459,7 +459,7 @@ def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
 
 def test_wykaz_sprawdza_sie_na_dzien_zlecenia_a_nie_waluty(conn):
     """Faktura 10.12.2026 na 20 000 zł. Zlecenie przelewu 15.12.2026, waluta 16.12.2026. Rachunek był w wykazie
-    tylko 15.12.2026, a status VAT dostawcy czynny oba dni. Art. 22p ust. 2i pkt 2 PIT: liczy się dzień zlecenia,
+    tylko 15.12.2026, a status VAT dostawcy czynny oba dni. Art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT: liczy się dzień zlecenia,
     więc koszt zostaje. Przy dniu waluty (16.12) wykazu by nie było i program wyłączyłby 20 000 zł."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/20")
     _zasiej_status_vat(conn, "2026-12-15")

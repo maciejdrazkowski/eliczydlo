@@ -1056,7 +1056,7 @@ def komunikat_kosztu_faktury(
     `zaplata_bez_rachunku`. Pozycja wyciągu liczy się jako zapłata na
     rachunek z wykazu tylko wtedy, gdy wykaz potwierdził ten rachunek
     na dzień zlecenia przelewu (`wyciag_pozycja.data_zlecenia`, dowód z `weryfikacja_rachunku`). Bez daty zlecenia
-    zapłata nie jest oceniana: wpada do `bez_daty`, bo program nie zgaduje daty z waluty (art. 22p ust. 2i pkt 2 PIT).
+    zapłata nie jest oceniana: wpada do `bez_daty`, bo program nie zgaduje daty z waluty (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
     Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
     złożenia po dacie zlecenia przelewu; `komunikat_kosztu` sprawdza termin 7 dni od zlecenia, przesunięty na
     dzień roboczy. Rachunek spoza wykazu ma skutek tylko przy czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.

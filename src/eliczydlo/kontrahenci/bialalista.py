@@ -296,7 +296,7 @@ class Platnosc:
     #: bo pierwsza zapłata może leżeć poza tą fakturą.
     objety_zawiadomieniem_pierwszej_zaplaty: bool = False
     #: Data zlecenia przelewu (`wyciag_pozycja.data_zlecenia`). Od niej biegnie 7-dniowy termin ZAW-NR (art. 117ba
-    #: § 3 pkt 2 OP) i na nią ocenia się rachunek oraz status VAT dostawcy (art. 22p ust. 2i pkt 2 PIT).
+    #: § 3 pkt 2 OP) i na nią ocenia się rachunek oraz status VAT dostawcy (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
     #: `None`: nieznana, więc zapłata trafia do `bez_daty`; program nie zgaduje tej daty z daty waluty.
     zlecenie: date | None = None
 

@@ -142,7 +142,7 @@ def _kwota_w_tekscie(tekst: str, kwota: str) -> bool:
 
 
 def test_data_zlecenia_zapisuje_sie_przy_zatwierdzeniu(conn, tmp_path):
-    """Zapłata 5.01.2027 za zakup, zlecenie przelewu 4.01.2027 (potwierdzenie banku). Art. 22p ust. 2i pkt 2 PIT:
+    """Zapłata 5.01.2027 za zakup, zlecenie przelewu 4.01.2027 (potwierdzenie banku). Art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT:
     rachunek i status VAT dostawcy ocenia się na dzień zlecenia, więc data zapisuje się w pozycji wyciągu."""
     faktura = _zakup(conn, tmp_path, numer="FZ-ZL1")
     pozycja = _platnosc(conn, data="2027-01-05")
