@@ -109,6 +109,104 @@ def _sprzedaz(
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
 
+def _zw_113(conn: sqlite3.Connection, *, numer: str, data: str, netto: str) -> int:
+    """Sprzedaż stawką zw na fakturze z trybem zwolnienia z art. 113, zasilona do rejestru jak w produkcji."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("zw", netto, "0.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    return faktura_id
+
+
+def _korekta_do_zera(
+    conn: sqlite3.Connection, *, korygowana_id: int, numer: str, data: str, netto: str
+) -> None:
+    """Korekta FK (typ 1) faktury zw: wiersz przed na `netto` i po na zero, jak zapisuje `faktury`."""
+    kor_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer=numer,
+        seria="FK",
+        koryguje_fakture_id=korygowana_id,
+        typ_korekty=1,
+        data=data,
+        pozycje=(("zw", netto, "0.00"), ("zw", "0.00", "0.00")),
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp = 1", (kor_id,)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (kor_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, kor_id)
+
+
+def test_zw_po_utracie_w_dniu_przekroczenia_nie_bierze_sprzedazy_zarejestrowanej_wczesniej(
+    conn, tmp_path: Path
+):
+    # Ręcznie: 239 000,00 zł (FV/2026/1, 23 %, 1.09) + 500,00 zł zw (FV/2026/2, 5.09) = 239 500,00 zł <= 240 000,00 zł,
+    # bez przekroczenia. + 5 000,00 zł zw (FV/2026/3, 5.09) = 244 500,00 zł > 240 000,00 zł: przekroczenie na FV/2026/3.
+    # FV/2026/2 tego samego dnia zarejestrowano przed przekraczającą czynnością, więc zwolnienie na niej zostaje.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "239000.00", numer="FV/2026/1", data="2026-09-01")
+    _zw_113(conn, numer="FV/2026/2", data="2026-09-05", netto="500.00")
+    _zw_113(conn, numer="FV/2026/3", data="2026-09-05", netto="5000.00")
+
+    wynik = zwolnienie_vat.zw_po_utracie(_cfg(tmp_path), conn, ROK)
+
+    assert [(z.numer, z.netto) for z in wynik] == [("FV/2026/3", Decimal("5000.00"))]
+
+
+def test_zw_po_utracie_liczy_oryginal_z_korektami_i_pomija_grupe_zerowa(conn, tmp_path: Path):
+    # Ręcznie: 239 000,00 zł (FV/2026/1, 23 %, 1.09) + 5 000,00 zł zw (FV/2026/2, 5.09) = 244 500,00 zł > 240 000,00 zł:
+    # przekroczenie na FV/2026/2, dzień 5.09. FV/2026/3 zw 3 000,00 zł (10.09, po utracie) skorygowana przez FK/2026/1
+    # do zera: różnica -3 000,00 zł. Grupa FV/2026/3 to 3 000,00 - 3 000,00 = 0 zł, więc nie trafia na listę.
+    # Sama korekta FK/2026/1 nie jest osobną pozycją (przed poprawką była z -3 000,00 zł i datowana 10.09).
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "239000.00", numer="FV/2026/1", data="2026-09-01")
+    _zw_113(conn, numer="FV/2026/2", data="2026-09-05", netto="5000.00")
+    faktura_3 = _zw_113(conn, numer="FV/2026/3", data="2026-09-10", netto="3000.00")
+    _korekta_do_zera(conn, korygowana_id=faktura_3, numer="FK/2026/1", data="2026-09-10", netto="3000.00")
+
+    wynik = zwolnienie_vat.zw_po_utracie(_cfg(tmp_path), conn, ROK)
+
+    assert [(z.numer, z.netto) for z in wynik] == [("FV/2026/2", Decimal("5000.00"))]
+
+
+def test_ostrzezenie_status_nieustalony_bez_profilu_przy_czynnym_w_konfiguracji(conn, tmp_path: Path):
+    # Sprzedaż zw 241 000,00 zł z 1.09.2026 przekracza limit 240 000,00 zł, a żaden profil nie obejmuje tej daty.
+    # Konfiguracja „czynny” nie mówi, czym firma była 5.09.2026, więc status jest nieustalony i faktura zw z 5.09
+    # dostaje ostrzeżenie. Ta sama data z VAT nie dostaje ostrzeżeń z tej funkcji.
+    _zw_113(conn, numer="FV/2026/1", data="2026-09-01", netto="241000.00")
+    cfg = _cfg(tmp_path, status_vat="czynny")
+    zw = _faktura_do_ostrzezenia(date(2026, 9, 5), "100.00")
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, zw)
+    assert len(ostrzezenia) == 1
+    assert ostrzezenia[0].startswith("Nie wiadomo, czym firma była w dniu 2026-09-05")
+    vat = _faktura_do_ostrzezenia(date(2026, 9, 5), "100.00", tryb="vat")
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, vat) == ()
+
+
+def test_ostrzezenie_brak_limitu_roku_zamiast_ciszy(conn, tmp_path: Path):
+    # Rok 2025 nie ma limitu w rejestrze reguł (test_limit_roku_nieogloszonego_to_odmowa): faktura zw z 2025 r.
+    # dostaje ostrzeżenie, a nie pustą listę.
+    zw = _faktura_do_ostrzezenia(date(2025, 9, 5), "100.00")
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(_cfg(tmp_path), conn, zw) == (
+        "Nie policzono limitu zwolnienia z VAT na 2025 r. (brak stawek roku). "
+        "Sprawdź limit, zanim wystawisz fakturę bez VAT.",
+    )
+
+
+def test_ostrzezenie_nieustalone_po_utracie_z_roku_poprzedniego(conn, tmp_path: Path):
+    # Suma 2025 = 250 000,00 zł > próg przejściowy 2025 (240 000,00 zł): utrata z roku poprzedniego. Bez profilu
+    # obejmującego 1.01.2026 i ze statusem „czynny” w konfiguracji status 1.01.2026 jest nieustalony.
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-06-01")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 1, 1), status_vat="czynny")
+    zw = _faktura_do_ostrzezenia(date(2026, 3, 5), "100.00")
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, zw) == (
+        "Nie wiadomo, czym firma była 1 stycznia 2026 r.: suma 2025 r. przekroczyła limit, a żaden profil nie "
+        "obejmuje tego dnia. Sprawdź profil, zanim uznasz fakturę bez VAT za poprawną.",
+    )
+
+
 # --- licznik -----------------------------------------------------------------
 
 
@@ -1223,3 +1321,15 @@ def test_prog_przejsciowy_2025_nie_czyta_rejestru_ni_stawek(monkeypatch, conn, t
     utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026)
     assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
     assert utrata.limit == Decimal("240000.00")
+
+
+def test_czynny_od_lat_nad_limitem_nie_daje_utraty_w_roku(conn, tmp_path: Path):
+    # Ręcznie: VAT od 1.01.2020 (czynny cały 2025 r.), sprzedaż 2025 r. 300 000,00 zł netto w K_19.
+    # Limit 2025 w pełnej proporcji (start w 2020 r.): 240 000,00 zł, czyli suma go przekracza.
+    # Zwolnienia w 2025 r. nie było, więc nie ma czego utracić: w 2026 r. nie ma pozycji o utracie.
+    _profil_czynny_od(conn, date(2020, 1, 1))
+    _sprzedaz(conn, "23", "300000.00", numer="FV/2025/1", data="2025-06-01")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1), status_vat="czynny")
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026) is None
+    assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 3, 10)) is None

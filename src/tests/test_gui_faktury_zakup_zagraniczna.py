@@ -84,6 +84,7 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
     dialog._waluta.setText("EUR")
     dialog._netto.setText("180,00")
     dialog._vat.setText("41,40")
+    dialog._stawka.setCurrentIndex(dialog._stawka.findData("23"))
     if z_kursem:
         dialog._kurs.setText("4,3100")
         dialog._tabela.setText("173/A/NBP/2026")
@@ -92,6 +93,7 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
     dialog._vat_do_kosztow.setCurrentIndex(dialog._vat_do_kosztow.findData(False))
     dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("pelne"))
     dialog._kolumna.setCurrentIndex(dialog._kolumna.findData("15"))
+    dialog._potwierdz_art_28b.setChecked(True)
 
 
 def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bool):
@@ -234,6 +236,16 @@ def test_zakup_zagraniczny_bez_wyboru_odliczenia_zwraca_none_do_uslugi(qtbot, wa
     assert dialog.parametry()["odliczenie"] == "proporcja-art90"
 
 
+def test_dialog_zakupu_zagranicznego_nie_zgaduje_potwierdzenia_art_28b(qtbot, watek_gotowy):
+    """Miejsce świadczenia w Polsce (art. 28b) nie ma domyślnej wartości: bez zaznaczenia usługa odmawia."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    assert dialog.parametry()["potwierdzam_art_28b"] is False
+    dialog._potwierdz_art_28b.setChecked(True)
+    assert dialog.parametry()["potwierdzam_art_28b"] is True
+
+
 def test_dialog_dostawy_art17_nie_zgaduje_stawki_ani_oswiadczenia(qtbot, watek_gotowy):
     """Bez zaznaczenia art. 17 nie ma stawki i oświadczenia; zaznaczenie bez oświadczenia to `False`,
     a nie „tak”, więc usługa odmówi, zamiast zapisać dostawę bez podstawy."""
@@ -297,8 +309,8 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
     def _wiersz(zrodlo):
         return SimpleNamespace(
             id=1, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
-            status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
-            waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
+            status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
+            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
         )
 
     ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")

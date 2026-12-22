@@ -55,8 +55,13 @@ def uzupelnij(pola: dict[str, str]) -> None:
 
 def koniec_miesiaca_okna(miesiac_do: str, trwa: str) -> str | None:
     """Ostatni miesiąc okna podstawy z etatu; zaznaczone „okno trwa” to `None`.
-    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca."""
+    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca. Miesiąc wpisany przy zaznaczonym
+    „okno trwa” to też odmowa: inaczej miesiąc byłby po cichu zgubiony."""
     if trwa:
+        if miesiac_do.strip():
+            raise ValueError(
+                "Wpisano miesiąc końca, a zaznaczono „Okno trwa (bez końca)”. Odznacz jedno z dwóch."
+            )
         return None
     if not miesiac_do.strip():
         raise ValueError("Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.")
@@ -93,14 +98,19 @@ def uruchom(
     odswiez: str = "",
     odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
+    odnow_token: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
     a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
     `odswiez_sam` (po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
     zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
-    `odmowa_zwalnia_token` tylko dla operacji, której odmowa pada przed zapisem (patrz `operacje.jednorazowo`):
-    poprawione pole wysłane tym samym formularzem ma wykonać się, a nie wrócić jako stara odmowa."""
+    Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
+    jest nowym zapisem, a nie powtórką pierwszego. `odmowa_zwalnia_token` tylko dla tras, których odmowy
+    padają przed pierwszym zapisem: poprawiony formularz z tym samym tokenem wtedy wykonuje się (bez
+    przeładowania), a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu,
+    np. `tok-<cel>`) dostaje w odpowiedzi nowy token przez `hx-swap-oob`: po każdej odpowiedzi następne
+    wysłanie idzie nowym tokenem, a nie powtórką poprzedniego."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -122,6 +132,7 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()} if odnow_token else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

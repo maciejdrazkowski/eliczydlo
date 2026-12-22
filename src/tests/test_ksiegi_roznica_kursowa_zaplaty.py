@@ -169,6 +169,24 @@ def test_zaplata_nizsza_w_zlotych_zostaje_pominieta_i_faktura_otwarta(spolka) ->
     assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
 
 
+def test_nadwyzka_ponad_dziesiec_procent_zobowiazania_zostaje_pominieta(spolka) -> None:
+    """C196#12: przelew 6600,00 zł przypisany do jednej faktury, której zobowiązanie to 5301,30 zł.
+    Ręcznie: nadwyżka 6600,00 - 5301,30 = 1298,70 zł, czyli 1298,70 / 5301,30 = 24,5% zobowiązania,
+    więcej niż 10%. Kurs tak nie przesuwa, więc nadwyżka to najpewniej inna faktura w tym przelewie. Program
+    nie księguje 755 i zostawia pozycję człowiekowi; liczba dekretów się nie zmienia."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-6600.00")
+
+    assert wynik.domkniete == ()
+    assert len(wynik.pominiete) == 1
+    assert "więcej niż 10%" in wynik.pominiete[0].powod
+    assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
 def test_zaplata_z_rachunku_w_walucie_obcej_zostaje_pominieta(spolka) -> None:
     """Rachunek nie w złotych: program nie zna kursu zapłaty, więc pozycja zostaje człowiekowi."""
     cfg, conn = spolka
@@ -195,3 +213,21 @@ def test_zamkniecie_roku_odmawia_przy_niezaplaconym_zobowiazaniu_w_walucie(spolk
 
     assert blad.value.kod == "ksiegi.zamkniecie_waluta"
     assert not ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
+
+
+def test_zaplata_po_dniu_bilansowym_nie_zamyka_zobowiazania_na_ten_dzien(spolka) -> None:
+    """Zobowiązanie otwarte na 15.03.2027 jest na ten dzień otwarte, mimo zapłaty 20.03.2027.
+
+    Liczba policzona ręcznie: 1230,00 EUR x 4,3100 = 5301,30 zł (kurs z dnia powstania). Rozliczenie
+    z 20.03.2027 nie należy do stanu na 15.03.2027, więc rozrachunek jest tam otwarty w pełnej kwocie
+    5301,30 zł i bez rozliczeń. Na koniec roku, po zapłacie, jest już zamknięty.
+    """
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+    _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
+
+    na_15_marca = ksiegi_rozrachunki.rozrachunki(conn, na_dzien=date(2027, 3, 15), tylko_otwarte=True)
+    assert [(r.id, r.kwota, r.rozliczono) for r in na_15_marca] == [
+        (rozrachunek_id, Decimal("5301.30"), Decimal("0")),
+    ]
+    assert ksiegi_rozrachunki.rozrachunki(conn, na_dzien=_KONIEC, tylko_otwarte=True) == []

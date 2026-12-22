@@ -48,17 +48,22 @@ def udzial_pojazdu_art86a(
     wylacznie_dzialalnosc: bool,
     ewidencja_przebiegu: bool,
     na_dzien: date,
+    konstrukcja_wyklucza_prywatne: bool = False,
+    odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> Decimal:
-    """Udział VAT do odliczenia z wydatku na pojazd (art. 86a ust. 1, 3 i 4 pkt 1).
+    """Udział VAT do odliczenia z wydatku na pojazd (art. 86a ust. 1, 3, 4 i 5).
 
     Pełne odliczenie przysługuje pojazdowi przeznaczonemu konstrukcyjnie do
-    przewozu co najmniej 10 osób łącznie z kierowcą oraz pojazdowi używanemu
-    wyłącznie do działalności, a wyłączność potwierdza ewidencja przebiegu.
-    Bez ewidencji wyłączności nie przyjmuje się z deklaracji, więc pozostaje
+    przewozu co najmniej 10 osób łącznie z kierowcą, pojazdowi używanemu
+    wyłącznie do działalności, a wyłączność potwierdza ewidencja przebiegu, pojazdowi,
+    którego konstrukcja wyklucza użycie prywatne (ust. 4 pkt 2 i ust. 9), oraz pojazdowi przeznaczonemu
+    wyłącznie do odprzedaży albo najmu bez ewidencji (ust. 5 pkt 1). Bez tych podstaw pozostaje
     połowa VAT."""
     if przewoz_10_osob:
         return _JEDEN
     if wylacznie_dzialalnosc and ewidencja_przebiegu:
+        return _JEDEN
+    if konstrukcja_wyklucza_prywatne or odprzedaz_najem_bez_ewidencji:
         return _JEDEN
     return rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, na_dzien)
 
@@ -179,6 +184,8 @@ def zasilanie_zakup_pojazdu(
     ewidencja_przebiegu: bool,
     na_dzien: date,
     srodek_trwaly: bool = False,
+    konstrukcja_wyklucza_prywatne: bool = False,
+    odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> int | None:
     """Zasila `rejestr_vat_zakup` fakturą za pojazd: udział z art. 86a wpisuje się
     jako prawo do odliczenia i proporcja, zamiast kwoty podanej ręcznie."""
@@ -187,6 +194,8 @@ def zasilanie_zakup_pojazdu(
         wylacznie_dzialalnosc=wylacznie_dzialalnosc,
         ewidencja_przebiegu=ewidencja_przebiegu,
         na_dzien=na_dzien,
+        konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
+        odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
     )
     if udzial == _JEDEN:
         return rv.zasilanie_zakup(

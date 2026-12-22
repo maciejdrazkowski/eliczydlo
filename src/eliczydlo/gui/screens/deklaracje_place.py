@@ -49,6 +49,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
@@ -68,6 +69,7 @@ _POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 _POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
+_POL_LISTA_REZYDENCJI = "deklaracje_place_lista_rezydencji"
 _POL_IFT = "deklaracje_place_zestawienie_ift"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
@@ -194,6 +196,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
         self._przycisk_rezydencja = QPushButton("Rezydencja odbiorcy…")
         self._przycisk_rezydencja.clicked.connect(self._rezydencja_odbiorcy)
+        self._przycisk_lista_rezydencji = QPushButton("Lista rezydencji…")
+        self._przycisk_lista_rezydencji.clicked.connect(self._lista_rezydencji)
         self._przycisk_ift = QPushButton("Zestawienie IFT…")
         self._przycisk_ift.clicked.connect(self._zestawienie_ift)
         self._przycisk_wpisz_pit8ar = QPushButton("Wpisz przychód PIT-8AR…")
@@ -265,6 +269,7 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
         pasek_wspolnika.addWidget(self._przycisk_rezydencja)
+        pasek_wspolnika.addWidget(self._przycisk_lista_rezydencji)
         pasek_wspolnika.addWidget(self._przycisk_ift)
         pasek_wspolnika.addStretch()
 
@@ -390,8 +395,10 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_REZYDENCJA:
             self._pokaz_rezydencje(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_LISTA_REZYDENCJI:
+            self._pokaz_linie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_IFT:
-            self._pokaz_zestawienie_ift(wynik)  # type: ignore[arg-type]
+            self._pokaz_linie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WPISZ_PIT8AR:
             self._werdykt_pit8ar.setText("Przychód PIT-8AR zapisany. Zapisz PIT-8AR, gdy wpiszesz wszystkie kwoty za rok.")
         elif id_polecenia == _POL_USUN_PIT8AR:
@@ -434,7 +441,7 @@ class EkranDeklaracjePlace(QWidget):
             f"{uslugi_rezydencja.opis_certyfikatu(wynik)}."
         )
 
-    def _pokaz_zestawienie_ift(self, linie: tuple[str, ...]) -> None:
+    def _pokaz_linie(self, linie: tuple[str, ...]) -> None:
         self._werdykt_wyniku.setText("\n".join(linie))
 
     def _pokaz_stan(self, stan: tuple[WierszPit11, ...]) -> None:
@@ -498,6 +505,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
         self._przycisk_rezydencja.setEnabled(wolne)
+        self._przycisk_lista_rezydencji.setEnabled(wolne)
         self._przycisk_ift.setEnabled(wolne)
         self._przycisk_wpisz_pit8ar.setEnabled(wolne)
         self._przycisk_usun_pit8ar.setEnabled(wolne)
@@ -622,7 +630,8 @@ class EkranDeklaracjePlace(QWidget):
             polecenia.odnotuj_pit4r,
             opis=f"Odnotowanie złożenia PIT-4R za {rok} r.",
             rok=rok,
-            plik=Path(sciezka),
+            # Serwer nie widzi dysku laptopa: w trybie zdalnym idą bajty pliku, jak w dialogu DRA i RCA.
+            plik=PlikZLaptopa(Path(sciezka)) if self._watek.tryb_zdalny else Path(sciezka),
             zlozono=zlozono.strip(),
         )
 
@@ -857,6 +866,11 @@ class EkranDeklaracjePlace(QWidget):
         wybor, ok = QInputDialog.getItem(self, "Rezydencja odbiorcy", "Osoba:", opisy, 0, False)
         if not ok:
             return
+        powiazanie, ok = QInputDialog.getItem(
+            self, "Rezydencja odbiorcy", "Powiązanie z kartoteką płacową:", ["zostaw", "zdejmij"], 0, False
+        )
+        if not ok:
+            return
         try:
             cert_data = None if not wpisane["cert_data"].strip() else date.fromisoformat(wpisane["cert_data"].strip())
             cert_wazny_do = (
@@ -881,6 +895,16 @@ class EkranDeklaracjePlace(QWidget):
             cert_data=cert_data,
             cert_wazny_do=cert_wazny_do,
             ubezpieczony_id=ubezpieczony_id,
+            odlacz=powiazanie == "zdejmij",
+        )
+
+    def _lista_rezydencji(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_REZYDENCJI,
+            polecenia.lista_rezydencji_odbiorcow,
+            opis="Lista rezydencji odbiorców",
         )
 
     def _zestawienie_ift(self) -> None:

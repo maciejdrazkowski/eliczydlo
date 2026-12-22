@@ -71,7 +71,14 @@ _HISTORIA = (
     "przeglądarka dziennika zdarzeń (ekran Historia); dziennik czyta się z "
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
+_POLA_FORMULARZA = (
+    "zapisane wartości podstawiane do formularza, żeby ponowny zapis nie skasował pól pustych na ekranie; "
+    "tylko odczyt, CLI nie ma formularza"
+)
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
+    ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
+    ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.place", "plik_pit11"): (
         "wskazanie wystawionego pliku PIT-11 do pobrania przez okno zdalne i stronę; tylko odczyt. "
         "CLI `place pit11 --katalog` zapisuje plik tam, gdzie wskaże użytkownik, więc nie ma czego pobierać."
@@ -96,10 +103,28 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "pokazuje z niego P_54 tak jak plik. Zwrot zapisuje `jpk v7k` przy generowaniu, a wysyłka czyta ten "
         "sam zapis w `wyslij_v7k_i_zapisz`"
     ),
+    ("eliczydlo.uslugi.jpk", "otwarte_proby_wysylki"): (
+        "odczyt nierozstrzygniętych prób wysyłki za okres (SELECT); okno czyta go przy pokazaniu okresu i po "
+        "błędzie wysyłki, żeby nie zgadywać z typu wyjątku. CLI `jpk wyslij` odmawia tej samej próby "
+        "(`jpk.nierozstrzygnieta_wysylka`) i podaje jej id"
+    ),
     ("eliczydlo.uslugi.kpir", "wymagaj_ksiege_podatkowej"): (
         "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, "
         "dla MCP `kpir_wiersze` i okna księgi. CLI odmawia tą samą bramą w podpoleceniach KPiR "
         "(`_brama_ksiege_kpir`), a nie przez ten adapter."
+    ),
+    ("eliczydlo.uslugi.kpir", "dni_spisow_zakonczenia"): (
+        "odczyt dni spisu zakończenia (koniec działalności z configu i wpis przekształcenia), tylko do blokady "
+        "przycisku remanentu na 31.12 w oknie i na stronie. CLI `kpir remanent-koncowy` odmawia tego samego dnia "
+        "przed zapisem: `zapisz_remanent_koncowy` dostaje te same dni i odmawia z ich powodem"
+    ),
+    ("eliczydlo.kpir.zamkniecie_roku", "odmowa_remanentu_koncowego_na_31_12"): (
+        "czysta funkcja: zdanie odmowy remanentu końcowego na 31.12 dla blokady przycisku; nic nie czyta ani nie zapisuje. "
+        "CLI `kpir remanent-koncowy` dostaje tę samą odmowę z `zapisz_remanent_koncowy` (ValueError przed zapisem)"
+    ),
+    ("eliczydlo.uslugi.jpk_kr_pd", "sciezka_zapisanego"): (
+        "ścieżka pliku JPK_KR_PD zapisanego za okres: tylko odczyt, bez dziennika. CLI `jpk kr-pd podglad` czyta "
+        "ten sam plik przez `podglad_zapisanego`, a okno i strona pobierają go stąd"
     ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
@@ -120,11 +145,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.kpir", "zakupy_do_ksiegowania"): (
         "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
         "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."
-    ),
-    ("eliczydlo.uslugi.zus", "zpa_dostepne"): (
-        "predykat „ZPA dostępne” (spółka z KRS, `forma_prawna = sp_zoo`): tylko odczyt, okno i strona pokazują "
-        "ZPA na liście. CLI `zus zgloszenie-platnika` i ZPA z `zgloszenie_zus` mają ten sam warunek w "
-        "`zgloszenie_platnika_zpa`, która odmawia przed zbudowaniem XML-a, więc JDG nie zgłosi ZPA z żadnego wejścia."
     ),
     ("eliczydlo.uslugi.zus", "wymog_dra_rca"): (
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
@@ -608,6 +628,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
+        (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
@@ -638,19 +660,21 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_wydruk_ewidencji_rocznej_cit"),
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
-        (_MODUL_ADAPTERA, "zamknij_probe_jpk_odrzucona"),
+        (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
         (_MODUL_ADAPTERA, "odpowiedz_cit8"),
         (_MODUL_ADAPTERA, "odpowiedzi_cit8"),
         (_MODUL_ADAPTERA, "zapisz_strate_cit8"),
         (_MODUL_ADAPTERA, "odlicz_strate_cit8"),
         (_MODUL_ADAPTERA, "usun_odliczenie_straty_cit8"),
+        (_MODUL_ADAPTERA, "usun_strate_cit8"),
         (_MODUL_ADAPTERA, "wydruk_kontrolny_cit8"),
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "otworz_likwidacje"),
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
+        (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
         (_MODUL_ADAPTERA, "wpisz_ogloszenie_likwidacji"),
         (_MODUL_ADAPTERA, "zapisz_umowe_placowa"),
         (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),
@@ -683,8 +707,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "pobierz_zwolnienie_sme"),
         (_MODUL_ADAPTERA, "pobierz_stan_sme"),
         (_MODUL_ADAPTERA, "zapisz_zwolnienie_sme"),
+        (_MODUL_ADAPTERA, "rezygnuj_zwolnienie_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
     }

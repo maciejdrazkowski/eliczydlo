@@ -251,6 +251,65 @@ def _wiersze(sciezka: Path, zapytanie: str, *params) -> list[tuple]:
 # --- Faktury sprzedaży --------------------------------------------------------------------------
 
 
+def _atrapa_listy_zaplat(monkeypatch, wybor: tuple[str, int] | None) -> list[int]:
+    """Atrapa `ListaZaplatKasowychDialog`: zwraca `wybor` jak zatwierdzony dialog i zapamiętuje, ile zapłat dostał."""
+    pokazane: list[int] = []
+
+    class _Atrapa:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, zaplaty, parent=None) -> None:
+            pokazane.append(len(tuple(zaplaty)))
+
+        def exec(self):
+            return self.DialogCode.Accepted
+
+        def wybrana(self):
+            return wybor
+
+    monkeypatch.setattr(ekran_sprzedaz, "ListaZaplatKasowychDialog", _Atrapa)
+    return pokazane
+
+
+def test_lista_zaplat_pokazuje_zapisana_zaplate_i_cofa_wybrana(
+    qtbot, podmiot, watek_podmiotu, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Zapłata 4 000,00 zł wpisana w oknie trafia na listę (jedna pozycja) i po wybraniu znika z bazy,
+    zostawiając wpis cofnięcia w dzienniku. Liczby zapisuje test, nie program."""
+    _podstaw_dialog(monkeypatch, ekran_sprzedaz, "4000,00")
+    ekran = _ekran_sprzedazy(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+    _zaznacz(ekran, podmiot.sprzedaz_kasowa)
+    with pomost_zadan.czekaj_na(qtbot, ekran_sprzedaz._POL_ZAPLATA_KASOWA):
+        ekran._przycisk_zaplata_kasowa.click()
+    (zaplata_id,) = [w[0] for w in _wiersze(podmiot.sciezka, "SELECT id FROM vat_kasowy_zaplata")]
+
+    pokazane = _atrapa_listy_zaplat(monkeypatch, ("sprzedaz", zaplata_id))
+    cofniecia = _szpieg(monkeypatch, "cofnij_zaplate_kasowa")
+    # Po zapłacie ekran sam odświeża listę i próby KSeF: przycisk jest wyłączony, dopóki wrócą.
+    qtbot.waitUntil(ekran._przycisk_zaplaty_kasowe.isEnabled, timeout=5000)
+    # Cofnięcie rusza z odpowiedzi listy (dialog z atrapą wyboru), a komunikat pokazuje
+    # dopiero obsługa jego wyniku, więc czekamy na oba zlecenia.
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_sprzedaz._POL_LISTA_ZAPLAT, ekran_sprzedaz._POL_COFNIJ_ZAPLATE
+    ):
+        ekran._przycisk_zaplaty_kasowe.click()
+    qtbot.waitUntil(
+        lambda: _wiersze(podmiot.sciezka, "SELECT COUNT(*) FROM vat_kasowy_zaplata") == [(0,)],
+        timeout=5000,
+    )
+
+    assert pokazane == [1]
+    assert len(cofniecia) == 1
+    assert cofniecia[0]["rodzaj"] == "sprzedaz"
+    assert cofniecia[0]["zaplata_id"] == zaplata_id
+    assert _wiersze(
+        podmiot.sciezka,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'",
+    ) == [(1,)]
+    assert list(zapadka_okien_bledu) == []
+    assert any("Usunięto zapłatę 4000.00 zł" in w.tekst for w in zapadka_okien_bledu.statyczne)
+
+
 def test_przycisk_zaplaty_kasowej_sprzedazy_wylaczony_bez_zaznaczenia(qtbot, podmiot, watek_podmiotu, pomost_zadan):
     ekran = _ekran_sprzedazy(qtbot, podmiot, watek_podmiotu, pomost_zadan)
 

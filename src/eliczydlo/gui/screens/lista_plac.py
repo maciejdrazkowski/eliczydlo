@@ -124,6 +124,16 @@ def _ksiegowanie_tekst(lista: ListaPlac) -> str:
     return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
 
 
+def _opis_listy(lista: ListaPlac) -> str:
+    """Numer i miesiąc należności listy, do której dialog dopisuje wpis. Bez tego okno nie pokazuje, czy wpis
+    idzie do listy z właściwym miesiącem, a pomyłka z poprzednią listą wychodzi dopiero po zapisie."""
+    return f"lista nr {lista.numer or lista.id}, miesiąc należności {lista.miesiac_naleznosci}"
+
+
+def _tytul_dialogu(tytul: str, opis_listy: str) -> str:
+    return f"{tytul}: {opis_listy}" if opis_listy else tytul
+
+
 class _NowaListaDialog(QDialog):
     """„+ Nowa lista…" — miesiąc należności i data wypłaty. Puste pola nie dostają
     wartości domyślnej: lista bez miesiąca albo daty to odmowa, nie zgadywanie."""
@@ -181,9 +191,11 @@ class _DodajPozycjeDialog(QDialog):
     zlecenia i zarządu (usługa odrzuca ją przy wynagrodzeniu pracownika). Godziny są tylko
     dla zlecenia; usługa odrzuca pole nie na miejscu. Podstawa z etatu nie jest polem pozycji."""
 
-    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None, *, opis_listy: str = ""
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Dodaj pozycję listy płac")
+        self.setWindowTitle(_tytul_dialogu("Dodaj pozycję listy płac", opis_listy))
         self._umowa = QComboBox()
         self._umowa.addItem("— wybierz —", None)
         for umowa in umowy:
@@ -268,9 +280,11 @@ class _DodajNieobecnoscDialog(QDialog):
     """„+ Nieobecność (331)…”: umowa z kartoteki, okres choroby, przyczyna i odpowiedzi o czas pracy.
     Okno niczego nie liczy: kwotę i limit dni podaje usługa, a odmowę wraca z komunikatem."""
 
-    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None, *, opis_listy: str = ""
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Dodaj wynagrodzenie za czas choroby na liście płac")
+        self.setWindowTitle(_tytul_dialogu("Dodaj wynagrodzenie za czas choroby na liście płac", opis_listy))
         self._umowa = _lista_umow(umowy)
         self._od = QLineEdit()
         self._od.setPlaceholderText("RRRR-MM-DD, pierwszy dzień choroby")
@@ -332,9 +346,11 @@ class _DodajNieobecnoscDialog(QDialog):
 class _DodajEwidencjeDialog(QDialog):
     """„+ Ewidencja czasu pracy…”: godziny przepracowane i wymiar za miesiąc listy (art. 149 § 1 KP)."""
 
-    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None, *, opis_listy: str = ""
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Ewidencja czasu pracy na liście płac")
+        self.setWindowTitle(_tytul_dialogu("Ewidencja czasu pracy na liście płac", opis_listy))
         self._umowa = _lista_umow(umowy)
         self._przepracowane = QLineEdit()
         self._przepracowane.setPlaceholderText("np. 160,00 (0,00, gdy cały miesiąc nieobecny)")
@@ -379,9 +395,11 @@ class _DodajEwidencjeDialog(QDialog):
 class _DodajEkwiwalentDialog(QDialog):
     """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i miesięczna podstawa z § 15-17 (art. 171 KP)."""
 
-    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None, *, opis_listy: str = ""
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Ekwiwalent za niewykorzystany urlop")
+        self.setWindowTitle(_tytul_dialogu("Ekwiwalent za niewykorzystany urlop", opis_listy))
         self._umowa = _lista_umow(umowy)
         self._dni = QLineEdit()
         self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
@@ -473,6 +491,8 @@ class EkranListaPlac(QWidget):
         #: Odczyty, na które ekran jeszcze czeka. Zasłona znika dopiero, gdy przyjdą
         #: wszystkie (lista, umowy, a przy wybranej liście pozycje i wydruk).
         self._oczekiwane: set[str] = set()
+        #: Id listy właśnie utworzonej: po przeładowaniu zaznaczenie ma wrócić na nią, a nie na poprzednią listę.
+        self._zaznacz_po_utworzeniu: int | None = None
         self._zajety = False
 
         self._naglowek = naglowek_ekranu("Płace — Lista płac")
@@ -607,6 +627,12 @@ class EkranListaPlac(QWidget):
         # Dopiero TERAZ, po `connect`/rejestracji routera — jak w pozostałych ekranach.
         self._pokaz()
 
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802 — nazwa Qt
+        super().showEvent(zdarzenie)
+        # Umowy i listy czytane przy KAŻDYM pokazaniu: umowa dopisana w kartotece płacowej ma być w
+        # „+ Dodaj pozycję” bez restartu. Odczyt z `__init__` zostaje, bo ekran bywa budowany ukryty.
+        self._pokaz()
+
     # --- pobieranie danych ---
 
     def _pokaz(self) -> None:
@@ -693,6 +719,8 @@ class EkranListaPlac(QWidget):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
+            if id_polecenia == _POL_UTWORZ and isinstance(wynik, int):
+                self._zaznacz_po_utworzeniu = wynik
             self._pokaz()
             return
         if not self._oczekiwane:
@@ -700,6 +728,10 @@ class EkranListaPlac(QWidget):
 
     def _pokaz_listy(self, listy: tuple[ListaPlac, ...]) -> None:
         poprzednia = self._zaznaczona_lista()
+        zaznacz_id = self._zaznacz_po_utworzeniu if self._zaznacz_po_utworzeniu is not None else (
+            None if poprzednia is None else poprzednia.id
+        )
+        self._zaznacz_po_utworzeniu = None
         model = self._tabela_list.selectionModel()
         model.blockSignals(True)
         self._listy = listy
@@ -718,7 +750,7 @@ class EkranListaPlac(QWidget):
         # Zaznaczenie wraca na tę samą listę, jeśli nadal istnieje; inaczej pierwsza od góry
         # (lista jest sortowana od najnowszej).
         self._tabela_list.clearSelection()
-        wiersz = next((i for i, l in enumerate(listy) if poprzednia is not None and l.id == poprzednia.id), 0)
+        wiersz = next((i for i, l in enumerate(listy) if l.id == zaznacz_id), 0)
         if listy:
             self._tabela_list.selectRow(wiersz)
         model.blockSignals(False)
@@ -831,7 +863,7 @@ class EkranListaPlac(QWidget):
         lista = self._zaznaczona_lista()
         if lista is None or lista.status != STATUS_ROBOCZY:
             return
-        dialog = _DodajPozycjeDialog(self._umowy, parent=self)
+        dialog = _DodajPozycjeDialog(self._umowy, parent=self, opis_listy=_opis_listy(lista))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -848,7 +880,7 @@ class EkranListaPlac(QWidget):
         lista = self._zaznaczona_lista()
         if lista is None or lista.status != STATUS_ROBOCZY:
             return
-        dialog = _DodajNieobecnoscDialog(self._umowy, parent=self)
+        dialog = _DodajNieobecnoscDialog(self._umowy, parent=self, opis_listy=_opis_listy(lista))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -866,7 +898,7 @@ class EkranListaPlac(QWidget):
         lista = self._zaznaczona_lista()
         if lista is None or lista.status != STATUS_ROBOCZY:
             return
-        dialog = _DodajEwidencjeDialog(self._umowy, parent=self)
+        dialog = _DodajEwidencjeDialog(self._umowy, parent=self, opis_listy=_opis_listy(lista))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -883,7 +915,7 @@ class EkranListaPlac(QWidget):
         lista = self._zaznaczona_lista()
         if lista is None or lista.status != STATUS_ROBOCZY:
             return
-        dialog = _DodajEkwiwalentDialog(self._umowy, parent=self)
+        dialog = _DodajEkwiwalentDialog(self._umowy, parent=self, opis_listy=_opis_listy(lista))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)

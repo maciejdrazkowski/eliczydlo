@@ -39,6 +39,7 @@ from eliczydlo.faktury.model import (
     Podmiot,
     PozycjaFaktury,
     ZaliczkaRozliczana,
+    podsumuj_rozliczenie,
 )
 from eliczydlo.faktury.numeracja import zarezerwuj_numer
 from eliczydlo.rejestr_vat import model as rv_model
@@ -59,9 +60,9 @@ _ZAMOWIENIE = (
 )
 _ZALICZKA = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
 
-# Zamówienie z przykładu 14 broszury MF FA(3): 4500,00 zł netto przy 23% (brutto 5535,00) i
-# 307500,00 zł netto przy 8% (brutto 332100,00), razem 337635,00 zł brutto.
-_ZAMOWIENIE_MF = (
+# Zamówienie dwustawkowe (dane fikcyjne): 4500,00 zł netto przy 23% (VAT 1035,00, brutto 5535,00)
+# i 307500,00 zł netto przy 8% (VAT 24600,00, brutto 332100,00). Razem VAT 25635,00, brutto 337635,00.
+_ZAMOWIENIE_DWIE_STAWKI = (
     PozycjaFaktury(
         nazwa="usługi dodatkowe", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("4500.00"), stawka_vat="23"
     ),
@@ -389,15 +390,14 @@ def test_roz_bez_zaliczek_i_zaliczka_w_serii_fv_sa_odmowa(conn):
         faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "FV", (1,), nabywca_nip="")
 
 
-# --- ROZ: pozostała kwota rozdzielona proporcją brutto zamówienia (przykład 14 MF) --------
+# --- ROZ: zaliczka odejmowana netto i VAT w swojej stawce (art. 106f ust. 3) -----------------
 
 
-def test_roz_rozdziela_pozostala_kwote_proporcja_brutto_jak_w_przykladzie_14_mf():
-    """Zamówienie brutto 337635,00 minus zaliczka 30000,00 = pozostało 307635,00. Proporcja brutto
-    zamówienia: 23% dostaje 307635 × 5535 / 337635 = 5043,20 (netto 4100,16, VAT 943,04); 8% dostaje
-    resztę 302591,80 (netto 280177,59, VAT 22414,21). Te same liczby są w P_13_x/P_14_x przykładu 14
-    broszury MF FA(3). Odjęcie zaliczki stawka po stawce dałoby 23%: netto 4500,00 i 8%: netto
-    280000,00 (zaliczka w 8%), czyli co innego."""
+def test_roz_odejmuje_zaliczke_netto_i_vat_w_jej_stawce():
+    """Zamówienie: 23% netto 4500,00, VAT 1035,00; 8% netto 307500,00, VAT 24600,00. Zaliczka 30000,00
+    brutto w 8%: K_P = 30000 × 8 / 108 = 2222,22, netto 27777,78. ROZ: 23% bez zmian (4500,00, VAT 1035,00);
+    8%: netto 307500,00 − 27777,78 = 279722,22, VAT 24600,00 − 2222,22 = 22377,78, brutto 302100,00.
+    Razem brutto ROZ 307635,00, VAT ROZ 23412,78 = 25635,00 − 2222,22, czyli to, co ustawa każe odjąć."""
     dane = DaneFaktury(
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
@@ -406,7 +406,7 @@ def test_roz_rozdziela_pozostala_kwote_proporcja_brutto_jak_w_przykladzie_14_mf(
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
         nabywca=_podmiot("5260250274", "Nabywca Testowy"),
         tryb_vat="vat",
-        pozycje=_ZAMOWIENIE_MF,
+        pozycje=_ZAMOWIENIE_DWIE_STAWKI,
         rozliczone_zaliczki=(
             ZaliczkaRozliczana(
                 numer="ZAL/2026/1",
@@ -416,20 +416,32 @@ def test_roz_rozdziela_pozostala_kwote_proporcja_brutto_jak_w_przykladzie_14_mf(
         ),
     )
     assert dane.sumy_per_stawka() == {
-        "23": (Decimal("4100.16"), Decimal("943.04")),
-        "8": (Decimal("280177.59"), Decimal("22414.21")),
+        "23": (Decimal("4500.00"), Decimal("1035.00")),
+        "8": (Decimal("279722.22"), Decimal("22377.78")),
     }
     assert dane.brutto == Decimal("307635.00")
     # Przychód w KPiR to pełne netto zamówienia, zaliczka go nie zmniejsza (art. 14 ust. 3 pkt 1 PIT).
     assert dane.netto_do_przychodu == Decimal("312000.00")
     xml = buduj_fa3(dane)
     fa = etree.fromstring(xml).find("f:Fa", _NS)
-    assert fa.findtext("f:P_13_1", namespaces=_NS) == "4100.16"
-    assert fa.findtext("f:P_14_1", namespaces=_NS) == "943.04"
-    assert fa.findtext("f:P_13_2", namespaces=_NS) == "280177.59"
-    assert fa.findtext("f:P_14_2", namespaces=_NS) == "22414.21"
+    assert fa.findtext("f:P_13_1", namespaces=_NS) == "4500.00"
+    assert fa.findtext("f:P_14_1", namespaces=_NS) == "1035.00"
+    assert fa.findtext("f:P_13_2", namespaces=_NS) == "279722.22"
+    assert fa.findtext("f:P_14_2", namespaces=_NS) == "22377.78"
     assert fa.findtext("f:P_15", namespaces=_NS) == "307635.00"
     WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+
+
+def test_roz_odmawia_gdy_zaliczka_przekracza_zamowienie_w_swojej_stawce():
+    """Zaliczka 30000,00 brutto w 5%: zamówienie nie ma stawki 5%. K_P = 30000 × 5 / 105 = 1428,57, netto
+    28571,43, a netto 5% zamówienia to 0. Wynik 0 − 28571,43 < 0: program odmawia, nie przesuwa kwoty między stawkami."""
+    zaliczka = ZaliczkaRozliczana(
+        numer="ZAL/2026/1",
+        nr_ksef=None,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("30000.00"), stawka="5", data_otrzymania=date(2026, 3, 10)),
+    )
+    with pytest.raises(ValueError, match="Zaliczki w stawce 5"):
+        podsumuj_rozliczenie(_ZAMOWIENIE_DWIE_STAWKI, (zaliczka,), date(2026, 4, 30))
 
 
 # --- ROZ na zaliczce po korekcie: stan z XML KOR_ZAL -------------------------------
@@ -438,7 +450,7 @@ def test_roz_rozdziela_pozostala_kwote_proporcja_brutto_jak_w_przykladzie_14_mf(
 def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     """Zaliczka 20000,00 zł brutto przy 8% skorygowana KOR_ZAL do 30000,00 zł (ta sama stawka).
     ROZ rozlicza stan PO korekcie, z XML KOR_ZAL, a nie 20000,00 sprzed korekty. Numer i numer
-    KSeF w rozliczeniu to zaliczka ZAL, nie jej korekta. Liczby jak w przykładzie 14 broszury MF."""
+    KSeF w rozliczeniu to zaliczka ZAL, nie jej korekta. Liczby jak w test_roz_odejmuje_zaliczke_netto_i_vat_w_jej_stawce."""
     zal_id = _wystawiona_zaliczka(
         conn,
         tmp_path,
@@ -446,7 +458,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         data_wystawienia="2026-03-10",
         kwota="20000.00",
         stawka="8",
-        pozycje=_ZAMOWIENIE_MF,
+        pozycje=_ZAMOWIENIE_DWIE_STAWKI,
         nr_ksef=_NR_KSEF_ZAL_KOR,
     )
     zbuduj = faktury_korekta.przygotuj_korekte_zaliczki(
@@ -502,12 +514,12 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
         nabywca=_podmiot("5260250274", "Nabywca Testowy"),
         tryb_vat="vat",
-        pozycje=_ZAMOWIENIE_MF,
+        pozycje=_ZAMOWIENIE_DWIE_STAWKI,
         rozliczone_zaliczki=(zaliczka,),
     )
     assert roz.sumy_per_stawka() == {
-        "23": (Decimal("4100.16"), Decimal("943.04")),
-        "8": (Decimal("280177.59"), Decimal("22414.21")),
+        "23": (Decimal("4500.00"), Decimal("1035.00")),
+        "8": (Decimal("279722.22"), Decimal("22377.78")),
     }
     assert roz.brutto == Decimal("307635.00")
 
@@ -536,3 +548,38 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             data_wystawienia=date(2026, 4, 2),
             termin_platnosci=None,
         )
+
+
+def test_odtworzenie_roz_bierze_identyfikacje_zaliczki_z_xml(conn, tmp_path):
+    """ZAL wystawiona bez numeru KSeF i rozliczona ROZ: XML niesie NrKSeFZN=1 i NrFaZaliczkowej.
+    Potem zaliczka dostaje numer KSeF (dosyłka). Odtworzenie ROZ z bazy ma dalej dawać NrKSeFZN,
+    bo ROZ wystawiono bez numeru: inaczej PDF i KOR_ROZ nie odtwarzają tego samego dokumentu.
+    Kwoty idą z zaliczki: 1230,00 zł brutto, K_P = 1230 × 23 / 123 = 230,00 zł."""
+    zal_id = _wystawiona_zaliczka(conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10")
+    _zapisz_xml(conn, tmp_path, zal_id, _zal())
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (roz.id,))
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+        "VALUES (?, 1, 'Projekt instalacji', '1', 'szt.', '3000.00', '3000.00', '23', '690.00', '3690.00', 0, 0)",
+        (roz.id,),
+    )
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)",
+        (roz.id, zal_id),
+    )
+    bez_ksef = ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=_ZALICZKA)
+    _zapisz_xml(conn, tmp_path, roz.id, _roz((bez_ksef,)))
+    # Dosyłka: zaliczka dostaje numer KSeF już po wystawieniu ROZ.
+    conn.execute("UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?", (_NR_KSEF_ZAL, zal_id))
+
+    odtworzone = faktury_odtworz.odtworz_z_bazy(conn, roz.id)
+
+    (rozliczana,) = odtworzone.rozliczone_zaliczki
+    assert rozliczana.nr_ksef is None
+    assert rozliczana.numer == "ZAL/2026/1"
+    assert rozliczana.zaliczka.kwota_zaplaty == Decimal("1230.00")
+    zaliczka_xml = etree.fromstring(buduj_fa3(odtworzone)).find("f:Fa/f:FakturaZaliczkowa", _NS)
+    assert zaliczka_xml.findtext("f:NrKSeFZN", namespaces=_NS) == "1"
+    assert zaliczka_xml.find("f:NrKSeFFaZaliczkowej", _NS) is None

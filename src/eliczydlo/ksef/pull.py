@@ -103,6 +103,10 @@ class WynikPull:
     nowe: list[str] = field(default_factory=list)
     kwarantanna: list[str] = field(default_factory=list)
     juz_znane_pominiete: int = 0
+    #: Faktury, których bajty już są w rejestrze dokumentów powiązane z inną encją niż ta
+    #: faktura zakupu. Nie są wstawiane (druga kopia w księgach byłaby duplikatem), nie przerywają
+    #: pobierania, a punkt ciągłości nie przeskakuje za nie, więc następny pull je znowu zgłosi.
+    konflikty_rejestru: list[str] = field(default_factory=list)
     #: Błędy sprawdzania identyfikatorów zbiorczych po pobraniu faktur. Nie przerywają
     #: pobierania: faktury są już w bazie, a identyfikator można sprawdzić przy następnym pull.
     zbiorcze_bledy: list[str] = field(default_factory=list)
@@ -114,7 +118,7 @@ class WynikPull:
 
     @property
     def bez_zmian(self) -> bool:
-        return not self.nowe and not self.kwarantanna
+        return not self.nowe and not self.kwarantanna and not self.konflikty_rejestru
 
 
 def _z_retry_429(wywolaj, max_prob: int = _RETRY_429_MAX_PROB) -> httpx.Response:
@@ -167,14 +171,24 @@ def _zapisz_stan(conn: sqlite3.Connection, srodowisko: str, data_do: datetime) -
         )
 
 
-def _punkt_startowy(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str, od_daty: date | None) -> datetime:
-    if od_daty is not None:
-        return datetime.combine(od_daty, datetime.min.time(), tzinfo=timezone.utc)
+def _punkt_ciaglosci(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str) -> datetime:
+    """Zapisany punkt ciągłości, a przed pierwszym pobraniem początek działalności."""
     zapisany = _pobierz_stan(conn, srodowisko)
     if zapisany is not None:
         return zapisany
     start_dzialalnosci: date = cfg.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
     return datetime.combine(start_dzialalnosci, datetime.min.time(), tzinfo=timezone.utc)
+
+
+def _punkt_startowy(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str, od_daty: date | None) -> datetime:
+    if od_daty is not None:
+        return datetime.combine(od_daty, datetime.min.time(), tzinfo=timezone.utc)
+    return _punkt_ciaglosci(cfg, conn, srodowisko)
+
+
+def _data_trwalego_zapisu(meta: dict) -> datetime:
+    wartosc = datetime.fromisoformat(meta["permanentStorageDate"])
+    return wartosc if wartosc.tzinfo is not None else wartosc.replace(tzinfo=timezone.utc)
 
 
 def _juz_pobrana(conn: sqlite3.Connection, nr_ksef: str) -> bool:
@@ -339,6 +353,7 @@ def _wstaw_fakture(
     bledy_xsd: list[str],
     data_wykonania: str | None,
     kurs: nbp.WynikKursu | None,
+    istniejacy_dokument_id: int | None,
 ) -> None:
     hash_lokalny = b64encode(sha256(xml_bytes).digest()).decode("ascii")
     hash_zgodny = None if hash_naglowek is None else int(hash_lokalny == hash_naglowek)
@@ -389,6 +404,17 @@ def _wstaw_fakture(
     # przychodzi drugą drogą (PDF-em na maila) i bywa księgowana dwa
     # razy. Skrót zapisywany jest LOKALNY, nie z nagłówka — rejestr ma
     # opisywać plik, który naprawdę leży na dysku.
+    encja_id = wymagany_lastrowid(kursor)
+    if istniejacy_dokument_id is not None:
+        # Ten sam plik był już w rejestrze, zarejestrowany ręcznie i niezaksięgowany. Wiążemy go
+        # z tą fakturą zamiast wstawiać drugi wiersz z tym samym skrótem (unikalny indeks).
+        dokumenty_model.powiaz_z_encja(
+            conn, istniejacy_dokument_id, encja_typ="faktura_zakupu", encja_id=encja_id
+        )
+        dokumenty_model.ustaw_nr_ksef(
+            conn, encja_typ="faktura_zakupu", encja_id=encja_id, nr_ksef=meta["ksefNumber"]
+        )
+        return
     dokumenty_model.zapisz_dokument(
         conn,
         rodzaj="faktura_zakupu",
@@ -402,7 +428,7 @@ def _wstaw_fakture(
         hash_sha256=hash_lokalny,
         rozmiar_bajtow=len(xml_bytes),
         encja_typ="faktura_zakupu",
-        encja_id=wymagany_lastrowid(kursor),
+        encja_id=encja_id,
     )
 
 
@@ -531,6 +557,10 @@ def pull(
     base_url = cfg.ksef_base_url(srodowisko)
 
     start = _punkt_startowy(cfg, conn, srodowisko, od_daty)
+    # Punkt ciągłości idzie w górę tylko wtedy, gdy okno nie zostawia luki. Ręczny start późniejszy
+    # niż zapisany punkt pomija faktury między nimi; przesunięty punkt nie pozwoliłby kolejnym
+    # zwykłym pobraniom ich zobaczyć.
+    przesuwa_punkt = start <= _punkt_ciaglosci(cfg, conn, srodowisko)
     teraz = datetime.now(timezone.utc)
     wynik = WynikPull(srodowisko=srodowisko, okno_od=start, okno_do=teraz)
 
@@ -553,6 +583,7 @@ def pull(
                 dane_po={"srodowisko": srodowisko, "od": start.isoformat(), "do": teraz.isoformat()},
             )
 
+        najwczesniejszy_konflikt: datetime | None = None
         for okno_od, okno_do in _oknuj(start, teraz):
             sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
             hwm_okna: str | None = None
@@ -573,6 +604,16 @@ def pull(
                     # i tak nie da się wycofać razem z bazą.
                     sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
                     xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef, conn)
+                    istniejacy = dokumenty_model.po_hashu(conn, dokumenty_model.skrot(xml_bytes))
+                    if istniejacy is not None and istniejacy.encja_typ is not None:
+                        wynik.konflikty_rejestru.append(
+                            f"{nr_ksef}: ten plik jest w rejestrze jako dokument #{istniejacy.id}, "
+                            f"powiązany z {istniejacy.encja_typ} #{istniejacy.encja_id}"
+                        )
+                        data_zapisu = _data_trwalego_zapisu(meta)
+                        if najwczesniejszy_konflikt is None or data_zapisu < najwczesniejszy_konflikt:
+                            najwczesniejszy_konflikt = data_zapisu
+                        continue
                     sciezka_xml = _sciezka_xml(cfg, meta)
                     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
                     kurs = _kurs_dla_faktury(meta, kursy_client)
@@ -582,6 +623,7 @@ def pull(
                             conn, meta, cfg.firma_nip, sciezka_xml, xml_bytes,
                             hash_naglowek, status_xsd, bledy_xsd,
                             _data_wykonania(xml_bytes), kurs,
+                            None if istniejacy is None else istniejacy.id,
                         )
                         if status_xsd == "ok":
                             zapisz_wpis_z_plikiem(
@@ -615,7 +657,10 @@ def pull(
                 if hwm.tzinfo is None:
                     hwm = hwm.replace(tzinfo=timezone.utc)
                 nowy_punkt = min(hwm, okno_do)
-            _zapisz_stan(conn, srodowisko, nowy_punkt)
+            if najwczesniejszy_konflikt is not None:
+                nowy_punkt = min(nowy_punkt, najwczesniejszy_konflikt)
+            if przesuwa_punkt:
+                _zapisz_stan(conn, srodowisko, nowy_punkt)
 
         sesja, zbiorcze = ksef_zbiorcze.uzupelnij(
             cfg, conn, http=http, base_url=base_url, sesja=sesja,

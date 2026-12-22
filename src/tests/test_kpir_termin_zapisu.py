@@ -22,6 +22,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.core import db, zegar
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.terminarz import model as terminarz_model
@@ -88,11 +89,12 @@ def _przychod(conn, cfg, *, miesiac: str = "2026-08"):
         rok=2026,
         miesiac=miesiac,
         data_zdarzenia=date(2026, 8, 10),
-        nip_kontrahenta="1112223344",
+        nip_kontrahenta="1112223349",
         nazwa_kontrahenta="Klient Testowy",
         opis="Usługa",
         kwota_netto=Decimal("1000.00"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
 
 
@@ -123,3 +125,25 @@ def test_ostrzezenie_nie_zmienia_kwot_wpisu(conn, cfg, monkeypatch):
         "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac = '2026-08'"
     ).fetchone()[0]
     assert Decimal(kwota) == Decimal("1000.00")
+
+
+def test_przychod_bez_dowodu_i_bez_faktury_odmawia_w_usludze(conn, cfg):
+    """Wpis przychodu bez faktury i bez numeru dowodu to odmowa w usłudze, więc każdy klient (CLI, okno,
+    strona) dostaje ją tak samo (kolumna 4 KPiR). Bez poprawki usługa zapisała wpis z pustym dowodem."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("przychód bez dowodu"),
+            rok=2026,
+            miesiac="2026-08",
+            data_zdarzenia=date(2026, 8, 10),
+            nip_kontrahenta="1112223344",
+            nazwa_kontrahenta="Klient Testowy",
+            opis="Usługa",
+            kwota_netto=Decimal("1000.00"),
+            nip_pracodawcow=[],
+            nr_dowodu=None,
+        )
+    assert blad.value.kod == "kpir.brak_dowodu"
+    assert conn.execute("SELECT count(*) FROM kpir_wpis WHERE miesiac = '2026-08'").fetchone()[0] == 0

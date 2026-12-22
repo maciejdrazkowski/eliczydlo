@@ -278,6 +278,23 @@ def test_poprawiona_fraza_w_tym_samym_formularzu_zmienia_srodowisko(klient, kont
     assert _env_sesji(web_db, ustawienia) == inne
 
 
+def test_poprawiona_fraza_z_tym_samym_tokenem_zmienia_srodowisko(klient, konto, csrf_sesji, ustawienia, web_db):
+    """Zła fraza to odmowa przed zapisem, więc nic nie zostaje zapisane. Poprawka z TYM SAMYM
+    tokenem ma się wykonać. Przed poprawką token był zamknięty i wracała stara odmowa (C253#3).
+    Liczby: 1 zapis w dzienniku (`ksef_zmiana_srodowiska`), sesja przełączona na drugie środowisko."""
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    zla = _zmien(klient, csrf_sesji, inne, "ZMIEN NA ZLE", token=TOKEN + "p")
+    assert "Wpisz dokładnie" in zla.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 0
+
+    dobra = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}", token=TOKEN + "p")
+    assert f"{domyslne.upper()} → {inne.upper()}" in dobra.text
+    assert "nie została wykonana drugi raz" not in dobra.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
+    assert _env_sesji(web_db, ustawienia) == inne
+
+
 def test_nieznane_srodowisko_i_to_samo_srodowisko_nic_nie_zmieniaja(klient, konto, csrf_sesji, ustawienia, web_db):
     domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
     nieznane = _zmien(klient, csrf_sesji, "staging", "ZMIEN NA STAGING", token=TOKEN + "n")

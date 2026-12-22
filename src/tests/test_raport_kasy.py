@@ -14,6 +14,7 @@ przez `main(argv)`."""
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -57,6 +58,25 @@ def test_raport_1230_zl_brutto_23_procent_daje_netto_1000_i_vat_230():
     raport = raport_kasy.przygotuj(data_raportu=date(2026, 12, 10), stawka="23", brutto=Decimal("1230.00"))
     assert (raport.netto, raport.podatek) == (Decimal("1000.00"), Decimal("230.00"))
     assert raport.kwoty == {"k_19": Decimal("1000.00"), "k_20": Decimal("230.00")}
+
+
+def test_zapis_raportu_zostawia_wpis_w_dzienniku_z_kwotami(conn):
+    # Raport 1230,00 zł brutto, 23 %: netto 1000,00 zł, VAT 230,00 zł (ręcznie). Zapis idzie do dziennika.
+    wynik = _zapisz(conn)
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'zapis_raportu_kasy'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, dane_po = wpisy[0]
+    po = json.loads(dane_po)
+    id_wiersza = conn.execute(
+        "SELECT id FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?", (wynik.dowod,)
+    ).fetchone()[0]
+    assert (encja, encja_id) == ("rejestr_vat_raport_kasy", id_wiersza)
+    assert po["dowod"] == "RO/2026/0001"
+    assert (Decimal(po["netto"]), Decimal(po["podatek"])) == (Decimal("1000.00"), Decimal("230.00"))
+    assert (Decimal(po["k_19"]), Decimal(po["k_20"])) == (Decimal("1000.00"), Decimal("230.00"))
 
 
 def test_zapis_raportu_nadaje_numer_ro_i_wpisuje_k19_k20(conn):

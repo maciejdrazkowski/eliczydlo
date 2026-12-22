@@ -1,7 +1,7 @@
 """Fikstury golden z pola: świeża baza i config firmy kowalski.example.
 
-Dane są przykładowe: NIP, nazwa, data rozpoczęcia działalności i dane
-podatnika pochodzą ze śledzonego `config.toml`. Sekcje środowiskowe (ścieżki, sekrety, KSeF) wskazują
+Dane są przykładowe: NIP, nazwa i data rozpoczęcia działalności pochodzą ze śledzonego
+`config.toml`; dane podatnika i urzędu wpisuje ten plik sam, bo przykładowy config zostawia je puste. Sekcje środowiskowe (ścieżki, sekrety, KSeF) wskazują
 katalog tymczasowy testu, więc żaden golden nie czyta i nie pisze poza
 nim.
 

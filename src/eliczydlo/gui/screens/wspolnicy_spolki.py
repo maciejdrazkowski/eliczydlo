@@ -295,6 +295,7 @@ class EkranWspolnicySpolki(QWidget):
                 f"zaliczka za miesiąc {formatuj_kwote(z.zaliczka)} zł"
                 for z in zaliczki
             )
+            + f"\n{zaliczki[0].zastrzezenie}"
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

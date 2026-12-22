@@ -19,7 +19,7 @@ from eliczydlo.bledy import RejestrError
 from eliczydlo.uslugi import rejestr_podmiotow
 
 NIP_A = "1122003017"
-NIP_B = "1132988884"
+NIP_B = "1132988888"
 
 
 def _rejestr(tmp_path: Path) -> Path:

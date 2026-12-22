@@ -89,6 +89,7 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
                 }
                 for z in zaliczki
             ],
+            "zastrzezenie": zaliczki[0].zastrzezenie if zaliczki else "",
             "formy": list(uslugi_spolka.FORMY_OPODATKOWANIA),
             "token_dodaj": operacje.nowy_token(),
             "token_popraw": operacje.nowy_token(),
@@ -210,7 +211,10 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
             kontekst=kon.kontekst(f"strona: zaliczki wspólników za {miesiac.strip()}"),
             miesiac=miesiac.strip(),
         )
-        return Wynik((f"Policzono zaliczki wspólników za {miesiac.strip()}: {len(zaliczki)}.",))
+        linie = [f"Policzono zaliczki wspólników za {miesiac.strip()}: {len(zaliczki)}."]
+        if zaliczki:
+            linie.append(zaliczki[0].zastrzezenie)
+        return Wynik(tuple(linie))
 
     return uruchom(
         request,

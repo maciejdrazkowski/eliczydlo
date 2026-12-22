@@ -148,6 +148,22 @@ def test_skladka_wspolnika_przez_cli_i_brak_okresu(repo, monkeypatch, capsys, pr
     assert "brak okresu wspólnika" in capsys.readouterr().out
 
 
+def test_chorobowa_wspolnika_przez_cli_w_najnowszym_okresie(repo, monkeypatch, capsys):
+    """C065#10: `podatki wspolnik-okres --chorobowa tak` zapisuje odpowiedź w najnowszym okresie i wpis w dzienniku.
+    Odpowiedź z `--od` to błąd, bo ustawia ją istniejący okres."""
+    _wlasciciel_z_jdg(repo, monkeypatch)
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--chorobowa", "tak") == 0
+    assert _zapytaj(repo, "SELECT chorobowa FROM okres_wspolnika")[0]["chorobowa"] == 1
+    assert len(_dziennik(repo, "okres_wspolnika_chorobowa")) == 1
+    capsys.readouterr()
+
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-09-01", "--chorobowa", "nie") == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
 def test_zwua_po_zamknieciu_przez_cli(repo, monkeypatch, capsys):
     _wlasciciel_z_jdg(repo, monkeypatch)
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0

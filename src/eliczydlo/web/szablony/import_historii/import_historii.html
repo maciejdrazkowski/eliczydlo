@@ -19,7 +19,7 @@
     <h3>Wynik podglądu: {{ podglad.nowe }} nowych, {{ podglad.duplikaty }} duplikatów, {{ podglad.odmowy }} odmów</h3>
     {{ tabela(podglad.kolumny, podglad.wiersze, pusty="Partia jest pusta.", id="tabela-podgladu") }}
     {% if podglad.odmowy %}
-      {{ komunikat("blad", "Zatwierdzenie odmówi część plików (ODMOWA w tabeli). Popraw albo usuń je z partii.") }}
+      {{ komunikat("blad", "Zatwierdzenie odmówi całą partię, bo choć jeden plik jest w odmowie (ODMOWA w tabeli). Popraw albo usuń te pliki z partii.") }}
     {% endif %}
   {% endif %}
 </section>
