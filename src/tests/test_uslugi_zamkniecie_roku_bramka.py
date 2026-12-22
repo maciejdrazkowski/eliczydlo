@@ -300,7 +300,38 @@ def test_rok_trwa_odmawia_zamkniecia_wedlug_dnia_z_dzis(cfg, conn, kontekst, mon
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
 
-    assert blad.value.kod == "kpir.okres_nie_minal"
+    # Jedna bramka (`powod_trwania_roku`), więc odmowa ma kod `kpir.rok_trwa` i ten sam tekst co ekran.
+    assert blad.value.kod == "kpir.rok_trwa"
+    assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is False
+
+
+def test_dzien_zakonczenia_ten_sam_powod_w_usludze_i_na_ekranie(tmp_path, conn, kontekst, monkeypatch):
+    """Dzień zakończenia działalności równy dzisiejszemu (22.12.2026): ekran czyta `powod_trwania_roku`, a usługa
+    zamknięcia odmawia tym samym zdaniem. Przed poprawką ekran przepuszczał ten dzień, a usługa odmawiała."""
+    from eliczydlo.bledy import KpirError
+
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(2026, 12, 22))
+    cfg_zakonczona = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1), "data_zakonczenia": date(2026, 12, 22)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+    _rok_gotowy_do_zamkniecia(conn)
+    powod_na_ekranie = uslugi_kpir.powod_trwania_roku(cfg_zakonczona, conn, ROK)
+    assert "jeszcze trwa" in powod_na_ekranie
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zamknij_rok_i_eksportuj(cfg_zakonczona, conn, ROK, kontekst=kontekst)
+
+    assert blad.value.kod == "kpir.rok_trwa"
+    assert str(blad.value) == powod_na_ekranie
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is False
 
 def test_miesiac_w_toku_odmawia_bramka_rozliczenia(cfg, conn, kontekst):

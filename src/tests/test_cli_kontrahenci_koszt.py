@@ -182,6 +182,23 @@ def test_cofniecie_bez_wpisu_pokazuje_ostatni_wpis_i_niczego_nie_cofa(repo, caps
     assert _wpis_zaplaty(repo) == wpis
 
 
+def test_cofniecie_wpisem_bez_powodu_odmawia_i_nie_usuwa_wpisu(repo, capsys):
+    """Bez `--powod` cofnięcie z `--wpis` odmawia (kod 1), bo powód zostaje w dzienniku. Podgląd bez `--wpis` nie wymaga
+    powodu, więc parser nie może go wymagać na sztywno. Przed poprawką `--powod` był wymagany także do podglądu."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    wpis = _wpis_zaplaty(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "kontrahenci", "zaplata-bez-rachunku-cofnij", "--faktura", str(id_faktury), "--wpis", str(wpis))
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wpis_zaplaty(repo) == wpis
+
+
 def test_cofnij_zaplate_obcym_wpisem_odmawia_i_nie_usuwa_wpisu(repo, capsys):
     """`--wpis`, którego nie ma na liście cofnięć tej faktury, to odmowa z kodem 1 i bez zmiany w bazie."""
     id_faktury = _zasiej_fakture_zakupu(repo)

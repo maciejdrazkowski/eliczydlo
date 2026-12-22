@@ -79,6 +79,7 @@ def _sprzedaz(
     vat: str = "230.00",
     data: date = _OPERACJA,
     opis: str = "Faktura sprzedaży",
+    dokument_id: int | None = None,
 ) -> int:
     """Zwraca ID ZAPISU na koncie rozrachunkowym — czyli tego, na którym
     otwiera się rozrachunek."""
@@ -93,6 +94,7 @@ def _sprzedaz(
             PozycjaDekretu("700", "Ma", Decimal(netto)),
             PozycjaDekretu("221", "Ma", Decimal(vat)),
         ],
+        dokument_id=dokument_id,
     )
     return _zapis_konta(conn, dekret_id, konto)
 
@@ -147,8 +149,85 @@ def test_numer_analityczny_zdejmuje_myslniki_i_prefiks_kraju():
 
 
 def test_numer_analityczny_odmawia_dla_napisu_bez_cyfr():
-    with pytest.raises(ValueError, match="ani jednej cyfry"):
+    """Odmowa jest `KsiegiError` z kodem, a nie `ValueError`: wołający w dekretacji
+    łapią odmowy księgowe po kodzie, przed rezerwacją numeru faktury."""
+    with pytest.raises(KsiegiError, match="ani jednej cyfry") as blad:
         rozr.numer_analityczny("200", "brak")
+    assert blad.value.kod == "ksiegi.nip_bez_cyfr"
+
+
+def test_kropka_w_identyfikatorze_nie_tworzy_poziomu_analityki(conn: sqlite3.Connection):
+    """Szwajcarski nr_id z kropkami dawał konto `200.CHE123.456.789`, które `dodaj_konto`
+    szukało pod nieistniejącym kontem `200.CHE123.456`, więc dekret padał po przyjęciu
+    faktury przez KSeF. Klucz to same litery i cyfry: `200.CHE123456789`, pod kontem 200."""
+    assert rozr.numer_analityczny("200", "CHE-123.456.789") == "200.CHE123456789"
+    numer = _konto(conn, "CHE-123.456.789")
+    assert numer == "200.CHE123456789"
+    konto = plan_kont.konto(conn, numer)
+    assert konto is not None
+    assert konto.numer_nadrzedny == "200"
+
+
+def test_sprawdz_konto_rozrachunkowe_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Pre-walidacja przed numerem faktury zwraca numer i NIC nie zakłada."""
+    assert rozr.sprawdz_konto_rozrachunkowe(conn, nip="CHE-123.456.789") == "200.CHE123456789"
+    assert plan_kont.konto(conn, "200.CHE123456789") is None
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.sprawdz_konto_rozrachunkowe(conn, nip="brak")
+    assert blad.value.kod == "ksiegi.nip_bez_cyfr"
+    with pytest.raises(KsiegiError) as blad:
+        rozr.sprawdz_konto_rozrachunkowe(conn, nip=_NIP_A, konto_syntetyczne="299")
+    assert blad.value.kod == "ksiegi.konto_nieznane"
+    assert plan_kont.konto(conn, "200.1122003017") is None
+
+
+def test_cz_i_pl_o_tych_samych_cyfrach_maja_osobne_konta(conn: sqlite3.Connection):
+    cz = _konto(conn, "CZ12345678")
+    pl = _konto(conn, "12345678")
+    assert (cz, pl) == ("200.CZ12345678", "200.12345678")
+    assert plan_kont.konto(conn, cz) is not None
+    assert plan_kont.konto(conn, pl) is not None
+
+
+def _rozrachunek_na_koncie_sprzed_zmiany(conn: sqlite3.Connection, konto: str, kwota: str) -> int:
+    """Rozrachunek na koncie założonym przed zmianą klucza (same cyfry), bez faktury i bez dokumentu.
+    Ręcznie: 500,00 Wn konto / 500,00 Ma 700."""
+    nadrzedne = plan_kont.konto(conn, "200")
+    assert nadrzedne is not None
+    plan_kont.dodaj_konto(
+        conn,
+        numer=konto,
+        nazwa="Konto sprzed zmiany klucza",
+        rodzaj=nadrzedne.rodzaj,
+        typ_salda=nadrzedne.typ_salda,
+        obowiazuje_od=_START,
+    )
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="Sprzedaż sprzed zmiany klucza",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal(kwota)),
+            PozycjaDekretu("700", "Ma", Decimal(kwota)),
+        ],
+    )
+    return rozr.otworz_rozrachunek(
+        conn, zapis_id=_zapis_konta(conn, dekret_id, konto), termin=_TERMIN
+    )
+
+
+def test_konto_w_starej_postaci_bez_faktury_wychodzi_tylko_dla_cyfrowego_nipu(
+    conn: sqlite3.Connection,
+):
+    """Konto `200.12345678` bez faktury nie mówi, czyje jest: PL 12345678 albo CZ/U12345678, które
+    stary klucz zapisywał tak samo. Zapytanie cyfrowe je zwraca, zapytanie z literą nie (konto nie
+    jest jego), a `CZ12345678` nie wraca na konto w nowej postaci `200.CZ12345678`."""
+    rozrachunek_id = _rozrachunek_na_koncie_sprzed_zmiany(conn, "200.12345678", "500.00")
+    assert [r.id for r in rozr.rozrachunki(conn, nip="12345678")] == [rozrachunek_id]
+    assert rozr.rozrachunki(conn, nip="U12345678") == []
+    assert rozr.rozrachunki(conn, nip="CZ12345678") == []
 
 
 def test_zagraniczny_identyfikator_z_litera_kraju_nie_zlewa_sie_z_cyframi():
@@ -969,17 +1048,37 @@ def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection)
         (faktura_id, pozycja_id),
     )
 
-    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn, dokument_id=_dokument_faktury(conn, faktura_id, "FV/2027/1")),
+        termin=_TERMIN,
+    )
     rozr.rozlicz(
         conn,
         rozrachunek_id=rid,
         zapis_id=_wplata(conn),
         wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
     )
 
     powiazania = rozr.rozliczenia(conn, rid)
     assert len(powiazania) == 1
     assert powiazania[0].wyciag_pozycja_id == pozycja_id
+
+
+def _dokument_faktury(conn: sqlite3.Connection, faktura_id: int, numer: str) -> int:
+    """Dowód faktury w rejestrze dokumentów: dekret z fakturą ma `dokument_id`, a `rozlicz` z pozycją
+    wyciągu sprawdza, czy to ta sama faktura, którą bank dopasował."""
+    cur = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+                              kwota_brutto, sciezka, zrodlo, encja_typ, encja_id)
+        VALUES ('faktura_sprzedazy', ?, '1111111111', '2027-03-01', '1230.00',
+                ?, 'wystawienie', 'faktura_sprzedazy', ?)
+        """,
+        (numer, f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml", faktura_id),
+    )
+    return int(cur.lastrowid or 0)
 
 
 def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
@@ -1004,15 +1103,186 @@ def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
     assert do_zrobienia[0].faktura_sprzedazy_id == faktura_id
     assert do_zrobienia[0].pewnosc_dopasowania == "pewne"
 
-    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn, dokument_id=_dokument_faktury(conn, faktura_id, "FV/2027/1")),
+        termin=_TERMIN,
+    )
     rozr.rozlicz(
         conn,
         rozrachunek_id=rid,
         zapis_id=_wplata(conn),
         wyciag_pozycja_id=dopasowana,
+        waluta_pozycji="PLN",
     )
 
     assert rozr.pozycje_wyciagu_bez_rozliczenia(conn) == []
+
+
+def test_rozlicz_z_nieistniejaca_pozycja_wyciagu_odmawia_bez_bledu_bazy(
+    conn: sqlite3.Connection,
+):
+    """Literowka w `--pozycja 999999` dawała `sqlite3.IntegrityError` (klucz obcy). Teraz odmowa z kodem,
+    a żadne rozliczenie nie powstaje."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=999999, waluta_pozycji="PLN"
+        )
+    assert blad.value.kod == "ksiegi.pozycja_nieznana"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_pozycja_przypisana_do_innej_faktury_odmawia(conn: sqlite3.Connection):
+    """Wpłata z wyciągu przypisana do FV/2027/1, a rozrachunek należy do FV/2027/2. Zdjęcie długu drugiej
+    faktury tą wpłatą byłoby błędem, więc odmowa przed zapisem."""
+    faktura_1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/1", data="2027-03-01")
+    faktura_2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/2", data="2027-03-02")
+    pozycja_id = _pozycja_wyciagu(conn)
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, "
+        "pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_1, pozycja_id),
+    )
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn, opis="FV 2", dokument_id=_dokument_faktury(conn, faktura_2, "FV/2027/2")),
+        termin=_TERMIN,
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+        )
+    assert blad.value.kod == "ksiegi.pozycja_inna_faktura"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_pozycja_zlego_kierunku_odmawia(conn: sqlite3.Connection):
+    """Pozycja z wyciągu ujemna (zapłata) nie zdejmuje należności, więc `rozlicz` odmawia."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-1230.00"))
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+        )
+    assert blad.value.kod == "ksiegi.pozycja_zly_kierunek"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_pozycja_bez_przypisania_nie_zdejmuje_wiecej_niz_wynosi(conn: sqlite3.Connection):
+    """Pozycja 1 230,00 zł bez przypisania: pierwsze rozliczenie na 1 230,00 zł przechodzi, drugi rozrachunek
+    na tej samej pozycji przekroczyłby ją o całość, więc odmowa. Odmowa wynika z użycia pozycji, a nie z
+    wyczerpania zapisu wpłaty (każda wpłata ma własny zapis 1 230,00 zł)."""
+    pozycja_id = _pozycja_wyciagu(conn)
+    rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 1"), termin=_TERMIN)
+    rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 2"), termin=_TERMIN)
+    rozr.rozlicz(
+        conn, rozrachunek_id=rid_1, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(conn, rozrachunek_id=rid_2, zapis_id=_wplata(conn, data=date(2027, 3, 21)), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN")
+    assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
+    assert rozr.rozliczenia(conn, rid_2) == []
+
+
+def _zobowiazanie(conn: sqlite3.Connection, *, kwota: str, opis: str) -> int:
+    """Zobowiązanie wobec `_NIP_B` z zakupu: Wn 402, Ma 210.<NIP>. Zwraca ID zapisu rozrachunkowego."""
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis=opis,
+        pozycje=[
+            PozycjaDekretu("402", "Wn", Decimal(kwota)),
+            PozycjaDekretu(konto, "Ma", Decimal(kwota)),
+        ],
+    )
+    return _zapis_konta(conn, dekret_id, konto)
+
+
+def _zaplata_zobowiazania(
+    conn: sqlite3.Connection, *, kwota: str, data: date = date(2027, 3, 20)
+) -> int:
+    """Zapłata zobowiązania wobec `_NIP_B`: Wn 210.<NIP> (zapis rozliczający), Ma 130 (bank)."""
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Zapłata dostawcy",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal(kwota)),
+            PozycjaDekretu("130", "Ma", Decimal(kwota)),
+        ],
+    )
+    return _zapis_konta(conn, dekret_id, konto)
+
+
+def test_pozycja_w_walucie_obcej_nie_jest_porownywana_z_kwota_w_zlotych(
+    conn: sqlite3.Connection,
+):
+    """Przelew 1000,00 EUR z rachunku walutowego i dwie należności po 1230,00 zł. Kwota pozycji jest w EUR,
+    a rozrachunek w złotych, więc porównanie kwot nie ma sensu. Pierwsze rozliczenie przechodzi (w całości,
+    1230,00 zł), drugi rozrachunek na tej samej pozycji odmawia, bo pozycja już zdjęła dług.
+    Przed poprawką pierwsze rozliczenie odmawiało: 1230,00 > 1000,00 (kwota EUR)."""
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("1000.00"), opis="Przelew EUR")
+    rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 1"), termin=_TERMIN)
+    rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 2"), termin=_TERMIN)
+
+    rozr.rozlicz(
+        conn, rozrachunek_id=rid_1, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="EUR"
+    )
+    assert rozr.rozrachunek(conn, rid_1).rozliczony
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn,
+            rozrachunek_id=rid_2,
+            zapis_id=_wplata(conn, data=date(2027, 3, 21)),
+            wyciag_pozycja_id=pozycja_id,
+            waluta_pozycji="EUR",
+        )
+    assert blad.value.kod == "ksiegi.pozycja_uzyta_gdzie_indziej"
+    assert rozr.rozliczenia(conn, rid_2) == []
+
+
+def test_roznica_kursowa_zmniejsza_limit_pozycji_zlotowej(conn: sqlite3.Connection):
+    """Zobowiązanie 4200,00 zł po kursie z dnia powstania, zapłata z rachunku w złotych 4300,00 zł. Różnica
+    100,00 zł (koszt na 755) jest osobnym dekretem, więc tylko 4300 − 100 = 4200,00 zł tej pozycji zdejmuje dług.
+    Pierwszy dług bierze 4200,00 zł. Drugi dług 100,00 zł z tej samej pozycji odmawia: nic z niej nie zostało.
+    Przed poprawką limit był 4300 − 4200 = 100 i drugi dług przechodził (część koszt liczyła się jako dług)."""
+    zobowiazanie_1 = _zobowiazanie(conn, kwota="4200.00", opis="FZ 1")
+    zobowiazanie_2 = _zobowiazanie(conn, kwota="100.00", opis="FZ 2")
+    rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=zobowiazanie_1, termin=_TERMIN)
+    rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=zobowiazanie_2, termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-4300.00"), opis="Zapłata dostawcy")
+
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid_1,
+        zapis_id=_zaplata_zobowiazania(conn, kwota="4200.00"),
+        wyciag_pozycja_id=pozycja_id,
+        roznica_kursowa=Decimal("100.00"),
+        waluta_pozycji="PLN",
+    )
+    assert rozr.rozrachunek(conn, rid_1).rozliczony
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn,
+            rozrachunek_id=rid_2,
+            zapis_id=_zaplata_zobowiazania(conn, kwota="100.00", data=date(2027, 3, 21)),
+            wyciag_pozycja_id=pozycja_id,
+            waluta_pozycji="PLN",
+        )
+    assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
+    assert rozr.rozliczenia(conn, rid_2) == []
+
 
 
 def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):
@@ -1262,7 +1532,8 @@ def test_update_zapisu_na_inne_konto_jest_odmowiony_przez_wyzwalacz(
 
 # =====================================================================
 # 7. Storno a zapisy do rozliczenia: wpłata wycofana stornem nie zdejmuje długu,
-#    storno faktury (dekret zatwierdzony) zdejmuje.
+#    zapis storna faktury nie wchodzi na listę i ręczne rozliczenie go odmawia;
+#    domknięcie rozrachunku robi tylko storno dekretu.
 # =====================================================================
 
 
@@ -1293,23 +1564,72 @@ def test_wystornowana_wplata_nie_jest_na_liscie_i_rozlicz_ja_odmawia(conn: sqlit
     assert rozr.rozliczenia(conn, rid) == []
 
 
-def test_storno_faktury_zatwierdzone_rozlicza_rozrachunek(conn: sqlite3.Connection):
-    """Dekret storna faktury jest zatwierdzony, więc jego zapis wchodzi na listę i `rozlicz` go przyjmuje.
-    Storno czerwone stoi po tej samej stronie co faktura, z kwotą ujemną, więc kierunek liczony wkładem
-    zdejmuje dług: 1230,00 zł faktury minus 1230,00 zł storna daje pozostało 0,00 zł."""
+def test_po_stornie_wplaty_1000_lista_zapisow_do_rozliczenia_jest_pusta(conn: sqlite3.Connection):
+    """Wpłata 1000,00 zł bez rozrachunku. Jej storno zostawia na koncie 200 zapis storna Wn -1000,00 zł, który
+    wcześniej trafiał na listę jako wolne 1000,00 zł. Po poprawce lista jest pusta: wpłaty nie ma, a jej storno
+    niczego nie zdejmuje."""
+    zapis_wplaty = _wplata(conn, kwota="1000.00")
+    assert zapis_wplaty in [z.id for z in rozr.zapisy_do_rozliczenia(conn)]
+
+    dekretacja.stornuj_dekret(
+        conn,
+        dekret_id=_dekret_zapisu(conn, zapis_wplaty),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Storno wpłaty",
+    )
+
+    assert rozr.zapisy_do_rozliczenia(conn) == []
+
+
+def test_zapis_bez_opisu_na_liscie_bierze_opis_dekretu_bez_napisu_none(conn: sqlite3.Connection):
+    """Pozycja dekretu bez opisu zapisuje `zapis.opis` jako NULL. `str(None)` dawało napis "None" w opisie
+    wiersza listy. Zapis ma więc opis dekretu, czyli "Wpłata" z `_wplata`."""
+    zapis_wplaty = _wplata(conn, kwota="1000.00")
+    assert conn.execute("SELECT opis FROM zapis WHERE id = ?", (zapis_wplaty,)).fetchone()[0] is None
+
+    wiersz = [z for z in rozr.zapisy_do_rozliczenia(conn) if z.id == zapis_wplaty]
+
+    assert [z.opis for z in wiersz] == ["Wpłata"]
+
+
+def test_zapis_storna_faktury_nie_jest_na_liscie_i_reczne_rozliczenie_go_odmawia(conn: sqlite3.Connection):
+    """Faktura A 1230,00 zł ma rozrachunek, faktura B 1230,00 zł go nie ma. Storno B stoi po stronie
+    długu z kwotą ujemną, więc zapis storna B przeszedłby test kierunku i zdjąłby 1230,00 zł z rozrachunku A,
+    choć saldo konta zostaje 1230,00 zł (A) + 1230,00 zł (B) - 1230,00 zł (storno B) = 1230,00 zł. Zapis storna
+    nie wchodzi na listę, a `rozlicz` przez usługę odmawia kodem `ksiegi.zapis_storna` przed zapisem."""
     konto = _konto(conn, _NIP_A)
+    zapis_a = _sprzedaz(conn)
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_a, termin=_TERMIN)
+    zapis_b = _sprzedaz(conn, opis="Faktura B bez rozrachunku")
+    storno_b = dziennik.stornuj_czerwonym(
+        conn,
+        dekret_id=_dekret_zapisu(conn, zapis_b),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Storno faktury B",
+    )
+    zapis_storna_b = _zapis_konta(conn, storno_b, konto)
+    assert zapis_storna_b not in [z.id for z in rozr.zapisy_do_rozliczenia(conn)]
+
+    with pytest.raises(KsiegiError) as blad:
+        _rozlicz_z_klienta(conn, rozrachunek_id=rid, zapis_id=zapis_storna_b)
+
+    assert blad.value.kod == "ksiegi.zapis_storna"
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("1230.00")
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_storno_faktury_z_rozrachunkiem_domyka_go_w_stornie_dekretu(conn: sqlite3.Connection):
+    """Storno dekretu faktury z rozrachunkiem domyka go w tej samej transakcji (`stornuj_dekret` woła
+    `rozlicz` wprost). Ręcznie: 1230,00 zł faktury minus 1230,00 zł storna daje pozostało 0,00 zł."""
     zapis_faktury = _sprzedaz(conn)
     rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
-    storno_id = dziennik.stornuj_czerwonym(
+
+    dekretacja.stornuj_dekret(
         conn,
         dekret_id=_dekret_zapisu(conn, zapis_faktury),
         data_zaksiegowania=date(2027, 3, 20),
         opis="Storno faktury",
     )
-    zapis_storna = _zapis_konta(conn, storno_id, konto)
-    assert zapis_storna in [z.id for z in rozr.zapisy_do_rozliczenia(conn)]
-
-    rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_storna)
 
     assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
     assert rozr.rozliczenia(conn, rid)[0].kwota == Decimal("1230.00")
@@ -1318,6 +1638,16 @@ def test_storno_faktury_zatwierdzone_rozlicza_rozrachunek(conn: sqlite3.Connecti
 # =====================================================================
 # 8. Storno z klientów: domknięcie rozrachunków i odmowa przy rozliczeniu
 # =====================================================================
+
+
+def _rozlicz_z_klienta(conn: sqlite3.Connection, *, rozrachunek_id: int, zapis_id: int) -> int:
+    """Ręczne rozliczenie tą samą usługą, którą wołają CLI, okno i strona."""
+    return uslugi_ksiegi.rozlicz_rozrachunek(
+        conn,
+        kontekst=kontekst_testowy("rozliczenie rozrachunku"),
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=zapis_id,
+    )
 
 
 def _storno_z_klienta(conn: sqlite3.Connection, dekret_id: int) -> int:

@@ -34,7 +34,7 @@ a składki za miesiąc idą do kolumny budżetu (art. 16 ust. 4a), nie do ubezpi
 * `05 11` to współpracujący, nie tytuł właściciela działalności: odmowa.
 * `05 43 00`: wspólnik jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 u.s.u.s.). Gdy okres wspólnika nachodzi
   na miesiąc z wybranym tytułem `wspolnik`, składki liczy się od najniższej podstawy pełnego ZUS (60 % prognozy),
-  bez preferencji i bez Małego ZUS Plus; chorobowa nie jest opłacana. Zbieg z okresem JDG bez wyboru tytułu to odmowa
+  bez preferencji i bez Małego ZUS Plus; dobrowolną chorobową liczy się według odpowiedzi w okresie, a jej brak to odmowa. Zbieg z okresem JDG bez wyboru tytułu to odmowa
   (`podatki.wspolnik_tytul_nieustalony`). Po zakończeniu JDG tytuł nie rozstrzyga i składki liczą się jak przy
   `wspolnik`. Przy podstawie z etatu co najmniej minimalnej składki społeczne wspólnika są dobrowolne (art. 9 ust. 1
   u.s.u.s.): program ich nie liczy, miesiąc ma zero składek społecznych przy kodzie 05 43 00, a odpowiedź o chorobową
