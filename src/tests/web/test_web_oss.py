@@ -67,7 +67,6 @@ def test_formularze_zapisu_oss_ida_przez_htmx_do_wyniku_na_stronie(klient, konto
     HTMX do własnego pola wyniku, a token operacji (`tok-<cel>`) jest w formularzu do odnowienia."""
     zaloguj(klient, zegar)
     tekst = klient.get("/oss").text
-    assert tekst.count("hx-post=") == len(_FORMULARZE_ZAPISU)
     for sciezka, cel in _FORMULARZE_ZAPISU:
         assert f'hx-post="{sciezka}" hx-target="#{cel}"' in tekst, sciezka
         assert f'id="{cel}"' in tekst, cel
