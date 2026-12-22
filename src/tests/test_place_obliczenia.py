@@ -99,6 +99,26 @@ def test_ryczalt_zlecenia_12_procent_bez_kup_i_skladek():
     assert (w.zaliczka, w.podstawa_pit, w.kup) == (Decimal("24"), Decimal("200"), Decimal("0"))
 
 
+def test_ryczalt_zaliczka_liczy_sie_od_podstawy_w_pelnych_zlotych():
+    # Art. 63 § 1 OP: podstawa 154,20 zł to 154 zł (20 gr pomijane). Zaliczka 12 %: 154 × 0,12 = 18,48 zł, do złotych 18 zł.
+    # Bez zaokrąglenia podstawy 154,20 × 0,12 = 18,504 zł, czyli 19 zł.
+    w = _wylicz(brutto=Decimal("154.20"), zakres=ZAKRES_ZLECENIE, kup="procent20", pit2=True, ryczalt=True)
+    assert (w.podstawa_pit, w.zaliczka) == (Decimal("154"), Decimal("18"))
+
+
+def test_chorobowe_dobrowolne_tnie_podstawe_do_250_procent_prognozy():
+    # Art. 20 ust. 3 u.s.u.s.: podstawa chorobowego dobrowolnego najwyżej 250 % prognozy. Rok 2026: 9420 × 2,5 = 23550,00 zł.
+    # Chorobowe 2,45 %: 23550 × 0,0245 = 576,975 zł, do grosza 576,98 zł. Od całych 30000 zł byłoby 735,00 zł.
+    w = _wylicz(brutto=Decimal("30000"), limit_chorobowej=Decimal("23550.00"))
+    assert w.chorobowe_ubezpieczonego == Decimal("576.98")
+
+
+def test_chorobowe_bez_limitu_liczy_sie_od_calej_podstawy():
+    # Bez limitu (pracownik, chorobowe obowiązkowe): 30000 × 2,45 % = 735,00 zł.
+    w = _wylicz(brutto=Decimal("30000"))
+    assert w.chorobowe_ubezpieczonego == Decimal("735.00")
+
+
 def test_zlecenie_bez_wynagrodzenia_z_zasilkiem_liczy_sie_bez_ryczaltu():
     # Brutto 0 i zasiłek płatnika 1000 zł: zasiłek nie ma składek ani KUP, więc podstawa to 1000 zł. Zaliczka 12 %
     # z art. 41 ust. 1: 1000 × 12 % = 120 zł. Netto: 1000 − 120 = 880 zł. Pozycja bez wynagrodzenia nie idzie ryczałtem.
@@ -347,6 +367,32 @@ def test_zwolnienie_wiekowe_55_zeruje_fp_fs_i_fgsp():
     # + 390,00 + 100,20 (bez FP/FS i FGŚP).
     assert w.netto == Decimal("4420.43")
     assert w.koszt_pracodawcy == Decimal("7075.80")
+
+
+@pytest.mark.parametrize(
+    ("pesel", "wiek", "zwolniony"),
+    [
+        # Kobieta: 54 lata na 1.11.2026, 55. urodziny 2.11.2026.
+        ("71110200121", 54, False),
+        # Kobieta: 55 lat na 1.11.2026 (urodziny tego dnia).
+        ("71110100124", 55, True),
+        # Mężczyzna: 59 lat na 1.11.2026, 60. urodziny 2.11.2026.
+        ("66110200110", 59, False),
+        # Mężczyzna: 60 lat na 1.11.2026 (urodziny tego dnia).
+        ("66110100113", 60, True),
+    ],
+)
+def test_zwolnienie_wiekowe_na_progu_55_i_60_lat_na_pierwszy_dzien(pesel, wiek, zwolniony):
+    # Próg z art. 261 ustawy o rynku pracy (55 lat kobiet, 60 lat mężczyzn) liczy się na pierwszy dzień miesiąca.
+    # Osoba, która kończy lata tego dnia, jest już w wieku progowym; dzień wcześniej jeszcze nie.
+    # Ręcznie dla brutto 6000: FP+FS 2,45 % = 147,00 i FGŚP 0,10 % = 6,00, gdy nie ma zwolnienia; przy zwolnieniu 0,00.
+    urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    assert obliczenia.wiek_na_dzien(urodzenie, MIESIAC) == wiek
+    w = _wylicz(plec=obliczenia.plec_z_pesel(pesel), urodzenie=urodzenie)
+    if zwolniony:
+        assert (w.fp_fs, w.fgsp) == (Decimal("0.00"), Decimal("0.00"))
+    else:
+        assert (w.fp_fs, w.fgsp) == (Decimal("147.00"), Decimal("6.00"))
 
 
 def test_zlecenie_bez_obowiazku_er_ma_fgsp_zero():

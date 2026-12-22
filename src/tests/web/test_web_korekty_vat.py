@@ -19,6 +19,7 @@ from decimal import Decimal
 
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import (
@@ -126,7 +127,8 @@ def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_
     )
 
     assert odp.status_code == 200
-    assert "proporcja 40 %" in odp.text
+    assert "odliczenie 40 %" in odp.text
+    assert "proporcja art. 90 80 %" in odp.text
     assert "szacunek z art. 90 ust. 8" in odp.text
     k_43, podstawa = baza_ksiegowa.execute(
         "SELECT k_43, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
@@ -826,3 +828,84 @@ def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_se
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_dane_srodka_nabycia_vat")
+def test_dane_srodka_nabycia_z_formularza_zapisuja_rok_i_rodzaj(klient, csrf_sesji, baza_ksiegowa):
+    # WNT 100 000 zł netto, VAT 23 000 zł (23 %), proporcja 0,5: częściowe odliczenie, środek trwały. Wartość
+    # powyżej 15 000 zł, więc formularz podaje rok i rodzaj (tak). Nabycie nie ma ewidencji, więc rok podaje człowiek.
+    # Ta sama usługa co CLI i okno (`korekty-vat dane-srodka-nabycia`).
+    nabycie_id = rv_nabycie.zapisz_wnt(
+        baza_ksiegowa,
+        dowod="DE-SAMOCHOD/2027/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2027, 1, 4),
+        data_wystawienia=date(2027, 1, 4),
+        waluta="PLN",
+        kwota=Decimal("100000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        srodek_trwaly=True,
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/dane-srodka-nabycia",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "nabycie": str(nabycie_id),
+            "rok_oddania": "2027",
+            "miesiac_oddania": "",
+            "nieruchomosc": "tak",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Dane środka z nabycia zapisane" in odp.text
+    dane = baza_ksiegowa.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?", (nabycie_id,)
+    ).fetchall()
+    assert [tuple(w) for w in dane] == [(2027, 1)]
+
+
+@pokrywa_mutacje("zapisz_dane_srodka_nabycia_vat")
+def test_dane_srodka_nabycia_bez_roku_to_odmowa_bez_zapisu(klient, csrf_sesji, baza_ksiegowa):
+    # Ten sam zakup bez roku oddania: program nie zgaduje, odmowa `korekty.brak_roku_oddania` i zero wierszy.
+    nabycie_id = rv_nabycie.zapisz_wnt(
+        baza_ksiegowa,
+        dowod="DE-SAMOCHOD/2027/2",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2027, 1, 4),
+        data_wystawienia=date(2027, 1, 4),
+        waluta="PLN",
+        kwota=Decimal("100000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        srodek_trwaly=True,
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/dane-srodka-nabycia",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "nabycie": str(nabycie_id),
+            "rok_oddania": "",
+            "miesiac_oddania": "",
+            "nieruchomosc": "tak",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Dane środka z nabycia zapisane" not in odp.text
+    assert "Podaj rok oddania do użytkowania" in odp.text
+    liczba = baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_nabycia").fetchone()[0]
+    assert liczba == 0

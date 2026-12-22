@@ -28,6 +28,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu, nadplaty
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Zaleglosc
 from tests.conftest import oznacz_podmiot
@@ -340,11 +341,11 @@ def test_przedawnienie_skladki_liczy_sie_od_wymagalnosci():
     assert wynik.przedawnienie == date(2032, 2, 22)
 
 
-def _zloz_jpk(conn, okres: str, dzien: str) -> None:
+def _zloz_jpk(conn, okres: str, dzien: str, kwota: str | None = None) -> None:
     conn.execute(
-        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
-        (okres, dzien),
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie', ?)",
+        (okres, dzien, kwota),
     )
 
 
@@ -359,13 +360,7 @@ def _nadplata_vat(
     data_wplaty: date = date(2027, 1, 20),
 ) -> None:
     _zloz_jpk(conn, okres, pierwotna)
-    _zloz_jpk(conn, okres, korekta)
-    conn.execute(
-        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
-        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES (?, 'v7m.xml', '0', '0', '0', ?, '0', '0')",
-        (okres, nalezne),
-    )
+    _zloz_jpk(conn, okres, korekta, kwota=nalezne)
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_VAT,
@@ -439,13 +434,64 @@ def test_korekta_po_terminie_na_granicy_1_pazdziernika_2026(conn, korekta, termi
     assert pozycja.termin == termin
 
 
-def test_brak_deklaracji_po_korekcie_to_pozycja_bez_kwoty(conn):
+def _wplata_vat(conn, kwota: str, okres: str = "2026-12") -> None:
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 1, 20),
+        okres=okres,
+        kwota=Decimal(kwota),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+
+def test_korekta_bez_kwoty_to_pozycja_bez_kwoty(conn):
     _zloz_jpk(conn, "2026-12", "2027-01-25")
     _zloz_jpk(conn, "2026-12", "2027-02-10")
     (pozycja,) = nadplaty.pozycje(conn)
     assert pozycja.kwota is None
     assert pozycja.termin is None
     assert "nie wiadomo" in pozycja.opis
+
+
+def test_korekta_bez_kwoty_nie_bierze_kwoty_z_deklaracji(conn):
+    # Wpłacono 1000 zł. Korekta odnotowana bez kwoty P_51; deklaracja za 2026-12 istnieje (500 zł),
+    # ale nie jest plikiem złożonym. Z niej kwota byłaby 1000 - 500 = 500 zł, więc pozycja bez kwoty.
+    _zloz_jpk(conn, "2026-12", "2027-01-25", kwota="1000")
+    _zloz_jpk(conn, "2026-12", "2027-02-10")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '500', '0', '0')"
+    )
+    _wplata_vat(conn, "1000")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+
+
+def test_nadplata_z_wyslanej_korekty_bierze_p_51_z_pliku_nie_z_szkicu(conn):
+    # Pierwotna 25.01.2027 odnotowana, korekta 10.02.2027 wysłana programem z P_51 = 800 zł.
+    # Potem deklaracja za 2026-12 wygenerowana ponownie jako szkic z P_51 = 500 zł. Wpłacono 1000 zł:
+    # nadpłata z korekty to 1000 - 800 = 200 zł, a nie 1000 - 500 = 500 zł.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '500', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+        "wyslano_ts, p_51_do_zaplaty) "
+        "VALUES ('2026-12', 'token_eus', 'prod', 'przetworzone', 'REF-1', '2027-02-10T10:00:00Z', '800')"
+    )
+    _wplata_vat(conn, "1000")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("200")
+    assert pozycja.korekta_zlozona == date(2027, 2, 10)
 
 
 def test_opis_po_terminie_cytuje_art_77_pkt_6_lit_a(conn):
@@ -460,6 +506,77 @@ def test_opis_przed_terminem_cytuje_art_77_paragraf_2_pkt_3(conn):
     (pozycja,) = nadplaty.pozycje(conn)
     assert "art. 77 § 2 pkt 3 OP" in pozycja.opis
     assert "pkt 6 lit. a" not in pozycja.opis
+
+
+def _zloz_jpk_v7k(conn, okres: str, dzien: str, kwota: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('inny', 'JPK_V7K', ?, ?, 'przyjete', 'recznie', ?)",
+        (okres, dzien, kwota),
+    )
+
+
+def test_nadplata_kwartalna_z_korekty_jpk_v7k(conn):
+    # Deklaracja kwartalna za 1/2027 jest w pliku za marzec. Pierwotna 10.04.2027, korekta 20.04.2027,
+    # przed terminem 25.04.2027 (niedziela, więc 26.04). Art. 77 § 2 pkt 3: 3 miesiące od korekty = 20.07.2027.
+    # Wpłacono 2000 zł za kwartał, P_51 korekty 800 zł: nadpłata 2000 - 800 = 1200 zł.
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800")
+    _wplata_vat(conn, "2000", okres="2027-03")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.rodzaj == "JPK_V7K"
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 7, 20)
+    assert "kwartał do 2027-03" in pozycja.opis
+
+
+def test_jpk_v7k_korekta_bez_kwoty_to_pozycja_bez_kwoty(conn):
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.rodzaj == "JPK_V7K"
+    assert pozycja.kwota is None
+    assert "nie wiadomo" in pozycja.opis
+
+
+def test_nadplata_z_korekty_z_kwota_z_przecinkiem_liczy_sie(conn):
+    # P_51 korekty zapisany jako „800,00” to 800 zł, tak jak „800”. Wpłacono 2000 zł za kwartał, więc nadpłata
+    # 2000 − 800 = 1200 zł, termin 20.07.2027. Przed poprawką kwota z przecinkiem była brakiem: pozycja bez kwoty.
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800,00")
+    _wplata_vat(conn, "2000", okres="2027-03")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 7, 20)
+
+
+def test_zapis_zlozenia_zapisuje_kwote_w_groszach_z_kropka(conn):
+    # Złożenie z kwotą „800,00” trafia do bazy jako „800.00”, tę samą postacią, którą czyta nadpłata i wysyłka.
+    zlozenia_model.zapisz(
+        conn, kanal="jpk_v7k", rodzaj="JPK_V7K", okres="2027-03", zlozono="2027-04-20", kwota="800,00"
+    )
+    assert conn.execute("SELECT kwota FROM zlozenie").fetchone() == ("800.00",)
+
+
+@pytest.mark.parametrize("okres", ["2027", None])
+def test_jpk_v7k_korekta_bez_miesiaca_w_okresie_daje_nie_wiadomo_zamiast_wyjatku(conn, okres):
+    # Złożenie JPK_V7K z okresem „2027” (sam rok) albo bez okresu nie mówi, za który kwartał jest. Przed poprawką
+    # wyliczenie wywracało się na okresie miesiąca (ValueError albo TypeError). Teraz pozycja ma kwotę i termin puste
+    # i opis z powodem.
+    _zloz_jpk_v7k(conn, okres, "2027-04-10")
+    _zloz_jpk_v7k(conn, okres, "2027-04-20", kwota="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+    assert "bez okresu z miesiącem" in pozycja.opis
+
+
+def test_jpk_v7k_plik_za_miesiac_bez_deklaracji_nie_daje_nadplaty(conn):
+    # Plik za styczeń kwartału niesie tylko ewidencję, więc jego korekta nie zmienia deklaracji.
+    _zloz_jpk_v7k(conn, "2027-01", "2027-02-10")
+    _zloz_jpk_v7k(conn, "2027-01", "2027-02-20", kwota="800")
+    _wplata_vat(conn, "2000", okres="2027-01")
+    assert nadplaty.pozycje(conn) == ()
 
 
 def test_rozbij_rate_czyta_termin_i_kwote_z_wpisu():
@@ -607,3 +724,120 @@ def test_naprawa_nieaktualnego_obnizenia_mowi_o_usunieciu_wpisu(conn):
     ]
     assert "obnizenie-usun --id" in pozycja.naprawa
     assert "jpk v7m" not in pozycja.naprawa
+
+
+def test_naprawa_nieustalonej_kwoty_korekty_wskazuje_zlozenia_dodaj_z_kwota(conn):
+    # Korekta JPK_V7M bez P_51 w złożeniu: naprawa to odnotowanie złożenia z kwotą (`zlozenia dodaj`) z kanałem
+    # i rodzajem, które CLI przyjmuje (JPK_V7M idzie jako e-Deklaracje), a nie `jpk v7m`, który kwoty złożenia nie niesie.
+    from eliczydlo.uslugi import skrzynka
+
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _zloz_jpk(conn, "2026-12", "2027-02-10")
+    (pozycja,) = [
+        p
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 4, 1))
+        if p.identyfikator == "nadplata-nieustalona:2026-12"
+    ]
+    assert pozycja.naprawa == (
+        "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj --kanal edeklaracje "
+        "--rodzaj JPK_V7M --okres 2026-12 --zlozono 2027-02-10 --kwota <P_51>."
+    )
+
+
+def _wysylka_jpk_v7m(conn, wyslano_ts: str, p_51: str | None) -> None:
+    # Wysyłka programu ma w `zlozono` godzinę. P_51 bywa pusty, gdy wysyłka nie zapisała kwoty.
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+        "wyslano_ts, p_51_do_zaplaty) VALUES ('2026-12', 'token_eus', 'prod', 'przetworzone', 'REF-1', ?, ?)",
+        (wyslano_ts, p_51),
+    )
+
+
+def test_korekta_z_godzina_bez_kwoty_bierze_kwote_z_wpisu_z_tego_samego_dnia(conn):
+    # Korekta 10.02.2027 wysłana programem ma godzinę i brak P_51. Ręczny wpis z samym dniem niesie 800 zł.
+    # To ten sam dzień, więc ten sam dokument. Wpłacono 2000 zł: nadpłata 2000 − 800 = 1200 zł. Korekta 10.02.2027
+    # jest po terminie 25.01.2027 i po 1.10.2026, więc zwrot 2 mies. od korekty = 10.04.2027 (sobota), w poniedziałek 12.04.2027.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", None)
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800,00")
+    _wplata_vat(conn, "2000", okres="2026-12")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 4, 12)
+
+
+def test_dwa_wpisy_z_tego_samego_dnia_z_roznymi_kwotami_daja_kwote_nieustalona(conn):
+    # Ten sam dzień, 800 zł i 900 zł: program nie wybiera między nimi, więc kwota i termin są nieustalone.
+    # Naprawa to odrzucenie błędnego wpisu, a nie kolejny wpis z kwotą, który tylko dokładałby trzecią wartość.
+    from eliczydlo.uslugi import skrzynka
+
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", None)
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800")
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="900")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+    assert pozycja.kwota_sprzeczna
+    assert "800,00 zł; 900,00 zł" in pozycja.opis
+    (naprawa,) = [
+        p.naprawa
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 4, 1))
+        if p.identyfikator == "nadplata-nieustalona:2026-12"
+    ]
+    assert "zlozenia status --id <id> --status odrzucone" in naprawa
+    assert "zlozenia dodaj" not in naprawa
+
+
+def test_odrzucone_zlozenie_z_ta_sama_data_nie_zmienia_kwoty(conn):
+    # Wpis odrzucony z tego samego dnia (900 zł) się nie liczy: zostaje kwota 800 zł z przyjętego wpisu.
+    # 2000 − 800 = 1200 zł.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", None)
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('inny', 'JPK_V7M', '2026-12', '2027-02-10', 'odrzucone', 'recznie', '900')"
+    )
+    _wplata_vat(conn, "2000", okres="2026-12")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+
+
+def test_grupa_z_samym_rokiem_znika_gdy_oba_dni_maja_zlozenie_z_miesiacem(conn):
+    # Dwa ręczne złożenia JPK_V7K z samym rokiem „2027” (10.04 i 20.04) zgłaszają kwotę nieustaloną, dopóki te same
+    # dni nie mają okresu 2027-03. Po ich odnotowaniu stara grupa znika, a nadpłata z grupy miesięcznej:
+    # wpłacono 2000 zł, korekta 800 zł, nadpłata 2000 − 800 = 1200 zł, termin 20.07.2027 (korekta przed terminem 26.04).
+    _zloz_jpk_v7k(conn, "2027", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027", "2027-04-20", kwota="800")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800")
+    _wplata_vat(conn, "2000", okres="2027-03")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027-03"
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 7, 20)
+
+
+def test_grupa_z_samym_rokiem_zostaje_dopoki_jeden_dzien_nie_ma_zlozenia_z_miesiacem(conn):
+    # Złożenie z 10.04 nie ma odpowiednika z miesiącem, więc grupa „2027” zostaje zgłoszona jako nieustalona.
+    _zloz_jpk_v7k(conn, "2027", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027", "2027-04-20", kwota="800")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027"
+    assert pozycja.kwota is None
+
+
+def test_naprawa_grupy_z_samym_rokiem_wskazuje_oba_zlozenia_z_okresem_miesiecznym(conn):
+    from eliczydlo.uslugi import skrzynka
+
+    _zloz_jpk(conn, "2027", "2027-04-10")
+    _zloz_jpk(conn, "2027", "2027-04-20", kwota="800")
+    (pozycja,) = [
+        p
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 5, 1))
+        if p.identyfikator == "nadplata-nieustalona:2027"
+    ]
+    assert "--okres <RRRR-MM> --zlozono 2027-04-10;" in pozycja.naprawa
+    assert "--okres <RRRR-MM> --zlozono 2027-04-20 --kwota <P_51>." in pozycja.naprawa

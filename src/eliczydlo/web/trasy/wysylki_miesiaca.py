@@ -22,9 +22,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY
-from eliczydlo.web import operacje
+from eliczydlo.web import formaty, operacje
 from eliczydlo.web.ekrany import Ekran, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.formaty import tekst
 from eliczydlo.web.okres_miesiaca import (
@@ -61,6 +62,12 @@ def fraza_odnotowania(okres: str) -> str:
     """Fraza pisemnego potwierdzenia — budowana z okresu widocznego na
     stronie, nie z pól dokumentu."""
     return f"ODNOTUJ ZŁOŻENIE {okres}"
+
+
+def _kwota_zlozenia(zapisana: str | None) -> str:
+    """Kwota złożenia z rejestru (zapis z kropką, `432.54`) jak w reszcie programu: `432,54 zł`.
+    Strona nie importuje `decimal`, więc napis czyta `parsuj_kwote`, a formatuje `formaty.kwota`."""
+    return "" if zapisana is None else formaty.kwota(parsuj_kwote(zapisana))
 
 
 def fraza_zmiany_statusu(okres: str) -> str:
@@ -155,7 +162,7 @@ def wysylki(request: Request) -> Response:
                     "status": ETYKIETY_STATUSOW_ZLOZEN.get(z.status, z.status),
                     "status_rodzaj": RODZAJE_STATUSOW_ZLOZEN.get(z.status, "neutralny"),
                     "identyfikator": tekst(z.identyfikator),
-                    "kwota": tekst(z.kwota),
+                    "kwota": _kwota_zlozenia(z.kwota),
                     "potwierdzenie": z.sciezka_potwierdzenia or "brak pliku poświadczenia",
                 }
                 for z in zlozenia

@@ -27,10 +27,10 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik as core_dziennik
@@ -68,6 +68,18 @@ class WynikNabycia:
     podatek_pln: Decimal
     vat_do_odliczenia_pln: Decimal | None
     srodek_trwaly: bool | None = None
+    #: Okres wiersza ma złożony JPK: wpis dotrze do pliku dopiero korektą ewidencji.
+    zlozony_okres: bool = False
+
+    @property
+    def uwaga_jpk(self) -> str:
+        """Zdanie za okresem ze złożonym JPK (pusty, gdy okres otwarty). Ten sam tekst w wierszu poleceń, oknie i na stronie."""
+        if not self.zlozony_okres:
+            return ""
+        return (
+            f" Za {self.okres} złożono JPK: wpis dotrze do pliku dopiero korektą ewidencji, którą składa się poza "
+            "programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT); program jej nie wysyła."
+        )
 
     @property
     def kolumna_netto(self) -> str:
@@ -201,6 +213,56 @@ def _netto_pln(
     return _zaokr(kwota * kurs)
 
 
+def _rowne(zapisane: str | None, nowe: Decimal | None) -> bool:
+    if zapisane is None or nowe is None:
+        return zapisane is None and nowe is None
+    return Decimal(zapisane) == nowe
+
+
+def _sprawdz_dokument_z_innymi_stawkami(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    nr_kontrahenta: str,
+    dowod: str,
+    data_wystawienia: date,
+    data_obowiazku: date,
+    waluta: str,
+    kurs: Decimal | None,
+    tabela_nbp: str | None,
+    prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
+    proporcja: Decimal | None,
+    udzial_pojazdu: Decimal | str | None,
+) -> None:
+    """Druga stawka tego samego dokumentu idzie do tego samego wiersza JPK, więc musi mieć te same daty,
+    walutę, kurs i prawo do odliczenia. Inne dane to dwa różne dokumenty pod jednym numerem: odmowa."""
+    wiersz = conn.execute(
+        "SELECT data_wystawienia, data_obowiazku, waluta, kurs, tabela_nbp, prawo_do_odliczenia, "
+        "proporcja_odliczenia, udzial_pojazdu FROM rejestr_vat_nabycie_towarow "
+        "WHERE rodzaj = ? AND nr_kontrahenta = ? AND dowod = ? AND koryguje_id IS NULL AND wycofane_dnia IS NULL "
+        "LIMIT 1",
+        (rodzaj, nr_kontrahenta, dowod),
+    ).fetchone()
+    if wiersz is None:
+        return
+    inne = (
+        wiersz[0] != data_wystawienia.isoformat()
+        or wiersz[1] != data_obowiazku.isoformat()
+        or wiersz[2] != waluta
+        or not _rowne(wiersz[3], kurs)
+        or wiersz[4] != tabela_nbp
+        or wiersz[5] != prawo_do_odliczenia
+        or not _rowne(wiersz[6], proporcja)
+        or wiersz[7] != (None if udzial_pojazdu is None else str(udzial_pojazdu))
+    )
+    if inne:
+        raise NieprawidloweDaneError(
+            f"Dokument {dowod} od kontrahenta {nr_kontrahenta} ma już wiersz z innymi datami, walutą, kursem "
+            "albo prawem do odliczenia. Druga stawka tego dokumentu musi mieć te same dane.",
+            kod="rejestr_vat.nabycie_dokument",
+        )
+
+
 def _zapisz(
     conn: sqlite3.Connection,
     *,
@@ -218,9 +280,20 @@ def _zapisz(
     tabela_nbp: str | None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
+    koryguje_id: int | None = None,
     srodek_trwaly: bool | None,
-    udzial_pojazdu: Decimal | None = None,
+    udzial_pojazdu: Decimal | str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
+    zamyka_korekte: tuple[Decimal, Decimal] | None = None,
 ) -> WynikNabycia:
+    """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
+    kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne.
+
+    Okres ze złożonym JPK (albo wysyłką bez wyniku) nie przyjmie nowego wiersza, bo urząd ma już plik bez niego.
+    Bramka (`rv.jpk_blokuje_wiersz`) sprawdza się w tej samej transakcji co zapis. Wpis przechodzi dopiero po jawnym
+    potwierdzeniu korekty ewidencji; wtedy wynik niesie `zlozony_okres`.
+
+    `zamyka_korekte` to netto i VAT (złote) nocie, która zamyka kwotę w walucie do zera: wtedy nie liczą się z kwoty."""
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
         raise NieprawidloweDaneError("Podaj nazwę kontrahenta.", kod="rejestr_vat.nabycie_dane")
@@ -228,13 +301,43 @@ def _zapisz(
     if not dowod_n:
         raise NieprawidloweDaneError("Podaj numer dokumentu.", kod="rejestr_vat.nabycie_dane")
     stawka = _stawka(stawka_vat)
-    netto = _netto_pln(kwota, waluta, kurs, tabela_nbp)
-    podatek = _zaokr(netto * stawka / _STO)
-    vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, podatek)
+    netto_abs = _netto_pln(kwota, waluta, kurs, tabela_nbp)
+    podatek_abs = _zaokr(netto_abs * stawka / _STO)
+    if zamyka_korekte is not None:
+        netto_abs, podatek_abs = zamyka_korekte
+    vat_abs = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, podatek_abs)
+    znak = -1 if koryguje_id is not None else 1
+    netto = netto_abs * znak
+    podatek = podatek_abs * znak
+    vat_do_odliczenia = None if vat_abs is None else vat_abs * znak
     okres = okres_miesieczny(data_obowiazku)
     kod_waluty = waluta.strip().upper()
+    if koryguje_id is None:
+        _sprawdz_dokument_z_innymi_stawkami(
+            conn,
+            rodzaj=rodzaj,
+            nr_kontrahenta=nr_kontrahenta,
+            dowod=dowod_n,
+            data_wystawienia=data_wystawienia,
+            data_obowiazku=data_obowiazku,
+            waluta=kod_waluty,
+            kurs=kurs,
+            tabela_nbp=tabela_nbp,
+            prawo_do_odliczenia=prawo_do_odliczenia,
+            proporcja=proporcja,
+            udzial_pojazdu=udzial_pojazdu,
+        )
 
     with transakcja(conn):
+        zamkniety = rv.jpk_blokuje_wiersz(conn, okres)
+        if zamkniety and not potwierdzono_korekte_jpk:
+            raise NieprawidloweDaneError(
+                f"Za okres {okres} złożono JPK (albo wysłano go bez wyniku), a nowy wiersz nabycia nie wejdzie do złożonego "
+                "pliku. Nic nie zapisano. CO ZROBIĆ: potwierdź korektę ewidencji (`--potwierdzam-korekte-jpk` w wierszu "
+                "poleceń, pole w oknie i na stronie) albo, jeśli nabycie jest błędne, wycofaj wpis i wpisz poprawnie. "
+                "Korektę JPK za ten okres składa się poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).",
+                kod="rejestr_vat.nabycie_okres_zlozony",
+            )
         try:
             cur = conn.execute(
                 """
@@ -243,24 +346,25 @@ def _zapisz(
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
                     prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
-                    udzial_pojazdu
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    koryguje_id, udzial_pojazdu
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
                     data_wystawienia.isoformat(), data_obowiazku.isoformat(), kod_waluty,
-                    str(kwota), str(kurs) if kurs is not None else None, tabela_nbp,
+                    str(kwota * znak), str(kurs) if kurs is not None else None, tabela_nbp,
                     str(netto), stawka_vat, str(podatek),
                     prawo_do_odliczenia, str(proporcja) if proporcja is not None else None,
                     str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
                     _bool_na_kolumne(srodek_trwaly),
+                    koryguje_id,
                     str(udzial_pojazdu) if udzial_pojazdu is not None else None,
                 ),
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
-                f"Dokument {dowod_n} od kontrahenta {nr_kontrahenta} jest już w rejestrze nabyć. "
-                "Drugi raz go nie dodaję.",
+                f"Dokument {dowod_n} od kontrahenta {nr_kontrahenta} ze stawką {stawka_vat} jest już w rejestrze "
+                "nabyć. Drugi raz go nie dodaję.",
                 kod="rejestr_vat.nabycie_duplikat",
             ) from blad
         core_dziennik.zapisz(
@@ -277,6 +381,14 @@ def _zapisz(
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "vat_do_odliczenia_pln": str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
                 "srodek_trwaly": srodek_trwaly,
+                "okres": okres,
+                "data_obowiazku": data_obowiazku.isoformat(),
+                "koryguje_id": koryguje_id,
+                "waluta": kod_waluty,
+                "kwota_waluty": str(kwota * znak),
+                "kurs": str(kurs) if kurs is not None else None,
+                # Potwierdzenie liczy się tylko przy zamkniętym okresie: bez niego wpis w ogóle by nie przeszedł.
+                "potwierdzono_korekte_jpk": zamkniety and potwierdzono_korekte_jpk,
             },
         )
     return WynikNabycia(
@@ -286,6 +398,7 @@ def _zapisz(
         podatek_pln=podatek,
         vat_do_odliczenia_pln=vat_do_odliczenia,
         srodek_trwaly=srodek_trwaly,
+        zlozony_okres=zamkniety,
     )
 
 
@@ -316,6 +429,7 @@ def zapisz_wnt(
     tabela_nbp: str | None = None,
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -355,6 +469,7 @@ def zapisz_wnt(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
         udzial_pojazdu=udzial_pojazdu,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -370,6 +485,7 @@ def zapisz_import(
     proporcja: Decimal | None = None,
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -395,6 +511,7 @@ def zapisz_import(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
         udzial_pojazdu=udzial_pojazdu,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -431,67 +548,183 @@ def ustaw_odliczenie(
     proporcja: Decimal | None,
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
-) -> None:
+) -> tuple[str, ...]:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
-    zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
+    zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43.
+
+    Prawo obejmuje cały dokument: pozostałe stawki tej samej faktury i korekty tych wierszy dostają to samo
+    prawo, bo korekta dziedziczy prawo nabycia, a VAT każdej korekty liczy się z jej własnego podatku (z minusem).
+    Znacznik środka trwałego dotyczy towaru, więc dostaje go tylko wskazany wiersz z własnymi korektami: na jednej
+    fakturze może być maszyna i materiały. Zwraca okresy zmienionych wierszy, rosnąco."""
     with transakcja(conn):
         sprawdz_aktywne(conn, nabycie_id=nabycie_id)
-        wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, "
-            "srodek_trwaly, udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
-            (nabycie_id,),
-        ).fetchone()
-        vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
+        objete = _rodzina_nabycia(conn, nabycie_id)
+        wiersze = conn.execute(
+            "SELECT id, podatek_pln, koryguje_id, srodek_trwaly, prawo_do_odliczenia, proporcja_odliczenia, "
+            "vat_do_odliczenia_pln, udzial_pojazdu, okres FROM rejestr_vat_nabycie_towarow "
+            f"WHERE id IN ({', '.join('?' * len(objete))}) ORDER BY id",
+            objete,
+        ).fetchall()
+        wiersz = next(w for w in wiersze if w[0] == nabycie_id)
+        korzen_wiersza = wiersz[2] if wiersz[2] is not None else nabycie_id
         nowa_proporcja = str(proporcja) if proporcja is not None else None
-        nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
-        przed_srodek = None if wiersz[4] is None else bool(wiersz[4])
+        nowy_udzial = None if udzial_pojazdu is None else str(udzial_pojazdu)
+        for w in wiersze:
+            vat_abs = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, abs(Decimal(w[1])))
+            znak = -1 if w[2] is not None else 1
+            nowy_vat = None if vat_abs is None else str(vat_abs * znak)
+            ten_towar = korzen_wiersza in (w[0], w[2])
+            nowy_srodek_wiersza = srodek_trwaly if ten_towar and srodek_trwaly is not None else (
+                None if w[3] is None else bool(w[3])
+            )
+            conn.execute(
+                "UPDATE rejestr_vat_nabycie_towarow "
+                "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
+                "udzial_pojazdu = ? WHERE id = ?",
+                (
+                    prawo_do_odliczenia,
+                    nowa_proporcja,
+                    nowy_vat,
+                    _bool_na_kolumne(nowy_srodek_wiersza),
+                    nowy_udzial,
+                    w[0],
+                ),
+            )
+        przed_srodek = None if wiersz[3] is None else bool(wiersz[3])
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
-        conn.execute(
-            "UPDATE rejestr_vat_nabycie_towarow "
-            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
-            "udzial_pojazdu = ? WHERE id = ?",
-            (
-                prawo_do_odliczenia,
-                nowa_proporcja,
-                nowy_vat,
-                _bool_na_kolumne(nowy_srodek),
-                None if udzial_pojazdu is None else str(udzial_pojazdu),
-                nabycie_id,
-            ),
-        )
+        vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, abs(Decimal(wiersz[1])))
+        nowy_vat = str(vat_do_odliczenia * (-1 if wiersz[2] is not None else 1)) if vat_do_odliczenia is not None else None
         core_dziennik.zapisz(
             conn,
             operacja="rejestr_vat_nabycie_odliczenie",
             encja="rejestr_vat_nabycie_towarow",
             encja_id=nabycie_id,
             dane_przed={
-                "prawo_do_odliczenia": wiersz[1],
-                "proporcja_odliczenia": wiersz[2],
-                "vat_do_odliczenia_pln": wiersz[3],
+                "prawo_do_odliczenia": wiersz[4],
+                "proporcja_odliczenia": wiersz[5],
+                "vat_do_odliczenia_pln": wiersz[6],
                 "srodek_trwaly": przed_srodek,
-                "udzial_pojazdu": wiersz[5],
+                "udzial_pojazdu": wiersz[7],
+                "objete": [
+                    {
+                        "id": w[0],
+                        "prawo_do_odliczenia": w[4],
+                        "proporcja_odliczenia": w[5],
+                        "vat_do_odliczenia_pln": w[6],
+                        "srodek_trwaly": None if w[3] is None else bool(w[3]),
+                        "udzial_pojazdu": w[7],
+                    }
+                    for w in wiersze
+                ],
             },
             dane_po={
                 "srodek_trwaly": nowy_srodek,
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "proporcja_odliczenia": nowa_proporcja,
-                "udzial_pojazdu": None if udzial_pojazdu is None else str(udzial_pojazdu),
+                "udzial_pojazdu": nowy_udzial,
                 "vat_do_odliczenia_pln": nowy_vat,
+                "objete_id": list(objete),
             },
         )
+    return tuple(sorted({str(w[8]) for w in wiersze}))
 
 
-def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
-    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis) i zostawia cały wiersz w dzienniku, żeby
-    zniknięcie dało się ustalić i odtworzyć. Zwraca usunięty wiersz, żeby wywołujący móg sprawdzić okres.
-    Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
+def _rodzina_nabycia(conn: sqlite3.Connection, nabycie_id: int) -> list[int]:
+    """Id nabycia, pozostałych stawek tego samego dokumentu i korekt tych wierszy, bez wycofanych. Korekta wskazuje
+    nabycie pierwotne, więc dla korekty punktem wyjścia jest jej korzeń."""
+    korzen = conn.execute(
+        "SELECT COALESCE(koryguje_id, id) FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+    ).fetchone()[0]
+    dokument = conn.execute(
+        "SELECT rodzaj, nr_kontrahenta, dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (korzen,)
+    ).fetchone()
+    pierwotne = [
+        w[0]
+        for w in conn.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE koryguje_id IS NULL AND wycofane_dnia IS NULL "
+            "AND rodzaj = ? AND nr_kontrahenta = ? AND dowod = ?",
+            tuple(dokument),
+        ).fetchall()
+    ]
+    if not pierwotne:
+        return [nabycie_id]
+    korekty = [
+        w[0]
+        for w in conn.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE wycofane_dnia IS NULL AND koryguje_id IN ("
+            f"{', '.join('?' * len(pierwotne))})",
+            pierwotne,
+        ).fetchall()
+    ]
+    return sorted({nabycie_id, *pierwotne, *korekty})
+
+
+def opis_nabycia_do_potwierdzenia(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
+    """Numer dokumentu, kontrahent i netto nabycia, które okno pyta o potwierdzenie przed skasowaniem. Tylko odczyt:
+    bez blokad i bez zmiany stanu, bo o odmowie decyduje `usun_nabycie` (i wycofanie `wycofaj_nabycie`)."""
+    wiersz = conn.execute(
+        "SELECT dowod, nazwa_kontrahenta, nr_kontrahenta, netto_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+        (nabycie_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    dowod, nazwa, nr, netto = wiersz
+    return f"dokument {dowod}, kontrahent {nazwa} ({nr}), netto {_zaokr(Decimal(netto))} zł"
+
+
+def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
+    """Numer faktury, nabywca, rodzaj i netto aktywnego dowodu wywozu, o które okno pyta przed wycofaniem.
+    Netto to suma pozycji `0 WDT` albo `0 EX` tej faktury, w walucie faktury (bez przeliczenia). Tylko odczyt."""
+    wiersz = conn.execute(
+        "SELECT f.numer, f.nabywca_nazwa, d.rodzaj, f.waluta FROM faktura_sprzedazy f "
+        "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = f.id AND d.wycofane_dnia IS NULL "
+        "WHERE f.id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_sprzedazy_id} nie ma aktywnego dowodu wywozu do wycofania.",
+            kod="rejestr_vat.dowod_brak",
+        )
+    numer, nabywca, rodzaj, waluta = wiersz
+    netto = sum(
+        (Decimal(r[0]) for r in conn.execute(
+            "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = ?",
+            (faktura_sprzedazy_id, _STAWKA_DOWODU[rodzaj]),
+        ).fetchall()),
+        Decimal("0"),
+    )
+    return f"dowód {rodzaj} faktury {numer}, nabywca {nabywca}, netto {_zaokr(netto)} {waluta}"
+
+
+def usun_nabycie(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
+    """Usuwa nabycie (np. WNT z błędnym numerem albo pomyłkowy zapis), gdy nie ma ono korekt, i zostawia cały
+    wiersz w dzienniku (`dane_przed`), żeby zniknięcie dało się ustalić i odtworzyć. Zwraca okres, za który
+    nabycie było. Blokady wpisu wycofanego, złożonej informacji VAT-UE i JPK siedzą w `uslugi.towary_ue`."""
     with transakcja(conn):
         kursor = conn.execute("SELECT * FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
         wiersz = kursor.fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         dane = dict(zip([opis[0] for opis in kursor.description], wiersz))
+        # Także korekta wycofana trzyma odwołanie do nabycia pierwotnego (klucz obcy), więc wtedy zostaje wycofanie.
+        if conn.execute(
+            "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = ? LIMIT 1", (nabycie_id,)
+        ).fetchone() is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} ma korekty. Najpierw usuń korekty, potem nabycie; gdy któraś korekta "
+                "jest wycofana, wycofaj też nabycie zamiast je usuwać.",
+                kod="rejestr_vat.nabycie_korekty",
+            )
+        # Dane środka do korekty z proporcji należą do nabycia (klucz obcy), więc znikają razem z nim, a dziennik je trzyma.
+        srodek = conn.execute(
+            "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?",
+            (nabycie_id,),
+        ).fetchone()
+        if srodek is not None:
+            dane["srodek_nabycia"] = dict(zip(("rok_oddania", "miesiac_oddania", "nieruchomosc"), srodek))
+            conn.execute("DELETE FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?", (nabycie_id,))
         core_dziennik.zapisz(
             conn,
             operacja="rejestr_vat_nabycie_usuniete",
@@ -500,7 +733,7 @@ def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
             dane_przed=dane,
         )
         conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
-    return wiersz
+    return str(dane["okres"])
 
 
 def _uzasadnienie_wycofania(tekst: str | None) -> str:
@@ -530,6 +763,17 @@ def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: 
             raise NieprawidloweDaneError(
                 f"Nabycie id={nabycie_id} jest już wycofane z {wiersz[6]}.", kod="rejestr_vat.wycofane_juz"
             )
+        # Bez nabycia pierwotnego korekta z kwotami ujemnymi weszłaby do JPK sama.
+        korekta = conn.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = ? AND wycofane_dnia IS NULL LIMIT 1",
+            (nabycie_id,),
+        ).fetchone()
+        if korekta is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} ma korektę id={korekta[0]}. Najpierw wycofaj albo usuń korekty, "
+                "potem nabycie.",
+                kod="rejestr_vat.nabycie_korekty",
+            )
         dzis = date.today().isoformat()
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow SET wycofane_dnia = ?, wycofane_uzasadnienie = ? WHERE id = ?",
@@ -555,25 +799,37 @@ def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: 
 
 
 def okresy_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[str, ...]:
-    """Okresy, w których dostawa z aktywnym dowodem wywozu jest wykazana: okres z dowodem (0 %, także korektą)
-    i okres, do którego wraca ze stawką krajową po wycofaniu dowodu (`wykazania(..., dowod=None)`). Puste, gdy
-    faktura nie ma wykazania w rejestrze albo dowodu. Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
-    wiersz = conn.execute(
-        "SELECT w.okres, w.k_21 IS NOT NULL, d.rodzaj, d.data_otrzymania "
-        "FROM rejestr_vat_sprzedaz w "
-        "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL "
-        "WHERE w.faktura_sprzedazy_id = ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)",
-        (faktura_sprzedazy_id,),
-    ).fetchone()
-    if wiersz is None:
-        return ()
-    okres: str = wiersz[0]
-    rodzaj = "WDT" if wiersz[1] else "EKS"
-    dowod = date.fromisoformat(wiersz[3]) if wiersz[2] == rodzaj and wiersz[3] is not None else None
-    kwartalny = okres_kwartalny(conn, okres)
-    z_dowodem = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)[0].okres
-    po_wycofaniu = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=None)[0].okres
-    return tuple(dict.fromkeys((z_dowodem, po_wycofaniu)))
+    """Okresy, w których łańcuch dostawy z dowodem wywozu jest wykazany: okresy z dowodem (0 %, także korektą)
+    i okresy, do których wraca ze stawką krajową po wycofaniu dowodu (dowód `None`). Liczy się dla łańcucha, do którego
+    należy faktura: wycofanie dowodu zmienia dowód całego łańcucha. Puste, gdy faktura nie jest w łańcuchu z K_21 albo K_22.
+    Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
+    for lancuch in _lancuchy(conn):
+        if faktura_sprzedazy_id not in lancuch.czlonkowie:
+            continue
+        okresy: list[str] = []
+        for ogniwo in lancuch.ogniwa:
+            rodzaj = _rodzaj_wiersza(ogniwo)
+            dowod = lancuch.dowody.get(rodzaj)
+            if dowod is None:
+                continue
+            for wariant in (dowod, None):
+                okresy.extend(okres for okres, _zerowa in _umiejscowienia(conn, lancuch, ogniwo, wariant))
+        return tuple(dict.fromkeys(okresy))
+    return ()
+
+
+def faktura_z_dowodem_lancucha(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, rodzaj: str) -> int | None:
+    """Id faktury z łańcucha tej dostawy, która ma aktywny dowód wywozu `rodzaj`, albo None."""
+    for lancuch in _lancuchy(conn):
+        if faktura_sprzedazy_id not in lancuch.czlonkowie:
+            continue
+        wiersz = conn.execute(
+            "SELECT faktura_sprzedazy_id FROM dowod_wdt_eksportu WHERE wycofane_dnia IS NULL AND rodzaj = ? "
+            f"AND faktura_sprzedazy_id IN ({', '.join('?' * len(lancuch.czlonkowie))}) ORDER BY data_otrzymania, id LIMIT 1",
+            (rodzaj, *lancuch.czlonkowie),
+        ).fetchone()
+        return None if wiersz is None else int(wiersz[0])
+    return None
 
 
 def wycofaj_dowod(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, uzasadnienie: str) -> str:
@@ -615,15 +871,29 @@ def wycofaj_dowod(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, uzasad
     return rodzaj
 
 
-def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia, ...]:
+def okres_vat_ue(conn: sqlite3.Connection, nabycie_id: int) -> str:
+    """Okres informacji VAT-UE, do którego należy nabycie: własny, a dla korekty okres nabycia pierwotnego."""
+    okres = conn.execute(
+        "SELECT COALESCE(p.okres, n.okres) FROM rejestr_vat_nabycie_towarow n "
+        "LEFT JOIN rejestr_vat_nabycie_towarow p ON p.id = n.koryguje_id WHERE n.id = ?",
+        (nabycie_id,),
+    ).fetchone()[0]
+    return str(okres)
+
+
+def wiersze_okresu(conn: sqlite3.Connection, okres: str, *, dla_vat_ue: bool = False) -> tuple[WierszNabycia, ...]:
     """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu. Wycofane wpisy nie wchodzą.
+
+    `dla_vat_ue=True` bierze korektę do okresu nabycia pierwotnego (`okres_vat_ue`), tak jak korektę WDT: w JPK idzie ona
+    do okresu przyczyny, a w VAT-UE zmienia informację za okres nabycia (VAT-UEK).
 
     Wiersz bez prawa do odliczenia (sprzed migracji 0206) wraca z `prawo_do_odliczenia=None`:
     brak prawa blokuje JPK, nie VAT-UE, więc odmowę podejmuje `jpk.dane`."""
     wiersze = conn.execute(
-        "SELECT id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod, "
-        "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
-        "FROM rejestr_vat_nabycie_towarow WHERE okres = ? AND wycofane_dnia IS NULL ORDER BY id",
+        "SELECT n.id, n.okres, n.rodzaj, n.kod_kraju_tin, n.nr_kontrahenta, n.nazwa_kontrahenta, n.dowod, "
+        "n.data_wystawienia, n.netto_pln, n.podatek_pln, n.prawo_do_odliczenia, n.vat_do_odliczenia_pln, n.srodek_trwaly "
+        "FROM rejestr_vat_nabycie_towarow n LEFT JOIN rejestr_vat_nabycie_towarow p ON p.id = n.koryguje_id "
+        f"WHERE {'COALESCE(p.okres, n.okres)' if dla_vat_ue else 'n.okres'} = ? AND n.wycofane_dnia IS NULL ORDER BY n.id",
         (okres,),
     ).fetchall()
     return tuple(
@@ -646,6 +916,49 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia,
     )
 
 
+def zgrupuj_dokumenty(
+    wiersze: tuple[WierszNabycia, ...], *, wedlug_srodka_trwalego: bool = False
+) -> tuple[WierszNabycia, ...]:
+    """Jeden wiersz na dokument dla JPK i sum: stawki tego samego dowodu (osobne wiersze z migracji 0341)
+    lączą się w jeden wiersz z sumami kwot. Pierwszy wiersz grupy niesie kontrahenta i daty. Korekta ma
+    swój dowód, więc zostaje osobnym wierszem z kwotami ujemnymi. `wedlug_srodka_trwalego` (ewidencja zakupu)
+    nie łączy wierszy o różnym znaczniku środka trwałego, bo jedne idą do K_40/K_41, a drugie do K_42/K_43."""
+    grupy: dict[tuple[str, str, str, bool | None], list[WierszNabycia]] = {}
+    for w in wiersze:
+        srodek = w.srodek_trwaly if wedlug_srodka_trwalego else None
+        grupy.setdefault((w.rodzaj, w.nr_kontrahenta, w.dowod, srodek), []).append(w)
+    wynik: list[WierszNabycia] = []
+    for grupa in grupy.values():
+        pierwszy = grupa[0]
+        if len(grupa) == 1:
+            wynik.append(pierwszy)
+            continue
+        # VAT grupy to suma VAT-u wszystkich jej wierszy, nie tylko pierwszego: wiersz bez prawa (None) może
+        # otwierać grupę, a jego pozostali bracia z VAT-em nie mogą wtedy zniknąć z ewidencji.
+        vaty = [w.vat_do_odliczenia_pln for w in grupa if w.vat_do_odliczenia_pln is not None]
+        vat = sum(vaty, Decimal(0)) if vaty else None
+        wynik.append(
+            replace(
+                pierwszy,
+                netto_pln=sum((w.netto_pln for w in grupa), Decimal(0)),
+                podatek_pln=sum((w.podatek_pln for w in grupa), Decimal(0)),
+                vat_do_odliczenia_pln=vat,
+            )
+        )
+    return tuple(wynik)
+
+
+def _sprawdz_date_dowodu(data_otrzymania: date, dostawa: date) -> None:
+    """Dowód wywozu nie przychodzi przed dostawą z faktury: wcześniejsza data to literówka albo zły
+    dokument, więc program odmawia. Data z przyszłości sprawdza warstwa usługi (ma zegar)."""
+    if data_otrzymania < dostawa:
+        raise NieprawidloweDaneError(
+            f"Dowód z {data_otrzymania:%d.%m.%Y} przyszedł przed dostawą z faktury ({dostawa:%d.%m.%Y}). "
+            "Popraw datę otrzymania albo datę dostawy na fakturze.",
+            kod="rejestr_vat.dowod_data",
+        )
+
+
 def zapisz_dowod(
     conn: sqlite3.Connection,
     *,
@@ -665,10 +978,14 @@ def zapisz_dowod(
         )
     if rodzaj not in _STAWKA_DOWODU:
         raise NieprawidloweDaneError(f"Nieznany rodzaj dowodu {rodzaj!r}.", kod="rejestr_vat.dowod_dane")
-    if conn.execute("SELECT 1 FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)).fetchone() is None:
+    faktura = conn.execute(
+        "SELECT data_wystawienia, data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()
+    if faktura is None:
         raise NieprawidloweDaneError(
             f"Brak faktury sprzedaży id={faktura_sprzedazy_id}.", kod="rejestr_vat.dowod_faktura"
         )
+    _sprawdz_date_dowodu(data_otrzymania, date.fromisoformat(faktura[1] or faktura[0]))
     stawki = {
         w[0]
         for w in conn.execute(
@@ -715,6 +1032,162 @@ def zapisz_dowod(
             },
         )
     return cur.lastrowid or 0
+
+
+def _data_obowiazku_korekty(
+    obowiazek_nabycia: date,
+    data_noty: date,
+    przyczyna_od_wystawienia: bool | None,
+    data_przyczyny: date | None,
+) -> date:
+    """Dzień, z którego miesiąc wyznacza okres korekty nabycia: dzień powstania przyczyny obniżenia podstawy
+    (art. 30a ust. 1a ustawy o VAT). Ten sam okres wyznacza miejsce obniżenia VAT naliczonego (art. 86 ust. 19c).
+
+    Program nie zgaduje, kiedy przyczyna powstała. `True` (przyczyna istniała od wystawienia nabycia, czyli pomyłka
+    od początku) zostawia korektę w okresie nabycia. `False` wymaga dnia przyczyny, między obowiązkiem nabycia
+    a datą noty. Brak odpowiedzi to odmowa."""
+    if przyczyna_od_wystawienia is None:
+        raise NieprawidloweDaneError(
+            "Podaj, czy przyczyna obniżenia istniała od wystawienia nabycia: tak (pomyłka od początku, korekta idzie "
+            "do okresu nabycia) albo nie (przyczyna powstała później, wtedy podaj jej datę). Program nie zgaduje okresu.",
+            kod="rejestr_vat.nabycie_korekta_przyczyna",
+        )
+    if przyczyna_od_wystawienia:
+        if data_przyczyny is not None:
+            raise NieprawidloweDaneError(
+                "Przy „tak” nie podaje się daty przyczyny: przyczyna istniała od nabycia, więc korekta idzie do "
+                "jego okresu. Usuń datę albo zmień odpowiedź na „nie”.",
+                kod="rejestr_vat.nabycie_korekta_przyczyna",
+            )
+        return obowiazek_nabycia
+    if data_przyczyny is None:
+        raise NieprawidloweDaneError(
+            "Przy „nie” podaj datę, w której przyczyna powstała (RRRR-MM-DD): ona wyznacza okres korekty.",
+            kod="rejestr_vat.nabycie_korekta_przyczyna",
+        )
+    if not obowiazek_nabycia <= data_przyczyny <= data_noty:
+        raise NieprawidloweDaneError(
+            f"Data przyczyny {data_przyczyny:%d.%m.%Y} musi być między obowiązkiem nabycia "
+            f"({obowiazek_nabycia:%d.%m.%Y}) a datą noty ({data_noty:%d.%m.%Y}).",
+            kod="rejestr_vat.nabycie_korekta_przyczyna",
+        )
+    return data_przyczyny
+
+
+def zapisz_korekte(
+    conn: sqlite3.Connection,
+    *,
+    nabycie_id: int,
+    dowod: str,
+    data_wystawienia: date,
+    kwota: Decimal,
+    przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
+    potwierdzono_korekte_jpk: bool = False,
+    dzisiaj: date | None = None,
+) -> WynikNabycia:
+    """Korekta nabycia (zmniejszenie podstawy, np. zwrot towaru): wiersz z kwotami ujemnymi tej samej
+    stawki, kontrahenta i prawa do odliczenia co nabycie pierwotne. Kwota to wielkość zmniejszenia w walucie
+    nabycia (dla PLN bez kursu).
+
+    Okres korekty to okres powstania przyczyny (`_data_obowiazku_korekty`), nie data noty. Korekta w walucie obcej
+    idzie po kursie i tabeli z nabycia pierwotnego (art. 31b ust. 1 ustawy o VAT): zmiana kursu nie zmienia
+    podstawy. Limit liczy się w walucie nabycia; nota zamykająca kwotę do zera dostaje resztę złotych (netto i VAT).
+    Nota nie może być wcześniejsza niż nabycie pierwotne ani z przyszłości; `dzisiaj` jak w `zapisz_dowod`."""
+    dowod_n = (dowod or "").strip()
+    if not dowod_n:
+        raise NieprawidloweDaneError("Podaj numer dokumentu korekty (noty).", kod="rejestr_vat.nabycie_dane")
+    with transakcja(conn):
+        cur = conn.execute("SELECT * FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+        wiersz = cur.fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        pierwotne = dict(zip((k[0] for k in cur.description), wiersz))
+        if pierwotne["koryguje_id"] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} jest korektą. Korektę wpisuje się do nabycia pierwotnego.",
+                kod="rejestr_vat.nabycie_korekta",
+            )
+        dzis = dzisiaj if dzisiaj is not None else date.today()
+        data_pierwotnego = date.fromisoformat(pierwotne["data_wystawienia"])
+        if data_wystawienia < data_pierwotnego:
+            raise NieprawidloweDaneError(
+                f"Nota z {data_wystawienia:%d.%m.%Y} jest wcześniejsza niż nabycie {nabycie_id} "
+                f"(wystawione {data_pierwotnego:%d.%m.%Y}): korekta nie może poprzedzać dokumentu, którego dotyczy.",
+                kod="rejestr_vat.nabycie_korekta_data_noty",
+            )
+        if data_wystawienia > dzis:
+            raise NieprawidloweDaneError(
+                f"Nota z {data_wystawienia:%d.%m.%Y} jest z przyszłości (dziś {dzis:%d.%m.%Y}). "
+                "Datę noty trzeba poprawić.",
+                kod="rejestr_vat.nabycie_korekta_data_noty",
+            )
+        data_obowiazku_korekty = _data_obowiazku_korekty(
+            date.fromisoformat(pierwotne["data_obowiazku"]),
+            data_wystawienia,
+            przyczyna_od_wystawienia,
+            data_przyczyny,
+        )
+        if pierwotne["wycofane_dnia"] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} jest wycofane z {pierwotne['wycofane_dnia']}: korektę wpisuje się do "
+                "wpisu aktywnego.",
+                kod="rejestr_vat.wycofane_juz",
+            )
+        # Limit liczy się w walucie nabycia, bo nota zmniejsza kwotę dokumentu, a złote każdej noty zaokrąglają się osobno.
+        # Nota zamykająca kwotę do zera bierze resztę złotych (netto i VAT), więc suma zgadza się co do grosza.
+        korekty = conn.execute(
+            "SELECT netto_pln, podatek_pln, kwota_waluty FROM rejestr_vat_nabycie_towarow "
+            "WHERE koryguje_id = ? AND wycofane_dnia IS NULL",
+            (nabycie_id,),
+        ).fetchall()
+        waluta = pierwotne["waluta"]
+        zostalo_waluta = Decimal(pierwotne["kwota_waluty"]) + sum((Decimal(w[2]) for w in korekty), Decimal(0))
+        zostalo_netto = Decimal(pierwotne["netto_pln"]) + sum((Decimal(w[0]) for w in korekty), Decimal(0))
+        zostalo_podatek = Decimal(pierwotne["podatek_pln"]) + sum((Decimal(w[1]) for w in korekty), Decimal(0))
+        if kwota > zostalo_waluta:
+            raise NieprawidloweDaneError(
+                f"Korekta przekracza kwotę nabycia {nabycie_id}: zostało {_zaokr(zostalo_waluta)} {waluta}. "
+                "Wpisz kwotę do tej wysokości.",
+                kod="rejestr_vat.nabycie_korekta_kwota",
+            )
+        kurs_pierwotny = None if pierwotne["kurs"] is None else Decimal(pierwotne["kurs"])
+        netto_nowej = _netto_pln(kwota, waluta, kurs_pierwotny, pierwotne["tabela_nbp"])
+        zamyka_korekte: tuple[Decimal, Decimal] | None = None
+        if kwota == zostalo_waluta:
+            zamyka_korekte = (zostalo_netto, zostalo_podatek)
+        elif netto_nowej > zostalo_netto:
+            raise NieprawidloweDaneError(
+                f"Korekta {kwota} {waluta} po kursie to {netto_nowej} zł, a z podstawy zostało {zostalo_netto} zł. "
+                f"Wpisz całe pozostałe {_zaokr(zostalo_waluta)} {waluta}, które zamyka nabycie.",
+                kod="rejestr_vat.nabycie_korekta_kwota",
+            )
+        return _zapisz(
+            conn,
+            rodzaj=pierwotne["rodzaj"],
+            kod_kraju_tin=pierwotne["kod_kraju_tin"],
+            nr_kontrahenta=pierwotne["nr_kontrahenta"],
+            nazwa_kontrahenta=pierwotne["nazwa_kontrahenta"],
+            dowod=dowod_n,
+            data_wystawienia=data_wystawienia,
+            data_obowiazku=data_obowiazku_korekty,
+            waluta=pierwotne["waluta"],
+            kwota=kwota,
+            stawka_vat=pierwotne["stawka_vat"],
+            kurs=kurs_pierwotny,
+            tabela_nbp=pierwotne["tabela_nbp"],
+            prawo_do_odliczenia=pierwotne["prawo_do_odliczenia"],
+            proporcja=(
+                Decimal(pierwotne["proporcja_odliczenia"])
+                if pierwotne["proporcja_odliczenia"] is not None
+                else None
+            ),
+            koryguje_id=nabycie_id,
+            srodek_trwaly=None if pierwotne["srodek_trwaly"] is None else bool(pierwotne["srodek_trwaly"]),
+            udzial_pojazdu=pierwotne["udzial_pojazdu"],
+            potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            zamyka_korekte=zamyka_korekte,
+        )
 
 
 def termin_deklaracji(okres_konca: str) -> date:
@@ -809,16 +1282,21 @@ _KOLUMNY_KRAJOWE: dict[str, tuple[str, str]] = {
 
 #: Wiersze rejestru z dostaw WDT albo eksportu (k_21 albo k_22), z dowodem wywozu. Stawki krajowe są na
 #: pozycjach faktury (`_pozycje_wywozu`), nie na wierszu.
-_SQL_WYWOZY = """
+_SELECT_WYWOZU = """
 SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.kurs_nbp AS kurs_faktury,
        f.nr_ksef AS nr_ksef_faktury, f.offline_przypadek,
        d.rodzaj AS rodzaj_dowodu, d.data_otrzymania
 FROM rejestr_vat_sprzedaz w
 LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
 LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL
-WHERE w.okres BETWEEN ? AND ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)
-  AND f.koryguje_fakture_id IS NULL
-ORDER BY w.faktura_sprzedazy_id
+"""
+
+#: Najwcześniejsza data aktywnego dowodu wywozu na łańcuch: korzeń i wszystkie jego korekty (typ 1 i 2, także korekty
+#: korekt). Dowód dotyczy towaru, nie kwoty, więc jeden dowód na łańcuch wystarcza.
+_SQL_DOWODY_LANCUCHA = """
+SELECT rodzaj, MIN(data_otrzymania) FROM dowod_wdt_eksportu
+WHERE wycofane_dnia IS NULL AND faktura_sprzedazy_id IN ({znaki})
+GROUP BY rodzaj
 """
 
 
@@ -827,19 +1305,246 @@ def okres_kwartalny(conn: sqlite3.Connection, okres: str) -> bool:
     return podatki_profil.jpk_kwartalny(conn, okres, date.min) is True
 
 
-def _wywozy(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
-    conn.row_factory = sqlite3.Row
-    return conn.execute(_SQL_WYWOZY, (od, do)).fetchall()
+def _zapytanie(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...] = ()) -> list[sqlite3.Row]:
+    """Wiersze jako `sqlite3.Row`, bez zmiany `row_factory` połączenia wołającego."""
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(sql, parametry).fetchall()
 
 
 def _rodzaj_wiersza(w: sqlite3.Row) -> RodzajDowodu:
     return "WDT" if w["k_21"] is not None else "EKS"
 
 
-def _dowod_z_wiersza(w: sqlite3.Row, rodzaj: str) -> date | None:
-    if w["rodzaj_dowodu"] != rodzaj or w["data_otrzymania"] is None:
+#: Najwyższa dopuszczalna długość łańcucha `koryguje_fakture_id` (zabezpieczenie przed cyklem w danych).
+_MAKS_GLEBOKOSC_LANCUCHA = 50
+
+
+class _PozycjaRejestru(NamedTuple):
+    """Pozycja faktury sprzedaży w kolejności `lp`. `stan_przed` = 1 dla wiersza przed korektą."""
+
+    id: int
+    lp: int
+    nazwa: str
+    ilosc: str
+    jm: str
+    cena_netto: str
+    wartosc_netto: str
+    stawka_vat: str
+    stan_przed: int
+
+
+@dataclass(frozen=True)
+class _Lancuch:
+    """Faktura pierwotna z korektami typu 1 i 2 (także korektami korekt): jeden łańcuch dostawy WDT albo eksportu.
+
+    Okres i termin dowodu wywozu biorą się z korzenia. Każdy wiersz rejestru z K_21 albo K_22 w łańcuchu to osobne
+    ogniwo i osobny wiersz JPK, z własnym numerem i datą. Dowód jest jeden na łańcuch: najwcześniejsza data aktywnego
+    dowodu danego rodzaju w całym łańcuchu (dowód dotyczy towaru, nie kwoty)."""
+
+    korzen: sqlite3.Row
+    ogniwa: tuple[sqlite3.Row, ...]
+    czlonkowie: tuple[int, ...]
+    rodzice: dict[int, int]
+    typy: dict[int, int | None]
+    dowody: dict[str, date]
+
+    @property
+    def korzen_id(self) -> int:
+        return int(self.korzen["faktura_sprzedazy_id"])
+
+    @property
+    def okres(self) -> str:
+        return str(self.korzen["okres"])
+
+    def rodzaje(self) -> tuple[str, ...]:
+        return tuple(sorted({_rodzaj_wiersza(o) for o in self.ogniwa}))
+
+
+def _korzen_faktury(rodzice: dict[int, int], fid: int) -> int:
+    for _ in range(_MAKS_GLEBOKOSC_LANCUCHA):
+        if fid not in rodzice:
+            return fid
+        fid = rodzice[fid]
+    raise NieprawidloweDaneError(
+        f"Łańcuch korekt od faktury id={fid} jest dłuższy niż {_MAKS_GLEBOKOSC_LANCUCHA} ogniw albo zapętlony.",
+        kod="rejestr_vat.korekta_bez_korzenia",
+    )
+
+
+def _potomkowie(dzieci: dict[int, list[int]], korzen: int) -> tuple[int, ...]:
+    """Korzeń i wszystkie faktury korygujące go bezpośrednio albo łańcuchem, korzeń pierwszy."""
+    wynik = [korzen]
+    stos = [korzen]
+    while stos:
+        for dziecko in dzieci.get(stos.pop(), []):
+            wynik.append(dziecko)
+            stos.append(dziecko)
+    return (korzen, *sorted(wynik[1:]))
+
+
+_SQL_LANCUCH_KOREKTY = (
+    "SELECT id, koryguje_fakture_id, typ_korekty FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL "
+    "AND (status IS NULL OR status <> 'odrzucona')"
+)
+
+
+def _lancuchy(conn: sqlite3.Connection) -> tuple[_Lancuch, ...]:
+    """Łańcuchy WDT i eksportu z wierszami K_21 albo K_22, od korzenia w kolejności id.
+
+    Faktura odrzucona przez KSeF nie jest w obrocie, więc nie jest ogniwem (tak samo pomija ją zwykły odczyt JPK).
+    Bez okna czasowego: korekta TypKorekty 2 wraca do miesiąca swojego wystawienia, a korzeń może leżeć dowolnie
+    wcześnie. Łańcuch bez wiersza korzenia w rejestrze to odmowa, bo nie wiadomo, za który okres go ująć."""
+    rodzice: dict[int, int] = {}
+    typy_wszystkie: dict[int, int | None] = {}
+    dzieci: dict[int, list[int]] = {}
+    for fid, kor, typ in _zapytanie_krotki(conn, _SQL_LANCUCH_KOREKTY):
+        rodzice[fid] = kor
+        typy_wszystkie[fid] = typ
+        dzieci.setdefault(kor, []).append(fid)
+    kandydaci = [
+        int(r[0])
+        for r in _zapytanie_krotki(
+            conn,
+            "SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz "
+            "WHERE (k_21 IS NOT NULL OR k_22 IS NOT NULL) AND faktura_sprzedazy_id NOT IN "
+            "(SELECT id FROM faktura_sprzedazy WHERE status = 'odrzucona') ORDER BY faktura_sprzedazy_id",
+        )
+    ]
+    korzenie = sorted({_korzen_faktury(rodzice, fid) for fid in kandydaci})
+    wynik: list[_Lancuch] = []
+    for korzen_id in korzenie:
+        czlonkowie = _potomkowie(dzieci, korzen_id)
+        ogniwa = tuple(
+            r
+            for fid in czlonkowie
+            for r in _zapytanie(conn, _SELECT_WYWOZU + " WHERE w.faktura_sprzedazy_id = ?", (fid,))
+            if r["k_21"] is not None or r["k_22"] is not None
+        )
+        if not ogniwa:
+            continue
+        korzen_wiersze = _zapytanie(conn, _SELECT_WYWOZU + " WHERE w.faktura_sprzedazy_id = ?", (korzen_id,))
+        if not korzen_wiersze:
+            raise NieprawidloweDaneError(
+                f"Korekta wskazuje fakturę id={korzen_id}, która nie ma wiersza w rejestrze VAT: nie wiadomo, za który "
+                "okres ująć dostawę WDT albo eksportu.",
+                kod="rejestr_vat.korekta_bez_korzenia",
+            )
+        znaki = ", ".join("?" for _ in czlonkowie)
+        dowody = {
+            rodzaj: date.fromisoformat(data)
+            for rodzaj, data in _zapytanie_krotki(
+                conn, _SQL_DOWODY_LANCUCHA.format(znaki=znaki), czlonkowie
+            )
+        }
+        wynik.append(
+            _Lancuch(
+                korzen=korzen_wiersze[0],
+                ogniwa=ogniwa,
+                czlonkowie=czlonkowie,
+                rodzice={fid: rodzice[fid] for fid in czlonkowie if fid in rodzice},
+                typy={fid: typy_wszystkie.get(fid) for fid in czlonkowie},
+                dowody=dowody,
+            )
+        )
+    return tuple(wynik)
+
+
+def _zapytanie_krotki(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...] = ()) -> list[tuple]:
+    """Krotki wyników bez zmiany `row_factory` połączenia wołającego."""
+    kursor = conn.cursor()
+    kursor.row_factory = None
+    return [tuple(r) for r in kursor.execute(sql, parametry).fetchall()]
+
+
+def _pozycje_faktury(conn: sqlite3.Connection, fid: int) -> list[_PozycjaRejestru]:
+    return [
+        _PozycjaRejestru(*r)
+        for r in _zapytanie_krotki(
+            conn,
+            "SELECT id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, stawka_vat, stan_przed "
+            "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
+            (fid,),
+        )
+    ]
+
+
+def _pary_korekty(pozycje: list[_PozycjaRejestru]) -> list[tuple[_PozycjaRejestru, _PozycjaRejestru]] | None:
+    """Pary (przed, po) korekty w kolejności lp; None, gdy wiersze nie tworzą par."""
+    if len(pozycje) % 2:
         return None
-    return date.fromisoformat(w["data_otrzymania"])
+    pary = list(zip(pozycje[0::2], pozycje[1::2], strict=True))
+    if any(not przed.stan_przed or po.stan_przed for przed, po in pary):
+        return None
+    return pary
+
+
+def _klucz_pozycji(p: _PozycjaRejestru) -> tuple[str, Decimal, str, Decimal, Decimal, str]:
+    """Treść pozycji, po której wiersz `przed` korekty poznaje swój oryginał. Korekta kopiuje pozycję bez zmian."""
+    return (p.nazwa, Decimal(p.ilosc), p.jm, Decimal(p.cena_netto), Decimal(p.wartosc_netto), p.stawka_vat)
+
+
+def _pozycja_korzenia(
+    conn: sqlite3.Connection,
+    lancuch: _Lancuch,
+    fid: int,
+    klucz: tuple[str, Decimal, str, Decimal, Decimal, str],
+    rodzaj: str,
+) -> int | None:
+    """Id pozycji faktury pierwotnej, której stan zgadza się z `klucz` (stan przed korektą `fid`), albo None.
+
+    Pary korekty numeruje się w kolejności lp, nie według pozycji korzenia (`faktury/wystaw.py`), więc dopasowanie
+    idzie po treści. Korekta zawiera pary tylko dla zmienionych pozycji: niezmieniona zostaje w rodzicu, więc szukanie
+    idzie w górę łańcucha, aż do korzenia. Z kilku pozycji o tej samej treści bierze się dowolną, gdy mają tę samą stawkę
+    krajową: wynik jest ten sam. Przy różnych stawkach nie wiadomo, którą zmienia korekta."""
+    while True:
+        if fid == lancuch.korzen_id:
+            pasujace = [p.id for p in _pozycje_faktury(conn, fid) if _klucz_pozycji(p) == klucz]
+            stawki = {_stawka_pozycji_korzenia(conn, poz_id, rodzaj) for poz_id in pasujace}
+            return pasujace[0] if len(stawki) == 1 else None
+        pary = _pary_korekty(_pozycje_faktury(conn, fid))
+        if pary is None:
+            return None
+        pasujace = [przed for przed, po in pary if _klucz_pozycji(po) == klucz]
+        if len({_klucz_pozycji(p) for p in pasujace}) > 1:
+            return None
+        if pasujace:
+            klucz = _klucz_pozycji(pasujace[0])
+        fid = lancuch.rodzice[fid]
+
+
+def _stawka_pozycji_korzenia(
+    conn: sqlite3.Connection, poz_id: int, rodzaj: str
+) -> tuple[str | None, bool, bool]:
+    """Stawka krajowa pozycji korzenia: (stawka, cena brutto, do potwierdzenia). Stawka towaru to jego stawka VAT
+    (23, 8, 5), a dla pozycji `0 WDT` albo `0 EX` stawka wpisana przez człowieka (`stawka_krajowa_pozycji`)."""
+    stawka_vat = conn.execute("SELECT stawka_vat FROM pozycja_faktury_sprzedazy WHERE id = ?", (poz_id,)).fetchone()[0]
+    if stawka_vat in _KOLUMNY_KRAJOWE:
+        return stawka_vat, False, False
+    if stawka_vat != _STAWKA_DOWODU[rodzaj]:
+        return None, False, False
+    wiersz = conn.execute(
+        "SELECT stawka_vat, cena_brutto, do_potwierdzenia FROM stawka_krajowa_pozycji WHERE pozycja_faktury_id = ?",
+        (poz_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None, False, False
+    return str(wiersz[0]), bool(wiersz[1]), bool(wiersz[2])
+
+
+def _naprawa_id(conn: sqlite3.Connection, lancuch: _Lancuch, rodzaj: str) -> int:
+    """Faktura, na której wpisuje się brakujący dowód: najnowsza z łańcucha, która niesie stawkę 0 % tego rodzaju.
+    Dowód wpisuje się tylko na fakturę z taką pozycją (`zapisz_dowod`), a korzeń dostawy krajowej jej nie ma."""
+    z_zerem = [
+        fid
+        for fid in lancuch.czlonkowie
+        if any(o["faktura_sprzedazy_id"] == fid and _rodzaj_wiersza(o) == rodzaj for o in lancuch.ogniwa)
+        and conn.execute(
+            "SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = ?",
+            (fid, _STAWKA_DOWODU[rodzaj]),
+        ).fetchone()
+    ]
+    return max(z_zerem) if z_zerem else lancuch.korzen_id
 
 
 #: Kolumny K zwykłej sprzedaży, które może nieść wiersz dostawy albo eksportu tej samej faktury
@@ -865,9 +1570,14 @@ def wywoz_do_okresu(
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
     """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
 
+    Metoda rozliczania (miesięczna albo kwartalna) bierze się z okresu powstania obowiązku danego wiersza, a nie
+    z `okres` pliku: po zmianie metody dostawa wypada w jednym okresie, wynikającym z metody, na którą przypadł
+    jej obowiązek, i nie znika ani nie wchodzi dwa razy.
+
     Dostawa, której pozycja wypada ze stawką krajową bez wpisanej albo potwierdzonej stawki, nie wchodzi do JPK.
     Odmowa dotyczy całej dostawy (faktury), a komunikat podaje pozycje do uzupełnienia. `dla_jpk=False` daje zdania
-    dla VAT-UE: bez słowa o JPK i tylko dla WDT, bo eksport nie wchodzi do VAT-UE (art. 100 ust. 1 ustawy o VAT).
+    dla VAT-UE: bez słowa o JPK, raz na łańcuch i tylko dla WDT, bo eksport nie wchodzi do VAT-UE (art. 100 ust. 1
+    ustawy o VAT).
 
     Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
@@ -875,49 +1585,162 @@ def wywoz_do_okresu(
     wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
     zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
 
-    Metoda rozliczania (miesiąc albo kwartał) każdego wiersza jest z jego okresu obowiązku, nie z `okres`. Dostawa
-    z kwartału wypada w innym okresie niż dostawa z miesiąca, więc okno wsteczne (`okres - 5`) czyta obie tak samo
-    jak skrzynka (`brakujace_wywozu`).
+    Każde ogniwo łańcucha z K_21 albo K_22 (korzeń i każda korekta typu 1 albo 2) daje osobny wiersz z własnym numerem
+    i datą, dokładnie raz. Okres i stawkę 0 % ustala `_umiejscowienia` z korzenia (dla typu 2 z miesiąca wystawienia korekty).
+    Kwota ogniwa z korekty to różnica (para przed i po): przy 0 % wchodzi w całości, a przy stawce krajowej dzieli się
+    na stawki towaru z pozycji korzenia (`_krajowe_ogniwa`), więc VAT liczy się od właściwej stawki.
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
-    for w in _wywozy(conn, _przesun_okres(okres, -5), okres):
-        rodzaj = _rodzaj_wiersza(w)
-        kolumna = "k_21" if rodzaj == "WDT" else "k_22"
-        czesc_wywozu: dict[str, Decimal] | None = None
-        kwartalny = okres_kwartalny(conn, w["okres"])
-        for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
-            if wyk.okres != okres:
-                continue
-            if wyk.zerowa:
-                czesc_wywozu = {kolumna: Decimal(w[kolumna])}
-                continue
-            pozycje = _pozycje_wywozu(conn, w["faktura_sprzedazy_id"], rodzaj)
-            bez_stawki = [poz for poz in pozycje if poz.stawka_krajowa is None]
-            do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
-            if bez_stawki or do_potwierdzenia:
-                komenda = _KOMENDA_STAWKI.format(faktura=w["faktura_sprzedazy_id"])
-                if dla_jpk:
-                    odmowy.append(
-                        f"{_zdanie_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki, do_potwierdzenia)} "
-                        f"Wpisz: {komenda}."
-                    )
-                elif rodzaj == "WDT" and bez_stawki:
-                    odmowy.append(
-                        f"{_zdanie_brak_stawki_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
-                        f"Wpisz: {komenda}."
-                    )
-                elif rodzaj == "WDT":
-                    odmowy.append(
-                        _zdanie_potwierdzenia_vat_ue(w["dowod_sprzedazy"], rodzaj, okres, do_potwierdzenia)
-                    )
-                continue
-            czesc_wywozu = _kwoty_krajowe(pozycje, Decimal(w[kolumna]))
-        # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
-        zwykla = _zwykla_sprzedaz(w) if w["okres"] == okres and w["kasowa"] == 0 else {}
-        if czesc_wywozu is not None or zwykla:
-            wiersze.append((w, _scal(zwykla, czesc_wywozu or {})))
+    for lancuch in _lancuchy(conn):
+        for ogniwo in lancuch.ogniwa:
+            rodzaj = _rodzaj_wiersza(ogniwo)
+            kolumna = "k_21" if rodzaj == "WDT" else "k_22"
+            czesci: list[dict[str, Decimal]] = []
+            # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
+            if ogniwo["okres"] == okres and ogniwo["kasowa"] == 0:
+                czesci.append(_zwykla_sprzedaz(ogniwo))
+            for wykazany_okres, zerowa in _umiejscowienia(conn, lancuch, ogniwo, lancuch.dowody.get(rodzaj)):
+                if wykazany_okres != okres:
+                    continue
+                kwota = Decimal(ogniwo[kolumna])
+                if zerowa:
+                    czesci.append({kolumna: kwota})
+                    continue
+                kwoty, odmowa = _krajowe_ogniwa(conn, lancuch, ogniwo, okres)
+                if odmowa is not None:
+                    if dla_jpk:
+                        odmowy.append(odmowa)
+                    elif rodzaj == "WDT":
+                        uwaga = _uwaga_stawki_vat_ue(conn, lancuch, okres)
+                        if uwaga is not None and uwaga not in odmowy:
+                            odmowy.append(uwaga)
+                    continue
+                czesci.append(kwoty)
+            wynik = _scal(*czesci)
+            if wynik:
+                wiersze.append((ogniwo, wynik))
     return tuple(wiersze), tuple(odmowy)
+
+
+def _uwaga_stawki_vat_ue(conn: sqlite3.Connection, lancuch: _Lancuch, okres: str) -> str | None:
+    """Zdanie dla VAT-UE o WDT, które za `okres` wypada ze stawką krajową, a stawka towaru z pozycji korzenia nie jest
+    wpisana albo potwierdzona. `None`, gdy stawki są: podział korekty na stawki dotyczy tylko JPK."""
+    numer = str(lancuch.korzen["dowod_sprzedazy"])
+    pozycje = _pozycje_wywozu(conn, lancuch.korzen_id, "WDT")
+    bez_stawki = [poz for poz in pozycje if poz.stawka_krajowa is None]
+    if bez_stawki:
+        komenda = _KOMENDA_STAWKI.format(faktura=lancuch.korzen_id)
+        return f"{_zdanie_brak_stawki_vat_ue(numer, 'WDT', okres, bez_stawki)} Wpisz: {komenda}."
+    do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
+    if do_potwierdzenia:
+        return _zdanie_potwierdzenia_vat_ue(numer, "WDT", okres, do_potwierdzenia)
+    return None
+
+
+def czlonkowie_wywozu_zerowe(conn: sqlite3.Connection) -> frozenset[int]:
+    """Faktury łańcuchów WDT i eksportu, których wiersz wykazuje się ze stawką 0 % (w jakimkolwiek okresie).
+
+    VAT-UE bierze pozycje z okresu transakcji pierwotnej (korekta do tego okresu, nie do miesiąca wystawienia), więc
+    o wejściu do informacji decyduje ta lista, a okres ustala wołający z korzenia. JPK pyta o okres przez `wywoz_do_okresu`."""
+    wynik: set[int] = set()
+    for lancuch in _lancuchy(conn):
+        for ogniwo in lancuch.ogniwa:
+            rodzaj = _rodzaj_wiersza(ogniwo)
+            if any(zerowa for _okres, zerowa in _umiejscowienia(conn, lancuch, ogniwo, lancuch.dowody.get(rodzaj))):
+                wynik.add(int(ogniwo["faktura_sprzedazy_id"]))
+    return frozenset(wynik)
+
+
+def _umiejscowienia(
+    conn: sqlite3.Connection, lancuch: _Lancuch, ogniwo: sqlite3.Row, dowod: date | None
+) -> tuple[tuple[str, bool], ...]:
+    """Okres, w którym ogniwo wchodzi do JPK, i czy ze stawką 0 % (True) czy krajową (False), przy dowodzie `dowod`
+    tego rodzaju (najwcześniejszym w łańcuchu albo None).
+
+    Korzeń i korekta typu 1 wykazują się wg `wykazania` z okresu korzenia (typ 1 ma okres korzenia). Korekta typu 2
+    zmienia podstawę tej samej dostawy, więc ma jej stawkę: gdy korzeń wychodzi z 0 %, także po dowodzie otrzymanym po
+    terminie (art. 42 ust. 12a ustawy o VAT), korekta też ma 0 %, w późniejszym z okresów: miesiąc jej wystawienia `M`
+    i okres wykazania korzenia. Bez 0 % korzenia idzie ze stawką krajową w późniejszym z okresów `M` i okresu, w którym
+    korzeń wykazuje się bez dowodu (art. 29a ust. 17 ustawy o VAT; wykładnia, do potwierdzenia przez księgowego)."""
+    rodzaj = _rodzaj_wiersza(ogniwo)
+    okres_korzenia = lancuch.okres
+    kwartalny = okres_kwartalny(conn, okres_korzenia)
+    wykazanie = wykazania(rodzaj, okres_korzenia, kwartalny=kwartalny, dowod=dowod)
+    if lancuch.typy.get(int(ogniwo["faktura_sprzedazy_id"])) != 2:
+        return tuple((w.okres, w.zerowa) for w in wykazanie)
+    miesiac = str(ogniwo["okres"])
+    zerowe = [w.okres for w in wykazanie if w.zerowa]
+    if zerowe:
+        return ((max(miesiac, zerowe[0]), True),)
+    nastepny = wykazania(rodzaj, okres_korzenia, kwartalny=kwartalny, dowod=None)[0].okres
+    return ((max(miesiac, nastepny), False),)
+
+
+def _krajowe_ogniwa(
+    conn: sqlite3.Connection, lancuch: _Lancuch, ogniwo: sqlite3.Row, okres: str
+) -> tuple[dict[str, Decimal], str | None]:
+    """Kwoty K krajowe (podstawa i VAT po stawkach towaru) ogniwa wykazywanego ze stawką krajową w `okres`, albo
+    odmowa z komunikatem. Stawki towaru czytane są z pozycji korzenia; program ich nie zgaduje."""
+    rodzaj = _rodzaj_wiersza(ogniwo)
+    kolumna = "k_21" if rodzaj == "WDT" else "k_22"
+    kwota = Decimal(ogniwo[kolumna])
+    numer_korzenia = str(lancuch.korzen["dowod_sprzedazy"])
+    numer = str(ogniwo["dowod_sprzedazy"])
+    fid = int(ogniwo["faktura_sprzedazy_id"])
+    pozycje_korzenia = _pozycje_wywozu(conn, lancuch.korzen_id, rodzaj)
+    bez_stawki = [poz for poz in pozycje_korzenia if poz.stawka_krajowa is None]
+    do_potwierdzenia = [poz for poz in pozycje_korzenia if poz.do_potwierdzenia]
+    if bez_stawki or do_potwierdzenia:
+        return {}, (
+            f"{_zdanie_stawki(numer_korzenia, rodzaj, okres, bez_stawki, do_potwierdzenia)} "
+            f"Wpisz: {_KOMENDA_STAWKI.format(faktura=lancuch.korzen_id)}."
+        )
+    wagi: dict[tuple[str, bool], Decimal] = {}
+    if fid == lancuch.korzen_id:
+        if kwota == 0:
+            return {}, None
+        for poz in pozycje_korzenia:
+            klucz = (poz.stawka_krajowa, poz.cena_brutto)
+            assert poz.stawka_krajowa is not None  # brak stawki odrzucono wyzej
+            wagi[klucz] = wagi.get(klucz, Decimal(0)) + poz.netto
+    else:
+        pary = _pary_korekty(_pozycje_faktury(conn, fid))
+        if pary is None:
+            return {}, (
+                f"Korekta {numer} (id={fid}) nie ma pary przed i po korektą dla każdej zmienionej pozycji, więc nie da "
+                f"się rozdzielić kwoty {kwota} na stawki faktury {numer_korzenia}. Nie wchodzi do JPK za {okres}."
+            )
+        zero = _STAWKA_DOWODU[rodzaj]
+        for przed, po in pary:
+            roznica = (
+                Decimal(po.wartosc_netto) if po.stawka_vat == zero else Decimal(0)
+            ) - (Decimal(przed.wartosc_netto) if przed.stawka_vat == zero else Decimal(0))
+            if roznica == 0:
+                continue
+            poz_id = _pozycja_korzenia(conn, lancuch, lancuch.rodzice[fid], _klucz_pozycji(przed), rodzaj)
+            if poz_id is None:
+                return {}, (
+                    f"Korekta {numer} (id={fid}) zmienia pozycję {przed.nazwa!r}, której nie da się dopasować do "
+                    f"pozycji faktury {numer_korzenia}: nie wiadomo, jaką stawkę krajową jej przypisać. Nie wchodzi do JPK "
+                    f"za {okres}."
+                )
+            stawka, brutto, potwierdzic = _stawka_pozycji_korzenia(conn, poz_id, rodzaj)
+            if stawka is None or potwierdzic:
+                return {}, (
+                    f"Pozycja {przed.nazwa!r} faktury {numer_korzenia} nie ma potwierdzonej stawki krajowej, a korekta {numer} "
+                    f"zmienia jej kwotę. Wpisz: {_KOMENDA_STAWKI.format(faktura=lancuch.korzen_id)}."
+                )
+            klucz = (stawka, brutto)
+            wagi[klucz] = wagi.get(klucz, Decimal(0)) + roznica
+    kurs = Decimal(ogniwo["kurs_faktury"]) if ogniwo["kurs_faktury"] is not None else Decimal(1)
+    kwoty = _podziel_kwote(wagi, kwota, kurs)
+    if kwoty is None:
+        return {}, (
+            f"Korekta {numer} (id={fid}) ma kwotę {kwota} do wykazania ze stawką krajową, a jej zmiany pozycji nie "
+            f"dadzą się rozdzielić na stawki. Nie wchodzi do JPK za {okres}."
+        )
+    return kwoty, None
 
 
 @dataclass(frozen=True)
@@ -929,14 +1752,18 @@ class _PozycjaWywozu:
     waluta: str
     #: Stawka krajowa wpisana na pozycji, albo None, gdy jeszcze nie wpisano.
     stawka_krajowa: str | None
+    #: Cena pozycji jest brutto (zawiera podatek krajowy), a nie netto. Art. 29a ust. 1 i 6 pkt 1 ustawy o VAT.
+    cena_brutto: bool
     #: Stawka przeniesiona z jednej stawki faktury na kilka pozycji wywozu (migracja 0285), jeszcze niepotwierdzona.
     do_potwierdzenia: bool
 
 
 #: Komenda, którą program podaje przy braku stawki krajowej; `{faktura}` to id faktury sprzedaży.
+#: `--cena` jest wymagane przy każdym zapisie. Jedna stawka na całą fakturę to `--stawka`, różne stawki to
+#: `--pozycja ID=STAWKA` dla każdej pozycji (`--stawka` i `--pozycja` się wykluczają, a brak pozycji odmawia).
 _KOMENDA_STAWKI = (
-    "rejestr-vat stawka-krajowa --faktura {faktura} --stawka 23|8|5 "
-    "(albo --pozycja ID=23|8|5 dla każdej pozycji)"
+    "rejestr-vat stawka-krajowa --faktura {faktura} --cena netto|brutto "
+    "(--stawka 23|8|5 dla całej faktury albo --pozycja ID=23|8|5 dla każdej pozycji z listy)"
 )
 
 
@@ -965,9 +1792,10 @@ def _pozycje_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int, rodzaj:
             waluta=r[3],
             stawka_krajowa=r[4],
             do_potwierdzenia=bool(r[5]),
+            cena_brutto=bool(r[6]),
         )
         for r in conn.execute(
-            "SELECT p.id, p.nazwa, p.wartosc_netto, f.waluta, s.stawka_vat, s.do_potwierdzenia "
+            "SELECT p.id, p.nazwa, p.wartosc_netto, f.waluta, s.stawka_vat, s.do_potwierdzenia, s.cena_brutto "
             "FROM pozycja_faktury_sprzedazy p "
             "JOIN faktura_sprzedazy f ON f.id = p.faktura_id "
             "LEFT JOIN stawka_krajowa_pozycji s ON s.pozycja_faktury_id = p.id "
@@ -988,6 +1816,7 @@ def _stan_stawki(poz: _PozycjaWywozu) -> str:
 def opis_pozycji_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:
     """Lista pozycji `0 WDT` albo `0 EX` faktury z id, nazwą, netto i stanem stawki: to samo w wierszu poleceń,
     oknie i na stronie. Program nie wybiera stawki za użytkownika, więc lista tylko pokazuje, co wpisać."""
+    _sprawdz_pierwotna(conn, faktura_sprzedazy_id)
     rodzaj = rodzaj_wywozu(conn, faktura_sprzedazy_id)
     pozycje = _pozycje_wywozu(conn, faktura_sprzedazy_id, rodzaj)
     if not pozycje:
@@ -1003,44 +1832,50 @@ def opis_pozycji_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> 
         f"  id={poz.id} | {poz.nazwa} | netto {_zaokr(poz.netto)} {poz.waluta} | {_stan_stawki(poz)}"
         for poz in pozycje
     )
-    wiersze.append(
-        f"Wpisz: rejestr-vat stawka-krajowa --faktura {faktura_sprzedazy_id} --stawka 23|8|5 "
-        "albo --pozycja ID=23|8|5 dla każdej pozycji."
-    )
+    wiersze.append(f"Wpisz: {_KOMENDA_STAWKI.format(faktura=faktura_sprzedazy_id)}.")
     return "\n".join(wiersze)
 
 
-def _kwoty_krajowe(pozycje: list[_PozycjaWywozu], kwota_wiersza: Decimal) -> dict[str, Decimal]:
-    """Podstawa i VAT ze stawką krajową z kwoty wiersza rejestru (k_21 albo k_22, w złotych).
+def _podziel_kwote(
+    wagi: dict[tuple[str, bool], Decimal], kwota: Decimal, kurs: Decimal
+) -> dict[str, Decimal] | None:
+    """Podstawa i VAT po stawkach krajowych z kwoty ogniwa (k_21 albo k_22, w złotych), rozdzielonej wagami grup
+    (stawka, cena brutto): netto pozycji albo różnice par korekty.
 
-    Wiersz już niesie kwotę do wykazania. Dla faktury rozliczeniowej (ROZ) to reszta po zaliczkach (art. 106f
-    ust. 3 ustawy o VAT), a nie pełna wartość pozycji. Kwotę rozdziela się na stawki proporcją netto pozycji
-    w walucie faktury; resztę groszową bierze ostatnia stawka. VAT liczy się raz na stawkę. Przy jednej stawce
-    podstawa to dokładnie kwota wiersza.
+    Podział jest proporcjonalny do wag, reszta groszowa idzie na ostatnią grupę, więc suma K zawsze równa się kwocie
+    ogniwa. Grupy o wadze zero nie wchodzą. Korekta, która jedną stawkę podnosi, a drugą obniża, może mieć sumę zero
+    i mimo to zmieniać VAT, więc kwota grupy to wtedy różnica netto po kursie faktury, a nie udział w sumie. Gdy suma wag
+    nie zgadza się z kwotą, wynik to None: nie wiadomo, na które stawki ją rozdzielić, więc wywołujący odmawia. VAT
+    liczy się raz na stawkę, a cena brutto wyciąga podstawę z kwoty.
     """
-    netto_na_stawke: dict[str, Decimal] = {}
-    for poz in pozycje:
-        assert poz.stawka_krajowa is not None
-        netto_na_stawke[poz.stawka_krajowa] = netto_na_stawke.get(poz.stawka_krajowa, Decimal("0")) + poz.netto
-    netto_razem = sum(netto_na_stawke.values(), Decimal("0"))
-    if netto_razem == 0 and kwota_wiersza != 0:
-        raise NieprawidloweDaneError(
-            f"Pozycje wywozu mają netto zero, a wiersz rejestru ma kwotę {kwota_wiersza}: nie wiadomo, na które "
-            "stawki ją rozdzielić.",
-            kod="rejestr_vat.wywoz_netto_zero",
-        )
+    wagi = {klucz: waga for klucz, waga in wagi.items() if waga != 0}
+    if not wagi:
+        return {} if kwota == 0 else None
+    razem = sum(wagi.values(), Decimal("0"))
+    przeciwne = min(wagi.values()) < 0 < max(wagi.values())
+    if przeciwne and abs(_zaokr(razem * kurs) - kwota) > Decimal("0.01") * len(wagi):
+        return None
+    if razem == 0 and not przeciwne:
+        return None
     kwoty: dict[str, Decimal] = {}
-    reszta = kwota_wiersza
-    stawki = list(netto_na_stawke)
-    for indeks, stawka in enumerate(stawki):
-        if indeks == len(stawki) - 1:
-            podstawa = reszta
+    reszta = kwota
+    grupy = list(wagi.items())
+    for indeks, ((stawka, brutto), waga) in enumerate(grupy):
+        if indeks == len(grupy) - 1:
+            kwota_grupy = reszta
         else:
-            podstawa = _zaokr(kwota_wiersza * netto_na_stawke[stawka] / netto_razem) if netto_razem else Decimal("0")
-            reszta -= podstawa
+            kwota_grupy = _zaokr(waga * kurs if przeciwne else kwota * waga / razem)
+            reszta -= kwota_grupy
+        if brutto:
+            # Cena zawiera podatek: podstawa to brutto x 100 / (100 + stawka), VAT to reszta do brutto.
+            podstawa = _zaokr(kwota_grupy * _STO / (_STO + Decimal(stawka)))
+            podatek = kwota_grupy - podstawa
+        else:
+            podstawa = kwota_grupy
+            podatek = _zaokr(podstawa * Decimal(stawka) / _STO)
         kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
-        kwoty[kol_podstawa] = podstawa
-        kwoty[kol_podatek] = _zaokr(podstawa * Decimal(stawka) / _STO)
+        kwoty[kol_podstawa] = kwoty.get(kol_podstawa, Decimal("0")) + podstawa
+        kwoty[kol_podatek] = kwoty.get(kol_podatek, Decimal("0")) + podatek
     return kwoty
 
 
@@ -1123,16 +1958,16 @@ def _zdanie_vat_ue(okres: str) -> str:
 
 
 def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
-    """Brak dowodu wywozu z terminem, dowód po terminie (korekta) i brak stawki krajowej."""
+    """Brak dowodu wywozu z terminem, dowód po terminie (korekta) i brak stawki krajowej. Jeden wpis na łańcuch i rodzaj,
+    liczony od korzenia: dowód i stawki towaru są jedne dla całego łańcucha."""
     pozycje: list[BrakWywozu] = []
-    for w in _wywozy(conn, "0000-00", "9999-12"):
-        rodzaj = _rodzaj_wiersza(w)
-        okres = w["okres"]
-        fid = w["faktura_sprzedazy_id"]
-        numer = w["dowod_sprzedazy"]
+    for lancuch, rodzaj in [(ln, r) for ln in _lancuchy(conn) for r in ln.rodzaje()]:
+        fid = _naprawa_id(conn, lancuch, rodzaj)
+        okres = lancuch.okres
+        numer = str(lancuch.korzen["dowod_sprzedazy"])
         kwartalny = okres_kwartalny(conn, okres)
         okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
-        dowod = _dowod_z_wiersza(w, rodzaj)
+        dowod = lancuch.dowody.get(rodzaj)
         wykazania_pozycji = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
         if dowod is None:
             okres_wykazania = wykazania_pozycji[0].okres
@@ -1208,7 +2043,24 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     f"korekta 0 % za {korekta} (wykonaj ręcznie)",
                 )
             )
-        pozycje_stawki = _pozycje_wywozu(conn, fid, rodzaj)
+        for ogniwo in lancuch.ogniwa:
+            ogniwo_id = int(ogniwo["faktura_sprzedazy_id"])
+            if dowod is None or lancuch.typy.get(ogniwo_id) != 2 or _rodzaj_wiersza(ogniwo) != rodzaj:
+                continue
+            for okres_korekty_faktury, zerowa in _umiejscowienia(conn, lancuch, ogniwo, dowod):
+                # Okres korzenia ma własny wpis wyżej, więc tu idzie tylko plik za inny miesiąc.
+                if zerowa and okres_korekty_faktury != okres and dowod > termin_deklaracji(okres_korekty_faktury):
+                    pozycje.append(
+                        BrakWywozu(
+                            ogniwo_id,
+                            "korekta",
+                            None,
+                            f"Dowód wywozu dla faktury {numer} przyszedł po terminie pliku za {okres_korekty_faktury}, więc "
+                            f"korekta {ogniwo['dowod_sprzedazy']} wchodzi tam ze stawką 0 %.",
+                            f"złóż korektę JPK za {okres_korekty_faktury}, jeśli plik już poszedł",
+                        )
+                    )
+        pozycje_stawki = _pozycje_wywozu(conn, lancuch.korzen_id, rodzaj)
         bez_stawki = [poz for poz in pozycje_stawki if poz.stawka_krajowa is None]
         do_potwierdzenia = [poz for poz in pozycje_stawki if poz.do_potwierdzenia]
         for wyk in wykazania_pozycji:
@@ -1221,7 +2073,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         "brak_stawki",
                         termin_deklaracji(wyk.okres),
                         _zdanie_brak_stawki(numer, rodzaj, wyk.okres, bez_stawki),
-                        _KOMENDA_STAWKI.format(faktura=fid),
+                        _KOMENDA_STAWKI.format(faktura=lancuch.korzen_id),
                     )
                 )
             elif do_potwierdzenia:
@@ -1233,8 +2085,8 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         "potwierdzenie_stawki",
                         termin_deklaracji(wyk.okres),
                         _zdanie_potwierdzenia(numer, rodzaj, wyk.okres, do_potwierdzenia),
-                        f"rejestr-vat stawka-krajowa --faktura {fid} --stawka {do_potwierdzenia[0].stawka_krajowa} "
-                        "(potwierdza stawkę dla wszystkich pozycji faktury)",
+                        f"rejestr-vat stawka-krajowa --faktura {lancuch.korzen_id} --stawka {do_potwierdzenia[0].stawka_krajowa} "
+                        "--cena netto|brutto (potwierdza stawkę dla wszystkich pozycji faktury)",
                     )
                 )
     return tuple(pozycje)
@@ -1509,16 +2361,26 @@ def zapisz_stawke_krajowa(
     conn: sqlite3.Connection,
     *,
     faktura_sprzedazy_id: int,
+    cena: str | None,
     stawka_vat: str | None = None,
     stawki_pozycji: Mapping[int, str] | None = None,
 ) -> None:
     """Stawka krajowa dla dostawy WDT albo eksportu, osobno dla każdej pozycji `0 WDT` / `0 EX`.
+
+    `cena` mówi, czy kwota pozycji jest netto, czy brutto (zawiera podatek krajowy). Wpisuje ję użytkownik;
+    bez niej nic nie zapisuje, bo od tego zależy podstawa i VAT.
+
 
     Jedno z wejść, nie oba: `stawka_vat` to skrót, który wpisuje tę samą stawkę przy każdej pozycji
     wywozu faktury; `stawki_pozycji` (id pozycji -> stawka) to stawka dla każdej pozycji z osobna. Stawkę
     wpisuje człowiek, bo zależy od towaru (art. 41 ust. 7a, art. 42 ust. 12 ustawy o VAT). Program jej nie
     zgaduje: brak stawki dla którejś pozycji wywozu odmawia przed zapisem czegokolwiek.
     """
+    if cena not in ("netto", "brutto"):
+        raise NieprawidloweDaneError(
+            f"Podaj, czy cena pozycji jest netto czy brutto (cena {cena!r}). Nic nie zapisano.",
+            kod="rejestr_vat.stawka_krajowa_cena",
+        )
     if stawka_vat is None and stawki_pozycji is None:
         raise NieprawidloweDaneError(
             "Brak stawki krajowej: podaj stawkę dla całej faktury albo stawkę każdej pozycji 0 WDT albo 0 EX.",
@@ -1534,6 +2396,7 @@ def zapisz_stawke_krajowa(
             "Podaj jedno: stawkę dla całej faktury albo stawki każdej pozycji, nie oba naraz.",
             kod="rejestr_vat.stawka_krajowa_wejscie",
         )
+    _sprawdz_pierwotna(conn, faktura_sprzedazy_id)
     rodzaj = rodzaj_wywozu(conn, faktura_sprzedazy_id)
     pozycje = _pozycje_wywozu(conn, faktura_sprzedazy_id, rodzaj)
     if not pozycje:
@@ -1563,25 +2426,48 @@ def zapisz_stawke_krajowa(
                 kod="rejestr_vat.stawka_krajowa_brak_pozycji",
             )
         wybrane = dict(stawki_pozycji)
+    brutto = int(cena == "brutto")
     with transakcja(conn):
         for poz_id, stawka in wybrane.items():
             przed = conn.execute(
-                "SELECT stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji WHERE pozycja_faktury_id = ?",
+                "SELECT stawka_vat, do_potwierdzenia, cena_brutto FROM stawka_krajowa_pozycji "
+                "WHERE pozycja_faktury_id = ?",
                 (poz_id,),
             ).fetchone()
             conn.execute(
-                "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat) VALUES (?, ?) "
-                "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, do_potwierdzenia = 0",
-                (poz_id, stawka),
+                "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat, cena_brutto) VALUES (?, ?, ?) "
+                "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, "
+                "cena_brutto = excluded.cena_brutto, do_potwierdzenia = 0",
+                (poz_id, stawka, brutto),
             )
             core_dziennik.zapisz(
                 conn,
                 operacja="rejestr_vat_stawka_krajowa",
                 encja="stawka_krajowa_pozycji",
                 encja_id=poz_id,
-                dane_przed=None if przed is None else {"stawka_vat": przed[0], "do_potwierdzenia": przed[1]},
-                dane_po={"stawka_vat": stawka, "do_potwierdzenia": 0},
+                dane_przed=None
+                if przed is None
+                else {"stawka_vat": przed[0], "do_potwierdzenia": przed[1], "cena_brutto": przed[2]},
+                dane_po={"stawka_vat": stawka, "do_potwierdzenia": 0, "cena_brutto": brutto},
             )
+
+
+def _sprawdz_pierwotna(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> None:
+    """Stawkę krajową towaru wpisuje się na fakturze pierwotnej łańcucha: pozycje korekty jej nie nioszą (korekta
+    kopiuje treść pozycji, a stawka jest cechą towaru). Wpis na korekcie odmawia, żeby nie trafił w inne miejsce."""
+    rodzic = conn.execute(
+        "SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()
+    if rodzic is None or rodzic[0] is None:
+        return
+    korzen = _korzen_faktury(
+        {fid: kor for fid, kor, _typ in conn.execute(_SQL_LANCUCH_KOREKTY).fetchall()}, faktura_sprzedazy_id
+    )
+    raise NieprawidloweDaneError(
+        f"Faktura id={faktura_sprzedazy_id} jest korektą: stawkę krajową wpisuje się na fakturze pierwotnej "
+        f"id={korzen}, bo jest cechą towaru.",
+        kod="rejestr_vat.stawka_krajowa_korekta",
+    )
 
 
 def _sprawdz_stawke(stawka_vat: str) -> None:
