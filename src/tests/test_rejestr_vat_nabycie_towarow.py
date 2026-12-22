@@ -632,10 +632,11 @@ def test_lista_pozycji_dla_faktury_bez_dostawy_odmawia(cfg_i_baza):
     assert blad.value.kod == "rejestr_vat.stawka_krajowa_faktura"
 
 
-def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_baza):
+def test_stawka_do_potwierdzenia_odmawia_okresu_jpk_i_zostaje_uwaga_w_vat_ue(cfg_i_baza):
     # Stan po migracji 0285: stara jedna stawka 23 przeszła na dwie pozycje 0 EX z flagą do potwierdzenia.
-    # Dopóki właściciel jej nie potwierdzi, dostawa nie wchodzi do JPK i stoi w skrzynce. Dostawa 2 x 1000 zł
-    # na 23 %: po potwierdzeniu K_19 = 2000 zł, K_20 = 460 zł.
+    # Dopóki nie jest potwierdzona, JPK za okres odmawia z poleceniem potwierdzenia: bez tej dostawy podatek
+    # należny byłby zaniżony. VAT-UE dostaje uwagę bez słowa o JPK. Dostawa 2 x 1000 zł na 23 %: po
+    # potwierdzeniu K_19 = 2000 zł, K_20 = 460 zł.
     _cfg, conn = cfg_i_baza
     faktura = _faktura(
         conn,
@@ -649,10 +650,16 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
     conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
     conn.commit()
 
-    dane = jpk_dane.zbierz(conn, "2026-10")
-    assert dane.k_19 == Decimal("0")
-    assert len(dane.odmowy_pozycji) == 1
-    assert "nie potwierdzisz" in dane.odmowy_pozycji[0]
+    with pytest.raises(NieprawidloweDaneError, match="nie można złożyć JPK") as blad:
+        jpk_dane.zbierz(conn, "2026-10")
+    assert blad.value.kod == "rejestr_vat.stawka_do_potwierdzenia_okres"
+    assert f"--faktura {faktura} --stawka 23" in str(blad.value)
+
+    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-10", kwartalny=False, dla_jpk=False)
+    assert wywoz == ()
+    assert len(uwagi_vat_ue) == 1
+    assert "JPK" not in uwagi_vat_ue[0]
+    assert "nie wchodzi do informacji VAT-UE za 2026-10" in uwagi_vat_ue[0]
     oczekuje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
     assert [p.termin for p in oczekuje] == [date(2026, 11, 25)]
     assert "--stawka 23" in oczekuje[0].naprawa

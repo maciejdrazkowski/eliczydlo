@@ -704,7 +704,8 @@ def wywoz_do_okresu(
     (`NieprawidloweDaneError`) z numerem dokumentu i poleceniem uzupełnienia, jak przy przemieszczeniach
     (art. 42 ust. 12 ustawy o VAT). Nie pomija się jej po cichu, bo to zaniżałoby podatek. `dla_jpk=False`
     dla VAT-UE: informacja VAT-UE nie niesie stawki krajowej, więc taka dostawa w niej nie wchodzi, nie odmawia
-    i trafia do uwag z numerem dokumentu (tak jak pozycje do potwierdzenia).
+    i trafia do uwag z numerem dokumentu. Pozycja do potwierdzenia (migracja 0285) odmawia okresu JPK z poleceniem
+    potwierdzenia; dla VAT-UE zostaje uwagą bez słowa o JPK.
 
     Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
@@ -741,10 +742,15 @@ def wywoz_do_okresu(
                 continue
             do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
             if do_potwierdzenia:
-                odmowy.append(
-                    f"{_zdanie_potwierdzenia(w['dowod_sprzedazy'], rodzaj, okres, do_potwierdzenia)} "
-                    f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
-                )
+                if dla_jpk:
+                    raise NieprawidloweDaneError(
+                        f"Za {okres} nie można złożyć JPK: "
+                        f"{_zdanie_potwierdzenia(w['dowod_sprzedazy'], rodzaj, okres, do_potwierdzenia)} "
+                        f"Wpisz: rejestr-vat stawka-krajowa --faktura {w['faktura_sprzedazy_id']} "
+                        f"--stawka {do_potwierdzenia[0].stawka_krajowa} (potwierdza stawkę dla wszystkich pozycji faktury).",
+                        kod="rejestr_vat.stawka_do_potwierdzenia_okres",
+                    )
+                odmowy.append(_zdanie_potwierdzenia_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, do_potwierdzenia))
                 continue
             czesc_wywozu = _kwoty_krajowe(pozycje, Decimal(w[kolumna]))
         # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
@@ -903,6 +909,18 @@ def _zdanie_potwierdzenia(
     return (
         f"Faktura {numer} ({rodzaj}) ma stawkę krajową przeniesioną z jednej stawki faktury na kilka pozycji: "
         f"{_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do JPK za {okres}, dopóki jej nie potwierdzisz."
+    )
+
+
+def _zdanie_potwierdzenia_vat_ue(
+    numer: str, rodzaj: str, okres: str, do_potwierdzenia: list[_PozycjaWywozu]
+) -> str:
+    """Uwaga VAT-UE o dostawie z niepotwierdzoną stawką. VAT-UE nie niesie stawki krajowej, więc samo potwierdzenie
+    nie zmienia tej informacji i zdanie o niej nie może obiecywać wpisu."""
+    return (
+        f"Faktura {numer} ({rodzaj}) za {okres} ma stawkę krajową przeniesioną z jednej stawki faktury na kilka "
+        f"pozycji, która czeka na potwierdzenie: {_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do informacji "
+        f"VAT-UE za {okres}, bo VAT-UE nie niesie stawki krajowej."
     )
 
 
