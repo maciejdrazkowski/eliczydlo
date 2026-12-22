@@ -111,6 +111,9 @@ def _wysylka(cfg, conn, **kwargs):
         "data_wysylki": "2027-01-10",
         "data_wprowadzenia": "2027-01-10",
         "wartosc": "15000,00",
+        "adres_magazynu": "Lagerstrasse 1, 10115 Berlin",
+        "opis": "pompy hydrauliczne",
+        "ilosc": "120 sztuk",
     }
     return uslugi_rejestr_vat.zapisz_call_off(cfg, conn, kontekst=_kontekst(), **(domyslne | kwargs))
 
@@ -264,6 +267,8 @@ def test_przemieszczenie_do_naprawy_nie_jest_wdt_i_ma_ewidencje(cfg_i_baza):
         wartosc="3000,00",
         punkt="6",
         data_powrotu="2027-05-20",
+        opis="Maszyna do naprawy",
+        ilosc="1 szt.",
     )
 
     assert wynik.podstawa == "art. 13 ust. 4 pkt 6"
@@ -287,14 +292,14 @@ def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
             cfg,
             conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
-            punkt="8", data_powrotu="2029-11-02",
+            punkt="8", data_powrotu="2029-11-02", opis="Maszyna", ilosc="1 szt.",
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
     uslugi_rejestr_vat.zapisz_przemieszczenie(
         cfg,
         conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
-        punkt="8", data_powrotu="2029-05-02",
+        punkt="8", data_powrotu="2029-05-02", opis="Maszyna", ilosc="1 szt.",
     )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
 
@@ -334,7 +339,7 @@ def test_przemieszczenie_bez_danych_przepisu_jest_odmowa(cfg_i_baza, kwargs, fra
 
 def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    with pytest.raises(NieprawidloweDaneError, match="pelne albo brak"):
+    with pytest.raises(NieprawidloweDaneError, match="pelne, czesciowe albo brak"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
             cfg,
             conn,
@@ -345,6 +350,79 @@ def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
             nr_vat_ue="DE123456789",
             wartosc="100,00",
             stawka="23",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_wnt_czesciowe_60_procent_daje_k_43_1380(cfg_i_baza):
+    """WNT 10 000,00 zł × 23 % = K_24 2 300,00 zł. Proporcja 0,6: K_42 = 10 000,00 (netto w pełnej wysokości),
+    K_43 = 2 300,00 × 0,6 = 1 380,00 zł. Przy pełnym prawie K_43 byłoby 2 300,00 (zawyżenie o 920,00 zł)."""
+    cfg, conn = cfg_i_baza
+    wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="10000,00",
+        stawka="23",
+        odliczenie="czesciowe",
+        proporcja="0,6",
+    )
+    assert wynik.podatek == Decimal("2300.00")
+    assert wynik.kwoty == {
+        "k_23": Decimal("10000.00"),
+        "k_24": Decimal("2300.00"),
+        "k_42": Decimal("10000.00"),
+        "k_43": Decimal("1380.00"),
+    }
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_przemieszczenie"
+    ).fetchone() == ("czesciowe", "0.6", "1380.00")
+    jpk = dane.zbierz(conn, "2027-05")
+    assert (jpk.k_23, jpk.k_24, jpk.k_42, jpk.k_43) == (
+        Decimal("10000.00"),
+        Decimal("2300.00"),
+        Decimal("10000.00"),
+        Decimal("1380.00"),
+    )
+
+
+def test_wnt_czesciowe_bez_proporcji_jest_odmowa_bez_zapisu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="wymaga proporcji"):
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wnt",
+            data="2027-04-20",
+            kraj="DE",
+            nr_vat_ue="DE123456789",
+            wartosc="10000,00",
+            stawka="23",
+            odliczenie="czesciowe",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_proporcja_przy_pelnym_prawie_do_odliczenia_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="wyłącznie przy częściowym"):
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wnt",
+            data="2027-04-20",
+            kraj="DE",
+            nr_vat_ue="DE123456789",
+            wartosc="10000,00",
+            stawka="23",
+            odliczenie="tak",
+            proporcja="0,6",
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
@@ -597,9 +675,14 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError, match="2028-01-10"):
         uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-10")
 
-    # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK za luty odmawia, za styczeń jeszcze nie.
+    # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK i VAT-UE za luty odmawiają, za styczeń jeszcze nie.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
         dane.zbierz(conn, "2028-02")
+    with pytest.raises(NieprawidloweDaneError, match="2028-02"):
+        vat_dane.zbierz(conn, "2028-02")
+    # Za styczeń ani JPK, ani VAT-UE nie odmawiają: nie ma tam żadnej dostawy, a zaległość siedzi w lutym.
+    dane.zbierz(conn, "2028-01")
+    assert vat_dane.zbierz(conn, "2028-01").pozycje == {}
 
     id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
@@ -729,7 +812,9 @@ def test_cli_call_off_dodaj_i_wdt_po_terminie(repo):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
 
     assert main(argumenty + ["rozlicz", "--id", "1", "--na-dzien", "2028-01-11"]) == 0
     conn = db.polacz(repo / "dane" / "k.db")
@@ -747,7 +832,9 @@ def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     # Lista czyta wysyłki otwarte: wysyłka z 10.01.2027 ma termin 12 miesięcy (10.01.2028), WDT dnia następnego.
@@ -769,7 +856,9 @@ def test_cli_przejecie_wypisuje_polskie_slowo(repo, capsys):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     assert main(argumenty + ["przejecie", "--id", "1", "--data", "2027-06-30"]) == 0
@@ -781,7 +870,9 @@ def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     # Złoty przypadek: wróciło 4 000 zł z 15 000 zł. Wysyłka zostaje na liście z pozostałą kwotą 11 000 zł.
@@ -809,6 +900,24 @@ def test_cli_przemieszczenie_wdt_zapisuje_wiersz(repo):
             "WEW/2027/0001",
             "20000.00",
         )
+    finally:
+        conn.close()
+
+
+def test_cli_wnt_czesciowe_z_proporcja_zapisuje_k_43(repo):
+    _profil_vat_w_repo(repo)
+    assert main(
+        [
+            "--config", str(repo / "config.toml"), "rejestr-vat", "przemieszczenie",
+            "--rodzaj", "wnt", "--data", "2027-04-20", "--kraj", "DE", "--nr-vat-ue", "DE123456789",
+            "--wartosc", "10000,00", "--stawka", "23", "--odliczenie", "czesciowe", "--proporcja", "0,6",
+        ]
+    ) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute(
+            "SELECT k_24, k_42, k_43, proporcja_odliczenia FROM rejestr_vat_przemieszczenie"
+        ).fetchone() == ("2300.00", "10000.00", "1380.00", "0.6")
     finally:
         conn.close()
 
@@ -863,6 +972,8 @@ def test_wylaczenie_firmy_zwolnionej_zostaje_zapisane(tmp_path):
             kraj="DE",
             wartosc="5000,00",
             punkt="6",
+            opis="Pompa",
+            ilosc="1 szt.",
         )
         assert wynik.rodzaj == "wylaczenie"
         assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
@@ -903,3 +1014,321 @@ def test_rozliczenie_call_off_sprawdza_status_na_dzien_konwersji(tmp_path):
         assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
     finally:
         conn.close()
+
+
+# --- anulowanie przemieszczeń i magazynu call-off (uwaga R006#1) ----------------------------
+# Liczby policzone RĘCZNIE: WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027 (okres 2027-04);
+# wysyłka 15 000,00 zł, termin 10.01.2028, WDT 11.01.2028 (okres 2028-02); powrót 4 000,00 zł z 15.08.2027.
+
+
+def test_anulowany_wdt_znika_z_jpk_i_zostaje_z_numerem(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)  # WEW/2027/0001, 20 000 zł
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+    numer = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka: zła kwota"
+    )
+
+    assert numer == "WEW/2027/0001"
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
+    assert conn.execute(
+        "SELECT dowod_sprzedazy, anulowany_powod FROM rejestr_vat_przemieszczenie"
+    ).fetchone() == ("WEW/2027/0001", "pomyłka: zła kwota")
+
+
+def test_drugi_identyczny_wpis_po_anulowaniu_pierwszego_zostaje_jeden(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    _wdt(cfg, conn)  # to samo polecenie dwa razy: 20 000 + 20 000 = 40 000 zł
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("40000.00")
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="podwójny wpis"
+    )
+
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+
+def test_anulowanie_bez_powodu_i_drugi_raz_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
+        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
+    with pytest.raises(NieprawidloweDaneError, match="został już anulowany"):
+        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="znowu")
+    assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_przemieszczenie").fetchone() == ("pomyłka",)
+
+
+def test_anulowanie_wdt_po_rozliczeniu_otwiera_wysylke_z_powrotem(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2028/0001", powod="rozliczono omyłkowo"
+    )
+
+    wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
+    assert (wiersz.pozostalo, wiersz.zamknieta) == (Decimal("15000.00"), False)
+    assert dane.zbierz(conn, "2028-02").k_21 == Decimal("0")
+
+
+def test_wysylka_z_niezanulowanym_wdt_nie_da_sie_anulowac(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+
+    with pytest.raises(NieprawidloweDaneError, match="niezanulowane wpisy: 1"):
+        uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, powod="błąd wysyłki")
+    assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_call_off").fetchone() == (None,)
+
+
+def test_anulowanie_wysylki_bez_zdarzen_zdejmuje_ja_z_vat_ue(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn)
+    assert vat_dane.zbierz(conn, "2027-01").pozycje == {("CO", "DE", "987654321", 1): 1}
+
+    uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
+
+    assert vat_dane.zbierz(conn, "2027-01").pozycje == {}
+    assert rv_przemieszczenia.otwarte(conn) == ()
+
+
+def test_anulowany_powrot_wraca_do_pozostalej_wartosci_wysylki(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
+    uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15", wartosc="4000,00"
+    )
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).pozostalo == Decimal("11000.00")
+    assert vat_dane.zbierz(conn, "2027-08").pozycje == {("CO", "DE", "987654321", 2): 1}
+    zdarzenie = conn.execute("SELECT id FROM rejestr_vat_call_off_zdarzenie").fetchone()[0]
+
+    uslugi_rejestr_vat.anuluj_zdarzenie_call_off(
+        conn, kontekst=_kontekst(), zdarzenie_id=zdarzenie, powod="zła kwota powrotu"
+    )
+
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).pozostalo == Decimal("15000.00")
+    assert vat_dane.zbierz(conn, "2027-08").pozycje == {}
+
+
+def test_cli_przemieszczenie_anuluj_zdejmuje_wpis_i_odmawia_drugi_raz(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wdt", "--data", "2027-03-15", "--kraj", "DE",
+                             "--nr-vat-ue", "DE123456789", "--wartosc", "20000,00"]) == 0
+    capsys.readouterr()
+
+    assert main(argumenty + ["przemieszczenie-anuluj", "--numer", "WEW/2027/0001", "--powod", "pomyłka"]) == 0
+    assert main(argumenty + ["przemieszczenie-anuluj", "--numer", "WEW/2027/0001", "--powod", "pomyłka"]) == 1
+    assert "został już anulowany" in capsys.readouterr().out
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_przemieszczenie").fetchone() == ("pomyłka",)
+    finally:
+        conn.close()
+
+
+def test_cli_call_off_anuluj_zdejmuje_wysylke_z_listy(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
+    capsys.readouterr()
+
+    assert main(argumenty + ["anuluj", "--id", "1", "--powod", "zły nabywca"]) == 0
+    assert main(argumenty + ["lista"]) == 0
+    assert "Brak otwartych wysyłek call-off." in capsys.readouterr().out
+
+
+# --- Wyłączenie z art. 13 ust. 4: opis, powrót i ustanie (uwagi R006#6 i R006#7) ----------
+
+# Liczby policzone ręcznie: pompa 5 000,00 zł (K_21 = 5 000,00 zł przy WDT z ustania), wyjazd 10.02.2027,
+# ustanie 10.03.2027 (obowiązek w dniu ustania, okres 2027-03). Zwykły WDT z 10.03 dałby okres 2027-04.
+
+
+def _wylaczenie(cfg, conn, *, data="2027-02-10", punkt="6", wartosc="5000,00", data_powrotu="",
+                opis="Pompa hydrauliczna", ilosc="1 szt."):
+    return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wylaczenie",
+        data=data,
+        kraj="DE",
+        wartosc=wartosc,
+        punkt=punkt,
+        data_powrotu=data_powrotu,
+        opis=opis,
+        ilosc=ilosc,
+    )
+
+
+def test_wylaczenie_bez_opisu_albo_ilosci_to_odmowa_bez_zapisu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="opisu towaru i jego ilości"):
+        _wylaczenie(cfg, conn, opis="  ")
+    with pytest.raises(NieprawidloweDaneError, match="opisu towaru i jego ilości"):
+        _wylaczenie(cfg, conn, ilosc="")
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
+def test_ustanie_wylaczenia_to_wdt_z_obowiazkiem_w_dniu_ustania(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn)
+    komunikat = uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+    assert komunikat == "Ustanie wyłączenia WEW/2027/0001: WDT WEW/2027/0002 z dnia 2027-03-10, okres 2027-03."
+    assert conn.execute(
+        "SELECT rodzaj, okres, podstawa, wylaczenie_id, k_21 FROM rejestr_vat_przemieszczenie ORDER BY id"
+    ).fetchall() == [
+        ("wylaczenie", "2027-02", "art. 13 ust. 4 pkt 6", None, None),
+        ("wdt", "2027-03", "art. 13 ust. 5", 1, "5000.00"),
+    ]
+    assert dane.zbierz(conn, "2027-03").k_21 == Decimal("5000.00")
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == "Brak otwartych wyłączeń z art. 13 ust. 4."
+
+
+def test_ustanie_po_powrocie_i_drugie_ustanie_to_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data_powrotu="2027-02-20")
+    with pytest.raises(NieprawidloweDaneError, match="ma już powrót"):
+        uslugi_rejestr_vat.ustanie_wylaczenia(
+            cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+
+    _wylaczenie(cfg, conn, data="2027-03-01")
+    uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0002", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="już zakończone"):
+        uslugi_rejestr_vat.ustanie_wylaczenia(
+            cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0002", na_dzien="2027-03-11", nr_vat_ue="DE123456789"
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 3
+
+
+def test_ustanie_pkt_8_po_24_miesiacach_to_odmowa_a_w_terminie_przechodzi(cfg_i_baza):
+    """Pkt 8 z wyjazdem 2.05.2026 trwa najwyżej do 2.05.2028. Ustanie 3.05.2028 to odmowa, 2.05.2028
+    (ostatni dzień terminu) to WDT z okresem 2028-05 i kwotą 3 000,00 zł."""
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data="2026-05-02", punkt="8", wartosc="3000,00")
+    with pytest.raises(NieprawidloweDaneError, match="24 miesiące, do 2028-05-02"):
+        uslugi_rejestr_vat.ustanie_wylaczenia(
+            cfg, conn, kontekst=_kontekst(), dowod="WEW/2026/0001", na_dzien="2028-05-03", nr_vat_ue="DE123456789"
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+
+    uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2026/0001", na_dzien="2028-05-02", nr_vat_ue="DE123456789"
+    )
+    assert conn.execute(
+        "SELECT okres, k_21 FROM rejestr_vat_przemieszczenie WHERE rodzaj = 'wdt'"
+    ).fetchall() == [("2028-05", "3000.00")]
+
+
+def test_powrot_wpisany_pozniej_zamyka_pozycje_na_liscie(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data="2027-03-01")
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == (
+        "WEW/2027/0001  wyjazd 2027-03-01  DE  5000.00 PLN  pkt 6  opis: Pompa hydrauliczna  ilość: 1 szt."
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nie może być wcześniejsza"):
+        uslugi_rejestr_vat.zamknij_wylaczenie(
+            conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-02-28"
+        )
+
+    komunikat = uslugi_rejestr_vat.zamknij_wylaczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-20"
+    )
+    assert komunikat == "Zapisano powrót towaru z wyłączenia WEW/2027/0001 z dnia 2027-03-20."
+    assert conn.execute("SELECT data_powrotu FROM rejestr_vat_przemieszczenie").fetchone() == ("2027-03-20",)
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == "Brak otwartych wyłączeń z art. 13 ust. 4."
+    with pytest.raises(NieprawidloweDaneError, match="ma już powrót"):
+        uslugi_rejestr_vat.zamknij_wylaczenie(
+            conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-25"
+        )
+
+
+def test_wylaczenie_z_zywym_ustaniem_nie_anuluje_sie_bez_wdt(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn)
+    uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="Najpierw anuluj ten WDT"):
+        uslugi_rejestr_vat.anuluj_przemieszczenie(
+            conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
+        )
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="pomyłka")
+    assert uslugi_rejestr_vat.otwarte_wylaczenia(conn).startswith("WEW/2027/0001  wyjazd 2027-02-10")
+    assert dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
+
+
+def test_cli_wylaczenie_opis_powrot_ustanie_i_lista(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wylaczenie", "--data", "2027-02-10", "--kraj", "DE",
+                             "--wartosc", "5000,00", "--punkt", "6", "--opis", "Pompa hydrauliczna",
+                             "--ilosc", "1 szt."]) == 0
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wylaczenie", "--data", "2027-02-11", "--kraj", "DE",
+                             "--wartosc", "900,00", "--punkt", "7"]) == 1
+    capsys.readouterr()
+
+    assert main(argumenty + ["wylaczenie", "otwarte"]) == 0
+    assert "WEW/2027/0001  wyjazd 2027-02-10  DE  5000.00 PLN  pkt 6" in capsys.readouterr().out
+    assert main(argumenty + ["wylaczenie", "powrot", "--dowod", "WEW/2027/0001", "--data", "2027-02-20"]) == 0
+    assert main(argumenty + ["wylaczenie", "ustanie", "--dowod", "WEW/2027/0001", "--data", "2027-03-10",
+                             "--nr-vat-ue", "DE123456789"]) == 1
+    assert "ma już powrót" in capsys.readouterr().out
+
+
+# --- Ewidencja call-off: adres magazynu, opis i ilość (uwaga R006#11) ----------------------
+
+
+def test_wysylka_call_off_bez_adresu_opisu_albo_ilosci_to_odmowa_bez_zapisu(tmp_path):
+    """Ewidencja z art. 109 ust. 11c odsyła do art. 54a ust. 1 rozporządzenia 282/2011: adres magazynu, opis
+    i ilość towaru. Brak którejkolwiek to odmowa bez wiersza i bez wartości domyślnej."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
+    try:
+        for brak in ("adres_magazynu", "opis", "ilosc"):
+            with pytest.raises(NieprawidloweDaneError, match="wymaga adresu magazynu, opisu i ilości towaru"):
+                _wysylka(cfg, conn, **{brak: ""})
+        assert _liczba(conn, "rejestr_vat_call_off") == 0
+    finally:
+        conn.close()
+
+
+def test_wysylka_call_off_zapisuje_adres_opis_i_ilosc(tmp_path):
+    """Wysyłka 15 000,00 zł z adresem, opisem i ilością zapisuje się w wierszu; kwota zostaje 15000.00."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
+    try:
+        id_wysylki = _wysylka(cfg, conn)
+        wiersz = conn.execute(
+            "SELECT adres_magazynu, opis, ilosc, wartosc FROM rejestr_vat_call_off WHERE id = ?", (id_wysylki,)
+        ).fetchone()
+        assert tuple(wiersz) == ("Lagerstrasse 1, 10115 Berlin", "pompy hydrauliczne", "120 sztuk", "15000.00")
+    finally:
+        conn.close()
+
+
+def test_cli_call_off_dodaj_bez_opisu_to_odmowa(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--ilosc", "120 sztuk"]) == 1
+    assert "wymaga adresu magazynu, opisu i ilości towaru" in capsys.readouterr().out

@@ -168,10 +168,12 @@ def przepisz_sciezki(
         ).fetchall()
         for rowid, wartosc in wiersze:
             tekst = _normalizuj(str(wartosc))
-            if _pod_korzeniem(tekst, na) is not None:
+            reszta = _pod_korzeniem(tekst, z)
+            # Wartość pod `na` liczy się jako już przepisana, chyba że leży też pod `z` i `z` jest głębiej
+            # niż `na` (wtedy `na` jest nadkatalogiem `z` i wiersz spod `z` trzeba przepisać).
+            if _pod_korzeniem(tekst, na) is not None and (reszta is None or _pod_korzeniem(z, na) is None):
                 juz_pod_celem += 1
                 continue
-            reszta = _pod_korzeniem(tekst, z)
             if reszta is None:
                 poza_repo += 1
                 if len(przyklady) < 5:

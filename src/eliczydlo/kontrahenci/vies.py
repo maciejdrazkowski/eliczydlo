@@ -7,6 +7,10 @@ system ją nadał, w wyniku jest numer referencyjny zapytania
 (`numer_referencyjny`) i to on, nie ekran, jest dowodem sprawdzenia —
 wynik zapisuje się do dziennika zdarzeń (`uslugi.kontrahenci.sprawdz_vies`).
 
+VIES nadaje numer referencyjny tylko wtedy, gdy zapytanie podaje
+pytającego (`requesterMemberStateCode`, `requesterNumber`), więc pytamy
+POST-em `check-vat-number` z NIP-em firmy jako pytającym.
+
 To pytanie o REJESTRACJĘ VAT UE, inne niż pytanie białej listy
 (krajowy status VAT) i niż GUS (nazwa, adres, REGON): kontrahent może
 mieć status VAT „Czynny” i jednocześnie nie być zarejestrowany do
@@ -28,11 +32,8 @@ from eliczydlo.bledy import NieprawidloweDaneError
 _BASE_URL = "https://ec.europa.eu/taxation_customs/vies/rest-api"
 _HTTP_TIMEOUT_S = 15.0
 
-#: Rozpoznane odpowiedzi VIES o numerze: dwie definitywne i próg między
-#: „numeru nie ma” a „nie udało się zapytać”. Wszystko poza nimi
-#: (limity zapytań, niedostępna usługa, timeout) trafia do `blad`.
-_UZYTKOWNIK_WAZNY = "VALID"
-_UZYTKOWNIK_NIEUZNANY = "INVALID"
+#: Państwo pytającego: firma programu jest polska, a jej NIP to numer VAT PL.
+_PANSTWO_PYTAJACEGO = "PL"
 
 #: Państwa członkowskie akceptowane w kodzie VAT — kody VIES, nie ISO:
 #: Grecja to EL (nie GR), a Irlandia Północna po brexicie to XI. Lista
@@ -86,7 +87,7 @@ class WynikVies:
             dowod = (
                 f"Numer referencyjny zapytania: {self.numer_referencyjny}"
                 if self.numer_referencyjny
-                else "Numer referencyjny: VIES nie nadał (dowód sprawdzenia: wpis w dzienniku zdarzeń)"
+                else "OSTRZEŻENIE: VIES nie nadał numeru referencyjnego, dowodem sprawdzenia jest wpis w dzienniku zdarzeń"
             )
             return (
                 f"{self.kod_vat} jest zarejestrowany jako podatnik VAT UE na dzień "
@@ -125,18 +126,35 @@ def rozloz_kod_vat(tekst: str) -> tuple[str, str]:
     return panstwo, numer
 
 
-def sprawdz(kod_vat: str, *, client: httpx.Client | None = None) -> WynikVies:
-    """Pyta VIES o numer VAT UE. Nigdy nie rzuca wyjątku z powodu błędu
-    sieci albo usługi — zwraca wynik z `blad`, jak biała lista. Zły
-    kod (`NieprawidloweDaneError`) wychodzi PRZED zapytaniem."""
+def sprawdz(kod_vat: str, *, nip_pytajacego: str, client: httpx.Client | None = None) -> WynikVies:
+    """Pyta VIES o numer VAT UE, podając NIP firmy jako pytającego, bo bez
+    niego VIES nie nadaje numeru referencyjnego. Brak NIP-u i zły kod
+    (`NieprawidloweDaneError`) wychodzą PRZED zapytaniem. Nigdy nie rzuca
+    wyjątku z powodu błędu sieci albo usługi — zwraca wynik z `blad`, jak
+    biała lista."""
     panstwo, numer = rozloz_kod_vat(kod_vat)
+    nip = "".join(znak for znak in nip_pytajacego if znak.isdigit())
+    if len(nip) != 10:
+        raise NieprawidloweDaneError(
+            "Brak NIP-u firmy: VIES nadaje numer referencyjny tylko przy podanym pytającym. "
+            "Uzupełnij NIP firmy w danych firmy.",
+            kod="kontrahenci.vies_brak_nip_firmy",
+        )
 
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        # Ścieżka REST VIES: `/ms/{państwo}/vat/{numer}` — segment `vat`
-        # jest częścią kontraktu, jego brak daje 404 brzegu, nie odpowiedź.
-        odpowiedz = http.get(f"{_BASE_URL}/ms/{panstwo}/vat/{numer}")
+        # Ścieżka REST VIES `check-vat-number`: tylko POST przyjmuje pytającego
+        # (`requesterMemberStateCode`, `requesterNumber`), od którego zależy numer referencyjny.
+        odpowiedz = http.post(
+            f"{_BASE_URL}/check-vat-number",
+            json={
+                "countryCode": panstwo,
+                "vatNumber": numer,
+                "requesterMemberStateCode": _PANSTWO_PYTAJACEGO,
+                "requesterNumber": nip,
+            },
+        )
         odpowiedz.raise_for_status()
         dane = odpowiedz.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -148,26 +166,23 @@ def sprawdz(kod_vat: str, *, client: httpx.Client | None = None) -> WynikVies:
     if not isinstance(dane, dict):
         return WynikVies(kod_panstwa=panstwo, vat=numer, wazny=None, blad="odpowiedź VIES bez treści JSON")
 
-    blad_uslugi = dane.get("error")
-    if blad_uslugi:
+    # Odmowa usługi (limit, zły wniosek) przychodzi jako `actionSucceed: false` z listą `errorWrappers`.
+    if dane.get("actionSucceed") is False:
+        kody = [str(w.get("error", "")) for w in dane.get("errorWrappers") or [] if isinstance(w, dict)]
         return WynikVies(
             kod_panstwa=panstwo,
             vat=numer,
             wazny=None,
-            blad=f"VIES: {blad_uslugi}" if isinstance(blad_uslugi, str) else f"VIES: {blad_uslugi!r}",
+            blad=f"VIES: {', '.join(kody) or 'usługa odrzuciła zapytanie'}",
         )
 
-    status = dane.get("userError")
-    if status == _UZYTKOWNIK_WAZNY:
-        wazny: bool | None = True
-    elif status == _UZYTKOWNIK_NIEUZNANY:
-        wazny = False
-    else:
+    wazny = dane.get("valid")
+    if not isinstance(wazny, bool):
         return WynikVies(
             kod_panstwa=panstwo,
             vat=numer,
             wazny=None,
-            blad=f"VIES nie dał odpowiedzi o numerze (status {status or 'pusty'})",
+            blad="VIES nie dał odpowiedzi o numerze (brak pola valid)",
         )
 
     return WynikVies(

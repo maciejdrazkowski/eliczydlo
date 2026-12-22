@@ -54,6 +54,17 @@ def test_zmiana_stawki_na_2027_z_wiersza_polecen(repo, capsys):
     )
     assert kod == 0
     assert "Ustalono stawkę 0.20 dla składnika id=1 za 2027 rok" in capsys.readouterr().out
+    # Skutek w bazie, nie tylko komunikat: wiersz za 2027 z przypadkiem i stawką z wiersza poleceń.
+    from eliczydlo.core import db
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersze = conn.execute(
+            "SELECT srodek_trwaly_id, rok, stawka, podstawa FROM srodek_stawka_roku WHERE rok = 2027"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(1, 2027, "0.20", "szybki_postep")]
 
 
 def test_zmiana_za_2026_z_wiersza_polecen_jest_odmowa(repo, capsys):

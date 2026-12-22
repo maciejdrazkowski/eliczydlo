@@ -15,6 +15,7 @@ zrzutów.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 import sqlite3
@@ -153,29 +154,87 @@ def test_zrodla_skryptow_bez_branzy_budowlanej(nazwa_pliku: str) -> None:
     assert ZAKAZANE_SLOWA.findall(tekst) == []
 
 
+#: Zmienne `ELICZYDLO_*`, które skrypt ustawia na ścieżkę w piaskownicy. Sprawdzane przez AST
+#: (`test_zmienne_env_ustawiaja_sie_na_piaskownice_w_kodzie`), bo podnapis trafia też w odczyt
+#: zmiennej (`os.environ[...]` po prawej stronie) albo w komentarz.
+PIASKOWNICA_ZMIENNE: dict[str, tuple[str, ...]] = {
+    "zrzuty_gui.py": ("ELICZYDLO_CONFIG", "ELICZYDLO_REJESTR"),
+    "zrzuty_gui_zdalne.py": ("ELICZYDLO_CONFIG", "ELICZYDLO_REJESTR"),
+    "zrzuty_strony.py": ("ELICZYDLO_REJESTR",),
+}
+
+
 @pytest.mark.parametrize(
     ("nazwa_pliku", "wymagane"),
     [
-        (
-            "zrzuty_gui.py",
-            ('os.environ["ELICZYDLO_CONFIG"]', 'os.environ["ELICZYDLO_REJESTR"]', "_zrzuty_dane"),
-        ),
-        (
-            "zrzuty_gui_zdalne.py",
-            ('os.environ["ELICZYDLO_CONFIG"]', 'os.environ["ELICZYDLO_REJESTR"]'),
-        ),
-        ("zrzuty_strony.py", ('os.environ["ELICZYDLO_REJESTR"]', "config_piaskownicy", "zasiej")),
-        ("zrzuty_gui_spolka.py", ("zaloz_podmiot(", "_zrzuty_dane.NIP_SPOLKI")),
+        ("zrzuty_gui.py", ("_zrzuty_dane",)),
+        ("zrzuty_gui_zdalne.py", ()),
+        ("zrzuty_strony.py", ("config_piaskownicy", "zasiej")),
+        ("zrzuty_gui_spolka.py", ("_zrzuty_dane.NIP_SPOLKI",)),
     ],
 )
 def test_skrypty_pracuja_na_piaskownicy(nazwa_pliku: str, wymagane: tuple[str, ...]) -> None:
     """Okno i strona biorą config, rejestr i bazę wyłącznie z piaskownicy:
     zmienne `ELICZYDLO_*` albo jawne ścieżki piaskownicy, nigdy kopia
-    prawdziwej bazy."""
+    prawdziwej bazy. Przypisania zmiennych i `rejestr=` sprawdza test AST niżej."""
     tekst = (KATALOG_SKRYPTOW / nazwa_pliku).read_text(encoding="utf-8")
     for fragment in wymagane:
         assert fragment in tekst, (nazwa_pliku, fragment)
     assert "shutil.copy" not in tekst, nazwa_pliku
+
+
+def _drzewo_skryptu(nazwa_pliku: str) -> ast.Module:
+    return ast.parse((KATALOG_SKRYPTOW / nazwa_pliku).read_text(encoding="utf-8"))
+
+
+def _przypisania_environ(drzewo: ast.Module) -> dict[str, ast.expr]:
+    """Klucz i wyrażenie z przypisań `os.environ["..."] = wyrażenie` w całym pliku."""
+    wynik: dict[str, ast.expr] = {}
+    for wezel in ast.walk(drzewo):
+        if not isinstance(wezel, ast.Assign) or len(wezel.targets) != 1:
+            continue
+        cel = wezel.targets[0]
+        if (
+            isinstance(cel, ast.Subscript)
+            and isinstance(cel.value, ast.Attribute)
+            and cel.value.attr == "environ"
+            and isinstance(cel.value.value, ast.Name)
+            and cel.value.value.id == "os"
+            and isinstance(cel.slice, ast.Constant)
+            and isinstance(cel.slice.value, str)
+        ):
+            wynik[cel.slice.value] = wezel.value
+    return wynik
+
+
+def _nazwy_w_wyrazeniu(wyrazenie: ast.AST) -> set[str]:
+    return {wezel.id for wezel in ast.walk(wyrazenie) if isinstance(wezel, ast.Name)}
+
+
+@pytest.mark.parametrize("nazwa_pliku", sorted(PIASKOWNICA_ZMIENNE))
+def test_zmienne_env_ustawiaja_sie_na_piaskownice_w_kodzie(nazwa_pliku: str) -> None:
+    """Samo napisanie `os.environ[...]` nie wystarcza: przypisanie musi istnieć i wskazywać
+    `PIASKOWNICA`. Usunięcie linii przypisania wywraca test, nawet gdy odczyt zmiennej zostaje."""
+    przypisane = _przypisania_environ(_drzewo_skryptu(nazwa_pliku))
+    for zmienna in PIASKOWNICA_ZMIENNE[nazwa_pliku]:
+        assert zmienna in przypisane, (nazwa_pliku, zmienna)
+        assert "PIASKOWNICA" in _nazwy_w_wyrazeniu(przypisane[zmienna]), (nazwa_pliku, zmienna)
+
+
+def test_zaloz_podmiot_spolki_dostaje_rejestr_z_piaskownicy() -> None:
+    """Skrypt spółki nie ustawia zmiennych `ELICZYDLO_*`, więc jedyną ochroną przed zapisem do
+    prawdziwego rejestru jest argument `rejestr=` w wywołaniu `zaloz_podmiot`."""
+    wywolania = [
+        wezel
+        for wezel in ast.walk(_drzewo_skryptu("zrzuty_gui_spolka.py"))
+        if isinstance(wezel, ast.Call)
+        and isinstance(wezel.func, ast.Attribute)
+        and wezel.func.attr == "zaloz_podmiot"
+    ]
+    assert len(wywolania) == 1
+    rejestr = {slowo.arg: slowo.value for slowo in wywolania[0].keywords}.get("rejestr")
+    assert rejestr is not None
+    assert "PIASKOWNICA" in _nazwy_w_wyrazeniu(rejestr)
 
 
 def test_config_piaskownicy_przestawia_sciezki_i_zdejmuje_tryb_serwera(

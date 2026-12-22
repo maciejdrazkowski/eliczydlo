@@ -85,7 +85,7 @@ def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
         w.zaliczki_nalezne_wczesniej,
     ):
         assert kwota(wartosc) in tekst
-    assert f"Zaliczka do zapłaty za {OKRES}: {kwota_do_przelewu(w.zaliczka_biezaca)} zł" in tekst
+    assert f"Zaliczka do zapłaty za {OKRES}: {kwota_do_przelewu(w.zaliczka_do_zaplaty)} zł" in tekst
     assert zaliczka.skladki_spoleczne_wyjasnienie in tekst and zaliczka.zastrzezenie_zaliczki in tekst
     # Kwoty z usług (napisy `*` i liczby `*_dec`): strona formatuje liczby sama (separator tysięcy).
     assert f"Do zapłaty razem: {kwota_lub_tekst(platnosci.do_zaplaty_razem_dec, platnosci.do_zaplaty_razem)}" in tekst
