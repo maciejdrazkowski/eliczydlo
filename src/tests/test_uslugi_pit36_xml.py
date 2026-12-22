@@ -840,3 +840,47 @@ def test_zapis_pit36_z_kontekstem_innego_podmiotu_odmawia_bez_wpisu(jdg):
         )
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'dane_pit36_zapisane'").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
+
+
+_MALZONEK_PIT36 = dict(
+    malzonek_nip="80010100109", malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+    malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+    malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+)
+
+
+def test_wyczyszczenie_pol_malzonka_przy_zapisanym_sposobie_to_rozliczenie_indywidualne(jdg):
+    """Małżonek zapisany ze sposobem „kwartalne”. Użytkownik czyści osiem pól, a lista sposobu nadal pokazuje zapisaną
+    wartość, więc formularz wysyła „kwartalne” z powrotem. To rozliczenie indywidualne: małżonka w zeznaniu nie ma,
+    a opis mówi „Rozliczenie indywidualne.”. Zapis nie jest odmową."""
+    cfg, conn = jdg
+    kontekst = kontekst_testowy(reason="małżonek PIT-36")
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, 2026, kontekst=kontekst, **_ADRES_PIT36, **_MALZONEK_PIT36, malzonek_sposob_zaliczek="kwartalne"
+    )
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, 2026, kontekst=kontekst, **_ADRES_PIT36, malzonek_sposob_zaliczek="kwartalne"
+    )
+    assert "malzonek_nip" not in uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)
+    assert "Rozliczenie indywidualne." in uslugi_podatki.opis_dane_pit36(cfg, conn, 2026)
+    assert conn.execute(
+        "SELECT malzonek_identyfikator, malzonek_sposob_zaliczek FROM zeznanie_pit36_dane WHERE rok = 2026"
+    ).fetchone() == (None, None)
+
+
+def test_sposob_inny_niz_zapisany_bez_malzonka_nadal_odmawia(jdg):
+    """Małżonek zapisany ze sposobem „kwartalne”. Pola puste, a sposób „miesieczne” (inny niż zapisany) to odmowa:
+    program nie zgaduje, że podatnik chce zostawić małżonka bez danych. Zapisany wiersz zostaje bez zmian."""
+    cfg, conn = jdg
+    kontekst = kontekst_testowy(reason="małżonek PIT-36")
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, 2026, kontekst=kontekst, **_ADRES_PIT36, **_MALZONEK_PIT36, malzonek_sposob_zaliczek="kwartalne"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            cfg, conn, 2026, kontekst=kontekst, **_ADRES_PIT36, malzonek_sposob_zaliczek="miesieczne"
+        )
+    assert blad.value.kod == "podatki.pit36_malzonek_niepelny"
+    assert conn.execute(
+        "SELECT malzonek_identyfikator IS NOT NULL, malzonek_sposob_zaliczek FROM zeznanie_pit36_dane WHERE rok = 2026"
+    ).fetchone() == (1, "kwartalne")

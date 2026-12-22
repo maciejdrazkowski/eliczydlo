@@ -5599,11 +5599,15 @@ def zapisz_dane_pit36_z_napisow(
             skladki_spoleczne=parsuj_kwote(malzonek_skladki_spoleczne),
             sposob_zaliczek=sposob,
         )
-    elif malzonek_sposob_zaliczek.strip():
-        raise NieprawidloweDaneError(
-            "Sposób wpłacania zaliczek małżonka podano bez danych małżonka. Wpisz dane małżonka albo zostaw pole puste.",
-            kod="podatki.pit36_malzonek_niepelny",
-        )
+    else:
+        # Lista sposobu zaliczek pokazuje zapisaną wartość, więc po wyczyszczeniu pól małżonka wraca ona w formularzu.
+        # Ta sama wartość to rozliczenie indywidualne (wszystkie pola puste), a inna bez danych małżonka to odmowa.
+        sposob_bez_malzonka = malzonek_sposob_zaliczek.strip()
+        if sposob_bez_malzonka and sposob_bez_malzonka != pit36_dane.zapisany_sposob_malzonka(conn, rok):
+            raise NieprawidloweDaneError(
+                "Sposób wpłacania zaliczek małżonka podano bez danych małżonka. Wpisz dane małżonka albo zostaw pole puste.",
+                kod="podatki.pit36_malzonek_niepelny",
+            )
     adres = pit36_xml.AdresPolski(
         wojewodztwo=wojewodztwo.strip(),
         powiat=powiat.strip(),
