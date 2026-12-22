@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Estoński CIT: pola każdego formularza mają identyfikatory z jego własnym prefiksem. Etykieta przy polu „Kwota w pełnych zł” i przy innych polach wskazuje teraz pole swojego formularza, a nie pierwsze pole o tym samym numerze.
 - Korespondencja z urzędem: pola każdego formularza mają identyfikatory z jego własnym prefiksem. Etykieta wskazuje teraz pole swojego formularza, a nie pierwsze pole o tym samym numerze na stronie.
 - Profil podatkowy: formularz dodania profilu ma zaznaczone „miesięcznie” przy wpłatach ryczałtu, jak okno i CLI. Przed zmianą pole było puste i wymagało wyboru, nawet przy skali albo podatku liniowym.
 - Profil ubezpieczeniowy: sekcja „Usuń błędnie zapisaną ulgę” pojawia się tylko wtedy, gdy osoba ma ulgi do usunięcia. Przy zerze ulg nie ma pustego wyboru, który wysyłał formularz bez numeru ulgi.
