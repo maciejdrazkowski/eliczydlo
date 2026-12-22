@@ -136,7 +136,7 @@ from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
+from eliczydlo.rejestr_vat.import_uslug import BEZ_NUMERU, klasyfikuj_dostawce, kol5_bez_numeru
 
 #: targetNamespace `JPK_PKPiR(3).xsd` — INNY niż `JPK_V7M(3)_schemat.xsd`
 #: (v7m: "http://crd.gov.pl/wzor/2025/12/19/14090/"). Nie kopiować stałej
@@ -345,8 +345,8 @@ def _zakup_poza_ksef(
     if rekord is None or rekord[0] != "poza_ksef" or rekord[1] == "PL":
         return None
     # Usługodawca zapisany z wpisem BRAK nie ma numeru: kol. 5 to sam kod kraju, więc K_4A/K_4B się nie wypisują.
-    if rekord[2] == "BRAK":
-        kol5 = rekord[1]
+    if rekord[2] == BEZ_NUMERU:
+        kol5 = kol5_bez_numeru(rekord[1])
     else:
         # Kod kraju ISO (GR dla Grecji), a nie prefiks VAT UE (EL): K_4A przyjmuje tylko słownik kodów kraju.
         dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
