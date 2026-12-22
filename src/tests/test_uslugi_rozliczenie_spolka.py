@@ -704,6 +704,8 @@ def test_kwartalnik_spolki_we_wrzesniu_wplata_za_kwartal_z_kwota_terminem_i_tytu
     JPK-V7K za III kwartał (26K03). W miesiącu 3 zostaje tylko ostrzeżenie o 12
     miesiącach, bo wpłata jest już zobowiązaniem tego miesiąca."""
     conn = spolka_kwartalna.conn
+    # Nadwyżka za wrzesień wpisana przez człowieka (zero): bez niej VAT za kwartał nie ma kwoty.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-09", "0", kontekst=kontekst_testowy("wpłata za kwartał"))
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
 
