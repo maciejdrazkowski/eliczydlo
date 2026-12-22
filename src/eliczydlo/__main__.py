@@ -15346,8 +15346,11 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
         # Kwota należności i „nie określa” zostają jak były, gdy opcji nie podano i rodzaj się nie zmienił.
+        # Flaga „nie określa” mówi, że umowa nie ma kwoty, więc stara kwota nie idzie dalej do zapisu.
         kwota = args.kwota_naleznosci or (
-            f"{umowa.kwota_naleznosci:.2f}" if ten_sam and umowa.kwota_naleznosci is not None else None
+            f"{umowa.kwota_naleznosci:.2f}"
+            if ten_sam and umowa.kwota_naleznosci is not None and not args.umowa_nie_okresla_kwoty
+            else None
         )
         nie_okresla = args.umowa_nie_okresla_kwoty or (
             ten_sam and umowa.nie_okresla_kwoty and args.kwota_naleznosci is None

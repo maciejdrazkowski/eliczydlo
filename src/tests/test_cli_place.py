@@ -200,6 +200,22 @@ def test_umowa_skoryguj_bez_opcji_zostawia_reszte_pol(repo, monkeypatch):
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, "1/2", 1, 3, "011000", "podwyzszone")]
 
 
+def test_umowa_skoryguj_nie_okresla_kwoty_kasuje_stara_kwote_a_bez_flagi_ja_zostawia(repo, monkeypatch):
+    """Umowa zlecenia z kwotą 200,00. Flaga `--umowa-nie-okresla-kwoty` mówi, że umowa kwoty nie ma, więc stara
+    kwota nie idzie dalej (inaczej usługa odmówiłaby: kwota i „nie określa” naraz). Bez flagi kwota zostaje."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--kwota-naleznosci", "200,00",
+    ) == 0
+    sql = "SELECT kwota_naleznosci, nie_okresla_kwoty, kup FROM umowa_placowa"
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--kup", "brak") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [("200.00", None, "brak")]
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--umowa-nie-okresla-kwoty") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, 1, "brak")]
+
+
 def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
