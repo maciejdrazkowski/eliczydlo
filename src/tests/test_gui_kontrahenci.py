@@ -994,6 +994,10 @@ def test_historia_rachunku_pokazuje_wpisy_z_request_id_i_stanem(
         watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
         data_sprawdzenia="2026-08-01", przypisany=1, request_id=_REQUEST_ID,
     )
+    _zapisz_weryfikacje(
+        watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
+        data_sprawdzenia="2026-09-01", przypisany=None, blad="MF niedostępne",
+    )
 
     ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
@@ -1013,12 +1017,12 @@ def test_historia_rachunku_pokazuje_wpisy_z_request_id_i_stanem(
         ekran._przycisk_historia_rachunku.click()
 
     assert len(komunikaty) == 1
-    tresc = komunikaty[0]
-    assert "2026-08-01" in tresc
-    assert "w wykazie (zweryfikowany)" in tresc
-    assert "2026-07-01" in tresc
-    assert "POZA wykazem" in tresc
-    assert _REQUEST_ID in tresc
+    linie = komunikaty[0].splitlines()
+    # Każdy wpis to cała linia (data, stan, powód), a nie podciąg: odwrócenie stanu albo gałąź błędu muszą być widoczne.
+    assert "2026-07-01  POZA wykazem" in linie
+    assert "2026-08-01  w wykazie (zweryfikowany)" in linie
+    assert "2026-09-01  BŁĄD zapytania: MF niedostępne" in linie
+    assert f"    request_id: {_REQUEST_ID}" in linie
 
 
 def test_pokaz_historie_rachunku_pusta_pokazuje_komunikat(qtbot, watek_gotowy, monkeypatch):
