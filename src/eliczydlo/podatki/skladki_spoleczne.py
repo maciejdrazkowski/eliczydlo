@@ -132,7 +132,10 @@ class SkladkiSpoleczne:
     (art. 20 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
     Fundusz Solidarnościowy (blok VII DRA, art. 259–261 ustawy o rynku
     pracy), `fgsp` — na FGŚP (dla przedsiębiorcy bez pracowników zawsze
-    0,00, art. 9–10 ustawy o ochronie roszczeń pracowniczych)."""
+    0,00, art. 9–10 ustawy o ochronie roszczeń pracowniczych). `fp_fs` jest
+    `None`, gdy FP albo FS się należy, a rejestr nie ma stawki na ten rok: kwota
+    jest wtedy nieznana, nie zero. Odmowę niesie `odmowa_fp_fs`, a zgłasza ją
+    dopiero `fp_fs_kwota`, czyli miejsce, które tej kwoty potrzebuje."""
 
     #: Postać kanoniczna okresu (sześć cyfr), np. '057000'.
     kod_tytulu: str
@@ -143,7 +146,9 @@ class SkladkiSpoleczne:
     rentowe: Decimal
     chorobowe: Decimal
     wypadkowe: Decimal
-    fp_fs: Decimal = Decimal("0.00")
+    fp_fs: Decimal | None = Decimal("0.00")
+    #: Odmowa rejestru za FP albo FS na rok; ustawiona dokładnie wtedy, gdy `fp_fs` jest `None`.
+    odmowa_fp_fs: PodatkiError | None = None
     fgsp: Decimal = Decimal("0.00")
     #: Część kwot należnych finansowana z budżetu za wakacje składkowe (art. 16 ust. 4a).
     budzet_emerytalne: Decimal = Decimal("0.00")
@@ -189,10 +194,19 @@ class SkladkiSpoleczne:
         return nalezne - self.budzet_suma
 
     @property
+    def fp_fs_kwota(self) -> Decimal:
+        """FP i FS za miesiąc jako kwota. Gdy stawki na rok nie ma w rejestrze, zgłasza tę samą odmowę,
+        którą rejestr zgłaszał przy liczeniu; kwota jest nieznana, nie zero."""
+        if self.fp_fs is None:
+            assert self.odmowa_fp_fs is not None
+            raise self.odmowa_fp_fs
+        return self.fp_fs
+
+    @property
     def suma_do_zaplaty(self) -> Decimal:
         """Składki społeczne i FP/FS w IX.02 DRA: IV.37 + VII.03 (FGŚP = 0,00);
-        zdrowotna dochodzi w `uslugi.zus`."""
-        return self.suma + self.fp_fs + self.fgsp
+        zdrowotna dochodzi w `uslugi.zus`. Przy nieznanym FP odmawia (`fp_fs_kwota`)."""
+        return self.suma + self.fp_fs_kwota + self.fgsp
 
 
 def _zlote_bez_skladki(kod_tytulu: str) -> SkladkiSpoleczne:
@@ -845,6 +859,11 @@ def _plec_i_urodzenie(pesel: str) -> tuple[str, date]:
     return plec, urodzenie
 
 
+class _BrakStawkiFpFs(PodatkiError):
+    """Stawki FP albo FS nie ma w rejestrze na rok, bo ustawa budżetowa jeszcze nie weszła w życie.
+    Nie przerywa liczenia składek: `_z_fp_fs` zostawia kwotę FP nieznaną, a odmowę zgłasza `fp_fs_kwota`."""
+
+
 def _skladka_fp_fs(
     conn: sqlite3.Connection,
     podstawa: Decimal,
@@ -857,7 +876,7 @@ def _skladka_fp_fs(
     mężczyźni 60+ — wiek na pierwszy dzień miesiąca) i stawkami z ustawy
     budżetowej (`FP_STAWKA` + `FS_STAWKA`, liczone jedną kwotą sumy stóp —
     art. 5 ust. 2 ustawy o Funduszu Solidarnościowym; rok bez ustawy
-    budżetowej → odmowa).
+    budżetowej → `_BrakStawkiFpFs`, który `_z_fp_fs` zamienia w kwotę nieznaną).
     Próg minimalnego wynagrodzenia (art. 259 ust. 1 „w przeliczeniu na miesiąc”)
     sprawdza `podstawa_miesieczna`, gdy podano: za część miesiąca to podstawa
     zadeklarowana, a kwota schodzi od `podstawa` proporcjonalnie. Podstawa niższa od
@@ -878,9 +897,30 @@ def _skladka_fp_fs(
         (poczatek.month, poczatek.day) < (urodzenie.month, urodzenie.day)
     ) >= (55 if plec == "kobieta" else 60):
         return Decimal("0.00")
-    stawka_fp = rejestr_regul.wartosc(rejestr_regul.FP_STAWKA, poczatek)
-    stawka_fs = rejestr_regul.wartosc(rejestr_regul.FS_STAWKA, poczatek)
+    try:
+        stawka_fp = rejestr_regul.wartosc(rejestr_regul.FP_STAWKA, poczatek)
+        stawka_fs = rejestr_regul.wartosc(rejestr_regul.FS_STAWKA, poczatek)
+    except PodatkiError as brak:
+        raise _BrakStawkiFpFs(str(brak), kod=brak.kod) from brak
     return _kwota_skladki(podstawa, stawka_fp + stawka_fs)
+
+
+def _z_fp_fs(
+    wynik: SkladkiSpoleczne,
+    conn: sqlite3.Connection,
+    podstawa: Decimal,
+    poczatek: date,
+    *,
+    podstawa_miesieczna: Decimal | None = None,
+) -> SkladkiSpoleczne:
+    """Dokłada FP i FS do wyniku miesiąca. Brak stawki na rok zostawia kwotę nieznaną (`fp_fs` None),
+    a odmowę zgłasza miejsce, które kwoty potrzebuje. Próg minimalnego wynagrodzenia, PESEL i próg wieku
+    nadal odmawiają od razu, bo od nich zależy, czy FP w ogóle się należy."""
+    try:
+        fp_fs = _skladka_fp_fs(conn, podstawa, poczatek, podstawa_miesieczna=podstawa_miesieczna)
+    except _BrakStawkiFpFs as brak:
+        return replace(wynik, fp_fs=None, odmowa_fp_fs=brak)
+    return replace(wynik, fp_fs=fp_fs, odmowa_fp_fs=None)
 
 
 def _miesiace_w_zakresie(
@@ -1583,13 +1623,9 @@ def _skladki_miesiaca_bez_limitu(
             poczatek,
             chorobowe_oplacana=chorobowe_oplacana,
         )
-        wynik = replace(
-            wynik,
-            fp_fs=_skladka_fp_fs(
-                conn, podstawa, poczatek, podstawa_miesieczna=podstawa_zadeklarowana
-            ),
+        return _z_fp_fs(
+            wynik, conn, podstawa, poczatek, podstawa_miesieczna=podstawa_zadeklarowana
         )
-        return wynik
 
     if tryb == KOD_WSPOLPRACUJACY:
         raise PodatkiError(
@@ -1680,14 +1716,12 @@ def _skladki_miesiaca_bez_limitu(
         wynik = _kwoty_preferencyjne(
             conn, okres, poczatek, dni_podlegania, dni_miesiaca, miesiac
         )
-        return replace(
+        return _z_fp_fs(
             wynik,
-            fp_fs=_skladka_fp_fs(
-                conn,
-                wynik.podstawa,
-                poczatek,
-                podstawa_miesieczna=Decimal(str(okres.podstawa_deklarowana)),
-            ),
+            conn,
+            wynik.podstawa,
+            poczatek,
+            podstawa_miesieczna=Decimal(str(okres.podstawa_deklarowana)),
         )
 
     if tryb in KOD_MALY_ZUS_PLUS:
@@ -1738,7 +1772,7 @@ def _skladki_miesiaca_bez_limitu(
             poczatek,
             chorobowe_oplacana=chorobowe_oplacana,
         )
-        wynik = replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+        wynik = _z_fp_fs(wynik, conn, podstawa, poczatek)
         if wakacje:
             # Art. 18d: za miesiąc wakacji podstawą jest ta sama podstawa z art. 18c.
             return _na_budzet_panstwa(wynik)
@@ -1782,7 +1816,7 @@ def _skladki_wspolnika(
         poczatek,
         chorobowe_oplacana=chorobowa,
     )
-    return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+    return _z_fp_fs(wynik, conn, podstawa, poczatek)
 def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:
     """Zwolnienie z art. 17a przysługuje za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.).
     Zapis odmawia drugiego miesiąca, ale wpisy sprzed tej kontroli mogą go mieć. Program nie wybiera, który
@@ -1835,6 +1869,7 @@ def _na_budzet_panstwa(wynik: SkladkiSpoleczne) -> SkladkiSpoleczne:
     return replace(
         wynik,
         fp_fs=Decimal("0.00"),
+        odmowa_fp_fs=None,
         budzet_emerytalne=wynik.emerytalne,
         budzet_rentowe=wynik.rentowe,
         budzet_chorobowe=wynik.chorobowe,
