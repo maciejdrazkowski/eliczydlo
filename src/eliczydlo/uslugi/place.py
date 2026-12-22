@@ -2621,7 +2621,7 @@ def _licz_pozycje(
         else:
             wynik = wylicz(pit2=False, bez_zaliczki=False)
 
-    if wynik.netto < Decimal("0") and przychod_ppk_po_ustaniu:
+    if wynik.netto < Decimal("0") and przychod_ppk_po_ustaniu and umowa.obowiazuje_do is not None:
         # Płatnik wpłaca zaliczkę z własnych środków, a ujemne netto staje się należnością od uczestnika.
         # Bez wyraźnego potwierdzenia pozycji nie zapisuje się, bo program nie zgaduje, kto ma tę kwotę zapłacić.
         if not potwierdz_naleznosc_ppk:
