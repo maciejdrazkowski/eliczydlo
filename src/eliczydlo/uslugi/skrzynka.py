@@ -2181,7 +2181,7 @@ def _wplata_za_okres(
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
-        return "kwartalna", f"{zaliczka} za kwartał"
+        return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
     return "miesieczna", f"{zaliczka} za poprzedni miesiąc"
 
 

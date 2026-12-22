@@ -392,7 +392,7 @@ def test_liniowy_z_kwartalnymi_zaliczkami_ma_wplate_za_kwartal_a_nie_miesieczna(
     opisy = _pary(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 5, 1)))
 
     # Zaliczka za II kwartał 2027 (okres do 30.06) płatna 20.07.2027; za I kwartał upłynęła 20.04.
-    assert (date(2027, 7, 20), "Zaliczka PIT-36L za kwartał") in opisy
+    assert (date(2027, 7, 20), "Zaliczka PIT-36L za II kwartał 2027") in opisy
     assert not any(opis == "Zaliczka PIT-36L za poprzedni miesiąc" for _, opis in opisy)
 
 
@@ -425,7 +425,7 @@ def test_koniec_w_maju_zaliczka_za_niepelny_kwartal_ma_termin_20_lipca(tmp_path,
 
     opisy = _pary(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 15)))
 
-    assert (date(2026, 7, 20), "Zaliczka PIT-36L za kwartał") in opisy
+    assert (date(2026, 7, 20), "Zaliczka PIT-36L za II kwartał 2026") in opisy
     assert not any(data == date(2026, 6, 20) and "PIT-36L" in opis for data, opis in opisy)
 
 
