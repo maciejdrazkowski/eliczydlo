@@ -75,6 +75,7 @@ _KOLUMNY_PODSTAWY = ("k_10", "k_11", "k_13", "k_15", "k_17", "k_19", "k_21", "k_
 _KOLUMNY_PODSTAWY_JPK = _KOLUMNY_PODSTAWY + ("k_27", "k_29", "k_31")
 _KOLUMNY_IMPORT_USLUG = ("k_27", "k_28", "k_29", "k_30")
 _KOLUMNY_ART17 = ("k_31", "k_32")
+_KOLUMNY_NABYCIA_TOWAROW = ("k_23", "k_24", "k_25", "k_26")
 
 
 def _podstawa(wiersz: sqlite3.Row) -> Decimal:
@@ -432,6 +433,13 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             wyjasnienia.append(
                 f"dostawa z art. 17 ust. 1 pkt 5 ustawy o VAT {w.dowod_sprzedazy}: {netto} zł w JPK, "
                 "nie jest przychodem w KPiR — wyjaśnione."
+            )
+        elif any(k in w.kwoty for k in _KOLUMNY_NABYCIA_TOWAROW):
+            # WNT i import towarów są w ewidencji sprzedaży tylko jako nabycie (K_23-K_26): nie są przychodem w KPiR
+            # i nie wchodzą do `_netto_jpk`, więc nie mają czego uzgadniać.
+            wyjasnienia.append(
+                f"nabycie {w.dowod_sprzedazy} (WNT albo import towarów): nie jest przychodem w KPiR, "
+                "poza sumą JPK — wyjaśnione."
             )
         else:
             _niewyjasniona(

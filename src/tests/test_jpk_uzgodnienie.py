@@ -111,6 +111,31 @@ def test_zgodne_gdy_kpir_i_jpk_sie_pokrywaja(conn):
     assert raport.wyjasnienia == ()
 
 
+def test_wnt_w_miesiacu_nie_blokuje_zgodnosci_uzgodnienia(conn):
+    """Ręcznie: w październiku 2026 jest faktura sprzedaży 1000,00 zł netto w KPiR i WNT 1000,00 zł netto (230,00 zł
+    VAT) w rejestrze nabycia. Ewidencja sprzedaży niesie WNT tylko jako nabycie (K_23/K_24), więc suma JPK to 1000,00 zł,
+    KPiR 1000,00 zł, różnica 0,00 zł i raport zgodny. Przed poprawką wiersz WNT szedł do niewyjaśnionych (zgodne False)."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),))
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
+        "stawka_vat, podatek_pln) VALUES (?, 'WNT', 'DE', 'DE123456789', 'Dostawca Testowy GmbH', "
+        "'DE-FV/2026/9', '2026-10-10', '2026-10-10', 'PLN', '1000.00', NULL, NULL, '1000.00', '23', '230.00')",
+        (_OKRES,),
+    )
+    conn.commit()
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert not raport.niewyjasnione
+    assert raport.zgodne is True
+    assert any("nabycie DE-FV/2026/9" in linia for linia in raport.wyjasnienia)
+
+
 def test_sprzedaz_sme_bez_kwot_k_wyjasniona_w_uzgodnieniu(conn, tmp_path):
     # Ręcznie: KPiR ma 5 000,00 zł przychodu z faktury SME, a JPK nie ma jej w żadnej kolumnie K
     # (poza terytorium kraju bez prawa do odliczenia). Różnica to skutek zwolnienia, nie błąd.
