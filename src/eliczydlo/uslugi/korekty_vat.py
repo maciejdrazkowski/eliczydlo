@@ -2761,7 +2761,8 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         raise
     except faktury_odtworz.ZakupXmlError as blad:
         if blad.kod == "faktury.zakup_bez_xml":
-            return None
+            # Brak pliku to pozycja do wyjaśnień (`brak_xml`), a nie cicha pominięta faktura: przy `None` K_46 znikał bez śladu.
+            raise _BrakXmlZakupuError(str(blad)) from blad
         raise NieprawidloweDaneError(
             f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
             "90 dni (art. 89b ust. 1a), a program nie zgaduje.",
