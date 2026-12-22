@@ -111,6 +111,23 @@ def test_zal_z_zalacznikiem_15_odmawia_przed_kolejka(klient, csrf_sesji, ustawie
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
+def test_zal_data_wystawienia_w_innym_roku_niz_rok_serii_odmawia_przed_kolejka(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    """Data wystawienia 2027-01-02 przy roku serii 2026 odmawia 400 PRZED kolejką. Kontrola roku stoi przed rezerwacją
+    numeru w `wystaw`; bez niej odmowa padała dopiero w workerze, już po zleceniu zadania."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_wystawienia="2027-01-02")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "innym roku" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
 def test_zle_potwierdzenie_nie_zleca_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
     """Bez wpisanej frazy `WYSLIJ <ŚRODOWISKO> <NIP>` odmowa PRZED kolejką i bez zużycia tokenu."""
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=_formularz_zal(csrf_sesji, potwierdzenie="zle"))

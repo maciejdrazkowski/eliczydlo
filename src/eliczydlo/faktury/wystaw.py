@@ -512,7 +512,7 @@ def _sprawdz_sprzedaz_poza_zawieszeniem(
             kod="faktury.sprzedaz_w_zawieszeniu")
 
 
-def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
+def sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
     """Numer faktury niesie rok serii (FV/{rok}/N), a KSeF i katalog roku biorą go z numeru. Data wystawienia
     w innym roku niż wybrany rok przeniosłaby fakturę do złego roku, więc odmowa idzie przed rezerwacją numeru."""
     if dane.data_wystawienia.year != rok:
@@ -739,7 +739,7 @@ def wystaw(
             rodzaj_id=probe.nabywca.rodzaj_id, kod_kraju=probe.nabywca.kod_kraju, waluta=probe.waluta,
         )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
-    _sprawdz_rok_serii(probe, rok)
+    sprawdz_rok_serii(probe, rok)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,

@@ -933,9 +933,11 @@ def sprawdz_zaliczki_przed_numerem(
     *,
     nabywca_nip: str,
     probe: DaneFaktury,
+    rok: int,
 ) -> None:
     """Odmowy zaliczek, które `wystaw` zgłasza PRZED rezerwacją numeru (art. 106f ust. 3): zaliczka innego nabywcy,
-    już rozliczona, w innym stanie albo w innej walucie. Tylko odczyt, bez zapisu i bez numeru. `probe` to treść
+    już rozliczona, w innym stanie albo w innej walucie, oraz data wystawienia w innym roku niż rok serii.
+    Tylko odczyt, bez zapisu i bez numeru. `probe` to treść
     zbudowana z numerem o właściwym kształcie, tak jak w `wystaw`; tożsamość nabywcy ROZ czyta z niej, a nie z formularza."""
     faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     if seria == "ROZ":
@@ -946,6 +948,7 @@ def sprawdz_zaliczki_przed_numerem(
             kod_kraju=probe.nabywca.kod_kraju,
             waluta=probe.waluta,
         )
+    faktury_wystaw.sprawdz_rok_serii(probe, rok)
 
 
 def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) -> DaneZaliczki:

@@ -1272,6 +1272,7 @@ def sprawdz_zaliczke_z_formularza(
         przygotowana.zaliczki_ids,
         nabywca_nip=nabywca_nip,
         probe=probe,
+        rok=rok,
     )
 
 
