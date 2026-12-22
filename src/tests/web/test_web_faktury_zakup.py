@@ -2297,6 +2297,29 @@ def test_wycofanie_dostawy_art17_na_stronie_bez_dostawy_to_odmowa_bez_zapisu(
     assert "dostawą z art. 17" in odp.text
 
 
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Formularz trzyma jeden token, a o nowym zapisie decyduje skrót danych. Odmowa niczego nie zapisuje, więc
+    poprawione id z tym samym tokenem wykonuje się, a nie powtarza pierwszej odmowy."""
+    oznacz_profil_vat(baza_ksiegowa)
+    dane = {
+        **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17-0002"),
+        "faktura_id": "999",
+        "data_storna": "2026-11-03",
+        "powod": "pomyłka",
+    }
+
+    pierwsza = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
+    druga = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data={**dane, "faktura_id": "998"})
+
+    assert pierwsza.status_code == 400, pierwsza.text
+    assert druga.status_code == 400, druga.text
+    assert "id=998" in druga.text
+
+
 # --- wyłączenie z art. 13 ust. 4: powrót i ustanie (ta sama droga co okno i CLI) ----------------
 
 

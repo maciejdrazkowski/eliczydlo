@@ -823,7 +823,15 @@ def wycofaj_dostawe_art17(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wycofaj_dostawe_art17", token_operacji, wykonaj)
+        # Odmowy wycofania padają przed pierwszym zapisem (jedna transakcja), więc zwalniają token.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wycofaj_dostawe_art17",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Wycofanie dostawy z art. 17", wynik, stan)
 
 
