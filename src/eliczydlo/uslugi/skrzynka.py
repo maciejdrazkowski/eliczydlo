@@ -352,7 +352,7 @@ _KODY_POKRYTE_INDZIEJ = frozenset({"ksef_otwarta_proba"})
 
 
 def _pozycje_rozliczenia(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, z_brakami_konfiguracji: bool = True
 ) -> tuple[PozycjaSkrzynki, ...]:
     """`rozliczenie.Problem` przepisany na wiersz skrzynki. Podział na
     `Zablokowane` i `Do decyzji` idzie po `blokuje_*`, NIE po
@@ -393,21 +393,22 @@ def _pozycje_rozliczenia(
             )
         )
 
-    for brak in stan.braki_konfiguracji:
-        pozycje.append(
-            PozycjaSkrzynki(
-                identyfikator=f"konfiguracja:{_skrot(brak)}",
-                kategoria="Zablokowane",
-                waga="Wysoki",
-                tytul="Brakuje danych w config.toml",
-                zdanie=brak,
-                termin=None,
-                termin_tekst="",
-                zrodlo="JPK",
-                cel_nawigacji="Ustawienia firmy",
-                naprawa="Uzupełnij pole w config.toml i uruchom program ponownie.",
+    if z_brakami_konfiguracji:
+        for brak in stan.braki_konfiguracji:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"konfiguracja:{_skrot(brak)}",
+                    kategoria="Zablokowane",
+                    waga="Wysoki",
+                    tytul="Brakuje danych w config.toml",
+                    zdanie=brak,
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="JPK",
+                    cel_nawigacji="Ustawienia firmy",
+                    naprawa="Uzupełnij pole w config.toml i uruchom program ponownie.",
+                )
             )
-        )
     return tuple(pozycje)
 
 
@@ -421,7 +422,8 @@ def _pozycje_rozliczenia_wstecz(
     niezamkniętych miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany
     grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
     Miesiąc zamknięty pomija się: jego problemy nic już nie blokują. Wiersz wcześniejszego
-    miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi."""
+    miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi. Braki konfiguracji nie zależą od miesiąca,
+    więc wcześniejsze miesiące dokładają tylko swoje problemy; braki z bieżącego miesiąca już są w pozycjach."""
     pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
     if jawny:
         return tuple(pozycje)
@@ -432,7 +434,7 @@ def _pozycje_rozliczenia_wstecz(
             continue
         pozycje.extend(
             replace(p, tytul=f"{p.tytul} ({miesiac})")
-            for p in _pozycje_rozliczenia(cfg, conn, miesiac)
+            for p in _pozycje_rozliczenia(cfg, conn, miesiac, z_brakami_konfiguracji=False)
         )
     return tuple(pozycje)
 
