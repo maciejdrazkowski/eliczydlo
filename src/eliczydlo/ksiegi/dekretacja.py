@@ -311,6 +311,44 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             ),
         ),
     ),
+    # Zaliczka zapłacona dostawcy (ZAL zakupu). Konto zaliczek wskazuje człowiek (rola `zaliczka`, brak w planie
+    # wzorcowym). Netto zaliczki i VAT nieodliczony idą na konto zaliczek, odliczony VAT na 222 od razu przy
+    # otrzymaniu faktury zaliczkowej. Zobowiązanie wobec dostawcy otwiera rozrachunek z terminem.
+    "zakup_zaliczka": SchematDekretu(
+        nazwa="zakup_zaliczka",
+        opis="Faktura zaliczkowa od dostawcy: zaliczka na konto zaliczek, VAT naliczony od zaliczki",
+        wiersze=(
+            WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="netto", konto=None),
+            WierszSchematu(rola="vat_naliczony", strona="Wn", zrodlo="vat", konto="222"),
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Ma",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+                rozrachunek="otwiera",
+            ),
+        ),
+    ),
+    # Rozliczenie zaliczki dostawcy w fakturze końcowej: zdejmuje zobowiązanie wobec dostawcy (brutto zaliczki,
+    # rozrachunek „rozlicza”), zdejmuje zaliczkę z konta zaliczek (netto) i odwraca VAT odliczony z zaliczki z 222,
+    # bo faktura końcowa niesie cały VAT. Dekret pomocniczy do faktury końcowej, bez numeru dokumentu.
+    "rozliczenie_zaliczki_zakupu": SchematDekretu(
+        nazwa="rozliczenie_zaliczki_zakupu",
+        opis="Rozliczenie zaliczki dostawcy w fakturze końcowej",
+        wiersze=(
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Wn",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+                rozrachunek="rozlicza",
+            ),
+            WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="netto", konto=None),
+            WierszSchematu(rola="vat_naliczony", strona="Ma", zrodlo="vat", konto="222"),
+        ),
+    ),
     "amortyzacja_miesieczna": SchematDekretu(
         nazwa="amortyzacja_miesieczna",
         opis="Miesięczny odpis amortyzacyjny (amortyzacja bilansowa)",

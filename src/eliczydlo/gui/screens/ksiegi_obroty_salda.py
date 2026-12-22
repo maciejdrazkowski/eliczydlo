@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -50,7 +51,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
-from eliczydlo.gui.polecenia import ObrotyISalda, WierszObrotow
+from eliczydlo.gui.polecenia import ObrotyISalda, WierszObrotow, WierszOkresuObrotowego
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -63,6 +64,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_OBROTY = "ksiegi_obroty_salda"
+_POL_OKRESY = "ksiegi_obroty_salda_okresy"
 _POL_ZAPISZ_CSV = "ksiegi_obroty_zapisz_csv"
 _POL_ZAPISZ_KSIEGE = "ksiegi_obroty_zapisz_ksiege_csv"
 
@@ -152,6 +154,9 @@ class EkranObrotySalda(QWidget):
         self._naglowek = naglowek_ekranu("Obroty i salda")
         self._etykieta_okres = QLabel("Okres obrotowy: —")
         self._etykieta_okres.setWordWrap(True)
+        # Okres wybiera właściciel z listy; bez wyboru zestawienie bierze ostatni okres, jak adapter.
+        self._lista_okresow = QComboBox()
+        self._lista_okresow.currentIndexChanged.connect(self._okres_zmieniony)
 
         self._tabela = QTableWidget(0, len(_NAGLOWKI))
         self._tabela.setHorizontalHeaderLabels(_NAGLOWKI)
@@ -191,6 +196,7 @@ class EkranObrotySalda(QWidget):
 
         karta_tabeli = Karta()
         karta_tabeli.uklad.addLayout(naglowek_karty)
+        karta_tabeli.dodaj(self._lista_okresow)
         karta_tabeli.dodaj(self._etykieta_okres)
         karta_tabeli.dodaj(self._stos, 1)
         karta_tabeli.dodaj(self._etykieta_stan)
@@ -268,6 +274,7 @@ class EkranObrotySalda(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_OBROTY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_OKRESY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPISZ_CSV, self._blad_eksportu)
         self._watek.router_bledow.zarejestruj(_POL_ZAPISZ_KSIEGE, self._blad_eksportu)
 
@@ -277,6 +284,7 @@ class EkranObrotySalda(QWidget):
             self._watek,
             _POL_ZAPISZ_CSV,
             polecenia.zapisz_zestawienie_obrotow_csv,
+            okres_id=self._wybrany_okres_id(),
             opis="Zestawienie obrotów i sald (CSV)",
         )
 
@@ -291,6 +299,7 @@ class EkranObrotySalda(QWidget):
             _POL_ZAPISZ_KSIEGE,
             polecenia.zapisz_ksiege_glowna_csv,
             konto_numer=konto,
+            okres_id=self._wybrany_okres_id(),
             z_analityka=self._z_analityka.isChecked(),
             opis=f"Księga konta {konto} (CSV)",
         )
@@ -299,13 +308,44 @@ class EkranObrotySalda(QWidget):
         self._przycisk_odswiez.setEnabled(False)
         self._etykieta_werdykt.setText("")
         self._zaslona.pokaz("Wczytywanie zestawienia…")
+        self._kontekst.wyslij(self._watek, _POL_OKRESY, polecenia.pobierz_okresy_obrotowe)
+
+    def _wczytaj_zestawienie(self) -> None:
+        self._zaslona.pokaz("Wczytywanie zestawienia…")
         self._kontekst.wyslij(
-            self._watek, _POL_OBROTY, polecenia.pobierz_obroty_i_salda
+            self._watek,
+            _POL_OBROTY,
+            polecenia.pobierz_obroty_i_salda,
+            okres_id=self._wybrany_okres_id(),
         )
+
+    def _wybrany_okres_id(self) -> int | None:
+        dane = self._lista_okresow.currentData()
+        return dane if isinstance(dane, int) else None
+
+    def _okres_zmieniony(self, _numer: int) -> None:
+        if self._lista_okresow.count() > 0:
+            self._wczytaj_zestawienie()
+
+    def _pokaz_okresy(self, wiersze: tuple[WierszOkresuObrotowego, ...]) -> None:
+        poprzedni = self._wybrany_okres_id()
+        self._lista_okresow.blockSignals(True)
+        self._lista_okresow.clear()
+        for wiersz in wiersze:
+            self._lista_okresow.addItem(wiersz.etykieta, wiersz.okres_id)
+        # Najpierw ten, który był wybrany, a bez niego najnowszy (lista od najnowszego).
+        indeks = self._lista_okresow.findData(poprzedni) if poprzedni is not None else -1
+        self._lista_okresow.setCurrentIndex(indeks if indeks >= 0 else 0)
+        self._lista_okresow.blockSignals(False)
+        # Bez okresu zestawienie samo pokazuje stan „brak okresu”, więc wczytanie idzie zawsze.
+        self._wczytaj_zestawienie()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._wiersze = ()
         self._tabela.setRowCount(0)
+        self._lista_okresow.blockSignals(True)
+        self._lista_okresow.clear()
+        self._lista_okresow.blockSignals(False)
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_stan.setText("")
         self._etykieta_werdykt.setText("")
@@ -317,6 +357,9 @@ class EkranObrotySalda(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_OKRESY:
+            self._pokaz_okresy(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia == _POL_OBROTY:
             self._przycisk_odswiez.setEnabled(True)

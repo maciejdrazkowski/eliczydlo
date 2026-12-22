@@ -525,10 +525,39 @@ def test_walidator_sam_nie_pisze_do_dziennika(cfg, conn):
     assert dziennik.wpisy(conn, encja="zamkniecie_miesiaca") == []
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
 
-def test_odmowa_wycofuje_wszystko_razem(cfg, conn, kontekst):
-    """Bramka i zamknięcie są w jednej transakcji. Gdyby nie były, ślad
-    obejścia mógłby zostać w dzienniku po zamknięciu, które się nie
-    udało."""
+def test_odmowa_wycofuje_wszystko_razem(cfg, conn, kontekst, monkeypatch):
+    """Ślad obejścia i zamknięcie idą w jednej transakcji. Duplikat jest blokadą obchodzalną, więc furtka
+    przechodzi i ślad powstaje; zamknięcie pada dopiero PO jego zapisie. Ślad ma wtedy zniknąć razem z nim.
+    Bez transakcji zostałby w dzienniku po zamknięciu, które się nie udało."""
+    _wpis_w_ksiedze(conn)
+    _dwa_dokumenty_o_tym_samym_numerze(conn)
+    w_chwili_awarii: list[list[str]] = []
+
+    def _awaria_zamkniecia(conn, okres):
+        w_chwili_awarii.append(
+            [w["operacja"] for w in dziennik.wpisy(conn, encja="zamkniecie_miesiaca")]
+        )
+        raise KpirError("symulowana awaria po zapisie śladu", kod="test.awaria")
+
+    monkeypatch.setattr(kpir_zamkniecie, "zamknij_miesiac", _awaria_zamkniecia)
+
+    with pytest.raises(KpirError):
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(
+            cfg,
+            conn,
+            MIESIAC,
+            kontekst=kontekst,
+            mimo_ostrzezen=True,
+            uzasadnienie="duplikat sprawdzony, to dwie różne dostawy",
+        )
+
+    assert w_chwili_awarii == [["zamkniecie_miesiaca.mimo_ostrzezen"]]
+    assert dziennik.wpisy(conn, encja="zamkniecie_miesiaca") == []
+    assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
+
+
+def test_otwarta_proba_ksef_odmawia_bez_sladu(cfg, conn, kontekst):
+    """Otwarta próba wysyłki do KSeF to twarda blokada: furtka jej nie obchodzi i nic nie zostaje w dzienniku."""
     _wpis_w_ksiedze(conn)
     _dwa_dokumenty_o_tym_samym_numerze(conn)
     _otwarta_proba_ksef(conn, f"{MIESIAC}-20")
@@ -544,3 +573,15 @@ def test_odmowa_wycofuje_wszystko_razem(cfg, conn, kontekst):
         )
 
     assert dziennik.wpisy(conn, encja="zamkniecie_miesiaca") == []
+
+
+def test_brama_odmawia_miesiaca_przed_poczatkiem_ksiegi(cfg, conn, kontekst):
+    """Księga zaczyna się 14.07.2026 (`cfg`), więc `2026-06` nie ma czego zamknąć. Ekran odmawia tego
+    od dawna (`poza_zakresem_ksiegi`); bramka przepuszczała, a pieczęci nie da się cofnąć.
+    Dowód po stronie zapisu: zero wierszy w `zamkniecie_miesiaca`.
+    """
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, "2026-06", kontekst=kontekst)
+
+    assert odmowa.value.kod == "rozliczenie.miesiac_poza_zakresem"
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_miesiaca").fetchone()[0] == 0

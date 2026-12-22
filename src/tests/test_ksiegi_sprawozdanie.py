@@ -378,10 +378,19 @@ def test_mapowanie_z_bledem_odbija_sie_przy_wczytaniu(tmp_path: Path) -> None:
     assert "znak" in str(blad.value)
 
 
-def test_mapowanie_dostarczone_z_programem_jest_spojne() -> None:
+def test_mapowanie_dostarczone_z_programem_jest_spojne(spolka) -> None:
     """Plik `sprawozdanie_zal5.csv` wchodzi do koła (`pyproject.toml`) i
     jest jedynym mapowaniem, jakie program ma. Jego niespójność byłaby
-    awarią u właściciela, nie u dewelopera."""
+    awarią u właściciela, nie u dewelopera.
+
+    Konta idą z bazy po zasiewie planu i migracjach, a nie z listy wpisanej
+    ręcznie, więc konto dodane nową migracją przechodzi tę samą kontrolę bez
+    edycji testu. Dla każdego konta bilansowego (aktywa i pasywa) i wynikowego
+    (rzis) oraz dla każdego salda dopuszczalnego typem konta (Wn: +100 gr,
+    Ma: -100 gr) wymagana jest DOKŁADNIE jedna reguła. Zero reguł to konto,
+    którego sprawozdanie nie ma gdzie wpisać; dwie to kwota wpisana dwa razy.
+    """
+    conn, _ = spolka
     reguly = ksiegi_sprawozdanie.wczytaj_mapowanie()
     assert {r.czesc for r in reguly} == {"aktywa", "pasywa", "rzis"}
     for regula in reguly:
@@ -389,6 +398,20 @@ def test_mapowanie_dostarczone_z_programem_jest_spojne() -> None:
             assert regula.wplyw in ("przychod", "koszt")
         else:
             assert regula.wplyw is None
+
+    konta = conn.execute(
+        "SELECT numer, rodzaj, typ_salda FROM konto "
+        "WHERE rodzaj IN ('bilansowe', 'wynikowe') ORDER BY numer"
+    ).fetchall()
+    assert {rodzaj for _, rodzaj, _ in konta} == {"bilansowe", "wynikowe"}
+    for numer, rodzaj, typ_salda in konta:
+        czesci = ("rzis",) if rodzaj == "wynikowe" else ("aktywa", "pasywa")
+        salda = {"Wn": (100,), "Ma": (-100,), "dwustronne": (100, -100)}[typ_salda]
+        for saldo in salda:
+            pasujace = [r.pozycja for r in reguly if r.czesc in czesci and r.obejmuje(numer, saldo)]
+            assert len(pasujace) == 1, (
+                f"konto {numer} ({rodzaj}, saldo {saldo:+d} gr) ma {len(pasujace)} reguł: {pasujace}"
+            )
 
 
 def test_kazde_konto_planu_ma_regule_dla_kazdej_dopuszczonej_strony() -> None:

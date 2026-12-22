@@ -149,6 +149,25 @@ def test_brak_wyboru_albo_pola_to_uzupelnij_bez_zapisu(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_metoda_wyceny_z_formularza_jest_widoczna_w_wersji_polityki(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Metoda wyceny z formularza zapisuje się w nowej wersji i wraca na stronie w jej pozycjach.
+
+    Bez pokazania na stronie wersja zapisuje się z metodą, ale użytkownik nie ma jak tego
+    zobaczyć, a dokumentacja polityki drukuje „brak metody” bez ostrzeżenia.
+
+    MUTACJA-DOWOD: usuń wiersz „Metody wyceny” z `web/szablony/ksiegi/polityka.html` — tekst
+    metody znika ze strony i asercja jest czerwona."""
+    _zasiej_spolke(ustawienia, baza_ksiegowa)
+    _post(klient, csrf_sesji, token=TOKEN + "m", metoda_wyceny="Ceny nabycia, FIFO")
+    assert len(wiersze(ustawienia, POLITYKI)) == 2
+
+    strona = klient.get(ADRES)
+    assert "Ceny nabycia, FIFO" in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_konto_emerytalne_spoza_analityki_405_odmowa(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_spolke(ustawienia, baza_ksiegowa)
     odp = _post(klient, csrf_sesji, token=TOKEN + "k", konto_emerytalne="401.EMER")

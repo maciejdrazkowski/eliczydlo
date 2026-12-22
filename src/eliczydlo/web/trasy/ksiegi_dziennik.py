@@ -20,6 +20,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.okres_miesiaca import okres_id_z_napisu
 from eliczydlo.web.strony import SZABLONY
 
 router = APIRouter()
@@ -84,9 +85,12 @@ def _pozycje_z_formularza(
 
 
 @router.get(EKRAN.sciezka)
-def dziennik(request: Request) -> Response:
+def dziennik(request: Request, okres_id: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        dane = polecenia.pobierz_dziennik(kon.cfg, kon.conn, kontekst=kon.kontekst("dziennik księgowań"))
+        dane = polecenia.pobierz_dziennik(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("dziennik księgowań"), okres_id=okres_id_z_napisu(okres_id)
+        )
+        okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kon.kontekst("dziennik: lista okresów"))
         wiersze = [
             {
                 "id": w.id,
@@ -138,6 +142,7 @@ def dziennik(request: Request) -> Response:
             "okres": okres,
             "okres_id": "" if dane.okres_id is None else str(dane.okres_id),
             "bilans_dostepny": dane.okres_pierwszy,
+            "okresy": [{"id": str(o.okres_id), "etykieta": o.etykieta} for o in okresy],
             "token": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "token_storno": operacje.nowy_token(),
@@ -338,10 +343,13 @@ def stawka(
 
 
 @router.post(f"{EKRAN.sciezka}/wydruk")
-def wydruk(request: Request, token_operacji: str = Form("")) -> Response:
+def wydruk(request: Request, token_operacji: str = Form(""), okres_id: str = Form("")) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Path:
         return polecenia.wydruk_dziennika(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wydruk dziennika")
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: wydruk dziennika"),
+            okres_id=okres_id_z_napisu(okres_id),
         )
 
     return plik_po_operacji(

@@ -32,6 +32,7 @@ sam akapit w `ksiegi_plan_kont.py`, dotyczy identycznie tego ekranu."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QHeaderView,
@@ -53,7 +54,13 @@ from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu, Pole
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
-from eliczydlo.gui.polecenia import DziennikOkresu, WierszDziennika, WierszRozrachunku, WierszZapisuDoRozliczenia
+from eliczydlo.gui.polecenia import (
+    DziennikOkresu,
+    WierszDziennika,
+    WierszOkresuObrotowego,
+    WierszRozrachunku,
+    WierszZapisuDoRozliczenia,
+)
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -68,6 +75,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
 _POL_DZIENNIK = "ksiegi_dziennik"
+_POL_OKRESY = "ksiegi_dziennik_okresy"
 _POL_OSOBA = "ksiegi_dziennik_osoba"
 _POL_WYDRUK = "ksiegi_dziennik_wydruk"
 _POL_ZAKSIEGUJ = "ksiegi_dziennik_zaksieguj"
@@ -235,6 +243,10 @@ class EkranDziennik(QWidget):
         self._okres_pierwszy = False
         self._ostatnia_proba: tuple | None = None
         self._zajety = False
+        # Okres wybiera właściciel z listy; program nie wybiera go sam poza domyślnym ostatnim
+        # (tak jak adapter bez `okres_id`).
+        self._lista_okresow = QComboBox()
+        self._lista_okresow.currentIndexChanged.connect(self._okres_zmieniony)
 
         # Naprawa  — patrz identyczny komentarz w
         # `ksiegi_plan_kont.py`.
@@ -319,6 +331,7 @@ class EkranDziennik(QWidget):
 
         karta_tabeli = Karta()
         karta_tabeli.uklad.addLayout(naglowek_karty)
+        karta_tabeli.dodaj(self._lista_okresow)
         karta_tabeli.dodaj(self._etykieta_okres)
         karta_tabeli.dodaj(self._stos, 1)
         karta_tabeli.dodaj(self._etykieta_stan)
@@ -373,6 +386,7 @@ class EkranDziennik(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_DZIENNIK, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_OKRESY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_OSOBA, self._blad_akcji)
         self._watek.router_bledow.zarejestruj(_POL_WYDRUK, self._blad_akcji)
         for id_zapisu in _ZAPISY_DZIENNIKA:
@@ -383,7 +397,37 @@ class EkranDziennik(QWidget):
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie dziennika…")
-        self._kontekst.wyslij(self._watek, _POL_DZIENNIK, polecenia.pobierz_dziennik)
+        self._kontekst.wyslij(self._watek, _POL_OKRESY, polecenia.pobierz_okresy_obrotowe)
+
+    def _wczytaj_dziennik(self) -> None:
+        self._zaslona.pokaz("Wczytywanie dziennika…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DZIENNIK,
+            polecenia.pobierz_dziennik,
+            okres_id=self._wybrany_okres_id(),
+        )
+
+    def _wybrany_okres_id(self) -> int | None:
+        dane = self._lista_okresow.currentData()
+        return dane if isinstance(dane, int) else None
+
+    def _okres_zmieniony(self, _numer: int) -> None:
+        if self._lista_okresow.count() > 0:
+            self._wczytaj_dziennik()
+
+    def _pokaz_okresy(self, wiersze: tuple[WierszOkresuObrotowego, ...]) -> None:
+        poprzedni = self._wybrany_okres_id()
+        self._lista_okresow.blockSignals(True)
+        self._lista_okresow.clear()
+        for wiersz in wiersze:
+            self._lista_okresow.addItem(wiersz.etykieta, wiersz.okres_id)
+        # Najpierw ten, który był wybrany, a bez niego najnowszy (lista od najnowszego).
+        indeks = self._lista_okresow.findData(poprzedni) if poprzedni is not None else -1
+        self._lista_okresow.setCurrentIndex(indeks if indeks >= 0 else 0)
+        self._lista_okresow.blockSignals(False)
+        # Bez okresu dziennik sam pokazuje stan „brak okresu”, więc wczytanie idzie zawsze.
+        self._wczytaj_dziennik()
 
     def ustal_osobe(self) -> None:
         """Pyta o nazwę osoby odpowiedzialnej od początku okresu. Zapis idzie
@@ -404,13 +448,18 @@ class EkranDziennik(QWidget):
     def wydruk(self) -> None:
         self._przycisk_wydruk.setEnabled(False)
         self._zaslona.pokaz("Zapisywanie wydruku…")
-        self._kontekst.wyslij(self._watek, _POL_WYDRUK, polecenia.wydruk_dziennika)
+        self._kontekst.wyslij(
+            self._watek, _POL_WYDRUK, polecenia.wydruk_dziennika, okres_id=self._wybrany_okres_id()
+        )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._wiersze = ()
         self._okres_id = None
         self._okres_pierwszy = False
         self._zajety = False
+        self._lista_okresow.blockSignals(True)
+        self._lista_okresow.clear()
+        self._lista_okresow.blockSignals(False)
         self._ustaw_stan_akcji()
         self._tabela.setRowCount(0)
         self._etykieta_okres.setText("Okres obrotowy: —")
@@ -423,6 +472,9 @@ class EkranDziennik(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_OKRESY:
+            self._pokaz_okresy(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia == _POL_DZIENNIK:
             self._przycisk_odswiez.setEnabled(True)
