@@ -11,13 +11,16 @@
   {% for wartosc, napis in opcje %}<option value="{{ wartosc }}"{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endmacro %}
-{# KUP: opcja niesie zestaw „rodzaj/odpłatność”, w którym usługa ją dopuszcza. Na starcie
-   wszystkie opcje są ukryte i wyłączone; skrypt w ui.js włącza je po wyborze rodzaju i odpłatności. #}
-{% macro wybierz_kup(opcje, prefiks="", biezaca="") %}
+{# KUP: opcja niesie zestaw „rodzaj/odpłatność”, w którym usługa ją dopuszcza (`data-dla`). Opcje spoza
+   `dozwolone` są ukryte i wyłączone. Formularz korekty podaje KUP dla zapisanego rodzaju i odpłatności, więc
+   każdy dopuszczony KUP da się wybrać od razu. Pusty formularz dodania ma `dozwolone` puste: skrypt w ui.js
+   włącza opcje dopiero po wyborze rodzaju i odpłatności. #}
+{% macro wybierz_kup(opcje, prefiks="", biezaca="", dozwolone=()) %}
+{% set dopuszczone = (dozwolone | list) + [biezaca] %}
 <p class="pole"><label for="{{ prefiks }}kup">KUP</label>
 <select id="{{ prefiks }}kup" name="kup" required>
   <option value="">— wybierz —</option>
-  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}"{% if wartosc != biezaca %} hidden disabled{% endif %}{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
+  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}"{% if wartosc not in dopuszczone %} hidden disabled{% endif %}{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endmacro %}
 {% block tresc %}
@@ -70,7 +73,7 @@
     {% endcall %}
   </details>
   {% if do_skorygowania %}
-  <details class="sekcja">
+  <details class="sekcja"{% if wartosci_umowy %} open{% endif %}>
     <summary>Skoryguj umowę</summary>
     <p class="przytlumiony">Korekta zmienia pola umowy; osoba i PESEL zostają. Zmiana okresu rozliczonego w DRA jest odmowana z nazwanym okresem.</p>
     <form method="get" action="/kartoteka-placowa" class="formularz-akcji">
@@ -86,7 +89,7 @@
       {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu, prefiks="skoryguj-", biezaca=wartosci_umowy.kod_tytulu) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", wartosc=wartosci_umowy.obowiazuje_od, podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wartosc=wartosci_umowy.obowiazuje_do, wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
-      {{ wybierz_kup(opcje_kup, prefiks="skoryguj-", biezaca=wartosci_umowy.kup) }}
+      {{ wybierz_kup(opcje_kup, prefiks="skoryguj-", biezaca=wartosci_umowy.kup, dozwolone=kup_korekty_umowy) }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wartosc=wartosci_umowy.wymiar_etatu, wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zarzad_inny_platnik) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.dzielo_na_rzecz_pracodawcy) }}
@@ -125,7 +128,7 @@
   </details>
   {% endif %}
   {% if stopy_do_skorygowania %}
-  <details class="sekcja">
+  <details class="sekcja"{% if wartosci_stopy %} open{% endif %}>
     <summary>Skoryguj stopę wypadkową</summary>
     <p class="przytlumiony">Korekta zmienia okres, stopę albo źródło. Okres rozliczony w DRA jest odmowany z nazwanym okresem.</p>
     <form method="get" action="/kartoteka-placowa" class="formularz-akcji">

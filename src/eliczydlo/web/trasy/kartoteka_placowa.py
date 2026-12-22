@@ -162,7 +162,8 @@ def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
         "obowiazuje_do": u.obowiazuje_do.isoformat() if u.obowiazuje_do else "",
         "rodzaj": u.rodzaj,
         "odplatnosc": "tak" if u.wynagradzany else "nie",
-        "kod_tytulu": u.kod_tytulu or "",
+        # Umowa bez kodu (dzieło, nieodpłatne powołanie) ma w formularzu „brak”, jak przy dodaniu.
+        "kod_tytulu": u.kod_tytulu or "brak",
         "kup": u.kup,
         "zarzad_inny_platnik": tak_nie(u.zarzad_inny_platnik),
         "dzielo_na_rzecz_pracodawcy": tak_nie(u.dzielo_na_rzecz_pracodawcy),
@@ -259,6 +260,10 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
         )
     umowa_do_korekty = _wybrana(umowy, skoryguj, "umowa")
     stopa_do_korekty = _wybrana(stopy, skoryguj_stope, "stopa")
+    # KUP do korekty to te same dopuszczone wartości, których pilnuje zapis (`place.py`, odmowa „KUP nie pasuje”).
+    kup_korekty = (
+        () if umowa_do_korekty is None else opcje_kup(umowa_do_korekty.rodzaj, wynagradzany=umowa_do_korekty.wynagradzany)
+    )
     return strona_ekranu(
         request,
         kon,
@@ -266,6 +271,7 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
         {
             "wartosci_umowy": None if umowa_do_korekty is None else _formularz_korekty_umowy(umowa_do_korekty),
             "wartosci_stopy": None if stopa_do_korekty is None else _formularz_korekty_stopy(stopa_do_korekty),
+            "kup_korekty_umowy": kup_korekty,
             "kolumny_umow": KOLUMNY_UMOW,
             "wiersze_umow": wiersze_umow,
             "kolumny_stop": KOLUMNY_STOP,
