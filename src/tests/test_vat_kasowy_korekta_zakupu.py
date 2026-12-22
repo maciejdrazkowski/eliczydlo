@@ -238,3 +238,135 @@ def test_odmowa_korekty_nie_blokuje_jpk_innego_okresu(conn, tmp_path):
     _korekta_do_faktury_niezaplaconej(conn, tmp_path, zaplata=None)
 
     assert _kwoty_okresu(conn, "2027-05") == []
+
+
+def _xml_korekty_zbiorczej(katalog: Path, nazwa: str, numery: list[str | None]) -> str:
+    """XML korekty FA(3) zbiorczej: jeden `DaneFaKorygowanej` na fakturę. `None` to faktura spoza KSeF (NrKSeFN)."""
+    korygowane = "".join(
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        if nr is not None
+        else "<DaneFaKorygowanej><NrFaKorygowanej>FV/SPOZA</NrFaKorygowanej><NrKSeFN>1</NrKSeFN></DaneFaKorygowanej>"
+        for nr in numery
+    )
+    sciezka = katalog / nazwa
+    sciezka.write_text(
+        f'<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>{korygowane}</Fa></Faktura>',
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def test_korekta_faktury_pierwotnej_bez_metody_kasowej_nie_wymaga_zaplaty(conn, tmp_path):
+    # Pierwotna zakupiona bez metody kasowej (kasowa = 0): VAT odliczony już przy wpływie faktury, więc zapłata
+    # nie jest warunkiem. Korekta na metodzie kasowej nabywcy zmniejsza odliczenie w czerwcu, bez odmowy.
+    # Ręcznie: korekta netto −500,00 zł, VAT −115,00 zł.
+    zakup = _faktura(
+        conn, nr="C073-11", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    rv_model.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="pelne")
+    korekta = _faktura(
+        conn, nr="C073-12", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-12.xml", "KSEF-C073-11"),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    assert _kwoty_okresu(conn, "2027-06") == [{"k_42": Decimal("-500.00"), "k_43": Decimal("-115.00")}]
+
+
+def test_zaplata_po_okresie_korekty_przenosi_zmniejszenie_na_okres_zaplaty(conn, tmp_path):
+    # Pierwotna 1230,00 zł (VAT 230,00) zapłacona 10 lipca, korekta −615,00 zł w czerwcu (netto −500, VAT −115).
+    # Zapłaty liczą się do końca okresu korekty: w czerwcu nic nie zapłacono, więc zmniejszenie wchodzi w lipcu,
+    # razem z zapłatą (+230,00 za zapłatę, −115,00 za korektę).
+    zakup = _faktura(
+        conn, nr="C073-13", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (zakup,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-14", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-14.xml", "KSEF-C073-13"),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    assert _kwoty_okresu(conn, "2027-06") == []
+    assert _kwoty_okresu(conn, "2027-07") == [
+        {"k_42": Decimal("1000.00"), "k_43": Decimal("230.00")},
+        {"k_42": Decimal("-500.00"), "k_43": Decimal("-115.00")},
+    ]
+
+
+def test_korekta_zbiorcza_sprawdza_kazda_fakture_pierwotna(conn, tmp_path):
+    # Dwie faktury kasowe: pierwsza zapłacona w całości, druga nie. Kontrola samej pierwszej przepuściłaby
+    # całą korektę (K_43 −115,00 zł), także część za drugą fakturę, od której nic nie odliczono.
+    pierwsza = _faktura(
+        conn, nr="C073-15", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-05-20', '1230.00')",
+        (pierwsza,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, pierwsza)
+    druga = _faktura(
+        conn, nr="C073-16", data="2027-05-12", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-12T10:00:05+00:00",
+    )
+    _zakup_kasowy(conn, druga)
+    korekta = _faktura(
+        conn, nr="C073-17", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty_zbiorczej(tmp_path, "C073-17.xml", ["KSEF-C073-15", "KSEF-C073-16"]),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        vat_kasowy.zakupy_okresu(conn, "2027-06")
+
+    assert blad.value.kod == "podatki.vat_kasowy_korekta_zbiorcza_niezaplacona"
+
+
+def test_korekta_zbiorcza_zaplaconych_faktur_przechodzi_a_spoza_ksef_odmawia(conn, tmp_path):
+    # Obie faktury zapłacone w maju: korekta zbiorcza przechodzi w czerwcu jako jedna kwota. Gdy jedna z faktur
+    # korygowanych jest spoza KSeF (bez NrKSeFFaKorygowanej), program nie zna jej zapisu VAT i odmawia.
+    for nr, zaplata in (("C073-18", "1230.00"), ("C073-19", "1230.00")):
+        zakup = _faktura(
+            conn, nr=nr, data="2027-05-10", netto="1000.00", vat="230.00",
+            data_nadania="2027-05-10T10:00:05+00:00",
+        )
+        conn.execute(
+            "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+            "VALUES (?, '2027-05-20', ?)",
+            (zakup, zaplata),
+        )
+        conn.commit()
+        _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-20", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty_zbiorczej(tmp_path, "C073-20.xml", ["KSEF-C073-18", "KSEF-C073-19"]),
+    )
+    _zakup_kasowy(conn, korekta)
+    assert _kwoty_okresu(conn, "2027-06") == [{"k_42": Decimal("-500.00"), "k_43": Decimal("-115.00")}]
+
+    spoza = _faktura(
+        conn, nr="C073-21", data="2027-06-16", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-16T10:00:05+00:00",
+        sciezka_xml=_xml_korekty_zbiorczej(tmp_path, "C073-21.xml", ["KSEF-C073-18", None]),
+    )
+    _zakup_kasowy(conn, spoza)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        vat_kasowy.zakupy_okresu(conn, "2027-06")
+
+    assert blad.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
