@@ -12,6 +12,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Należność z zeznania rocznego odejmuje zaliczki pobrane przez płatników z PIT-11 i zaliczkę małżonka. Plik zeznania zapisuje tę sumę (migracja 0483), a plik sprzed zmiany bez niej trafia do „nie sprawdzono”, gdy program widzi małżonka albo PIT-11. Wyliczenie programu bez pliku zeznania jest opisane jako bez ulg i małżonka; gdy takie dane są w programie, program odmawia zamiast podawać kwotę.
+- Gdy program nie umie policzyć podatku z zeznania, zaliczki niezapłacone w terminie zostają na liście zaległości z zastrzeżeniem, zamiast znikać.
+- Odsetki od zaliczek PIT po złożeniu zeznania opłaca się rodzajem `odsetki_zaliczek_pit` (migracja 0483). Ta wpłata nie wchodzi do zeznania ani do sumy zaliczek. Wpłata zaliczki po złożeniu zeznania dzieli się proporcjonalnie na zaległość i odsetki (art. 55 § 2 Ordynacji podatkowej).
+- Zeznanie złożone przed 15 lutego liczy odsetki od zaliczek od 15 lutego (art. 45 ust. 1 ustawy o PIT).
+- Przychód z miesiąca zawieszonego w ryczałcie, za który nie ma zaliczki, trafia do „nie sprawdzono” z art. 21 ust. 1g zamiast znikać.
+- Przy rozjeździe daty końca działalności lista „nie sprawdzono” mówi też, że wyrejestrowanie właściciela (ZWUA) nie jest sprawdzane.
+- Wyliczenie roczne PIT-36L i PIT-36 dostaje datę zakończenia działalności z konfiguracji.
 - Dekret faktury po korekcie bierze kwoty po korekcie. Faktura z sumami zapisanymi w XML (wystawiona przed migracją 0433) dostaje w stanie po korekcie sumy sprzed korekty plus różnicę korekty, a nie sumy sprzed korekty. Wcześniej dekret korekty ROZ można był zaksięgować na stare kwoty.
 - Zwykła korekta faktury (KOR) liczy próg MPP (P_18A) od należności całej faktury po korekcie, a nie od zmienionych pozycji. Korekta jednej pozycji z załącznika nr 15 zostawia P_18A = 1, dopóki cała faktura przekracza 15 000 zł brutto, a korekta pozycji spoza załącznika na fakturze z MPP też daje 1.
 - Faktury 0 WDT i 0 EX do nabywcy z UE albo spoza UE odtwarzają się z XML, więc da się je skorygować, wystawić plan i odtworzyć PDF. Nabywca bierze się z `KodUE`+`NrVatUE` albo `KodKraju`+`NrID`, a faktura w walucie obcej waluty i kursy z bazy. Brak kursu w bazie to odmowa z powodem. Korekta faktury w walucie obcej nadal odmawia, przed numerem i wysyłką.
