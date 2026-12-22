@@ -118,3 +118,57 @@ def test_miesiace_dostepne(conn):
         nip_pracodawcow=[],
     )
     assert kpir_widok.miesiace_dostepne(conn, 2026) == ("2026-07", "2026-09")
+
+
+def _wpis_kosztowy(conn: sqlite3.Connection, lp: int, miesiac: str, **kwoty: str) -> int:
+    """Surowy wpis KPiR z kosztami; kolumny niepodane zostają zerem."""
+    kolumny = {
+        "kol9_wartosc_sprzedanych_towarow": "0",
+        "kol10_pozostale_przychody": "0",
+        "kol11_razem_przychod": "0",
+        "kol12_zakup_towarow": "0",
+        "kol13_koszty_uboczne_zakupu": "0",
+        "kol14_wynagrodzenia": "0",
+        "kol15_pozostale_wydatki": "0",
+        "kol16_razem_wydatki": "0",
+        "kol18_koszty_br": "0",
+    }
+    kolumny.update(kwoty)
+    cur = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, "
+        + ", ".join(kolumny)
+        + ", zrodlo_typ) VALUES (?, ?, ?, ?, ?, "
+        + ", ".join("?" for _ in kolumny)
+        + ", 'dowod_wewnetrzny')",
+        (2026, lp, miesiac, f"{miesiac}-10", f"Wpis testowy {lp}", *kolumny.values()),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_wiersze_roku_koszty_narastajaco_z_kol12_13_16_i_natura(conn):
+    # Wiersz 2: kol. 12 1000,00 + kol. 13 200,00 + kol. 16 300,00 (kol. 15) = 1500,00.
+    # Wiersz 3: kol. 12 500,00 + kol. 13 50,00 + kol. 16 1500,00 (kol. 14) - natura 400,00 = 1650,00.
+    # Narastająco po wierszu 3: 1500,00 + 1650,00 = 3150,00. Bez natury 3550,00, bez kol. 13 2900,00.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _wpis_kosztowy(conn, 2, "2026-08", kol12_zakup_towarow="1000.00", kol13_koszty_uboczne_zakupu="200.00", kol15_pozostale_wydatki="300.00", kol16_razem_wydatki="300.00")
+    wpis_z_natura = _wpis_kosztowy(
+        conn,
+        3,
+        "2026-08",
+        kol12_zakup_towarow="500.00",
+        kol13_koszty_uboczne_zakupu="50.00",
+        kol14_wynagrodzenia="1500.00",
+        kol16_razem_wydatki="1500.00",
+    )
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_z_natura, Decimal("400.00"))
+
+    wiersze = kpir_widok.wiersze_roku(conn, 2026)
+    assert [w.koszty_narastajaco for w in wiersze] == [
+        Decimal("0"),
+        Decimal("1500.00"),
+        Decimal("3150.00"),
+    ]
+    assert wiersze[2].wynagrodzenie_natura == Decimal("400.00")
