@@ -24,6 +24,8 @@ _FS = "{http://crd.gov.pl/wzor/2025/06/25/13775/}"
 
 
 def _wystaw(plik: Path, *dodatkowe: str, data_sprzedazy: str = "2026-10-31") -> int:
+    # Znaczniki JST i GV są wymagane (brak odpowiedzi to odmowa, program nie zgaduje). Najem nie dotyczy jednostki
+    # podrzędnej JST ani członka grupy VAT, więc odpowiedź to „nie”.
     return main([
         "--config", str(plik), "faktury", "wystaw",
         "--rok", "2026",
@@ -37,6 +39,7 @@ def _wystaw(plik: Path, *dodatkowe: str, data_sprzedazy: str = "2026-10-31") -> 
         "--adres-l1", "ul. Najemcy 2",
         "--adres-l2", "00-002 Warszawa",
         "--pozycja", "Najem biura:1:mies:1000,00:23",
+        "--jst", "nie", "--gv", "nie",
         "--tryb-vat", "vat",
         "--tryb", "offline",
         "--termin", "2026-11-15",
@@ -109,10 +112,10 @@ def test_ust3_4_roczny_okres_z_flaga_przechodzi_mimo_60_dni(jdg, capsys):
 
 
 def test_ust3_4_bez_flagi_odmawia_z_60_dniami_przed_numerem(jdg, capsys):
-    # Ten sam termin bez flagi: 91 dni po wystawieniu, art. 106i ust. 7 odmawia przed rezerwacją numeru.
-    kod = _wystaw(
-        jdg, "--okres-od", "2026-01-01", "--okres-do", "2026-12-31", data_sprzedazy="2026-12-31",
-    )
+    # Data sprzedaży 31.12.2026 przy wystawieniu 01.10.2026: 91 dni po wystawieniu, bez flagi i bez okresu, więc
+    # art. 106i ust. 7 odmawia przed rezerwacją numeru. Okres podany bez flagi odmawia wcześniej, innym komunikatem
+    # (`_sprawdz_okres`), więc ta scena go nie zawiera.
+    kod = _wystaw(jdg, data_sprzedazy="2026-12-31")
     wydruk = capsys.readouterr().out
 
     assert kod == 1
