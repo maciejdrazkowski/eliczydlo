@@ -385,3 +385,12 @@ def z_migawki(
 def lista(conn: sqlite3.Connection) -> tuple[Rezydencja, ...]:
     wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy ORDER BY odbiorca").fetchall()
     return tuple(_z_wiersza(tuple(w)) for w in wiersze)
+
+
+def linie_listy(wiersze: tuple[Rezydencja, ...]) -> tuple[str, ...]:
+    """Lista rezydencji do wypisania. CLI, okno i strona pokazują te same wiersze."""
+    return tuple(
+        f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {opis_certyfikatu(r)}"
+        + ("" if r.ubezpieczony_id is None else f"  kartoteka nr {r.ubezpieczony_id}")
+        for r in wiersze
+    )

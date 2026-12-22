@@ -119,7 +119,11 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_kopii import StanKopii, opis_zrodla
 from eliczydlo.bledy import nazwa_bledu
-from eliczydlo.uslugi.pulpit import DanePulpitu
+from eliczydlo.uslugi.pulpit import (
+    NAPIS_KOMPLETNOSCI_NIE_LICZONEJ,
+    NAPIS_LUK_NIE_LICZONYCH,
+    DanePulpitu,
+)
 
 #: Wartość `DanePulpitu.rodzaj_ksiegi` dla podmiotów prowadzących pełne
 #: księgi rachunkowe. Literał lokalny, nie import z
@@ -680,7 +684,9 @@ class EkranPulpit(QWidget):
         )
 
         self._lista_luki.clear()
-        if not dane.miesiace_bez_wpisow:
+        if not dane.miesiace_liczone:
+            self._lista_luki.addItem(NAPIS_LUK_NIE_LICZONYCH)
+        elif not dane.miesiace_bez_wpisow:
             self._lista_luki.addItem("Brak luk do dziś.")
         for miesiac in dane.miesiace_bez_wpisow:
             self._lista_luki.addItem(miesiac)
@@ -742,7 +748,7 @@ class EkranPulpit(QWidget):
             wszystkie = z_wpisami + bez_wpisow
             brak, gotowy = "bez ani jednego wpisu", "Każdy miesiąc do dziś ma wpisy."
         kafelek_miesiecy = self._kafelki["miesiace"]
-        if wszystkie:
+        if dane.miesiace_liczone and wszystkie:
             kafelek_miesiecy.ustaw(
                 f"{z_wpisami} z {wszystkie}",
                 f"{bez_wpisow} mies. {brak}."
@@ -755,12 +761,9 @@ class EkranPulpit(QWidget):
                 "zakonczono" if not bez_wpisow else "wymaga-uwagi",
             )
         else:
-            # Rok inny niż bieżący: `miesiace_bez_wpisow` jest wtedy z
-            # definicji puste (patrz `uslugi/pulpit.py`), więc mianownika
-            # nie ma i procent kompletności byłby zmyślony.
-            kafelek_miesiecy.ustaw_nieznana(
-                "Kompletność liczona jest tylko dla roku bieżącego."
-            )
+            # Rok inny niż bieżący: `miesiace_bez_wpisow` jest wtedy puste, bo nic nie liczono (patrz
+            # `uslugi/pulpit.py`). Mianownika nie ma, więc procent kompletności byłby zmyślony.
+            kafelek_miesiecy.ustaw_nieznana(NAPIS_KOMPLETNOSCI_NIE_LICZONEJ)
 
         self._kafelki["blokady"].ustaw(
             str(len(dane.blokady)),
