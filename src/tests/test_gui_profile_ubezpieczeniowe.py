@@ -821,6 +821,34 @@ def test_przycisk_podstawa_mzp_zapisuje_wiersz_i_dziennik(qtbot, watek_gotowy, m
     ) == [(1,)]
 
 
+def test_dialog_mzp_odmawia_roku_innego_niz_cztery_cyfry_i_zostaje_otwarty(qtbot, monkeypatch):
+    """Rok z dopiskiem („2027 r.”) nie dochodzi do `int()` dopiero po zablokowaniu ekranu: OK odmawia
+    ostrzeżeniem, dialog nie zamyka się i zostawia wpisane dane.
+
+    MUTACJA-DOWOD: usunięcie sprawdzenia `[0-9]{4}` przepuszcza „2027 r.” do `accept()` i asercja o odmowie czerwieni."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _PodstawaMzpDialog("Jan Testowy")
+    qtbot.addWidget(dialog)
+    dialog._rok.setText("2027 r.")
+    dialog._kwota.setText("4000,00")
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Rok podaj czterema cyframi, np. 2027 (bez „r.”)."]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog._rok.text() == "2027 r."
+    assert dialog._kwota.text() == "4000,00"
+
+
+def test_dialog_mzp_czyta_rok_czterema_cyframi_jako_liczbe(qtbot):
+    dialog = _PodstawaMzpDialog("Jan Testowy")
+    qtbot.addWidget(dialog)
+    dialog._rok.setText(" 2027 ")
+
+    assert dialog.rok() == 2027
+
+
 # --- okno zdalne: trzy nowe czynności przechodzą przez łącze (F04-1, lista ZAPISY) ---
 
 

@@ -51,6 +51,7 @@ wyboru, zgodnie z tym samym podziałem."""
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt
@@ -634,6 +635,11 @@ class _PodstawaMzpDialog(QDialog):
     def _sprobuj_zaakceptowac(self) -> None:
         if not self._rok.text().strip() or not self._kwota.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj rok i podstawę na rok.")
+            return
+        # Rok wchodzi do usługi jako liczba. Zapis z dopiskiem albo kropką odrzuca dialog, zanim ekran
+        # zablokuje się zleceniem, i dialog zostaje otwarty z wpisanymi danymi.
+        if not re.fullmatch(r"[0-9]{4}", self._rok.text().strip()):
+            QMessageBox.warning(self, "Zły rok", "Rok podaj czterema cyframi, np. 2027 (bez „r.”).")
             return
         self.accept()
 
