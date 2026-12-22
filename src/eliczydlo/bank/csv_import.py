@@ -246,6 +246,14 @@ def parsuj(
                     f"Wiersz {nr_wiersza}: wypełnione ZARÓWNO kolumna wpływu jak i wypływu — "
                     f"niejednoznaczne. Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
                 )
+            # Obie kolumny są z definicji nieujemne: obciążenie zapisane jako -50,00 w kolumnie
+            # wypływu dałoby wpływ +50 przy kwota = wplyw - wyplyw.
+            if wplyw < 0 or wyplyw < 0:
+                raise NieprawidloweDaneError(
+                    f"Wiersz {nr_wiersza}: kwota w kolumnie wpływu albo wypływu jest ujemna. "
+                    f"W tym wariancie kierunek daje kolumna, a nie znak. Treść wiersza: {surowy!r}",
+                    kod="bank.csv_zly_wiersz",
+                )
             kwota = wplyw - wyplyw
 
         data_waluty = _parsuj_date(wiersz[profil.kolumna_data_waluty], profil.format_daty, nr_wiersza, surowy)

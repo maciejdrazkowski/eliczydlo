@@ -193,3 +193,18 @@ def test_wiersz_z_nadmiarowym_polem_jest_odmowa_a_nie_cicho_ignorowany():
         bcsv.parsuj(tresc, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
     assert exc_info.value.kod == "bank.csv_zly_wiersz"
     assert "Wiersz 2" in str(exc_info.value)
+
+
+def test_wariant_dwukolumnowy_ujemna_kwota_w_kolumnie_wyplywu_jest_odmowa():
+    # Obciążenie -250,00 w kolumnie wypływu: bez odmowy wyszłoby wpływ 0 - (-250) = +250,00.
+    profil = bcsv.ProfilCSV(
+        nazwa="dwukolumnowy",
+        kolumna_data_waluty="Data",
+        kolumna_opis="Opis",
+        kolumna_kwota_wplyw="Uznanie",
+        kolumna_kwota_wyplyw="Obciazenie",
+    )
+    tresc = "Data;Opis;Uznanie;Obciazenie\n2026-09-02;Wyplata;;-250,00\n"
+    with pytest.raises(NieprawidloweDaneError, match="ujemna") as exc_info:
+        bcsv.parsuj(tresc, "wyciag.csv", profil=profil, rachunek_wlasny_domyslny="PL0")
+    assert "Wiersz 2" in str(exc_info.value)
