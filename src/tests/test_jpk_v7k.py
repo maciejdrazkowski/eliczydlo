@@ -758,3 +758,11 @@ def test_sprzedaz_roku_bez_potwierdzonego_kursu_odmawia_nie_zgaduje(conn):
 def test_zerowa_sprzedaz_roku_nie_wymaga_kursu(conn):
     conn.execute("DELETE FROM maly_podatnik_kurs WHERE rok = 2026")
     v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+
+
+def test_wykluczenie_instrumentem_platniczym_cytuje_ust_3a_pkt_4_i_3e():
+    """Naruszenie obowiązku z art. 19a Prawa przedsiębiorców to wyłączenie z art. 99 ust. 3a pkt 4 i ust. 3e VAT.
+    Ust. 4b to odwrotność: po naruszeniu wolno wrócić do kwartału po 6 miesiącach. Przed poprawką zdanie
+    o wyłączeniach cytowało ust. 4b."""
+    assert "art. 99 ust. 3a pkt 4 i ust. 3e" in v7k.WYKLUCZENIA_KWARTALNE
+    assert "ust. 4b" not in v7k.WYKLUCZENIA_KWARTALNE

@@ -62,7 +62,7 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
 #: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza: dostawy towarów z załącznika nr 15
-#: powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców (art. 99 ust. 4b),
+#: powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców (art. 99 ust. 3a pkt 4 i ust. 3e),
 #: o którym program nie ma danych. Sprawdzane przed generacją: import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`)
 #: oraz sprzedaż roku do drugiego miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`). Zdanie pokazuje ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
@@ -71,7 +71,7 @@ WYKLUCZENIA_KWARTALNE = (
     "Przed generacją program sprawdza import na zasadach art. 33a ust. 1 (art. 99 ust. 3a pkt 3, 3d i 4a) oraz "
     "sprzedaż roku powyżej limitu do drugiego miesiąca kwartału (art. 99 ust. 5). NIE sprawdza dostaw towarów "
     "z załącznika nr 15 powyżej 50 000 zł w miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT) ani "
-    "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 4b), o którym program nie "
+    "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 3a pkt 4 i ust. 3e), o którym program nie "
     "ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
 )
 
