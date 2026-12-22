@@ -1192,3 +1192,32 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
         assert "Content-Disposition" not in odp.headers
         assert odmowa_sierpnia in odp.text
         assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
+
+
+@pokrywa_mutacje("ustaw_nadwyzke_otwarcia_jpk")
+def test_nadwyzka_otwarcia_ze_strony_zapisuje_wiersz_i_dziennik_a_zla_kwota_odmawia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Skutek w bazie: P_39 wpisany z deklaracji poza programem trafia do `jpk_nadwyzka_otwarcia` z kwotą zaokrągloną
+    do grosza i zostawia wpis `jpk_nadwyzka_otwarcia_ustawiona` w dzienniku. Kwota, której nie da się odczytać, to
+    odmowa (409): wiersz i dziennik bez zmian."""
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'")
+
+    odp = klient.post(
+        "/vat-jpk/nadwyzka-otwarcia",
+        data=_dane(csrf, okres=OKRES, kwota="1234,5"),
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute("SELECT okres, kwota FROM jpk_nadwyzka_otwarcia").fetchall() == [(OKRES, "1234.50")]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1
+
+    odmowa = klient.post(
+        "/vat-jpk/nadwyzka-otwarcia",
+        data={"csrf": csrf, "token_operacji": TOKEN + "x", "okres": OKRES, "kwota": "dużo"},
+    )
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert baza_ksiegowa.execute("SELECT okres, kwota FROM jpk_nadwyzka_otwarcia").fetchall() == [(OKRES, "1234.50")]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1
