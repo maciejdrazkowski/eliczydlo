@@ -781,6 +781,10 @@ class EkranKontrahenci(QWidget):
             )
         else:
             tresc = f"NIP {wynik.nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."
+        if wynik.zakonczona_dnia:
+            tresc += (
+                f"\nDziałalność zakończona {wynik.zakonczona_dnia}: nic nie zapisano do cache kontrahentów."
+            )
         if wynik.srodowisko == SRODOWISKO_TEST:
             tresc += "\nDane testowe: nic nie zapisano do cache kontrahentów."
         QMessageBox.information(
@@ -847,10 +851,9 @@ class EkranKontrahenci(QWidget):
                 pozycja.numer_faktury,
                 pozycja.sprzedawca_nazwa,
                 pozycja.sprzedawca_nip,
-                f"{formatuj_kwote(pozycja.brutto)} zł",
+                f"{formatuj_kwote(pozycja.brutto)} {'zł' if pozycja.waluta == 'PLN' else pozycja.waluta}",
                 pozycja.data_wystawienia,
-                platnosc.tytul_przelewu
-                or ("zapłacona" if platnosc.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
+                platnosc.tekst_tytulu,
                 platnosc.komunikat_mpp or "",
                 platnosc.obowiazek_108g.zdanie,
             )

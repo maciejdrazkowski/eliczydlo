@@ -171,19 +171,6 @@
                 <td data-label="Uwagi">{{ w.uwagi }}</td>
                 <td data-label="Okres obrotowy">{{ w.okres_obrotowy }}</td>
                 <td>
-                  {% if w.wymaga_okresu %}
-                  <form method="post" action="/podatki/wplata/okres" hx-post="/podatki/wplata/okres" hx-target="#wynik-okresu-{{ w.id }}">
-                    <input type="hidden" name="csrf" value="{{ csrf }}">
-                    <input type="hidden" name="token_operacji" value="{{ w.token_okresu }}">
-                    <input type="hidden" name="id_wplaty" value="{{ w.id }}">
-                    <label for="okres-wplaty-{{ w.id }}">Okres obrotowy</label>
-                    <select id="okres-wplaty-{{ w.id }}" name="okres_obrotowy" required>
-                      {% for numer, opis in wplaty.okresy %}<option value="{{ numer }}">nr {{ numer }}: {{ opis }}</option>{% endfor %}
-                    </select>
-                    <button type="submit" class="drugorzedny">Wskaż okres</button>
-                  </form>
-                  <div id="wynik-okresu-{{ w.id }}" aria-live="polite"></div>
-                  {% endif %}
                   <form method="post" action="/podatki/wplata/usun" hx-post="/podatki/wplata/usun" hx-target="#wynik-usuniecia-{{ w.id }}">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <input type="hidden" name="token_operacji" value="{{ w.token }}">
@@ -230,13 +217,6 @@
           <div class="pole">
             <label for="okres-wplaty">Okres, którego dotyczy wpłata</label>
             <input type="month" id="okres-wplaty" name="okres" value="{{ miesiac }}" required>
-          </div>
-          <div class="pole">
-            <label for="okres-obrotowy-wplaty">Okres obrotowy (zaliczka CIT)</label>
-            <select id="okres-obrotowy-wplaty" name="okres_obrotowy">
-              <option value="">ustala program</option>
-              {% for numer, opis in wplaty.okresy %}<option value="{{ numer }}">nr {{ numer }}: {{ opis }}</option>{% endfor %}
-            </select>
           </div>
           <div class="pole">
             <label for="kwota-wplaty">Kwota (zł)</label>
@@ -302,7 +282,7 @@
       <h3>Wyślij do bramki testowej</h3>
       <form method="post" action="/podatki/edeklaracje/wyslij" hx-post="/podatki/edeklaracje/wyslij" hx-target="#wynik-edeklaracji">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_wysylki }}">
+        <input type="hidden" id="tok-wysylka" name="token_operacji" value="{{ edeklaracje.token_wysylki }}">
         <input type="hidden" name="rok" value="{{ rok }}">
         <div class="pole">
           <label for="plik-wysylki">Plik zeznania</label>
@@ -315,7 +295,7 @@
       <h3>Sprawdź status w bramce testowej</h3>
       <form method="post" action="/podatki/edeklaracje/status" hx-post="/podatki/edeklaracje/status" hx-target="#wynik-edeklaracji">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_statusu }}">
+        <input type="hidden" id="tok-edeklaracje-status" name="token_operacji" value="{{ edeklaracje.token_statusu }}">
         <input type="hidden" name="rok" value="{{ rok }}">
         <div class="pola-wplaty">
           <div class="pole">

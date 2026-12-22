@@ -29,6 +29,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef import proba as ksef_proba
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from tests.conftest import wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
@@ -829,7 +830,9 @@ def test_ustaw_srodowisko_offline_poprawia_zapis_dopoki_offline(conn, cfg):
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
     ).fetchone()[0]
 
-    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod") == "prod"
+    with pytest.raises(KsefError, match="stare środowisko 'test' -> nowe 'prod'"):
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod", potwierdzono_zmiane=True) == "prod"
 
     assert conn.execute(
         "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -869,6 +872,63 @@ def test_ustaw_srodowisko_offline_odmawia_przy_otwartej_probie(conn, cfg):
     ).fetchone()[0] == "test"
 
 
+def test_zmiana_zapisanego_srodowiska_bez_potwierdzenia_nic_nie_zmienia(conn, cfg):
+    """Zmiana zapisanego 'test' na 'prod' bez potwierdzenia jest odmową z kodem i obu środowiskami w komunikacie.
+    Ręcznie: zapisane 'test', żądane 'prod', potwierdzenie False -> wyjątek, kolumna 'test', wpis w dzienniku tylko
+    z pierwszego zapisu (jeden)."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
+    assert blad.value.kod == "ksef.srodowisko_zmiana_bez_potwierdzenia"
+    assert "'test'" in str(blad.value) and "'prod'" in str(blad.value)
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0] == 0
+
+
+def test_zmiana_srodowiska_po_zamknietej_probie_odmawia_nawet_z_potwierdzeniem(conn, cfg):
+    """Próba zamknięta (np. rozstrzygnięta jako 'nie doszła') też mogła dojść do KSeF w zapisanym środowisku, więc
+    zmiana jest odmawiana również z potwierdzeniem. Ręcznie: jedna próba z zakończeniem, żądane 'prod'."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    with transakcja(conn):
+        proba = ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
+        conn.execute(
+            "UPDATE proba_wysylki_ksef SET zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'blad' WHERE id = ?",
+            (proba,),
+        )
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod", potwierdzono_zmiane=True)
+    assert blad.value.kod == "ksef.srodowisko_po_probie"
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
+
+
+def test_brak_srodowiska_po_zamknietej_probie_uzupelnia_sie_srodowiskiem_proby(conn, cfg):
+    """Faktura offline bez zapisanego środowiska ma zamkniętą próbę w 'test'. 'prod' jest odmową, bo próba poszła
+    gdzie indziej, a 'test' się zapisuje: bez tego dosyłka pomijałaby tę fakturę zawsze."""
+    faktura_id = _offline_bez_srodowiska(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    with transakcja(conn):
+        proba = ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
+        conn.execute(
+            "UPDATE proba_wysylki_ksef SET zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'blad' WHERE id = ?",
+            (proba,),
+        )
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod", potwierdzono_zmiane=True)
+    assert blad.value.kod == "ksef.srodowisko_po_probie"
+
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test") == "test"
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
+
+
 def test_ustaw_srodowisko_offline_odmawia_bez_statusu_offline_i_zlego_srodowiska(conn, cfg):
     faktura_id = _offline_bez_srodowiska(conn, cfg)
     with pytest.raises(KsefError, match="musi być test albo prod"):
@@ -881,3 +941,106 @@ def test_ustaw_srodowisko_offline_odmawia_bez_statusu_offline_i_zlego_srodowiska
     assert conn.execute(
         "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()[0] is None
+
+
+def _status_faktury(conn, faktura_id: int) -> str:
+    return conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+
+
+def _otwarte_proby(conn, faktura_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL",
+        (faktura_id,),
+    ).fetchone()[0]
+
+
+def _wyslij_440_dla_pierwszej(monkeypatch, wyslane: list[str]) -> None:
+    """Atrapa KSeF: pierwsza wysyłka w partii dostaje odpowiedź 440 (duplikat), kolejne są przyjęte.
+    Każda przyjęta faktura ma własny numer KSeF, bo kolumna nr_ksef jest unikalna."""
+
+    def _wyslij(base_url, sesja, xml, client=None, conn=None):
+        wyslane.append(xml)
+        if len(wyslane) == 1:
+            raise KsefError(
+                "KSeF uznał fakturę za duplikat (kod 440): w KSeF jest już faktura o tym numerze.",
+                kod=ksef_proba.KOD_DUPLIKATU_W_KSEF,
+            )
+        return type("WynikPrzyjety", (_WynikPrzyjetyDosylka,), {"nr_ksef": f"DOSYLKA-KSEF-{len(wyslane):04d}"})()
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij)
+
+
+def test_440_w_partii_nie_zatrzymuje_dosylki_nastepnych(conn, cfg, monkeypatch):
+    """Dawniej wyjątek z 440 przerywał całą partię, więc faktury po nim zostawały offline. Teraz ta jedna
+    faktura zostaje offline z otwartą próbą i powodem, a reszta partii idzie do KSeF.
+
+    Ręcznie: trzy faktury offline (test), pierwsza dostaje 440, dwie kolejne przyjęte; zapisane właśnie tak."""
+    pierwsza = _offline_w_srodowisku_test(conn, cfg)
+    druga = _offline_w_srodowisku_test(conn, cfg)
+    trzecia = _offline_w_srodowisku_test(conn, cfg)
+    wyslane: list[str] = []
+    _wyslij_440_dla_pierwszej(monkeypatch, wyslane)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wyslane) == 3
+    assert {w.faktura_id: w.status for w in wyniki} == {pierwsza: "pominieta", druga: "przyjeta", trzecia: "przyjeta"}
+    powod = next(w.powod_pominiecia for w in wyniki if w.faktura_id == pierwsza)
+    assert "440" in powod and "odrzuc-numer-zajety" in powod
+    assert _status_faktury(conn, pierwsza) == "offline"
+    assert _otwarte_proby(conn, pierwsza) == 1
+    assert conn.execute(
+        "SELECT szczegoly FROM proba_wysylki_ksef WHERE faktura_id = ?", (pierwsza,)
+    ).fetchone()[0].startswith(ksef_proba.KOD_DUPLIKATU_W_KSEF + ":")
+
+
+def test_otwarta_proba_440_nie_blokuje_kolejnej_dosylki_po_odrzuceniu(conn, cfg, monkeypatch):
+    """Próba z 440 zostaje otwarta, więc jej faktura czeka, ale NASTĘPNA faktura offline idzie w kolejnej
+    dosyłce (bez wyjątku w partii). Po odrzuceniu jako zajęty numer pierwsza faktura jest 'odrzucona' i
+    nie wraca do dosyłki.
+
+    Ręcznie: partia 1 = faktura zajęta (440); partia 2 = nowa faktura przyjeta, zajęta pominita; po
+    odrzuceniu partia 3 = jedna nowa faktura przyjeta, bez zajętej."""
+    zajeta = _offline_w_srodowisku_test(conn, cfg)
+    wyslane: list[str] = []
+    _wyslij_440_dla_pierwszej(monkeypatch, wyslane)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert _status_faktury(conn, zajeta) == "offline"
+
+    kolejna = _offline_w_srodowisku_test(conn, cfg)
+    wyslane.clear()
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjetyDosylka()
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert {w.faktura_id: w.status for w in wyniki} == {kolejna: "przyjeta", zajeta: "pominieta"}
+
+    proba = conn.execute(
+        "SELECT id FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL", (zajeta,)
+    ).fetchone()[0]
+    ksef_rozstrzygnij.odrzuc_numer_zajety(
+        conn, proba, uzasadnienie="Pod numerem jest faktura innej firmy, sprawdzone w aplikacji KSeF.",
+        potwierdzono=True,
+    )
+    assert _status_faktury(conn, zajeta) == "odrzucona"
+
+    nastepna = _offline_w_srodowisku_test(conn, cfg)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert [(w.faktura_id, w.status) for w in wyniki] == [(nastepna, "przyjeta")]
+
+
+def test_otwarta_proba_bez_440_nadal_zatrzymuje_cala_partie(conn, cfg):
+    """Wyjątek od zasady jest wąski: otwarta próba bez odpowiedzi 440 (stan nieznany) blokuje partie jak dotad."""
+    niepewna = _offline_w_srodowisku_test(conn, cfg)
+    _offline_w_srodowisku_test(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (niepewna,)).fetchone()[0]
+    with transakcja(conn):
+        ksef_proba.otworz_probe(conn, niepewna, numer, "test")
+
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"

@@ -24,7 +24,7 @@ PESEL = "90010100009"
         ],
         ["place", "pit11-wniosek", "--rok", "2026", "--osoba", PESEL, "--data", "2027-03-03"],
         ["place", "pit11-pobierz", "--rok", "2026", "--osoba", PESEL, "--do", "PIT-11.xml"],
-        ["place", "osoba", "status", "--pesel", PESEL, "--prawo", "renta", "--stopien", "1"],
+        ["place", "osoba", "status", "--pesel", PESEL, "--prawo", "renta", "--stopien", "1", "--od", "2026-01-01"],
         ["place", "osoba", "dane", *argumenty_cli(), "--pesel", PESEL],
         ["place", "znacznik", "ustaw", "--pesel", PESEL, "--stopien", "lekki", "--od", "2026-01-01", "--podstawa", "x"],
         [
@@ -39,3 +39,23 @@ def test_pesel_argumentem_odrzuca_parser(argv):
         main(["--config", "nieistnieje.toml", *argv])
 
     assert blad.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["place", "pit11-adres"],
+        ["place", "pit11-wniosek"],
+        ["place", "osoba", "status"],
+        ["place", "osoba", "dane"],
+    ],
+)
+def test_pomoc_mowi_skad_bierze_sie_pesel(argv, capsys):
+    # Pomoc ma mówić, skąd bierze się PESEL, tak jak pomoc `place umowa dodaj`. Bez tego użytkownik wpisze PESEL
+    # w wierszu poleceń i dostanie odmowę parsera.
+    with pytest.raises(SystemExit) as blad:
+        main(["--config", "nieistnieje.toml", *argv, "--help"])
+
+    assert blad.value.code == 0
+    wyjscie = " ".join(capsys.readouterr().out.split())
+    assert "PESEL czyta się z wejścia standardowego" in wyjscie

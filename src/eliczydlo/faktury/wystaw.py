@@ -63,7 +63,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie
 from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
@@ -220,13 +220,43 @@ def _wymagaj_szkicu(
             kod="faktury.szkic_zajety")
 
 
+def klucz_nabywcy(kod_kraju: str | None, rodzaj_id: str | None, nip: str | None, nazwa: str | None) -> tuple[str | None, ...]:
+    """Tożsamość nabywcy przy porównaniu wskazania zastępowania: identyfikator (NIP, numer VAT UE albo inny), a gdy
+    go nie ma, nazwa i kraj. Inny kraj albo rodzaj identyfikatora to inny nabywca, bo program nie zgaduje, że to ta
+    sama osoba. Nazwa porównuje się bez wielkości liter i odstępów, bo to ten sam zapis, nie inna sprzedaż."""
+    if nip:
+        return ("id", kod_kraju, rodzaj_id, nip.strip())
+    return ("bez_id", kod_kraju, " ".join((nazwa or "").split()).casefold())
+
+
+def _nabywca_zapisanej(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, str | None, tuple[str | None, ...]]:
+    """Numer, nazwa i klucz nabywcy faktury zapisanej w bazie (ta sama tożsamość co `klucz_nabywcy`)."""
+    numer, nip, nazwa, kod_kraju, rodzaj_id = conn.execute(
+        "SELECT numer, nabywca_nip, nabywca_nazwa, nabywca_kod_kraju, nabywca_rodzaj_id "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    return numer, nazwa, klucz_nabywcy(kod_kraju, rodzaj_id, nip, nazwa)
+
+
 def zastepowana_wystawienia(
-    conn: sqlite3.Connection, rok: int, seria: numeracja.Seria, zastepuje_fakture_id: int | None
+    conn: sqlite3.Connection,
+    rok: int,
+    seria: numeracja.Seria,
+    zastepuje_fakture_id: int | None,
+    nabywca: Podmiot,
 ) -> int | None:
     """Faktura odrzucona, którą zastąpi to wystawienie. Wznowienie przerwanego szkicu bez flagi
     `--zastepuje` bierze wskazanie zapisane w szkicu i go nie kasuje. Wskazanie innej faktury niż
-    zapisana odmawia, bo szkic nie może zastępować dwóch faktur. Funkcja jest wołana przed kontrolami
-    usług, żeby zdjęcie ujęcia i odmowy liczyły się z tym samym wskazaniem, które zapisze szkic."""
+    zapisana odmawia, bo szkic nie może zastępować dwóch faktur.
+
+    Wskazanie przeniesione ze szkicu (bez flagi) idzie na nową treść tylko wtedy, gdy nowy nabywca to ten sam
+    co nabywca faktury odrzuconej. Inaczej zdjęcie jej ujęcia zabrałoby przychód komuś innemu, więc odmowa
+    przed rezerwacją numeru z dwiema drogami: flaga `--zastepuje` (jawne zastąpienie) albo odpięcie wskazania.
+    Flaga równa wskazaniu szkicu to jawne potwierdzenie i nie porównuje nabywcy.
+
+    Funkcja jest wołana przed kontrolami usług, żeby zdjęcie ujęcia i odmowy liczyły się z tym samym wskazaniem,
+    które zapisze szkic."""
     szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
     if szkic is None:
         return zastepuje_fakture_id
@@ -235,7 +265,20 @@ def zastepowana_wystawienia(
     ).fetchone()[0]
     if zapisane is None:
         return zastepuje_fakture_id
-    if zastepuje_fakture_id is None or zastepuje_fakture_id == zapisane:
+    if zastepuje_fakture_id == zapisane:
+        return int(zapisane)
+    if zastepuje_fakture_id is None:
+        numer_odrzuconej, nazwa_odrzuconej, klucz_odrzuconej = _nabywca_zapisanej(conn, zapisane)
+        if klucz_odrzuconej != klucz_nabywcy(nabywca.kod_kraju, nabywca.rodzaj_id, nabywca.nip, nabywca.nazwa):
+            raise FakturyError(
+                f"Szkic {szkic.numer} zastępuje fakturę {numer_odrzuconej} dla nabywcy "
+                f"{nazwa_odrzuconej or '(bez nazwy)'}, a nowa faktura jest dla nabywcy "
+                f"{nabywca.nazwa or '(bez nazwy)'}. Wskazanie przeszło ze szkicu, a program nie przenosi "
+                "zastępowania na innego nabywcę bez decyzji.\n"
+                f"CO ZROBIĆ: jeśli nowa faktura ma zastąpić {numer_odrzuconej}, powtórz polecenie z "
+                f"`--zastepuje {numer_odrzuconej}`. Jeśli nie ma, odepnij wskazanie od szkicu: "
+                f"`faktury odepnij-zastepowana --rok {rok} --seria {seria}`, a potem wystaw fakturę ponownie.",
+                kod="faktury.zastepowana_inny_nabywca")
         return int(zapisane)
     raise FakturyError(
         f"Szkic {szkic.numer} zastępuje już fakturę id={zapisane}. Nie wznowię go jako zastępcy "
@@ -281,6 +324,7 @@ def sprawdz_date_zastepczej(
     conn: sqlite3.Connection,
     odrzucona_id: int,
     data_sprzedazy: date,
+    seria: numeracja.Seria,
     *,
     potwierdzono_zmiane_daty: bool,
 ) -> None:
@@ -303,13 +347,24 @@ def sprawdz_date_zastepczej(
             return
         if potwierdzono_zmiane_daty:
             return
+        if seria == "ZAL":
+            # Data sprzedaży zaliczki to data otrzymania zapłaty, więc jedyne pole, które zmienia datę, to --data-otrzymania.
+            co_zrobic = (
+                f"CO ZROBIĆ: dla zaliczki datą sprzedaży jest data otrzymania zapłaty, więc ustaw właściwą "
+                f"--data-otrzymania: {dzien_odrzuconej} albo {data_sprzedazy.isoformat()}. Przy zmianie okresu "
+                "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy)."
+            )
+        else:
+            co_zrobic = (
+                f"CO ZROBIĆ: jeśli właściwa jest data {dzien_odrzuconej}, wystaw zastępczą z "
+                f"--data-sprzedazy {dzien_odrzuconej}. Jeśli właściwa jest {data_sprzedazy.isoformat()}, "
+                "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy)."
+            )
         raise FakturyError(
             f"Data sprzedaży zastępczej ({data_sprzedazy.isoformat()}) różni się od daty sprzedaży "
             f"faktury odrzuconej {numer} ({dzien_odrzuconej}), a odrzucona jest ujęta w księgach. Zastępcza "
             "przeniosłaby sprzedaż do innego okresu, więc wymaga jawnego potwierdzenia.\n"
-            f"CO ZROBIĆ: jeśli właściwa jest data {dzien_odrzuconej}, wystaw zastępczą z "
-            f"--data-sprzedazy {dzien_odrzuconej}. Jeśli właściwa jest {data_sprzedazy.isoformat()}, "
-            "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy).",
+            f"{co_zrobic}",
             kod="faktury.zastepcza_inna_data_sprzedazy",
         )
 
@@ -336,12 +391,12 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
         raise FakturyError(
             "Nie ma domyślnego, aktywnego rachunku bankowego firmy — faktury "
             "sprzedaży nie da się wystawić bez numeru rachunku do zapłaty.\n"
-            "CO ZROBIĆ: w kartotece rachunków bankowych (tabela "
-            "`rachunek_bankowy`, migracja 0026) dodaj własny rachunek firmy "
-            "(wlasciciel_typ='wlasny') i oznacz go jako domyślny "
-            "(domyslny=1) oraz aktywny (aktywny=1) — dokładnie jeden taki "
-            "wiersz naraz. Ekran kartoteki rachunków (nr 20) i polecenie "
-            "CLI do jej wypełniania są poza zakresem tej zmiany.", kod="faktury.brak_domyslnego_rachunku")
+            "CO ZROBIĆ: dodaj własny rachunek firmy poleceniem "
+            "`bank rachunek dodaj --nazwa NAZWA --iban IBAN --waluta PLN --domyslny` "
+            "albo na ekranie „Kartoteki — Rachunki bankowe”. Gdy masz już inny rachunek "
+            "domyślny, przełącz go poleceniem `bank rachunek ustaw-domyslny --id N` "
+            "albo tym samym ekranem. Domyślny rachunek jest dokładnie jeden, własny i aktywny.",
+            kod="faktury.brak_domyslnego_rachunku")
     return wiersz[0], wiersz[1]
 
 
@@ -352,6 +407,14 @@ def _odmow_przy_ukladzie_plaskim_certyfikatu(cfg: Konfiguracja, srodowisko: str)
     komunikat = sekrety.komunikat_ukladu_plaskiego(cfg, f"ksef-{srodowisko}.p12")
     if komunikat is not None:
         raise SekretyError(komunikat, kod="sekrety.uklad_plaski")
+
+
+def _seria_ma_numer_programu(conn: sqlite3.Connection, rok: int, seria: numeracja.Seria) -> bool:
+    """Czy `faktura_sprzedazy` ma wiersz tej serii i roku. Każdy wiersz tam powstał przez rezerwację numeru
+    w programie (`numeracja.zarezerwuj_numer`), bo faktury z poprzedniego programu trafiają do `faktura_import`."""
+    return conn.execute(
+        "SELECT EXISTS(SELECT 1 FROM faktura_sprzedazy WHERE rok = ? AND seria = ?)", (rok, seria)
+    ).fetchone()[0] == 1
 
 
 def sprawdz_przed_numerem(
@@ -376,26 +439,32 @@ def sprawdz_przed_numerem(
     sam warunek `odmow_gdy_otwarta` sprawdza `wystaw` w transakcji, po
     rezerwacji numeru, bo między tę odmową a rezerwacją mógł ktoś zapisać
     próbę."""
-    # Faktury przed programem nie mają numeru, który program zna, a numeruje od 1: wystawienie
-    # powtórzyłoby ich numery w KSeF, więc odmowa idzie przed rezerwacją numeru.
-    if cfg.dane_surowe.get("dzialalnosc", {}).get("pierwsza_sprzedaz_wystawiona") is True:
+    # Faktury sprzed programu zna program tylko wtedy, gdy ich numeracja nie zaczyna się od nowa: jeśli w tej
+    # serii i roku nie ma żadnego wiersza z numerem z programu, numeracja zaczęłaby się od 1 i powtórzyłaby
+    # numery w KSeF. Gdy wiersz jest, program zna ostatni numer i numeruje dalej, więc odmowy nie ma.
+    # Odmowa idzie przed rezerwacją numeru.
+    if cfg.pierwsza_sprzedaz_wystawiona and not _seria_ma_numer_programu(conn, rok, seria):
         raise FakturyError(
-            "config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona = true: faktury sprzedaży wystawiono już "
-            "przed programem, a program nie zna ich ostatniego numeru i numeruje od 1. "
-            "CO ZROBIĆ: wystawianie jest wstrzymane, dopóki program nie obsłuży numeracji z poprzedniego programu "
-            "(patrz src/eliczydlo/faktury/README.md).",
+            f"config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona = true, a w serii {seria} za rok {rok} "
+            "baza nie ma żadnej faktury wystawionej przez program. Program nie zna ostatniego numeru faktur "
+            "sprzed programu i zacząłby numerować od 1, co powtórzyłoby numery w KSeF. "
+            f"CO ZROBIĆ: jeśli w {rok} r. nie wystawiono poza programem żadnej faktury tej serii, ustaw "
+            "pierwsza_sprzedaz_wystawiona = false, a program zacznie numerować od 1. Jeśli takie faktury są, "
+            "wystawianie jest wstrzymane, bo program nie przejmuje cudzej numeracji.",
             kod="faktury.numeracja_przed_programem",
         )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if tryb != "offline":
-        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)
+        srodowisko_wysylki = srodowisko or cfg.ksef_srodowisko_domyslne
+        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko_wysylki)
+        ksef_auth.sprawdz_certyfikat(cfg, srodowisko_wysylki)
     _rachunek_wlasny_domyslny(conn)
     szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
     if szkic is not None:
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
 
 
-def _sprawdz_zaliczki_do_rozliczenia(
+def sprawdz_zaliczki_do_rozliczenia(
     conn: sqlite3.Connection,
     seria: numeracja.Seria,
     zaliczki_ids: tuple[int, ...],
@@ -473,7 +542,7 @@ def sprawdz_tozsamosc_zaliczek(
     waluta: str,
 ) -> None:
     """Zaliczka pomniejsza fakturę rozliczeniową tylko u tego samego nabywcy i w tej samej walucie (art. 106f ust. 3
-    ustawy o VAT). NIP sprawdza `_sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
+    ustawy o VAT). NIP sprawdza `sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
     więc dwaj tacy nabywcy przeszliby tam jako ten sam. Tu porównuje się rodzaj identyfikatora i kraj. Kwot program
     nie przelicza między walutami, więc waluta zaliczki musi być walutą faktury rozliczeniowej."""
     for zaliczka_id in zaliczki_ids:
@@ -496,23 +565,26 @@ def sprawdz_tozsamosc_zaliczek(
 
 
 def _sprawdz_sprzedaz_poza_zawieszeniem(
-    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date
+    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date, zbycie_srodka_trwalego: bool
 ) -> None:
     """W okresie zawieszenia przedsiębiorca nie wykonuje działalności ani nie osiąga
     bieżących przychodów (art. 25 ust. 1 ustawy Prawo przedsiębiorców), więc sprzedaż
     datowana w zawieszeniu nie istnieje. Korekta (seria FK) poprawia sprzedaż sprzed
-    zawieszenia i dlatego jest wyjątkiem."""
-    if seria == "FK":
+    zawieszenia i dlatego jest wyjątkiem. Zbycie własnych środków trwałych i wyposażenia (art. 25 ust. 2 pkt 3)
+    wymaga jawnej flagi wystawiającego, bo program nie zgaduje tego z pozycji faktury."""
+    if seria == "FK" or zbycie_srodka_trwalego:
         return
     if podatki_profil.czy_zawieszona(conn, data_sprzedazy):
         raise FakturyError(
             f"Data sprzedaży {data_sprzedazy.isoformat()} przypada w zawieszeniu działalności "
-            "wpisanym do CEIDG albo KRS. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
-            "ustawy Prawo przedsiębiorców). Wybierz datę sprzedaży poza zawieszeniem.",
+            "wpisanym do CEIDG albo KRS. W okresie zawieszenia przedsiębiorca nie wykonuje działalności "
+            "(art. 25 ust. 1 ustawy Prawo przedsiębiorców), a może zbywać tylko własne środki trwałe "
+            "i wyposażenie (art. 25 ust. 2 pkt 3). Wybierz datę sprzedaży poza zawieszeniem albo "
+            "zaznacz, że to zbycie własnego środka trwałego lub wyposażenia.",
             kod="faktury.sprzedaz_w_zawieszeniu")
 
 
-def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
+def sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
     """Numer faktury niesie rok serii (FV/{rok}/N), a KSeF i katalog roku biorą go z numeru. Data wystawienia
     w innym roku niż wybrany rok przeniosłaby fakturę do złego roku, więc odmowa idzie przed rezerwacją numeru."""
     if dane.data_wystawienia.year != rok:
@@ -520,6 +592,25 @@ def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
             f"Data wystawienia {dane.data_wystawienia.isoformat()} jest w innym roku niż wybrany rok serii ({rok}). "
             "Numer faktury niesie rok serii, więc wybierz rok zgodny z datą wystawienia albo zmień datę.",
             kod="faktury.wystaw_faktury")
+
+
+def _sprawdz_budowlana_nabywca(dane: DaneFaktury) -> None:
+    """Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko na rzecz podatnika albo osoby
+    prawnej (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 ustawy o VAT). Nabywca bez identyfikatora
+    (BrakID) tego warunku nie spełnia, a program nie zgaduje, kim jest: odmowa idzie przed rezerwacją numeru.
+    Korekta nie podlega tej odmowie: korekta faktury zapisanej wcześniej dziedziczy flagę z korygowanej
+    (`faktury/korekta.py`), a art. 106j ust. 1 ustawy o VAT nakazuje ją wystawić. Faktury zapisane wcześniej
+    ta kontrola nie rusza."""
+    if dane.korekta is not None:
+        return
+    if dane.usluga_budowlana and dane.nabywca.rodzaj_id == "brak_id":
+        raise FakturyError(
+            "Faktury nie wystawiono. Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko dla "
+            "nabywcy będącego podatnikiem albo osobą prawną (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 "
+            "ustawy o VAT). Nabywca bez identyfikatora (BrakID) ma zasadę ogólną: odznacz „usługa budowlana”, "
+            "a obowiązek powstanie z chwilą wykonania usługi.",
+            kod="faktury.budowlana_bez_identyfikatora",
+        )
 
 
 def _sprawdz_zgodnosc_serii(
@@ -543,13 +634,18 @@ def _sprawdz_zgodnosc_serii(
             kod="faktury.wystaw_faktury")
 
 
-def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury) -> bool:
+def _sprawdz_metode_kasowa_faktury(
+    conn: sqlite3.Connection, probe: DaneFaktury, *, od_dzialalnosci: Callable[[], date] | None = None
+) -> bool:
     """Czy faktura idzie na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), zwraca P_16 = 1.
 
     Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
     Przy metodzie kasowej odmowa, gdy profil nie jest kwartalny, podatnik przekroczył limit małego
-    podatnika, faktura nie jest w PLN, to korekta albo nabywca nie jest znany z wykazu. Te
+    podatnika, faktura nie jest w PLN, to korekta albo krajowy nabywca nie jest znany z wykazu. Te
     sprawdzenia biegną przed rezerwacją numeru (reguła twarda 8)."""
+    # WDT idzie zwykłą drogą: bez P_16 i bez odpowiedzi z profilu. Rejestr VAT pyta tę samą funkcję.
+    if not metoda_kasowa_dotyczy(p.stawka_vat for p in probe.pozycje):
+        return False
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
@@ -565,8 +661,12 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             "ustawy o VAT), więc jej nie wystawia.",
             kod="faktury.metoda_kasowa_stawka",
         )
+    # Data rozpoczęcia jest potrzebna tylko do limitu małego podatnika przy metodzie kasowej, więc wołający
+    # podaje ją jako funkcję czytaną dopiero tutaj: firma bez metody kasowej nie musi mieć jej w configu.
     try:
-        podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
+        podatki_vat_kasowy.wymagaj_metody_kasowej(
+            conn, dzien=dzien, od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
+        )
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
     if probe.waluta != "PLN":
@@ -581,7 +681,7 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             "Faktury nie wystawiono. Korekta faktury na metodzie kasowej nie jest jeszcze rozliczana.",
             kod="faktury.metoda_kasowa_korekta",
         )
-    if probe.nabywca.rodzaj_id != "brak_id":
+    if nabywca_sprawdzany_w_wykazie(probe.nabywca.rodzaj_id):
         if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip, dzien) is None:
             raise FakturyError(
                 "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "
@@ -630,6 +730,7 @@ def wystaw(
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    zbycie_srodka_trwalego: bool = False,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     http: httpx.Client | None = None,
@@ -697,15 +798,6 @@ def wystaw(
     )
     rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
 
-    # Wznowienie przerwanego szkicu bez flagi bierze jego zapisane wskazanie (`zastepowana_wystawienia`).
-    szkic_przed_numerem = numeracja.niedokonczony_szkic(conn, rok, seria)
-    zastepuje_fakture_id = zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
-    if zastepuje_fakture_id is not None:
-        _sprawdz_zastepowana(
-            conn, zastepuje_fakture_id, seria,
-            wznawiany_id=None if szkic_przed_numerem is None else szkic_przed_numerem.id,
-        )
-
     # Walidacja przypadku PRZED rezerwacją numeru (reguła twarda 8):
     # oba warunki są znane bez numeru i bez budowy XML, więc złe użycie
     # kończy się komunikatem, a nie osieroconym szkicem z zajętym
@@ -731,21 +823,33 @@ def wystaw(
     # numeru (reguła twarda 8). `zbuduj_dane` to czysta funkcja danych formularza,
     # więc próbna budowa z numerem o właściwym kształcie nic nie zapisuje.
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
-    _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
+    sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
+    # Wznowienie przerwanego szkicu bez flagi bierze jego zapisane wskazanie (`zastepowana_wystawienia`).
+    # Musi biec po `probe`, bo porównuje nabywcę nowej treści z nabywcą odrzuconej faktury.
+    szkic_przed_numerem = numeracja.niedokonczony_szkic(conn, rok, seria)
+    zastepuje_fakture_id = zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id, probe.nabywca)
+    if zastepuje_fakture_id is not None:
+        _sprawdz_zastepowana(
+            conn, zastepuje_fakture_id, seria,
+            wznawiany_id=None if szkic_przed_numerem is None else szkic_przed_numerem.id,
+        )
     if seria == "ROZ":
         sprawdz_tozsamosc_zaliczek(
             conn, zaliczki_ids,
             rodzaj_id=probe.nabywca.rodzaj_id, kod_kraju=probe.nabywca.kod_kraju, waluta=probe.waluta,
         )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
-    _sprawdz_rok_serii(probe, rok)
+    sprawdz_rok_serii(probe, rok)
+    _sprawdz_budowlana_nabywca(probe)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
-            conn, zastepuje_fakture_id, probe.data_sprzedazy,
+            conn, zastepuje_fakture_id, probe.data_sprzedazy, seria,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         )
-    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
+    metoda_kasowa = _sprawdz_metode_kasowa_faktury(
+        conn, probe, od_dzialalnosci=lambda: cfg.data_rozpoczecia
+    )
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(
             "Faktury nie wystawiono. Faktura zaliczkowa albo rozliczeniowa na metodzie kasowej nie jest "
@@ -753,7 +857,7 @@ def wystaw(
             kod="faktury.metoda_kasowa_zaliczka",
         )
     probe = replace(probe, metoda_kasowa=metoda_kasowa)
-    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
+    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy, zbycie_srodka_trwalego)
     oss_sprzedaz.sprawdz_sprzedaz(conn, probe)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)
@@ -886,7 +990,7 @@ def wystaw(
                 str(dane.netto_do_przychodu),
                 str(sciezka_xml),
                 dane.waluta,
-                str(dane.netto_pln_kpir),
+                None if dane.netto_pln_kpir is None else str(dane.netto_pln_kpir),
                 str(dane.kurs.kurs) if dane.kurs is not None else None,
                 dane.kurs.tabela if dane.kurs is not None else None,
                 dane.kurs.data_publikacji.isoformat() if dane.kurs is not None else None,

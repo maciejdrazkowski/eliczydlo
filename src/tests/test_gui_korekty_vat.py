@@ -29,7 +29,7 @@ from eliczydlo.uslugi import korekty_vat
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
-from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu, zasiej_obrot_roku_poprzedniego
 from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 
 
@@ -63,10 +63,140 @@ def _watek(qtbot, cfg, sciezka_bazy: Path, pomost_zadan, zamknij_watek) -> Watek
     return watek
 
 
+def _zakup_bez_zrodla_w_bazie(cfg, sciezka_bazy: Path) -> int:
+    # Zakup częściowy sprzed migracji 0407: źródło puste, zapis bez źródła odmawia, więc pusty wiersz robi UPDATE.
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+        rv.zasilanie_zakup(
+            conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+        )
+        conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
+
+
+def test_zrodlo_z_panelu_zapisuje_pojazd_86a_tak_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Zakup sprzed migracji 0407 na samochód z połową VAT dostaje źródło pojazd_86a z okna: ta sama usługa co CLI.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    faktura = _zakup_bez_zrodla_w_bazie(cfg, sciezka_bazy)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    assert panel._zrodlo_podstawa.count() == 5  # wybierz + cztery źródła z modelu
+    panel._zrodlo_faktura.setText(str(faktura))
+    panel._zrodlo_podstawa.setCurrentIndex(panel._zrodlo_podstawa.findData("pojazd_86a"))
+    panel._przycisk_zrodlo.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Źródło proporcji zakupu"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        podstawa = conn.execute(
+            "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert podstawa == "pojazd_86a"
+    assert "nie wchodzi do K_45 ani do wyjaśnień" in panel._wynik.text()
+
+
+def test_lista_zrodla_z_panelu_pokazuje_zakup_bez_zrodla(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    faktura = _zakup_bez_zrodla_w_bazie(cfg, sciezka_bazy)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._przycisk_zrodlo_lista.click()
+    qtbot.waitUntil(lambda: f"#{faktura}" in panel._wynik.text(), timeout=5000)
+
+
+def test_pole_szacunku_w_panelu_pojazdu_zapisuje_szacunek_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Bez obrotu 2026 proporcja jest szacunkowa (art. 90 ust. 8): 0,8 przy udziale 50 % odlicza 40 %, czyli
+    # VAT 230 zł × 0,4 = 92 zł w K_43, a źródłem jest szacunek_ust8.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._pojazd_faktura.setText(str(faktura))
+    panel._pojazd_numer.setText("WA00001")
+    panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(50))
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
+    panel._pojazd_szacunek.setText("0,8")
+    panel._przycisk_pojazd.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
+
+    assert "proporcja 40 %" in panel._wynik.text()
+    assert "szacunek z art. 90 ust. 8" in panel._wynik.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        k_43, podstawa = conn.execute(
+            "SELECT k_43, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert Decimal(str(k_43)) == Decimal("92.00")
+    assert podstawa == "szacunek_ust8"
+
+
+def test_dane_srodka_z_panelu_zapisuja_rok_i_rodzaj_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Zakup 2027 za 100 000 zł netto i 23 000 zł VAT z częściowym odliczeniem 50 %: wartość powyżej 15 000 zł, więc
+    # panel podaje rok oddania i rodzaj (nie). Zapis idzie tą samą usługą co CLI `korekty-vat dane-srodka`.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="100000.00", vat="23000.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+        rv.zasilanie_zakup(
+            conn,
+            faktura,
+            prawo_do_odliczenia="czesciowe",
+            proporcja=Decimal("0.5"),
+            podstawa_czesciowego="art90",
+            srodek_trwaly=True,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._dane_faktura.setText(str(faktura))
+    panel._dane_rok.setText("2027")
+    panel._dane_nieruchomosc.setCurrentIndex(panel._dane_nieruchomosc.findData("nie"))
+    panel._przycisk_dane.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Dane środka zapisane"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersz = conn.execute(
+            "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == (2027, 0)
+
+
 def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
+        zasiej_obrot_roku_poprzedniego(conn, 2027)
         faktura = _dodaj_fakture_zakupu(
             conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
         )
@@ -398,3 +528,109 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
     qtbot.waitUntil(lambda: panel._wynik.text() != "", timeout=5000)
     assert "2027-02-25  VAT-26 za zakup" in panel._wynik.text()
     assert f"(faktura #{faktura})" in panel._wynik.text()
+
+
+def test_pojazd_z_panelu_z_przebiegiem_przewozem_i_srodkiem_zapisuje_kolumny(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Pełne odliczenie (100 %) z ewidencją przebiegu, przewozem 10 osób i środkiem trwałym: każde zaznaczone pole
+    # trafia do wiersza pojazdu i do rejestru zakupu. Rachunek ręczny: netto 1 000 zł, VAT 230 zł, proporcja 100 %,
+    # więc K_40 = 1 000 zł (netto środka) i K_41 = 230 zł (cały VAT).
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        zasiej_obrot_roku_poprzedniego(conn, 2027)
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._pojazd_faktura.setText(str(faktura))
+    panel._pojazd_numer.setText("WA00001")
+    panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(100))
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
+    panel._pojazd_przebieg.setChecked(True)
+    panel._pojazd_przewoz.setChecked(True)
+    panel._pojazd_srodek.setChecked(True)
+    panel._przycisk_pojazd.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        pojazd = conn.execute(
+            "SELECT udzial, przewoz_10_osob, ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, "
+            "odprzedaz_najem_bez_ewidencji, numer_pojazdu, rodzaj_wiersza "
+            "FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+        zakup = conn.execute(
+            "SELECT srodek_trwaly, prawo_do_odliczenia, k_40, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(pojazd) == ("1", 1, 1, 0, 0, "WA00001", "nabycie")
+    assert (zakup[0], zakup[1]) == (1, "pelne")
+    assert (Decimal(zakup[2]), Decimal(zakup[3])) == (Decimal("1000"), Decimal("230"))
+
+
+def test_zmiana_na_tak_z_proporcja_czesciowa_daje_10_lat_i_harmonogram_k44(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Środek z 2024: netto 20 000 zł, VAT 10 000 zł nieodliczony, wartość początkowa 30 000 zł. Od 1.03.2026
+    # odliczenie 50 % (zmiana z 0 %), nieruchomość „tak”, więc okres korekty to 10 lat (art. 91 ust. 2). Różnica 50 % z 10 000 zł
+    # to 5 000 zł, po 500 zł rocznie. Zmiana obejmuje lata 2026-2033 (8 rat), każda w deklaracji za rok następny
+    # (klucze 2027-01 ... 2034-01), razem 4 000 zł.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+        conn.commit()
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._zmiana_faktura.setText(str(faktura))
+    panel._zmiana_od.setText("2026-03-01")
+    panel._zmiana_prawo.setCurrentIndex(panel._zmiana_prawo.findData("czesciowe"))
+    panel._zmiana_proporcja.setText("50")
+    panel._zmiana_rok.setText("2024")
+    panel._zmiana_nieruchomosc.setCurrentIndex(panel._zmiana_nieruchomosc.findData("tak"))
+    panel._przycisk_zmiana.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Zmiana przeznaczenia zapisana"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        nieruchomosc = conn.execute(
+            "SELECT nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()[0]
+        zmiana = conn.execute(
+            "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zmiana_przeznaczenia "
+            "WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert nieruchomosc == 1
+    assert zmiana[0] == "czesciowe"
+    assert Decimal(zmiana[1]) == Decimal("0.5")
+
+    panel._harmonogram_faktura.setText(str(faktura))
+    panel._przycisk_harmonogram.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("K_44"), timeout=5000)
+    # Każda linia to `K_44 <kwota> zł w deklaracji za <okres>`. Kwotę porównuję jako liczbę, bez zapisu z zerami.
+    pary = sorted(
+        (linia.removeprefix("K_44 ").split(" zł w deklaracji za ")[1], Decimal(linia.removeprefix("K_44 ").split(" zł ")[0]))
+        for linia in panel._wynik.text().split("\n")
+    )
+    assert pary == sorted((f"{rok}-01", Decimal("500")) for rok in range(2027, 2035))
+    assert panel._przycisk_harmonogram.isEnabled()

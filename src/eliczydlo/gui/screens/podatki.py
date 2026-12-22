@@ -112,7 +112,6 @@ _POL_WPLATY_LISTA = "podatki_wplaty_lista"
 _POL_WPLATA_ZAPISZ = "podatki_wplata_zapisz"
 _POL_WPLATA_USUN = "podatki_wplata_usun"
 _POL_WPLATA_PRZEKLASYFIKUJ = "podatki_wplata_przeklasyfikuj"
-_POL_WPLATA_OKRES = "podatki_wplata_okres"
 _POL_PLATNOSCI = "podatki_platnosci"
 _POL_SKLADKA_ZDROWOTNA = "podatki_skladka_zdrowotna"
 _POL_ZRODLA_REGULY = "podatki_zrodla_reguly"
@@ -549,7 +548,7 @@ class EkranPodatki(QWidget):
         # --- PIT-36L roczny ---
 
         self._selektor_rok_pit36l = QSpinBox()
-        self._selektor_rok_pit36l.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_pit36l.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_pit36l.setValue(stan.rok_podatkowy)
         self._przycisk_pit36l = QPushButton("Policz PIT-36L roczny")
         self._przycisk_zapisz_pit36l = QPushButton("Zapisz wydruk (.md)")
@@ -622,21 +621,15 @@ class EkranPodatki(QWidget):
         self._pole_kwota_wplaty.setPlaceholderText("np. 432,54")
         self._pole_uwagi_wplaty = QLineEdit()
         self._pole_uwagi_wplaty.setPlaceholderText("uwagi (nieobowiązkowe)")
-        # Okres obrotowy zaliczki CIT za miesiąc dzielący granicę okresów (migracja 0287). Wybór
-        # „ustala program” zostawia okres programowi; w miesiącu dzielącym granicę program odmawia,
-        # dopóki nie wskażesz numeru okresu.
-        self._wybor_okresu_wplaty = QComboBox()
         self._przycisk_zapisz_wplate = QPushButton("Zapisz wpłatę")
         self._przycisk_usun_wplate = QPushButton("Usuń zaznaczoną")
         self._przycisk_na_ryczalt = QPushButton("Zmień na zaliczkę ryczałtu…")
-        self._przycisk_uzupelnij_okres = QPushButton("Wskaż okres zaznaczonej wpłaty")
         self._przycisk_odswiez_wplaty = QPushButton("Odśwież")
 
         formularz_wplaty = QFormLayout()
         formularz_wplaty.addRow("Rodzaj:", self._wybor_rodzaju_wplaty)
         formularz_wplaty.addRow("Data przelewu:", self._pole_data_wplaty)
         formularz_wplaty.addRow("Za okres:", self._pole_okres_wplaty)
-        formularz_wplaty.addRow("Okres obrotowy (zaliczka CIT):", self._wybor_okresu_wplaty)
         formularz_wplaty.addRow("Kwota:", self._pole_kwota_wplaty)
         formularz_wplaty.addRow("Uwagi:", self._pole_uwagi_wplaty)
 
@@ -644,7 +637,6 @@ class EkranPodatki(QWidget):
         pasek_wplaty.addWidget(self._przycisk_zapisz_wplate)
         pasek_wplaty.addWidget(self._przycisk_usun_wplate)
         pasek_wplaty.addWidget(self._przycisk_na_ryczalt)
-        pasek_wplaty.addWidget(self._przycisk_uzupelnij_okres)
         pasek_wplaty.addStretch()
         pasek_wplaty.addWidget(self._przycisk_odswiez_wplaty)
 
@@ -792,7 +784,6 @@ class EkranPodatki(QWidget):
         self._przycisk_zapisz_wplate.clicked.connect(self._zapisz_wplate)
         self._przycisk_usun_wplate.clicked.connect(self._usun_wplate)
         self._przycisk_na_ryczalt.clicked.connect(self._przeklasyfikuj_na_ryczalt)
-        self._przycisk_uzupelnij_okres.clicked.connect(self._uzupelnij_okres_wplaty)
         self._przycisk_odswiez_wplaty.clicked.connect(self._odswiez_wplaty)
         self._przycisk_pokaz_platnosci.clicked.connect(self._pobierz_platnosci)
         self._przycisk_przelicz_skladke.clicked.connect(self._przelicz_skladke)
@@ -808,7 +799,7 @@ class EkranPodatki(QWidget):
         router.zarejestruj(_POL_WPLATY_LISTA, self._blad)
         router.zarejestruj(_POL_WPLATA_ZAPISZ, self._blad)
         router.zarejestruj(_POL_WPLATA_USUN, self._blad)
-        router.zarejestruj(_POL_WPLATA_OKRES, self._blad)
+        router.zarejestruj(_POL_WPLATA_PRZEKLASYFIKUJ, self._blad)
         router.zarejestruj(_POL_PLATNOSCI, self._blad)
         router.zarejestruj(_POL_SKLADKA_ZDROWOTNA, self._blad)
         router.zarejestruj(_POL_ZRODLA_REGULY, self._blad)
@@ -1126,6 +1117,7 @@ class EkranPodatki(QWidget):
         self._przycisk_odswiez_wplaty.setEnabled(True)
         self._przycisk_zapisz_wplate.setEnabled(True)
         self._przycisk_usun_wplate.setEnabled(True)
+        self._przycisk_na_ryczalt.setEnabled(True)
         self._przycisk_os.setEnabled(True)
         self._wyczysc_os()
         # Numer referencyjny bramki należy do podmiotu, który go wysłał.
@@ -1177,36 +1169,6 @@ class EkranPodatki(QWidget):
                 f"Zapis wpłaty: {self._wybor_rodzaju_wplaty.currentText()} "
                 f"za okres {self._pole_okres_wplaty.text()}"
             ),
-            okres_obrotowy_id=self._wybor_okresu_wplaty.currentData(),
-        )
-
-    def _uzupelnij_okres_wplaty(self) -> None:
-        wiersz = self._tabela_wplat.currentRow()
-        if wiersz < 0:
-            QMessageBox.warning(
-                self, "Nic nie zaznaczono", "Zaznacz w tabeli wpłatę zaliczki CIT, której okres wskazujesz."
-            )
-            return
-        element = self._tabela_wplat.item(wiersz, 0)
-        if element is None:
-            return
-        numer_okresu = self._wybor_okresu_wplaty.currentData()
-        if numer_okresu is None:
-            QMessageBox.warning(
-                self,
-                "Nie wybrano okresu",
-                "Wybierz numer okresu w polu „Okres obrotowy”, a potem wskaż go wpłacie.",
-            )
-            return
-        id_wplaty = int(element.data(Qt.ItemDataRole.UserRole))
-        self._przycisk_uzupelnij_okres.setEnabled(False)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_WPLATA_OKRES,
-            polecenia.ustal_okres_wplaty_cit,
-            id_wplaty,
-            int(numer_okresu),
-            opis=f"Wskazanie okresu zaliczki CIT (wpłata id {id_wplaty})",
         )
 
     def _usun_wplate(self) -> None:
@@ -1376,13 +1338,17 @@ class EkranPodatki(QWidget):
             ),
         )
 
-    def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:
+    def _pokaz_wynik_edeklaracji(
+        self, wynik: WynikWyslania, dokument: tuple[Path | PlikZLaptopa, str] | None
+    ) -> None:
+        """`dokument` to plik i okres, których dotyczy wynik: przy wysyłce ostatnio wysłany, przy statusie ten,
+        którego numer jest w toku. Wynik w toku zapamiętuje numer razem z tym dokumentem."""
         self._wlacz_wysylke_edeklaracji(True)
         self._etykieta_edeklaracje.setText(opis_wyniku(wynik, tryb_zdalny=self._watek.tryb_zdalny))
         self._panel_upo.ustaw_pliki([wynik.sciezka_upo] if wynik.sciezka_upo else [])
         w_toku = not wynik.przyjete and not wynik.odrzucone
-        if w_toku and self._edeklaracje_plik is not None:
-            sciezka, okres = self._edeklaracje_plik
+        if w_toku and dokument is not None:
+            sciezka, okres = dokument
             self._edeklaracje_w_toku = (wynik.ref_id, sciezka, okres)
         else:
             self._edeklaracje_w_toku = None
@@ -1441,10 +1407,6 @@ class EkranPodatki(QWidget):
             self._uniewaznij_wyliczenia()
             self._odswiez_wplaty()
             QMessageBox.information(self, "Zmieniono rodzaj wpłaty", str(wynik))
-        elif id_polecenia == _POL_WPLATA_OKRES:
-            self._przycisk_uzupelnij_okres.setEnabled(True)
-            self._uniewaznij_wyliczenia()
-            self._odswiez_wplaty()
         elif id_polecenia == _POL_PLATNOSCI:
             self._przycisk_pokaz_platnosci.setEnabled(True)
             self._pokaz_dane_platnosci(wynik)  # type: ignore[arg-type]
@@ -1459,8 +1421,14 @@ class EkranPodatki(QWidget):
             self._panel_wydrukow.ustaw_pliki([str(wynik)])
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {plik}")
-        elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
-            self._pokaz_wynik_edeklaracji(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_EDEKLARACJE_WYSLIJ:
+            self._pokaz_wynik_edeklaracji(wynik, self._edeklaracje_plik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_EDEKLARACJE_STATUS:
+            # Status odpytuje numer w toku, więc jego plik i okres to te z numeru, a nie z ostatniej wysyłki.
+            self._pokaz_wynik_edeklaracji(
+                wynik,  # type: ignore[arg-type]
+                None if self._edeklaracje_w_toku is None else self._edeklaracje_w_toku[1:],
+            )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
@@ -1485,8 +1453,6 @@ class EkranPodatki(QWidget):
             self._przycisk_usun_wplate.setEnabled(True)
         elif id_polecenia == _POL_WPLATA_PRZEKLASYFIKUJ:
             self._przycisk_na_ryczalt.setEnabled(True)
-        elif id_polecenia == _POL_WPLATA_OKRES:
-            self._przycisk_uzupelnij_okres.setEnabled(True)
         elif id_polecenia == _POL_PLATNOSCI:
             self._przycisk_pokaz_platnosci.setEnabled(True)
         elif id_polecenia == _POL_SKLADKA_ZDROWOTNA:
@@ -1561,11 +1527,6 @@ class EkranPodatki(QWidget):
                 self._wybor_rodzaju_wplaty.addItem(nazwa, kod)
             # Bez wyboru domyślnego: pierwszy rodzaj na liście nie jest zaznaczony, więc nie da się go zatwierdzić przez nieuwagę.
             self._wybor_rodzaju_wplaty.setCurrentIndex(-1)
-        # Okresy wracają z każdym odczytem: likwidacja otwarta później dopisuje okres, którego lista nie ma.
-        self._wybor_okresu_wplaty.clear()
-        self._wybor_okresu_wplaty.addItem("ustala program", None)
-        for numer, opis in dane.okresy:
-            self._wybor_okresu_wplaty.addItem(f"nr {numer}: {opis}", numer)
 
         if not dane.pozycje:
             # Naprawa: rok NAPRAWDĘ bez ani jednej wpłaty (nie
@@ -1620,7 +1581,7 @@ class EkranPodatki(QWidget):
         self._etykieta_odliczenie.setText(f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł")
         self._etykieta_zaliczka_narastajaco.setText(f"{formatuj_kwote(w.zaliczka_narastajaco)} zł")
         self._etykieta_zaliczka_zaplacona.setText(f"{formatuj_kwote(w.zaliczki_nalezne_wczesniej)} zł")
-        self._etykieta_zaliczka_do_zaplaty.setText(f"<b>{formatuj_kwote(w.zaliczka_do_zaplaty)} zł</b>")
+        self._etykieta_zaliczka_do_zaplaty.setText(f"<b>{formatuj_kwote(w.zaliczka_biezaca)} zł</b>")
         self._etykieta_mikrorachunek.setText(
             "Wpłata: przelew na mikrorachunek podatkowy (generowany na podatki.gov.pl "
             f"z NIP {dane.mikrorachunek_nip}) — bez żadnej deklaracji (PIT-5/PIT-5L "

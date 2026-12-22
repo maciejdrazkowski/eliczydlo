@@ -153,8 +153,10 @@ def test_spolka_sprzedaz_tp_poza_okresem_daje_brak_z_data(conn):
     assert uslugi_tpr.terminy_tpr_spolki(conn, okresy) == ([], date(2026, 3, 15))
 
 
-def test_spolka_okres_wedlug_daty_sprzedazy_nie_wystawienia(conn):
-    # Wystawiona 30.12.2027, sprzedana 5.01.2028: wiersz wpada w okres 2028.
+def test_spolka_rok_terminu_z_wczesniejszej_z_dat_wystawienia_i_sprzedazy(conn):
+    # Wystawiona 30.12.2027, sprzedana 5.01.2028: przychód powstaje najpóźniej przy wystawieniu faktury (art. 12 ust. 3a
+    # CIT), więc wiersz wpada w okres 2027. Termin: koniec 11. miesiąca po 31.12.2027, czyli 30.11.2028
+    # (czwartek, bez przesunięcia).
     fid = _wstaw(conn, "2027-12", 1)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2027-12-30', "
@@ -167,7 +169,7 @@ def test_spolka_okres_wedlug_daty_sprzedazy_nie_wystawienia(conn):
     ]
     terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     assert bez_okresu is None
-    assert [d for d, *_ in terminy] == [date(2029, 11, 30)]
+    assert [d for d, *_ in terminy] == [date(2028, 11, 30)]
 
 
 def test_spolka_korekta_z_tp_w_kolejnym_okresie_nie_daje_terminu_za_ten_okres(conn):
@@ -202,6 +204,36 @@ def test_spolka_koniec_jedenastego_miesiaca_to_ostatni_dzien_miesiaca(koniec, oc
     assert [d for d, _ in tpr_spolka([("x", koniec)])] == [oczekiwany]
 
 
+def test_rok_tp_z_daty_sprzedazy_a_nie_z_okresu_vat(conn):
+    # Usługa z TP wykonana 20.12.2026, wystawiona 10.01.2027: okres VAT to 2027-01, ale
+    # przychód PIT jest w 2026, więc pozycja TPR to 30.11.2027 (wtorek), a nie 30.11.2028.
+    fid = _wstaw(conn, "2027-01", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2027-01-10', "
+        "data_sprzedazy = '2026-12-20' WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2026]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2027, 11, 30)]
+    assert date(2027, 11, 30).weekday() == 1
+
+
+def test_rok_tp_wczesniejsza_z_dat_faktura_wystawiona_w_grudniu_wykonana_w_styczniu(conn):
+    # Faktura wystawiona 30.12.2026, usługa wykonana 4.01.2027. Przychód PIT powstaje najpóźniej w dniu wystawienia
+    # faktury (art. 14 ust. 1c PIT, art. 12 ust. 3a CIT), więc rok TPR to 2026 i pozycja to 30.11.2027 (wtorek).
+    # Przed poprawką rok brał datę sprzedaży, terminu za 2026 nie było i nic nie przypominało o TPR.
+    fid = _wstaw(conn, "2026-12", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2026-12-30', "
+        "data_sprzedazy = '2027-01-04' WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2026]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2027, 11, 30)]
+
+
 def test_termin_przypadajacy_w_weekend_jest_przesuwany():
     # Rok 2029: 30.11.2030 to sobota -> poniedziałek 2.12.2030.
     assert date(2030, 11, 30).weekday() == 5
@@ -217,3 +249,42 @@ def test_minionego_terminu_nie_ma_na_liscie():
         date(2027, 12, 1), reguly_cykliczne=(), terminy_jednorazowe=tpr_jdg([2026])
     )
     assert terminy == []
+
+
+def test_usluga_okresowa_rok_z_konca_okresu_a_nie_z_wystawienia(conn):
+    # Faktura wystawiona 15.12.2026 za okres kończący się 31.12.2027 (art. 14 ust. 1e PIT): przychód
+    # jest w 2027, więc terminem jest 30.11.2028 (czwartek). Z wystawienia wyszłoby 30.11.2027.
+    fid = _wstaw(conn, "2026-12", 1)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET usluga_okresowa = 1 WHERE id = ?",
+        (fid,),
+    )
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2026-12-15', data_sprzedazy = '2027-12-31' "
+        "WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2027]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2028, 11, 30)]
+    assert date(2028, 11, 30).weekday() == 3
+
+
+def test_zaliczka_wykonana_w_nastepnym_roku_daje_termin_za_rok_wykonania(conn):
+    # Zaliczka 100 % z 10.12.2026 z TP. Wykonanie 15.03.2027 wpisało przychód do KPiR w 2027
+    # (`zaksieguj_wykonanie_zaliczki`). Termin za 2026 (30.11.2027, wtorek) zostaje, a za 2027 dochodzi
+    # 30.11.2028 (czwartek).
+    fid = _wstaw(conn, "2026-12", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2026-12-10', data_sprzedazy = '2026-12-10' "
+        "WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-03', '2027-03-15', 'Wykonanie zamówienia', 'faktura_sprzedazy', ?)",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2026, 2027]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2027, 11, 30), date(2028, 11, 30)]

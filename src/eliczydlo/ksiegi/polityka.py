@@ -44,7 +44,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal, TypeVar
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -283,7 +283,7 @@ def ustal(
     unikalności zamiast działającego zapisu.
     """
     if not uchwala_oznaczenie.strip():
-        raise ValueError(
+        raise NieprawidloweDaneError(
             "Polityka rachunkowości wymaga oznaczenia uchwały organu "
             "zatwierdzającego. Uproszczenia jednostki małej stosuje się na "
             "podstawie uchwały — polityka bez niej jest polityką wymyśloną "
@@ -292,37 +292,37 @@ def ustal(
     if konto_emerytalne is not None and (
         not konto_emerytalne.startswith("405.") or len(konto_emerytalne) <= 4
     ):
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Konto emerytalne „{konto_emerytalne}” nie jest analityką konta 405 "
             "(np. 405.EMER). Część emerytalna składki wykazuje się w analityce, "
             "bo samo konto 405 to wszystkie ubezpieczenia społeczne."
         )
     if konto_emerytalne is not None and ksiegi_plan_kont.konto(conn, konto_emerytalne) is None:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Konta „{konto_emerytalne}” nie ma w planie kont. Literówka w analityce "
             "dałaby zero w wierszu „w tym: emerytalne”, a kwota składki zniknęłaby "
             "ze sprawozdania. Popraw numer albo dodaj konto poleceniem "
             "`ksiegi konto dodaj`."
         )
     if metoda_wyceny is not None and not metoda_wyceny.strip():
-        raise ValueError(
+        raise NieprawidloweDaneError(
             "Metoda wyceny jest opisem z polityki (UoR art. 10 ust. 1). Pusty opis "
             "to brak wpisu: pomiń opcję, zamiast zapisywać pustą metodę."
         )
     if amortyzacja_bilansowa == "rowna_podatkowej":
-        raise ValueError(
+        raise NieprawidloweDaneError(
             "Amortyzacja bilansowa równa podatkowej jest niedozwolona dla spółki "
             "kapitałowej (UoR art. 32 ust. 7 i 8 pkt 2). Zapisz wartość „wlasna”."
         )
     okres = ksiegi_model.okres_dla_daty(conn, obowiazuje_od)
     if okres is None:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Na dzień {obowiazuje_od.isoformat()} nie ma okresu obrotowego, więc "
             "nie wiadomo, czy to pierwszy dzień roku obrotowego. Najpierw otwórz "
             "okres poleceniem `ksiegi okres otworz`."
         )
     if okres.data_od != obowiazuje_od:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             "Zmiana polityki obowiązuje od pierwszego dnia roku obrotowego "
             f"(UoR art. 8 ust. 2), a {obowiazuje_od.isoformat()} nie jest nim: "
             f"okres „{okres.nazwa}” zaczyna się {okres.data_od.isoformat()}. "
@@ -450,7 +450,7 @@ def _wymagaj_okres_niezamkniety_od(conn: sqlite3.Connection, od: date) -> None:
         (od.isoformat(),),
     ).fetchone()
     if zamkniety is not None:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Okres „{zamkniety['nazwa']}” jest zamknięty, a polityka od "
             f"{od.isoformat()} obejmowałaby jego dni. Sprawozdanie zamkniętego okresu "
             "liczy się regułami z pieczęci, więc zmiana wstecz zmieniłaby je bez śladu. "

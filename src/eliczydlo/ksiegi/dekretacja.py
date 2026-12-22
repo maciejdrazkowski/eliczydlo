@@ -88,7 +88,7 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
-    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 220), nie polski VAT należny.
     "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest
@@ -156,7 +156,7 @@ class SchematDekretu:
 
 #: Konta wzięte wprost z `plan_kont_wzorcowy.csv` — 200 (odbiorcy), 210
 #: (dostawcy), 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
-#: bieżący), 700 (przychody ze sprzedaży usług), 225 (rozrachunki z ZUS),
+#: bieżący), 700 (przychody ze sprzedaży usług), 220 (rozrachunki publicznoprawne),
 #: 760 (pozostałe przychody operacyjne). Ich zmiana jest zmianą
 #: JEDNEJ litery w tym pliku i nie dotyka żadnej funkcji.
 #:
@@ -198,7 +198,8 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             WierszSchematu(rola="przychod", strona="Ma", zrodlo="netto", konto="700"),
             WierszSchematu(rola="vat_nalezny", strona="Ma", zrodlo="vat", konto="221"),
             # Zerowy wiersz wypada, więc zwykła faktura ma nadal trzy zapisy.
-            WierszSchematu(rola="vat_panstwa_konsumenta", strona="Ma", zrodlo="vat_panstwa", konto="225"),
+            # Podatek państwa konsumenta (OSS, IOSS) to zobowiązanie publicznoprawne, nie wobec ZUS: 220, nie 225.
+            WierszSchematu(rola="vat_panstwa_konsumenta", strona="Ma", zrodlo="vat_panstwa", konto="220"),
         ),
     ),
     "zakup_krajowy": SchematDekretu(
@@ -267,22 +268,72 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
         ),
     ),
+    # Wycena zobowiązania w walucie na dzień bilansowy, gdy kurs bilansowy podnosi złotowy
+    # ciężar zobowiązania: strata na 755 po stronie Wn, zobowiązanie wobec dostawcy po Ma.
+    # Wiersz dostawcy NIE otwiera rozrachunku (`rozrachunek="nie"`): rozrachunek faktury jest jeden
+    # i zostaje ten, który otworzyła faktura; wycena jest tylko różnicą na tym samym koncie.
+    "wycena_zobowiazania_strata": SchematDekretu(
+        nazwa="wycena_zobowiazania_strata",
+        opis="Wycena zobowiązania w walucie na dzień bilansowy: strata kursowa",
+        wiersze=(
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="brutto", konto="755"),
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Ma",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+            ),
+        ),
+    ),
+    # Wycena zobowiązania w walucie na dzień bilansowy, gdy kurs bilansowy obniża złotowy
+    # ciężar zobowiązania: zysk na 750 po stronie Ma, zobowiązanie wobec dostawcy po Wn.
+    "wycena_zobowiazania_zysk": SchematDekretu(
+        nazwa="wycena_zobowiazania_zysk",
+        opis="Wycena zobowiązania w walucie na dzień bilansowy: zysk kursowy",
+        wiersze=(
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Wn",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+            ),
+            WierszSchematu(rola="przychod", strona="Ma", zrodlo="brutto", konto="750"),
+        ),
+    ),
     "zaliczka_wplata": SchematDekretu(
         nazwa="zaliczka_wplata",
-        opis="Wpłata zaliczki od odbiorcy na rachunek bieżący",
+        opis="Wpłata zaliczki od odbiorcy na rachunek, do kasy albo na rachunek VAT",
         wiersze=(
-            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto="130"),
+            # Konto wpłaty (rachunek 130, kasa 100) wskazuje wołający według formy zapłaty albo rachunku wyciągu.
+            # Brak konta to odmowa `ksiegi.konto_roli_niewskazane`, nie domyślne 130.
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto=None),
+            WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
+        ),
+    ),
+    # Wpłata zaliczki w mechanizmie podzielonej płatności (art. 108a ust. 2 ustawy o VAT): na rachunek VAT (131)
+    # idzie kwota podatku z zaliczki, na rachunek bieżący (130) reszta brutto. Konta są stałe, bo forma MPP
+    # wyznacza je sama. Netto i VAT dają brutto, a `_wymagaj_spojne_kwoty` odmawia, gdyby nie dawały, więc Wn 130
+    # to dokładnie brutto minus VAT.
+    "zaliczka_wplata_mpp": SchematDekretu(
+        nazwa="zaliczka_wplata_mpp",
+        opis="Wpłata zaliczki w MPP: VAT na rachunku VAT, reszta na rachunku bieżącym",
+        wiersze=(
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="vat", konto="131"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="netto", konto="130"),
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
         ),
     ),
     # Zwrot nadpłaty zaliczki odbiorcy z rachunku (wypłata z wyciągu): zdejmuje zobowiązanie 201 wobec
     # odbiorcy, które zostało po korekcie zaliczki. Dopłata do zaliczki idzie schematem `zaliczka_wplata`.
+    # Konto rachunku wskazuje wołający: wyciąg leży na rachunku bieżącym (130) albo na rachunku VAT (131).
     "zwrot_zaliczki": SchematDekretu(
         nazwa="zwrot_zaliczki",
-        opis="Zwrot nadpłaty zaliczki odbiorcy z rachunku bieżącego",
+        opis="Zwrot nadpłaty zaliczki odbiorcy z rachunku bieżącego albo rachunku VAT",
         wiersze=(
             WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="brutto", konto="201"),
-            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto=None),
         ),
     ),
     "zaliczka_faktura": SchematDekretu(
@@ -329,23 +380,16 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             ),
         ),
     ),
-    # Rozliczenie zaliczki dostawcy w fakturze końcowej: zdejmuje zobowiązanie wobec dostawcy (brutto zaliczki,
-    # rozrachunek „rozlicza”), zdejmuje zaliczkę z konta zaliczek (netto) i odwraca VAT odliczony z zaliczki z 222,
-    # bo faktura końcowa niesie cały VAT. Dekret pomocniczy do faktury końcowej, bez numeru dokumentu.
+    # Rozliczenie zaliczki dostawcy w fakturze końcowej: koszt dostaje netto zaliczki (z VAT nieodliczonym), a konto
+    # zaliczek się zamyka. Faktura końcowa niesie resztę po zaliczce (art. 106f ust. 3 ustawy o VAT), więc rozrachunku
+    # dostawcy ten dekret nie rusza: zaliczka zostaje na nim otwarta, dopóki jej nie zapłacono. VAT odliczony z
+    # zaliczki zostaje na 222, bo faktura końcowa nie niesie jego kwoty. Dekret pomocniczy, bez numeru dokumentu.
     "rozliczenie_zaliczki_zakupu": SchematDekretu(
         nazwa="rozliczenie_zaliczki_zakupu",
         opis="Rozliczenie zaliczki dostawcy w fakturze końcowej",
         wiersze=(
-            WierszSchematu(
-                rola="zobowiazanie",
-                strona="Wn",
-                zrodlo="brutto",
-                konto=rozrachunki.KONTO_DOSTAWCY,
-                analityka_nip=True,
-                rozrachunek="rozlicza",
-            ),
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="netto", konto=None),
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="netto", konto=None),
-            WierszSchematu(rola="vat_naliczony", strona="Ma", zrodlo="vat", konto="222"),
         ),
     ),
     "amortyzacja_miesieczna": SchematDekretu(
@@ -621,9 +665,10 @@ def stornuj_pomocniczy(
     """Storno czerwone dekretu pomocniczego faktury; zwraca id dekretu storna.
 
     Dekret pomocniczy nie otwiera rozrachunku: wpłata zaliczki go nie ma, a rozliczenie
-    ROZ zdejmuje już otwarty rozrachunek swoim zapisem. Dlatego zwykłe storno wystarcza,
-    a domykanie rozrachunku (`stornuj_dokument`) dotyczy tylko dekretu głównego."""
-    return dziennik.stornuj_czerwonym(
+    ROZ zdejmuje rozrachunek faktury swoim zapisem. Idzie tą samą drogą co pozostałe storna
+    (`stornuj_dekret`): rozliczenie ROZ jest zdejmowane, dopóki faktura stoi w księgach,
+    a po stornie jej dekretu zostaje, bo rozrachunek jest już domknięty."""
+    return stornuj_dekret(
         conn, dekret_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
     )
 
@@ -779,42 +824,73 @@ def stornuj_dekret(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu razem z jego skutkami w rozrachunkach.
+    """Storno czerwone dekretu razem z tym, co na nim wisi. Zwraca id dekretu storna.
 
-    Jedna droga dla polecenia `ksiegi dekret storno` (CLI, okno, strona) i dla
-    `stornuj_dokument`, więc klienty nie rozjeżdżają się w tym, co zostaje w
-    rozrachunkach. Dwa skutki są częścią storna:
+    Wszystko w jednej transakcji. Jedna droga dla polecenia `ksiegi dekret storno`
+    (CLI, okno, strona przez `uslugi.ksiegi.stornuj_dekret`), dla `stornuj_dokument`
+    i dla `stornuj_pomocniczy`, więc klienty nie rozjeżdżają się w tym, co zostaje
+    w rozrachunkach. Obejmuje też dekrety bez `dokument_id`: wpłatę z wyciągu i
+    listę płac.
 
     * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
       się — wpłata przestaje istnieć, więc faktura wraca do otwartych;
+    * różnicę kursową zapłaty w walucie (dekret z `dekret_roznicy_zaplaty`) stornuje razem z zapłatą w tej
+      samej transakcji, bo bez niej ponowne domknięcie wyciągu księgowałoby ją drugi raz;
     * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
       zostają otwarte na kwotę, której na koncie już nie ma, a
       `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę.
 
-    Rozrachunek z tego dekretu rozliczony w całości zapisem spoza niego (wpłatą
-    albo zapłatą) nie ma gdzie wrócić: program nie przenosi wpłat i nie zgaduje
-    alokacji, więc storno odmawia i cała operacja się cofa.
+    Gdy rozrachunek otwarty tym dekretem zdjął już w części albo w całości
+    zapis spoza niego (wpłata albo zapłata), storno odmawia PRZED zapisem:
+    program nie przenosi wpłat i nie zgaduje alokacji, a domknięcie reszty
+    ukryłoby nadpłatę. Rozliczenie zaliczek faktury ROZ (dekret pomocniczy)
+    jest częścią faktury, a nie wpłatą.
 
     Zwraca identyfikator dekretu storna.
     """
     with transakcja(conn):
+        # Dekret wyceny zobowiązania ma swój odwracający dekret w następnym okresie i wiersz
+        # wyceny. Storno samego jednego zostawiłoby wycenę bez pary, więc cofa się go wyłącznie
+        # poleceniem wyceny, które kasuje wiersz i oba dekrety razem.
+        if conn.execute(
+            "SELECT 1 FROM wycena_zobowiazania WHERE dekret_wyceny_id = ? OR dekret_odwrocenia_id = ?",
+            (dekret_id, dekret_id),
+        ).fetchone() is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest dekretem wyceny zobowiązania w walucie. Storno samego dekretu "
+                "zostawiłoby wycenę bez pary, więc wycenę cofa się całą poleceniem wyceny cofnij.",
+                kod="ksiegi.dekret_wyceny_zobowiazania",
+            )
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
-        for rozliczenie_id in _rozliczenia_zapisow_dekretu(conn, dekret_id):
-            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
-        for rozrachunek_id, _konto_numer in otwarte:
-            if rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony:
+        for rozrachunek_id, _konto in otwarte:
+            if _rozliczony_wplata(conn, rozrachunek_id=rozrachunek_id, dekret_id=dekret_id):
                 raise KsiegiError(
                     f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
-                    "zapłatą, więc storno nie ma jak go domknąć i zostawiłoby rozbieżność z kontem. "
-                    "Zdejmij rozliczenie przed stornem. Program nie zgaduje alokacji wpłat.",
+                    "zapłatą. Storno ukryłoby nadpłatę. Najpierw stornuj dekret wpłaty albo zapłaty "
+                    "(to zdejmuje rozliczenie), potem ten dekret.",
                     kod="ksiegi.rozrachunek_rozliczony",
                 )
+        for rozliczenie_id in _rozliczenia_zapisow_dekretu(conn, dekret_id):
+            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
         storno_id = dziennik.stornuj_czerwonym(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+        # Różnica kursowa zapłaty idzie razem z nią. Jej storno przechodzi dopiero po stornie zapłaty, bo
+        # `dziennik.stornuj_czerwonym` odmawia storna różnicy, której zapłata stoi jeszcze w księgach.
+        roznica = conn.execute(
+            "SELECT dekret_roznicy_id FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (dekret_id,)
+        ).fetchone()
+        if roznica is not None:
+            dziennik.stornuj_czerwonym(
+                conn,
+                dekret_id=int(roznica[0]),
+                data_zaksiegowania=data_zaksiegowania,
+                opis=opis,
+            )
+
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
             if zapis_storna is None:
@@ -825,11 +901,36 @@ def stornuj_dekret(
     return storno_id
 
 
+def _rozliczony_wplata(conn: sqlite3.Connection, *, rozrachunek_id: int, dekret_id: int) -> bool:
+    """Czy rozrachunek zdjął zapis spoza tego dekretu, który nie jest rozliczeniem zaliczek ROZ."""
+    return (
+        conn.execute(
+            """
+            SELECT 1 FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS z ON z.id = rr.zapis_id
+             WHERE rr.rozrachunek_id = ?
+               AND z.dekret_id <> ?
+               AND z.dekret_id NOT IN (
+                   SELECT dekret_id FROM dekret_pomocniczy_faktury
+                    WHERE rola = 'rozliczenie_zaliczek'
+               )
+             LIMIT 1
+            """,
+            (rozrachunek_id, dekret_id),
+        ).fetchone()
+        is not None
+    )
+
+
 def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[int]:
     """Identyfikatory rozliczeń, których zapisem jest zapis tego dekretu.
 
     Wpłata zdejmuje rozrachunek swoim zapisem; po stornie wpłaty to powiązanie
-    nie ma już podstawy i zostaje usunięte w tej samej transakcji."""
+    nie ma już podstawy i zostaje usunięte w tej samej transakcji. Jeden wyjątek:
+    rozliczenie zaliczek faktury ROZ zostaje, gdy dekret tej faktury jest już
+    stornowany (korekta stornuje go przed pomocniczym). Storno domknęło wtedy
+    tylko resztę rozrachunku, więc zdjęcie rozliczenia otworzyłoby kwotę, której
+    na koncie nie ma."""
     conn.row_factory = sqlite3.Row
     return [
         int(w["id"])
@@ -838,7 +939,17 @@ def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> li
             SELECT rr.id
               FROM rozliczenie_rozrachunku AS rr
               JOIN zapis AS z ON z.id = rr.zapis_id
+              JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
+              JOIN zapis AS zr ON zr.id = r.zapis_id
+              JOIN dekret AS dr ON dr.id = zr.dekret_id
              WHERE z.dekret_id = ?
+               AND NOT (
+                   dr.status = 'stornowany'
+                   AND z.dekret_id IN (
+                       SELECT dekret_id FROM dekret_pomocniczy_faktury
+                        WHERE rola = 'rozliczenie_zaliczek'
+                   )
+               )
              ORDER BY rr.id
             """,
             (dekret_id,),

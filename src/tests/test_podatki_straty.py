@@ -21,6 +21,7 @@ def _strata(kwota: str = "100000", przed: str = "0", rok: int = 2025) -> straty.
         kwota=D(kwota),
         pochodzenie="reczne",
         odliczono_przed_programem=D(przed),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
 

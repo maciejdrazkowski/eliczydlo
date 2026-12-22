@@ -29,6 +29,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.faktury import widok as faktury_widok
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.mcp import serwer
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
@@ -385,6 +386,15 @@ OCZEKIWANE_WYNIKI: dict[str, str] = {
 }
 
 
+def test_skrzynka_pracy_z_mcp_liczy_z_kopii_i_mowi_ze_certyfikat_niesprawdzony(tmp_path):
+    # MCP działa na tym komputerze i czyta kopię ksiąg bez sekretów serwera, więc certyfikat KSeF nie jest sprawdzony.
+    # Powód w `bledy_zrodel` to ten sam tekst, co w pasie okna bez połączenia: musi być prawdziwy w obu.
+    cfg = _cfg_z_baza(tmp_path, z_danymi=True)
+    wynik = json.loads(serwer._wykonaj_narzedzie(cfg, "skrzynka_pracy", {"okres": MIESIAC}))
+    powody = [powod for nazwa, powod in wynik["bledy_zrodel"] if nazwa == "Certyfikat KSeF"]
+    assert powody == [uslugi_skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY]
+
+
 @pytest.mark.parametrize("narzedzie", serwer.NARZEDZIA, ids=lambda n: n.nazwa)
 def test_kazde_narzedzie_daje_oczekiwany_wynik_jak_wywolanie_bezposrednie(tmp_path, narzedzie):
     cfg = _cfg_z_baza(tmp_path, z_danymi=True)
@@ -432,7 +442,9 @@ def test_kazde_narzedzie_daje_oczekiwany_wynik_jak_wywolanie_bezposrednie(tmp_pa
     finally:
         conn.close()
     assert odmowa_serwera is None, f"serwer odmówił, wywołanie bezpośrednie nie: {odmowa_serwera}"
-    assert tekst == json.dumps(serwer._do_json(wynik), ensure_ascii=False)
+    # Udany wynik MCP idzie przez usuwanie ścieżek (`_bez_sciezek_w_wyniku`), więc porównanie z wywołaniem
+    # bezpośrednim musi przejść tę samą drogę; surowy wynik niesie ścieżkę zapisu, której klient nie dostaje.
+    assert tekst == json.dumps(serwer._bez_sciezek_w_wyniku(serwer._do_json(wynik), korzenie), ensure_ascii=False)
 
 
 @pytest.mark.parametrize(

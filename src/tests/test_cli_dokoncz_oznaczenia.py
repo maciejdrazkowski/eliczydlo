@@ -153,13 +153,15 @@ def _brak_wpisow_ksiag(plik: Path) -> bool:
 # --- tor ksiąg (spółka) ---------------------------------------------------
 
 
-def test_spolka_zapisane_oznaczenia_zasilaja_rejestr_bez_opcji(tmp_path: Path) -> None:
-    """Faktura z zapisanym GTU_12 i TP=tak: polecenie bez opcji kończy się kodem 0 i zasila rejestr
-    tymi samymi oznaczeniami (GTU_12 = 1, TP = 1)."""
+def test_spolka_zapisane_oznaczenia_zasilaja_rejestr_bez_opcji(tmp_path: Path, capsys) -> None:
+    """Faktura z zapisanym GTU_12 i TP=tak: polecenie bez opcji zapisuje księgi tymi samymi oznaczeniami
+    (GTU_12 = 1, TP = 1). Scena nie ma pliku XML, więc PDF nie powstaje i kod wyjścia to 1 (commit 79ab13e2d:
+    odmowa PDF-u wynikiem to niedokończony zapis, którego kod wyjścia nie gubi)."""
     plik = _spolka(tmp_path / "spolka")
     faktura_id = _wstaw_fakture(plik, gtu="12", tp=1)
 
-    assert main(_argv_spolka(plik, faktura_id)) == 0
+    assert main(_argv_spolka(plik, faktura_id)) == 1
+    assert "Plik XML faktury FV/2027/1 nie istnieje" in capsys.readouterr().out
 
     assert _liczba(plik, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz") == 1
     assert _zapisane(plik, faktura_id) == ("12", 1)
@@ -186,12 +188,13 @@ def test_spolka_bez_zapisanych_i_bez_opcji_odmawia_kodem_gtu_nieznane(tmp_path: 
 
 
 def test_spolka_z_opcjami_zapisuje_oznaczenia_i_zasila_rejestr(tmp_path: Path, capsys) -> None:
-    """Faktura bez zapisanych oznaczeń, z `--gtu 12 --tp`: kod 0, oznaczenia zapisane przy fakturze,
-    rejestr VAT ma GTU_12 = 1 i TP = 1."""
+    """Faktura bez zapisanych oznaczeń, z `--gtu 12 --tp`: oznaczenia zapisane przy fakturze, rejestr VAT
+    ma GTU_12 = 1 i TP = 1. Brak XML w scenie daje odmowę PDF-u, więc kod wyjścia to 1 (commit 79ab13e2d)."""
     plik = _spolka(tmp_path / "spolka")
     faktura_id = _wstaw_fakture(plik, gtu=None, tp=None)
 
-    assert main(_argv_spolka(plik, faktura_id, "--gtu", "12", "--tp")) == 0
+    assert main(_argv_spolka(plik, faktura_id, "--gtu", "12", "--tp")) == 1
+    assert "Plik XML faktury FV/2027/1 nie istnieje" in capsys.readouterr().out
 
     assert _zapisane(plik, faktura_id) == ("12", 1)
     wiersz = db.polacz(_baza(plik)).execute(
@@ -200,13 +203,14 @@ def test_spolka_z_opcjami_zapisuje_oznaczenia_i_zasila_rejestr(tmp_path: Path, c
     assert tuple(wiersz) == (1, 1)
 
 
-def test_spolka_gtu_pusty_napis_i_no_tp_to_bez_gtu_bez_tp(tmp_path: Path) -> None:
+def test_spolka_gtu_pusty_napis_i_no_tp_to_bez_gtu_bez_tp(tmp_path: Path, capsys) -> None:
     """`--gtu ""` znaczy wprost: bez GTU; `--no-tp` znaczy: nabywca nie jest TP. Oba wpisy są zapisane
-    jako jawna wartość (pusty napis i 0), a nie jako brak."""
+    jako jawna wartość (pusty napis i 0), a nie jako brak. Kod wyjścia to 1 z powodu PDF-u bez XML w scenie."""
     plik = _spolka(tmp_path / "spolka")
     faktura_id = _wstaw_fakture(plik, gtu=None, tp=None)
 
-    assert main(_argv_spolka(plik, faktura_id, "--gtu", "", "--no-tp")) == 0
+    assert main(_argv_spolka(plik, faktura_id, "--gtu", "", "--no-tp")) == 1
+    assert "Plik XML faktury FV/2027/1 nie istnieje" in capsys.readouterr().out
 
     assert _zapisane(plik, faktura_id) == ("", 0)
 

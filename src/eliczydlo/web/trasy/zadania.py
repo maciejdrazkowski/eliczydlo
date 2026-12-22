@@ -76,7 +76,10 @@ def fragment_zadania(
     sprawdzić listę i odświeżyć stronę, zanim ponowi się operację."""
     widok = widok_zadania(zadanie, odnow_token=odnow_token)
     return SZABLONY.TemplateResponse(
-        request, "_zadanie.html", {"z": widok, "blad": blad}, status_code=status
+        request,
+        "_zadanie.html",
+        {"z": widok, "blad": blad},
+        status_code=status,
     )
 
 

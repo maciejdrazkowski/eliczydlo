@@ -16,6 +16,7 @@ from eliczydlo.core import db  # noqa: E402
 from eliczydlo.gui.screens import oss as ekran_oss  # noqa: E402
 from eliczydlo.gui.screens.oss import (  # noqa: E402
     _POL_DEKLARACJA,
+    _POL_KOREKTA,
     _POL_KURS,
     _POL_REJESTRACJA,
     _POL_STAN,
@@ -23,6 +24,7 @@ from eliczydlo.gui.screens.oss import (  # noqa: E402
     EkranOss,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from eliczydlo.rejestr_vat import model as rejestr_vat  # noqa: E402
 from tests.conftest import oznacz_podmiot  # noqa: E402
 from tests.test_gui_vat_ue import _cfg  # noqa: E402
 
@@ -49,6 +51,8 @@ def watek_oss(qtbot, tmp_path, pomost_zadan):
 def _wsto_w_bazie(sciezka_bazy) -> None:
     """Faktura WSTO do konsumenta z DE w EUR, z pozycją `np I` i stawką państwa 19 % ze źródłem."""
     conn = db.polacz(sciezka_bazy)
+    # Deklaracja VIU-DO liczy tylko sprzedaż w okresie rejestracji OSS (art. 130b), więc rejestracja jest w bazie.
+    conn.execute("INSERT INTO oss_rejestracja (data_rejestracji) VALUES ('2026-12-01')")
     try:
         cur = conn.execute(
             """
@@ -102,6 +106,36 @@ def test_rejestracja_przez_okno_zapisuje_date(qtbot, watek_oss, pomost_zadan, mo
     conn = db.polacz(sciezka_bazy)
     try:
         assert conn.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2026-01-01",)]
+    finally:
+        conn.close()
+
+
+def test_korekta_przez_okno_wypisuje_przeliczone_wiersze(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """WSTO 2000,00 EUR z 10.02.2027 po kursie 4,30 jest w procedurze (K_11 puste). Zakończenie 1.02.2027 wyjmuje ją
+    z procedury: K_11 = 2000,00 x 4,30 = 8600,00 zł, a okno wymienia przeliczony wiersz."""
+    cfg, watek, sciezka_bazy = watek_oss
+    _wsto_w_bazie(sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0]
+        rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
+
+    ekran._korekta_zakonczenia.setText("2027-02-01")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KOREKTA, timeout=5000):
+        ekran.popraw_rejestracje()
+
+    assert "Przeliczono wierszy rejestru VAT: 1." in ekran._wynik.toPlainText()
+    assert "FV/2027/1: OSS nie" in ekran._wynik.toPlainText()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersz = conn.execute("SELECT k_11, oss_procedura FROM rejestr_vat_sprzedaz").fetchone()
+        assert (wiersz[0], wiersz[1]) == ("8600.00", 0)
     finally:
         conn.close()
 
@@ -163,10 +197,21 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
         ekran.zapisz_kurs()
     assert "Kurs EBC zapisany." in ekran._wynik.toPlainText()
 
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, '2026-12-01')")
+        conn.commit()
+    finally:
+        conn.close()
     ekran._rok_zlozenia.setText("2027")
     ekran._kwartal_zlozenia.setCurrentIndex(1)  # I kwartał; pozycja 0 to pusty wybór
     ekran._dzien_zlozenia.setText("2027-04-20")
-    with pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
+    # Zegar programu 25.04.2027: po końcu I kwartału i po dacie złożenia (art. 130c), bo okno bierze dzień z zegara.
+    from datetime import datetime, timezone
+    from unittest import mock
+
+    zegar = mock.patch("eliczydlo.core.zegar.teraz", return_value=datetime(2027, 4, 25, 10, 0, tzinfo=timezone.utc))
+    with zegar, pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
         ekran.odnotuj_zlozenie()
     assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r." in ekran._wynik.toPlainText()
 
@@ -196,31 +241,13 @@ def test_deklaracja_pokazuje_kwoty_w_euro(qtbot, watek_oss, pomost_zadan):
     assert "DE, stawka 19%: netto 2000.00 EUR, VAT 380.00 EUR" in tekst
 
 
-def _ioss_w_bazie(sciezka_bazy) -> None:
-    """Faktura IOSS do DE w EUR, 120,00 EUR netto 10.03.2027, stawka państwa 19 % ze źródłem."""
+def _zestawienie_ioss_w_bazie(sciezka_bazy) -> None:
+    """Wpis zestawienia za marzec 2027: DE, 19 %, 120,00 EUR netto."""
     conn = db.polacz(sciezka_bazy)
     try:
-        cur = conn.execute(
-            """
-            INSERT INTO faktura_sprzedazy (
-                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
-                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-                tryb_vat, netto, vat, brutto, status, nr_ksef,
-                nabywca_kod_kraju, nabywca_rodzaj_id, waluta, kurs_nbp
-            ) VALUES ('FV/2027/1', 2027, 1, '2027-03-10', '2027-03-10', '1122003017', '', 'Klient',
-                      'Berlin 1', 'vat', '0', '0', '0', 'przyjeta', 'KSEF-IOSS-1', 'DE', 'brak_id', 'EUR', '4.25')
-            """
-        )
-        faktura_id = db.wymagany_lastrowid(cur)
         conn.execute(
-            """
-            INSERT INTO pozycja_faktury_sprzedazy (
-                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-                stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
-            ) VALUES (?, 1, 'Towar', '1', 'szt', '120.00', '120.00', 'np I', '0', '120.00',
-                      'ioss', '19', 'DE: 19 %')
-            """,
-            (faktura_id,),
+            "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta) "
+            "VALUES (2027, 3, 'DE', '19', '120.00', 'EUR')"
         )
         conn.commit()
     finally:
@@ -231,12 +258,12 @@ def test_deklaracja_ioss_w_oknie_pokazuje_kwoty_za_marzec(qtbot, watek_oss, pomo
     from eliczydlo.gui.screens.oss import _POL_IOSS_DEKLARACJA
 
     cfg, watek, sciezka_bazy = watek_oss
-    _ioss_w_bazie(sciezka_bazy)
+    _zestawienie_ioss_w_bazie(sciezka_bazy)
     ekran = EkranOss(cfg, watek)
     qtbot.addWidget(ekran)
 
     ekran._rok_ioss.setText("2027")
-    ekran._miesiac_ioss.setCurrentIndex(2)  # marzec: "3" w liście miesięcy
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))  # marzec
     with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_DEKLARACJA, timeout=5000):
         ekran.pokaz_ioss_deklaracje()
 
@@ -265,7 +292,7 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     qtbot.addWidget(ekran)
 
     ekran._rok_ioss.setText("2027")
-    ekran._miesiac_ioss.setCurrentIndex(2)  # marzec
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))  # marzec
     ekran._kraj_ioss.setText("DE")
     ekran._stawka_ioss.setText("19")
     ekran._netto_ioss.setText("120,00")
@@ -291,3 +318,75 @@ def test_odnotowanie_bez_kwartalu_odmawia(qtbot, watek_oss):
 
     assert "Wybierz kwartał" in ekran._wynik.toPlainText()
     assert ekran._przycisk_zlozenie.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
+
+
+def test_miesiac_ioss_nie_ma_wartosci_domyslnej(qtbot, watek_oss):
+    """Lista miesiąca IOSS startuje na pustym wyborze, a nie na „1”: program nie zgaduje miesiąca deklaracji.
+    MUTACJA: przywróć pozycję „1” jako pierwszą w `_miesiace()` (albo usuń `_NAPIS_WYBIERZ_MIESIAC`) — test czerwienieje."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    assert ekran._miesiac_ioss.currentData() is None
+    assert ekran._miesiac_ioss.itemText(0) == "— wybierz —"
+
+
+def test_deklaracja_ioss_bez_miesiaca_odmawia_z_komunikatem_o_miesiacu(qtbot, watek_oss, monkeypatch):
+    """Bez miesiąca okno odmawia komunikatem o miesiącu i nie wysyła polecenia. Brak roku ma własny komunikat.
+    MUTACJA: w `_rok_i_miesiac_ioss` zwróć `(rok, 1)` zamiast komunikatu — test czerwienieje."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[object] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran._rok_ioss.setText("2027")
+    ekran.pokaz_ioss_deklaracje()
+    assert "Wybierz miesiąc deklaracji IOSS" in ekran._wynik.toPlainText()
+
+    ekran._rok_ioss.setText("")
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))
+    ekran.pokaz_ioss_deklaracje()
+    assert "Podaj rok deklaracji IOSS" in ekran._wynik.toPlainText()
+
+    assert wyslane == []
+
+
+def test_zgloszenie_ioss_pyta_o_numer_im_i_date(qtbot, watek_oss, monkeypatch):
+    """Zgłoszenie IOSS pokazuje potwierdzenie z numerem IM i datą, zanim cokolwiek zapisze.
+    MUTACJA: usuń `potwierdz_nieodwracalne` z `zarejestruj_ioss` albo zamień tytuł na bez numeru IM — test czerwienieje."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    pytania: list[str] = []
+
+    def potwierdzenie(_rodzic, tytul, **_k):
+        pytania.append(tytul)
+        return False
+
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", potwierdzenie)
+    ekran._numer_im.setText("im123456789k")
+    ekran._dzien_zgloszenia_ioss.setText("2026-12-01")
+    ekran.zarejestruj_ioss()
+
+    assert pytania == ["Zgłosić IOSS z numerem IM IM123456789K od 2026-12-01?"]
+
+
+def test_zgloszenie_ioss_bez_potwierdzenia_nic_nie_zapisuje(qtbot, watek_oss, monkeypatch):
+    """Odmowa w potwierdzeniu nie wysyła polecenia i nie zostawia ekranu zajętego.
+    MUTACJA: usuń `return` po nieudanym potwierdzeniu w `zarejestruj_ioss` — test czerwienieje."""
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: False)
+
+    ekran._numer_im.setText("IM123456789K")
+    ekran._dzien_zgloszenia_ioss.setText("2026-12-01")
+    ekran.zarejestruj_ioss()
+
+    assert ekran._przycisk_ioss_zgloszenie.isEnabled()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    finally:
+        conn.close()

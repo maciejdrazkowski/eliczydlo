@@ -37,6 +37,12 @@ _KOLUMNY_KOSZTU = set(kolumny.KOLUMNY_KOSZTU)
 #: Korekta zakupu ma koszt w miesiącu otrzymania, a nie zakupu (art. 22 ust. 7c).
 RODZAJE_KOREKTY_ZAKUPU = frozenset({"KOR", "KOR_ZAL", "KOR_ROZ"})
 
+#: Przyczyna korekty zakupu z KSeF, którą wybiera człowiek (art. 22 ust. 7c ustawy o PIT).
+#: `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka, koszt wraca do miesiąca, w którym
+#: poniesiono koszt pierwotny. `pozostale`: korekta wchodzi w miesiącu otrzymania. Program nie
+#: wybiera żadnej z nich sam.
+PRZYCZYNY_KOREKTY_ZAKUPU = ("blad_rachunkowy", "pozostale")
+
 #: Sprzedawca syntetycznej faktury testowej trwale obecnej na
 # api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
 #: trafić do KPIR — odfiltruj ją jawnie i przetestuj, że jest
@@ -469,6 +475,9 @@ def zapisz_remanent_poczatkowy(
             raise ValueError(f"Remanent początkowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Kwota idzie do JPK_PKPiR, którego schemat dopuszcza tylko pełne grosze.
+        if wartosc != wartosc.quantize(Decimal("0.01")):
+            raise ValueError(f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku.")
         # Spis z natury na 31.12 roku poprzedniego jest spisem początkowym roku (§ 20 ust. 2
         # rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Poza tą datą spis spoza roku wpadłby
         # do cudzego roku KPiR, więc takie daty są odmawiane.
@@ -571,6 +580,9 @@ class WynikKsiegowaniaFaktury:
     #: Przychód z nadwyżki korekty kosztu ponad koszty miesiąca (art. 22 ust. 7d
     #: ustawy o PIT). Zero poza korektą zmniejszającą koszt.
     przychod_w_kpir: Decimal = Decimal("0")
+    #: Miesiąc kosztu pierwotnego (zamknięty) i kwota zmiany kosztu, której program w nim nie zapisał. `None`, gdy
+    #: korekta nie dotyczy zamkniętego miesiąca. Kwota ujemna to zmniejszenie kosztu.
+    poprawa_pierwotnego: tuple[str, Decimal] | None = None
 
 
 def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
@@ -580,7 +592,15 @@ def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
 def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
     """Opis wpisu KPiR mieści się w `MAKS_OPIS_KPIR` znakach: skracana jest
     tylko nazwa kontrahenta. Prefiks i ogon (dopisek o progu, przeliczenie
-    kursu) zostają w całości."""
+    kursu) zostają w całości, więc gdy one same nie mieszczą się w limicie,
+    odmowa przed zapisem zamiast opisu za długiego dla pliku JPK."""
+    if len(prefiks) + len(ogon) > MAKS_OPIS_KPIR:
+        raise KpirError(
+            f"Opis wpisu KPiR bez nazwy sprzedawcy ma {len(prefiks) + len(ogon)} znaków, a limit pola to "
+            f"{MAKS_OPIS_KPIR}. Dopiski (kurs, VAT, próg, reprezentacja, korekta) program zostawia w całości, "
+            "więc wpis nie zostaje zaksięgowany.",
+            kod="kpir.opis_za_dlugi",
+        )
     wolne = MAKS_OPIS_KPIR - len(prefiks) - len(ogon)
     if len(nazwa) > wolne:
         # Przy `wolne <= 0` nawet samo „…” nie mieści się w limicie: nazwa znika w całości.
@@ -598,6 +618,8 @@ def zaksieguj_fakture_zakupu(
     vat_nieodliczony: Decimal = Decimal("0"),
     ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
     opis_poza_ksef: str = "Import usług — ",
+    korekta_bledu: bool = False,
+    miesiac_pierwotny_zamkniety: str | None = None,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -621,6 +643,15 @@ def zaksieguj_fakture_zakupu(
     ustawy o PIT). Miesiąc otrzymania liczy warstwa usług, bo to podatkowy moment
     z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
     ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
+
+    `korekta_bledu`: korekta z błędu rachunkowego albo oczywistej omyłki wchodzi w miesiącu,
+    w którym poniesiono koszt pierwotny, a nie w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT
+    tej korekty nie obejmuje). Wołający podaje ten miesiąc i sprawdza go wobec faktury pierwotnej.
+    Opis wpisu mówi, że to korekta błędu. Przy zwykłej fakturze flaga odmawia.
+
+    `miesiac_pierwotny_zamkniety`: miesiąc kosztu pierwotnego, gdy jest zamknięty. Wtedy wpis idzie w `miesiac`
+    (miesiąc otrzymania) z kosztem zero, a zmiana kosztu wraca w `poprawa_pierwotnego`, bo program nie zmienia
+    zamkniętego miesiąca. Bez `korekta_bledu` flaga odmawia.
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
     wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
@@ -653,6 +684,8 @@ def zaksieguj_fakture_zakupu(
     # razem z netto), ale środek z korektą nie ma wartości początkowej do policzenia.
     if srodek_trwaly and vat_nieodliczony < 0:
         raise ValueError(f"VAT nieodliczony nie może być ujemny: {vat_nieodliczony}")
+    if miesiac_pierwotny_zamkniety is not None and not korekta_bledu:
+        raise ValueError("miesiac_pierwotny_zamkniety dotyczy tylko korekty z błędu rachunkowego")
 
     # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
     # miesiąca czytają stan bazy — poza transakcją dwa równoległe wywołania
@@ -685,6 +718,8 @@ def zaksieguj_fakture_zakupu(
             return None
 
         korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
+        if korekta_bledu and not korekta:
+            raise ValueError("korekta_bledu dotyczy tylko korekty zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ)")
         # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
         wymagaj_format_miesiaca(miesiac)
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
@@ -762,8 +797,16 @@ def zaksieguj_fakture_zakupu(
                     kod="kpir.ograniczenie_korekta_nieobslugiwana",
                 )
             kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
+        # Korekta błędu przy zamkniętym miesiącu kosztu pierwotnego: program tego miesiąca nie zmienia, więc wpis
+        # w miesiącu otrzymania ma koszt zero, a zmiana kosztu wraca w wyniku (`poprawa_pierwotnego`).
+        poprawa_pierwotnego: tuple[str, Decimal] | None = None
+        if miesiac_pierwotny_zamkniety is not None:
+            poprawa_pierwotnego = (miesiac_pierwotny_zamkniety, kwota_kosztu)
+            kwota_kosztu = zero
         przychod_z_korekty = zero
-        if korekta and kwota_kosztu < zero:
+        # Przychód z ust. 7d dotyczy korekty z ust. 7c. Błąd rachunkowy wraca do miesiąca pierwotnego i zostaje
+        # w pełnej kwocie, bez przychodu.
+        if korekta and not korekta_bledu and kwota_kosztu < zero:
             # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,
             # idzie do przychodu (art. 22 ust. 7d ustawy o PIT).
             koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
@@ -789,8 +832,20 @@ def zaksieguj_fakture_zakupu(
             else ""
         )
         ogon_korekty = ""
-        if korekta:
-            ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+        if korekta and poprawa_pierwotnego is not None:
+            # Wpis stoi w miesiącu otrzymania, więc opis nie mówi, że korekta jest w miesiącu kosztu pierwotnego.
+            # Zostaje jeden krótki ogon: miesiąc i kwota do poprawy w PIT. Pełne zdanie idzie w wyniku dla użytkownika.
+            ogon_korekty = (
+                f", korekta błędu, zmiana kosztu {formatuj_kwote(poprawa_pierwotnego[1])} zł "
+                f"do poprawy w PIT za {poprawa_pierwotnego[0]}"
+            )
+        elif korekta:
+            ogon_korekty = (
+                ", korekta z błędu rachunkowego lub oczywistej omyłki w miesiącu kosztu pierwotnego "
+                "(art. 22 ust. 7c ustawy o PIT wyłącza błąd z zasady miesiąca otrzymania)"
+                if korekta_bledu
+                else ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+            )
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
@@ -884,6 +939,7 @@ def zaksieguj_fakture_zakupu(
         wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
         wartosc_powyzej_progu=wartosc_powyzej_progu,
         przychod_w_kpir=przychod_z_korekty,
+        poprawa_pierwotnego=poprawa_pierwotnego,
     )
 
 
@@ -959,6 +1015,92 @@ def zaksieguj_zwrot_rr_w_koszcie(
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "miesiac": miesiac,
                 "kwota": _fmt(kwota),
+            },
+        )
+    return wpis_id
+
+
+def zaksieguj_korekte_kosztu_rr(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer: str,
+    nazwa_rolnika: str,
+    nip_rolnika: str | None,
+    kwota: Decimal,
+    prefiks: str,
+    ogon: str,
+) -> int:
+    """Zmiana kosztu faktury VAT RR wpisana ze znakiem: dodatnia kwota zwiększa koszt, ujemna go zmniejsza.
+
+    Używa jej korekta faktury RR (art. 22 ust. 7c ustawy o PIT: miesiąc otrzymania korekty, a przy oczywistej
+    omyłce miesiąc pierwotnego kosztu) i cofnięcie zapłaty (storno zwrotu w koszcie, błąd wpisu). Ujemna kwota
+    nie schodzi poniżej kosztów miesiąca: nadwyżka idzie do przychodu (art. 22 ust. 7d). Numer dowodu to numer
+    faktury RR, której dotyczy zmiana, bo KPiR nie ma osobnego numeru dla wpisu korygującego."""
+    if kwota == Decimal("0"):
+        raise ValueError("Zmiana kosztu RR nie może być zerowa.")
+    zero = Decimal("0")
+    kol5 = f"PL{nip_rolnika}" if nip_rolnika else None
+    kolumny.waliduj_regule_5_do_7(kol5, None, None)
+    opis = _opis_zakupu(prefiks, nazwa_rolnika, ogon)
+    with transakcja(conn):
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        kwota_kosztu = kwota
+        przychod = zero
+        if kwota < zero:
+            koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+            redukcja = min(-kwota, koszty_miesiaca)
+            przychod = -kwota - redukcja
+            kwota_kosztu = zero - redukcja
+        kolumny.waliduj_razem_przychod(zero, przychod, przychod)
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                numer,
+                kol5,
+                opis,
+                _fmt(zero),
+                _fmt(przychod),
+                _fmt(przychod),
+                _fmt(kwota_kosztu),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                faktura_zakupu_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="korekta_kosztu_rr_w_kpir",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "miesiac": miesiac,
+                "kwota": _fmt(kwota),
+                "koszt_w_kpir": _fmt(kwota_kosztu),
+                "przychod_z_korekty": _fmt(przychod),
             },
         )
     return wpis_id

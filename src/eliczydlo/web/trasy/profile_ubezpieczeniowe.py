@@ -59,6 +59,7 @@ KOLUMNY_OKRESOW = (
     Kolumna("opis", "Opis"),
     Kolumna("zakres", "Zakres składek"),
     Kolumna("podstawa", "Podstawa zdrowotnej"),
+    Kolumna("podstawa_deklarowana", "Podstawa deklarowana"),
     Kolumna("od", "Obowiązuje od"),
     Kolumna("do", "Obowiązuje do"),
     Kolumna("biezacy", "Bieżący"),
@@ -110,6 +111,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                         "opis": okres.kod_tytulu_opis,
                         "zakres": ", ".join(_ETYKIETY_SKLADEK.get(s, s) for s in okres.zakres_skladek),
                         "podstawa": okres.podstawa_zdrowotnej,
+                        "podstawa_deklarowana": okres.podstawa_deklarowana_tekst,
                         "od": okres.obowiazuje_od.isoformat(),
                         "do": okres.obowiazuje_do.isoformat() if okres.obowiazuje_do else "nadal",
                         "biezacy": "Bieżący" if okres.biezacy else "",
@@ -151,6 +153,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                 }
             )
         osoby_do_wyboru = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile]
+        osoby_nieaktywne = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile if not o.aktywny]
         kafelki = (
             ("Ubezpieczonych", str(len(profile))),
             ("Aktywnych", str(sum(1 for o in profile if o.aktywny))),
@@ -164,6 +167,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
         {
             "osoby": osoby,
             "osoby_do_wyboru": osoby_do_wyboru,
+            "osoby_nieaktywne": osoby_nieaktywne,
             "okresy_do_ulg": okresy_do_ulg,
             "ulgi_do_usuniecia": ulgi_do_usuniecia,
             "kafelki": kafelki,
@@ -178,11 +182,14 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "rodzaje_ulg": RODZAJE_ULG,
             "odpowiedzi_pracodawca": ODPOWIEDZI_PRACODAWCA,
             "token_osoba": operacje.nowy_token(),
+            "token_osoba_dezaktywuj": operacje.nowy_token(),
+            "token_osoba_przywroc": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_ulga_usun": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
+            "token_podstawa_etatu_zamknij": operacje.nowy_token(),
             "token_zamknij": operacje.nowy_token(),
             "token_okres_podstawa": operacje.nowy_token(),
             "token_mzp": operacje.nowy_token(),
@@ -231,7 +238,60 @@ def dodaj_osobe(
         request,
         EKRAN,
         operacja="ubezpieczony_dodaj",
+        skrot_danych=True,
         tytul="Dodanie profilu ubezpieczonego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/osoba-dezaktywuj")
+def dezaktywuj_osobe(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.dezaktywuj_osobe_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: dezaktywacja osoby ubezpieczonej nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ubezpieczony_dezaktywuj",
+        skrot_danych=True,
+        tytul="Dezaktywacja osoby ubezpieczonej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/osoba-przywroc")
+def przywroc_osobe(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.przywroc_osobe_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: przywrócenie osoby ubezpieczonej nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ubezpieczony_przywroc",
+        skrot_danych=True,
+        tytul="Przywrócenie osoby ubezpieczonej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -273,6 +333,7 @@ def dodaj_okres(
         request,
         EKRAN,
         operacja="okres_ubezpieczenia_dodaj",
+        skrot_danych=True,
         tytul="Dodanie okresu ubezpieczenia",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -307,6 +368,7 @@ def dodaj_podstawe_etatu(
         request,
         EKRAN,
         operacja="podstawa_etatu_dodaj",
+        skrot_danych=True,
         tytul="Dodanie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -345,6 +407,7 @@ def dodaj_ulge(
         request,
         EKRAN,
         operacja="ulga_skladkowa_dodaj",
+        skrot_danych=True,
         tytul="Dodanie ulgi składkowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -372,7 +435,39 @@ def usun_ulge_skladkowa(
         request,
         EKRAN,
         operacja="ulga_skladkowa_usun",
+        skrot_danych=True,
         tytul="Usunięcie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-zamknij")
+def zamknij_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    miesiac_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ostatni miesiąc okna": miesiac_do})
+        return polecenia.zamknij_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie podstawy z etatu osoby nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_do=miesiac_do.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_zamknij",
+        skrot_danych=True,
+        tytul="Zamknięcie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -404,6 +499,7 @@ def zamknij_okres(
         request,
         EKRAN,
         operacja="okres_ubezpieczenia_zamknij",
+        skrot_danych=True,
         tytul="Zamknięcie okresu ubezpieczenia",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -433,6 +529,7 @@ def popraw_podstawe_okresu(
         request,
         EKRAN,
         operacja="okres_ubezpieczenia_podstawa",
+        skrot_danych=True,
         tytul="Poprawa podstawy okresu ubezpieczenia",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -469,6 +566,7 @@ def zapisz_podstawe_mzp(
         request,
         EKRAN,
         operacja="podstawa_mzp_zapisz",
+        skrot_danych=True,
         tytul="Podstawa Małego ZUS Plus na rok",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -498,6 +596,7 @@ def dodaj_skladke_reczna(
         request,
         EKRAN,
         operacja="skladka_reczna_zapisz",
+        skrot_danych=True,
         tytul="Składki za miesiąc wpisane ręcznie",
         token=token_operacji,
         wykonaj=wykonaj,

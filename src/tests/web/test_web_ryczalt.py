@@ -23,6 +23,7 @@ from tests.web.pomocnicze_ekranow import liczba_dziennika
 
 TOKEN = "token-ryczalt-0123456789abcdef"
 TOKEN_KOREKTY = "token-korekta-0123456789abcdef"
+TOKEN_PLIK = "token-pit28-plik-0123456789abcdef"
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +96,7 @@ def test_powtorne_wyslanie_tego_samego_tokenu_nie_dopisuje_drugi_raz(klient, csr
 @pokrywa_mutacje("zapisz_jpk_ewp")
 def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     wpis = uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -121,20 +123,40 @@ def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, us
     assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 1
 
 
-def test_zeznanie_pit28_xml_oddaje_zapisany_plik_do_pobrania(klient, csrf_sesji, ustawienia, monkeypatch):
-    # Usługa zapisuje zeznanie do katalogu eksportu i zwraca ścieżkę; strona ma oddać ten sam plik.
+def test_zeznanie_pit28_xml_pokazuje_pozycje_a_plik_pobiera_osobno(klient, csrf_sesji, ustawienia, monkeypatch):
+    # Strona pokazuje pozycje 232 do 238 z `tekst_zeznania_pit28`, a plik oddaje osobna trasa. Obie wołają tę
+    # samą usługę, więc plik i tekst pochodzą z jednego zeznania. Ryczałt 8 500 zł, wpłacone 6 000 zł: do zapłaty
+    # 8 500 − 6 000 = 2 500 zł. Tę arytmetykę robi usługa; test podaje jej wynik i sprawdza, co widzi użytkownik.
     sciezka = ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml"
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     sciezka.write_bytes(b"<?xml version='1.0' encoding='UTF-8'?><PIT-28/>")
     monkeypatch.setattr(
         polecenia,
         "zeznanie_pit28_ryczalt_xml",
-        lambda cfg, conn, *, rok, kontekst: SimpleNamespace(rok=rok, sciezka=sciezka),
+        lambda cfg, conn, *, rok, kontekst: SimpleNamespace(
+            rok=rok,
+            sciezka=sciezka,
+            ryczalt_nalezny=Decimal("8500"),
+            zaliczki_wplacone=Decimal("6000"),
+            do_zaplaty=Decimal("2500"),
+            nadplata=Decimal("0"),
+        ),
     )
+
     odp = klient.post("/ryczalt/pit28-xml", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"})
+
     assert odp.status_code == 200
-    assert odp.headers["content-disposition"] == 'attachment; filename="2026-pit28.xml"'
-    assert odp.content == sciezka.read_bytes()
+    assert "Ryczałt należny (poz. 232): 8500 zł" in odp.text
+    assert "Zaliczki zapłacone (poz. 236): 6000 zł" in odp.text
+    assert "Do zapłaty (poz. 237): 2500 zł" in odp.text
+    assert "2026-pit28.xml" in odp.text
+
+    plik = klient.post(
+        "/ryczalt/pit28-xml/plik", data={"csrf": csrf_sesji, "token_operacji": TOKEN_PLIK, "rok": "2026"}
+    )
+    assert plik.status_code == 200
+    assert plik.headers["content-disposition"] == 'attachment; filename="2026-pit28.xml"'
+    assert plik.content == sciezka.read_bytes()
 
 
 @pokrywa_mutacje("skoryguj_przychod_ryczalt")
@@ -189,6 +211,7 @@ def test_korekta_ponad_wpis_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksie
 def test_dane_kontrahenta_wpisu_ustalane_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Faktura w KSeF z 1.03.2026 (wpis nr 1): strona zapisuje numer KSeF, kraj PL i NIP nabywcy.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -220,6 +243,7 @@ def test_cecha_najmu_starego_wpisu_ustalana_na_stronie_i_widoczna_na_liscie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
 ):
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -339,6 +363,7 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
     # Bez podmiany usługi: przychód 100 000 zł w pkt 2b (12 %), składki społeczne z kartoteki 12 × 1 788,29 zł
     # = 21 459,48 zł. (100 000 − 21 459,48) × 12 % = 9 424,86 zł, poz. 232 w pełnych złotych = 9 425 zł.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -358,10 +383,43 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
     plik = ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml"
     assert plik.is_file()
     assert odp.status_code == 200
-    assert odp.headers["content-disposition"] == 'attachment; filename="2026-pit28.xml"'
-    assert odp.content == plik.read_bytes()
+    assert "Ryczałt należny (poz. 232): 9425 zł" in odp.text
+    assert "Do zapłaty (poz. 237): 9425 zł" in odp.text
     poz = _pozycje(plik)
     assert Decimal(poz["P_30"]) == Decimal("100000")
     assert Decimal(poz["P_232"]) == Decimal("9425")
     assert Decimal(poz["P_237"]) == Decimal("9425")
     assert liczba_dziennika(ustawienia, "ryczalt_pit28_xml_zapisz") == 1
+
+
+def test_strona_pokazuje_do_zaplaty_po_wplacie_zaliczki_ryczaltu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Ta sama ewidencja co wyżej: ryczałt 9 425 zł. Wpłacone 6 000 zł za marzec, do zapłaty 9 425 − 6 000 = 3 425 zł.
+    uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("100000"),
+        punkt="2b",
+        numer_dowodu="FV/1",
+        data_wpisu=date(2026, 3, 1),
+        dzisiaj=date(2027, 1, 10),
+    )
+    zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
+    uslugi_podatki.zapisz_dane_pit36(ustawienia.cfg, baza_ksiegowa, 2026, adres=_ADRES, malzonek=None)
+    wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("6000"),
+    )
+
+    odp = klient.post(
+        "/ryczalt/pit28-xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},
+    )
+
+    assert odp.status_code == 200
+    assert "Zaliczki zapłacone (poz. 236): 6000 zł" in odp.text
+    assert "Do zapłaty (poz. 237): 3425 zł" in odp.text

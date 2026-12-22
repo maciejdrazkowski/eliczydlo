@@ -108,13 +108,20 @@ class EkranJpkKrPd(QWidget):
         self._okres_id = okres_id
         self._przycisk_potwierdz.setEnabled(False)
         self._przycisk_zakres.setEnabled(okres_id is not None)
-        self._etykieta_zapisu.setText("")
+        self._wyczysc_plik()
         self._przycisk_generuj.setEnabled(okres_id is not None)
         if okres_id is None:
             self._etykieta_zer.setText("Wybierz zamknięty okres obrotowy.")
             self._wynik.setPlainText("")
             return
         self._odswiez_stan(okres_id)
+
+    def _wyczysc_plik(self) -> None:
+        # Plik i korekta należą do jednego okresu i jednego podmiotu. Po zmianie któregoś z nich przycisk
+        # „Otwórz plik” nie może otworzyć pliku z poprzedniego wyboru, a zaznaczona korekta nie może przejść dalej.
+        self._etykieta_zapisu.setText("")
+        self._otworz_plik.ustaw_plik(None)
+        self._checkbox_korekta.setChecked(False)
 
     def _odswiez_stan(self, okres_id: int) -> None:
         self._zaslona.pokaz("Czytanie zer w RPD…")
@@ -255,6 +262,7 @@ class EkranJpkKrPd(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._zaslona.ukryj()
         self._okres_id = None
+        self._wyczysc_plik()
         self._ostatnie_pola = []
         self._etykieta_zer.setText("Wybierz zamknięty okres obrotowy.")
         self._wynik.setPlainText("")

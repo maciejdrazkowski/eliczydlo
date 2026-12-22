@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from PySide6.QtWidgets import QMessageBox
@@ -54,6 +55,14 @@ class EkranFakturyKorekty(QWidget):
         self._typ.addItem("1 — skutek w dacie ujęcia faktury pierwotnej", 1)
         self._typ.addItem("2 — skutek w dacie wystawienia korekty", 2)
         self._przyczyna = QLineEdit()
+        # Tylko przy podwyżce w innym miesiącu niż faktura korygowana; brak wyboru odmawia usługa.
+        self._przyczyna_od_wystawienia = QComboBox()
+        self._przyczyna_od_wystawienia.addItem("nie dotyczy (korekta nie podwyższa w innym miesiącu)", "")
+        self._przyczyna_od_wystawienia.addItem("nie: przyczyna powstała później (TypKorekty 2)", "nie")
+        self._przyczyna_od_wystawienia.addItem("tak: przyczyna istniała od wystawienia (korekta z TypKorekty 1)", "tak")
+        # Data, w której przyczyna powstała: tylko przy "nie" i innym miesiącu niż korekta (program nie zgaduje).
+        self._data_przyczyny = QLineEdit()
+        self._data_przyczyny.setPlaceholderText("RRRR-MM-DD (przy „nie”: kiedy przyczyna powstała)")
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._termin = QLineEdit()
@@ -67,6 +76,8 @@ class EkranFakturyKorekty(QWidget):
         formularz.addRow("Numer faktury korygowanej", self._numer)
         formularz.addRow("Typ korekty", self._typ)
         formularz.addRow("Przyczyna korekty", self._przyczyna)
+        formularz.addRow("Podwyżka w innym miesiącu: przyczyna od wystawienia", self._przyczyna_od_wystawienia)
+        formularz.addRow("Data powstania przyczyny (przy „nie”)", self._data_przyczyny)
         formularz.addRow("Data wystawienia korekty", self._data_wystawienia)
         formularz.addRow("Termin płatności", self._termin)
         formularz.addRow("Pozycje do korekty", self._pozycje)
@@ -87,9 +98,20 @@ class EkranFakturyKorekty(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_KORYGUJ, self._blad)
+        #: Numer faktury, której korekta idzie do KSeF (od wysłania do wyniku), i numer, po którego zapisie z zastrzeżeniem
+        #: przycisk stoi.
+        self._numer_w_locie: str | None = None
+        self._numer_z_zastrzezeniem: str | None = None
+        self._numer.textChanged.connect(self._numer_zmieniony)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._komunikat.setText("")
+        # Wynik zlecenia opuszczonego podmiotu już tu nie wróci (`przyjmij` go odrzuca), więc nie wolno na niego czekać.
+        # Korekta mogła dojść do KSeF, dlatego blokada zostaje dla jej numeru, a nie dla całego ekranu.
+        if self._numer_w_locie is not None:
+            self._numer_z_zastrzezeniem = self._numer_w_locie
+            self._numer_w_locie = None
+        self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
 
     def _koryguj(self) -> None:
         numer = self._numer.text().strip()
@@ -107,6 +129,7 @@ class EkranFakturyKorekty(QWidget):
             return
         pozycje = [linia for linia in self._pozycje.toPlainText().splitlines() if linia.strip()]
         self._przycisk_koryguj.setEnabled(False)
+        self._numer_w_locie = numer
         self._kontekst.wyslij(
             self._watek,
             _POL_KORYGUJ,
@@ -119,6 +142,8 @@ class EkranFakturyKorekty(QWidget):
             typ_korekty=typ_korekty,
             data_wystawienia=self._data_wystawienia.text(),
             termin=self._termin.text() or None,
+            przyczyna_od_wystawienia={"nie": False, "tak": True}.get(self._przyczyna_od_wystawienia.currentData()),
+            data_przyczyny=self._data_przyczyny.text() or None,
             opis=f"Korekta faktury {numer}.",
         )
 
@@ -130,8 +155,12 @@ class EkranFakturyKorekty(QWidget):
         assert isinstance(wynik, (WynikWystawieniaIZaksiegowania, WynikWystawieniaIZadekretowania))
         wystawienie = wynik.wystawienie
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
-        # Korekta jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
-        self._przycisk_koryguj.setEnabled(zastrzezenie is None)
+        numer = self._numer_w_locie
+        self._numer_w_locie = None
+        # Korekta jest już w KSeF: ponowne wysłanie tej samej faktury dałoby duplikat, więc przycisk stoi,
+        # dopóki numer nie wskaże innej faktury.
+        self._numer_z_zastrzezeniem = numer if zastrzezenie is not None else None
+        self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
         linie = [f"Korekta wystawiona: {wystawienie.numer}, status: {wystawienie.status}."]
         if wystawienie.nr_ksef:
             linie.append(f"Numer KSeF: {wystawienie.nr_ksef}.")
@@ -148,11 +177,35 @@ class EkranFakturyKorekty(QWidget):
         ]
         if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
             ostrzezenia.append(wynik.ostrzezenie_zapisu)
+        # Korekta jest już w KSeF, a zapis UPO padł: bez tego zdania użytkownik nie wie o `plik ponow`.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(f"Plik UPO nie zapisany (wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
         if ostrzezenia:
             QMessageBox.warning(self, "Korekta wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
         if zastrzezenie is not None:
             QMessageBox.warning(self, "Korekta w KSeF: zapis niedokończony", zastrzezenie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        self._przycisk_koryguj.setEnabled(True)
+        numer = self._numer_w_locie
+        self._numer_w_locie = None
+        if isinstance(wyjatek, WynikNierozstrzygniety):
+            # Zapis mógł dojść do KSeF: jak w kreatorze faktury przycisk stoi dla tej faktury, a komunikat mówi,
+            # że nie wiadomo, czy korekta w KSeF jest.
+            if numer is not None:
+                self._numer_z_zastrzezeniem = numer
+            self._komunikat.setText(
+                "NIE WIADOMO, czy serwer przyjął korektę. Nie wysyłaj jej ponownie, dopóki nie sprawdzisz tego "
+                "w liście faktur sprzedaży."
+            )
+        self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _przycisk_wolny(self) -> bool:
+        """Czy „Wystaw korektę” można włączyć. W trakcie wysyłki nie, a po zapisie z zastrzeżeniem wraca dopiero,
+        gdy numer wskazuje inną fakturę. Ponowna korekta tej samej dawałaby duplikat."""
+        if self._numer_w_locie is not None:
+            return False
+        return self._numer_z_zastrzezeniem is None or self._numer.text().strip() != self._numer_z_zastrzezeniem
+
+    def _numer_zmieniony(self, _tekst: str) -> None:
+        self._przycisk_koryguj.setEnabled(self._przycisk_wolny())

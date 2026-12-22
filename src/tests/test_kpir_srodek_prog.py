@@ -121,6 +121,7 @@ def _ksieguj(
     kolumna: str = "13",
     odliczenie: str = "pelne",
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek: bool = False,
     miesiac: str = "2026-08",
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
@@ -133,6 +134,7 @@ def _ksieguj(
         kolumna_kosztu=kolumna,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek,
     )
 
@@ -221,7 +223,15 @@ def test_prog_liczy_sie_od_wartosci_poczatkowej_z_vat_nieodliczonym(
     conn, cfg, netto, vat, odliczenie, proporcja, kol13
 ):
     f = _faktura(conn, nr="P1", netto=netto, vat=vat)
-    _ksieguj(conn, cfg, f, odliczenie=odliczenie, proporcja=proporcja, srodek=True)
+    _ksieguj(
+        conn,
+        cfg,
+        f,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        podstawa_czesciowego="pojazd_86a" if odliczenie == "czesciowe" else None,
+        srodek=True,
+    )
     assert _kolumny(conn, f)["13"] == Decimal(kol13)
 
 
@@ -362,7 +372,9 @@ def test_zdarzenie_dziennika_ma_netto_w_kwota_a_koszt_osobno(conn, cfg):
 def test_srodek_czesciowe_bez_proporcji_odmawia_bez_wpisu(conn, cfg):
     f = _faktura(conn, nr="P5", netto="12300.00", vat="2829.00")
     with pytest.raises(NieprawidloweDaneError):
-        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=None, srodek=True)
+        _ksieguj(
+            conn, cfg, f, odliczenie="czesciowe", proporcja=None, podstawa_czesciowego="pojazd_86a", srodek=True
+        )
     liczba = conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
     ).fetchone()[0]
@@ -634,6 +646,46 @@ def test_zakup_zagraniczny_z_flaga_trafia_do_skrzynki(conn, cfg):
         conn, f, miesiac="2026-08", kolumna_kosztu="15", srodek_trwaly=True
     )
     assert _pozycje_ids(conn) == [f"kontrola:srodek-do-przyjecia:{f}"]
+    # Netto 12 300 zł, VAT importu odliczony w pełni: wartość początkowa 12 300 zł, nie tylko identyfikator pozycji.
+    assert [p.wartosc for p in uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)] == [Decimal("12300.00")]
+
+
+def test_zakup_zagraniczny_z_vat_obcym_do_kosztow_liczy_go_w_wartosci_srodka(conn, cfg):
+    # Import usług 9 000 zł netto, VAT importu 2 070 zł odliczony w pełni, polski VAT sprzedawcy 2 000 zł wybrany do
+    # kosztów. Cena nabycia (art. 22g ust. 3 PIT) to 9 000 + 2 000 = 11 000 zł, bo VAT importu nie jest nieodliczony.
+    # 11 000 zł > 10 000 zł: koszt w KPiR zero, środek. Skrzynka i przyjęcie liczą 11 000 zł, nie samo netto 9 000 zł.
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo,
+            netto_pln, podatek_import_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp,
+            tabela_nbp, data_zaplaty, data_wykonania, data_obowiazku, netto_vat_pln,
+            vat_obcy_pln, vat_obcy_do_kosztow
+        ) VALUES ('POZA-KSEF/IE1234567FA/ZG3', 'ZG3', '', 'Dostawca Alfa', '1122003017',
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '9000.00', '0', '9000.00', 'PLN', '', 'poza_ksef',
+                  '9000.00', '2070.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05',
+                  '2026-08-05', '2026-08-05', '9000.00', '2000.00', 1)
+        """
+    )
+    conn.commit()
+    f = db.wymagany_lastrowid(cur)
+    from eliczydlo.rejestr_vat import import_uslug
+
+    conn.execute("UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = 'pelne' WHERE id = ?", (f,))
+    import_uslug.zasilanie_import_uslug(conn, f, srodek_trwaly=True)
+    kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-08", kolumna_kosztu="15", srodek_trwaly=True)
+
+    assert _kolumny(conn, f)["15"] == Decimal("0")
+    (pozycja,) = uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+    assert pozycja.wartosc == Decimal("11000.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przyjmij_z_faktura(conn, cfg, f, "9000.00", date(2026, 8, 6))
+    assert blad.value.kod == "kpir.wartosc_srodka_za_niska"
+    _przyjmij_z_faktura(conn, cfg, f, "11000.00", date(2026, 8, 6))
+    assert _pozycje_ids(conn) == []
 
 
 def test_import_uslug_z_flaga_srodka_idzie_do_k40_k41(conn, cfg):

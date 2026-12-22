@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
@@ -24,13 +25,13 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
-from eliczydlo.bledy import FakturyError, KsefError, SekretyError
+from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -429,6 +430,73 @@ def test_pierwsza_sprzedaz_wystawiona_true_odmawia_przed_numerem(conn, cfg):
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
 
 
+def _cfg_z_pierwsza(cfg: Konfiguracja, wartosc: object) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "pierwsza_sprzedaz_wystawiona": wartosc},
+        },
+    )
+
+
+def test_pierwsza_sprzedaz_true_nie_blokuje_gdy_seria_roku_ma_faktury_programu(conn, cfg):
+    # Pierwsza faktura wystawiona przez program daje bazie ostatni numer, więc klucz true nie wstrzymuje
+    # kolejnej: FV/2026/1, potem FV/2026/2 (ręcznie: numeracja ciągła od 1).
+    http = _klient_offline_bez_sesji_ksef()
+    pierwsza = wystaw.wystaw(cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline", http=http)
+    druga = wystaw.wystaw(
+        _cfg_z_pierwsza(cfg, True), conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+        nabywca_nip="1111111111", tryb="offline", http=http,
+    )
+    assert (pierwsza.numer, druga.numer) == ("FV/2026/1", "FV/2026/2")
+
+
+def test_pierwsza_sprzedaz_true_odmawia_w_roku_bez_faktur_programu(conn, cfg):
+    # Po zmianie roku klucz true zostaje w configu, a nowy rok nie ma jeszcze żadnej faktury programu: numeracja
+    # zaczęłaby się od 1, więc odmowa przed rezerwacją numeru. W bazie zostaje jedna faktura z roku 2026.
+    http = _klient_offline_bez_sesji_ksef()
+    wystaw.wystaw(cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline", http=http)
+    with pytest.raises(wystaw.FakturyError, match="pierwsza_sprzedaz_wystawiona") as blad:
+        wystaw.wystaw(
+            _cfg_z_pierwsza(cfg, True), conn, zbuduj_dane=_zbuduj_dane, rok=2027,
+            nabywca_nip="1111111111", tryb="offline", http=http,
+        )
+    assert blad.value.kod == "faktury.numeracja_przed_programem"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+
+
+def test_pierwsza_sprzedaz_inny_typ_niz_bool_odmawia_konfiguracji(conn, cfg):
+    # Napis "true" nie jest wartością logiczną TOML: program nie zgaduje, czy numeracja jest przed programem.
+    with pytest.raises(KonfiguracjaError, match="true albo false") as blad:
+        wystaw.wystaw(
+            _cfg_z_pierwsza(cfg, "true"), conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=_klient_offline_bez_sesji_ksef(),
+        )
+    assert blad.value.kod == "konfiguracja.pierwsza_sprzedaz_wystawiona"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_firma_bez_metody_kasowej_i_bez_daty_rozpoczecia_wystawia_fakture(conn, cfg):
+    # Profil bez metody kasowej (art. 21 ust. 1 ustawy o VAT) nie czyta daty rozpoczęcia, więc pusta data w configu
+    # (wzór serwera) nie blokuje faktury. Gdyby wystawienie ją czytało, odmowa padłaby przed numerem.
+    oznacz_profil_vat(conn)
+    cfg_bez_daty = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": "", "pierwsza_sprzedaz_wystawiona": False},
+        },
+    )
+    wynik = wystaw.wystaw(
+        cfg_bez_daty, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+        nabywca_nip="1111111111", tryb="offline", http=_klient_offline_bez_sesji_ksef(),
+    )
+    assert wynik.numer == "FV/2026/1"
+    assert wynik.metoda_kasowa is False
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+
+
 def test_niezgodny_nip_nabywcy_z_dane_faktury_jest_bledem_budowniczego(conn, cfg):
     with pytest.raises(wystaw.FakturyError, match="NIP nabywcy"):
         wystaw.wystaw(
@@ -617,21 +685,40 @@ def test_wystawiona_faktura_trafia_do_rejestru_dokumentow(conn, cfg, mock_ksef_c
         "którym jedynie da się go zestawić z tym, co ma Ministerstwo"
     )
 
-def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client):
-    """Przerwane wystawianie zostawia szkic z już przydzielonym numerem, a
-    wznowienie buduje XML od nowa. Rejestr ma po tym pokazywać JEDEN
-    dokument, bo jedna faktura to jeden dokument — niezależnie od tego,
-    ile razy program do niej wracał.
+def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client, monkeypatch):
+    """Logowanie do KSeF pada po zapisie XML i wiersza w `dokument`, więc szkic zostaje z już przydzielonym
+    numerem i wpisem w rejestrze. Ponowne wystawienie tego samego szkicu buduje XML od nowa. Rejestr ma po tym
+    pokazywać JEDEN dokument, bo jedna faktura to jeden dokument, a jego skrót ma opisywać plik z dysku.
 
-    Sam `zapomnij_o_encji` w `faktury/wystaw.py` jest tu zabezpieczeniem
-    z wyprzedzeniem: dziś żadna znana ścieżka nie zapisuje XML-a dwa razy
-    dla tego samego szkicu (przerwana wysyłka kończy się odmową, nie
-    ponowieniem). Ten test pilnuje wyniku, nie mechanizmu."""
+    Bez `zapomnij_o_encji` w `faktury/wystaw.py` ponowienie zostawiłoby dwa wiersze dla jednej faktury.
+    Ręcznie: jedna faktura, jeden szkic, jeden wpis rejestru po obu próbach."""
+    from eliczydlo.dokumenty import model as dokumenty_model
     from eliczydlo.faktury.numeracja import zarezerwuj_numer
 
     zarezerwuj_numer(conn, rok=2026)
 
-    wystaw.wystaw(
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError) as blad:
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=mock_ksef_client,
+        )
+    assert blad.value.kod == "ksef.logowanie_bez_lacza"
+    assert conn.execute(
+        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 1, "po nieudanym logowaniu wiersz z pierwszym XML-em już istnieje"
+
+    monkeypatch.undo()
+    wynik = wystaw.wystaw(
         cfg,
         conn,
         zbuduj_dane=_zbuduj_dane,
@@ -642,10 +729,14 @@ def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_clien
         http=mock_ksef_client,
     )
 
-    ile = conn.execute(
-        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
-    ).fetchone()[0]
-    assert ile == 1
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT numer_dokumentu, hash_sha256, nr_ksef FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    assert wiersze[0]["numer_dokumentu"] == wynik.numer == "FV/2026/1"
+    assert wiersze[0]["hash_sha256"] == dokumenty_model.skrot(wynik.sciezka_xml.read_bytes())
+    assert wiersze[0]["nr_ksef"] == _KSEF_NUMBER
 
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
@@ -891,9 +982,11 @@ def test_nieudane_logowanie_do_ksef_nie_zamyka_drogi_offline(conn, cfg, mock_kse
     wspolne = dict(
         zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", srodowisko="test", http=mock_ksef_client
     )
+    # Błąd połączenia z logowaniem wychodzi jako KsefError z własnym kodem, a httpx.ConnectError zostaje przyczyną.
     with pytest.raises(KsefError) as blad:
         wystaw.wystaw(cfg, conn, tryb="online", **wspolne)
     assert blad.value.kod == "ksef.logowanie_bez_lacza"
+    assert isinstance(blad.value.__cause__, httpx.ConnectError)
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
 
     wynik = wystaw.wystaw(cfg, conn, tryb="offline", offline_przypadek="niedostepnosc", **wspolne)
@@ -934,3 +1027,81 @@ def test_zwykla_faktura_nie_zastepuje_odrzuconej_korekty(conn, cfg, mock_ksef_cl
         )
     assert blad.value.kod == "faktury.zastepcza_innej_serii"
     assert "faktury koryguj" in str(blad.value)
+
+
+def test_brak_certyfikatu_odmawia_przed_numerem_i_bez_proby(conn, cfg, mock_ksef_client):
+    """Wysyłka na środowisko demo bez pliku ksef-demo.p12 ma dostać odmowę przed rezerwacją numeru (reguła twarda 8).
+    Przed poprawką numer był już zarezerwowany, a odmowa przychodziła dopiero z logowania, więc zostawał szkic.
+    Cała faktura ma zostać nietknięta: zero szkiców, zero faktur w bazie, zero prób wysyłki."""
+    with pytest.raises(KsefError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="demo", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "ksef.auth"
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+
+def test_blad_zapisu_upo_po_przyjeciu_nie_przerywa_wystawienia(conn, cfg, mock_ksef_client, monkeypatch):
+    """Faktura przyjęta przez KSeF zostaje przyjęta, nawet gdy UPO nie zapisze się na dysk (pełny dysk symulowany
+    na `os.replace` tylko dla pliku UPO). Wyjątek nie wychodzi z `wystaw`: wynik niesie ostrzeżenie, a bajty UPO
+    czekają w `plik_oczekujacy`. Ręcznie: jedna faktura, zero wierszy dla UPO na dysku, jeden oczekujący zapis."""
+    prawdziwy_replace = os.replace
+
+    def pelny_dysk(zrodlo, cel, *args, **kwargs):
+        if str(cel).endswith("-UPO.xml"):
+            raise OSError(28, "No space left on device")
+        return prawdziwy_replace(zrodlo, cel, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", pelny_dysk)
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.status == "przyjeta"
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    assert wynik.sciezka_upo is None
+    assert wynik.ostrzezenie_pliku_upo is not None
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
+
+
+def test_spolka_z_wpisem_pracodawcy_wystawia_bez_potwierdzenia_9a(conn, cfg):
+    """Spółka z o.o. nie ma pracodawcy w rozumieniu art. 9a ust. 3 PIT (dotyczy podatnika PIT, a spółka płaci CIT).
+    Wpis NIP-u nabywcy w `[podatki] nip_pracodawcow` nie wymusza potwierdzenia i nie blokuje wystawienia.
+    Ten sam wpis u JDG dalej zatrzymuje wystawienie przed rezerwacją numeru."""
+    wpis = {"nip_pracodawcow": ["1111111111"]}
+    spolka = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "firma": {**cfg.dane_surowe["firma"], "forma_prawna": "sp_zoo"},
+            "podatki": wpis,
+        },
+    )
+    assert spolka.nip_pracodawcow == []
+    wynik = wystaw.wystaw(
+        spolka,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+    )
+    assert wynik.numer == "FV/2026/1"
+
+    jdg = Konfiguracja(katalog_glowny=cfg.katalog_glowny, dane_surowe={**cfg.dane_surowe, "podatki": wpis})
+    assert jdg.nip_pracodawcow == ["1111111111"]
+    with pytest.raises(stop_9a.PodatkiError):
+        wystaw.wystaw(
+            jdg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            srodowisko="test",
+        )

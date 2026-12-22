@@ -56,6 +56,25 @@ def test_strona_pokazuje_formularze_i_progi(klient, konto, csrf_sesji, spolka_z_
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wybor_okresu_wysyla_formularz_od_razu(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Zmiana okresu na liście ma od razu przeładować stronę z wybranym okresem (ui.js wysyła tylko formularze z
+    # data-auto), jak w oknie. Bez tego podpis i wydruk szły z okresem pokazanym wcześniej.
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    poczatek = strona.text.index('action="/sprawozdanie" data-auto>')
+    formularz = strona.text[poczatek : strona.text.index("</form>", poczatek)]
+    assert 'name="okres_id"' in formularz
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_nieznany_okres_pokazuje_odmowe_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Stary adres albo ręcznie zmieniony numer okresu: odmowa z treścią na stronie, a nie błąd 500.
+    strona = klient.get("/sprawozdanie", params={"okres_id": "999"})
+    assert strona.status_code == 200
+    assert "Nie ma okresu obrotowego nr 999." in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zly_kurs_pokazuje_komunikat_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
     strona = klient.get("/sprawozdanie", params={"kurs_eur": "cztery"})
     assert strona.status_code == 200
@@ -86,6 +105,36 @@ def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
         (_okres_id(spolka_z_okresem),),
     )
     assert zatrudnienie == [("12.5", "Testowy Kierownik")]
+
+
+@pokrywa_mutacje("ustaw_status_roku_poprzedniego")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_status_roku_poprzedniego_zapisuje_wiersz_przez_wspolna_usluge(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka_z_okresem,
+        kontekst=kontekst_testowy("okres 2027 do statusu"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    odp = klient.post(
+        "/sprawozdanie/status-roku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_2027),
+            "kategoria": "mikro",
+            "osoba": "Testowa Osoba",
+            "dzien": "2027-12-31",
+        },
+    )
+    assert odp.status_code == 200
+    assert _wiersze(
+        spolka_z_okresem,
+        "SELECT okres_id, kategoria, osoba, dzien FROM status_poprzedniego_roku",
+    ) == [(okres_2027, "mikro", "Testowa Osoba", "2027-12-31")]
 
 
 @pokrywa_mutacje("zapisz_podpis")

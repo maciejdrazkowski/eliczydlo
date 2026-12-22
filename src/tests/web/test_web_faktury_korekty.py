@@ -63,6 +63,7 @@ def test_korekta_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(r, s) for r, s, _ in zadania] == [("faktura_korekta", "oczekuje")]
     # Cały słownik parametrów, nie wybrane klucze. `srodowisko_ksef` zwraca "test"/"prod" (strona pokazuje wielkimi literami).
+    # Puste wybory i pusta data przyczyny to null, tak jak robi to trasa.
     assert json.loads(zadania[0][2]) == {
         "numer_korygowanej": NUMER,
         "srodowisko": "test",
@@ -72,6 +73,8 @@ def test_korekta_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia
         "typ_korekty": 1,
         "data_wystawienia": "2026-10-19",
         "termin": None,
+        "przyczyna_od_wystawienia": None,
+        "data_przyczyny": None,
     }
     # strona niczego nie wysłała: numer korekty rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
@@ -106,6 +109,54 @@ def test_formularz_nie_ma_domyslnego_typu_korekty(klient, csrf_sesji, ustawienia
     html = klient.get("/faktury-korekty").text
 
     assert re.search(r'<select id="typ_korekty"[^>]*>\s*<option value="" selected disabled>', html)
+
+
+@pokrywa_mutacje("koryguj_fakture", "koryguj_fakture_z_formularza")
+@DWA_TORY
+@pytest.mark.parametrize("wybor, oczekiwane", [("tak", True), ("nie", False), ("", None)])
+def test_przyczyna_od_wystawienia_trafia_do_zadania_jako_wartosc_logiczna(
+    klient, csrf_sesji, ustawienia, forma_prawna, wybor, oczekiwane
+):
+    """Podwyżka w innym miesiącu wymaga wyboru (C027#7): `tak` i `nie` idą do zadania jako logiczne, brak wyboru jako null,
+    a adapter odmawia dopiero w usłudze (reguła 5)."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-korekty").text)
+    dane = _formularz_korekty(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NUMER}", przyczyna_od_wystawienia=wybor)
+
+    odp = klient.post("/faktury-korekty/koryguj", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("faktura_korekta", "oczekuje")]
+    assert json.loads(zadania[0][2])["przyczyna_od_wystawienia"] is oczekiwane
+
+
+@DWA_TORY
+def test_data_przyczyny_trafia_do_zadania_jako_tekst_iso(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Data, w której przyczyna powstała (przy `nie`), idzie do zadania jako tekst ISO, a pusta jako null."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-korekty").text)
+    dane = _formularz_korekty(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NUMER}",
+        przyczyna_od_wystawienia="nie",
+        data_przyczyny="2026-04-05",
+    )
+
+    odp = klient.post("/faktury-korekty/koryguj", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][2])["data_przyczyny"] == "2026-04-05"
+
+
+@DWA_TORY
+def test_przyczyna_od_wystawienia_spoza_wyboru_nie_zleca_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-korekty").text)
+    dane = _formularz_korekty(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NUMER}", przyczyna_od_wystawienia="moze")
+
+    odp = klient.post("/faktury-korekty/koryguj", data=dane)
+
+    assert odp.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 @DWA_TORY

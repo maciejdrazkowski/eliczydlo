@@ -159,7 +159,7 @@
           <td data-label="Cena netto">
             <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/cena" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/cena" hx-target="#pozycja-wynik-{{ p.id }}" class="w-wierszu">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" id="tok-cena-{{ p.id }}" name="token_operacji" value="{{ p.token }}">
+              <input type="hidden" name="token_operacji" value="{{ p.token }}">
               <input type="text" name="cena_netto" value="{{ p.cena }}" inputmode="decimal" autocomplete="off">
               <button type="submit" class="drugorzedny">Zmień cenę</button>
             </form>
@@ -168,7 +168,7 @@
           <td data-label="Stan">
             <form method="post" action="/faktury-sprzedaz/pozycje/{{ p.id }}/stan" hx-post="/faktury-sprzedaz/pozycje/{{ p.id }}/stan" hx-target="#pozycja-wynik-{{ p.id }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" id="tok-stan-{{ p.id }}" name="token_operacji" value="{{ p.token }}">
+              <input type="hidden" name="token_operacji" value="{{ p.token }}">
               {% if p.aktywna %}<input type="hidden" name="aktywna" value="0"><button type="submit" class="drugorzedny">Dezaktywuj</button>{% else %}<input type="hidden" name="aktywna" value="1"><button type="submit">Aktywuj</button>{% endif %}
             </form>
             <div id="pozycja-wynik-{{ p.id }}" aria-live="polite"></div>
@@ -183,7 +183,7 @@
   {% endif %}
   <form method="post" action="/faktury-sprzedaz/pozycje/dodaj" hx-post="/faktury-sprzedaz/pozycje/dodaj" hx-target="#pozycja-dodana">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-pozycja-dodaj" name="token_operacji" value="{{ token_pozycja_dodaj }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pozycja_dodaj }}">
     <label for="poz-nazwa">Nazwa</label>
     <input type="text" id="poz-nazwa" name="nazwa" autocomplete="off" required>
     <label for="poz-jm">Jednostka miary</label>
@@ -203,7 +203,7 @@
   <p class="przytlumiony">Zatrzymany szablon zostaje w programie, ale nie tworzy nowych planów. Wznowienie przywraca go do użycia. Ta sama usługa co `faktury cykliczne zatrzymaj|wznow`.</p>
   <form method="post" action="/faktury-sprzedaz/szablony" hx-post="/faktury-sprzedaz/szablony" hx-target="#szablon-dodany">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-szablon-dodaj" name="token_operacji" value="{{ token_szablon_dodaj }}">
+    <input type="hidden" name="token_operacji" value="{{ token_szablon_dodaj }}">
     <label for="sz-nazwa">Nazwa szablonu</label>
     <input type="text" id="sz-nazwa" name="nazwa" autocomplete="off" required>
     <label for="sz-nip">NIP nabywcy</label>

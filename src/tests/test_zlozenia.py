@@ -98,6 +98,20 @@ def test_odrzucone_nie_liczy_sie_jako_zlozenie(conn: sqlite3.Connection) -> None
     )
 
 
+def test_vat_z_z_okresem_to_odmowa_bez_wiersza(conn: sqlite3.Connection) -> None:
+    # VAT-Z nie ma okresu: wpis z miesiącem wpisałby wartość, której na dokumencie nie ma (C119#4).
+    with pytest.raises(NieprawidloweDaneError, match="VAT-Z jest dokumentem bezokresowym") as blad:
+        model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj="VAT-Z",
+            zlozono="2027-01-05",
+            okres="2027-01",
+        )
+    assert blad.value.kod == "zlozenia.zle_dane"
+    assert conn.execute("SELECT count(*) FROM zlozenie").fetchone()[0] == 0
+
+
 def test_dra_za_rok_odmawia_zapisu(conn: sqlite3.Connection) -> None:
     """Pomyłka `--kanal zus_dra --rodzaj "ZUS DRA" --okres 2026` nie wchodzi do rejestru: DRA składa się za
     miesiąc, a wpis z okresem rocznym blokowałby każdą zmianę umowy i stopy z błędem o formacie okresu."""
@@ -313,3 +327,80 @@ def test_odmawia_kanalu_jpk_v7m_ktory_kanal_w_rejestrze_nie_istnieje(
             zlozono="2026-09-25",
         )
     assert model.lista(conn) == ()
+
+
+@pytest.mark.parametrize(
+    ("rodzaj", "zly_okres", "komunikat"),
+    [
+        ("IFT-1R", None, "wymaga okresu RRRR,"),
+        ("IFT-1R", "2026-06", "wymaga okresu RRRR,"),
+        ("IFT-2R", None, "wymaga okresu RRRR-MM"),
+        ("IFT-2R", "2026", "wymaga okresu RRRR-MM"),
+    ],
+)
+def test_ift_odmawia_okresu_bez_kształtu_skrzynki(
+    conn: sqlite3.Connection, rodzaj: str, zly_okres: str | None, komunikat: str
+) -> None:
+    """IFT-1R za rok (`RRRR`), IFT-2R za miesiąc końca okresu obrotowego (`RRRR-MM`). Skrzynka i warunek czytają ten
+    sam kształt: wpis z innym okresem nie zamknąłby żadnej pozycji, a przy samym roku IFT-2R zamknąłby oba okresy
+    zaczynające się w tym roku."""
+    with pytest.raises(NieprawidloweDaneError, match=komunikat):
+        model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj=rodzaj,
+            okres=zly_okres,
+            zlozono="2027-03-19",
+        )
+    assert model.lista(conn) == ()
+
+
+def test_ift2r_zamyka_okres_po_miesiacu_jego_konca(conn: sqlite3.Connection) -> None:
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2026-06", zlozono="2026-09-20")
+
+    assert model.zlozono_warunkiem(conn, model.WARUNEK_IFT2R, "2026-06")
+    assert not model.zlozono_warunkiem(conn, model.WARUNEK_IFT2R, "2026-12")
+
+
+def test_wpisy_ift_w_starym_ksztalcie_sa_liczone(conn: sqlite3.Connection) -> None:
+    """Wpisy zapisane przed regułą okresu (IFT-2R z rokiem, IFT-1R bez okresu) `zapisz` dziś odrzuca, więc test wstawia je
+    wprost. IFT-1R bez okresu zostaje w liczniku. IFT-2R z rokiem 2026 nie: poprawny IFT-2R za 2026-12 złożono tego samego
+    dnia, więc go zastępuje i pozycja ma znikać (przed poprawką licznik dawał 2)."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'IFT-1R', NULL, '2027-02-20', 'przyjete', 'recznie')"
+    )
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2026-12", zlozono="2027-03-19")
+
+    assert model.wpisy_ift_zlego_okresu(conn) == 1
+
+
+def test_ift_w_starym_ksztalcie_znika_po_poprawnym_odnotowaniu_za_ten_sam_rok(conn: sqlite3.Connection) -> None:
+    """Stary IFT-2R z rokiem 2026 (złożony 19.03.2027) i poprawny IFT-2R za 2026-12 (złożony 20.03.2027). Licznik
+    dla samego starego wpisu wynosi 1, dla starego i poprawnego 0. Poprawny za inny rok (2027-06) nie zdejmuje starego z 2026."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"
+    )
+    assert model.wpisy_ift_zlego_okresu(conn) == 1
+
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2026-12", zlozono="2027-03-20")
+    assert model.wpisy_ift_zlego_okresu(conn) == 0
+
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2027-06", zlozono="2027-03-21")
+    assert model.wpisy_ift_zlego_okresu(conn) == 0
+
+
+def test_ift_w_starym_ksztalcie_poprawny_za_inny_rok_nie_zdejmuje_starego(conn: sqlite3.Connection) -> None:
+    """Stary IFT-2R z rokiem 2026 zostaje w liczniku, gdy jedyny poprawny wpis IFT-2R jest za 2027-06: rok musi się zgadzać."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"
+    )
+    model.zapisz(conn, kanal="inny", rodzaj="IFT-2R", okres="2027-06", zlozono="2027-07-01")
+
+    assert model.wpisy_ift_zlego_okresu(conn) == 1

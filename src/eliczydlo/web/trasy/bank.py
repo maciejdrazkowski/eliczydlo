@@ -21,6 +21,7 @@ sam decyduje, gdzie leży kopia oryginału.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -69,6 +70,7 @@ _RODZAJE_WPLAT_FORMULARZ = (
     "zaliczka_cit",
     "zaliczka_ryczaltu",
     "zaliczka_pit4",
+    "zaliczka_pit8ar",
     "doplata_z_zeznania",
     "skladka_zdrowotna",
     "skladki_spoleczne_wlasciciela",
@@ -94,24 +96,29 @@ def _wiersz_propozycji(p: Any) -> dict[str, str]:
 
 
 def _wiersz_decyzji(d: Any) -> dict[str, str]:
-    """Wiersz rozstrzygniętej propozycji do szablonu: co zdecydowano i jaka wpłata
-    z tego wynika (utworzona albo dowiązana), z przyciskiem cofnięcia."""
-    if d.wplata_id is None:
+    """Wiersz rozstrzygniętej propozycji do szablonu: co zdecydowano i jakie wpłaty
+    z tego wynikają (utworzone albo dowiązane), z przyciskiem cofnięcia."""
+    if not d.wplaty:
         wplata = "—"
         skutek = "Pozycja wróci do nierozliczonych."
-    elif d.wplata_utworzona:
-        wplata = f"id={d.wplata_id} (utworzona)"
-        skutek = "Wpłata utworzona przez zatwierdzenie zostanie usunięta; pozycja wróci do nierozliczonych."
     else:
-        wplata = f"id={d.wplata_id} (dowiązana)"
-        skutek = "Wpłata zostanie odpięta od pozycji i zostanie w ewidencji; pozycja wróci do nierozliczonych."
+        wplata = "; ".join(
+            f"id={w.wplata_id} {w.rodzaj} ({'utworzona' if w.utworzona else 'dowiązana'})" for w in d.wplaty
+        )
+        czesci = []
+        if any(w.utworzona for w in d.wplaty):
+            czesci.append("wpłaty utworzone przez zatwierdzenie zostaną usunięte")
+        if any(not w.utworzona for w in d.wplaty):
+            czesci.append("wpłaty dowiązane zostaną odpięte od pozycji i zostaną w ewidencji")
+        opis_skutku = "; ".join(czesci)
+        skutek = opis_skutku[:1].upper() + opis_skutku[1:] + "; pozycja wróci do nierozliczonych."
     return {
         "id": str(d.pozycja_id),
         "data": d.data,
         "kwota": kwota(d.kwota),
         "opis": d.opis,
         "decyzja": d.decyzja,
-        "rodzaj_wplaty": d.rodzaj_wplaty or "—",
+        "rodzaje": ", ".join(w.rodzaj for w in d.wplaty) or "—",
         "okres": d.okres or "—",
         "wplata": wplata,
         "skutek": skutek,
@@ -124,6 +131,30 @@ def _opis_kandydata(kandydat: Any) -> str:
         return "brak propozycji"
     # Id faktury idzie do opisu, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
     return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
+
+
+def _adres_widoku(request: Request) -> str:
+    """Adres ekranu banku z okresem, z którego przyszła wysyłka, dla odsyłacza „Odśwież widok”. Przeglądarka
+    podaje go w `HX-Current-URL`; obcy albo brakujący adres to sam ekran."""
+    adres = urlsplit(request.headers.get("HX-Current-URL", ""))
+    if adres.path != EKRAN.sciezka or not adres.query:
+        return EKRAN.sciezka
+    return f"{EKRAN.sciezka}?{adres.query}"
+
+
+def _odpowiedz_akcji(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+    """Wynik akcji na ekranie banku. Przeładowanie (`HX-Refresh`) gubi tekst odpowiedzi, więc gdy wynik ma
+    `zostaje_na_ekranie` (ostrzeżenie z zapisu, kandydat do przejrzenia, powód pominięcia), zostaje na ekranie
+    z odsyłaczem „Odśwież widok”. Samo potwierdzenie przeładowuje widok."""
+    zostaje = bool(wynik.get("zostaje_na_ekranie"))
+    return odpowiedz_wyniku(
+        request,
+        tytul,
+        wynik,
+        stan,
+        odswiez_widok=not zostaje,
+        odswiez=_adres_widoku(request) if zostaje else "",
+    )
 
 
 def _strona(
@@ -145,6 +176,11 @@ def _strona(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: propozycje wpisów")
         )
     )
+    pominiete, odmowa_pominietych = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_pominiete_propozycje_bankowe(
+            kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: pominięte propozycje wpisów")
+        )
+    )
     decyzje, odmowa_decyzji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_decyzje_propozycji_bankowe(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: rozstrzygnięte propozycje wpisów")
@@ -155,9 +191,29 @@ def _strona(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: rozjazdy sald wyciągów")
         )
     )
+    zaplaty, odmowa_zaplat = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_zaplaty_bez_daty_zlecenia(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez daty zlecenia")
+        )
+    )
+    zaplaty_mpp, odmowa_zaplat_mpp = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_zaplaty_bez_znacznika_mpp(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez znacznika MPP")
+        )
+    )
+    pary_roznicy, odmowa_par_roznicy = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_pary_bez_roznicy_kursowej(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: pary bez różnicy kursowej")
+        )
+    )
     reguly, odmowa_regul = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_reguly_bankowe(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
+        )
+    )
+    roznice, odmowa_roznic = odczyt_lub_odmowa(
+        lambda: polecenia.wiersze_roznic_do_poprawy(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: różnice kursowe")
         )
     )
     kontekst: dict[str, Any] = {
@@ -168,9 +224,14 @@ def _strona(
         "odmowy": {
             "pozycje": odmowa_pozycji,
             "propozycje": odmowa_propozycji,
+            "pominiete": odmowa_pominietych,
             "decyzje": odmowa_decyzji,
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
+            "bez_daty": odmowa_zaplat,
+            "bez_mpp": odmowa_zaplat_mpp,
+            "pary_bez_roznicy": odmowa_par_roznicy,
+            "roznice": odmowa_roznic,
         },
         "stan": None,
         "nawigacja_miesiaca": nawigacja_okresu(okres, sciezka=EKRAN.sciezka),
@@ -178,13 +239,19 @@ def _strona(
         "pozycje": None,
         "liczba_pozycji": "0",
         "propozycje": None,
+        "pominiete": None,
         "decyzje": None,
         "rozjazdy": None,
         "reguly": None,
+        "zaplaty_bez_daty": None,
+        "zaplaty_bez_mpp": None,
+        "pary_bez_roznicy": None,
+        "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
+        "token_zaliczka": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
@@ -213,6 +280,17 @@ def _strona(
         kontekst["liczba_pozycji"] = str(len(pozycje))
     if propozycje is not None:
         kontekst["propozycje"] = [_wiersz_propozycji(p) for p in propozycje]
+    if pominiete is not None:
+        kontekst["pominiete"] = [
+            {
+                "id": str(m.pozycja_id),
+                "data": m.data_waluty,
+                "kwota": kwota(m.kwota),
+                "opis": m.opis,
+                "powod": m.powod,
+            }
+            for m in pominiete
+        ]
     if decyzje is not None:
         kontekst["decyzje"] = [_wiersz_decyzji(d) for d in decyzje]
     if rozjazdy is not None:
@@ -236,6 +314,56 @@ def _strona(
                 "token": operacje.nowy_token(),
             }
             for r in reguly
+        ]
+    if zaplaty is not None:
+        kontekst["zaplaty_bez_daty"] = [
+            {
+                "id": str(z.pozycja_id),
+                "data": z.data_waluty.isoformat(),
+                "kwota": kwota(z.kwota),
+                "opis": z.opis,
+                "faktura": str(z.faktura_zakupu_id),
+                "token": operacje.nowy_token(),
+            }
+            for z in zaplaty
+        ]
+    if zaplaty_mpp is not None:
+        kontekst["zaplaty_bez_mpp"] = [
+            {
+                "id": str(z.pozycja_id),
+                "data": z.data_waluty.isoformat(),
+                "kwota": kwota(z.kwota),
+                "opis": z.opis,
+                "faktura": str(z.faktura_zakupu_id),
+                "token": operacje.nowy_token(),
+            }
+            for z in zaplaty_mpp
+        ]
+    if pary_roznicy is not None:
+        kontekst["pary_bez_roznicy"] = [
+            {
+                "id": str(p.pozycja_id),
+                "data": p.data_waluty.isoformat(),
+                "kwota": kwota(p.kwota),
+                "waluta": p.waluta_kwoty,
+                "faktura": f"{p.typ} {p.numer} ({p.waluta})",
+                "token": operacje.nowy_token(),
+            }
+            for p in pary_roznicy
+        ]
+    if roznice is not None:
+        kontekst["roznice"] = [
+            {
+                "id": str(w.roznica_id),
+                "faktura": w.numer_faktury,
+                "typ": "zakupu" if w.typ == "zakup" else "sprzedaży",
+                "data": w.data_platnosci.isoformat(),
+                "kwota_waluty": f"{w.kwota_waluty} {w.waluta}",
+                "brutto": f"{w.brutto} {w.waluta}",
+                "poprawialny": w.poprawialny,
+                "token": operacje.nowy_token(),
+            }
+            for w in roznice
         ]
     kontekst["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)
@@ -289,10 +417,16 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
                 f"Dopasowano automatycznie: {len(wynik.dopasowane_automatycznie)}. "
                 f"Do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)}."
             )
-            return {"tekst": f"{tekst} {przejrzenie}".strip()}
+            return {
+                "tekst": f"{tekst} {przejrzenie}".strip(),
+                "zostaje_na_ekranie": bool(wynik.do_przejrzenia),
+            }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_dopasuj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
+        # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_akcji(request, "Dopasowanie wyciągu", wynik, stan)
 
 
 @router.post("/bank/rozstrzygnij")
@@ -304,6 +438,7 @@ def rozstrzygnij(
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
+    data_zlecenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -322,7 +457,7 @@ def rozstrzygnij(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             if wybor == "brak":
                 polecenia.oznacz_bez_dopasowania(
                     kon.cfg,
@@ -343,9 +478,13 @@ def rozstrzygnij(
                 kurs_platnosci=kurs.strip() or None,
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
+                data_zlecenia=data_zlecenia.strip() or None,
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
-            return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
+            return {
+                "tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst,
+                "zostaje_na_ekranie": bool(rozstrzygniecie.uwagi),
+            }
 
         # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
         # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
@@ -356,7 +495,163 @@ def rozstrzygnij(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", wynik, stan)
+
+
+@router.post("/bank/data-zlecenia")
+def data_zlecenia_zaplaty(
+    request: Request,
+    pozycja_id: str = Form(""),
+    data_zlecenia: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Uzupełnienie daty zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Ta sama usługa co
+    `bank zlecenie`; pusta albo zła data to odmowa przed zapisem."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if not data_zlecenia.strip():
+        raise HTTPException(status_code=400, detail="Podaj datę zlecenia przelewu (RRRR-MM-DD).")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustaw_date_zlecenia(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                data_zlecenia=data_zlecenia.strip(),
+                kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — data zlecenia"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: data zlecenia {data_zlecenia.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_data_zlecenia:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/znacznik-mpp")
+def znacznik_mpp(
+    request: Request,
+    pozycja_id: str = Form(""),
+    zaplata_mpp: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Znacznik MPP zapłaty już dopasowanej do faktury zakupu (jak CLI `bank mpp`): ta sama usługa co okno.
+    Odmowa domeny (np. zapłata bez faktury zakupu) nic nie zapisuje, więc token zostaje otwarty."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if zaplata_mpp.strip() not in ("tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
+    pozycja = int(pozycja_id)
+    odpowiedz = zaplata_mpp.strip() == "tak"
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.ustaw_znacznik_mpp(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            zaplata_mpp=odpowiedz,
+            kontekst=kon.kontekst(f"strona: znacznik MPP pozycji wyciągu #{pozycja}"),
+        )
+        return f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja=f"bank_znacznik_mpp:{pozycja}",
+        tytul="Znacznik MPP",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post("/bank/roznica-uzupelnij")
+def roznica_uzupelnij(
+    request: Request,
+    pozycja_id: str = Form(""),
+    kurs: str = Form(""),
+    kwota_waluty: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Uzupełnienie różnicy kursowej dla pary z automatu (jak CLI `bank roznica-kursowa uzupelnij`): ta sama
+    usługa co okno. Podaje się kurs (rachunek w walucie faktury) albo kwotę w walucie faktury (rachunek w złotych),
+    nigdy oba. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty; druga próba po zapisie odmawia."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if kurs.strip() and kwota_waluty.strip():
+        raise HTTPException(status_code=400, detail="Podaj albo kurs, albo kwotę w walucie faktury, nie oba.")
+    if not kurs.strip() and not kwota_waluty.strip():
+        raise HTTPException(status_code=400, detail="Podaj kurs NBP albo kwotę w walucie faktury.")
+    pozycja = int(pozycja_id)
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.uzupelnij_roznice_kursowa(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            kurs_platnosci=kurs.strip() or None,
+            kwota_waluty=kwota_waluty.strip() or None,
+            kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
+        )
+        return f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja=f"bank_roznica_uzupelnij:{pozycja}",
+        tytul="Różnica kursowa",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post("/bank/roznica/popraw")
+def popraw_roznice(
+    request: Request,
+    roznica_id: str = Form(""),
+    kwota_waluty: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (jak CLI `bank roznica-kursowa popraw`):
+    ta sama usługa co okno. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty."""
+    if not roznica_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wiersza różnicy.")
+    wiersz = int(roznica_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            poprawa = polecenia.popraw_kwote_roznicy(
+                kon.cfg,
+                kon.conn,
+                wiersz,
+                kwota_waluty=kwota_waluty.strip(),
+                kontekst=kon.kontekst(f"strona: różnica kursowa wiersz #{wiersz}, kwota w walucie"),
+            )
+            if not poprawa.zmieniono:
+                return {
+                    "tekst": f"Wiersz różnicy #{wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności są już takie; nic nie zapisano."
+                }
+            return {"tekst": f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_roznica:{wiersz}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/domknij-rozrachunki")
@@ -367,17 +662,20 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
         if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Domknięcie rozrachunków dotyczy ksiąg handlowych.")
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             wynik = polecenia.domknij_rozrachunki_z_wyciagu(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: domknięcie rozrachunków z wyciągu")
             )
             tekst = f"Domknięto rozrachunków: {len(wynik.domkniete)}."
             for pominieta in wynik.pominiete:
                 tekst += f" Pozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
-            return {"tekst": tekst}
+            return {"tekst": tekst, "zostaje_na_ekranie": bool(wynik.pominiete)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
+        # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_akcji(request, "Domknięcie rozrachunków", wynik, stan)
 
 
 @router.post("/bank/zaliczka-z-wyciagu")
@@ -514,20 +812,22 @@ def zatwierdz_propozycje(
     rodzaj_wplaty: str = Form(""),
     okres: str = Form(""),
     data_wplaty: str = Form(""),
-    kwota_zdrowotnej: str = Form(""),
+    kwota_skladki_spoleczne: str = Form(""),
+    kwota_skladka_zdrowotna: str = Form(""),
+    kwota_skladki_zus_platnika: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Zatwierdzenie JEDNEJ propozycji wpisu (jak CLI `bank propozycje
-    zatwierdz`): dla podatku i składki zdrowotnej tworzy wpłatę w
-    ewidencji `wplata`, dla prowizji zapisuje klasyfikację. Puste pola
-    korekt znaczą „weź z propozycji"; okres/rodzaj wpłaty nieznane z
-    tytułu są odmawiane z komunikatem, nigdy nie zgadywane."""
+    zatwierdz`): dla podatku tworzy wpłatę w ewidencji `wplata`, dla przelewu ZUS
+    tworzy po wpłacie na każdy rodzaj składki z podziału, dla prowizji zapisuje
+    klasyfikację. Puste pola korekt znaczą „weź z propozycji"; okres/rodzaj
+    wpłaty nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if rodzaj_wplaty not in _RODZAJE_WPLAT_FORMULARZ:
         raise HTTPException(
             status_code=400,
-            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu, zaliczka_pit4, doplata_z_zeznania, skladka_zdrowotna, skladki_spoleczne_wlasciciela albo skladki_zus_platnika.",
+            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu, zaliczka_pit4, zaliczka_pit8ar, doplata_z_zeznania, skladka_zdrowotna, skladki_spoleczne_wlasciciela albo skladki_zus_platnika.",
         )
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
@@ -541,14 +841,19 @@ def zatwierdz_propozycje(
                 okres=okres or None,
                 rodzaj_wplaty=rodzaj_wplaty or None,
                 data_wplaty=data_wplaty or None,
-                kwota_zdrowotnej=kwota_zdrowotnej or None,
+                podzial={
+                    "skladki_spoleczne_wlasciciela": kwota_skladki_spoleczne,
+                    "skladka_zdrowotna": kwota_skladka_zdrowotna,
+                    "skladki_zus_platnika": kwota_skladki_zus_platnika,
+                },
             )
-            if wynik.wplata_id is not None:
+            if wynik.wplaty:
                 return {
-                    "tekst": (
+                    "tekst": "; ".join(
                         f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
-                        f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} "
-                        f"({wynik.rodzaj_wplaty}, okres {wynik.okres})."
+                        f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
+                        f"({w.rodzaj}, okres {wynik.okres})."
+                        for w in wynik.wplaty
                     )
                 }
             return {"tekst": f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”."}

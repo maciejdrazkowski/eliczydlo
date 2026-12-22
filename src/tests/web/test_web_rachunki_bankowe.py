@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele, tekst_widoczny
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
 URL = "/rachunki-bankowe"
@@ -42,7 +43,7 @@ def test_dodaj_rachunek_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_ses
     assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN")]
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_dodaj") == 1
     powtorka = _dodaj(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, RACHUNKI)) == 1
 
 
@@ -107,8 +108,9 @@ def test_domyslnego_nie_da_sie_dezaktywowac(klient, konto, csrf_sesji, ustawieni
 
 @pokrywa_mutacje("ustaw_walute_rachunku")
 def test_ustaw_walute_bez_waluty_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Rachunek bez waluty dostaje walutę z formularza: wiersz i wpis dziennika. Znanej waluty
-    usługa nie zmienia, więc drugie POST to odmowa bez zmiany wiersza."""
+    """Rachunek bez waluty dostaje walutę z formularza: wiersz i wpis dziennika. Znaną walutę usługa zmienia
+    tylko przy rachunku bez pozycji i wyciągu, więc drugie POST (inna waluta, bez pozycji) zmienia wiersz, a trzecie,
+    z tą samą walutą, to odmowa bez zmiany wiersza."""
     _dodaj(klient, csrf_sesji)
     baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
     baza_ksiegowa.commit()
@@ -121,13 +123,33 @@ def test_ustaw_walute_bez_waluty_zapisuje_wiersz_i_dziennik(klient, konto, csrf_
     assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("EUR",)]
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 1
 
-    znana = klient.post(
+    zmiana = klient.post(
         f"{URL}/waluta",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "v", "rachunek_id": str(rachunek_id), "waluta": "PLN"},
     )
-    assert "komunikat-blad" in znana.text
-    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("EUR",)]
-    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 1
+    assert zmiana.status_code == 200 and "waluta PLN" in zmiana.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("PLN",)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 2
+
+    ta_sama = klient.post(
+        f"{URL}/waluta",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "rachunek_id": str(rachunek_id), "waluta": "PLN"},
+    )
+    assert "komunikat-blad" in ta_sama.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("PLN",)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 2
+
+
+def test_domyslny_rachunek_bez_waluty_pokazuje_ustaw_walute(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Jedyny rachunek, z zasiania z wyciągów bez waluty, jest domyślny. Formularz waluty ma być na stronie, bo
+    rachunek nadal nie ma waluty, a dopasowanie przelewów odmawia bez niej. Ukryty warunek `do_domyslnego` (lista
+    niedomyślnych rachunków) go chował."""
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    assert "Ustaw walutę rachunku" in strona.text
 
 
 def test_pusta_waluta_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -152,5 +174,10 @@ def test_widok_zgodny_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ks
         ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
     )
     assert [r.iban for r in rachunki] == [IBAN_1]
-    assert IBAN_1 in strona.text and "Domyślny" in strona.text
+    # „Domyślny” jest na stronie zawsze (nagłówek kolumny i kafel), więc sprawdzamy komórkę wiersza IBAN_1
+    # pod nagłówkiem i wartość kafla, a nie obecność słowa.
+    tabela = next(t for t in tabele(strona.text) if "Domyślny" in t[0])
+    wiersz = next(w for w in tabela[1:] if IBAN_1 in w)
+    assert wiersz[tabela[0].index("Domyślny")] == "Domyślny"
+    assert "Domyślny rachunek własny TAK" in tekst_widoczny(strona.text)
     assert 'aria-current="page"' in strona.text

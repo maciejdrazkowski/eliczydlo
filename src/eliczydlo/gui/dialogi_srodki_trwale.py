@@ -122,6 +122,10 @@ class PrzyjmijSrodekDialog(QDialog):
         self._niemieszkalny = QCheckBox(
             "Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)"
         )
+        self._placowka = QCheckBox(
+            "KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej "
+            "bez opieki medycznej (stawka 2,5 % podana wprost)"
+        )
         self._faktura = QComboBox()
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
@@ -141,6 +145,7 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("", self._uzywany)
         formularz.addRow("", self._uprawnienie)
         formularz.addRow("", self._niemieszkalny)
+        formularz.addRow("", self._placowka)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -205,6 +210,9 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def potwierdzam_niemieszkalny(self) -> bool:
         return self._niemieszkalny.isChecked()
+
+    def potwierdzam_placowke(self) -> bool:
+        return self._placowka.isChecked()
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()
@@ -446,6 +454,12 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         for kod, opis in POWODY_INNEGO_ZBYCIA.items():
             self._powod_innego.addItem(opis, kod)
 
+        # Przy likwidacji samochodu wymagana odpowiedź (art. 23 ust. 1 pkt 48 ustawy o PIT); reguły sprawdza usługa.
+        self._ubezpieczony = QComboBox()
+        self._ubezpieczony.addItem("nie dotyczy (nie likwidacja samochodu)", None)
+        self._ubezpieczony.addItem("samochód był objęty ubezpieczeniem dobrowolnym", True)
+        self._ubezpieczony.addItem("samochód nie był objęty ubezpieczeniem dobrowolnym", False)
+
         self._pole_dokument = QLineEdit()
         self._pole_dokument.setPlaceholderText("np. Faktura sprzedaży nr 12/2026")
 
@@ -465,6 +479,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         formularz.addRow("Data zbycia:", self._data_zbycia)
         formularz.addRow("Przyczyna:", self._przyczyna)
         formularz.addRow("Powód przy „inne”:", self._powod_innego)
+        formularz.addRow("Ubezpieczenie (samochód przy likwidacji):", self._ubezpieczony)
         formularz.addRow("Dokument:", self._pole_dokument)
         formularz.addRow("Faktura z KPiR:", self._wpis_faktury)
         formularz.addRow("Przychód ze zbycia:", self._pole_przychod)
@@ -492,6 +507,10 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     def powod_innego(self) -> str | None:
         """Powód przy przyczynie „inne”; od niego zależy, czy niezamortyzowana wartość jest kosztem."""
         return self._powod_innego.currentData()
+
+    def ubezpieczony_dobrowolnie(self) -> bool | None:
+        """Odpowiedź o ubezpieczeniu dobrowolnym; `None`, gdy pole nie dotyczy (wtedy usługa pyta, jeśli trzeba)."""
+        return self._ubezpieczony.currentData()
 
     def wpis_kpir_id(self) -> int | None:
         """Id wpisu KPiR faktury z listy; `None` przy sprzedaży bez faktury z programu."""
@@ -535,12 +554,18 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._pole_wydatki = QLineEdit()
         self._pole_wydatki.setPlaceholderText("np. 12 000,00; 0,00 dla darowizny")
 
+        self._placowka = QCheckBox(
+            "KST 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki "
+            "społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)"
+        )
+
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
         formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
+        formularz.addRow("", self._placowka)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -577,6 +602,10 @@ class UzupelnijDaneJpkStDialog(QDialog):
     def wydatki_nabycia_tekst(self) -> str:
         """Kwota z pola; zamianę na `Decimal` robi ekran przez `core.kwoty.parsuj_kwote`. Pusta = nie zmieniaj."""
         return self._pole_wydatki.text().strip()
+
+    def potwierdzam_placowke(self) -> bool:
+        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KST 110."""
+        return self._placowka.isChecked()
 
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"

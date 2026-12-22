@@ -6,6 +6,7 @@ powstaje tylko przy zielonym przebiegu. Kwoty i terminy jak w `test_uslugi_czynn
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -203,3 +204,95 @@ def test_lista_nazywa_pozyczke_od_wspolnika(repo, capsys):
     wyjscie = capsys.readouterr().out
     assert kod == 0
     assert "10.03.2027 pożyczka od wspólnika (zmiana umowy spółki): wartość 1000,00 zł, PCC 5 zł" in wyjscie
+
+
+def test_wycofanie_z_potwierdzeniem_usuwa_czynnosc_i_zostawia_slad(repo, capsys):
+    _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+    numer = uslugi_czynnosci_id(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "wycofaj", "--id", str(numer), "--potwierdzam")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Wycofano: zakup rzeczy ruchomych od osoby prywatnej" in wyjscie
+    assert "PCC 70 zł" in wyjscie
+    assert _liczba_wiersze(repo) == 0
+    assert _liczba_wpisow_wycofania(repo) == 1
+
+
+def test_wycofanie_bez_potwierdzenia_odmawia_i_nie_rusza_wiersza(repo, capsys):
+    _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+    numer = uslugi_czynnosci_id(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "wycofaj", "--id", str(numer))
+
+    assert kod == 1
+    assert "--potwierdzam" in capsys.readouterr().out
+    assert _liczba_wiersze(repo) == 1
+
+
+def test_wycofanie_nieistniejacego_numeru_odmawia_bez_wpisu(repo, capsys):
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "wycofaj", "--id", "999", "--potwierdzam")
+
+    assert kod == 1
+    assert "Nie ma czynności o numerze 999" in capsys.readouterr().out
+    assert _liczba_wpisow_wycofania(repo) == 0
+
+
+def test_zapis_z_data_z_przyszlosci_odmawia_przez_cli(repo, capsys, monkeypatch):
+    monkeypatch.setattr(uslugi_czynnosci, "dzisiaj", lambda: date(2026, 12, 22))
+
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2026-12-23",
+        "--wartosc", "3500",
+    )
+
+    assert kod == 1
+    assert "jest po dniu dzisiejszym" in capsys.readouterr().out
+    assert _liczba_wiersze(repo) == 0
+    assert _liczba_wpisow(repo) == 0
+
+
+def uslugi_czynnosci_id(repo: Path) -> int:
+    baza = repo / "dane" / "k.db"
+    conn = db.polacz(baza)
+    try:
+        return int(conn.execute("SELECT id FROM czynnosc_cywilnoprawna ORDER BY id").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _liczba_wiersze(repo: Path) -> int:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        return int(conn.execute("SELECT COUNT(*) FROM czynnosc_cywilnoprawna").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _liczba_wpisow_wycofania(repo: Path) -> int:
+    baza = repo / "dane" / "k.db"
+    if not baza.exists():
+        return 0
+    conn = db.polacz(baza)
+    try:
+        return len([w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA])
+    finally:
+        conn.close()

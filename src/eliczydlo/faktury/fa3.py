@@ -429,7 +429,10 @@ def _zamowienie(fa: etree._Element, dane: DaneFaktury) -> None:
     zamowienie = etree.SubElement(fa, "Zamowienie")
     # Wiersze `stan_przed` (korekta ZAL) nie wchodzą do wartości zamówienia po korekcie.
     po_korekcie = tuple(p for p in dane.pozycje if not p.stan_przed)
-    _el(zamowienie, "WartoscZamowienia", str(podsumuj_pozycje(po_korekcie, dane.data_sprzedazy).brutto))
+    sumy_zamowienia = podsumuj_pozycje(
+        po_korekcie, dane.data_sprzedazy, nabywca_podatnik=dane.nabywca.czy_podatnik
+    )
+    _el(zamowienie, "WartoscZamowienia", str(sumy_zamowienia.brutto))
     for lp, pozycja in enumerate(dane.pozycje, start=1):
         wiersz = etree.SubElement(zamowienie, "ZamowienieWiersz")
         _el(wiersz, "NrWierszaZam", str(lp))

@@ -38,9 +38,12 @@ kończy się `nierozstrzygniete`, nigdy `nie_doszla`.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -50,10 +53,11 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth, ponawianie
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
-from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
+from eliczydlo.ksef.numer import blad_numeru_ksef
 
 _HTTP_TIMEOUT_S = 60.0
 _STRONA_ROZMIAR = 100
@@ -90,7 +94,7 @@ _OKNO_MARGINES = timedelta(hours=48)
 # aplikacji KSeF i używa `rozstrzygnij_recznie`.
 KARENCJA_ROZSTRZYGANIA = timedelta(minutes=30)
 
-Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete"]
+Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete", "odrzucona"]
 
 
 @dataclass(frozen=True)
@@ -142,7 +146,7 @@ def wczytaj_probe(conn: sqlite3.Connection, proba_id: int) -> sqlite3.Row:
         """
         SELECT p.id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts, p.zakonczono_ts,
                p.wynik, p.szczegoly, f.numer, f.status AS status_faktury,
-               f.nr_ksef AS nr_ksef_faktury
+               f.nr_ksef AS nr_ksef_faktury, f.sprzedawca_nip AS sprzedawca_nip
         FROM proba_wysylki_ksef p
         JOIN faktura_sprzedazy f ON f.id = p.faktura_id
         WHERE p.id = ?
@@ -385,6 +389,20 @@ def _zamknij(
     )
 
 
+def _skrot_xml_faktury(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Skrót SHA-256 bajtów naszego XML w kodowaniu z wysyłki (`ksef.wyslij`: base64 standardowe), albo
+    `None`, gdy pliku nie ma. Bez pliku nie da się porównać skrótu, więc wynik zostaje nierozstrzygnięty."""
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None or not wiersz[0]:
+        return None
+    sciezka = Path(wiersz[0])
+    if not sciezka.is_file():
+        return None
+    return base64.b64encode(hashlib.sha256(sciezka.read_bytes()).digest()).decode("ascii")
+
+
 def _nierozstrzygniete(
     proba: sqlite3.Row, powod: str, *, usluga_nieosiagalna: bool = False
 ) -> WynikRozstrzygniecia:
@@ -497,6 +515,41 @@ def rozstrzygnij(
                 ),
                 ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
             )
+        # Numer KSeF to nie dowód: KSeF może mieć w tym samym numerze fakturę cudzą. Uznajemy ją za naszą
+        # tylko, gdy skrót dokumentu z metadanych zgadza się ze skrótem naszego XML. Pole `invoiceHash`
+        # (SHA-256 w base64) opisuje schemat `InvoiceMetadata` w API KSeF. Brak pola albo inny skrót dają wynik
+        # nierozstrzygnięty z numerem do ręcznego sprawdzenia, nigdy „doszła”.
+        skrot_ksef = trafienie.get("invoiceHash")
+        skrot_lokalny = _skrot_xml_faktury(conn, proba["faktura_id"])
+        if not skrot_ksef:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"KSeF zna fakturę {proba['numer']} (numer KSeF {nr_ksef}), ale w metadanych nie ma skrótu "
+                    "dokumentu (pole invoiceHash), więc nie da się sprawdzić, że to nasza faktura, a nie cudza o tym "
+                    "samym numerze. Stan pozostaje nieznany: sprawdź ten numer KSeF w aplikacji KSeF.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
+        if skrot_lokalny is None:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"Nie ma pliku XML faktury {proba['numer']}, więc nie da się porównać skrótu z KSeF "
+                    f"(numer KSeF {nr_ksef}). Stan pozostaje nieznany: sprawdź fakturę ręcznie.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
+        if skrot_ksef != skrot_lokalny:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"Skrót dokumentu w KSeF pod numerem {nr_ksef} nie zgadza się ze skrótem naszego XML faktury "
+                    f"{proba['numer']}. To może być cudza faktura o tym samym numerze: program jej nie uznaje za naszą. "
+                    "Sprawdź ten numer ręcznie w aplikacji KSeF.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
         return replace(
             _zamknij(
                 conn,
@@ -540,6 +593,122 @@ def rozstrzygnij(
             reczne=False,
         ),
         ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+    )
+
+
+def odrzuc_numer_zajety(
+    conn: sqlite3.Connection,
+    proba_id: int,
+    *,
+    uzasadnienie: str,
+    potwierdzono: bool = False,
+) -> WynikRozstrzygniecia:
+    """Zamyka próbę, którą KSeF odrzucił kodem 440, bo pod numerem tej faktury jest już INNY dokument.
+
+    Faktura dostaje status 'odrzucona' z powodem, tak jak przy odrzuceniu przez KSeF, więc fakturę
+    zastępczą wystawia się istniejącą drogą (`faktury wystaw --zastepuje`). Próba zamyka się wynikiem
+    'odrzucona' i przestaje blokować dosyłkę następnych faktur.
+
+    Program nie zgaduje, czy 440 dotyczy tej faktury — to decyzja człowieka, którą trzeba potwierdzić
+    i uzasadnić. Odmowa, gdy brak potwierdzenia albo uzasadnienia, gdy próba nie dostała 440 (pozostałe
+    stany rozstrzygają `rozstrzygnij` i `rozstrzygnij_recznie`), gdy faktura ma już numer KSeF albo gdy
+    próba jest już zamknięta."""
+    if not potwierdzono:
+        raise KsefError(
+            "Odrzucenie numeru zajętego zmienia stan faktury na podstawie tego, co sprawdziłeś w KSeF, "
+            "więc wymaga jawnego potwierdzenia (`--potwierdzam`).", kod="ksef.rozstrzygnij")
+    if not uzasadnienie.strip():
+        raise KsefError(
+            "Odrzucenie numeru zajętego wymaga uzasadnienia — co dokładnie sprawdziłeś i gdzie "
+            "(`--uzasadnienie \"...\"`).", kod="ksef.rozstrzygnij")
+
+    proba = wczytaj_probe(conn, proba_id)
+    numer = proba["numer"]
+    if not ksef_proba.dostala_duplikat(proba):
+        raise KsefError(
+            f"Próba id={proba_id} (faktura {numer}) nie dostała odpowiedzi 440 (duplikat w KSeF). "
+            "Ta droga jest tylko dla numeru zajętego przez inny dokument. Pozostałe próby rozstrzyga "
+            "`ksef rozstrzygnij` albo `ksef rozstrzygnij-recznie`.", kod="ksef.rozstrzygnij")
+
+    powod = (
+        f"KSeF odrzucił wysyłkę faktury {numer} kodem 440: pod tym numerem jest w KSeF inny dokument. "
+        "Człowiek sprawdził to w aplikacji KSeF i potwierdził, że to nie jest ta faktura. "
+        "Faktura nie została przyjęta; fakturę zastępczą wystawia się z nowym numerem."
+    )
+    with transakcja(conn):
+        # Stan czytany W transakcji: między wczytaniem próby a zapisem ktoś mógł ją już zamknąć
+        # albo nadać fakturze numer KSeF. Wtedy odmowa, bo zamknięcia nie wolno nadpisać po cichu.
+        swiezy = conn.execute(
+            """
+            SELECT p.zakonczono_ts, p.szczegoly, f.status, f.nr_ksef
+              FROM proba_wysylki_ksef AS p
+              JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id
+             WHERE p.id = ?
+            """,
+            (proba_id,),
+        ).fetchone()
+        if swiezy["zakonczono_ts"] is not None:
+            raise KsefError(
+                f"Próba id={proba_id} (faktura {numer}) została zamknięta, zanim doszło odrzucenie. "
+                "Nic nie zapisano; sprawdź ją w `ksef proby` i dzienniku zdarzeń.", kod="ksef.rozstrzygnij")
+        if swiezy["nr_ksef"] is not None:
+            raise KsefError(
+                f"Faktura {numer} ma już numer KSeF ({swiezy['nr_ksef']}), więc nie może zostać odrzucona. "
+                "Nic nie zapisano.", kod="ksef.rozstrzygnij")
+        if swiezy["status"] not in ("robocza", "offline"):
+            raise KsefError(
+                f"Faktura {numer} ma status {swiezy['status']!r}, a odrzucić numer zajęty można tylko "
+                "fakturę robocza albo offline. Nic nie zapisano.", kod="ksef.rozstrzygnij")
+        cur = conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                status = 'odrzucona', powod_odrzucenia = ?,
+                zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ? AND status IN ('robocza', 'offline') AND nr_ksef IS NULL
+            """,
+            (powod, proba["faktura_id"]),
+        )
+        if not cur.rowcount:
+            raise KsefError(
+                f"Faktura {numer} nie jest już w stanie, w którym można ją odrzucić. Nic nie zapisano.",
+                kod="ksef.rozstrzygnij")
+        cur = conn.execute(
+            """
+            UPDATE proba_wysylki_ksef SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = 'odrzucona', szczegoly = ?
+            WHERE id = ? AND zakonczono_ts IS NULL
+            """,
+            (f"{swiezy['szczegoly']} | {powod} | uzasadnienie: {uzasadnienie.strip()}", proba_id),
+        )
+        if not cur.rowcount:
+            raise KsefError(
+                f"Próba id={proba_id} (faktura {numer}) nie jest już otwarta. Nic nie zapisano.",
+                kod="ksef.rozstrzygnij")
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_numer_zajety_recznie",
+            encja="faktura_sprzedazy",
+            dane_przed={"status": proba["status_faktury"], "proba_otwarta": True},
+            dane_po={
+                "faktura_id": proba["faktura_id"],
+                "numer": numer,
+                "proba_id": proba_id,
+                "srodowisko": proba["srodowisko"],
+                "sposob": "reczny",
+                "rozstrzygniecie": "odrzucona",
+                "powod": powod,
+                "uzasadnienie": uzasadnienie.strip(),
+            },
+        )
+    return WynikRozstrzygniecia(
+        proba_id=proba_id,
+        faktura_id=proba["faktura_id"],
+        numer=numer,
+        wynik="odrzucona",
+        nr_ksef=None,
+        powod=powod,
+        reczne=True,
     )
 
 
@@ -649,17 +818,25 @@ def rozstrzygnij_recznie(
 
     proba = wczytaj_probe(conn, proba_id)
 
+    if not doszla and (nr_ksef or "").strip():
+        # Numer KSeF przy „nie doszła” to sprzeczność w danych człowieka. Cicha zmiana na „nie doszła”
+        # zamknęłaby próbę, a ponowna wysyłka dałaby drugą fakturę w KSeF, więc odmowa przed zapisem.
+        raise KsefError(
+            f"Faktura {proba['numer']} ma podany numer KSeF, a rozstrzygnięcie mówi, że NIE doszła. "
+            "Podaj albo `--doszla` z numerem, albo numer KSeF usuń.", kod="ksef.rozstrzygnij")
     if doszla and not (nr_ksef or "").strip():
         raise KsefError(
             f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "
             "(`--nr-ksef`) — bez niego program zapisałby status „przyjęta” bez "
             "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR.", kod="ksef.rozstrzygnij")
-    if doszla and nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef.strip()):
-        # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
-        raise KsefError(
-            f"„{nr_ksef.strip()}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX "
-            "(cyfry i litery od A do F), a przepisuje się go z aplikacji KSeF albo z UPO.",
-            kod="ksef.rozstrzygnij")
+    if doszla and nr_ksef:
+        powod = blad_numeru_ksef(nr_ksef.strip(), proba["sprzedawca_nip"])
+        if powod is not None:
+            # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
+            raise KsefError(
+                f"„{nr_ksef.strip()}” nie jest numerem KSeF tej faktury: {powod}. "
+                "Przepisz numer dokładnie z aplikacji KSeF albo z UPO.",
+                kod="ksef.rozstrzygnij")
 
     return _zamknij(
         conn,

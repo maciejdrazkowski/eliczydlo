@@ -100,6 +100,67 @@ class ZatrudnienieDialog(QDialog):
             super().accept()
 
 
+_KATEGORIE_STATUSU: tuple[tuple[str, str], ...] = (
+    ("mikro", "mikro"),
+    ("mala", "mała"),
+    ("inna", "inna"),
+)
+
+
+class StatusRokuDialog(QDialog):
+    """Status jednostki w roku poprzedzającym okres. Potrzebny, gdy księgi nie mają wszystkich lat od początku
+    działalności (art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości). Bez wartości domyślnej: w liście nic nie jest wybrane."""
+
+    def __init__(self, parent: QWidget | None = None, *, zapisane: dict[str, str] | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Status roku poprzedniego")
+        self._kategoria = QComboBox()
+        self._kategoria.setObjectName("status_roku_kategoria")
+        self._kategoria.addItem("wybierz z listy", "")
+        for kod, etykieta in _KATEGORIE_STATUSU:
+            self._kategoria.addItem(etykieta, kod)
+        self._osoba = QLineEdit()
+        self._osoba.setObjectName("status_roku_osoba")
+        self._dzien = QLineEdit()
+        self._dzien.setPlaceholderText(_PODPOWIEDZ_DATE)
+        self._dzien.setObjectName("status_roku_dzien")
+
+        formularz = QFormLayout()
+        formularz.addRow("Status jednostki w roku poprzedzającym", self._kategoria)
+        formularz.addRow("Status ustalił (imię i nazwisko)", self._osoba)
+        formularz.addRow("Data ustalenia statusu", self._dzien)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Program nie zgaduje tego statusu. Podaj go, gdy księgi nie mają wszystkich lat od początku "
+                "działalności. Zapis zostaje w dzienniku z datą i osobą."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(_przyciski(self, "Zapisz status"))
+        if zapisane:
+            indeks = self._kategoria.findData(zapisane["kategoria"])
+            self._kategoria.setCurrentIndex(max(indeks, 0))
+            self._osoba.setText(zapisane["osoba"])
+            self._dzien.setText(zapisane["dzien"])
+
+    def wartosci(self) -> tuple[str, str, str]:
+        return str(self._kategoria.currentData() or ""), self._osoba.text(), self._dzien.text()
+
+    def accept(self) -> None:
+        kategoria, osoba, dzien = self.wartosci()
+        if _wymagane(
+            self,
+            {
+                "Status jednostki": kategoria,
+                "Status ustalił": osoba,
+                "Data ustalenia statusu": dzien,
+            },
+        ):
+            super().accept()
+
+
 class PodpisDialog(QDialog):
     """Podpis sprawozdania, sprawozdanie z działalności, umowa o badanie i zarząd.
 

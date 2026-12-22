@@ -87,6 +87,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -104,6 +105,8 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+from eliczydlo.ksef.proba import dostala_duplikat
+from eliczydlo.ksef.rozstrzygnij import WynikRozstrzygniecia
 from eliczydlo.uslugi.ksef import (
     UzupelnienieKolumny3,
     WynikRozstrzygnieciaProby,
@@ -113,6 +116,7 @@ from eliczydlo.uslugi.ksef import (
 _POL_LISTA = "proby_ksef_lista"
 _POL_ZAPYTAJ = "proby_ksef_zapytaj"
 _POL_ZAPISZ_RECZNIE = "proby_ksef_zapisz_recznie"
+_POL_ODRZUC_ZAJETY = "proby_ksef_odrzuc_zajety"
 
 _NAGLOWKI = ("Faktura", "Środowisko", "Rozpoczęto", "Szczegóły błędu")
 
@@ -230,6 +234,10 @@ class ZapiszStanRecznieDialog(QDialog):
         return self._pole_uzasadnienie.text().strip()
 
     def nr_ksef(self) -> str | None:
+        """Numer tylko przy „Faktura DOSZŁA”. Pole jest wyłączone przy „NIE MA”, ale może mieć tekst
+        wpisany przed zmianą wyboru. Usługa odmawia numeru przy „nie doszła”, więc okno go nie wysyła."""
+        if not self._radio_doszla.isChecked():
+            return None
         tekst = self._pole_nr_ksef.text().strip()
         return tekst or None
 
@@ -305,13 +313,20 @@ class PrzerwaneWysylkiDialog(QDialog):
             "odpowie jednoznacznie, próba zostaje otwarta — nic nie jest zapisywane."
         )
         self._przycisk_zapisz_recznie = QPushButton("Zapisz stan z aplikacji KSeF")
+        self._przycisk_zajety = QPushButton("Numer zajęty przez inny dokument")
+        self._przycisk_zajety.setToolTip(
+            "Dla próby, którą KSeF odrzucił kodem 440 (duplikat). Gdy pod numerem faktury jest w KSeF "
+            "INNY dokument, faktura zostaje odrzucona i wystawiasz fakturę zastępczą z nowym numerem."
+        )
         self._przycisk_zapytaj.setEnabled(False)
         self._przycisk_zapisz_recznie.setEnabled(False)
+        self._przycisk_zajety.setEnabled(False)
         self._przycisk_zamknij = QPushButton("Zamknij")
 
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_zapytaj)
         pasek.addWidget(self._przycisk_zapisz_recznie)
+        pasek.addWidget(self._przycisk_zajety)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_zamknij)
 
@@ -334,6 +349,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._tabela.itemSelectionChanged.connect(self._selekcja_zmieniona)
         self._przycisk_zapytaj.clicked.connect(self._zapytaj_ksef)
         self._przycisk_zapisz_recznie.clicked.connect(self._zapisz_recznie)
+        self._przycisk_zajety.clicked.connect(self._odrzuc_numer_zajety)
         self._przycisk_zamknij.clicked.connect(self.accept)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -341,6 +357,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         router.zarejestruj(_POL_LISTA, self._blad)
         router.zarejestruj(_POL_ZAPYTAJ, self._blad)
         router.zarejestruj(_POL_ZAPISZ_RECZNIE, self._blad)
+        router.zarejestruj(_POL_ODRZUC_ZAJETY, self._blad)
         # Dialog o życiu krótszym niż aplikacja, otwierany wielokrotnie z
         # ekranu (`EkranFakturySprzedazy._otworz_przerwane_wysylki`) z
         # tymi samymi stałymi `_POL_*` — bez wyrejestrowania ponowne
@@ -376,10 +393,15 @@ class PrzerwaneWysylkiDialog(QDialog):
             return None
         return self._proby[indeksy[0].row()]
 
+    def _zaznaczona_duplikat(self) -> bool:
+        proba = self._zaznaczona_proba()
+        return proba is not None and dostala_duplikat(proba)
+
     def _selekcja_zmieniona(self) -> None:
         zaznaczono = self._zaznaczona_proba() is not None
         self._przycisk_zapytaj.setEnabled(zaznaczono)
         self._przycisk_zapisz_recznie.setEnabled(zaznaczono)
+        self._przycisk_zajety.setEnabled(self._zaznaczona_duplikat())
 
     # --- akcje ---
 
@@ -419,6 +441,38 @@ class PrzerwaneWysylkiDialog(QDialog):
             nr_ksef=formularz.nr_ksef(),
         )
 
+    def _odrzuc_numer_zajety(self) -> None:
+        """Próba z 440: pod numerem faktury jest w KSeF inny dokument. Zanim zapis pójdzie, właściciel
+        potwierdza to przyciskiem i wpisuje uzasadnienie; program niczego nie zgaduje."""
+        proba = self._zaznaczona_proba()
+        if proba is None or not dostala_duplikat(proba):
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Numer zajęty przez inny dokument",
+            f"Odrzucasz fakturę {proba['numer']} jako numer zajęty przez INNY dokument w KSeF.\n\n"
+            "Zrób to tylko wtedy, gdy w aplikacji KSeF sprawdziłeś, że pod tym numerem jest inna faktura. "
+            "Faktura nie zostanie przyjęta; fakturę zastępczą wystawisz z nowym numerem.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        uzasadnienie, ok = QInputDialog.getText(
+            self,
+            "Uzasadnienie",
+            "Co dokładnie sprawdziłeś w aplikacji KSeF i gdzie (trafi do dziennika zdarzeń):",
+        )
+        if not ok or not uzasadnienie.strip():
+            return
+        self._ustaw_zajety(True, f"Odrzucanie numeru faktury {proba['numer']}…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODRZUC_ZAJETY,
+            potwierdzone_w_dialogu(self._watek, polecenia.odrzuc_numer_zajety),
+            proba["proba_id"],
+            opis=f"Odrzucenie faktury {proba['numer']} jako numer zajęty przez inny dokument",
+            uzasadnienie=uzasadnienie.strip(),
+        )
+
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
         # Oba przyciski ŚWIADOMIE bez `self._ksef_niedostepny` — patrz
         # docstring modułu: ponowienie zapytania jest lekarstwem, a ręczne
@@ -429,6 +483,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._przycisk_zapisz_recznie.setEnabled(
             not zajety and self._zaznaczona_proba() is not None
         )
+        self._przycisk_zajety.setEnabled(not zajety and self._zaznaczona_duplikat())
         self._etykieta_status.setText(komunikat)
 
     def _ustaw_ksef_niedostepny(self, powod: str) -> None:
@@ -455,6 +510,10 @@ class PrzerwaneWysylkiDialog(QDialog):
         elif id_polecenia == _POL_ZAPISZ_RECZNIE:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zapisu_recznego(wynik)  # type: ignore[arg-type]
+            self._odswiez()
+        elif id_polecenia == _POL_ODRZUC_ZAJETY:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_odrzucenia_zajetego(wynik)  # type: ignore[arg-type]
             self._odswiez()
 
     def _akapit_o_wizualizacji(self, wynik: WynikRozstrzygnieciaProby) -> str:
@@ -560,6 +619,15 @@ class PrzerwaneWysylkiDialog(QDialog):
         QMessageBox.information(self, "Zapisano", tresc)
         self.rozstrzygnieto.emit()
 
+    def _pokaz_wynik_odrzucenia_zajetego(self, wynik: WynikRozstrzygniecia) -> None:
+        QMessageBox.information(
+            self,
+            "Faktura odrzucona",
+            f"Faktura {wynik.numer} odrzucona: numer jest zajęty przez inny dokument w KSeF.\n\n"
+            "Próba zamknięta. Wystaw fakturę zastępczą z nowym numerem (zastępuje tę fakturę).",
+        )
+        self.rozstrzygnieto.emit()
+
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._ustaw_zajety(False)
         # Stan 6 NIE przychodzi tędy — patrz docstring modułu:
@@ -576,3 +644,4 @@ class PrzerwaneWysylkiDialog(QDialog):
         router.wyrejestruj(_POL_LISTA)
         router.wyrejestruj(_POL_ZAPYTAJ)
         router.wyrejestruj(_POL_ZAPISZ_RECZNIE)
+        router.wyrejestruj(_POL_ODRZUC_ZAJETY)

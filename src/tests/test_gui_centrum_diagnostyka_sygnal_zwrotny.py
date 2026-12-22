@@ -27,6 +27,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.centrum_diagnostyka import _POL_STAN, EkranCentrumDiagnostyka
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.diagnostyka import PozycjaDiagnostyki, StanSekretow, StanSystemu
+from eliczydlo.uslugi.harmonogram import StanAutomatu
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -140,3 +142,47 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     # nie zapadki w `_blad`. Jedynym czystym dowodem zapadki w `_blad`
     # jest brak okna komunikatu.
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+def test_zalegly_wynik_po_zmianie_podmiotu_nie_wypelnia_ekranu(ekran, okno_z_powloka, okna):
+    """Wynik zlecony PRZED przełączeniem podmiotu nie ma prawa wypełnić
+    tabeli ani kafli danymi podmiotu, którego właściciel już nie ogląda.
+
+    Stan jest NIEPUSTY (jedna pozycja, certyfikat i zdarzenia z odpowiedzi),
+    więc bez zapadki `przyjmij` w `_wynik_gotowy` tabela dostałaby wiersz,
+    a kafel certyfikatu zmieniłby tekst z „—” na „nie znaleziono”.
+
+    MUTACJA: usuń `if not self._kontekst.przyjmij(id_polecenia): return`
+    z początku `_wynik_gotowy` (`gui/screens/centrum_diagnostyka.py`) —
+    ten test czerwienieje (tabela ma wiersz), reszta pliku zostaje zielona."""
+    ekran._przycisk_test.click()
+    okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+
+    stan = StanSystemu(
+        pozycje=(PozycjaDiagnostyki("Dysk", "ok", "Miejsce wystarczające (test).", "teraz"),),
+        sekrety=StanSekretow(
+            certyfikat_obecny=False,
+            certyfikat_srodowisko="test",
+            certyfikat_wygasa_tekst="",
+            certyfikat_dni_do_wygasniecia=None,
+            haslo_p12_zaszyfrowane=None,
+            haslo_p12_format="",
+        ),
+        automat=StanAutomatu(
+            nazwa_zadania="zadanie-testowe",
+            zadanie_w_systemie=None,
+            ostatni_udany_pull=None,
+            ostatni_start_pulla=None,
+            dni_bez_pobrania=None,
+            przerwany=False,
+        ),
+        zdarzenia_24h=0,
+        nieudane_operacje=(),
+    )
+    ekran._wynik_gotowy(_POL_STAN, stan)
+
+    assert ekran._tabela_wyniki.rowCount() == 0
+    assert ekran._kafel_certyfikat.text() == "Certyfikat KSeF: —"
+    assert ekran._kafel_audyt.text() == "Zdarzenia (24h): —"
+    assert ekran._lista_incydentow.count() == 0
+    assert okna == []

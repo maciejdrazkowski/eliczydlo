@@ -166,6 +166,35 @@ def test_diagnostyka_systemd_raportuje_format_bez_wartosci(
     assert HASLO.decode() not in repr(stan)
 
 
+def test_systemd_bez_certyfikatu_w_procesie_to_nie_sprawdzono_nie_nie_znaleziono(
+    tmp_path: Path, poswiadczenia: Path
+) -> None:
+    """Web na serwerze nie dostaje `.p12` (jednostka web nie ma LoadCredentialEncrypted na certyfikat).
+    Brak pliku w tym procesie to brak dostępu, więc diagnostyka nie może mówić „nie znaleziono”."""
+    cfg = _cfg(tmp_path, {"zrodlo": sekrety.ZRODLO_SYSTEMD})
+
+    stan = diagnostyka.stan_sekretow(cfg, "prod")
+    pozycja = diagnostyka._policz_pozycja_certyfikat(stan, sprawdzono_tekst="teraz")
+
+    assert stan.certyfikat_obecny is False
+    assert stan.niesprawdzono_w_procesie is True
+    assert pozycja.status == "uwaga"
+    assert "Nie sprawdzono w tym procesie" in pozycja.szczegoly
+    assert "nie znaleziono" not in pozycja.szczegoly.lower()
+
+
+def test_dpapi_bez_certyfikatu_to_nadal_nie_znaleziono(tmp_path: Path) -> None:
+    """Przy `dpapi` ten sam proces czyta sekrety, więc brak pliku to prawdziwy brak certyfikatu."""
+    cfg = _cfg(tmp_path, {"katalog": str(tmp_path / "sekrety"), "zrodlo": sekrety.ZRODLO_DPAPI})
+
+    stan = diagnostyka.stan_sekretow(cfg, "prod")
+    pozycja = diagnostyka._policz_pozycja_certyfikat(stan, sprawdzono_tekst="teraz")
+
+    assert stan.niesprawdzono_w_procesie is False
+    assert pozycja.status == "brak"
+    assert "Nie znaleziono certyfikatu KSeF" in pozycja.szczegoly
+
+
 def test_diagnostyka_systemd_bez_hasla_to_pusty_format(
     tmp_path: Path, poswiadczenia: Path
 ) -> None:

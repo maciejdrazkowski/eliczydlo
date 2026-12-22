@@ -4,12 +4,22 @@
 {% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
 {% if baner_wznowienia %}<p class="komunikat komunikat-uwaga" role="status" id="baner-wznowienia">{{ baner_wznowienia }}</p>{% endif %}
+{% if odepnij_od %}
+<form method="post" action="/faktury-sprzedaz/nowa/odepnij-zastepowana" hx-post="/faktury-sprzedaz/nowa/odepnij-zastepowana" hx-target="#odepnij-wynik" class="pole">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_odepnij }}">
+  <input type="hidden" name="rok" value="{{ rok }}">
+  <button type="submit" class="drugorzedny">Odepnij od zastępowanej faktury {{ odepnij_od }}</button>
+</form>
+<div id="odepnij-wynik" aria-live="polite"></div>
+{% endif %}
 {% if blad %}<p class="komunikat komunikat-blad" role="alert" id="blad-formularza">{{ blad }}</p>{% endif %}
 
 <details class="sekcja">
   <summary>Sprawdź NIP nabywcy na białej liście VAT</summary>
   <p class="przytlumiony">Sprawdzenie idzie przez worker; nie blokuje wystawienia faktury, ale niezweryfikowany kontrahent to ostrzeżenie, nie zgoda.</p>
-  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" class="w-wierszu" data-nowy-token>
+  {#- Status nabywcy liczy się na dzień sprzedaży, więc formularz dokłada pole daty z głównego formularza (hx-include). -#}
+  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" hx-include="#data_sprzedazy" class="w-wierszu" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_nip }}">
     <div class="pole">
@@ -51,7 +61,7 @@
         </div>
       </fieldset>
       <div class="pole">
-        <label><input type="checkbox" name="faktura_do_paragonu" value="tak"{% if p.faktura_do_paragonu == "tak" %} checked{% endif %}> Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO (nabywca z NIP na paragonie albo konsument)</label>
+        <label><input type="checkbox" name="faktura_do_paragonu" value="tak"{% if p.faktura_do_paragonu == "tak" %} checked{% endif %}> Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO (nabywca z numerem na paragonie: NIP, VAT UE albo identyfikator spoza UE; albo konsument)</label>
       </div>
       <div class="pole">
         <label for="jst">Jednostka podrzędna JST (wybierz tak albo nie; program nie zgaduje)</label>
@@ -140,8 +150,8 @@
         <input type="date" id="data_wystawienia" name="data_wystawienia" value="{{ p.data_wystawienia }}" required>
       </div>
       <div class="pole">
-        <label for="data_sprzedazy">Data sprzedaży</label>
-        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}" required>
+        <label for="data_sprzedazy">Data sprzedaży (pusta = data wystawienia; usługa okresowa wymaga wpisania)</label>
+        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}">
       </div>
       <div class="pole">
         <label for="waluta">Waluta faktury (kod ISO; PLN dla faktury krajowej)</label>
@@ -186,7 +196,7 @@
           <label><input type="radio" name="usluga_budowlana" value="nie"{% if p.usluga_budowlana != "tak" %} checked{% endif %}><span>Nie</span></label>
           <label><input type="radio" name="usluga_budowlana" value="tak"{% if p.usluga_budowlana == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
-        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT), ale tylko wobec nabywcy będącego podatnikiem albo osobą prawną (art. 106b ust. 1 pkt 1 tej ustawy). Nabywca bez identyfikatora (BrakID, np. osoba fizyczna nieprowadząca działalności) ma zasadę ogólną: zaznacz „Nie”, a obowiązek powstanie z chwilą wykonania usługi. Przy nabywcy bez identyfikatora z „Tak” program faktury nie wystawi. To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
       </fieldset>
       <fieldset>
         <legend>Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)</legend>
@@ -211,6 +221,14 @@
           <label><input type="radio" name="tp" value="tak"{% if z.tp == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Znacznik TP w JPK_V7M: powiązania z nabywcą z art. 32 ust. 2 pkt 1 ustawy o VAT, w tym rodzinne do drugiego stopnia. Brak znacznika przy takim powiązaniu to błąd w ewidencji.</p></details>
+      </fieldset>
+      <fieldset>
+        <legend>Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu działalności</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="zbycie_srodka_trwalego" value="nie"{% if z.zbycie_srodka_trwalego != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="zbycie_srodka_trwalego" value="tak"{% if z.zbycie_srodka_trwalego == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>W okresie zawieszenia działalności wolno zbywać tylko własne środki trwałe i wyposażenie (art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców). Zaznacz „Tak” tylko przy takiej sprzedaży; program nie rozpoznaje jej z pozycji faktury.</p></details>
       </fieldset>
       <fieldset class="pole">
         <legend>Kody GTU (zaznacz tylko te, które dotyczą faktury)</legend>
