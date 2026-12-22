@@ -5632,7 +5632,7 @@ def _pozycje_zaplat_zakupow(
     """Ostrzeżenia PRZED zapłatą faktur zakupu (usługa
     `uslugi.kontrahenci.ostrzezenia_przed_zaplata_zakupow`): rachunek
     z dokumentu sprzedawcy ma odmowne sprawdzenie w wykazie MF albo różni
-    się od rachunku ostatniej płatności temu samemu sprzedawcy. Zapłata
+    się od rachunków wcześniejszych płatności temu samemu sprzedawcy. Zapłata
     jest krokiem nieodwracalnym (reguła twarda 8), a przelew na cudzy
     rachunek kosztuje pieniądze niezależnie od progu 15 000 zł, więc ta
     karta nie zna progu — próg kosztu z art. 22p ma swoją kartę
@@ -5683,7 +5683,7 @@ def _pozycje_zaplat_zakupow(
                     identyfikator=f"kontrola:zaplata-inny-rachunek:{o.faktura_zakupu_id}",
                     kategoria="Do decyzji",
                     waga="Wysoki",
-                    tytul="Rachunek dostawcy inny niż przy ostatniej płatności",
+                    tytul="Rachunek dostawcy inny niż przy wcześniejszych płatnościach",
                     zdanie=(
                         f"{wspolne} różni się od rachunku "
                         f"{o.rachunek_poprzedni}, na który ostatnio szła "
