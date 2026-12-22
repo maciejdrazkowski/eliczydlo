@@ -204,6 +204,32 @@ def test_tekst_raportu_zawiera_okres_i_wynik(conn):
     assert "zero niewyjaśnionych rozbieżności" in tekst
 
 
+def test_faktura_wystawiona_przed_wykonaniem_wyjasniona_przesunieciem_okresu(conn):
+    """Faktura 1000,00 netto wystawiona 30.09, usługa wykonana 02.10. KPiR ma przychód we wrześniu (art. 14 ust. 1c
+    PIT: nie później niż wystawienie), rejestr VAT w październiku (art. 19a ust. 1 VAT: wykonanie).
+    Ręcznie: wrzesień KPiR 1000,00 − JPK 0,00 = 1000,00 wyjaśnione, niewyjaśniona 0,00; październik
+    JPK 1000,00 − KPiR 0,00 = −1000,00 wyjaśnione, niewyjaśniona 0,00. Przed poprawką oba miesiące zgłaszały
+    rozbieżność niewyjaśnioną: 1000,00 we wrześniu i −1000,00 w październiku."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/9", data="2026-09-30", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET data_wykonania = '2026-10-02' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
+
+    wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
+    pazdziernik = uzgodnienie.uzgodnij(conn, "2026-10")
+
+    assert wrzesien.suma_kpir_kol9 == Decimal("1000.00")
+    assert wrzesien.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert wrzesien.roznica_niewyjasniona == Decimal("0")
+    assert any("przesunięcie okresu" in w and "KPiR za 2026-09" in w for w in wrzesien.wyjasnienia)
+    assert pazdziernik.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert pazdziernik.roznica_niewyjasniona == Decimal("0")
+    assert any("rejestr VAT za 2026-10" in w for w in pazdziernik.wyjasnienia)
+
+
 def test_uzgodnienie_odmawia_spolce_bez_kpir(conn, tmp_path):
     """Spółka z o.o. nie prowadzi KPiR, więc uzgodnienie KPiR z JPK nie ma z czym zestawiać. Przed poprawką
     `polecenia.uzgodnij_kpir_jpk` zwracało raport, a każda faktura spółki była zgłaszana jako BRAK wpisu KPiR.

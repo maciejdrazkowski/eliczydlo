@@ -98,6 +98,49 @@ def _podstawa_zaliczek(conn: sqlite3.Connection, rozliczenie_id: int) -> Decimal
     return sum((_podstawa(w) for w in wiersze), Decimal("0"))
 
 
+def _przesuniecie_okresu(
+    conn: sqlite3.Connection, faktura_id: int, okres: str, kwota: Decimal, *, kwota_z_kpir: bool
+) -> str | None:
+    """Ta sama faktura w innym okresie, z tą samą kwotą: przesunięcie, a nie brak.
+
+    KPiR liczy przychód w dniu wykonania usługi, najpóźniej w dniu wystawienia faktury (art. 14 ust. 1c
+    ustawy o PIT), a VAT w dniu powstania obowiązku, zwykle w dniu wykonania (art. 19a ust. 1 ustawy o VAT).
+    Faktura wystawiona przed wykonaniem wypada więc w KPiR w miesiącu wystawienia, a w rejestrze w miesiącu
+    wykonania. Kwota musi być równa: inna oznacza błąd zapisu i zostaje niewyjaśniona. Waluta obca też zostaje,
+    bo kurs PIT i kurs VAT różnią się, a tu nie ma ich rozdziału."""
+    faktura = conn.execute(
+        "SELECT numer, data_wystawienia, data_wykonania, waluta FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if faktura["waluta"] != "PLN":
+        return None
+    if kwota_z_kpir:
+        for w in conn.execute(
+            "SELECT okres AS okres_inny, k_10, k_11, k_13, k_15, k_17, k_19, k_21, k_22 "
+            "FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ? AND okres != ?",
+            (faktura_id, okres),
+        ).fetchall():
+            if _podstawa(w) == kwota:
+                return _opis_przesuniecia(faktura, kpir=okres, rejestr=w["okres_inny"])
+        return None
+    for w in conn.execute(
+        "SELECT miesiac AS okres_inny, kol9_wartosc_sprzedanych_towarow AS kwota FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? AND miesiac != ?",
+        (faktura_id, okres),
+    ).fetchall():
+        if _dec(w["kwota"]) == kwota:
+            return _opis_przesuniecia(faktura, kpir=w["okres_inny"], rejestr=okres)
+    return None
+
+
+def _opis_przesuniecia(faktura: sqlite3.Row, *, kpir: str, rejestr: str) -> str:
+    wykonana = faktura["data_wykonania"] or faktura["data_wystawienia"]
+    return (
+        f"faktura {faktura['numer']} (wystawiona {faktura['data_wystawienia']}, wykonana {wykonana}): "
+        f"przesunięcie okresu, KPiR za {kpir}, rejestr VAT za {rejestr} — wyjaśnione."
+    )
+
+
 def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     conn.row_factory = sqlite3.Row
 
@@ -160,6 +203,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             bez_faktury_kpir += kwota
             continue
         if faktura_id not in faktury_w_rejestrze:
+            przesuniecie = _przesuniecie_okresu(conn, faktura_id, okres, kwota, kwota_z_kpir=True)
+            if przesuniecie is not None:
+                suma_wyjasniona += kwota
+                wyjasnienia.append(przesuniecie)
+                continue
             wyjasnienia.append(
                 f"kpir_wpis id={w['id']} ({w['kol8_opis']}): {kwota} zł, faktura_sprzedazy_id="
                 f"{faktura_id} — BRAK w rejestrze VAT za ten okres (zasil: rejestr_vat.zasilanie_sprzedaz)."
@@ -192,6 +240,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                     "KPiR — zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT), przychód wejdzie "
                     "z fakturą rozliczeniową ROZ."
                 )
+                continue
+            przesuniecie = _przesuniecie_okresu(conn, faktura_id, okres, f.podstawa, kwota_z_kpir=False)
+            if przesuniecie is not None:
+                suma_wyjasniona -= f.podstawa
+                wyjasnienia.append(przesuniecie)
                 continue
             wyjasnienia.append(
                 f"rejestr_vat_sprzedaz faktura_sprzedazy_id={faktura_id}: {f.podstawa} zł — "
