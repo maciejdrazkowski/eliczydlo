@@ -3197,7 +3197,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                     f"źródło stopy: {o.zrodlo_stopy}, obniżenie S = {o.obnizenie} zł"
                 )
                 if o.nieaktualne:
-                    print(f"  do przeliczenia: P_51 deklaracji {o.p_51_deklaracji} zł, wpis ma Z {o.zobowiazanie} zł")
+                    print(f"  do przeliczenia: P_51 {o.p_51_niezgodny} zł, wpis ma Z {o.zobowiazanie} zł")
             return 0
         if args.rachunek_polecenie == "obnizenie-dodaj":
             nowy = uslugi_rachunek_vat.dodaj_obnizenie(
@@ -8301,7 +8301,7 @@ def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
             if args.wartosc is not None:
                 print("BŁĄD: --wartosc podaje się razem z --miesiac.")
                 return 1
-            for miesiac, zapisana in uslugi_kpir.zapisane_remanenty_miesieczne(conn, args.rok):
+            for miesiac, zapisana in uslugi_kpir.zapisane_remanenty_miesieczne(cfg, conn, args.rok):
                 print(f"  {miesiac}: {zapisana} zł")
             return 0
         if args.wartosc is None:
@@ -10741,6 +10741,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-odliczenie {args.faktura}"),
             faktura_zakupu_id=args.faktura,
@@ -18092,7 +18093,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--tabela-vat", default=None, help="numer tabeli NBP VAT (np. 123/A/NBP/2026)")
     zagraniczny_parser.add_argument(
         "--usluga-zwolniona", default=None, choices=["tak", "nie"],
-        help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
+        help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a albo przepisy z art. 82 ust. 3); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
     )
     zagraniczny_parser.add_argument(
         "--potwierdzam-art-28b",
@@ -23030,8 +23031,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rodzaj",
         choices=["poprawa-bledu", "zmiana-przeznaczenia"],
         default=None,
-        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr i KPiR w miesiącu "
-        "importu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
+        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr VAT w miesiącu "
+        "importu, KPiR w miesiącu kosztu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
     )
     import_uslug_odliczenie_parser.add_argument(
         "--vat-zaksiegowany",
@@ -25982,6 +25983,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":
             return _polecenie_podatki_postepowanie(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "anuluj-zakonczenie":
+            return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "doreczenie":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "lista":
@@ -26045,6 +26048,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
+            if args.zrodlo_polecenie == "lista":
+                return _polecenie_korekty_vat(args)
+            if args.zrodlo_polecenie == "uzupelnij":
+                return _polecenie_korekty_vat(args)
+            # Brak podpolecenia: funkcja podaje, co wybrać, i kończy kodem 2.
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "dane-srodka":
             return _polecenie_korekty_vat(args)
@@ -26374,7 +26382,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.bank_polecenie == "roznica-kursowa":
             if args.roznica_kursowa_polecenie == "lista":
                 return _polecenie_bank_roznica_lista(args)
-            return _polecenie_bank_roznica_popraw(args)
+            if args.roznica_kursowa_polecenie == "popraw":
+                return _polecenie_bank_roznica_popraw(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":
@@ -26721,6 +26730,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "wyplata-usun":
             return _polecenie_place_wyplata_usun(args)
         if args.place_polecenie == "pozyczka-wspolnika":
+            if args.pozyczka_polecenie == "dodaj":
+                return _polecenie_place_pozyczka_wspolnika(args)
+            if args.pozyczka_polecenie == "lista":
+                return _polecenie_place_pozyczka_wspolnika(args)
+            if args.pozyczka_polecenie == "usun":
+                return _polecenie_place_pozyczka_wspolnika(args)
+            # Brak podpolecenia: funkcja podaje, co wybrać, i kończy kodem 1.
             return _polecenie_place_pozyczka_wspolnika(args)
         if args.place_polecenie == "pit8":
             return _polecenie_place_pit8(args)

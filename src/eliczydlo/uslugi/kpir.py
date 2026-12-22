@@ -1690,9 +1690,13 @@ def wycofaj_remanent_miesieczny(
         return wartosc
 
 
-def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, Decimal]]:
-    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt. Wartość idzie jako `Decimal`,
+def zapisane_remanenty_miesieczne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> list[tuple[str, Decimal]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt, ale tylko dla toru KPiR:
+    zapis i wycofanie stoją pod tą samą bramą, więc odczyt jej nie omija. Wartość idzie jako `Decimal`,
     bo adapter ekranu i strony nie ma czym jej przeliczyć (`klienci` nie importuje `decimal`)."""
+    wymagaj_ksiege_podatkowej(cfg)
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
     return [

@@ -2759,6 +2759,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     w innym miesiącu niż import; bez niego usługa pyta odmową. `vat_zaksiegowany` to kwota VAT w koszcie
     KPiR przy księgowaniu, o którą usługa prosi, gdy wpis sprzed zapisu tej kwoty nie daje się odtworzyć."""
     uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
         conn,
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
@@ -9231,7 +9232,7 @@ def pobierz_remanenty_roku(
         brak_eksportu=brak_eksportu,
         miesieczne=tuple(
             (miesiac, formatuj_kwote(wartosc))
-            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(cfg, conn, rok)
         ),
     )
 
