@@ -2177,6 +2177,17 @@ def test_odmowa_pojazdu_bez_proporcji_mowi_o_zakupie_nie_o_pojezdzie(conn):
     assert "prewspółczynnik" not in komunikat
 
 
+def test_rok_bez_obrotu_z_wierszem_bez_udzialu_nie_odmawia(conn):
+    # Jedyny wiersz roku to zakup sprzed udziału pojazdu, a w roku nie ma sprzedaży. Proporcja nie jest potrzebna, bo
+    # wiersz i tak nie dostaje kwoty. Odmowa zablokowałaby cały JPK stycznia zamiast jawnego wyjaśnienia.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = 'nieznany' WHERE faktura_zakupu_id = ?", (faktura,))
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+    assert wynik.zakup == {}
+    assert [n.wiersz_id for n in wynik.nieznane] == [faktura]
+
+
 def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):
     # Pojazd 100 % (ewidencja) od 01.2026, VAT 23 000 zł. Od 07.2026 użytek mieszany z udziałem 30 % z rejestru:
     # korekta w dół to 23 000 × (1 − 0,3) × 54/60 = 14 490,00 zł w 2026-07 (art. 90b ust. 1 pkt 1 i ust. 4).

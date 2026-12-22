@@ -2140,6 +2140,19 @@ def _wiersz_nabycia(conn: sqlite3.Connection, nabycie_id: int, kwoty: dict[str, 
     )
 
 
+def _proporcja_roku_zakonczonego(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Proporcja art. 90 zakończonego roku `rok` z jego własnego obrotu (ust. 3 i 4). Bez obrotu odmowa, bo proporcji nie da się
+    policzyć."""
+    z_prawem, calkowity = _obroty_roku(conn, rok)
+    if calkowity <= _ZERO:
+        raise NieprawidloweDaneError(
+            f"Za {rok} rok nie ma obrotu ogółem, a zakupy z częściowym odliczeniem wymagają proporcji roku "
+            "do korekty rocznej (art. 91 ust. 1 ustawy o VAT). Program nie zgaduje proporcji.",
+            kod="korekty.brak_obrotu_roku",
+        )
+    return rv_korekty.proporcja_art90(z_prawem, calkowity)
+
+
 def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
     """Korekta roczna art. 91 ust. 1 ustawy o VAT za `rok`, z proporcji zakończonego roku (art. 90 ust. 2–6).
 
@@ -2166,14 +2179,11 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
     ).fetchall()
     if not wiersze_zakupu and not wiersze_nabycia:
         return KorektyRoczne({}, {}, ())
-    z_prawem, calkowity = _obroty_roku(conn, rok)
-    if calkowity <= _ZERO:
-        raise NieprawidloweDaneError(
-            f"Za {rok} rok nie ma obrotu ogołem, a zakupy z częściowym odliczeniem wymagają proporcji roku "
-            "do korekty rocznej (art. 91 ust. 1 ustawy o VAT). Program nie zgaduje proporcji.",
-            kod="korekty.brak_obrotu_roku",
-        )
-    proporcja_roku_zakonczonego = rv_korekty.proporcja_art90(z_prawem, calkowity)
+    znane = any(w[3] is not None or w[2] != UDZIAL_NIEZNANY for w in wiersze_zakupu) or any(
+        w[4] != UDZIAL_NIEZNANY for w in wiersze_nabycia
+    )
+    # Proporcja roku potrzebna tylko wierszom o znanym udziale. Same wiersze „nieznany” nie wymagają obrotu.
+    proporcja_roku_zakonczonego = _proporcja_roku_zakonczonego(conn, rok) if znane else _ZERO
     zakup: dict[int, Decimal] = {}
     nabycie: dict[int, Decimal] = {}
     nieznane: list[NieznanyUdzial] = []
