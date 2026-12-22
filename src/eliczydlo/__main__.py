@@ -1093,13 +1093,14 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         nazwa=args.nazwa,
         data_od=date.fromisoformat(args.od),
         data_do=date.fromisoformat(args.do),
+        podstawa=args.podstawa_dluzszego_okresu,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
-    if dni > 366:
+    if args.podstawa_dluzszego_okresu is not None:
         print(
-            "  Okres dłuższy niż rok: dopuszczalny tylko jako pierwszy okres spółki z drugiej połowy roku "
-            "albo po zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza."
+            f"  Podstawa zapisana w dzienniku: {args.podstawa_dluzszego_okresu.strip()}. "
+            "Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
         )
     conn.close()
     return 0
@@ -16225,10 +16226,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="YYYY-MM-DD",
         help=(
-            "ostatni dzień okresu, WŁĄCZNIE. Okres dłuższy niż dwanaście "
-            "miesięcy jest dopuszczalny — pierwszy rok obrotowy spółki "
-            "rozpoczętej w drugiej połowie roku kalendarzowego wolno połączyć "
-            "z rokiem następnym."
+            "ostatni dzień okresu, WŁĄCZNIE. Okres dłuższy niż dwanaście miesięcy wymaga "
+            "--podstawa-dluzszego-okresu (program nie sprawdza warunków z art. 3 ust. 1 pkt 9 UoR)."
+        ),
+    )
+    ksiegi_okres_otworz.add_argument(
+        "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
+        help=(
+            "wymagane, gdy okres ma więcej niż 12 miesięcy: opis podstawy, np. "
+            "„pierwszy okres spółki od 1.07.2026”. Trafia do dziennika zdarzeń"
         ),
     )
 

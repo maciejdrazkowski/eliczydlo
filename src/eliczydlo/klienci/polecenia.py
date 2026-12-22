@@ -9678,12 +9678,13 @@ def otworz_okres_obrotowy(
     data_do: date,
     *,
     kontekst: Kontekst,
+    podstawa: str | None = None,
 ) -> int:
     """„Otwórz okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres otworz`,
     `uslugi.ksiegi.otworz_okres_obrotowy`. Zwraca identyfikator nowego okresu; odmowa jest
     wyjątkiem bez zapisu."""
     return uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do
+        conn, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do, podstawa=podstawa
     )
 
 

@@ -163,12 +163,28 @@ def _z_wiersza(wiersz: sqlite3.Row) -> OkresObrotowy:
     )
 
 
+def _dane_otwarcia_okresu(
+    nazwa: str, data_od: date, data_do: date, podstawa: str | None
+) -> dict[str, object]:
+    """Dziennik otwarcia okresu. Podstawa okresu dłuższego niż 12 miesięcy zostaje w nim jako deklaracja człowieka."""
+    dane: dict[str, object] = {
+        "nazwa": nazwa,
+        "data_od": data_od.isoformat(),
+        "data_do": data_do.isoformat(),
+        "dni": (data_do - data_od).days + 1,
+    }
+    if podstawa is not None:
+        dane["podstawa_dluzszego_okresu"] = podstawa
+    return dane
+
+
 def otworz_okres(
     conn: sqlite3.Connection,
     *,
     nazwa: str,
     data_od: date,
     data_do: date,
+    podstawa: str | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako PARĘ DAT.
 
@@ -197,12 +213,7 @@ def otworz_okres(
             operacja="otwarcie_okresu_obrotowego",
             encja="okres_obrotowy",
             encja_id=okres_id,
-            dane_po={
-                "nazwa": nazwa,
-                "data_od": data_od.isoformat(),
-                "data_do": data_do.isoformat(),
-                "dni": (data_do - data_od).days + 1,
-            },
+            dane_po=_dane_otwarcia_okresu(nazwa, data_od, data_do, podstawa),
         )
     return okres_id
 
