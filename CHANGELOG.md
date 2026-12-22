@@ -17,6 +17,67 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Środek trwały z WNT albo importu towarów z częściowym prawem dostaje korektę K_44 z proporcji jak zakup krajowy: rok oddania wpisuje się poleceniem `korekty-vat dane-srodka-nabycia`, w oknie albo na stronie. Bez roku program odmawia. Nabycie bez danych albo z nieznanym udziałem idzie do wyjaśnień, nie do zera.
 - Pojazd z proporcją art. 90 poniżej 100 %: zmiana na pełne odliczenie z ewidencją daje korektę w górę i termin VAT-26 od zmiany, a opis pojazdu podaje udział i odliczenie (udział × proporcja art. 90), nie sam procent odliczenia jako proporcję.
 - Pojazd (art. 90b): zmiana między 100 % a 50 % liczy korektę z odliczenia z chwili nabycia, także gdy pojazd odliczał proporcję poniżej 100 %. Sprzedaż zwolniona w roku zmiany nie blokuje zapisu. Korekta trafia w deklarację za miesiąc zmiany, a przy JPK kwartalnym za ostatni miesiąc kwartału, tak samo jak jednorazowa korekta środka do 15 000 zł. Bez metody JPK w profilu program odmawia przed zapisem.
+- Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
+- Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
+- Sprawozdanie: zmiana okresu albo podmiotu czyści kurs EUR. Zmiana okresu czyści też tabele i wynik poprzedniego okresu, także gdy nowy okres odmówi.
+- Środki trwałe: „Storno odpisu…” nie jest widoczne dla spółki na księgach handlowych. Storno dekretu robi ekran Dziennika.
+- VAT JPK: nadwyżka z P_39 czyszczona po zmianie okresu i po zapisie. Komunikat o zapisie podaje okres oraz poprzednią i nową kwotę. Przyciski „Generuj JPK” i „Podgląd JPK” włączają się dopiero po rozstrzygnięciu metody. Gdy padnie też odczyt stanu prób, pokazuje się także pierwotny błąd wysyłki.
+- VAT UE: po zapisie WNT i importu okno i strona podają id nabycia, potrzebne do wycofania albo usunięcia wpisu.
+- Remanenty: lista remanentów miesięcznych jest czyszczona przy ponownym wczytaniu roku i po błędzie odczytu. Wcześniej pokazywała pozycje poprzedniego roku, a przycisk wycofania mógł je wskazywać.
+- Profil ubezpieczeniowy: „Popraw podstawę okresu” otwiera się z obecną podstawą okresu. Pusta podstawa przy zadeklarowanej nie kasuje deklaracji po samym OK: trzeba zaznaczyć „Usuń zadeklarowaną podstawę”.
+- Profil podatkowy: po zapisaniu i po cofnięciu zerowej sprzedaży VAT okno mówi, za który rok, tak jak CLI.
+- Bank: dialog „Dodaj rachunek” wymaga waluty w postaci trzech wielkich liter (np. PLN). Pusta albo zapisana małymi literami waluta zatrzymuje dialog z komunikatem, zamiast zamykać go i odrzucać zapis.
+- Profil podatkowy: nowy profil i zaplanowana zmiana bez daty „Obowiązuje od” nie zamykają już dialogu. Dialog wskazuje brakującą datę i zostaje otwarty z wpisanymi polami.
+- Profil ubezpieczeniowy: przycisk „Usuń ulgę…” jest aktywny tylko przy zaznaczonej uldze. Wcześniej zapalał się przy samym okresie i po kliknięciu nic nie robił.
+- Profil ubezpieczeniowy: rok w „Podstawa Małego ZUS Plus na rok” musi mieć cztery cyfry. Zapis z dopiskiem (np. „2027 r.”) nie blokuje już ekranu, dialog pokazuje ostrzeżenie i zostaje otwarty z wpisanymi danymi.
+- Skrzynka: komunikat po otwarciu likwidacji mówi, czy okres przed otwarciem jest nadal otwarty (wtedy wskazuje przycisk „Zamknij okres…”), i podaje liczbę dekretów przeniesionych do okresu likwidacji, tak jak CLI.
+- Skrzynka: pytanie przed zapisem zdarzenia podmiotu mówi, jak wycofać datę (przyciski „Pokaż zapisane daty” i „Wycofaj wybraną datę”), zamiast twierdzić, że z okna się jej nie cofnie.
+- Skrzynka: po „Pokaż zapisane daty” napis nad tabelą dalej opisuje bieżącą skrzynkę, a nie zostaje na „Ładowanie…”.
+- Kartoteka płacowa: odmowa odczytu „Dane do zgłoszenia ZUS” wraca do okna i odblokowuje przycisk. Wcześniej okno zostawało zasłonięte do ponownego wejścia na ekran.
+- Kartoteka płacowa: „ZFŚS na wniosek” wymaga jawnego wyboru „tak” albo „nie”, a OK bez wyboru nic nie zapisuje. Odznaczone pole nie wyłącza już funduszu.
+- Kartoteka płacowa: po dodaniu, zamknięciu i usunięciu znacznika niepełnosprawności okno pokazuje numer wpisu i tabelę znaczników z numerami, a zapis ZFŚS mówi, jaki wybór poszedł do bazy.
+- Do zapłaty: zapłata nieustalona (zapłata z rachunku w innej walucie bez kursu) ma w oknie, na stronie i w CLI tekst „nie ustalono zapłaty”, a nie „brak numeru KSeF”, bo numer KSeF jest w bazie.
+- JPK_KR_PD: zmiana okresu albo podmiotu zdejmuje przycisk „Otwórz plik” i zaznaczenie korekty. Wcześniej plik i korekta przechodziły na inny okres.
+- Osoba odpowiedzialna w oknie i na stronie dziennika zapisuje się od początku okresu wybranego na liście, a nie od początku ostatniego okresu.
+- Lista płac: tabela pozycji ma numer pozycji, zaznaczenie jest pojedyncze, „Usuń pozycję…” działa tylko przy zaznaczonej pozycji, a potwierdzenie podaje osobę i brutto.
+- Obroty i salda: nieudany odczyt wybranego okresu czyści tabelę, panel szczegółów i etykietę po poprzednim okresie.
+- Zakup zagraniczny: opis okna nie zapowiada już stawki 23 %. Podatek należny i naliczony liczy się stawką wybraną w formularzu (23, 8 albo 5 %), także przy dostawie towaru z art. 17.
+- Dokończenie księgowania faktury KSeF bez oznaczeń GTU: sam przecinek w polu kodów to odmowa, a nie odpowiedź „bez GTU”. Okno zostaje otwarte, dopóki nie wpisano kodu albo nie zaznaczono „Faktura bez GTU”.
+- Plany faktur: po odrzuceniu planu okno pisze, który plan odrzucono, zamiast surowego zapisu obiektu.
+- Rachunek VAT: odmowa usunięcia wpisu obniżenia (np. gdy wpis usunięto już w CLI albo na stronie) pokazuje się w oknie z komunikatem „Nie wykonano.”, a nie w oknie głównym.
+- Plany faktur: gdy faktura z planu jest w KSeF, a zapis po wysyłce nie dopełnił się, okno nie pisze „Plan zatwierdzony” ani nie podaje pustej linii PDF.
+- Plany faktur: w trakcie wysyłki planu zmiana zaznaczenia na inny plan nie odblokowuje przycisków, więc wznowienie drugiego planu nie startuje przed końcem wysyłki.
+- Plany faktur: po wystawieniu z planu okno pokazuje ostrzeżenie o niezapisanym pliku UPO, tak jak kreator i CLI.
+- Kreator faktury: przy usłudze rozliczanej w okresach okno i strona odmawiają przed wysyłką, dopóki nie wpisano daty sprzedaży, tak jak CLI. Dzisiejsza data nie wchodzi już za właściciela. Na stronie pusta data sprzedaży to data wystawienia dla zwykłej faktury.
+- Kreator faktury: gdy KPiR odmówił wpisu po wysyłce do KSeF, a okno zdalne straciło odpowiedź, sprawdzenie stanu polecenia mówi, że faktury nie ma w KPiR, a nie pokazuje zwykłego sukcesu.
+- Kreator faktury: ostrzeżenie o niezapisanym pliku UPO pokazuje się również w księgach spółki, a nie tylko w KPiR.
+- KSeF: odpowiedź 440 (duplikat) zostawia próbę otwartą, a nowe polecenie `ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadnienie "..."` (okno: „Numer zajęty przez inny dokument”, strona: przerwane wysyłki) zamyka ją, gdy pod numerem jest inny dokument. Faktura dostaje status odrzucona i można wystawić zastępczą. Dotyczy tylko próby z 440, a jedna taka faktura w dosyłce nie zatrzymuje partii.
+- KSeF: automatyczne rozstrzygnięcie uznaje fakturę za doszłą tylko wtedy, gdy skrót `invoiceHash` z metadanych zgadza się ze skrótem naszego XML. Brak pola, brak pliku albo różny skrót dają wynik nierozstrzygnięty z numerem KSeF do ręcznego sprawdzenia; sam numer nie wystarcza.
+- KSeF: naprawa skrótu w pobraniu nie przerywa pobierania nowych faktur. Błąd jednego wiersza trafia do listy z powodem, a naprawa przelicza datę wykonania z nowego XML.
+- KSeF: zmiana już zapisanego środowiska offline wymaga potwierdzenia pokazującego stare i nowe środowisko (CLI `--potwierdzam`, okno pyta, strona wymaga napisu) i jest odmawiana po każdej próbie wysyłki.
+- Rachunek VAT: wnioski o przekazanie środków i obniżenia wpłat z rachunku VAT działają dla spółki z o.o. (`podatki rachunek-vat`). Wcześniej brama PIT odmawiała spółce, choć VAT płaci każda forma prawna.
+- Postępowania podatkowe: `podatki postepowanie anuluj-zakonczenie` cofa zakończenie wpisu i zapisuje powód w dzienniku. Wcześniej polecenie drukowało pomoc i kończyło się kodem 0, a wpis zostawał zakończony.
+- Polecenia `ksef dosylka`, `faktury wykonanie-zaliczki`, `jpk zamknij-probe`, `kpir remanent-miesieczny`, `ordynacja` i `place znacznik ustaw`, `place zfss` zwracają błąd z kodem różnym od 0 albo odmowę zamiast śladu stosu albo cichego sukcesu. Nierozpoznane polecenie kończy się błędem; samo `eliczydlo` drukuje pomoc z kodem 0.
+- Spółka cywilna: `spolka zaliczki lista --miesiac` odmawia kodem 1 przy miesiącu spoza formatu RRRR-MM (np. `2027-1`). Wcześniej wypisywało „brak zapisanych zaliczek” z kodem 0. Komunikat `spolka wspolnik dodaj` ma poprawne słowo „udział”.
+- Zastępcza zaliczki i rozliczenia przyjmuje `--potwierdzam-zmiane-daty-sprzedazy`, a odmowa dla zaliczki wskazuje `--data-otrzymania`. Ostrzeżenie o pliku UPO wraca w wystawieniu faktury w księgach spółki i w korekcie.
+- Okno zdalne: dane środka do korekty VAT z proporcji (rok i miesiąc oddania, nieruchomość) zapisują się z laptopa, tak jak w CLI i na stronie. Wcześniej zapis kończył się odmową, bo polecenie nie było na liście wywołań zdalnych.
+- Korekty VAT, źródło proporcji: numer faktury zakupu podany w oknie jest szukany po numerze z dokumentu albo po numerze w programie, tak jak w pojeździe i w danych środka. Numer pasujący do dwóch faktur odmawia bez zapisu, zamiast wpisać źródło do faktury o takim numerze w programie.
+- Okno CIT-8: przycisk „Otwórz plik” znika po zmianie roku i po zmianie podmiotu, a pytanie o nadpisanie pliku dotyczy roku, za który zlecono eksport, nawet gdy selektor roku zmienił się w trakcie pytania.
+- Okno DRA i RCA: podstawa przejęta od płatnika nie przechodzi na następnego pracownika. Pole czyści się po dopisaniu zasiłku, po wyborze innego pracownika i po przełączeniu podmiotu.
+- Faktury: `faktury wystaw-z-planu` drukuje wszystkie ostrzeżenia z wystawienia (VAT UE, termin wystawienia, limit zwolnienia z VAT, plik UPO), tak jak `faktury wystaw`, i każde tylko raz.
+- Place: `place umowa skoryguj --pit2 tak` na umowie bez PIT-2 odmawia bez `--pit2-platnikow`, tak jak `place umowa dodaj`. Wcześniej po cichu zapisywał 1/12 zamiast podanej liczby płatników.
+- Place: pomoc `--umowa` w `place fep ustaw`, `place fep zakoncz` i `place zasilek-zus wniosek-wyrownania` wskazuje `place umowa lista`, a nie nieistniejące `place umowy`. Pomoc `place pit11-adres`, `place pit11-wniosek`, `place osoba status` i `place osoba dane` mówi, że PESEL czyta się z wejścia standardowego.
+- Podatki, rachunek VAT: `podatki rachunek-vat obnizenie-lista` podaje numer wpisu, którego używa `obnizenie-usun --id`.
+- Podatki, wpłaty: `podatki wplata dodaj --rodzaj skladki_zus_platnika` z `--okres-obrotowy` odmawia, zamiast zapisać wpłatę i po cichu pominąć okres. Składki płatnika nie mają okresu obrotowego CIT.
+- Bank: faktura w walucie obcej w KPiR nie przypisuje się automatycznie jako pewna. Pozycja idzie do rozstrzygnięcia z kursem NBP, a para zapisana wcześniej dostaje różnicę kursową poleceniem `bank roznica-kursowa uzupelnij`, raz.
+- Bank: znacznik MPP ustawia się w oknie i na stronie (lista zapłat za faktury zakupu bez znacznika) albo poleceniem `bank mpp --tak` albo `bank mpp --nie`; wypisuje je `bank bez-znacznika-mpp`.
+- Bank: druga częściowa płatność za korektę z ujemnym brutto przechodzi, zarówno przy sprzedaży, jak i przy zakupie.
+- Bank: ręczne przypisanie odmawia, gdy waluta rachunku jest nieznana, i wskazuje dodanie rachunku albo ustawienie waluty.
+- Bank: profil CSV z konfiguracji wymaga w nagłówku każdej nazwanej kolumny, a separator ma jeden znak.
+- Bank: wyciąg bez waluty sprzed migracji nie rozdziela łańcucha sald. Ucięty wyciąg z pełnym odpowiednikiem znika z rozjazdów, a opis rozjazdu podaje polecenie rozstrzygnięcia.
+- Faktury cykliczne: szablon z ceną albo ilością o trzech miejscach po przecinku (np. 6,459) zapisuje się.
+- Wiersz poleceń: odmowa kwoty w argumencie pokazuje treść odmowy zamiast „invalid value”.
+- Kopia bazy: nazwa pliku roboczego zrzutu jest losowa, więc dwa zrzuty w tej samej sekundzie nie kasują sobie pliku.
 - Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę. Zapłata wpisana po wycenie, z datą przed dniem bilansowym, zmienia resztę na ten dzień: zamknięcie odmawia, aż wycena zostanie cofnięta i wyceniona ponownie.
 - Wycena zobowiązań ze strony idzie przez kolejkę do workera, bo kursy NBP pobiera worker. Kursy są pobierane przed transakcją zapisu, więc baza nie czeka na NBP. Okno i strona pokazują listę wycen wybranego okresu i cofają wycenę wybraną z listy.
 - Sprawozdanie: własne konto syntetyczne można przypisać jak każde konto wzorcowe, także 130, 010, 200 czy 730, które mają wiersz „w tym”. Kwota trafia i do pozycji, i do wiersza „w tym”, także w roku poprzednim, więc konto z zamkniętego roku nie blokuje sprawozdania za następny.
@@ -346,6 +407,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_KR_PD: zakres, którego program nie wykrywa (jednostka z Załącznika nr 3), jest na stronie podpisany pełnym zdaniem jak w oknie, a nie surowym kodem.
 - Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
 - JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
+- KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
+- Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
+- Sprzedaż OSS dla konsumenta z UE: PDF da się odtworzyć i uzupełnić o numer KSeF. Wcześniej nabywca z `BrakID` i kodem kraju innym niż PL kończył się odmową. Faktury OSS w walucie obcej program nadal nie odtwarza i mówi to wprost, bo nie czyta z XML waluty ani kursu.
 
 ## 0.2.0 (2026-12-XX)
 

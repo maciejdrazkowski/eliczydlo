@@ -335,6 +335,9 @@ class _ProfilDialog(QDialog):
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
         # tutaj.
         brakujace = []
+        # Data początku profilu nie ma wartości domyślnej, więc bez niej nie ma czego zapisać ani zaplanować.
+        if self._korekta is None and not self._obowiazuje_od.text().strip():
+            brakujace.append("obowiązuje od")
         if self._forma.currentData() is None:
             brakujace.append("forma opodatkowania")
         if self._status_vat.currentData() is None:
@@ -513,6 +516,8 @@ class EkranProfilePodatkowe(QWidget):
         self._dane: DaneProfiliPodatkowych | None = None
         #: Rok ostatniego odczytu kursu albo podstawy: komunikat o braku wpisu musi podać, za który rok.
         self._rok_odczytu: int | None = None
+        #: Rok ostatniego zlecenia zerowej sprzedaży VAT: odpowiedź nie niesie roku, a komunikat ma go podać.
+        self._rok_zerowej: int = 0
 
         self._naglowek = naglowek_ekranu("Kartoteki — Profile podatkowe")
 
@@ -805,11 +810,25 @@ class EkranProfilePodatkowe(QWidget):
             _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_PODMIOT_POWIAZANY,
-            _POL_ZEROWA,
-            _POL_ZEROWA_COFNIJ,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
+        elif id_polecenia == _POL_ZEROWA:
+            self._ustaw_zajety(False)
+            self._pokaz()
+            QMessageBox.information(
+                self,
+                "Zerowa sprzedaż VAT",
+                f"Zerowa sprzedaż VAT za {self._rok_zerowej} r. zapisana. Rozliczenie kwartalne liczy ją jako zero.",
+            )
+        elif id_polecenia == _POL_ZEROWA_COFNIJ:
+            self._ustaw_zajety(False)
+            self._pokaz()
+            QMessageBox.information(
+                self,
+                "Zerowa sprzedaż VAT",
+                f"Potwierdzenie zerowej sprzedaży za {self._rok_zerowej} r. cofnięte.",
+            )
         elif id_polecenia == _POL_KURS:
             self._ustaw_zajety(False)
             assert isinstance(wynik, KursMalego)
@@ -1340,6 +1359,7 @@ class EkranProfilePodatkowe(QWidget):
         )
         if not zatwierdzono:
             return
+        self._rok_zerowej = rok
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1356,6 +1376,7 @@ class EkranProfilePodatkowe(QWidget):
         )
         if not zatwierdzono:
             return
+        self._rok_zerowej = rok
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

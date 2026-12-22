@@ -57,6 +57,8 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_vat,
 )
 from eliczydlo.klienci import polecenia
+from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
+from eliczydlo.ksef.proba import dostala_duplikat
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
@@ -430,6 +432,9 @@ def przerwane_wysylki(request: Request) -> Response:
                 "token_zapytaj": operacje.nowy_token(),
                 "token_zapisz": operacje.nowy_token(),
                 "fraza": fraza_stanu_recznego(p["numer"]),
+                "duplikat": dostala_duplikat(p),
+                "token_zajety": operacje.nowy_token(),
+                "fraza_zajety": fraza_numeru_zajetego(p["numer"]),
             }
             for p in proby
         ]
@@ -440,6 +445,11 @@ def fraza_stanu_recznego(numer: str) -> str:
     """Pisemne potwierdzenie zapisu stanu z aplikacji KSeF (budowane z
     numeru faktury po stronie serwera, nie z formularza)."""
     return f"ZAPISZ STAN {numer}"
+
+
+def fraza_numeru_zajetego(numer: str) -> str:
+    """Pisemne potwierdzenie odrzucenia numeru zajętego przez inny dokument (z numeru faktury po stronie serwera)."""
+    return f"ODRZUĆ NUMER {numer}"
 
 
 def _proba(kon: Any, proba_id: int) -> Any | None:
@@ -511,12 +521,16 @@ async def pobierz_kurs_nbp(
         return fragment_zadania(request, None, blad="Nieznany rodzaj kursu.", status=400)
     try:
         wystawienie = date.fromisoformat(data_wystawienia.strip())
-        sprzedaz = date.fromisoformat(data_sprzedazy.strip())
+        sprzedaz = data_sprzedazy_z_formularza(
+            data_sprzedazy, wystawienie, okresowa=usluga_okresowa == "tak"
+        )
+    except BladFormularzaFakturyError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
     except ValueError:
         return fragment_zadania(
             request,
             None,
-            blad="Podaj datę wystawienia i datę sprzedaży, żeby wyznaczyć dzień kursu.",
+            blad="Podaj datę wystawienia, żeby wyznaczyć dzień kursu.",
             status=400,
         )
     if usluga_budowlana not in ("tak", "nie"):
@@ -631,6 +645,49 @@ def zapisz_stan_recznie(
 
         wynik, stan_operacji = operacje.jednorazowo(kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zapis stanu z aplikacji KSeF", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/proby/{proba_id}/numer-zajety")
+def odrzuc_numer_zajety(
+    request: Request,
+    proba_id: int,
+    token_operacji: str = Form(""),
+    uzasadnienie: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Próba odrzucona kodem 440: pod numerem faktury jest w KSeF inny dokument. Ta sama funkcja co
+    `ksef odrzuc-numer-zajety`; faktura staje się odrzucona i zastępczą wystawia się zwykłą drogą."""
+    uzasadnienie = uzasadnienie.strip()
+    if not uzasadnienie:
+        raise HTTPException(
+            status_code=400, detail="Uzasadnienie jest obowiązkowe — puste pole oznacza odmowę zapisu."
+        )
+    with otworz(request, EKRAN) as kon:
+        proba = _proba(kon, proba_id)
+        if proba is not None:
+            sprawdz_potwierdzenie(potwierdzenie, fraza_numeru_zajetego(proba["numer"]))
+
+        def wykonaj() -> dict[str, Any]:
+            if proba is None:
+                raise LookupError(_BRAK_PROBY)
+            wynik = polecenia.odrzuc_numer_zajety(
+                kon.cfg,
+                kon.conn,
+                proba_id,
+                kontekst=kon.kontekst(f"strona: numer zajęty przez inny dokument, faktura {proba['numer']}"),
+                uzasadnienie=uzasadnienie,
+            )
+            return {
+                "wynik": (
+                    f"Zapisano: faktura {wynik.numer} odrzucona, bo numer jest zajęty przez inny dokument w KSeF. "
+                    "Wystaw fakturę zastępczą z nowym numerem."
+                )
+            }
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj
+        )
+    return odpowiedz_operacji(request, "Odrzucenie numeru zajętego", wynik, stan_operacji)
 
 
 # --- plany faktur do zatwierdzenia ------------------------------------------
@@ -1063,7 +1120,9 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_adres_l2": "",
         "miejsce_wystawienia": "",
         "data_wystawienia": dzis,
-        "data_sprzedazy": dzis,
+        # Pusta: data sprzedaży to świadoma decyzja (usługa okresowa jej wymaga), a bez wpisu
+        # `data_sprzedazy_z_formularza` bierze datę wystawienia.
+        "data_sprzedazy": "",
         # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
         "tryb_vat": "",
         "usluga_budowlana": "nie",
@@ -1315,7 +1374,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "waluta": waluta,
             "kurs": _kurs_widoku(f.pola),
             "data_wystawienia": f.pola.get("data_wystawienia", ""),
-            "data_sprzedazy": f.pola.get("data_sprzedazy", ""),
+            "data_sprzedazy": f.pola.get("data_sprzedazy") or f.pola.get("data_wystawienia", ""),
             "per_stawka": [
                 {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
@@ -1534,26 +1593,48 @@ def przypadek_offline(
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
 
+def fraza_zmiany_srodowiska(numer: str, stare: str, nowe: str) -> str:
+    """Pisemne potwierdzenie zmiany już zapisanego środowiska offline (stare i nowe środowisko w napisie)."""
+    return f"ZMIEN ŚRODOWISKO {numer} Z {stare} NA {nowe}"
+
+
 @router.post("/faktury-sprzedaz/{faktura_id}/srodowisko-offline")
 def srodowisko_offline(
     request: Request,
     faktura_id: int,
     token_operacji: str = Form(""),
     srodowisko: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Zapis środowiska KSeF faktury offline, której go brakuje (wiersz sprzed migracji 0277), ta sama
     funkcja co `ksef srodowisko-offline`. Pole bez wartości domyślnej: program nie zgaduje środowiska.
     Odmowa usługi (np. zapisane środowisko) wraca pełną stroną z kodem 409 i nic nie zapisuje."""
+    nowe = srodowisko.strip()
     with otworz(request, EKRAN) as kon:
         w = _wiersz_faktury(kon, faktura_id)
+        zmiana = w.srodowisko_offline is not None and w.srodowisko_offline != nowe
+        if zmiana:
+            # Zmiana zapisanego środowiska: napis potwierdzenia buduje serwer z numeru i obu środowisk, a odmowa
+            # pokazuje stare i nowe środowisko, zanim cokolwiek zostanie zapisane.
+            wymagane = fraza_zmiany_srodowiska(w.numer, w.srodowisko_offline, nowe)
+            if potwierdzenie.strip() != wymagane:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Faktura {w.numer} ma już zapisane środowisko {w.srodowisko_offline}. Zmiana na {nowe} "
+                        f"wymaga potwierdzenia: stare {w.srodowisko_offline}, nowe {nowe}. Wpisz dokładnie: "
+                        f"{wymagane}. Nic nie zapisano."
+                    ),
+                )
 
         def wykonaj() -> dict[str, Any]:
             zapisane = polecenia.ustaw_srodowisko_offline(
                 kon.cfg,
                 kon.conn,
                 faktura_id=faktura_id,
-                srodowisko=srodowisko.strip(),
+                srodowisko=nowe,
                 kontekst=kon.kontekst(f"strona: środowisko offline faktury {w.numer}"),
+                potwierdzono_zmiane=zmiana,
             )
             return {"tekst": f"Faktura {w.numer}: zapisano środowisko {zapisane}. Dosyłka wyśle ją tylko tam."}
 

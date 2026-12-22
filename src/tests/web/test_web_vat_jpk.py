@@ -1522,11 +1522,12 @@ def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(
-    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
-):
+def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     """Formularz dopytania stoi w bloku osoby fizycznej przy wysyłce. Spółka czynna nie wysyła z programu,
-    więc nie ma czego dopytywać i formularza nie dostaje. Przycisk dla osoby fizycznej sprawdza test niżej."""
+    więc nie ma czego dopytywać i formularza nie dostaje. Przycisk dla osoby fizycznej sprawdza test niżej.
+
+    Scena nie zakłada profilu podatkowego JDG (`firma_czynna`): spółka ma tylko kartotekę statusu VAT spółki,
+    a dwa statusy VAT naraz to odmowa (`podatki.status_vat`)."""
     csrf = zaloguj(klient, zegar)
     assert 'id="przycisk-dopytaj-status"' not in klient.get(f"/vat-jpk?okres={OKRES}").text
 

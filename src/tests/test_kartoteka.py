@@ -197,14 +197,16 @@ def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
 
     wiersz = fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
 
+    # Cena idzie w formacie formularza z przecinkiem: str(Decimal("50.00")) = "50.00", po zamianie kropki na przecinek "50,00".
     assert wiersz == {
         "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
-        "cena_netto": "50.00", "stawka_vat": "23", "zalacznik_15": False,
+        "cena_netto": "50,00", "stawka_vat": "23", "zalacznik_15": False,
     }
     # Nowe odczytanie bierze cenę z kartoteki. Migawkę w szablonie i w planie sprawdza
     # `test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu`.
     uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "99.00", kontekst=kontekst_testowy("cena"))
-    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99.00"
+    # 99.00 zapisane jako 99,00 (przecinek, jak w formularzu): str(Decimal("99.00")) = "99.00" -> "99,00".
+    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99,00"
 
     uslugi_kartoteka.zmien_stan_pozycji(
         conn, pozycja_id, aktywna=False, kontekst=kontekst_testowy("stan")
@@ -1410,6 +1412,49 @@ def test_awaria_przed_wysylka_cofa_plan_do_czekajacego(repo, capsys, monkeypatch
     ) == 0
     assert "Wystawiono fakturę FV/2026/2" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiona"
+
+
+def test_wystaw_z_planu_drukuje_kazde_ostrzezenie_dokladnie_raz(repo, capsys, monkeypatch):
+    """Wydruk `faktury wystaw-z-planu` ma komplet ostrzeżeń z wystawienia (biała lista, sekrety, VAT UE, termin,
+    limit zwolnienia, plik UPO), tak jak `faktury wystaw`, i każde tylko raz. Wynik usługi to atrapa z jedną treścią
+    na ostrzeżenie: sprawdzamy wydruk, a nie wystawienie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    wystawienie = SimpleNamespace(
+        numer="FV/2026/2",
+        status="wystawiona",
+        nr_ksef=None,
+        faktura_id=0,
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=("BIALA-LISTA-1",),
+        ostrzezenia_bezpieczenstwa=("SEKRET-1",),
+        ostrzezenia_vat_ue=("VATUE-1",),
+        ostrzezenia_terminu=("TERMIN-1",),
+        ostrzezenia_limitu_vat=("LIMIT-1",),
+        ostrzezenie_pliku_upo="UPO-1",
+    )
+    wynik = SimpleNamespace(
+        wystawienie=wystawienie,
+        sciezka_pdf=None,
+        odmowa_kpir=None,
+        nie_dokonczono=None,
+        dekret_id=None,
+        rejestr_vat_id=None,
+        rozrachunek_id=None,
+    )
+    monkeypatch.setattr(klienci_polecenia, "wystaw_fakture_z_planu", lambda *_a, **_k: wynik)
+
+    _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    )
+    wyjscie = capsys.readouterr().out
+    for tekst in ("BIALA-LISTA-1", "SEKRET-1", "VATUE-1", "TERMIN-1", "LIMIT-1", "UPO-1"):
+        assert wyjscie.count(tekst) == 1, tekst
 
 
 def _wznow(repo: Path, plan_id: int = 1) -> int:

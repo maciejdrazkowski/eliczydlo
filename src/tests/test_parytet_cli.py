@@ -727,10 +727,12 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
+        # `korekty-vat dane-srodka` woła adapter wprost; odmowy rodzaju i roku są w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_nabycia_vat"),
         (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
+        (_MODUL_ADAPTERA, "popraw_oddanie_korekty_vat"),
         (_MODUL_ADAPTERA, "zastosuj_ulge_zle_dlugi_vat"),
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
         (_MODUL_ADAPTERA, "zdania_proporcji_vat"),
@@ -803,6 +805,12 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
         # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_daty_zlecenia"),
+        # `bank mpp` i `bank bez-znacznika-mpp`: znacznik MPP zapłaty za fakturę zakupu, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "ustaw_znacznik_mpp"),
+        (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_znacznika_mpp"),
+        # `bank roznica-kursowa pary` i `uzupelnij`: pary z automatu i księgowanie ich różnicy, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_pary_bez_roznicy_kursowej"),
+        (_MODUL_ADAPTERA, "uzupelnij_roznice_kursowa"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
         (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),

@@ -94,6 +94,7 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
+from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
@@ -6887,6 +6888,29 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
     return tuple(pozycje)
 
 
+def _naprawa_salda(r: RozjazdSalda) -> str:
+    """Wskazówka naprawy dla rozjazdu sald. Trzy przypadki, bo każdy ma inną drogę: wyciąg bez poprzednika
+    (plik bez waluty na rachunku z kilkoma walutami) nie da się rozstrzygnąć poleceniem (`bank.rozjazd_bez_poprzednika`),
+    więc wskazówka mówi o walucie; ucięty poprzednik ma pełny plik; rozjazd kwoty ma brakujący wyciąg albo rozstrzygnięcie."""
+    if r.poprzedni_wyciag_id is None:
+        return (
+            "Zaimportuj wyciąg z plikiem, który niesie walutę (nowszy program zapisuje ją przy imporcie). "
+            "Sprawdzenia nie da się rozstrzygnąć poleceniem, dopóki rachunek ma wyciągi w kilku walutach."
+        )
+    rozstrzygnij = (
+        f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} --uzasadnienie \"...\"`."
+    )
+    if r.roznica is None:
+        return (
+            "Zaimportuj pełny plik poprzedniego wyciągu (`python -m eliczydlo bank import-mt940`). "
+            "Gdy pełnego pliku nie ma, rozstrzygnij go: " + rozstrzygnij
+        )
+    return (
+        "Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
+        "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: " + rozstrzygnij
+    )
+
+
 def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Rozjazd łańcucha sald (`bank.salda.rozjazdy`, migracje 0059 i 0060):
     saldo otwarcia wyciągu nie zbiega się z saldem zamknięcia poprzednika
@@ -6911,16 +6935,7 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
             termin_tekst="",
             zrodlo="Bank",
             cel_nawigacji="Bank",
-            naprawa=(
-                (
-                    "Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
-                    if r.roznica is not None
-                    else "Zaimportuj pełny plik poprzedniego wyciągu (`python -m eliczydlo bank import-mt940`). "
-                )
-                + "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: "
-                + f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} "
-                + "--uzasadnienie \"...\"`."
-            ),
+            naprawa=_naprawa_salda(r),
         )
         for r in rozjazdy
     )

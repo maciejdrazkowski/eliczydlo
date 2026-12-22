@@ -86,6 +86,7 @@ ZAPISY_OKNA = frozenset(
         "potwierdz_monitoring",
         "powiaz_dokument_z_encja",
         "przyjmij_srodek_trwaly",
+        "odrzuc_numer_zajety",
         "rozstrzygnij_probe_ksef",
         "rozstrzygnij_probe_ksef_recznie",
         "sprawdz_integralnosc_bazy",
@@ -405,7 +406,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 125
+    assert len(ZAPISY_OKNA) == 126
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
@@ -418,6 +419,13 @@ def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
     assert "ustanie_wylaczenia" in zdalne.WYMAGAJA_POTWIERDZENIA
     assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_SERWERA
     assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_LOKALNE
+
+
+def test_dane_srodka_vat_z_okna_sa_zapisem_zdalnym():
+    # Okno wysyła `zapisz_dane_srodka_vat` przez łącze. Bez wpisu na liście `rodzaj_wywolania` odmawia,
+    # więc korekty z art. 91 nie da się uzupełnić z laptopa, choć CLI i strona to robią.
+    assert rodzaj_wywolania("zapisz_dane_srodka_vat") == "zapis"
+    assert "zapisz_dane_srodka_vat" in ZAPISY
 
 
 def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():

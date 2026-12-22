@@ -821,6 +821,34 @@ def test_przycisk_podstawa_mzp_zapisuje_wiersz_i_dziennik(qtbot, watek_gotowy, m
     ) == [(1,)]
 
 
+def test_dialog_mzp_odmawia_roku_innego_niz_cztery_cyfry_i_zostaje_otwarty(qtbot, monkeypatch):
+    """Rok z dopiskiem („2027 r.”) nie dochodzi do `int()` dopiero po zablokowaniu ekranu: OK odmawia
+    ostrzeżeniem, dialog nie zamyka się i zostawia wpisane dane.
+
+    MUTACJA-DOWOD: usunięcie sprawdzenia `[0-9]{4}` przepuszcza „2027 r.” do `accept()` i asercja o odmowie czerwieni."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _PodstawaMzpDialog("Jan Testowy")
+    qtbot.addWidget(dialog)
+    dialog._rok.setText("2027 r.")
+    dialog._kwota.setText("4000,00")
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Rok podaj czterema cyframi, np. 2027 (bez „r.”)."]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog._rok.text() == "2027 r."
+    assert dialog._kwota.text() == "4000,00"
+
+
+def test_dialog_mzp_czyta_rok_czterema_cyframi_jako_liczbe(qtbot):
+    dialog = _PodstawaMzpDialog("Jan Testowy")
+    qtbot.addWidget(dialog)
+    dialog._rok.setText(" 2027 ")
+
+    assert dialog.rok() == 2027
+
+
 # --- okno zdalne: trzy nowe czynności przechodzą przez łącze (F04-1, lista ZAPISY) ---
 
 
@@ -1030,6 +1058,42 @@ def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_z
         conn.close()
 
 
+def test_usun_ulge_aktywny_tylko_przy_zaznaczonej_uldze(qtbot, tmp_path, pomost_zadan):
+    """„Usuń ulgę…” jest aktywny dopiero po zaznaczeniu wiersza ulgi. Zaznaczony okres bez zaznaczonej ulgi
+    dawał przycisk, który po kliknięciu nic nie robił.
+
+    MUTACJA-DOWOD: przywrócenie `okres is not None and bool(okres.ulgi)` w `_wypelnij_ulgi` zapala przycisk przy
+    samym okresie i pierwsza asercja czerwieni się."""
+
+    def przygotuj(conn):
+        osoba = _zapisz_osobe_wprost(conn)
+        okres = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba)
+        podatki_ubezpieczenie.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=okres,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=date(2026, 6, 30),
+            podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            byly_pracodawca=False,
+        )
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    ekran._tabela_okresy.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
+
+    assert not ekran._przycisk_usun_ulge.isEnabled()
+
+    ekran._tabela_ulgi.selectRow(0)
+
+    assert ekran._przycisk_usun_ulge.isEnabled()
+
+
 @pytest.fixture(params=["watek_gotowy", "watek_zdalny"])
 def watek_okna(request):
     """R070#2: przyciski okresu i składki sprawdza się w oknie lokalnym i zdalnym (ten sam ekran, dwa wątki)."""
@@ -1131,6 +1195,64 @@ def test_przycisk_popraw_podstawe_okresu_zapisuje_po_potwierdzeniu_korekty(qtbot
         lambda: _wiersze_bazy(sciezka_bazy, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("5652.00",)],
         timeout=5000,
     )
+
+
+def test_popraw_podstawe_otwiera_sie_z_obecna_kwota_okresu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Dialog „Popraw podstawę okresu” pokazuje zadeklarowane 5652,00 zł, zanim właściciel cokolwiek wpisze.
+    Przed poprawką pole startowało puste, a OK bez wpisu kasowało deklarację.
+
+    MUTACJA-DOWOD: powrót do pustego startu (`obecna_podstawa=""`) zostawia `otwarte` z pustym napisem i asercja czerwieni się."""
+
+    def przygotuj(conn):
+        osoba = _zapisz_osobe_wprost(conn)
+        _zapisz_okres_wprost(conn, ubezpieczony_id=osoba, podstawa_deklarowana="5652.00")
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    otwarte: list[str] = []
+
+    def otworz(self):
+        otwarte.append(self.podstawa())
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(_PodstawaOkresuDialog, "exec", otworz)
+    ekran._popraw_podstawe_okresu()
+
+    assert otwarte == ["5652,00"]
+
+
+def test_popraw_podstawe_pusta_przy_deklaracji_odmawia_bez_zaznaczenia(qtbot, monkeypatch):
+    """Pusta podstawa przy zadeklarowanej nie usuwa deklaracji po samym OK (Enter). Dialog odmawia, zostaje otwarty,
+    a usunięcie wymaga zaznaczenia „Usuń zadeklarowaną podstawę”.
+
+    MUTACJA-DOWOD: podpięcie OK wprost pod `accept` (jak przed poprawką) zamyka dialog przy pustym polu: asercja czerwieni się."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _PodstawaOkresuDialog("05 11 00, od 2026-01-01", "5652,00")
+    qtbot.addWidget(dialog)
+    dialog._podstawa.setText("")
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._usun_deklaracje.setChecked(True)
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
+    assert dialog.podstawa() == ""
+
+
+def test_popraw_podstawe_pusta_bez_deklaracji_przechodzi(qtbot, monkeypatch):
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _PodstawaOkresuDialog("05 11 00, od 2026-01-01")
+    qtbot.addWidget(dialog)
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == []
 
 
 def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, watek_okna, monkeypatch):

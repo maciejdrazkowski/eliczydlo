@@ -718,8 +718,9 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
 
     Pozycja z samym przychodem PPK po ustaniu umowy (`przychod_ppk_po_ustaniu_umowy`) nie czyni płatnikiem.
     Listy robocze liczą się tylko z `z_roboczymi=True`: tak liczy termin DRA w Skrzynce i odmowę DRA z powodem,
-    że lista jest robocza. Kwoty, zaległości i stopa idą z zatwierdzonych list, więc reszta wołających zostaje
-    przy domyślnym `False`.
+    że lista jest robocza. Kod tytułu na pozycji wstawia dopiero zatwierdzenie, więc na roboczej liście bierze się
+    z umowy. Kwoty, zaległości i stopa idą z zatwierdzonych list, więc reszta wołających zostaje przy domyślnym
+    `False`.
 
     Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
@@ -738,7 +739,8 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "LEFT JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        f"WHERE l.status IN ({', '.join('?' * len(stany))}) AND p.kod_tytulu IS NOT NULL "
+        f"WHERE l.status IN ({', '.join('?' * len(stany))}) "
+        "AND (p.kod_tytulu IS NOT NULL OR (l.status = 'roboczy' AND u.kod_tytulu IS NOT NULL)) "
         "AND substr(l.data_wyplaty, 1, 7) = ?",
         (*stany, okres),
     ).fetchall()

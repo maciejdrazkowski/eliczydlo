@@ -524,7 +524,7 @@ def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
     po nim nie wchodzą. Miesiąc po końcu KPiR (zakończenie albo przekształcenie) nie ma ani odmowy, ani ostrzeżenia:
     odpis za ten miesiąc nie da się wpisać do księgi w ogóle, więc nie jest brakiem w pliku."""
     koniec = f"{rok}-12"
-    koniec_ksiegi = podatki_cit.koniec_kpir(cfg, conn)
+    koniec_ksiegi = podatki_cit.koniec_kpir(cfg, conn, ksiega_kpir=cfg.rodzaj_ksiegi == "kpir")
     srodki = conn.execute(
         "SELECT id, nazwa FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
         (f"{rok}-12-31",),

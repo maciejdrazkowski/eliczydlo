@@ -186,7 +186,7 @@ def nabycie_wnt(
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}."
+            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}."
         ]
 
     return uruchom(
@@ -229,7 +229,7 @@ def nabycie_import(
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}."
+            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}."
         ]
 
     return uruchom(

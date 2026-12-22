@@ -132,9 +132,11 @@ def ustal_stawke_bilansowa(
     poprawia się wyłącznie stornem; plan przeliczy się od najbliższej
     raty, a różnica wyjdzie w ostatniej racie, która jest RESZTĄ."""
     if not (_ZERO < stawka <= Decimal("1")):
-        raise ValueError(
+        # Stawkę wpisuje użytkownik (strona, okno), więc to odmowa z komunikatem, a nie wyjątek programu.
+        raise KsiegiError(
             f"Stawka amortyzacji bilansowej {stawka} jest poza przedziałem "
-            "(0, 1]. Stawka jest ułamkiem rocznym: 0.20 znaczy 20% rocznie."
+            "(0, 1]. Stawka jest ułamkiem rocznym: 0.20 znaczy 20% rocznie.",
+            kod="ksiegi.stawka_poza_przedzialem",
         )
     with transakcja(conn):
         wiersz = _skladnik(conn, srodek_trwaly_id)

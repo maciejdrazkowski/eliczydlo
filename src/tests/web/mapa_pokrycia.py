@@ -77,6 +77,7 @@ MAPA: dict[str, Wpis] = {
     "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
+    "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
@@ -243,6 +244,9 @@ MAPA: dict[str, Wpis] = {
     "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "ustaw_date_zlecenia": Wpis("bank", "3"),
+    # Znacznik MPP i uzupełnienie różnicy kursowej: okno, strona i CLI wołają te same usługi.
+    "ustaw_znacznik_mpp": Wpis("bank", "3"),
+    "uzupelnij_roznice_kursowa": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
@@ -302,6 +306,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_nabycia_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
+    "popraw_oddanie_korekty_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "potwierdz_zera_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
