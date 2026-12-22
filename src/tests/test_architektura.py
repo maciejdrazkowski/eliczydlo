@@ -4360,6 +4360,13 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         data=date(2027, 3, 10),
         kwota=Decimal("20000"),
     ),
+    "pozyczka_wspolnika.lista": lambda cfg, conn: uslugi_pozyczka.lista(cfg, conn),
+    "pozyczka_wspolnika.usun": lambda cfg, conn: uslugi_pozyczka.usun(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: usunięcie pożyczki"),
+        wpis_id=1,
+    ),
 }
 
 

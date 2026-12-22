@@ -759,6 +759,44 @@ def test_zwolniony_z_vat_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
     _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
 
 
+def _profil_niezarejestrowany(conn: sqlite3.Connection, od: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="skala",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def test_niezarejestrowany_nie_zglosi_ioss_z_data_1_lutego_2027(cfg_i_baza):
+    # Status „niezarejestrowany” to brak VAT-R przy zwolnieniu z art. 113 (program czyta go jak „zwolniony”,
+    # por. limit zwolnienia). Od 1.01.2027 art. 138b ust. 1a nie daje procedury importu, więc zgłoszenie
+    # datowane 1.02.2027 jest odmową i nie zapisuje rejestracji. Zgłoszenie za 2026 nadal przechodzi.
+    cfg, conn = cfg_i_baza
+    _profil_niezarejestrowany(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zgloszenie(conn, data=date(2027, 2, 1))
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    _zgloszenie(conn, data=date(2026, 12, 1))
+    assert sprzedaz.zgloszenie_ioss(conn) is not None
+
+
+def test_niezarejestrowany_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _profil_niezarejestrowany(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
+
+
 def test_od_2027_czynny_po_zwolnieniu_wpis_sprzedazy_dozwolony(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
@@ -865,6 +903,21 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
         uslugi_oss.usun_zestawienie_ioss(conn, kontekst=_kontekst(), id_wpisu=wpis_id)
     assert blad.value.kod == "ioss.okres_zlozony"
     assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
+
+
+def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
+    # Wpis znika z zestawienia, więc dziennik musi zapamiętać kraj, stawkę, netto i walutę (ślad po sprzedaży).
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    wpis_id = _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst_testowy(), id_wpisu=wpis_id)
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    slady = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'ioss_zestawienie_usuniete' AND encja_id = ?",
+        (wpis_id,),
+    ).fetchall()
+    assert len(slady) == 1
+    assert "DE" in slady[0][0] and "3000.00" in slady[0][0] and "19" in slady[0][0]
 
 
 def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):

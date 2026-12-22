@@ -635,6 +635,20 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
     assert "--nip" in okno.tekst
 
 
+def test_zmiana_roku_w_pasku_zmienia_rok_liczenia_i_ustawien(qtbot, przelacznik_na_a):
+    """Selektor roku w pasku ma zmienić rok, z którego okno liczy, drukuje i eksportuje,
+    a nie tylko napis. Test wywołuje prawdziwy sygnał `valueChanged` przez `setValue`,
+    a nie `_rok_z_naglowka` wprost. Bez `wybor_roku.valueChanged.connect(self.rok_zmieniony)`
+    rok w stanie zostaje stary, a ten test pada.
+    """
+    okno = przelacznik_na_a.okno
+    assert okno is not None
+    okno._naglowek.wybor_roku.setValue(2031)
+
+    assert okno._stan.rok_podatkowy == 2031
+    assert okno._ekran_ustawienia._selektor_roku.value() == 2031
+
+
 def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
     """Wklejone z okna polecenie po podstawieniu wartości ma przejść parser CLI z kompletą opcji.
 

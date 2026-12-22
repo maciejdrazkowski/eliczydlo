@@ -34,7 +34,9 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import remanent_miesieczny
 from eliczydlo.kpir import zamkniecie
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import straty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -559,6 +561,7 @@ def test_brak_kartoteki_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
@@ -871,6 +874,7 @@ def test_ryczalt_dostaje_os_bez_zbiegu_tytulow(tmp_path, conn):
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
@@ -958,6 +962,7 @@ def _wyczysc_kartoteke(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
@@ -1004,6 +1009,35 @@ def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(t
     assert skala.uzycie == Decimal("54635.00")
 
 
+def test_dochod_osi_za_zamkniety_rok_rowny_silnikowi_zaliczki(tmp_path, conn):
+    # Skala 2026, cały rok zamknięty (odczyt 2027-02-10). Każdy miesiąc: przychód 20 000 zł, bez kosztów.
+    # Pełny ZUS właściciela 1 788,29 zł za miesiąc, zapłacony poza czerwcem. Odlicza się składka ZAPŁACONA
+    # (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT): 11 × 1 788,29 = 19 671,19 zł, nie 12 należnych (21 459,48 zł).
+    # Spis remanentu w czerwcu 40 000 zł ponad początkowy 0 zł: korekta 40 000 zł wchodzi do dochodu czerwca.
+    # Dochód roku: 12 × 20 000 − 19 671,19 + 40 000 = 260 328,81 zł. Silnik zaliczki (`wylicz_narastajaco`)
+    # liczy tę samą kwotę; pozycja skali pokazuje ją zaokrągloną do pełnych złotych: 260 329 zł.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 13):
+        miesiac = f"{ROK}-{numer:02d}"
+        _wpis(conn, miesiac=miesiac, przychod="20000.00", koszty="0.00")
+        if numer == 6:
+            remanent_miesieczny.zapisz_remanent_miesieczny(
+                conn, miesiac=miesiac, wartosc=Decimal("40000")
+            )
+        zamkniecie.zamknij_miesiac(conn, miesiac)
+    _wyczysc_kartoteke(conn)
+    zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(6,))
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(2027, 2, 10))
+
+    assert _pozycja(dane, "skali").uzycie == Decimal("260329.00")
+    silnik = podatki_deklaracja.wylicz_narastajaco(conn, f"{ROK}-01", f"{ROK}-12")
+    assert silnik.dochod_narastajaco == Decimal("260328.81")
+
+
 def test_nieoplacona_skladka_nie_zmniejsza_dochodu_osi_skali(tmp_path, conn):
     # Ta sama kartoteka co wyżej (1 788,29 zł za miesiąc), ale bez wpłaty za marzec (`pominiete_miesiace`).
     # Odlicza się zapłacone: 2 × 1 788,29 = 3 576,58 zł. Dochód 3 × 20 000,00 − 3 576,58 = 56 423,42 zł,
@@ -1027,11 +1061,13 @@ def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, con
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     _zasiej_skladki_preferencyjne(conn)
-    for numer in (1, 2, 3):
+    # Składka za każdy z trzech miesięcy zapłacona w tym miesiącu: oś odlicza składkę zapłaconą
+    # (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT), a bez wpłaty nie ma czego odliczać.
+    for numer in range(1, 4):
         wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
-            data_wplaty=date(ROK, numer, 20),
+            data_wplaty=date(ROK, numer, 10),
             okres=f"{ROK}-{numer:02d}",
             kwota=Decimal("456.18"),
         )
@@ -1422,6 +1458,71 @@ def test_danina_2027_odlicza_strate_a_2026_nie(tmp_path, conn):
     dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, 2027, dzisiaj=date(2027, 4, 10))
 
     assert _pozycja(dane, "Danina").uzycie == Decimal("110000.00")
+
+
+def test_strata_schodzi_raz_od_wyniku_tempo_i_prognoza_przed_strata(tmp_path, conn):
+    # Skala 2026: zamknięte I–III po 30 000 zł przychodu, dochód 90 000 zł przed stratą. Strata z lat
+    # ubiegłych 60 000 zł odliczona w 2026 jednorazowo (art. 9 ust. 3 pkt 2). Tempo to 30 000 zł na miesiąc
+    # PRZED stratą. Prognoza końca roku: 30 000 × 12 − 60 000 = 300 000 zł. Wynik po stracie w miesiącu n to
+    # 30 000 × n − 60 000, więc przekroczenie 120 000 zł (30 000 × n > 180 000) wypada w n = 7, czyli w lipcu.
+    # Bieżące zużycie zostaje po stracie: 90 000 − 60 000 = 30 000 zł.
+    _rok_skala(conn, przychod="30000.00")
+    strata = straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("60000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
+        uwagi=None,
+    )
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=ROK, kwota=Decimal("60000"), jednorazowe=True)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+    skala = _pozycja(dane, "skali")
+
+    assert skala.uzycie == Decimal("30000.00")
+    assert skala.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert skala.tempo == Decimal("30000.00")
+    assert skala.prognoza_konca_roku == Decimal("300000.00")
+    assert skala.miesiac_przekroczenia == "2026-07"
+    # Danina za 2026 nie odlicza straty, więc jej podstawa to 90 000 zł.
+    assert _pozycja(dane, "Danina").uzycie == Decimal("90000.00")
+
+
+def test_danina_liniowa_2027_strata_schodzi_od_tempa_i_kazdego_punktu_serii(tmp_path, conn):
+    # Liniowy 2027, zamknięte I–III po 300 000 zł przychodu, bez kosztów i bez wpłat składki zdrowotnej:
+    # dochód 900 000 zł przed stratą, tempo 300 000 zł na miesiąc. Strata z lat ubiegłych 200 000 zł
+    # odliczona w 2027 jednorazowo. Bieżące zużycie po stracie: 900 000 − 200 000 = 700 000 zł.
+    # Seria po stracie: P(n) = 300 000 × n − 200 000. P(4) = 1 000 000 nie przekracza progu (równość to
+    # „na progu”), P(5) = 1 300 000 przekracza, więc przekroczenie w maju, 2027-05. Prognoza końca roku:
+    # P(12) = 3 600 000 − 200 000 = 3 400 000 zł.
+    _profil(conn, forma="liniowy", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 4):
+        _wpis(conn, miesiac=f"2027-{numer:02d}", przychod="300000.00", koszty="0.00")
+        zamkniecie.zamknij_miesiac(conn, f"2027-{numer:02d}")
+    strata = straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("200000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
+        uwagi=None,
+    )
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=2027, kwota=Decimal("200000"), jednorazowe=True)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, 2027, dzisiaj=date(2027, 4, 10))
+    danina = _pozycja(dane, "Danina")
+
+    assert danina.uzycie == Decimal("700000.00")
+    assert danina.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert danina.tempo == Decimal("300000.00")
+    assert danina.prognoza_konca_roku == Decimal("3400000.00")
+    assert danina.miesiac_przekroczenia == "2027-05"
 
 
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):

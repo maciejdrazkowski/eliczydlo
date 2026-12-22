@@ -469,15 +469,23 @@ def ustaw_odliczenie(
 
 
 def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
-    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis). Zwraca usunięty wiersz, żeby wywołaący
-    mógł sprawdzić okres. Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
-    wiersz = conn.execute(
-        "SELECT id, okres, rodzaj, dowod, nr_kontrahenta FROM rejestr_vat_nabycie_towarow WHERE id = ?",
-        (nabycie_id,),
-    ).fetchone()
-    if wiersz is None:
-        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
-    conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis) i zostawia cały wiersz w dzienniku, żeby
+    zniknięcie dało się ustalić i odtworzyć. Zwraca usunięty wiersz, żeby wywołujący móg sprawdzić okres.
+    Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
+    with transakcja(conn):
+        kursor = conn.execute("SELECT * FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+        wiersz = kursor.fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        dane = dict(zip([opis[0] for opis in kursor.description], wiersz))
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_usuniete",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=nabycie_id,
+            dane_przed=dane,
+        )
+        conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
     return wiersz
 
 

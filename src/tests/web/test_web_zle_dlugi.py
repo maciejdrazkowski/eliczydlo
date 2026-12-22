@@ -8,6 +8,7 @@ usługi w `test_cit_zle_dlugi.py`; tutaj mierzymy to, co widzi i zapisuje strona
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
@@ -200,3 +201,75 @@ def test_zobowiazanie_z_kosztem_zapisuje_korekte_przez_prawdziwy_adapter(
         "FROM zly_dlug_cit"
     ).fetchall()
     assert [tuple(w) for w in zly_dlug] == [(rozrachunek_id, "dzien_90", roznica_id, "2026-06-29", 123000, 0)]
+
+
+@SPOLKA
+def test_strona_pokazuje_pole_dnia_zlozenia_przy_kandydacie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Pole dnia złożenia zeznania jest na stronie, obok kosztu, z opisem jak w CLI (`--zlozenie-zeznania`)."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    kandydat = SimpleNamespace(rozrachunek_id=7, kontrahent_nip="1111111111", opis="FZ 1/2026", etap="dzien_90")
+    monkeypatch.setattr(polecenia, "pobierz_kandydatow_zlych_dlugow", lambda cfg, conn, **kwargs: [kandydat])
+    monkeypatch.setattr(polecenia, "kwota_zlego_dlugu_tekst", lambda k: "1230,00 zł")
+    odp = klient.get("/cit")
+    assert odp.status_code == 200, odp.text
+    assert 'id="zle-dlugi-zlozenie" name="zlozenie"' in odp.text
+    assert "Wymagany, gdy wpłata wypada po końcu okresu" in odp.text
+
+
+@SPOLKA
+def test_zla_data_zlozenia_to_odmowa_przed_zapisem_i_token_zostaje_otwarty(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Data złożenia, której nie ma w kalendarzu, to 400 przed wywołaniem usługi. Token nie jest zużyty,
+    więc poprawiony formularz z tym samym tokenem wykonuje się."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    wolania: list[object] = []
+
+    def szpieg(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs["zlozenie_zeznania"])
+        return 1
+
+    monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rozrachunek": "7", "potwierdzam": "tak", "koszt": "1000,00"}
+    zla = klient.post("/cit/zle-dlugi/ujmij", data={**dane, "zlozenie": "2027-02-31"})
+    assert zla.status_code == 400
+    assert wolania == []
+
+    dobra = klient.post("/cit/zle-dlugi/ujmij", data={**dane, "zlozenie": "2027-03-15"})
+    assert dobra.status_code == 200, dobra.text
+    assert wolania == [date(2027, 3, 15)]
+    assert "Ujęto korektę z art. 18f CIT (różnica nr 1)." in dobra.text
+
+
+@SPOLKA
+def test_korekta_odwrotna_z_dniem_zlozenia_przekazuje_date_do_uslugi(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Wpłata po końcu okresu (korekta odwrotna) wymaga dnia złożenia zeznania: strona przekazuje go do usługi
+    jako datę, a usługa liczy, czy zmniejszenie zostaje w zeznaniu."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    wolania: list[dict] = []
+
+    def szpieg(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs)
+        return 2
+
+    monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
+    odp = klient.post(
+        "/cit/zle-dlugi/ujmij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "rozrachunek": "7",
+            "potwierdzam": "tak",
+            "koszt": "",
+            "zlozenie": "2027-02-15",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wolania == [
+        {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "", "zlozenie_zeznania": date(2027, 2, 15)}
+    ]
+    assert "Ujęto korektę z art. 18f CIT (różnica nr 2)." in odp.text

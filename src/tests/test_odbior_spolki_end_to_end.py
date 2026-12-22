@@ -682,6 +682,10 @@ def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     gałęzi, więc nieobecność `OsobaFizyczna` waży tu tyle samo, co
     obecność `OsobaNiefizyczna`."""
     przebieg = spolka_po_pelnym_obiegu
+    # Spółka działa od 1.01.2027, więc luty nie ma deklaracji w programie: P_39 marca wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        przebieg.conn, _OKRES_JPK, "0", kontekst=kontekst_testowy("nadwyżka P_39 marca", nip=NIP_SPOLKI_ODBIORCZEJ)
+    )
     wynik = uslugi_jpk.generuj_v7m(
         przebieg.cfg,
         przebieg.conn,

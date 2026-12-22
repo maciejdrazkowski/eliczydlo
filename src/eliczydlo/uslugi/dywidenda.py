@@ -139,25 +139,28 @@ def _wymagaj_bez_duplikatu_dywidendy(
     data_wyplaty: date,
     kwota_grosze: int,
     uchwala: date,
-    rok_obrotowy: int,
+    okres: _OkresRoku,
     podzial_id: int | None,
 ) -> None:
     """Ta sama wypłata dywidendy albo zaliczki: ten sam rodzaj, wspólnik, dzień wypłaty i kwota, z tej samej
-    uchwały, za ten sam rok obrotowy i z tego samego podziału (`IS ?`, bo brak podziału to NULL). Drugi taki
-    wpis podwoiłby podatek, a w ryczałcie zjadłby limit podziału. Dwie legalne wypłaty tego samego dnia i kwoty
-    z różnych uchwał albo podziałów przechodzą. Odmowa, zanim zostanie wiersz."""
-    wiersz = conn.execute(
-        "SELECT id FROM dywidenda WHERE rodzaj = ? AND wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ? "
-        "AND uchwala_data = ? AND rok_obrotowy = ? AND podzial_id IS ?",
-        (rodzaj, wspolnik, data_wyplaty.isoformat(), kwota_grosze, uchwala.isoformat(), rok_obrotowy, podzial_id),
-    ).fetchone()
-    if wiersz is not None:
-        raise NieprawidloweDaneError(
-            f"Taka wypłata już jest w rejestrze (wpis {wiersz[0]}): ten sam wspólnik, dzień wypłaty, kwota, uchwała, "
-            f"rok obrotowy i podział. Jeśli to błąd, usuń wpis {wiersz[0]} (`place wyplata-usun`) i zapisz wypłatę "
-            "ponownie.",
-            kod="dywidenda.duplikat",
-        )
+    uchwały, w tym samym okresie ksiąg i z tego samego podziału (`IS ?`, bo brak podziału to NULL). Okres każdego
+    zapisanego wiersza wyznacza `_okres_roku` z jego roku, uchwały i rodzaju, więc ten sam okres wpisany raz jako
+    2026, raz jako 2027 to duplikat. Drugi taki wpis podwoiłby podatek, a w ryczałcie zjadłby limit podziału.
+    Dwie legalne wypłaty tego samego dnia i kwoty z różnych uchwał, podziałów albo okresów przechodzą.
+    Odmowa, zanim zostanie wiersz."""
+    kandydaci = conn.execute(
+        "SELECT id, rok_obrotowy FROM dywidenda WHERE rodzaj = ? AND wspolnik = ? AND data_wyplaty = ? "
+        "AND kwota_grosze = ? AND uchwala_data = ? AND podzial_id IS ?",
+        (rodzaj, wspolnik, data_wyplaty.isoformat(), kwota_grosze, uchwala.isoformat(), podzial_id),
+    ).fetchall()
+    for wpis_id, rok_wpisu in kandydaci:
+        if _okres_roku(conn, int(rok_wpisu), uchwala, rodzaj).klucz == okres.klucz:
+            raise NieprawidloweDaneError(
+                f"Taka wypłata już jest w rejestrze (wpis {wpis_id}): ten sam wspólnik, dzień wypłaty, kwota, "
+                f"uchwała, okres ksiąg i podział. Jeśli to błąd, usuń wpis {wpis_id} (`place wyplata-usun`) i zapisz "
+                "wypłatę ponownie.",
+                kod="dywidenda.duplikat",
+            )
 
 
 def _sprawdz_duplikat_odsetek(
@@ -320,20 +323,52 @@ class _OkresRoku:
     def koniec(self) -> date:
         return date(self.rok, 12, 31) if self.okres is None else self.okres.data_do
 
+    @property
+    def klucz(self) -> tuple[object, ...]:
+        """Identyfikator okresu do porównań: id okresu ksiąg. Bez ksiąg zostaje rok, bo tylko on jest wiadomy."""
+        return ("rok", self.rok) if self.okres is None else ("okres", self.okres.id)
 
-def _okres_roku(conn: sqlite3.Connection, rok: int, uchwala: date) -> _OkresRoku:
-    """Okres ksiąg za rok obrotowy `rok`, czyli rok, w którym się kończy (`data_do.year`).
 
-    Gdy w `rok` kończą się dwa okresy (zmiana roku obrotowego), bierze się ostatni zakończony przed uchwałą,
-    a gdy żaden, pierwszy z nich. Gdy żaden się nie kończy, a któryś zaczyna w `rok` (pierwszy rok spółki od
-    1.07.2026 do 30.06.2027 wpisany jako 2026), bierze się ten okres. Gdy takiego okresu nie ma, nie ma ksiąg."""
+def _okres_roku(conn: sqlite3.Connection, rok: int, uchwala: date, rodzaj: str) -> _OkresRoku:
+    """Okres ksiąg za wypłatę wpisaną z rokiem obrotowym `rok`, dniem uchwały `uchwala` i rodzajem `rodzaj`.
+
+    Okres pasuje do roku, gdy się w nim kończy albo zaczyna (`data_do.year` albo `data_od.year` równe `rok`).
+    Dla zaliczki pierwszeństwo ma pasujący okres, w którym mieści się dzień uchwały: zaliczkę wypłaca się w trakcie
+    roku obrotowego, więc uchwała dotyczy okresu, który trwa. Okresy ksiąg nie nachodzą na siebie (trigger bazy),
+    więc takich okresów jest co najwyżej jeden. Gdy żaden pasujący okres nie zawiera uchwały, zostaje reguła dla
+    dywidendy.
+
+    Reguła dla dywidendy: gdy w `rok` kończą się dwa okresy (zmiana roku obrotowego), bierze się ostatni zakończony
+    przed uchwałą, a gdy żaden, pierwszy z nich. Gdy żaden się nie kończy, a któryś zaczyna w `rok` (pierwszy rok spółki
+    od 1.07.2026 do 30.06.2027 wpisany jako 2026), bierze się ten okres. Gdy takiego okresu nie ma, nie ma ksiąg."""
     okresy = ksiegi_model.okresy(conn)
+    if rodzaj == podatki_dywidenda.RODZAJ_ZALICZKA:
+        for okres in okresy:
+            if rok in (okres.data_do.year, okres.data_od.year) and okres.data_od <= uchwala <= okres.data_do:
+                return _OkresRoku(rok, okres)
     konczace = sorted((o for o in okresy if o.data_do.year == rok), key=lambda o: o.data_do)
     if konczace:
         zakonczone_przed_uchwala = [o for o in konczace if o.data_do < uchwala]
         return _OkresRoku(rok, zakonczone_przed_uchwala[-1] if zakonczone_przed_uchwala else konczace[0])
     zaczynajace = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_od)
     return _OkresRoku(rok, zaczynajace[0] if zaczynajace else None)
+
+
+def _suma_zaliczek_okresu(conn: sqlite3.Connection, okres: _OkresRoku) -> int:
+    """Suma zapisanych zaliczek w groszach za ten okres ksiąg. Okres każdego wiersza wyznacza `_okres_roku` z jego
+    roku, uchwały i rodzaju: zaliczka zapisana przed założeniem okresu liczy się do limitu po jego założeniu,
+    a zaliczka wpisana z numerem roku 2026 albo 2027 trafia w ten sam okres, gdy daty tak wskazują."""
+    wiersze = conn.execute(
+        "SELECT rok_obrotowy, uchwala_data, kwota_grosze FROM dywidenda WHERE rodzaj = ?",
+        (podatki_dywidenda.RODZAJ_ZALICZKA,),
+    ).fetchall()
+    return sum(
+        int(kwota)
+        for rok_wpisu, uchwala_wpisu, kwota in wiersze
+        if _okres_roku(
+            conn, int(rok_wpisu), date.fromisoformat(str(uchwala_wpisu)), podatki_dywidenda.RODZAJ_ZALICZKA
+        ).klucz == okres.klucz
+    )
 
 
 def _zdanie_o_okresie(okres: _OkresRoku) -> str:
@@ -424,9 +459,10 @@ def zapisz_dywidende(
     wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy wspólnik jest osobą prawną (jego dywidenda
     idzie z CIT, art. 22 CIT, a nie z PIT), gdy brakuje daty wypłaty, gdy wypłata przypada w likwidacji
     (KSH art. 275 § 2), gdy dywidenda ma uchwałę przed końcem roku obrotowego (KSH art. 231) albo gdy wpis
-    łamie KSH art. 193-195. Rok obrotowy to rok, w którym kończy się okres ksiąg (`_okres_roku`); bez ksiąg
-    za ten rok koniec roku to 31.12. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19) dostaje dywidenda z podziału
-    zysku z okresu ryczałtu, także po wyjściu z ryczałtu. Wypłata z zysku spoza ryczałtu idzie z
+    łamie KSH art. 193-195. Okres ksiąg wyznacza `_okres_roku` z roku, uchwały i rodzaju;
+    limit zaliczek i duplikat liczą się po tym okresie, nie po numerze roku. Bez ksiąg za ten rok koniec roku to 31.12.
+    Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19) dostaje dywidenda z podziału zysku z okresu ryczałtu,
+    także po wyjściu z ryczałtu. Wypłata z zysku spoza ryczałtu idzie z
     `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
@@ -440,14 +476,12 @@ def zapisz_dywidende(
         )
     kwota_g = _grosze(kwota)
     podstawa_g = None if podstawa_zaliczki is None else _grosze(podstawa_zaliczki)
+    okres = _okres_roku(conn, rok_obrotowy, uchwala, rodzaj)
     zaliczki_roku_g = 0
     if rodzaj == podatki_dywidenda.RODZAJ_ZALICZKA:
-        # Połowa zysku dotyczy wszystkich wspólników razem (KSH art. 195 § 1), więc liczy się suma zaliczek roku.
-        zaliczki_roku_g = int(conn.execute(
-            "SELECT COALESCE(SUM(kwota_grosze), 0) FROM dywidenda WHERE rodzaj = ? AND rok_obrotowy = ?",
-            (rodzaj, rok_obrotowy),
-        ).fetchone()[0])
-    okres = _okres_roku(conn, rok_obrotowy, uchwala)
+        # Połowa zysku dotyczy wszystkich wspólników razem (KSH art. 195 § 1), więc liczy się suma zaliczek za ten
+        # sam okres ksiąg, a nie za ten sam numer roku.
+        zaliczki_roku_g = _suma_zaliczek_okresu(conn, okres)
     dzien_wyplaty = podatki_dywidenda.sprawdz_wpis(
         rodzaj=rodzaj,
         rok_obrotowy=rok_obrotowy,
@@ -467,7 +501,7 @@ def zapisz_dywidende(
         data_wyplaty=dzien_wyplaty,
         kwota_grosze=kwota_g,
         uchwala=uchwala,
-        rok_obrotowy=rok_obrotowy,
+        okres=okres,
         podzial_id=podzial_id,
     )
     _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
@@ -760,6 +794,16 @@ def _wpisy(conn: sqlite3.Connection, *, warunek: str, parametry: tuple[object, .
         for w in odsetki
     ]
     return tuple(sorted(wpisy, key=lambda w: (w.data_wyplaty, w.wspolnik, w.tabela, w.id)))
+
+
+def lata_z_pit(conn: sqlite3.Connection) -> frozenset[int]:
+    """Lata, w których wypłacono dywidendę, zaliczkę albo odsetki z pobranym PIT, czyli za które płatnik składa
+    PIT-8AR (art. 42 ust. 1a ustawy o PIT). Czysty odczyt."""
+    wiersze = conn.execute(
+        "SELECT data_wyplaty FROM dywidenda WHERE pit_grosze > 0 "
+        "UNION SELECT data_wyplaty FROM odsetki_wspolnika WHERE pit_grosze > 0"
+    ).fetchall()
+    return frozenset(int(str(w[0])[:4]) for w in wiersze)
 
 
 def wpisy_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[WpisWspolnika, ...]:

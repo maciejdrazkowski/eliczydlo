@@ -461,6 +461,22 @@ def suma_roku_wyplaty_osoby(
     return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
 
 
+def zatwierdzone_miesiace_umowy(conn: sqlite3.Connection, umowa_id: int) -> list[tuple[str, int]]:
+    """Miesiące należności zatwierdzonych list z pozycją tej umowy, która niesie kod tytułu (składki do DRA),
+    z numerem listy, rosnąco.
+
+    Miesiąc wypłaty tu nie wchodzi: DRA za ten miesiąc wymaga osoby z listy także po końcu umowy
+    (`place.kartoteka.czy_platnik_skladek`), więc skrócenie umowy go nie wycina. Pozycja bez kodu (dzieło bez
+    składek) nie ma składek do DRA i nie blokuje zmiany dat."""
+    wiersze = conn.execute(
+        "SELECT l.miesiac_naleznosci, l.id FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = ? AND p.umowa_placowa_id = ? AND p.kod_tytulu IS NOT NULL",
+        (STATUS_ZATWIERDZONA, umowa_id),
+    ).fetchall()
+    return sorted((str(miesiac), int(lista_id)) for miesiac, lista_id in wiersze)
+
+
 def pozycje_miesiaca_zatwierdzone(
     conn: sqlite3.Connection, umowa_id: int, *, miesiac_naleznosci: str, rok_wyplaty: int
 ) -> list[PozycjaListy]:
@@ -628,16 +644,20 @@ def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac
     )
 
 
-def zatwierdzone_miesiace_pracownika_od(conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str) -> list[str]:
-    """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję
-    z umowy o pracę. Znacznik FEP wpisany wstecz na te miesiące nie wejdzie do zatwierdzonej listy."""
+def zatwierdzone_miesiace_osoby_od(
+    conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str, *, tylko_umowy_o_prace: bool
+) -> list[str]:
+    """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję.
+    `tylko_umowy_o_prace` zawęża do umowy o pracę (znacznik FEP). Zmiana danej osoby wpisana wstecz na te miesiące
+    nie wejdzie do zatwierdzonej listy."""
+    filtr_rodzaju = " AND u.rodzaj = 'umowa_o_prace'" if tylko_umowy_o_prace else ""
     return [
         wiersz[0]
         for wiersz in conn.execute(
             "SELECT DISTINCT l.miesiac_naleznosci FROM pozycja_listy_plac AS p "
             "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
             "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-            "WHERE l.status = 'zatwierdzona' AND u.ubezpieczony_id = ? AND u.rodzaj = 'umowa_o_prace' "
+            f"WHERE l.status = 'zatwierdzona' AND u.ubezpieczony_id = ?{filtr_rodzaju} "
             "AND l.miesiac_naleznosci >= ? ORDER BY l.miesiac_naleznosci",
             (ubezpieczony_id, od_miesiaca),
         ).fetchall()
@@ -1062,6 +1082,12 @@ def ekwiwalenty_listy(conn: sqlite3.Connection, lista_id: int) -> list[Ekwiwalen
         (lista_id,),
     ).fetchall()
     return [_z_wiersza_ekwiwalentu(w) for w in wiersze]
+
+
+def ekwiwalenty_bez_podstawy(conn: sqlite3.Connection, lista_ids: list[int]) -> list[EkwiwalentListy]:
+    """Ekwiwalenty bez miesięcznej podstawy na podanych listach: wpisy sprzed 0267, liczone od sumy 12 miesięcy,
+    czyli 12 razy za wysokie. Zatwierdzenie ich nie przepuszcza, ale lista zatwierdzona przed poprawką je niesie."""
+    return [e for lista_id in lista_ids for e in ekwiwalenty_listy(conn, lista_id) if e.podstawa_miesieczna is None]
 
 
 #: CHECK `wspolczynnik` w migracji 0267 wymaga dokładnie dziesięciu miejsc po przecinku, jak w 0153. Współczynnik
