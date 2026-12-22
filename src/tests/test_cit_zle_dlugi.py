@@ -623,6 +623,7 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga po terminie, zapłata"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=po_limicie,
         potwierdzam_warunki=True,
     )
@@ -674,6 +675,7 @@ def test_czesciowe_zaplaty_zobowiazania_odwracaja_korekte_proporcjonalnie(spolka
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -687,6 +689,7 @@ def test_czesciowe_zaplaty_zobowiazania_odwracaja_korekte_proporcjonalnie(spolka
         conn,
         kontekst=kontekst_testowy("ulga po pierwszej części"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 6),
         potwierdzam_warunki=True,
     )
@@ -703,6 +706,7 @@ def test_czesciowe_zaplaty_zobowiazania_odwracaja_korekte_proporcjonalnie(spolka
         conn,
         kontekst=kontekst_testowy("ulga po drugiej części"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 8, 6),
         potwierdzam_warunki=True,
     )
@@ -728,6 +732,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -742,6 +747,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga po trzech częściach"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 9, 6),
         potwierdzam_warunki=True,
     )
@@ -757,6 +763,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("ponownie"),
             rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
             na_dzien=date(2027, 9, 6),
             potwierdzam_warunki=True,
         )
@@ -775,6 +782,7 @@ def test_wierzyciel_czesciowa_wplata_odwraca_przychod_netto_proporcjonalnie(spol
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
     )
@@ -786,6 +794,7 @@ def test_wierzyciel_czesciowa_wplata_odwraca_przychod_netto_proporcjonalnie(spol
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela po części"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=_ZAPLATA,
         potwierdzam_warunki=True,
     )
@@ -811,6 +820,7 @@ def test_cofniecie_wplaty_przed_wpisem_odmowa_gdy_ulga_ujeta(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -832,6 +842,7 @@ def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -841,6 +852,7 @@ def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga po zapłacie"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=_ZAPLATA,
         potwierdzam_warunki=True,
     )
