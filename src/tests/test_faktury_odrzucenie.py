@@ -566,12 +566,12 @@ def test_zastepcza_z_inna_data_po_potwierdzeniu_przenosi_sprzedaz_miedzy_miesiac
         zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
     )
 
-    miesiace: dict[int, Decimal] = {}
+    miesiace: dict[str, Decimal] = {}
     for miesiac, kol9 in conn.execute(
         "SELECT miesiac, kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
     ).fetchall():
-        miesiace[int(miesiac)] = miesiace.get(int(miesiac), Decimal("0")) + Decimal(str(kol9))
-    assert miesiace == {8: Decimal("0"), 9: Decimal("100.00")}
+        miesiace[miesiac] = miesiace.get(miesiac, Decimal("0")) + Decimal(str(kol9))
+    assert miesiace == {"2026-08": Decimal("0"), "2026-09": Decimal("100.00")}
     rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
     assert rejestr == [zastepcza.wystawienie.faktura_id]
 

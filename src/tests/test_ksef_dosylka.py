@@ -23,6 +23,7 @@ from cryptography.x509.oid import NameOID
 from eliczydlo.bledy import KsefError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import dosylka as ksef_dosylka
@@ -810,8 +811,8 @@ def test_ustaw_srodowisko_offline_odmawia_przy_otwartej_probie(conn, cfg):
     """Otwarta próba to wysyłka, która mogła dojść do KSeF. Wtedy środowisko się nie zmienia."""
     faktura_id = _offline_w_srodowisku_test(conn, cfg)
     numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
-    ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
-    conn.commit()
+    with transakcja(conn):
+        ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
 
     with pytest.raises(KsefError) as blad:
         ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
@@ -819,6 +820,7 @@ def test_ustaw_srodowisko_offline_odmawia_przy_otwartej_probie(conn, cfg):
     assert conn.execute(
         "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()[0] == "test"
+
 
 def test_ustaw_srodowisko_offline_odmawia_bez_statusu_offline_i_zlego_srodowiska(conn, cfg):
     faktura_id = _offline_bez_srodowiska(conn, cfg)

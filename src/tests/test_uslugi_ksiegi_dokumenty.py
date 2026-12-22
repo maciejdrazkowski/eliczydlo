@@ -1466,14 +1466,25 @@ def test_zadekretuj_spolki_zdejmuje_ujecie_odrzuconej(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
     """Ręczne „Zadekretuj” zastępczej w spółce (`zadekretuj_fakture_sprzedazy`) zdejmuje ujęcie odrzuconej.
+    Ta funkcja pisze tylko dekret, więc zastępcza zostaje na liście niedokończonych z brakiem wiersza VAT,
+    a dokończenie go dopisuje. Bez tego sprzedaż zniknęłaby z rejestru bez śladu.
 
     MUTACJA-DOWOD: bez `_zdejmij_ujecie_zastepowanej` w `zadekretuj_fakture_sprzedazy` saldo 700
-    wyniesie 2000,00 zł, a rejestr VAT zostanie z dwoma wierszami."""
+    wyniesie 2000,00 zł, a rejestr VAT zostanie z wierszem odrzuconej."""
     cfg, conn = spolka
     _pierwsza_id, druga_id = _przerwana_zastepcza_bez_dekretu(cfg, conn)
 
     ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy("zadekretuj FV/2027/2"), faktura_id=druga_id, termin=_TERMIN,
+    )
+
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+    (brak,) = [f for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) if f.faktura_id == druga_id]
+    assert (brak.brak_kpir, brak.brak_rejestru_vat) == (False, True)
+
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, druga_id, kontekst=kontekst_testowy("dokonczenie FV/2027/2"), termin=_TERMIN,
     )
 
     _sprawdz_ujecie_po_zastepczej(conn, druga_id)
@@ -1579,7 +1590,7 @@ def test_zastepcza_spolki_z_inna_data_po_potwierdzeniu_przenosi_dekret(
         cfg, conn,
         lambda numer: replace(_zbuduj_dane(numer), data_wystawienia=date(2027, 4, 2), data_sprzedazy=date(2027, 4, 2)),
         kontekst=kontekst_testowy("wystawienie FV/2027/2"),
-        rok=2027, nabywca_nip=_NIP_ODBIORCY, termin=_TERMIN,
+        rok=2027, nabywca_nip=_NIP_ODBIORCY, termin=date(2027, 4, 16),
         tryb="offline", offline_przypadek="niedostepnosc",
         zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
     )
