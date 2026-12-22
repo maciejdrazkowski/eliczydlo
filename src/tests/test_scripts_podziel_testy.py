@@ -215,6 +215,34 @@ def test_zbierz_testy_dodaje_marker_tylko_gdy_podany(monkeypatch: pytest.MonkeyP
     assert wywolania[1] == [*bazowe, "-m", "gui and not ksef_test"]
 
 
+def test_lista_zebrana_raz_daje_czesciom_ten_sam_podzial_bez_ponownego_zbierania(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Ręcznie: plik a ma 2 testy, plik b 1 test, dwie części, więc część 1 to a, a część 2 to b. Część bierze listę
+    z pliku i nie uruchamia zbierania. Pusty plik odmawia, bo część bez testów byłaby zielona."""
+    pelne = ["tests/test_a.py::test_1", "tests/test_a.py::test_2", "tests/test_b.py::test_1"]
+    zbior = tmp_path / "zbior" / "zbior-testow.txt"
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", lambda katalog, marker=None: list(pelne))
+    assert podziel_testy.main(["--zbierz", str(zbior)]) == 0
+    assert zbior.read_text(encoding="utf-8").splitlines() == pelne
+
+    def nie_zbieraj(*_: object, **__: object) -> list[str]:
+        raise AssertionError("część z gotową listą nie zbiera testów")
+
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", nie_zbieraj)
+    lista = tmp_path / "czesc-2-testy.txt"
+    capsys.readouterr()
+    assert podziel_testy.main(
+        ["--z", "2", "--czesc", "2", "--odrzuc", "--zebrane", str(zbior), "--lista", str(lista)]
+    ) == 0
+    assert capsys.readouterr().out.strip() == "--deselect tests/test_a.py"
+    assert lista.read_text(encoding="utf-8").splitlines() == ["tests/test_b.py::test_1"]
+
+    zbior.write_text("\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="nie ma żadnego testu"):
+        podziel_testy.main(["--z", "2", "--czesc", "1", "--zebrane", str(zbior)])
+
+
 def test_czesc_z_odrzuc_wypisuje_deselect_reszty_i_zapisuje_tylko_swoje_testy(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     """Przepis ręczny: te same dwa pliki co w teście wyżej, test_b.py (4 testy) do części 1, test_c.py (1) do części 2.
     Z `odrzuc=True` część 1 wypisuje `--deselect` dla pliku części 2 i zapisuje tylko własne cztery identyfikatory."""
