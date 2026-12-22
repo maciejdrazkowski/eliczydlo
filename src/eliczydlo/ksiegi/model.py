@@ -26,7 +26,7 @@ from __future__ import annotations
 import calendar
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal, get_args
 
@@ -139,6 +139,22 @@ def konto_syntetyczne(numer: str) -> str:
     return numer.split(".", 1)[0]
 
 
+#: Najdłuższy pierwszy okres po zmianie roku obrotowego: art. 8 ust. 3 CIT (dwadzieścia trzy miesiące).
+MAKS_MIESIECY_PO_ZMIANIE_ROKU = 23
+
+
+def dodaj_miesiace(dzien: date, miesiace: int) -> date:
+    """Ta sama data `miesiace` miesięcy dalej; dzień obcinany do długości miesiąca (31.01 + 1 = 28.02)."""
+    razem = dzien.month - 1 + miesiace
+    rok, miesiac = dzien.year + razem // 12, razem % 12 + 1
+    return date(rok, miesiac, min(dzien.day, calendar.monthrange(rok, miesiac)[1]))
+
+
+def koniec_okresu_miesiecy(od: date, miesiace: int) -> date:
+    """Ostatni dzień okresu trwającego `miesiace` miesięcy od `od` (włącznie)."""
+    return dodaj_miesiace(od, miesiace) - timedelta(days=1)
+
+
 @dataclass(frozen=True)
 class OkresObrotowy:
     id: int
@@ -146,6 +162,12 @@ class OkresObrotowy:
     data_od: date
     data_do: date
     status: StatusOkresu
+    #: Pierwszy okres po zmianie roku obrotowego: wolno dłuższy niż 12 miesięcy, najwyżej
+    #: `MAKS_MIESIECY_PO_ZMIANIE_ROKU`. Stare wiersze: False.
+    pierwszy_po_zmianie_roku: bool = False
+    #: Początek przyjętego roku obrotowego. Od niego liczy się „drugą połowę roku” pierwszego okresu.
+    #: None = 1 stycznia.
+    poczatek_roku_obrotowego: date | None = None
 
 
 def _ustaw_row_factory(conn: sqlite3.Connection) -> None:
@@ -160,11 +182,22 @@ def _z_wiersza(wiersz: sqlite3.Row) -> OkresObrotowy:
         data_od=date.fromisoformat(str(wiersz["data_od"])),
         data_do=date.fromisoformat(str(wiersz["data_do"])),
         status=status,
+        pierwszy_po_zmianie_roku=wiersz["pierwszy_po_zmianie_roku"] == 1,
+        poczatek_roku_obrotowego=(
+            None
+            if wiersz["poczatek_roku_obrotowego"] is None
+            else date.fromisoformat(str(wiersz["poczatek_roku_obrotowego"]))
+        ),
     )
 
 
 def _dane_otwarcia_okresu(
-    nazwa: str, data_od: date, data_do: date, podstawa: str | None
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    podstawa: str | None,
+    pierwszy_po_zmianie_roku: bool,
+    poczatek_roku_obrotowego: date | None,
 ) -> dict[str, object]:
     """Dziennik otwarcia okresu. Podstawa okresu dłuższego niż 12 miesięcy zostaje w nim jako deklaracja człowieka."""
     dane: dict[str, object] = {
@@ -175,6 +208,10 @@ def _dane_otwarcia_okresu(
     }
     if podstawa is not None:
         dane["podstawa_dluzszego_okresu"] = podstawa
+    if pierwszy_po_zmianie_roku:
+        dane["pierwszy_po_zmianie_roku"] = True
+    if poczatek_roku_obrotowego is not None:
+        dane["poczatek_roku_obrotowego"] = poczatek_roku_obrotowego.isoformat()
     return dane
 
 
@@ -185,6 +222,8 @@ def otworz_okres(
     data_od: date,
     data_do: date,
     podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool = False,
+    poczatek_roku_obrotowego: date | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako PARĘ DAT.
 
@@ -199,14 +238,37 @@ def otworz_okres(
             f"Okres obrotowy „{nazwa}” kończy się ({data_do}) przed swoim "
             f"początkiem ({data_od})."
         )
+    if pierwszy_po_zmianie_roku:
+        najkrocej = koniec_okresu_miesiecy(data_od, 12)
+        najdluzej = koniec_okresu_miesiecy(data_od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
+        if not najkrocej < data_do <= najdluzej:
+            raise KsiegiError(
+                f"Pierwszy okres po zmianie roku obrotowego ma być dłuższy niż dwanaście miesięcy "
+                f"i trwać najwyżej {MAKS_MIESIECY_PO_ZMIANIE_ROKU} miesięcy (art. 3 ust. 1 pkt 9 UoR, "
+                f"art. 8 ust. 3 CIT). Okres „{nazwa}” kończy się {data_do}, a najpóźniej może {najdluzej}.",
+                kod="ksiegi.okres_po_zmianie_dlugosc",
+            )
+    if poczatek_roku_obrotowego is not None and poczatek_roku_obrotowego > data_od:
+        raise KsiegiError(
+            f"Przyjęty rok obrotowy nie może zaczynać się ({poczatek_roku_obrotowego}) po początku "
+            f"okresu „{nazwa}” ({data_od}).",
+            kod="ksiegi.okres_poczatek_roku_po_okresie",
+        )
     with transakcja(conn):
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         cur = conn.execute(
             """
-            INSERT INTO okres_obrotowy (nazwa, data_od, data_do, status)
-            VALUES (?, ?, ?, 'otwarty')
+            INSERT INTO okres_obrotowy (
+                nazwa, data_od, data_do, status, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego
+            ) VALUES (?, ?, ?, 'otwarty', ?, ?)
             """,
-            (nazwa, data_od.isoformat(), data_do.isoformat()),
+            (
+                nazwa,
+                data_od.isoformat(),
+                data_do.isoformat(),
+                1 if pierwszy_po_zmianie_roku else 0,
+                None if poczatek_roku_obrotowego is None else poczatek_roku_obrotowego.isoformat(),
+            ),
         )
         okres_id = db.wymagany_lastrowid(cur)
         core_dziennik.zapisz(
@@ -214,7 +276,9 @@ def otworz_okres(
             operacja="otwarcie_okresu_obrotowego",
             encja="okres_obrotowy",
             encja_id=okres_id,
-            dane_po=_dane_otwarcia_okresu(nazwa, data_od, data_do, podstawa),
+            dane_po=_dane_otwarcia_okresu(
+                nazwa, data_od, data_do, podstawa, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego
+            ),
         )
     return okres_id
 

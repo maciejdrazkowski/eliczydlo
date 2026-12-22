@@ -1952,7 +1952,9 @@ def test_dokonczenie_podane_sprzeczne_z_zapisanymi_odmawia_przed_dekretem(
     assert blad.value.kod == "rejestr_vat.oznaczenia_sprzeczne"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
-    assert conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone() == ("12", 1)
+    # Kod księgowy zmienia `row_factory` tego połączenia na `sqlite3.Row`, a wiersz Row nie jest równy
+    # krotce: porównujemy wartości.
+    assert tuple(conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()) == ("12", 1)
 
 
 def test_dokonczenie_odmawia_gdy_gtu_i_tp_nie_zapisano_przy_wystawieniu(
@@ -2579,9 +2581,10 @@ def test_zakup_w_zlotych_ma_date_operacji_z_wykonania(
 
 
 def _daty_dekretu(conn: sqlite3.Connection, dekret_id: int | None) -> tuple[str, str]:
-    return conn.execute(
+    wiersz = conn.execute(
         "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
     ).fetchone()
+    return (wiersz[0], wiersz[1])
 
 
 def test_dekret_sprzedazy_datuje_operacje_data_sprzedazy(
@@ -2664,6 +2667,27 @@ def test_zadekretowany_zakup_spolki_nie_wisi_jako_niezaksiegowany(
 
     _storno_zakupu(cfg, conn, faktura_id)
     assert _wiersz_zakupu(conn, faktura_id).mozna_zaksiegowac is True
+
+
+def test_pominietego_zakupu_nie_da_sie_zadekretowac(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Kierunek odwrotny do `test_zadekretowanego_zakupu_nie_da_sie_pominac` (C015#4): faktura
+    pominięta decyzją „nie księguję” nie dostaje dekretu ani wiersza rejestru VAT. Bez tej odmowy
+    trafiłaby do ksiąg i do JPK mimo decyzji, a ekran i CSV mówiłyby „pominięta”."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    uslugi_ksef.pomin_fakture_zakupu(
+        cfg, conn, faktura_id, powod="nie księguję", kontekst=kontekst_testowy("pominięcie")
+    )
+
+    with pytest.raises(KsiegiError, match="cofnij-pominiecie") as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+
+    assert blad.value.kod == "ksiegi.faktura_zakupu_pominieta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 1
 
 
 def _wiersz_zakupu(conn: sqlite3.Connection, faktura_id: int) -> ksef_widok.WierszFakturyZakupu:
@@ -2767,7 +2791,7 @@ def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
     )
     zapis_zaplaty = conn.execute(
         "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
-        (zaplata.dekret_id, f"200.{_NIP_ODBIORCY}"),
+        (zaplata.dekret_id, f"210.{_NIP_ODBIORCY}"),
     ).fetchone()[0]
     ksiegi_rozrachunki.rozlicz(
         conn, rozrachunek_id=wynik.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None

@@ -125,6 +125,7 @@ def ustaw_odliczenie(
         )
 
 
+
 def zapisz_dowod(
     conn: sqlite3.Connection,
     *,

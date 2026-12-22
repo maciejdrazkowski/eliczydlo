@@ -176,8 +176,13 @@ def _liczby(wersja: str) -> tuple[int, ...]:
     return tuple(int(czesc) for czesc in wersja.split("."))
 
 
+#: Korzeń schematu z dowolnym prefiksem albo bez niego: `<xsd:schema`, `<xs:schema` i `<schema xmlns="…XMLSchema"`
+#: (CountryCode.xsd z CRD ma korzeń bez prefiksu).
+_KORZEN_SCHEMATU = re.compile(rb"<(?:[\w.-]+:)?schema[\s>]")
+
+
 def wyglada_jako_xsd(bajty: bytes) -> bool:
-    return bajty.lstrip().startswith(b"<?xml") and (b"<xsd:schema" in bajty or b"<xs:schema" in bajty)
+    return bajty.lstrip().startswith(b"<?xml") and _KORZEN_SCHEMATU.search(bajty) is not None
 
 
 def pobierz_xsd(pobierz: Pobieracz, adres: str) -> bytes:

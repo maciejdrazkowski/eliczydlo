@@ -285,8 +285,22 @@ class PrzelacznikPodmiotu(QObject):
             self.przelaczenie_nieudane.emit(e)
             return
 
-        stare_okno = self._okno
         stary_watek = self._watek
+        # Zlecenie w locie wróciłoby do okna, które już nie przyjmuje odpowiedzi (podbita rewizja powłoki),
+        # więc wynik albo błąd zapisu zniknąłby bez śladu. Odmowa z komunikatem zamiast tego: program czeka
+        # na koniec zleceń, a nie je porzuca. Odmowa cofa nagłówek do firmy otwartej, jak odmowa rejestru.
+        if stary_watek.zadan_w_toku() > 0:
+            if self._okno is not None:
+                self._okno.przywroc_podmiot(self._cfg.firma_nip)
+            self.przelaczenie_nieudane.emit(
+                OknoError(
+                    "Trwa odczyt albo zapis w tle. Firmy nie da się przełączyć, dopóki jego wynik nie wróci do ekranu.\n"
+                    "CO ZROBIĆ: poczekaj, aż ekran pokaże wynik, i przełącz firmę ponownie."
+                )
+            )
+            return
+
+        stare_okno = self._okno
 
         # Wątek PRZED oknem: `zatrzymaj` wkłada wartownika na KONIEC
         # kolejki, więc zadania zlecone przed kliknięciem dojeżdżają do
