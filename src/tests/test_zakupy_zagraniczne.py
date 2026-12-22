@@ -656,6 +656,20 @@ def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn
     assert "do odliczenia 2300.00 zł (K_43)" in wynik.opis_vat
 
 
+def test_nieczynny_nabywca_nie_dostaje_pelnego_pojazdu_ani_proporcji_importu_uslug(cfg, conn):
+    # C328#2, art. 88 ust. 4 ustawy o VAT: niezarejestrowany nie odlicza VAT z importu usługi. Należny to
+    # 10 000 zł × 23 % = 2 300 zł (ten sam import co wyżej). Każde prawo inne niż „brak” to odmowa bez wiersza
+    # rejestru i bez faktury w bazie; koszt w KPiR też nie powstaje.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    for odliczenie in ("pelne", "pojazd-50", "proporcja-art90"):
+        with pytest.raises(NieprawidloweDaneError, match="nieczynny") as blad:
+            _dodaj(cfg, conn, _IMPORT_10000, odliczenie=odliczenie)
+        assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+
+
 def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeypatch):
     # Proporcja z art. 90 ust. 4 (zaokrąglona w górę) podana jako 40 %. Naliczony z 2 300 zł:
     # 2 300 × 40 % = 920 zł (art. 90 ust. 2). K_42 zostaje w pełnej wysokości, 10 000 zł.
