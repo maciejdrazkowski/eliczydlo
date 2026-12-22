@@ -35,6 +35,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -1244,8 +1245,6 @@ def test_eksport_rejestru_ma_wnt_z_przemieszczenia_z_kwotami_jpk(cfg_i_baza, tmp
         Decimal("23000.00"),
     )
 
-    from eliczydlo.rejestr_vat import eksport as rv_eksport
-
     miesieczny = rv_eksport.eksportuj_zakup_okres(conn, "2027-05", tmp_path / "zakup-maj.csv")
     assert [w["k_43"] for w in _wiersze_csv(miesieczny)] == ["23000.00"]
 
@@ -1270,6 +1269,71 @@ def test_eksport_bez_nieanulowanego_wnt_nie_ma_pliku_roku(cfg_i_baza):
 
     assert uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn) == []
     assert uslugi_rejestr_vat.eksportuj_zakup(cfg, conn) == []
+
+
+def _suma_csv(wiersze: list[dict[str, str]], kolumna: str) -> Decimal:
+    return sum((Decimal(w[kolumna]) for w in wiersze if w[kolumna]), Decimal("0"))
+
+
+def test_eksport_wdt_z_dowodem_w_terminie_to_k21_w_okresie_obowiazku(cfg_i_baza, tmp_path):
+    """WDT 15.03.2027 ma obowiązek w kwietniu 2027. Dowód 10.05.2027 jest przed terminem 25.05.2027, więc 0 % w kwietniu.
+    Ręcznie: K_21 = 10 000,00 zł. Eksport kwietnia i roku niesie ten wiersz, a suma równa się K_21 JPK za kwiecień."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+    _dowod(conn, "WEW/2027/0001", "2027-05-10")
+
+    kwiecien = _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-04", tmp_path / "kwiecien.csv"))
+    assert [(w["okres"], w["dowod_sprzedazy"], w["k_21"], w["k_19"]) for w in kwiecien] == [
+        ("2027-04", "WEW/2027/0001", "10000.00", "")
+    ]
+    assert _suma_csv(kwiecien, "k_21") == dane.zbierz(conn, "2027-04").k_21 == Decimal("10000.00")
+    assert _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-06", tmp_path / "czerwiec.csv")) == []
+
+    [rocznik] = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+    assert [w["okres"] for w in _wiersze_csv(rocznik)] == ["2027-04"]
+
+
+def test_eksport_wdt_bez_stawki_krajowej_nie_wchodzi_jak_do_jpk(cfg_i_baza, tmp_path):
+    """Bez dowodu i bez stawki WDT nie ma w JPK (pozycja do uzupełnienia), więc nie ma też w eksporcie."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+
+    assert _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-06", tmp_path / "czerwiec.csv")) == []
+    assert len(dane.zbierz(conn, "2027-06").odmowy_pozycji) == 1
+
+
+def test_eksport_wdt_bez_dowodu_ze_stawka_23_to_k19_i_k20_dwa_okresy_dalej(cfg_i_baza, tmp_path):
+    """Bez dowodu kwiecień nie ma 0 %, a dostawa wykazuje się ze stawką krajową w czerwcu (art. 42 ust. 12 pkt 2).
+    Ręcznie: 10 000,00 zł × 23 % = 2 300,00 zł VAT. Eksport kwietnia jest pusty, czerwiec niesie K_19 i K_20 i zgadza się z JPK."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, wartosc="10000,00")
+    uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+    )
+
+    assert _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-04", tmp_path / "kwiecien.csv")) == []
+    czerwiec = _wiersze_csv(rv_eksport.eksportuj_sprzedaz_okres(conn, "2027-06", tmp_path / "czerwiec.csv"))
+    assert [(w["dowod_sprzedazy"], w["k_19"], w["k_20"], w["k_21"]) for w in czerwiec] == [
+        ("WEW/2027/0001", "10000.00", "2300.00", "")
+    ]
+    jpk = dane.zbierz(conn, "2027-06")
+    assert (jpk.k_19, jpk.k_20) == (Decimal("10000.00"), Decimal("2300.00"))
+    assert (_suma_csv(czerwiec, "k_19"), _suma_csv(czerwiec, "k_20")) == (jpk.k_19, jpk.k_20)
+
+
+def test_eksport_rok_z_wdt_wykazanym_dopiero_w_nastepnym_roku_daje_plik_tylko_dla_tego_roku(cfg_i_baza):
+    """WDT 15.11.2027 ma obowiązek w grudniu 2027. Bez dowodu wykazuje się ze stawką krajową w lutym 2028 (grudzień + 2).
+    Rok 2027 nie ma wiersza WDT, więc plik za 2027 nie powstaje. Plik za 2028 niesie K_19 5 000,00 i K_20 1 150,00 (5 000,00 × 23 %)."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-11-15", wartosc="5000,00")
+    uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+    )
+
+    pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+
+    assert [p.name for p in pliki] == ["rejestr-vat-sprzedaz-2028.csv"]
+    assert [(w["okres"], w["k_19"], w["k_20"]) for w in _wiersze_csv(pliki[0])] == [("2028-02", "5000.00", "1150.00")]
 
 
 def _zloz_recznie(conn, rodzaj: str, okres: str) -> None:

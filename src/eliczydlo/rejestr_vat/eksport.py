@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 _POLA_SPRZEDAZ: tuple[str, ...] = (
     "okres", "faktura_sprzedazy_id", "nr_kontrahenta", "nazwa_kontrahenta",
@@ -89,37 +90,85 @@ def _sprzedaz_bez_faktury(conn: sqlite3.Connection, warunek_okresu: str, paramet
     return wiersze
 
 
-def _sprzedaz_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
-    """WDT i WNT z przemieszczeń, które JPK wykazuje w sprzedaży (`jpk.dane`): te same kwoty K_21 albo K_23 i K_24.
-    Anulowane wyłączone, tak jak w JPK."""
-    conn.row_factory = sqlite3.Row
+#: Najdalszy odstęp między okresem powstania obowiązku WDT z przemieszczenia a okresem, w którym dostawa wypada ze
+#: stawką krajową: okres następny po następnym (art. 42 ust. 12 pkt 2 ustawy o VAT). To samo okno czyta
+#: `rejestr_vat.nabycie.wywoz_przemieszczen_do_okresu`, które dla okresu bierze obowiązki od `okres - 5`.
+_OKNO_WYWOZU_MIESIECY = 5
+
+
+def _okres_po(okres: str, miesiecy: int) -> str:
+    indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 + miesiecy
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
+
+
+def _okresy_roku(rok: int) -> list[str]:
+    return [f"{rok}-{miesiac:02d}" for miesiac in range(1, 13)]
+
+
+def _wdt_przemieszczen_w_okresie(conn: sqlite3.Connection, okres: str) -> list[dict[str, object]]:
+    """WDT z przemieszczeń wykazane w `okres` tak jak w `jpk.dane`: ta sama funkcja, z tym samym `kwartalny`
+    (`okres_kwartalny` tego okresu). Pole K_21 niesie dostawę z dowodem w terminie, a K_15 do K_20 dostawę ze stawką
+    krajową w późniejszym okresie. Odmowy (WDT bez stawki krajowej) nie wchodzą, tak jak nie wchodzą do JPK."""
+    wiersze, _odmowy = rv_nabycie.wywoz_przemieszczen_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    )
+    return [
+        {pole: None for pole in _POLA_SPRZEDAZ}
+        | {
+            "okres": okres,
+            "nr_kontrahenta": "BRAK",
+            "nazwa_kontrahenta": f"Przemieszczenie własnego towaru do {p['kraj']}",
+            "dowod_sprzedazy": p["dowod_sprzedazy"],
+            "data_wystawienia": p["data_przemieszczenia"],
+            "typ_dokumentu": "WEW",
+            "tp": 0,
+        }
+        | kwoty
+        for p, kwoty in wiersze
+    ]
+
+
+def _sprzedaz_wdt_przemieszczen(conn: sqlite3.Connection, okresy: Sequence[str]) -> list[dict[str, object]]:
     wiersze: list[dict[str, object]] = []
-    for p in conn.execute(
-        f"SELECT * FROM rejestr_vat_przemieszczenie WHERE okres {warunek_okresu} "
-        "AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
-        (parametr,),
-    ).fetchall():
-        wdt = p["rodzaj"] == "wdt"
-        wiersze.append(
-            {pole: None for pole in _POLA_SPRZEDAZ}
-            | {
-                "okres": p["okres"],
-                "nr_kontrahenta": "BRAK",
-                "nazwa_kontrahenta": (
-                    f"Przemieszczenie własnego towaru do {p['kraj']}"
-                    if wdt
-                    else f"Przemieszczenie własnego towaru z {p['kraj']}"
-                ),
-                "dowod_sprzedazy": p["dowod_sprzedazy"],
-                "data_wystawienia": p["data_przemieszczenia"],
-                "typ_dokumentu": "WEW",
-                "tp": 0,
-                "k_21": p["k_21"] if wdt else None,
-                "k_23": None if wdt else p["k_23"],
-                "k_24": None if wdt else p["k_24"],
-            }
-        )
+    for okres in okresy:
+        wiersze.extend(_wdt_przemieszczen_w_okresie(conn, okres))
     return wiersze
+
+
+def lata_wdt_przemieszczen(conn: sqlite3.Connection) -> set[int]:
+    """Lata, w których eksport sprzedaży niesie WDT z przemieszczenia. Dostawa bez dowodu wykazuje się ze stawką
+    krajową w okresie późniejszym niż obowiązek (dwa miesiące, a przy kwartale następny kwartał), więc sprawdzają
+    się okresy od obowiązku do `_OKNO_WYWOZU_MIESIECY` miesięcy po nim. Rok liczy się tylko wtedy, gdy funkcja wykazania
+    daje w nim choć jedną pozycję, więc nie powstaje pusty plik."""
+    obowiazki = conn.execute(
+        "SELECT DISTINCT okres FROM rejestr_vat_przemieszczenie WHERE rodzaj = 'wdt' AND anulowany_powod IS NULL"
+    ).fetchall()
+    kandydaci = {_okres_po(o[0], n) for o in obowiazki for n in range(_OKNO_WYWOZU_MIESIECY + 1)}
+    return {int(okres[:4]) for okres in kandydaci if _wdt_przemieszczen_w_okresie(conn, okres)}
+
+
+def _sprzedaz_wnt_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """WNT z przemieszczeń, które JPK wykazuje w sprzedaży (`jpk.dane`): K_23 i K_24. Anulowane wyłączone, tak jak w JPK."""
+    conn.row_factory = sqlite3.Row
+    return [
+        {pole: None for pole in _POLA_SPRZEDAZ}
+        | {
+            "okres": p["okres"],
+            "nr_kontrahenta": "BRAK",
+            "nazwa_kontrahenta": f"Przemieszczenie własnego towaru z {p['kraj']}",
+            "dowod_sprzedazy": p["dowod_sprzedazy"],
+            "data_wystawienia": p["data_przemieszczenia"],
+            "typ_dokumentu": "WEW",
+            "tp": 0,
+            "k_23": p["k_23"],
+            "k_24": p["k_24"],
+        }
+        for p in conn.execute(
+            f"SELECT * FROM rejestr_vat_przemieszczenie WHERE okres {warunek_okresu} "
+            "AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
+            (parametr,),
+        ).fetchall()
+    ]
 
 
 def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
@@ -133,25 +182,28 @@ def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: 
     ]
 
 
-def _sprzedaz_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
-    """Faktury, potem RO i WEW tego samego okresu. Sortowanie po okresie jest stabilne, więc
-    dopisane wiersze stoją za fakturami miesiąca, a bez nich wynik jest jak dotąd."""
+def _sprzedaz_razem(
+    conn: sqlite3.Connection, okresy: Sequence[str], warunek_okresu: str, parametr: str
+) -> list[dict[str, object]]:
+    """Faktury, potem RO i WEW, WDT z przemieszczeń wykazane w `okresy` i WNT z przemieszczeń tego samego okresu.
+    Sortowanie po okresie jest stabilne, więc wiersze jednego okresu stoją w kolejności tych grup."""
     wiersze = (
         _sprzedaz_z_faktur(conn, warunek_okresu, parametr)
         + _sprzedaz_bez_faktury(conn, warunek_okresu, parametr)
-        + _sprzedaz_przemieszczen(conn, warunek_okresu, parametr)
+        + _sprzedaz_wdt_przemieszczen(conn, okresy)
+        + _sprzedaz_wnt_przemieszczen(conn, warunek_okresu, parametr)
     )
     return sorted(wiersze, key=lambda w: str(w["okres"]))
 
 
 def eksportuj_sprzedaz(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
-    return _eksportuj(_sprzedaz_razem(conn, "LIKE ?", f"{rok}-%"), _POLA_SPRZEDAZ, sciezka)
+    return _eksportuj(_sprzedaz_razem(conn, _okresy_roku(rok), "LIKE ?", f"{rok}-%"), _POLA_SPRZEDAZ, sciezka)
 
 
 def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
     """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej.
     Kolumny i porządek identyczne jak w eksportzie rocznym."""
-    return _eksportuj(_sprzedaz_razem(conn, "= ?", okres), _POLA_SPRZEDAZ, sciezka)
+    return _eksportuj(_sprzedaz_razem(conn, [okres], "= ?", okres), _POLA_SPRZEDAZ, sciezka)
 
 
 def _zakup_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:

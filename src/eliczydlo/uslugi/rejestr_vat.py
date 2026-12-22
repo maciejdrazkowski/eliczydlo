@@ -58,13 +58,16 @@ def _lata_przemieszczen(conn: sqlite3.Connection, warunek: str) -> set[int]:
 
 
 def _lata_sprzedazy(conn: sqlite3.Connection) -> list[int]:
-    """Lata eksportu sprzedazy: faktury, raporty kasy (RO), dokumenty WEW i WDT/WNT z przemieszczeń, tak jak w JPK."""
+    """Lata eksportu sprzedazy: faktury, raporty kasy (RO), dokumenty WEW, WNT z przemieszczeń i WDT z przemieszczeń
+    w okresie, w którym JPK je wykazuje (po stawce krajowej to okres późniejszy niż obowiązek)."""
     lata = {
         rok
         for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
         for rok in _lata_w_rejestrze(conn, tabela)
     }
-    return sorted(lata | _lata_przemieszczen(conn, "rodzaj IN ('wdt', 'wnt')"))
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt'") | rv_eksport.lata_wdt_przemieszczen(conn))
 
 
 def _lata_zakupu(conn: sqlite3.Connection) -> list[int]:
