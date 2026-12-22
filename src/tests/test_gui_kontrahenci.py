@@ -1388,13 +1388,36 @@ def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPLATA_BEZ_RACHUNKU, timeout=5000):
         ekran._przycisk_zaplata.click()
 
-    assert komunikaty == ["Zapisano zapłatę bez rachunku 18450,00 zł."]
+    # Potwierdzenie mówi, za którą fakturę poszła zapłata, i pola zapisu są puste, więc drugi klik nic nie dopisze.
+    numer = ekran._pozycje_do_zaplaty[0].numer_faktury
+    assert komunikaty == [f"Zapisano zapłatę bez rachunku 18450,00 zł za fakturę {numer}."]
+    assert ekran._pole_kwota_zaplaty.text() == ""
+    assert ekran._data_zaplaty.wartosc() is None
     qtbot.waitUntil(lambda: "o 18450,00 zł" in ekran._werdykt_kosztu.text(), timeout=5000)
 
     assert _z_dysku(
         sciezka_bazy,
         lambda c: c.execute("SELECT faktura_zakupu_id, kwota FROM zaplata_bez_rachunku").fetchall(),
     ) == [(id_faktury, "18450.00")]
+
+
+def test_zmiana_zaznaczenia_czysci_pola_zapisu_zaplaty(qtbot, watek_gotowy, pomost_zadan):
+    """Kwota i data wpisane przy jednej fakturze nie przechodzą na inną po zmianie zaznaczenia: inaczej
+    zapłata 18 450,00 zł z 24.10 trafiłaby do faktury, której nikt nie wybrał."""
+    cfg, watek = watek_gotowy
+    _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_kwota_zaplaty.setText("18450,00")
+    ekran._data_zaplaty.setDate(QDate(2026, 10, 24))
+    ekran._tabela_do_zaplaty.clearSelection()
+
+    assert ekran._pole_kwota_zaplaty.text() == ""
+    assert ekran._data_zaplaty.wartosc() is None
+    assert ekran._zaznaczona_pozycja() is None
 
 
 def test_zaplata_z_zla_kwota_pokazuje_blad_i_nic_nie_zapisuje(

@@ -311,6 +311,8 @@ class EkranKontrahenci(QWidget):
         #: co wiersze — zaznaczenie wiersza musi dać dostęp do NIP-u i id
         #: faktury, a tych nie wolno odczytywać z powrotem z komórek.
         self._pozycje_do_zaplaty: list = []
+        #: Numer faktury, za którą poszedł zapis zapłaty gotówką: potwierdzenie pokazuje ją, a nie zaznaczenie.
+        self._faktura_zapisu_zaplaty = ""
 
         self._tabela_do_zaplaty = QTableWidget(0, len(_KOLUMNY_DO_ZAPLATY))
         self._tabela_do_zaplaty.setHorizontalHeaderLabels(_KOLUMNY_DO_ZAPLATY)
@@ -319,6 +321,8 @@ class EkranKontrahenci(QWidget):
         self._tabela_do_zaplaty.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
+        # Zmiana zaznaczenia zmienia fakturę, za którą poszedłby zapis: pola z poprzedniej zostają puste.
+        self._tabela_do_zaplaty.itemSelectionChanged.connect(self._wyczysc_pola_faktury)
         self._tabela_do_zaplaty.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
@@ -610,14 +614,17 @@ class EkranKontrahenci(QWidget):
                 "Zawiadomienie ZAW-NR",
                 "Zapisano złożenie ZAW-NR dla rachunku dostawcy.",
             )
+            self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
         elif id_polecenia == _POL_ZAPLATA_BEZ_RACHUNKU:
             self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Zapłata bez rachunku",
-                f"Zapisano zapłatę bez rachunku {formatuj_kwote(wynik)} zł.",  # type: ignore[arg-type]
+                f"Zapisano zapłatę bez rachunku {formatuj_kwote(wynik)} zł za fakturę "  # type: ignore[arg-type]
+                f"{self._faktura_zapisu_zaplaty}.",
             )
+            self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
         elif id_polecenia == _POL_IDENTYFIKATOR_ZBIORCZY:
             self._ustaw_zajety(False)
@@ -841,6 +848,8 @@ class EkranKontrahenci(QWidget):
                 )
         self._etykieta_zbiorcze.setText("\n".join(zbiorcze.values()))
         self._tabela_do_zaplaty.setRowCount(len(self._pozycje_do_zaplaty))
+        # Po przebudowie listy stare zaznaczenie wskazywałoby inną fakturę na tym samym numerze wiersza.
+        self._tabela_do_zaplaty.clearSelection()
         for nr, platnosc in enumerate(self._platnosci_do_zaplaty):
             pozycja = platnosc.faktura
             komorki = (
@@ -864,8 +873,8 @@ class EkranKontrahenci(QWidget):
             self._werdykt_do_zaplaty.setText("")
 
     def _sprawdz_rachunek(self) -> None:
-        wiersz = self._tabela_do_zaplaty.currentRow()
-        if wiersz < 0 or wiersz >= len(self._pozycje_do_zaplaty):
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
             QMessageBox.warning(
                 self,
                 "Nie wybrano faktury",
@@ -882,7 +891,6 @@ class EkranKontrahenci(QWidget):
             )
             return
 
-        pozycja = self._pozycje_do_zaplaty[wiersz]
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -899,10 +907,22 @@ class EkranKontrahenci(QWidget):
         )
 
     def _zaznaczona_pozycja(self):
-        wiersz = self._tabela_do_zaplaty.currentRow()
-        if wiersz < 0 or wiersz >= len(self._pozycje_do_zaplaty):
+        """Jedyna zaznaczona faktura z listy „Do zapłaty”, albo `None`. Bieżący wiersz to nie zaznaczenie, a przy
+        kilku zaznaczonych nie wiadomo, o którą fakturę chodzi, więc program nie wybiera za użytkownika."""
+        wiersze = {indeks.row() for indeks in self._tabela_do_zaplaty.selectionModel().selectedRows()}
+        if len(wiersze) != 1:
+            return None
+        (wiersz,) = wiersze
+        if wiersz >= len(self._pozycje_do_zaplaty):
             return None
         return self._pozycje_do_zaplaty[wiersz]
+
+    def _wyczysc_pola_faktury(self) -> None:
+        """Pola zapisów dotyczą jednej faktury: po zapisie albo zmianie zaznaczenia nie mogą przejść na inną."""
+        self._pole_rachunek.clear()
+        self._data_zaw_nr.wyczysc()
+        self._pole_kwota_zaplaty.clear()
+        self._data_zaplaty.wyczysc()
 
     def _zapisz_zaw_nr(self) -> None:
         pozycja = self._zaznaczona_pozycja()
@@ -950,6 +970,7 @@ class EkranKontrahenci(QWidget):
         if dzien is None:
             QMessageBox.warning(self, "Brak daty", "Wybierz datę zapłaty gotówką.")
             return
+        self._faktura_zapisu_zaplaty = pozycja.numer_faktury
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
