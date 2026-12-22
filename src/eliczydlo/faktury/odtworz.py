@@ -813,6 +813,22 @@ def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     ]
 
 
+def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool | None:
+    """Czy dostawca wystawił fakturę zakupu na metodzie kasowej (art. 21 ust. 1 ustawy o VAT): `P_16` w XML FA(3).
+    `True` dla 1, `False` dla 2. `None`, gdy faktury nie ma XML (spoza KSeF), plik nie istnieje, nie czyta się jako
+    FA(3) albo `P_16` ma inną wartość. Wtedy program nie wie i nie zgaduje. Brak wiersza faktury to `ValueError`."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz[0] or not Path(wiersz[0]).is_file():
+        return None
+    try:
+        fa = _fa_z_dokumentu(Path(wiersz[0]), f"faktury zakupu #{faktura_zakupu_id}", "metody kasowej")
+    except ValueError:
+        return None
+    return {"1": True, "2": False}.get(_tekst_opcjonalny(fa, "f:Adnotacje/f:P_16") or "")
+
+
 def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
     """Element `Fa` z pliku FA(3). `cel` to czego szukamy, dla komunikatu o braku pliku."""
     if not sciezka.is_file():

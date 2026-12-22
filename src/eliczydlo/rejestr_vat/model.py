@@ -918,6 +918,9 @@ def _odmow_przy_sprzecznym_wierszu(
     srodek_trwaly: bool,
     oczekiwane_k: dict[str, Decimal | None],
     podstawa_czesciowego: str | None,
+    *,
+    kasowa: bool,
+    dostawca_kasowy: bool,
 ) -> None:
     """Wiersz rejestru VAT zakupu już istnieje, a JPK i KPiR liczą z jego prawa, proporcji, znacznika
     środka trwałego i kwot K. Sprzeczny argument to odmowa: samo zwrócenie id cicho zostawiałoby 222 i K_43
@@ -936,10 +939,14 @@ def _odmow_przy_sprzecznym_wierszu(
         f"Faktura zakupu id={faktura_zakupu_id} ma już wiersz rejestru VAT zakupu: prawo "
         f"{wiersz['prawo_do_odliczenia']!r}, proporcja "
         f"{'brak' if proporcja_w_wierszu is None else proporcja_w_wierszu}, środek trwały "
-        f"{'tak' if srodek_w_wierszu else 'nie'}, źródło {wiersz['podstawa_czesciowego'] or 'brak'}. "
+        f"{'tak' if srodek_w_wierszu else 'nie'}, źródło {wiersz['podstawa_czesciowego'] or 'brak'}, "
+        f"metoda kasowa {'tak' if wiersz['kasowa'] else 'nie'}, DokumentZakupu MK "
+        f"{'tak' if wiersz['dokument_zakupu'] == 'MK' else 'nie'}. "
         f"Podano: prawo {prawo_do_odliczenia!r}, proporcja "
         f"{'brak' if proporcja is None else proporcja}, środek trwały "
-        f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}.{uwaga_o_kwotach} "
+        f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}, "
+        f"metoda kasowa {'tak' if kasowa else 'nie'}, DokumentZakupu MK {'tak' if dostawca_kasowy else 'nie'}."
+        f"{uwaga_o_kwotach} "
         "Program nie nadpisuje wiersza rejestru, więc nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić "
         "wiersz, podaj prawo, proporcję, środek trwały i źródło jak w wierszu. Wiersz bez źródła (sprzed "
         "migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup NR --podstawa ŹRÓDŁO`. "
@@ -961,8 +968,13 @@ def _wiersz_zgodny(
     srodek_trwaly: bool,
     oczekiwane_k: dict[str, Decimal | None],
     podstawa_czesciowego: str | None,
+    *,
+    kasowa: bool,
+    dostawca_kasowy: bool,
 ) -> bool:
-    """Czy istniejący wiersz niesie to samo prawo i te same K_40..K_43, co wyliczy zasilenie teraz.
+    """Czy istniejący wiersz niesie to samo prawo i te same K_40..K_43, co wyliczy zasilenie teraz, a także tą samą
+    metodę kasową i ten sam DokumentZakupu MK. Wiersz zakupu od dostawcy kasowego sprzed tej zmiany ma kasowa = 0 albo bez MK,
+    więc odmawia, zamiast przejść po cichu.
 
     Kwoty liczą się tak samo jak prawo: po stornie zaliczka zmienia netto i VAT bez zmiany prawa,
     a wiersz ze starą kwotą odliczyłby VAT dwa razy."""
@@ -975,6 +987,8 @@ def _wiersz_zgodny(
         and bool(wiersz["srodek_trwaly"]) == srodek_trwaly
         and all(_kwota_z_wiersza(wiersz[kolumna]) == kwota for kolumna, kwota in oczekiwane_k.items())
         and wiersz["podstawa_czesciowego"] == podstawa_czesciowego
+        and bool(wiersz["kasowa"]) == kasowa
+        and (wiersz["dokument_zakupu"] == "MK") == dostawca_kasowy
     )
 
 
@@ -983,6 +997,31 @@ def _faktura_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3
     if faktura is None:
         raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
     return faktura
+
+
+def _dostawca_na_metodzie_kasowej(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, dokument_zakupu: DokumentZakupu | None
+) -> bool:
+    """Czy dostawca wystawił fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), więc nabywca wykazuje ją
+    jako MK. Źródłem jest `P_16` = 1 w XML z KSeF. Faktura spoza KSeF nie ma XML, więc odpowiedź daje tylko
+    wołający: `dokument_zakupu='MK'`. Gdy XML nie daje się odczytać, odpowiedzi nie ma i program przyjmuje "nie"
+    jak dotychczas, bo nie zgaduje MK. Sprzeczne podanie (MK przy `P_16` = 2, inny dowód przy `P_16` = 1) to odmowa."""
+    p16 = faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id)
+    if dokument_zakupu == "MK":
+        if p16 is False:
+            raise VatJpkError(
+                f"Faktura zakupu id={faktura_zakupu_id} ma w XML P_16 = 2 (dostawca nie rozlicza się metodą kasową), "
+                "a podano DokumentZakupu MK. Program nie wybiera, która odpowiedź jest prawdziwa.",
+                kod="rejestr_vat.mk_sprzeczne_z_xml",
+            )
+        return True
+    if p16 is True and dokument_zakupu is not None:
+        raise VatJpkError(
+            f"Faktura zakupu id={faktura_zakupu_id} ma w XML P_16 = 1 (dostawca na metodzie kasowej), "
+            f"a podano DokumentZakupu {dokument_zakupu}. Zakup od dostawcy kasowego niesie MK.",
+            kod="rejestr_vat.mk_sprzeczne_z_xml",
+        )
+    return p16 is True
 
 
 def _kwoty_pln_wiersza(
@@ -1128,11 +1167,14 @@ def _popraw_wiersz_po_stornie(
     srodek_trwaly: bool,
     kwoty_pln: tuple[Decimal, Decimal] | None,
     podstawa_czesciowego: str | None,
+    kasowa: bool,
+    dostawca_kasowy: bool,
 ) -> None:
-    """Nowe prawo, proporcja, źródło proporcji i znacznik środka trwałego w wierszu zakupu, którego dekret stornowano.
+    """Nowe prawo, proporcja, źródło proporcji, znacznik środka trwałego, metoda kasowa i MK w wierszu zakupu, którego dekret stornowano.
 
     Storno zostawia wiersz, bo JPK może już pójść, więc jedyną drogą jest ponowne zadekretowanie:
-    ta sama faktura, z poprawnym prawem. Okres, data wpływu i metoda kasowa wiersza zostają. Pary
+    ta sama faktura, z poprawnym prawem. Okres i data wpływu zostają, a metoda kasowa i DokumentZakupu MK idą z tej
+    samej reguły co zasilenie (zmiana dostawcy na metodzie kasowej nie może zostać w wierszu sprzed poprawki). Pary
     K_40/K_41 i K_42/K_43 są wzajemnie wyłączne, więc druga para idzie na puste, inaczej VAT był by
     w K_41 i K_43 naraz. Udział pojazdu z poprzedniego wyboru (`udzial_pojazdu`) znika, bo należał do
     poprzedniego prawa, a dekret go nie podaje. Zmiana zostawia ślad w dzienniku z wartościami przed i po."""
@@ -1143,6 +1185,8 @@ def _popraw_wiersz_po_stornie(
         for kolumna, kwota in _kolumny_k_zakupu(netto, vat, prawo_do_odliczenia, proporcja, srodek_trwaly).items()
     }
     proporcja_tekst = None if proporcja is None else str(proporcja)
+    # DokumentZakupu MK tylko od dostawcy na metodzie kasowej; inny dowód z wołania zostaje, jak w zasileniu.
+    dokument = "MK" if dostawca_kasowy else (None if wiersz["dokument_zakupu"] == "MK" else wiersz["dokument_zakupu"])
     przed = {
         "prawo_do_odliczenia": wiersz["prawo_do_odliczenia"],
         "proporcja_odliczenia": wiersz["proporcja_odliczenia"],
@@ -1153,16 +1197,21 @@ def _popraw_wiersz_po_stornie(
         "k_41": wiersz["k_41"],
         "k_42": wiersz["k_42"],
         "k_43": wiersz["k_43"],
+        "kasowa": bool(wiersz["kasowa"]),
+        "dokument_zakupu": wiersz["dokument_zakupu"],
     }
     conn.execute(
         "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
-        "podstawa_czesciowego = ?, udzial_pojazdu = NULL, srodek_trwaly = ?, k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? "
+        "podstawa_czesciowego = ?, udzial_pojazdu = NULL, srodek_trwaly = ?, kasowa = ?, dokument_zakupu = ?, "
+        "k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? "
         "WHERE id = ?",
         (
             prawo_do_odliczenia,
             proporcja_tekst,
             podstawa_czesciowego,
             1 if srodek_trwaly else 0,
+            1 if kasowa else 0,
+            dokument,
             kolumny["k_40"],
             kolumny["k_41"],
             kolumny["k_42"],
@@ -1186,6 +1235,8 @@ def _popraw_wiersz_po_stornie(
             "k_41": kolumny["k_41"],
             "k_42": kolumny["k_42"],
             "k_43": kolumny["k_43"],
+            "kasowa": kasowa,
+            "dokument_zakupu": dokument,
         },
     )
 
@@ -1326,6 +1377,12 @@ def zasilanie_zakup(
     księgi handlowej). Bez nich rejestr sam przelicza faktury w walucie kursem VAT
     (`kwoty_zakupu_pln`, art. 31a) i bez kursu odmawia, zanim cokolwiek zapisze.
 
+    Metoda kasowa (art. 21 ust. 1 i art. 86 ust. 10e ustawy o VAT): wiersz ma `kasowa = 1`, gdy rozlicza się nabywca
+    na metodzie kasowej (profil) albo dostawca wystawił fakturę na metodzie kasowej (`P_16` = 1 w XML z KSeF, a dla
+    faktury spoza KSeF `dokument_zakupu='MK'` podany przez wołającego). Tylko dostawca na metodzie kasowej daje
+    `DokumentZakupu` MK; zakup nabywcy z fakturą od zwykłego dostawcy idzie bez MK. Kasowy wiersz odlicza się częściami
+    z zapłat (`podatki.vat_kasowy.zakupy_okresu`). Gdy XML nie daje się odczytać, program nie zgaduje MK.
+
     Zwraca `None` (bez zapisu), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` (syntetyczna faktura testowa z
     api-test.ksef.mf.gov.pl — analogicznie do `kpir.model.zaksieguj_fakture_zakupu`).
@@ -1350,11 +1407,33 @@ def zasilanie_zakup(
             (faktura_zakupu_id,),
         ).fetchone()
         faktura = _faktura_zakupu(conn, faktura_zakupu_id)
+        if istniejacy is None and faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
+            return None
+        dostawca_kasowy = _dostawca_na_metodzie_kasowej(conn, faktura_zakupu_id, dokument_zakupu)
+        dokument = "MK" if dostawca_kasowy else dokument_zakupu
+        # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF
+        # (data_nadania_numeru, art. 106na ust. 3 ustawy o VAT), a nie moment
+        # przyjęcia faktury do systemu. Okres odliczenia to późniejszy z miesiąca
+        # wpływu i miesiąca wykonania (art. 86 ust. 10 i 10b pkt 1). Art. 86 ust. 11
+        # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
+        # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
+        # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
+        dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
+        # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
+        kasowy_nabywca = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
+        kasowa = kasowy_nabywca or dostawca_kasowy
         if istniejacy is not None:
             netto, vat = _kwoty_pln_wiersza(conn, faktura, kwoty_pln)
             oczekiwane_k = _kolumny_k_zakupu(netto, vat, prawo_do_odliczenia, proporcja, srodek_trwaly)
             if _wiersz_zgodny(
-                istniejacy, prawo_do_odliczenia, proporcja, srodek_trwaly, oczekiwane_k, podstawa_czesciowego
+                istniejacy,
+                prawo_do_odliczenia,
+                proporcja,
+                srodek_trwaly,
+                oczekiwane_k,
+                podstawa_czesciowego,
+                kasowa=kasowa,
+                dostawca_kasowy=dostawca_kasowy,
             ):
                 return istniejacy["id"]
             if not po_stornie:
@@ -1366,6 +1445,8 @@ def zasilanie_zakup(
                     srodek_trwaly,
                     oczekiwane_k,
                     podstawa_czesciowego,
+                    kasowa=kasowa,
+                    dostawca_kasowy=dostawca_kasowy,
                 )
             _popraw_wiersz_po_stornie(
                 conn,
@@ -1376,11 +1457,10 @@ def zasilanie_zakup(
                 srodek_trwaly=srodek_trwaly,
                 kwoty_pln=kwoty_pln,
                 podstawa_czesciowego=podstawa_czesciowego,
+                kasowa=kasowa,
+                dostawca_kasowy=dostawca_kasowy,
             )
             return istniejacy["id"]
-
-        if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
-            return None
 
         # faktura_zakupu.netto/vat to TEXT (Decimal) od migracji 0009 — do
         # wcześniej były REAL, co przeciekałoby jako "1000.0" zamiast "1000.00"
@@ -1391,23 +1471,13 @@ def zasilanie_zakup(
 
         kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
 
-        # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF
-        # (data_nadania_numeru, art. 106na ust. 3 ustawy o VAT), a nie moment
-        # przyjęcia faktury do systemu. Okres odliczenia to późniejszy z miesiąca
-        # wpływu i miesiąca wykonania (art. 86 ust. 10 i 10b pkt 1). Art. 86 ust. 11
-        # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
-        # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
-        # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
-        dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
-
-        # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).
         # Przeliczenie zapłat na złote wymagałoby kursu z dnia zapłaty, którego program nie zna.
-        kasowy = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
-        if kasowy and faktura["waluta"] != "PLN":
+        if kasowa and faktura["waluta"] != "PLN":
+            kto = "dostawca rozlicza się" if dostawca_kasowy else "nabywca rozlicza się"
             raise VatJpkError(
-                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a dostawca "
-                "rozlicza się w metodzie kasowej. Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
+                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a {kto} "
+                "w metodzie kasowej. Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
                 "nie jest znany, więc wpis zakupu nie powstaje.",
                 kod="rejestr_vat.kasowy_zakup_waluta",
             )
@@ -1430,13 +1500,13 @@ def zasilanie_zakup(
                 dzien_wplywu.isoformat(),
                 faktura["nr_ksef"],
                 0,
-                dokument_zakupu,
+                dokument,
                 1 if imp else 0,
                 prawo_do_odliczenia,
                 str(proporcja) if proporcja is not None else None,
                 podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
-                1 if kasowy else 0,
+                1 if kasowa else 0,
                 str(k_netto) if k_netto is not None else None,
                 str(k_vat) if k_vat is not None else None,
             ),
