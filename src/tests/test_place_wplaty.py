@@ -916,17 +916,23 @@ def test_jdg_zaksiegowana_wplata_nie_idzie_do_kosza_i_zapis_nie_dubluje_kol15(
 
 
 def test_jdg_rata_okresu_nie_idzie_do_kosza_gdy_inna_rata_ma_wpis_kpir(jdg_z_pracownica_5000):
-    """G-F11-1/3, JDG: pierwsza rata przed terminem nie ma wpisu KPiR (częściowa). Druga domyka
-    należność i niesie kol. 15 za całość. Usunięcie pierwszej raty odmawia, bo zostawiłoby pełny
-    koszt w KPiR przy niepełnej zapłacie. Ręcznie: należność i kol. 15 = 1024,00 zł; rata 500,00 zł,
-    druga rata 524,00 zł."""
+    """G-F11-1/3, JDG: pierwsza rata przed terminem (20.01.2027) nie ma wpisu KPiR (częściowa).
+    Druga, w terminie, domyka należność i niesie kol. 15 za całość. Usunięcie pierwszej raty odmawia,
+    bo zostawiłoby pełny koszt w KPiR przy niepełnej zapłacie.
+    Należność (IX.02 z pliku DRA) jest od składek właściciela też, więc nie równa się kol. 15.
+    Kol. 15 liczy się ręcznie z narzutów płatnika: 488,00 + 325,00 + 83,50 + 122,50 + 5,00 = 1024,00 zł.
+    """
     cfg, conn = jdg_z_pracownica_5000
     nalezne = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 20)).do_zaplaty
-    assert nalezne == Decimal("1024.00")
+    assert nalezne > Decimal("500")
     pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="500,00")
     assert pierwsza.kpir_wpis_id is None
     druga = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=str(nalezne - Decimal("500")))
     assert druga.kpir_wpis_id is not None
+    kol15 = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (druga.kpir_wpis_id,)
+    ).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1024.00")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_podatki.usun_wplate(
