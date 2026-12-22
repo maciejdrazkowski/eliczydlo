@@ -495,7 +495,15 @@ def test_zeznanie_z_laptopa_idzie_na_serwer_jako_bajty_a_kwota_nie_trafia_do_log
     # Kwota autoryzująca nie zostaje w logu okna ani w opisie zlecenia.
     assert _KWOTA not in caplog.text
     assert all(_KWOTA not in str(w.getMessage()) for w in caplog.records)
-    assert _KWOTA not in str(wyslanie[3].get("sha256")) and "kwota_przychodu" in wyslanie[3]
+    assert "kwota_przychodu" in wyslanie[3]
+    # Opis zlecenia idzie na serwer jako `powod` i trafia do `Kontekst.reason`, czyli do dziennika serwera.
+    assert okno.lacze.powody[-1] and _KWOTA not in okno.lacze.powody[-1]
+    conn_serwera = okno.lacze._otworz_serwer()
+    try:
+        slady = [w[0] or "" for w in conn_serwera.execute("SELECT reason FROM dziennik_zdarzen").fetchall()]
+    finally:
+        conn_serwera.close()
+    assert all(_KWOTA not in slad for slad in slady)
 
 
 # --- kopie zapasowe -----------------------------------------------------------

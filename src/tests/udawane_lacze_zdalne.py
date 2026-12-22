@@ -120,6 +120,8 @@ class UdawaneLacze:
         self.sciezka_bazy = sciezka_bazy
         self.rozlaczone = False
         self.wywolania: list[tuple[str, str, tuple[Any, ...], Mapping[str, Any], bool]] = []
+        #: `powod` każdego wywołania, w tej samej kolejności co `wywolania` (ślad w `Kontekst.reason`).
+        self.powody: list[str] = []
         self.pobrania_kopii = 0
         #: Klient HTTP testu (atrapa KSeF, bramki, białej listy), którego serwer
         #: testowy używa za klienta z poświadczeniami serwera; ustawiany przez
@@ -189,6 +191,7 @@ class UdawaneLacze:
         )
         argumenty = tuple(argumenty)
         self.wywolania.append((podmiot, nazwa, argumenty, nazwane, potwierdzenie))
+        self.powody.append(powod)
         command_id = command_id or str(uuid.uuid4())
         nierozstrzygnij = self.nierozstrzygnij if rodzaj == "zapis" else None
         self.nierozstrzygnij = None if rodzaj == "zapis" else self.nierozstrzygnij
