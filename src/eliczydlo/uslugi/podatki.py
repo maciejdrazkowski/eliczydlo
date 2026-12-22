@@ -4966,7 +4966,7 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
             f"Małżonek: {'PESEL' if m.rodzaj_identyfikatora == 'pesel' else 'NIP'} {m.identyfikator}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
             f"zaliczka pobrana {m.zaliczka_pobrana} zł, składki społeczne "
             f"{'brak wpisu' if m.skladki_spoleczne is None else str(m.skladki_spoleczne) + ' zł'}, "
-            f"spósob zaliczek {m.sposob_zaliczek or 'brak wpisu'}"
+            f"sposób zaliczek {m.sposob_zaliczek or 'brak wpisu'}"
         )
     linie.append(f"Stan cywilny: {dane.stan_cywilny or 'brak wpisu'}.")
     if dane.malzonek_osobno is not None:
