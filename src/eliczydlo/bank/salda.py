@@ -93,12 +93,13 @@ def kwota_z_waluta(kwota: Decimal, waluta: str | None) -> str:
 
 def wyciagi(conn: sqlite3.Connection) -> tuple[WyciagZBazy, ...]:
     """Wszystkie wyciągi z bazy w kolejności (rachunek, data zamknięcia, id)
-    — tej samej, którą liczy ciąg sald."""
+    — tej samej, którą liczy ciąg sald. Waluta NIE wchodzi do sortowania: wyciąg bez waluty (sprzed migracji 0354)
+    musi stać w dacie między wyciągami tego rachunku w złotych, inaczej ciąg zerwie się na każdej aktualizacji."""
     rows = conn.execute(
         """
         SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia, waluta
         FROM bank_wyciag
-        ORDER BY rachunek_wlasny, COALESCE(waluta, ''), COALESCE(data_zamkniecia, data_otwarcia), id
+        ORDER BY rachunek_wlasny, COALESCE(data_zamkniecia, data_otwarcia), id
         """
     ).fetchall()
     return tuple(
@@ -120,6 +121,28 @@ def _rozstrzygniete_pary(conn: sqlite3.Connection) -> frozenset[tuple[int, int]]
     return frozenset((int(r[0]), int(r[1])) for r in rows)
 
 
+def _rozdziela_lancuch(poprzedni: WyciagZBazy, wyciag: WyciagZBazy) -> bool:
+    """Łańcuch sald rozrywa się, gdy to inny rachunek albo obie waluty są ZNANE i różne. Wyciąg bez waluty
+    (sprzed migracji 0354) łączy się z wyciągiem tego rachunku w dowolnej walucie: program nie wie, że jest w innej."""
+    if poprzedni.rachunek_wlasny != wyciag.rachunek_wlasny:
+        return True
+    return poprzedni.waluta is not None and wyciag.waluta is not None and poprzedni.waluta != wyciag.waluta
+
+
+def _bez_uciete_z_pelnym_odpowiednikiem(wyciagi_: tuple[WyciagZBazy, ...]) -> tuple[WyciagZBazy, ...]:
+    """Wyciąg ucięty przed :62F: nie jest ani poprzednikiem, ani rozjazdem, gdy w bazie jest pełny wyciąg tego
+    samego rachunku, waluty, numeru i salda otwarcia. To ta sama operacja z dwóch importów, a ucięty wiersz
+    nie da się usunąć, więc zostaje tylko pominięty."""
+    pelne = {
+        (w.rachunek_wlasny, w.waluta, w.numer, w.saldo_otwarcia) for w in wyciagi_ if w.saldo_zamkniecia is not None
+    }
+    return tuple(
+        w
+        for w in wyciagi_
+        if w.saldo_zamkniecia is not None or (w.rachunek_wlasny, w.waluta, w.numer, w.saldo_otwarcia) not in pelne
+    )
+
+
 def _nie_do_sprawdzenia(wyciag: WyciagZBazy, poprzednik: WyciagZBazy) -> RozjazdSalda:
     """Para, której nie da się sprawdzić: poprzedni wyciąg nie ma salda zamknięcia (plik ucięty przed :62F:),
     więc nie wiadomo, czy otwarcie wyciągu jest właściwe. Pusta lista znaczyłaby tu „zgodne”."""
@@ -136,8 +159,9 @@ def _nie_do_sprawdzenia(wyciag: WyciagZBazy, poprzednik: WyciagZBazy) -> Rozjazd
         roznica_tekst="nie sprawdzono",
         opis=(
             f"Nie da się sprawdzić zgodności sald wyciągu {wyciag.etykieta}: poprzedni wyciąg {poprzednik.etykieta} "
-            "nie ma salda zamknięcia, bo plik został ucięty przed :62F:. Pobierz pełny plik tego wyciągu "
-            "i zaimportuj go ponownie."
+            "nie ma salda zamknięcia, bo plik został ucięty przed :62F:. Zaimportuj pełny plik poprzedniego wyciągu, "
+            "wtedy wpis znika sam. Gdy pełnego pliku nie ma, rozstrzygnij go: "
+            f"python -m eliczydlo bank salda rozstrzygnij --wyciag {wyciag.wyciag_id} --uzasadnienie \"...\"."
         ),
     )
 
@@ -150,10 +174,8 @@ def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
     rozstrzygniete = _rozstrzygniete_pary(conn)
     wynik: list[RozjazdSalda] = []
     poprzednik: WyciagZBazy | None = None
-    for wyciag in wyciagi(conn):
-        if poprzednik is not None and (
-            poprzednik.rachunek_wlasny != wyciag.rachunek_wlasny or poprzednik.waluta != wyciag.waluta
-        ):
+    for wyciag in _bez_uciete_z_pelnym_odpowiednikiem(wyciagi(conn)):
+        if poprzednik is not None and _rozdziela_lancuch(poprzednik, wyciag):
             poprzednik = None
         if (
             poprzednik is not None
