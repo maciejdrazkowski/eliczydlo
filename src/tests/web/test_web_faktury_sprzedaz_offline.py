@@ -520,6 +520,22 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_srodowisko_offline_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Środowisko spoza test/prod to odmowa przed zapisem: poprawione środowisko tym samym tokenem zapisuje się."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    adres = f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline"
+    token = "srodowisko-zwolnienie-0001"
+
+    klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "staging"})
+
+    poprawna = klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "prod"})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [
+        ("prod",)
+    ]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wiersz sprzed migracji 0277 nie ma środowiska: strona zapisuje je i dokłada wpis do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)

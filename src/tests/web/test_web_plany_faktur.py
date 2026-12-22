@@ -190,6 +190,37 @@ def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
     assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
 
 
+@pokrywa_mutacje("porzuc_plan")
+def test_odrzucenie_nieistniejacego_planu_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Odmowa (nie ma takiego planu) nic nie zapisuje, więc ten sam token odrzuca poprawny plan."""
+    _wstaw_plan(baza_ksiegowa)
+    klient.post("/faktury-sprzedaz/plany/999/odrzuc", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    poprawna = klient.post("/faktury-sprzedaz/plany/1/odrzuc", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(ustawienia, "SELECT status FROM plan_faktury WHERE id = 1") == [("porzucona",)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_kartoteki")
+def test_dodanie_pozycji_ten_sam_formularz_tym_samym_tokenem_zapisuje_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Ten sam formularz z tym samym tokenem: druga wysyłka to powtórka wyniku, bez drugiej pozycji w kartotece."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "pz",
+        "nazwa": "Hosting",
+        "jm": "mies",
+        "cena_netto": "50.00",
+        "stawka_vat": "23",
+        "zalacznik_15": "",
+    }
+    pierwsza = klient.post("/faktury-sprzedaz/pozycje/dodaj", data=dane)
+    druga = klient.post("/faktury-sprzedaz/pozycje/dodaj", data=dane)
+
+    assert pierwsza.status_code == druga.status_code == 200, druga.text
+    assert "nic nie zapisano drugi raz" in druga.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 1
+
+
 @pokrywa_mutacje("przygotuj_plany_cykliczne")
 def test_cykliczne_z_formularza_bez_szablonow_nie_dopisuje_planow(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
