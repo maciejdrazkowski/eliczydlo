@@ -2079,6 +2079,20 @@ def wznow_plan_faktury(
     data_wystawienia = (
         date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None
     )
+    if status == "robocza" and ksef_proba.ma_probe(conn, faktura_id):
+        # Próba wysyłki była (i jest zamknięta jako „nie doszła”), więc plan nie wraca do `czeka`: powrót
+        # czyściłby powiązanie z fakturą, a jej treść wolno wysłać ponownie. Plan zostaje `wystawiana`,
+        # domyka go ponowienie, a potem to wznowienie bez wysyłki.
+        return WynikWznowienia(
+            plan_id,
+            "wystawiana",
+            faktura_id,
+            numer,
+            f"Faktura {numer} ma próbę wysyłki bez wyniku, więc plan zostaje `wystawiana` i powiązany z tym "
+            "szkicem. Nie wraca do `czeka`: druga faktura z tego planu byłaby drugą sprzedażą.\n"
+            f"CO ZROBIĆ: ponów wysyłkę `python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`, "
+            f"a potem wznów plan `python -m eliczydlo faktury plan wznow --id {plan_id}`.",
+        )
     if status == "robocza":
         # Szkic z tym numerem zostaje w bazie: numer jest przydzielony trwale, a
         # `wystaw` podejmie ten sam szkic, nie założy nowego numeru.
