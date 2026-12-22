@@ -20,8 +20,13 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import skladki_spoleczne
-from tests.conftest import zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
+from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie
+from tests.conftest import (
+    PESEL_WLASCICIELA_TESTOWY,
+    SKLADKA_SPOLECZNA_MIESIECZNA,
+    zasiej_zbieg_tytulow,
+    zasiej_zus_wlasciciela,
+)
 
 #: Dzień po końcu roku składkowego 2026/2027 — od niego rozliczenie w
 #: ogóle wolno policzyć.
@@ -705,6 +710,66 @@ def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
     assert r.suma_skladek_naleznych == Decimal("1453.08")
     assert r.skladka_roczna == Decimal("1297.62")
     assert (r.kierunek, r.roznica) == ("nadpłata", Decimal("155.46"))
+
+
+def test_rok_zamkniety_w_czerwcu_nie_odmawia_skladek_za_lipiec(tmp_path):
+    """Uwaga 6 (recenzja W44): rozliczenie roczne odliczało składki społeczne do grudnia (`odliczenie_zaplacone_w_roku`
+    bez `miesiac_koncowy`), więc rok zamknięty 30.06 odmawiał za lipiec, bo okres ubezpieczenia kończy się w czerwcu.
+    Koniec roku jest ten sam co w PIT: miesiąc remanentu końcowego.
+    Ręcznie: okres 05 10 00 od 1.01 do 30.06, składka 1 788,29 zł za każdy z 6 miesięcy, odliczenie
+    6 × 1 788,29 = 10 729,74 zł."""
+    polaczenie = db.polacz(tmp_path / "zamkniety.db")
+    db.migruj(polaczenie)
+    try:
+        _profil(polaczenie, forma_opodatkowania="liniowy")
+        uid = ubezpieczenie.zapisz_ubezpieczonego(
+            polaczenie, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+        )
+        ubezpieczenie.zapisz_okres(
+            polaczenie,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=date(2026, 6, 30),
+            podstawa_zdrowotnej="dochod",
+            zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
+        for miesiac in range(1, 7):
+            wplaty.zapisz(
+                polaczenie,
+                rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+                data_wplaty=date(2026, miesiac, 10),
+                okres=f"2026-{miesiac:02d}",
+                kwota=SKLADKA_SPOLECZNA_MIESIECZNA,
+            )
+        kpir_model.zapisz_remanent_poczatkowy(
+            polaczenie, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+        )
+        _przychod(polaczenie, "2026-01", "50000")
+        for miesiac in range(1, 7):
+            zamkniecie.zamknij_miesiac(polaczenie, f"2026-{miesiac:02d}")
+        zamkniecie_roku.zapisz_remanent_koncowy(
+            polaczenie,
+            rok=2026,
+            data_spisu=date(2026, 6, 30),
+            wartosc=Decimal("0"),
+            pozycje=[],
+            dni_spisu_zakonczenia=frozenset({date(2026, 6, 30)}),
+            ze_spisu_zakonczenia=True,
+        )
+
+        r = skladka_roczna.wylicz(
+            polaczenie,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-01",
+            dzis=PO_KONCU_OKRESU,
+            data_zakonczenia=date(2026, 6, 30),
+        )
+    finally:
+        polaczenie.close()
+
+    assert r.skladki_spoleczne_odliczone == Decimal("10729.74")
 
 
 def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Connection):

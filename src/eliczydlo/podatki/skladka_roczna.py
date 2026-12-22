@@ -648,10 +648,13 @@ def wylicz(
         roczna_podstawa = roczna_podstawa - przychod_zbycia + koszt_zbycia
     # Składki społeczne opłacone w roku dochodu pomniejszają roczną podstawę
     # (art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej), kasowo.
+    # Ten sam koniec roku co w PIT (remanent końcowy, `waliduj_kompletnosc_roku` wyżej już go wymaga).
+    # Bez `miesiac_koncowy` zakres sięgał grudnia i odmawiał za miesiące po zakończeniu działalności.
     skladki_spoleczne_odliczone = skladki_spoleczne.odliczenie_zaplacone_w_roku(
         conn,
         rok=rok_dochodu,
         miesiac_startowy=zamkniecie_roku.miesiac_startowy_roku(conn, rok_dochodu),
+        miesiac_koncowy=zamkniecie_roku.miesiac_koncowy_roku(conn, rok_dochodu),
     )
     roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
