@@ -356,13 +356,8 @@ class _DialogRozstrzygniecia(QDialog):
         grupa.addButton(self._rb_zakup)
         grupa.addButton(self._rb_brak)
 
-        kandydat = wiersz.kandydat
-        if kandydat is not None and kandydat.typ == "sprzedaz":
-            self._rb_sprzedaz.setChecked(True)
-            self._pole_sprzedaz.setText(str(kandydat.faktura_id))
-        elif kandydat is not None and kandydat.typ == "zakup":
-            self._rb_zakup.setChecked(True)
-            self._pole_zakup.setText(str(kandydat.faktura_id))
+        # Kandydat z automatu jest tylko podpowiedzią (pozycja niepewna): nie zaznaczam go ani nie wpisuję jego id,
+        # żeby jeden Enter nie zapisał dopasowania bez potwierdzenia. Podpowiedź jest w etykiecie nad polami.
 
         wiersz_sprzedaz = QHBoxLayout()
         wiersz_sprzedaz.addWidget(self._rb_sprzedaz)
