@@ -4200,7 +4200,9 @@ def _zaliczka_pit_kwartalu_po_zakonczeniu(
     pozycja bez kwoty z powodem."""
     dane, powod = _dane_pit_lub_powod(cfg, conn, koniec.strftime("%Y-%m"))
     if dane is None:
-        return _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod, wplacono)
+        return _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod, wplacono, kwartalna=True
+        )
     kwota = uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(dane.wynik)
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -4214,6 +4216,7 @@ def _zaliczka_pit_kwartalu_po_zakonczeniu(
         status=_status_zobowiazania(kwota, wplacono),
         kwota=kwota,
         zaplacono=wplacono,
+        kwartalna=True,
     )
 
 

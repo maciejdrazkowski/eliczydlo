@@ -61,7 +61,7 @@ def sposob_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
 
 
 def sposob_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None = None) -> str:
-    """Spósb zaliczek PIT za miesiąc `okres` (RRRR-MM). Spósb rozstrzyga ten sam dzień co forma opodatkowania
+    """Sposób zaliczek PIT za miesiąc `okres` (RRRR-MM). Sposób rozstrzyga ten sam dzień co forma opodatkowania
     (`dzien_profilu_w_okresie`), więc miesiąc startu w połowie miesiąca bierze profil z dnia startu."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     return sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
