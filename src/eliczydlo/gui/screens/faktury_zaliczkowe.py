@@ -97,7 +97,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
         self._termin = QLineEdit()
-        self._termin.setPlaceholderText("RRRR-MM-DD (tylko ROZ w księgach spółki)")
+        self._termin.setPlaceholderText("RRRR-MM-DD (ROZ; w spółce zawsze, przy art. 19a także w JDG)")
         self._zaliczki = QLineEdit()
         self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
 
@@ -128,7 +128,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
-        formularz.addRow("Termin płatności (ROZ w spółce)", self._termin)
+        formularz.addRow("Termin płatności (ROZ; przy art. 19a wymagany też w JDG)", self._termin)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -244,6 +244,7 @@ class EkranFakturyZaliczkowej(QWidget):
         stawka = self._stawka_zaliczki.text() or None
         data_otrzymania = self._data_otrzymania.text() or None
         zaliczki = self._zaliczki.text()
+        termin = self._termin.text().strip()
         nabywca_nip = self._nip.text()
         self._zlecenie = {
             "rodzaj": rodzaj,
@@ -256,7 +257,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "stawka": stawka,
             "data_otrzymania": data_otrzymania,
             "zaliczki": zaliczki,
-            "termin": self._termin.text().strip(),
+            "termin": termin,
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
         }
@@ -274,6 +275,7 @@ class EkranFakturyZaliczkowej(QWidget):
             stawka=stawka,
             data_otrzymania=data_otrzymania,
             zaliczki=zaliczki,
+            termin=termin,
             opis=f"Podgląd kwot {rodzaj}.",
         )
 

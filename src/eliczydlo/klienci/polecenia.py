@@ -872,6 +872,18 @@ def _wartosc_logiczna(pole: str, wartosc: object) -> bool:
     return wartosc
 
 
+def sprawdz_zaliczke_wobec_art19a(rodzaj: str, usluga_art19a_5pkt4: bool) -> None:
+    """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4: dla takiej usługi zaliczka nie
+    rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), więc wystawia się fakturę za usługę.
+    Odmowa przed `przygotuj_dane_faktury`, tak samo w CLI, oknie i na stronie."""
+    if rodzaj == "ZAL" and usluga_art19a_5pkt4:
+        raise BladFormularzaFakturyError(
+            "usluga_art19a_5pkt4",
+            "dla usługi z art. 19a ust. 5 pkt 4 zaliczka nie rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 "
+            "ustawy o VAT), więc wystawia się fakturę za usługę, a nie fakturę zaliczkową.",
+        )
+
+
 def _przygotuj_dane_z_formularza(
     cfg: Konfiguracja,
     *,
@@ -959,6 +971,32 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+def _sprawdz_zestaw_zaliczkowy(
+    rodzaj: str,
+    termin: date | None,
+    zaliczka: DaneZaliczkiFaktury | None,
+    zaliczki_ids: tuple[int, ...],
+) -> None:
+    """Zestaw ZAL albo ROZ sprawdza zapis i podgląd tym samym kodem, więc zły zestaw odmawia w obu miejscach tak samo."""
+    if rodzaj == "ZAL" and termin is not None:
+        raise FakturyError(
+            "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
+            kod="faktury.zaliczka_zly_zestaw",
+        )
+    if rodzaj == "ZAL":
+        if zaliczka is None or zaliczki_ids:
+            raise FakturyError(
+                "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
+                kod="faktury.zaliczka_zly_zestaw",
+            )
+    else:
+        if zaliczka is not None or not zaliczki_ids:
+            raise FakturyError(
+                "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
+                kod="faktury.rozliczenie_zly_zestaw",
+            )
+
+
 def _dolacz_zaliczke_lub_rozliczenie(
     conn: sqlite3.Connection,
     rodzaj: str,
@@ -1014,23 +1052,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
     zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
     numerem. Żadnego z pól nie wolno podać w złym zestawie."""
-    if rodzaj == "ZAL" and termin is not None:
-        raise FakturyError(
-            "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
-            kod="faktury.zaliczka_zly_zestaw",
-        )
-    if rodzaj == "ZAL":
-        if zaliczka is None or zaliczki_ids:
-            raise FakturyError(
-                "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
-                kod="faktury.zaliczka_zly_zestaw",
-            )
-    else:
-        if zaliczka is not None or not zaliczki_ids:
-            raise FakturyError(
-                "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
-                kod="faktury.rozliczenie_zly_zestaw",
-            )
+    _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
@@ -1181,6 +1203,7 @@ def wystaw_zaliczke_z_formularza(
     Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
     # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
     # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
@@ -1232,6 +1255,7 @@ def podsumuj_zaliczkowa_z_formularza(
     stawka: str | None = None,
     data_otrzymania: str | None = None,
     zaliczki: str = "",
+    termin: str = "",
 ) -> PodgladZaliczki:
     """Kwoty ZAL albo ROZ, które okno pokazuje w potwierdzeniu PRZED zleceniem wystawienia. Sumy
     liczy usługa z tych samych napisów co `wystaw_zaliczke_z_formularza`, więc okno nie liczy i nie
@@ -1239,12 +1263,16 @@ def podsumuj_zaliczkowa_z_formularza(
     wątku bazy, a podgląd go nie używa."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
     pola = _pola_krajowe_zaliczki(pola)
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
+    # Termin podgląd dostaje tak samo jak zapis: bez niego ROZ z art. 19a odmawia, a z nim dochodzi do kwot.
+    termin_dane = _data_terminu(termin)
+    _sprawdz_zestaw_zaliczkowy(rodzaj, termin_dane, zaliczka, zaliczki_ids)
     zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
-        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
     )
     # Podgląd przechodzi przez te same sprawdzenia co zapis (tryb VAT, stawka zaliczki wobec zamówienia,
     # zaliczki ponad zamówienie). `DaneFaktury` sprawdza je w konstruktorze, więc zły zestaw to odmowa

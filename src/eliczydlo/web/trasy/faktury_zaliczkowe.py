@@ -184,8 +184,8 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
-            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            # Termin płatności idzie tylko z ROZ. Pusty nie idzie do zadania: spółka i ROZ z art. 19a
+            # odmawiają bez terminu same, a ROZ bez art. 19a wychodzi bez terminu w XML.
             if termin.strip():
                 parametry["termin"] = termin.strip()
         try:

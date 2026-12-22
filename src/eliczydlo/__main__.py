@@ -4636,7 +4636,10 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         "--termin",
         default=None,
         metavar="YYYY-MM-DD",
-        help="termin płatności rozrachunku: wymagany dla ROZ w księgach spółki, zabroniony dla ZAL",
+        help=(
+            "termin płatności rozrachunku: wymagany dla ROZ w księgach spółki i dla ROZ z --usluga-art19a-5pkt4 "
+            "(także w JDG), zabroniony dla ZAL"
+        ),
     )
     parser.add_argument(
         "--potwierdz-9a",
@@ -4717,6 +4720,9 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     zaliczka: "DaneZaliczki | None" = None
     zaliczki_ids: tuple[int, ...] = ()
     try:
+        klienci_polecenia.sprawdz_zaliczke_wobec_art19a(
+            "ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ", args.usluga_art19a_5pkt4
+        )
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
         data_sprzedazy = data_wystawienia
         # Termin idzie do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki, tak jak z okna.
