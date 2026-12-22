@@ -59,10 +59,10 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
-#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE MA JAK
-#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15 ani o
-#: stwierdzonych naruszeniach obowiązku z art. 19a ustawy Prawo
-#: przedsiębiorców). Import towarów z art. 33a program ewidencjonuje w
+#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE SPRAWDZA:
+#: flaga załącznika nr 15 na pozycji faktury obejmuje też usługi, a program nie
+#: ma znacznika towaru, więc nie sumuje dostaw towarów z tego załącznika. Nie zna
+#: też stwierdzonych naruszeń obowiązku z art. 19a ustawy Prawo przedsiębiorców. Import towarów z art. 33a program ewidencjonuje w
 #: rejestrze nabyć, więc to zdanie go nie obejmuje. Pokazuje je ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
 #: 2026 poz. 1263, art. 99 ust. 3a-3e.
@@ -74,8 +74,10 @@ WYKLUCZENIA_KWARTALNE = (
     "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 4a), "
     "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
     "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
-    "na okresy miesięczne. Program nie ma danych o załączniku nr 15 ani o naruszeniach "
-    "z art. 19a: sprawdź je sam, zanim złożysz deklaracje kwartalne."
+    "na okresy miesięczne. Program zapamiętuje flagę załącznika nr 15 na pozycji faktury, ale "
+    "ta flaga obejmuje też usługi, więc nie sumuje dostaw towarów z tego załącznika i nie "
+    "sprawdza progu 50 000 zł. Nie zna też naruszeń z art. 19a: sprawdź je sam, zanim złożysz "
+    "deklaracje kwartalne."
 )
 
 
