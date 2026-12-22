@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dokończenie księgowania faktury KSeF bez oznaczeń GTU: sam przecinek w polu kodów to odmowa, a nie odpowiedź „bez GTU”. Okno zostaje otwarte, dopóki nie wpisano kodu albo nie zaznaczono „Faktura bez GTU”.
 - Plany faktur: po odrzuceniu planu okno pisze, który plan odrzucono, zamiast surowego zapisu obiektu.
 - Rachunek VAT: odmowa usunięcia wpisu obniżenia (np. gdy wpis usunięto już w CLI albo na stronie) pokazuje się w oknie z komunikatem „Nie wykonano.”, a nie w oknie głównym.
 - Plany faktur: gdy faktura z planu jest w KSeF, a zapis po wysyłce nie dopełnił się, okno nie pisze „Plan zatwierdzony” ani nie podaje pustej linii PDF.
