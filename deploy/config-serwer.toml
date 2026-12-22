@@ -12,10 +12,10 @@
 # [[backup.cele]] są przepisane z config.toml laptopa bez zmian wartości (reguła 5: program ich nie zgaduje),
 # z wyjątkiem pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.imie, podatnik.nazwisko,
 # podatnik.data_urodzenia, podatnik.email, podatnik.adres_zamieszkania, dzialalnosc.data_rozpoczecia,
-# dzialalnosc.status_vat, jpk.kwota_przychodu_2024 i jpk.kod_urzedu_skarbowego; faktura.logo i znak_wodny są
+# dzialalnosc.status_vat, jpk.kwota_przychodu_2024, jpk.kwota_przychodu_2025 i jpk.kod_urzedu_skarbowego; faktura.logo i znak_wodny są
 # nieobowiązkowe. Te zostają puste, bo plik
 # wdrożeniowy w repo nie nosi tych danych; uzupełnia się je na serwerze, w configu powstałym z tego wzoru
-# (docs/INSTALACJA-SERWERA.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych 6 polach
+# (docs/INSTALACJA-SERWERA.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych polach
 # pilnuje src/tests/test_deploy.py, więc zmiana w jednym pliku czerwieni test do czasu zmiany w drugim.
 # Polecenie, które potrzebuje pustego pola, odmawia (core.config), dopóki go nie uzupełnisz.
 
@@ -168,9 +168,13 @@ brak_pracodawcow = false
 rachunek_skladkowy = ""
 
 [jpk]
-# DO UZUPEŁNIENIA przy wdrożeniu — przed pierwszą wysyłką JPK. Token e-bramki to sekret:
-# poświadczenie <NIP>.secrets.toml, nie ten plik.
+# DO UZUPEŁNIENIA przy wdrożeniu: przed pierwszą wysyłką JPK. Dane autoryzujące bramki to NIP z [firma],
+# imię, nazwisko i data urodzenia z [podatnik] oraz kwota z tej sekcji. Sekretu ani tokena w tym pliku ani
+# w poświadczeniach nie ma: program nie używa już tokena e-US. Kwota to przychód z zeznania PIT za rok o dwa
+# lata wcześniejszy niż rok wysyłki: w 2026 r. kwota_przychodu_2024, w 2027 r. kwota_przychodu_2025.
 kwota_przychodu_2024 = ""
+# DO UZUPEŁNIENIA: kwota za 2025 r., potrzebna dopiero od wysyłki JPK w 2027 r.
+kwota_przychodu_2025 = ""
 kod_urzedu_skarbowego = ""
 # Bramka MF, na którą idzie wysyłka JPK_V7M bez jawnego --srodowisko: "test" albo "prod".
 # Osobno od [ksef]: JPK nie dziedziczy środowiska KSeF. Serwer startuje w teście.
