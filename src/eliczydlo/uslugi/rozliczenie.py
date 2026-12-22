@@ -886,7 +886,7 @@ def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegac
             else ""
         )
         return (
-            "oba dokumenty mają wpis w księdze. Jeżeli to dwie różne faktury, nic nie trzeba stornoć: oznacz parę jako różne dokumenty "
+            "oba dokumenty mają wpis w księdze. Jeżeli to dwie różne faktury, nic nie trzeba stornować: oznacz parę jako różne dokumenty "
             f"`python -m eliczydlo dokumenty nie-duplikat --dokument {pierwszy.id} --porownany-z {drugi.id}`. "
             "Jeżeli to ta sama faktura, jeden wpis trzeba zdjąć: najpierw storno dekretu "
             "`python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> --data-ksiegowania RRRR-MM-DD "
