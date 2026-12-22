@@ -1014,7 +1014,11 @@ def test_proba_v7m_zamykana_z_formularza_strony_zapisuje_dziennik(
     test strony nie zamykał otwartej próby V7M, a test V7K nie sprawdzał dziennika."""
     from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 
-    baza_ksiegowa.execute("INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml) VALUES ('2026-09', 'v7m.xml')")
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-09', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
     baza_ksiegowa.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
         "VALUES ('2026-09', ?, 'dane_autoryzujace', 'ConnectError')",
