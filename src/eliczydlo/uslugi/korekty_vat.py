@@ -1038,9 +1038,7 @@ def _wartosc_poczatkowa_nabycia(wiersz: sqlite3.Row) -> Decimal:
     return _dec(wiersz["netto_pln"]) + nieodliczony
 
 
-def _odmow_poprawki_srodka_nabycia(
-    conn: sqlite3.Connection, nabycie_id: int, wiersz: sqlite3.Row, roki: Sequence[int]
-) -> None:
+def _odmow_poprawki_srodka_nabycia(conn: sqlite3.Connection, roki: Sequence[int]) -> None:
     """Poprawka danych nabycia przechodzi tak samo jak zakupu, z ta różnicą, że nabycie nie ma zmiany przeznaczenia
     (zmiana zapisuje się tylko dla zakupu), więc sprawdza się wyłącznie złożenie JPK i wysyłkę."""
     _odmow_po_zlozeniu_jpk(conn, roki)
@@ -1151,7 +1149,7 @@ def zapisz_dane_srodka_nabycia(
             "miesiac_oddania": zapisane["miesiac_oddania"],
             "nieruchomosc": None if zapisane["nieruchomosc"] is None else bool(zapisane["nieruchomosc"]),
         }
-        _odmow_poprawki_srodka_nabycia(conn, nabycie_id, wiersz, [rok_oddania, zapisane["rok_oddania"]])
+        _odmow_poprawki_srodka_nabycia(conn, [rok_oddania, zapisane["rok_oddania"]])
         conn.execute(
             "UPDATE rejestr_vat_srodek_nabycia SET rok_oddania = ?, miesiac_oddania = ?, nieruchomosc = ? "
             "WHERE nabycie_id = ?",
