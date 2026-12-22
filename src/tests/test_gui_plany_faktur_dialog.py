@@ -19,6 +19,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from eliczydlo.core.config import Konfiguracja
@@ -434,3 +435,24 @@ def test_przycisk_plany_cykliczne_zaczyna_od_zaleglych_terminow(dialog, zlecenia
 
     assert [z[0] for z in zlecenia] == ["plany_faktur_zalegle"]
     assert zlecenia[0][3]["do_dnia"] == date(2026, 7, 31)
+
+
+def test_zamkniecie_w_trakcie_wysylki_jest_zablokowane(dialog):
+    """Wysyłka czeka na odpowiedź wątku: Zamknij, Esc i zamknięcie okna nie kończą dialogu.
+    Po odpowiedzi (`_ustaw_zajety(False)`) okno znowu zamyka się normalnie."""
+    zamkniecia: list[int] = []
+    dialog.finished.connect(lambda kod: zamkniecia.append(kod))
+    dialog._ustaw_zajety(True, "Wystawianie faktury z planu nr 1…")
+
+    dialog.reject()
+    zdarzenie = QCloseEvent()
+    dialog.closeEvent(zdarzenie)
+
+    assert zamkniecia == []
+    assert not zdarzenie.isAccepted()
+    assert not dialog._przycisk_zamknij.isEnabled()
+
+    dialog._ustaw_zajety(False)
+    dialog.reject()
+
+    assert zamkniecia == [0]

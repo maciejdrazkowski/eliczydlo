@@ -19,6 +19,7 @@ from datetime import date
 from typing import Any
 
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -91,6 +92,8 @@ class PlanyFakturDialog(QDialog):
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
         self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
         self._oczekujace_cykliczne: date | None = None
+        # Wysyłka albo wznowienie czeka na odpowiedź wątku: wtedy okno nie może się zamknąć.
+        self._zajety = False
 
         self.setWindowTitle("Plany faktur do zatwierdzenia")
         self.resize(860, 460)
@@ -265,9 +268,24 @@ class PlanyFakturDialog(QDialog):
         self._przycisk_wznow.setEnabled(aktywny and plan.status == "wystawiana")
 
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
+        self._zajety = zajety
         self._odswiez_przyciski(zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
+        self._przycisk_zamknij.setEnabled(not zajety)
         self._etykieta_status.setText(komunikat)
+
+    def reject(self) -> None:
+        # Zamknięcie w trakcie wysyłki zostawiłoby wynik bez okna: sukces ginie po cichu,
+        # a odmowa trafia do dialogu, który już zniknął. Okno zamyka się po odpowiedzi.
+        if self._zajety:
+            return
+        super().reject()
+
+    def closeEvent(self, zdarzenie: QCloseEvent) -> None:
+        if self._zajety:
+            zdarzenie.ignore()
+            return
+        super().closeEvent(zdarzenie)
 
     # --- akcje ---
 
