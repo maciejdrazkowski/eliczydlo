@@ -16,7 +16,7 @@
 # Zupełność i rozłączność sumy części pilnuje job `testy-podsumowanie`.
 #
 # Job `okno` instaluje PySide6 (extras `gui`) i biegnie testy z markerem `gui` na
-# platformie `offscreen`. Biegnie w 3 częściach (macierz), każda część szeregowo
+# platformie `offscreen`. Biegnie w 5 częściach (macierz), każda część szeregowo
 # w swoim jobie, bo testy pytest-qt nie znoszą równoległości. Podział liczy ten
 # sam skrypt co dla testów bez okna, z markerem `gui`. Zupełność podziału i marker
 # każdego pliku okna pilnuje job `okno-podsumowanie`. Bez okna kod nie miałby
