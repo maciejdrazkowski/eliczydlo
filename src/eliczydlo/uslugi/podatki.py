@@ -891,11 +891,12 @@ def ustal_okres_wplaty_cit(
             data_wplaty=date.fromisoformat(str(wiersz[1])),
             okres=str(wiersz[2]),
             okres_obrotowy_id=okres_obrotowy_id,
+            zapisana=True,
         )
         if zeznanie is not None:
             nazwa, rok = zeznanie
             raise NieprawidloweDaneError(
-                f"Nie zmieniono okresu wpłaty z datą {date.fromisoformat(str(wiersz[1])):%d.%m.%Y}: jest przed złożeniem zeznania {nazwa} za {rok}.\n"
+                f"Nie zmieniono okresu wpłaty z datą {date.fromisoformat(str(wiersz[1])):%d.%m.%Y}: nie jest późniejsza niż złożenie zeznania {nazwa} za {rok}.\n"
                 "CO ZROBIĆ: zmiana złożonego zeznania wymaga korekty poza programem.",
                 kod="podatki.wplata_zlozone_zeznanie",
             )
@@ -915,10 +916,13 @@ def _zeznanie_obejmujace_wplate(
     data_wplaty: date,
     okres: str,
     okres_obrotowy_id: int | None = None,
+    zapisana: bool = False,
 ) -> tuple[str, int] | None:
-    """Złożone zeznanie roczne, do którego wpłata z datą przed złożeniem wchodzi kwotą: jego nazwa i rok.
+    """Złożone zeznanie roczne, które obejmuje wpłatę: jego nazwa i rok.
 
-    Wpłata z datą w dniu złożenia albo później zostaje poza zeznaniem, więc jego nie zmienia i nie jest blokowana.
+    Nowa wpłata (`zapisana=False`) z datą w dniu złożenia albo później zostaje poza zeznaniem, więc przechodzi.
+    Wpłata, która już jest w rejestrze (`zapisana=True`: usunięcie, zmiana rodzaju albo okresu), z datą w dniu
+    złożenia mogła wejść do pliku, a program tego nie wie, więc ten dzień też jest blokowany.
 
     Każdy rodzaj liczy się do innego zeznania, zgodnie z sumami w `podatki/wplaty.py`.
     Składka zdrowotna odlicza się kasowo w roku daty wpłaty, w PIT-36L i w PIT-28 (zeznanie
@@ -976,7 +980,7 @@ def _zeznanie_obejmujace_wplate(
         # liczy się ostatnie złożenie, bo korekta mogła już objąć wpłatę zrobioną po pierwszym zeznaniu. Jest to
         # rzeczywista data złożenia: uznanie zeznania za złożone 15 lutego (art. 45 ust. 1 ustawy o PIT)
         # dotyczy terminu zaległości i odsetek, a nie tego, co już weszło do pliku.
-        if zlozenia and data_wplaty < zlozenia[-1]:
+        if zlozenia and (data_wplaty < zlozenia[-1] or (zapisana and data_wplaty == zlozenia[-1])):
             return nazwa, rok
     return None
 
@@ -1008,12 +1012,13 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
         data_wplaty=wplata.data_wplaty,
         okres=wplata.okres,
         okres_obrotowy_id=wplata.okres_obrotowy_id,
+        zapisana=True,
     )
     if zeznanie is not None:
         nazwa, rok = zeznanie
         raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} ({wplata.rodzaj}) z datą {wplata.data_wplaty:%d.%m.%Y} jest przed złożeniem zeznania "
-            f"{nazwa} za {rok}. Program nie usuwa ani nie cofa wpłaty, która zmieniłaby złożone zeznanie.\n"
+            f"Wpłata {wplata.id} ({wplata.rodzaj}) z datą {wplata.data_wplaty:%d.%m.%Y} nie jest późniejsza niż złożenie "
+            f"zeznania {nazwa} za {rok}. Program nie usuwa ani nie cofa wpłaty, która mogła wejść do złożonego zeznania.\n"
             "CO ZROBIĆ: wpłata zostaje w rejestrze; zmiana podstawy zeznania wymaga korekty zeznania "
             "poza programem.",
             kod="podatki.wplata_zlozone_zeznanie",
@@ -1208,13 +1213,13 @@ def przeklasyfikuj_zaliczke_na_ryczalt(
                 kod="podatki.przeklasyfikowanie_nie_ryczalt",
             )
         zeznanie = _zeznanie_obejmujace_wplate(
-            conn, rodzaj=wplata.rodzaj, data_wplaty=wplata.data_wplaty, okres=wplata.okres
+            conn, rodzaj=wplata.rodzaj, data_wplaty=wplata.data_wplaty, okres=wplata.okres, zapisana=True
         )
         if zeznanie is not None:
             nazwa, rok = zeznanie
             raise NieprawidloweDaneError(
-                f"Wpłata {id_wplaty} z datą {wplata.data_wplaty:%d.%m.%Y} jest przed złożeniem zeznania {nazwa} za {rok}. "
-                "Program nie zmienia rodzaju wpłaty, która zmieniłaby złożone zeznanie.\n"
+                f"Wpłata {id_wplaty} z datą {wplata.data_wplaty:%d.%m.%Y} nie jest późniejsza niż złożenie zeznania {nazwa} "
+                f"za {rok}. Program nie zmienia rodzaju wpłaty, która mogła wejść do złożonego zeznania.\n"
                 "CO ZROBIĆ: zmiana podstawy zeznania wymaga korekty zeznania poza programem.",
                 kod="podatki.wplata_zlozone_zeznanie",
             )

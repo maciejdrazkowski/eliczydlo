@@ -251,6 +251,31 @@ def test_wplata_w_dniu_14_i_15_lutego_zdejmuje_zaliczke(tmp_path, conn, dzien, d
     assert _doplata(wynik) == []
 
 
+def test_wplata_z_dnia_zlozenia_nie_da_sie_usunac_a_nowa_z_tego_dnia_przechodzi(tmp_path, conn):
+    """Wpłata 1 000 zł z 11.01.2027 jest w rejestrze, a zeznanie PIT-28 za 2026 składa się tego samego dnia. Wpłata
+    mogła wejść do pliku, więc usunięcie jest odmawiane i wiersz zostaje. Nowa wpłata 500 zł z datą 11.01.2027,
+    wpisana po złożeniu, przechodzi, a potem też nie da się jej usunąć."""
+    cfg = _cfg(tmp_path)
+    pierwsza = _zapisz_wplate(cfg, conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, "2027-01-11", "2026-11", "1000,00")
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-28",
+        zlozono="2027-01-11",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+    druga = _zapisz_wplate(cfg, conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, "2027-01-11", "2026-12", "500,00")
+
+    for id_wplaty in (pierwsza, druga):
+        with pytest.raises(NieprawidloweDaneError) as odmowa:
+            uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst_testowy("usunięcie z dnia złożenia"))
+        assert odmowa.value.kod == "podatki.wplata_zlozone_zeznanie"
+    zapisane = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    assert sorted((w.id, w.kwota) for w in zapisane) == [(pierwsza, Decimal("1000")), (druga, Decimal("500"))]
+
+
 def test_po_korekcie_zeznania_liczy_sie_ostatnie_zlozenie(tmp_path, conn):
     """PIT-28 za 2026 złożony 11.01.2027 i skorygowany 10.03.2027. Korekta mogła objąć wpłatę z 25.01.2027, więc
     wpłata z tą datą jest odmawiana i nie zostawia wiersza. Wpłata z datą 11.03.2027, po korekcie, jest przyjęta."""

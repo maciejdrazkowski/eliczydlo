@@ -204,7 +204,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 **Podatki**
 
 - Niezapłacona zaliczka PIT (także za grudzień) nie znika z listy zaległości po zeznaniu złożonym przed 15 lutego.
-- Wpłata zaliczki PIT albo ryczałtu z datą po złożeniu zeznania (także przed 15 lutego) zapisuje się i zdejmuje pozycję z listy zaległości. Odmowa zostaje tylko dla wpłaty z datą przed złożeniem zeznania, bo zmieniłaby jego kwoty.
+- Wpłata zaliczki PIT albo ryczałtu z datą po złożeniu zeznania (także przed 15 lutego) zapisuje się i zdejmuje pozycję z listy zaległości. Odmowa zostaje tylko dla wpłaty z datą przed złożeniem zeznania, bo zmieniłaby jego kwoty. Wpłaty z dnia złożenia, która już jest w rejestrze, nie da się usunąć ani zmienić, bo mogła wejść do zeznania.
 - Zapłacone zaliczki od przychodu i odsetki od zaliczek po zeznaniu są liczone osobno (rodzaj wpłaty `odsetki_zaliczek_pit`). Należność z zeznania odejmuje zaliczki z PIT-11 i małżonka, a gdy program nie umie policzyć podatku, zaległe zaliczki zostają na liście z zastrzeżeniem.
 - e-Deklaracja: status numeru w toku pokazuje plik i okres tego numeru, a nie ostatnio wysłanego zeznania.
 - Wydruk daniny solidarnościowej nazywa wprost, czego nie liczy: dochodu z kapitałów pieniężnych, z zagranicznej jednostki kontrolowanej i, od daniny za 2027 r., z IP Box.
