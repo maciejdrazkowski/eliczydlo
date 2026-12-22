@@ -416,3 +416,33 @@ def test_korekta_zbiorcza_zaplaconych_faktur_przechodzi_a_spoza_ksef_odmawia(con
     assert blad.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
     # Odmowa dotyczy okresu korekty; następny miesiąc bez zapłat ma pusty wynik, a nie tę samą odmowę.
     assert _kwoty_okresu(conn, "2027-07") == []
+
+
+def test_korekta_bez_faktury_pierwotnej_odmawia_w_okresie_zaplaty_tego_dostawcy(conn, tmp_path):
+    # Uwaga R175#2: korekta czerwcowa bez NrKSeFFaKorygowanej, faktura pierwotna 1230,00 zł (netto 1000,00, VAT 230,00)
+    # zapłacona 10.07.2027. Czerwiec odmawia już wcześniej. Lipiec dawał K_42 1000,00 i K_43 230,00 bez zmniejszenia
+    # i bez komunikatu, a korekta (ręcznie: netto -500,00, VAT -115,00) znikała. Teraz lipiec odmawia.
+    zakup = _faktura(
+        conn, nr="C073-25", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (zakup,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-26", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-26.xml", None),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_czerwca:
+        vat_kasowy.zakupy_okresu(conn, "2027-06")
+    assert blad_czerwca.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+    with pytest.raises(NieprawidloweDaneError) as blad_lipca:
+        vat_kasowy.zakupy_okresu(conn, "2027-07")
+    assert blad_lipca.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
