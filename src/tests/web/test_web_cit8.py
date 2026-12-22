@@ -190,12 +190,18 @@ def test_kazde_pytanie_ma_wlasny_token(klient, konto, zegar, ustawienia, baza_ks
     )
     assert len(tokeny) == len(polecenia.ETYKIETY_ODPOWIEDZI_CIT8)
     assert len(set(tokeny)) == len(tokeny)
-    # Skutek: pierwszy zapis tym tokenem zostaje, a powtórne wysłanie tego samego formularza
-    # nie dopisuje drugiego wiersza.
+    # Skutek: pierwszy zapis tym tokenem zapisuje odpowiedź raz; powtórne wysłanie tego samego formularza
+    # pokazuje wynik pierwszego (napis o wcześniejszym wysłaniu) i nie dopisuje wpisu do dziennika.
+    # Tabela `cit8_odpowiedz` nie nadaje się do tego dowodu: upsert po (rok, pole) zostawia jeden wiersz
+    # także wtedy, gdy zapis wykona się drugi raz.
     dane = {"csrf": csrf, "rok": "2026", "pole": "P_20", "wartosc": "2", "token_operacji": tokeny[0]}
     assert klient.post("/cit/cit8/odpowiedz", data=dane).status_code == 200
-    klient.post("/cit/cit8/odpowiedz", data=dane)
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit8_odpowiedz WHERE rok = 2026 AND pole = 'P_20'") == 1
+    powtorka = klient.post("/cit/cit8/odpowiedz", data=dane)
+    assert powtorka.status_code == 200
+    assert "wcześniejszego wysłania" in powtorka.text
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_odpowiedz_zapisana'"
+    ) == 1
 
 
 @SPOLKA
