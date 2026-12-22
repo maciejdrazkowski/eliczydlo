@@ -10,7 +10,7 @@ Wartości oczekiwane są policzone ręcznie z przepisu, nie z kodu:
 * podział z uchwały 2027 płaci się do 31.03.2028 (piątek, nie dzień wolny);
 * koniec pierwszego miesiąca 1.02.2027 to 28.02.2027.
 
-MUTACJA-DOWOD: zmiana `podatek_ryczaltu_grosze` na `ROUND_HALF_EVEN` czerwieni
+MUTACJA-DOWOD: zmiana `podatek_okresu_grosze` na `ROUND_HALF_EVEN` czerwieni
 `test_zaokraglenie_polowa_idzie_w_gore`; zmiana `pomniejszenie_pit_grosze` na 100 % czerwieni
 `test_pomniejszenie_pit_90_i_70_procent`.
 """
@@ -45,12 +45,14 @@ def test_nieznany_status_stawki_to_odmowa():
 
 def test_zaokraglenie_polowa_idzie_w_gore():
     # 125,05 zł × 10 % = 12,505 zł → 13 zł
-    assert podatki_estonski.podatek_ryczaltu_grosze(12505, "maly", date(2027, 6, 1)) == 1300
+    assert podatki_estonski.podatek_okresu_grosze(12505, "maly", date(2027, 6, 1)) == 1300
 
 
 def test_podatek_ryczaltu_20_procent_zaokragla_do_zlotych():
     # 12 345,67 zł × 20 % = 2 469,134 zł → 2 469 zł
-    assert podatki_estonski.podatek_ryczaltu_grosze(1234567, "pozostaly", date(2027, 6, 1)) == 246900
+    assert podatki_estonski.podatek_okresu_grosze(1234567, "pozostaly", date(2027, 6, 1)) == 246900
+    # Ręcznie: 1 004,60 zł zaokrąglone do podstawy 1 005 zł, 10 % to 100,50 zł, w górę do 101 zł.
+    assert podatki_estonski.podatek_okresu_grosze(100460, "maly", date(2027, 6, 1)) == 10100
 
 
 def test_pomniejszenie_pit_90_i_70_procent():
