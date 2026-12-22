@@ -94,7 +94,13 @@ zamkniętym miesiącem). Testy: `tests/test_ksef_dosylka.py` (mock).
 (`faktura_sprzedazy.srodowisko_offline`, migracja 0277). Wiersz bez środowiska albo z innym niż wybrane
 jest pomijany z powodem (`status == 'pominieta'`), a reszta partii idzie dalej. Środowisko wiersza sprzed
 migracji ustawia człowiek: `python -m eliczydlo ksef srodowisko-offline --faktura-id ID --srodowisko test|prod`
-(`klienci.polecenia.ustaw_srodowisko_offline`, to samo w oknie i na stronie). Zapisane środowisko można poprawić, dopóki faktura czeka na dosyłkę i nie ma otwartej próby wysyłki. Każda zmiana idzie do dziennika z poprzednią wartością.
+(`klienci.polecenia.ustaw_srodowisko_offline`, to samo w oknie i na stronie).
+
+Zmiana już zapisanego środowiska wymaga potwierdzenia, które pokazuje stare i nowe środowisko: w CLI flaga
+`--potwierdzam` (bez niej program podaje stare i nowe i nic nie zmienia), w oknie pytanie z obiema wartościami,
+na stronie napis `ZMIEN ŚRODOWISKO NUMER Z STARE NA NOWE`, który odmowa podaje przed zapisem. Po każdej próbie
+wysyłki (otwartej albo zamkniętej) zmiana jest odmawiana zawsze, także z potwierdzeniem: próba mogła już
+dojść do KSeF w zapisanym środowisku. Każdy zapis idzie do dziennika z poprzednią wartością.
 
 ## Przerwana wysyłka: otwarta próba i wyjście z niej (`proba.py`, `rozstrzygnij.py`)
 
@@ -105,19 +111,32 @@ wiemy, co się stało" — i blokuje kolejną wysyłkę tej faktury. Blokują j�
 `ksef.proba.odmow_gdy_otwarta`. Dosyłka sprawdza całą partię PRZED uwierzytelnieniem, więc
 odmowa nigdy nie zostawia części faktur wysłanej.
 
-Wyjście z tego stanu to trzy polecenia:
+Wyjście z tego stanu to cztery polecenia:
 
 ```
 python -m eliczydlo ksef proby                       # co jest zablokowane i dlaczego
 python -m eliczydlo ksef rozstrzygnij --proba ID     # zapytaj KSeF o rzeczywisty stan
 python -m eliczydlo ksef rozstrzygnij-recznie --proba ID \
     (--doszla --nr-ksef NUMER | --nie-doszla) --potwierdzam --uzasadnienie "..."
+python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadnienie "..."
 ```
+
+- **Odpowiedź 440** (duplikat) zostawia próbę otwartą. Gdy pod numerem faktury jest w KSeF INNY
+  dokument, `odrzuc-numer-zajety` zamyka próbę wynikiem `odrzucona` i ustawia fakturze status
+  `odrzucona` z powodem, tak jak odrzucenie przez KSeF. Faktura zastępcza wystawia się wtedy
+  zwykłą drogą (`faktury wystaw --zastepuje NUMER`). Droga działa tylko dla próby z zapisaną odpowiedzią
+  440 (`ksef.proba.dostala_duplikat`), wymaga `--potwierdzam` i uzasadnienia, a faktura nie może mieć
+  numeru KSeF. Ta sama usługa jest w oknie („Numer zajęty przez inny dokument”) i na stronie.
+  W dosyłce taka faktura zostaje offline z powodem, a reszta partii idzie dalej.
 
 - **`rozstrzygnij`** pyta `POST /invoices/query/metadata` z `subjectType=Subject1` (podmiot 1 =
   sprzedawca, czyli my — `pull` używa `Subject2`, bo tam chodzi o zakupy), w oknie ±48 h wokół
   `rozpoczeto_ts`, po `dateType=Invoicing`. Naszą fakturę rozpoznaje po `invoiceNumber` (numer
   własny, `P_2` w FA(3), czyli `faktura_sprzedazy.numer`) plus `seller.nip`, gdy KSeF go zwraca.
+  Uznanie za doszłą wymaga też zgodnego skrótu: pole `invoiceHash` z metadanych (base64 SHA-256, to samo
+  kodowanie co w żądaniu wysyłki) musi być równe skrótowi naszego XML. Brak pola, brak pliku XML albo
+  niezgodność daje `nierozstrzygniete` z numerem KSeF do ręcznego sprawdzenia. Pole opisuje schemat
+  `InvoiceMetadata` w opisie API KSeF.
   Trzy wyniki: **doszła** (zamyka próbę, ustawia `status='przyjeta'` i `nr_ksef` w jednej
   transakcji, uzupełnia kolumnę 3 KPIR), **nie doszła** (zamyka próbę jako `blad` — faktura
   odblokowana do ponownej wysyłki), **nierozstrzygnięte** (NIC nie zapisuje).
@@ -292,6 +311,9 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   VAT, ani jako środek trwały), bajty w `koszty/` zastępują się nowymi, poprzednie idą do dowodu,
   a skrót wiersza i dokumentu w rejestrze dostaje wartość z nowych bajtów (`naprawione`). Zaksięgowany wiersz
   zostaje bez zmian i jest zgłoszony na liście `skrot_niezgodny`. Naprawa nie wymaga migracji.
+  Naprawa przelicza też `data_wykonania` z nowych bajtów. Błąd jednego wiersza (sieć, odpowiedź KSeF 4xx/5xx,
+  odczyt pliku) nie przerywa naprawy ani pobierania nowych faktur: powód idzie do `naprawa_bledy` (CLI, okno,
+  strona, dziennik `ksef_pull_naprawa_blad`), a wiersz zostaje bez zmian do następnego pobrania.
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki

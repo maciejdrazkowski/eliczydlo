@@ -72,6 +72,8 @@ class FakturaZImportu:
     plik_sha256: str
     #: Identyfikator nabywcy bez NIP-u ("UE ...", "ID ...", "BRAK"); `None` przy NIP-ie.
     nabywca_identyfikator: str | None = None
+    #: Liczba różnych terminów płatności w pliku. Więcej niż jeden to raty, a wtedy `termin_platnosci` jest `None`.
+    liczba_terminow_platnosci: int = 0
 
 
 def _tekst(rodzic: etree._Element, sciezka: str) -> str:
@@ -203,7 +205,12 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
             f"z P_15 ({brutto}) — plik wewnętrznie niespójny."
         )
 
-    termin = _tekst_opcjonalny(fa, "f:Platnosc/f:TerminPlatnosci/f:Termin")
+    # Kilka różnych terminów to raty: FA(3) nie podaje kwoty każdej raty, więc żadnej daty nie wybieramy.
+    # Termin zostaje pusty, a liczbę terminów podgląd pokazuje jako uwagę.
+    terminy = sorted(
+        {(element.text or "").strip() for element in fa.findall("f:Platnosc/f:TerminPlatnosci/f:Termin", _NS)} - {""}
+    )
+    termin = terminy[0] if len(terminy) == 1 else None
     return FakturaZImportu(
         numer=numer,
         data_wystawienia=data_wystawienia,
@@ -220,4 +227,5 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
         liczba_pozycji=len(fa.findall("f:FaWiersz", _NS)),
         plik_sha256=hashlib.sha256(zawartosc).hexdigest(),
         nabywca_identyfikator=nabywca_identyfikator,
+        liczba_terminow_platnosci=len(terminy),
     )

@@ -208,6 +208,72 @@ def _sprawdz_rodzaj_stawki(
             )
 
 
+def _sprawdz_zgodnosc_z_korekta_vat(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
+) -> None:
+    """Oddanie zapisane w `rejestr_vat_srodek_korekty` musi zgadzać się z datą przyjęcia, którą zapisuje ewidencja.
+    Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Przy zmianie przeznaczenia wyrównanie
+    to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), a bez zmiany, gdy oddanie pochodzi
+    z danych środka, `korekty-vat dane-srodka` (`uslugi.korekty_vat.zapisz_dane_srodka`)."""
+    zapisane = conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if zapisane is None or zapisane[0] is None:
+        return
+    rok, miesiac = zapisane[0], zapisane[1]
+    if rok == data_przyjecia.year and (miesiac is None or miesiac == data_przyjecia.month):
+        return
+    wczesniejsza = conn.execute(
+        "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()[0]
+    if wczesniejsza is None:
+        raise KpirError(
+            f"Faktura #{faktura_zakupu_id} ma zapisane dane środka z oddaniem {rok}"
+            f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
+            "Nic nie zapisano. Najpierw popraw dane środka: "
+            f"`korekty-vat dane-srodka --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year}` "
+            f"(dla wartości do 15 000 zł także `--miesiac-oddania {data_przyjecia.month}`, dla wyższej "
+            "`--nieruchomosc tak|nie`), potem przyjmij środek.",
+            kod="kpir.srodek_kolidje_z_korekta_vat",
+        )
+    if date.fromisoformat(wczesniejsza) < _poczatek_okresu_korekty(
+        conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
+    ):
+        # Zmiana przed początkiem okresu korekty z przyjęcia: `oddanie-popraw` odmawia tak samo, więc polecenia nie
+        # ma. To ust. 7d, której program nie liczy.
+        raise KpirError(
+            f"Zmiana przeznaczenia z {wczesniejsza} jest przed przyjęciem środka do użytkowania "
+            f"({data_przyjecia.isoformat()}). To korekta z art. 91 ust. 7d ustawy o VAT, której program nie liczy. "
+            "Nic nie zapisano.",
+            kod="kpir.srodek_kolidje_z_korekta_vat",
+        )
+    raise KpirError(
+        f"Faktura #{faktura_zakupu_id} ma korektę zmiany przeznaczenia z oddaniem {rok}"
+        f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
+        "Nic nie zapisano. Najpierw wyrównaj oddanie korekty: "
+        f"`korekty-vat oddanie-popraw --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year} "
+        f"--miesiac-oddania {data_przyjecia.month}`, potem przyjmij środek.",
+        kod="kpir.srodek_kolidje_z_korekta_vat",
+    )
+
+
+def _poczatek_okresu_korekty(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
+) -> date:
+    """Pierwszy dzień okresu korekty z przyjęcia, tak jak liczy go `uslugi.korekty_vat`: dla małego środka (do progu
+    z reguł, art. 91 ust. 7c) miesiąc przyjęcia, dla dużego rok (art. 91 ust. 2). Kpir nie importuje usług, więc to ta sama
+    reguła na tych samych danych: data zakupu z rejestru VAT i wartość przyjmowana do ewidencji."""
+    data_zakupu = conn.execute(
+        "SELECT data_zakupu FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(data_zakupu))
+    if wartosc_poczatkowa <= prog:
+        return date(data_przyjecia.year, data_przyjecia.month, 1)
+    return date(data_przyjecia.year, 1, 1)
+
+
 def _sprawdz_stawke_wykazu(
     kst: str,
     data_przyjecia: date,
@@ -433,6 +499,9 @@ def przyjmij_srodek_trwaly(
     elif uzywany:
         _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, stawka)
 
+    if faktura_zakupu_id is not None:
+        _sprawdz_zgodnosc_z_korekta_vat(conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa)
+
     with transakcja(conn):
         cur = conn.execute(
             """
@@ -625,7 +694,8 @@ class LeasingSamochodu:
     ją człowiek. Przy najmie i dzierżawie to cała opłata bez składek na ubezpieczenie.
     `wartosc_samochodu`: przy najmie krótszym niż 6 miesięcy to wartość przyjęta dla celów
     ubezpieczenia (ust. 5d), co też podaje człowiek.
-    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e)."""
+    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e).
+    Obie kwoty obejmują VAT, którego nie odlicza się (art. 23 ust. 5a), więc podaje się je z tym VAT."""
 
     wartosc_samochodu: Decimal
     kategoria: str
@@ -660,6 +730,41 @@ def koszt_leasingu_samochodu(
         _GROSZ, rounding=ROUND_HALF_UP
     )
     return kwota - poza_kosztem
+
+
+#: Rodzaje zakupu z samochodem osobowym, którego koszt liczy ograniczenie z art. 23 ust. 1 pkt 46, 46a i 47 PIT.
+RODZAJE_SAMOCHODU_ZAKUPU = ("ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem")
+
+
+@dataclass(frozen=True)
+class SamochodZakupu:
+    """Zakup związany z samochodem osobowym, w którym program liczy koszt po ograniczeniu.
+
+    `ubezpieczenie`: składka na ubezpieczenie samochodu (pkt 47), koszt tylko w części do 150 000 zł wartości
+    samochodu przyjętej dla celów ubezpieczenia. `wartosc_ubezpieczenia` podaje człowiek, program jej nie zgaduje.
+    `uzywanie_mieszane`: koszt używania samochodu, który służy też celom niezwiązanym z firmą (pkt 46a), 25 % nie
+    jest kosztem. `poza_majatkiem`: samochód niebędący składnikiem majątku firmy, koszty używania i składki w 20 % (pkt 46).
+    """
+
+    rodzaj: str
+    wartosc_ubezpieczenia: Decimal | None = None
+
+
+def koszt_samochodu_zakupu(kwota: Decimal, samochod: SamochodZakupu, na_dzien: date) -> Decimal:
+    """Koszt zakupu po ograniczeniu z art. 23 ust. 1 pkt 46, 46a albo 47 PIT, zależnie od rodzaju."""
+    if samochod.rodzaj == "ubezpieczenie":
+        if samochod.wartosc_ubezpieczenia is None:
+            raise ValueError("Składka z limitem wymaga wartości samochodu przyjętej dla celów ubezpieczenia.")
+        return koszt_samochodu(
+            kwota, samochod.wartosc_ubezpieczenia, rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE, na_dzien
+        )
+    if samochod.rodzaj == "uzywanie_mieszane":
+        return koszt_uzywania_samochodu_mieszany(kwota, na_dzien, rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A)
+    if samochod.rodzaj == "poza_majatkiem":
+        return koszt_samochodu_poza_majatkiem(kwota, na_dzien)
+    raise ValueError(
+        f"Nieznany rodzaj zakupu samochodu {samochod.rodzaj!r}. Dozwolone: {', '.join(RODZAJE_SAMOCHODU_ZAKUPU)}."
+    )
 
 
 def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:

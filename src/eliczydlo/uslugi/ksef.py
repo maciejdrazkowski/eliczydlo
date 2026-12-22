@@ -612,12 +612,31 @@ def ustaw_srodowisko_offline(
     kontekst: Kontekst,
     faktura_id: int,
     srodowisko: str,
+    potwierdzono_zmiane: bool = False,
 ) -> str:
-    """Jedno wejście dla CLI, okna i strony (reguła 4) do zapisu albo poprawki środowiska faktury offline.
-    Wiersz sprzed migracji 0277 go nie ma, a późniejszy można poprawić, dopóki czeka na dosyłkę.
-    Zasada w `ksef.dosylka.ustaw_srodowisko_offline`."""
+    """Jedno wejście dla CLI, okna i strony (reguła 4) do zapisu środowiska faktury offline.
+    Zasada, potwierdzenie zmiany i odmowa po próbie w `ksef.dosylka.ustaw_srodowisko_offline`."""
     with operacja(conn, kontekst):
-        return ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, srodowisko)
+        return ksef_dosylka.ustaw_srodowisko_offline(
+            conn, faktura_id, srodowisko, potwierdzono_zmiane=potwierdzono_zmiane
+        )
+
+
+def odrzuc_numer_zajety(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    proba_id: int,
+    uzasadnienie: str,
+    potwierdzono: bool = False,
+) -> ksef_rozstrzygnij.WynikRozstrzygniecia:
+    """Jedno wejście dla CLI, okna i strony: próba odrzucona kodem 440, pod numerem faktury jest inny dokument.
+    Faktura staje się 'odrzucona', a fakturę zastępczą wystawia się istniejącą drogą. Zasada w
+    `ksef.rozstrzygnij.odrzuc_numer_zajety`."""
+    with operacja(conn, kontekst):
+        return ksef_rozstrzygnij.odrzuc_numer_zajety(
+            conn, proba_id, uzasadnienie=uzasadnienie, potwierdzono=potwierdzono
+        )
 
 
 def zadeklaruj_przypadek_offline(

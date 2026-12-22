@@ -286,8 +286,8 @@ def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
     qtbot, watek_offline, pomost_zadan, monkeypatch, zapisane, oczekiwany_napis
 ):
     """Dialog pokazuje środowisko zapisane przy fakturze, zanim użytkownik wybierze nowe, i mówi, że zapis
-    można poprawić, dopóki faktura czeka na dosyłkę. Bez etykiety wybór „prod” nadpisywał zapisane „test” w ciemno,
-    a dosyłka wysyłała fakturę na produkcję. Wiersz bez zapisu (sprzed migracji 0277) pokazuje „brak”."""
+    można poprawić tylko przed pierwszą próbą wysyłki. Bez etykiety wybór szedł w ciemno. Wiersz bez zapisu
+    (sprzed migracji 0277) pokazuje „brak”."""
     cfg, watek, sciezka_bazy = watek_offline
     faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -309,7 +309,7 @@ def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
 
     assert len(etykiety) == 1
     assert oczekiwany_napis in etykiety[0]
-    assert "poprawić" in etykiety[0]
+    assert "poprawić tylko przed pierwszą próbą wysyłki" in etykiety[0]
 
 
 def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(

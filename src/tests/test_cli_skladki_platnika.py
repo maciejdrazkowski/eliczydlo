@@ -254,3 +254,22 @@ def test_wplata_skladek_z_cli_zerowa_kwota_odmowa_bez_wiersza(spolka_z_lista, ca
     assert kod == 1
     assert "ODMOWA" in capsys.readouterr().out
     assert _liczba_wplat(cfg) == 0
+
+
+def test_wplata_skladek_z_okresem_obrotowym_odmawia_przed_wplata(spolka_z_lista, capsys):
+    # Okres obrotowy jest tylko przy zaliczce CIT. Składki płatnika tą drogą go nie zapisują, więc opcja ma odmowę,
+    # a nie ciche pominięcie: bez wiersza i bez dekretu.
+    cfg, conn = spolka_z_lista
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "podatki", "wplata", "dodaj",
+            "--rodzaj", RODZAJ, "--data", "2027-01-15", "--okres", OKRES, "--kwota", "4920,00",
+            "--okres-obrotowy", "2",
+        ]
+    )
+
+    assert kod == 1
+    assert "Okres obrotowy wskazuje się tylko przy zaliczce CIT" in capsys.readouterr().out
+    assert _liczba_wplat(cfg) == 0

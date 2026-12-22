@@ -70,6 +70,11 @@ class WynikNabycia:
     srodek_trwaly: bool | None = None
 
     @property
+    def kolumna_netto(self) -> str:
+        """K_40 dla środka trwałego, K_42 dla pozostałych (tak jak w `jpk.dane`, który buduje wiersz zakupu)."""
+        return "K_40" if self.srodek_trwaly else "K_42"
+
+    @property
     def kolumna_vat(self) -> str:
         """K_41 dla środka trwałego, K_43 dla pozostałych (tak jak w `_zapisz`)."""
         return "K_41" if self.srodek_trwaly else "K_43"
@@ -403,6 +408,21 @@ def rok_obowiazku(conn: sqlite3.Connection, nabycie_id: int) -> int:
     return date.fromisoformat(wiersz[0]).year
 
 
+def sprawdz_aktywne(conn: sqlite3.Connection, *, nabycie_id: int) -> None:
+    """Nabycie istnieje i nie jest wycofane. Wycofany wpis niesie tylko ślad, więc zmiana na nim odmawia prawdziwym
+    powodem, zanim wywołujący zażąda czegokolwiek innego (np. wyboru środka trwałego)."""
+    wiersz = conn.execute(
+        "SELECT wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    if wiersz[0] is not None:
+        raise NieprawidloweDaneError(
+            f"Nabycie id={nabycie_id} jest wycofane z {wiersz[0]}: prawo do odliczenia ustawia się na wpisie aktywnym.",
+            kod="rejestr_vat.wycofane_juz",
+        )
+
+
 def ustaw_odliczenie(
     conn: sqlite3.Connection,
     *,
@@ -416,22 +436,16 @@ def ustaw_odliczenie(
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
     zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
     with transakcja(conn):
+        sprawdz_aktywne(conn, nabycie_id=nabycie_id)
         wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, wycofane_dnia, "
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, "
             "srodek_trwaly, udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
             (nabycie_id,),
         ).fetchone()
-        if wiersz is None:
-            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
-        if wiersz[4] is not None:
-            raise NieprawidloweDaneError(
-                f"Nabycie id={nabycie_id} jest wycofane z {wiersz[4]}: prawo do odliczenia ustawia się na wpisie aktywnym.",
-                kod="rejestr_vat.wycofane_juz",
-            )
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
         nowa_proporcja = str(proporcja) if proporcja is not None else None
         nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
-        przed_srodek = None if wiersz[5] is None else bool(wiersz[5])
+        przed_srodek = None if wiersz[4] is None else bool(wiersz[4])
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
@@ -456,7 +470,7 @@ def ustaw_odliczenie(
                 "proporcja_odliczenia": wiersz[2],
                 "vat_do_odliczenia_pln": wiersz[3],
                 "srodek_trwaly": przed_srodek,
-                "udzial_pojazdu": wiersz[6],
+                "udzial_pojazdu": wiersz[5],
             },
             dane_po={
                 "srodek_trwaly": nowy_srodek,

@@ -101,7 +101,7 @@ _POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
 _POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
 _POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
-_POL_CALL_OFF_LISTA_ZDARZEN = "faktury_zakupu_call_off_lista_zdarzen"
+_POL_CALL_OFF_ZDARZENIA_LISTA = "faktury_zakupu_call_off_zdarzenia_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
@@ -151,7 +151,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_CALL_OFF,
     _POL_CALL_OFF_ZDARZENIE,
     _POL_CALL_OFF_LISTA,
-    _POL_CALL_OFF_LISTA_ZDARZEN,
+    _POL_CALL_OFF_ZDARZENIA_LISTA,
     _POL_ZAPLATA_KASOWA,
     _POL_RR_ROLNIK,
     _POL_RR_ZMIEN_ROLNIKA,
@@ -234,9 +234,6 @@ class EkranFakturyZakupu(QWidget):
         self._rolnicy: tuple[WierszRolnika, ...] = ()
         #: Faktura czekająca na podpowiedź reguły przed otwarciem dialogu „Zaksięguj”.
         self._wiersz_do_zaksiegowania: object | None = None
-        #: Odpowiedzi dwóch poleceń listy call-off; okno pokazuje je razem, gdy oba wrócą.
-        self._call_off_otwarte: tuple | None = None
-        self._call_off_zdarzenia: tuple | None = None
         self._zajety = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
@@ -294,6 +291,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
         self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
         self._przycisk_call_off_lista = QPushButton("Otwarte wysyłki call-off")
+        self._przycisk_call_off_zdarzenia_lista = QPushButton("Zdarzenia call-off (numery)")
         # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -351,6 +349,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_call_off)
         pasek.addWidget(self._przycisk_call_off_zdarzenie)
         pasek.addWidget(self._przycisk_call_off_lista)
+        pasek.addWidget(self._przycisk_call_off_zdarzenia_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_zmien_rolnika)
@@ -444,6 +443,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
         self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
         self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
+        self._przycisk_call_off_zdarzenia_lista.clicked.connect(self._lista_zdarzen_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
@@ -1004,11 +1004,11 @@ class EkranFakturyZakupu(QWidget):
                 tekst = f"Zapisano zdarzenie wysyłki call-off, numer zdarzenia {wynik} (do anulowania)."
             QMessageBox.information(self, "Magazyn call-off", tekst)
         elif id_polecenia == _POL_CALL_OFF_LISTA:
-            self._call_off_otwarte = wynik
-            self._pokaz_liste_call_off()
-        elif id_polecenia == _POL_CALL_OFF_LISTA_ZDARZEN:
-            self._call_off_zdarzenia = wynik
-            self._pokaz_liste_call_off()
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
+        elif id_polecenia == _POL_CALL_OFF_ZDARZENIA_LISTA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zdarzenia call-off", self._opis_zdarzen_call_off(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -1166,6 +1166,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off.setEnabled(wolny)
         self._przycisk_call_off_zdarzenie.setEnabled(wolny)
         self._przycisk_call_off_lista.setEnabled(wolny)
+        self._przycisk_call_off_zdarzenia_lista.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -1327,6 +1328,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowy limit leasingu", str(e))
             return
+        try:
+            samochod_rodzaj, samochod_wartosc = dialog.samochod_zakupu()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowy limit samochodu", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1347,6 +1353,9 @@ class EkranFakturyZakupu(QWidget):
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,
+            samochod_rodzaj=samochod_rodzaj,
+            samochod_wartosc_ubezpieczenia=samochod_wartosc,
+            przyczyna_korekty=dialog.przyczyna_korekty(),
         )
 
     def _ustaw_odliczenie_importu(self) -> None:
@@ -1854,41 +1863,39 @@ class EkranFakturyZakupu(QWidget):
             opis=f"Zdarzenie wysyłki call-off ({p['rodzaj']})",
         )
 
+    def _lista_zdarzen_call_off(self) -> None:
+        """Przejęcia i powroty z numerami do anulowania, także z wysyłek zamkniętych: ta sama funkcja co CLI i strona."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_ZDARZENIA_LISTA,
+            polecenia.zdarzenia_call_off,
+            opis="Zdarzenia call-off",
+        )
+
+    @staticmethod
+    def _opis_zdarzen_call_off(zdarzenia) -> str:
+        if not zdarzenia:
+            return "Brak przejęć i powrotów call-off."
+        wiersze = [
+            f"nr {z.id}: {z.rodzaj} z {z.data.isoformat()}, wysyłka nr {z.call_off_id}" for z in zdarzenia
+        ]
+        return "\n".join(wiersze) + "\n\nNumer zdarzenia podajesz przy anulowaniu przejęcia albo powrotu."
+
     def _lista_call_off(self) -> None:
         self._ustaw_zajety(True)
-        self._call_off_otwarte = None
-        self._call_off_zdarzenia = None
-        # Otwarte wysyłki i zdarzenia to dwa polecenia, jak w CLI i na stronie. Zdarzenia idą też z wysyłek zamkniętych.
         self._kontekst.wyslij(
             self._watek,
             _POL_CALL_OFF_LISTA,
             polecenia.otwarte_call_off,
             opis="Otwarte wysyłki call-off",
         )
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_CALL_OFF_LISTA_ZDARZEN,
-            polecenia.zdarzenia_call_off,
-            opis="Zdarzenia wysyłek call-off",
-        )
-
-    def _pokaz_liste_call_off(self) -> None:
-        if self._call_off_otwarte is None or self._call_off_zdarzenia is None:
-            return
-        self._ustaw_zajety(False)
-        QMessageBox.information(
-            self,
-            "Otwarte wysyłki call-off",
-            self._opis_otwartych(self._call_off_otwarte, self._call_off_zdarzenia),
-        )
-        self._call_off_otwarte = None
-        self._call_off_zdarzenia = None
 
     @staticmethod
-    def _opis_otwartych(wysylki, zdarzenia) -> str:
-        wiersze: list[str] = []
+    def _opis_otwartych(wysylki) -> str:
         if not wysylki:
-            wiersze.append("Brak otwartych wysyłek call-off.")
+            return "Brak otwartych wysyłek call-off."
+        wiersze: list[str] = []
         for w in wysylki:
             wiersze.append(
                 f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
@@ -1897,15 +1904,6 @@ class EkranFakturyZakupu(QWidget):
             # Numer zdarzenia podaje się do anulowania przejęcia albo powrotu.
             wiersze.extend(
                 f"  zdarzenie {z.id}: {z.rodzaj} {z.data.isoformat()}, {z.wartosc} zł" for z in w.zdarzenia
-            )
-        # Wysyłka zamknięta przejęciem znika z listy otwartych, a jej numer zdarzenia nadal trzeba mieć do anulowania.
-        otwarte_id = {w.id for w in wysylki}
-        zamkniete = [z for z in zdarzenia if z.call_off_id not in otwarte_id]
-        if zamkniete:
-            wiersze.append("Zdarzenia wysyłek zamkniętych:")
-            wiersze.extend(
-                f"  zdarzenie {z.id} (wysyłka {z.call_off_id}): {z.rodzaj} {z.data.isoformat()}, {z.wartosc} zł"
-                for z in zamkniete
             )
         return "\n".join(wiersze)
 
