@@ -683,6 +683,35 @@ def test_import_uslugi_zapisuje_zaplate_jako_date_sprzedazy_gdy_zaplata_przed_wy
     ).fetchall()] == [("2026-09", "2026-09-20")]
 
 
+def test_zmiana_prawa_importu_zostawia_wpis_w_dzienniku_przed_i_po(cfg, conn):
+    # Import 10 000 zł netto z VAT 2 300 zł, zapisany jako „pelne” (K_43 = 2 300 zł). Zmiana na „brak” idzie jako
+    # poprawa błędu, bo dziś to inny miesiąc niż wrzesień. Dziennik ma wartości przed i po: K_43 znika, a prawo „brak”.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT json_extract(dane_przed, '$.k_43'), json_extract(dane_przed, '$.prawo_do_odliczenia'), "
+        "json_extract(dane_po, '$.k_43'), json_extract(dane_po, '$.prawo_do_odliczenia'), "
+        "json_extract(dane_po, '$.prawo_do_odliczenia_importu') "
+        "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_import_uslug_odliczenie'"
+    ).fetchall()] == [("2300.00", "pelne", None, "brak", "brak")]
+
+
+def test_zasilenie_importu_zostawia_wpis_w_dzienniku(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    assert [tuple(w) for w in conn.execute(
+        "SELECT json_extract(dane_po, '$.podatek'), json_extract(dane_po, '$.prawo_do_odliczenia') "
+        "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_import_uslug_zasilony'"
+    ).fetchall()] == [("2300.00", "pelne")]
+
+
 def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeypatch):
     # Proporcja z art. 90 ust. 4 (zaokrąglona w górę) podana jako 40 %. Naliczony z 2 300 zł:
     # 2 300 × 40 % = 920 zł (art. 90 ust. 2). K_42 zostaje w pełnej wysokości, 10 000 zł.

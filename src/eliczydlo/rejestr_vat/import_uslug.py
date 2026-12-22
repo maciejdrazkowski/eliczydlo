@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
@@ -609,7 +610,36 @@ def zasilanie_import_uslug(
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
             ),
         )
-        return wymagany_lastrowid(cur_sprzedaz), wymagany_lastrowid(cur_zakup)
+        rejestr_import_id = wymagany_lastrowid(cur_sprzedaz)
+        rejestr_zakup_id = wymagany_lastrowid(cur_zakup)
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_import_uslug_zasilony",
+            encja="faktura_zakupu",
+            encja_id=faktura_zakupu_id,
+            dane_po={
+                "okres": okres,
+                "rejestr_import_id": rejestr_import_id,
+                "rejestr_zakup_id": rejestr_zakup_id,
+                "podstawa": podstawa,
+                "podatek": podatek,
+                "prawo_do_odliczenia": prawo,
+                "srodek_trwaly": srodek_trwaly,
+            },
+        )
+        return rejestr_import_id, rejestr_zakup_id
+
+
+#: Kolumny wiersza zakupu, które zmienia zmiana prawa do odliczenia importu; trafiają do dziennika przed i po.
+_KOLUMNY_DZIENNIKA_ZAKUPU: tuple[str, ...] = ("prawo_do_odliczenia", "proporcja_odliczenia", "k_40", "k_41", "k_42", "k_43")
+
+
+def _stan_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT id, srodek_trwaly, " + ", ".join(_KOLUMNY_DZIENNIKA_ZAKUPU) + " FROM rejestr_vat_zakup "
+        "WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
 
 
 def ustaw_odliczenie(
@@ -629,8 +659,8 @@ def ustaw_odliczenie(
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         f = conn.execute(
-            "SELECT zrodlo, usluga_zwolniona, kraj_dostawcy, dostawca_nr_vat, podatek_import_pln "
-            "FROM faktura_zakupu WHERE id = ?",
+            "SELECT zrodlo, usluga_zwolniona, kraj_dostawcy, dostawca_nr_vat, podatek_import_pln, "
+            "prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if f is None:
@@ -642,14 +672,16 @@ def ustaw_odliczenie(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
-        zakup = conn.execute(
-            "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-        ).fetchone()
+        zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
             raise NieprawidloweDaneError(
                 f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza zakupu w rejestrze VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
+        przed = {
+            **{k: zakup[k] for k in _KOLUMNY_DZIENNIKA_ZAKUPU},
+            "prawo_do_odliczenia_importu": f["prawo_do_odliczenia_importu"],
+        }
         z_ue = klasyfikuj_dostawce(f["kraj_dostawcy"], f["dostawca_nr_vat"]).z_ue
         k_podstawa, k_podatek = ("k_29", "k_30") if z_ue else ("k_27", "k_28")
         sprzedaz = conn.execute(
@@ -679,4 +711,16 @@ def ustaw_odliczenie(
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
                 faktura_zakupu_id,
             ),
+        )
+        po = _stan_zakupu_importu(conn, faktura_zakupu_id)
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_import_uslug_odliczenie",
+            encja="rejestr_vat_zakup",
+            encja_id=zakup["id"],
+            dane_przed=przed,
+            dane_po={
+                **{k: po[k] for k in _KOLUMNY_DZIENNIKA_ZAKUPU},
+                "prawo_do_odliczenia_importu": prawo_do_odliczenia,
+            },
         )
