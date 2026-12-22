@@ -747,8 +747,9 @@ def test_naprawa_nieustalonej_kwoty_korekty_wskazuje_zlozenia_dodaj_z_kwota(conn
 def _wysylka_jpk_v7m(conn, wyslano_ts: str, p_51: str | None) -> None:
     # Wysyłka ma rodzica: klucz obcy `jpk_v7m_wysylka.okres` wskazuje wiersz deklaracji, który program zapisuje przy
     # generowaniu pliku. P_51 deklaracji nie wpływa na nadpłatę, bo ta bierze kwotę z wysyłki i ze złożenia.
+    # Okres ma jeden wiersz deklaracji, a wysyłek może być kilka.
     conn.execute(
-        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "INSERT OR IGNORE INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
         "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
         "VALUES ('2026-12', 'dane/eksport/jpk-2026-12.xml', '0', '0', '0', '0', '0', '0')"
     )
