@@ -6783,6 +6783,70 @@ def zapisz_znacznik_niepelnosprawnosci(
     return id_nowy
 
 
+def _znacznik_do_zmiany(conn: sqlite3.Connection, znacznik_id: int) -> kartoteka.ZnacznikNiepelnosprawnosci:
+    znacznik = kartoteka.pobierz_znacznik(conn, znacznik_id)
+    if znacznik is None:
+        raise NieprawidloweDaneError("Nie ma takiego znacznika niepełnosprawności.", kod="place.znacznik")
+    return znacznik
+
+
+def zamknij_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    znacznik_id: int,
+    do_tekst: str,
+) -> None:
+    """Zamyka znacznik otwarty (bez końca) ostatnim dniem okna, włącznie. Znacznik z końcem zmienia się
+    przez usunięcie błędnego wpisu i nowy, żeby ślad w dzienniku pokazywał jedną zmianę naraz."""
+    znacznik = _znacznik_do_zmiany(conn, znacznik_id)
+    if znacznik.do is not None:
+        raise NieprawidloweDaneError(
+            f"Znacznik nr {znacznik_id} ma już koniec ({znacznik.do.isoformat()}). "
+            "Błędny wpis usuń i wpisz poprawny.",
+            kod="place.znacznik",
+        )
+    do = _data(do_tekst, "Do kiedy")
+    if do < znacznik.od:
+        raise NieprawidloweDaneError("Data końca znacznika jest wcześniejsza niż jego początek.", kod="place.okres")
+    with operacja(conn, kontekst), transakcja(conn):
+        try:
+            kartoteka.ustaw_koniec_znacznika(conn, znacznik_id, do)
+        except sqlite3.IntegrityError as blad:
+            raise NieprawidloweDaneError(f"Baza odrzuciła zamknięcie znacznika: {blad}", kod="place.znacznik") from blad
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_zamkniety",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=znacznik_id,
+            dane_przed={"do": None},
+            dane_po={"do": do.isoformat()},
+        )
+
+
+def usun_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+) -> None:
+    """Usuwa błędny znacznik. Ze śladem w dzienniku: stopień, okno i podstawa trafiają do `dane_przed`."""
+    znacznik = _znacznik_do_zmiany(conn, znacznik_id)
+    with operacja(conn, kontekst), transakcja(conn):
+        kartoteka.usun_znacznik(conn, znacznik_id)
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_usuniety",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=znacznik_id,
+            dane_przed={
+                "osoba": f"{znacznik.imie} {znacznik.nazwisko}",
+                "stopien": znacznik.stopien,
+                "od": znacznik.od.isoformat(),
+                "do": None if znacznik.do is None else znacznik.do.isoformat(),
+                "podstawa": znacznik.podstawa,
+            },
+        )
+
+
 def ustaw_zfss_dobrowolny(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
 ) -> None:

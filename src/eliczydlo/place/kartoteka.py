@@ -1087,6 +1087,29 @@ def wstaw_znacznik(
     return wymagany_lastrowid(kursor)
 
 
+def pobierz_znacznik(conn: sqlite3.Connection, znacznik_id: int) -> ZnacznikNiepelnosprawnosci | None:
+    w = conn.execute(
+        "SELECT z.id, z.ubezpieczony_id, p.imie, p.nazwisko, z.stopien, z.od, z.do, z.podstawa "
+        "FROM znacznik_niepelnosprawnosci AS z "
+        "JOIN ubezpieczony AS p ON p.id = z.ubezpieczony_id "
+        "WHERE z.id = ?",
+        (znacznik_id,),
+    ).fetchone()
+    return None if w is None else _z_wiersza_znacznika(w)
+
+
+def ustaw_koniec_znacznika(conn: sqlite3.Connection, znacznik_id: int, do: date) -> None:
+    """Zapisuje ostatni dzień okna. Nakładanie na inny znacznik pilnuje wyzwalacz UPDATE z migracji 0237."""
+    conn.execute(
+        "UPDATE znacznik_niepelnosprawnosci SET do = ? WHERE id = ?",
+        (do.isoformat(), znacznik_id),
+    )
+
+
+def usun_znacznik(conn: sqlite3.Connection, znacznik_id: int) -> None:
+    conn.execute("DELETE FROM znacznik_niepelnosprawnosci WHERE id = ?", (znacznik_id,))
+
+
 def zfss_dobrowolny(conn: sqlite3.Connection) -> bool:
     """Czy pracodawca wybrał Fundusz na wniosek, mimo że nie ma obowiązku. Brak wiersza to „nie”."""
     wiersz = conn.execute("SELECT dobrowolny FROM zfss_fundusz WHERE id = 1").fetchone()

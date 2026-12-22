@@ -14927,6 +14927,47 @@ def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_znacznik_zamknij(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place znacznik zamknij"),
+            znacznik_id=args.id,
+            do_tekst=args.do,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"Nie zamknięto znacznika: {blad}", file=sys.stderr)
+        return 2
+    finally:
+        conn.close()
+    print(f"Zamknięto znacznik niepełnosprawności nr {args.id} (do {args.do}).")
+    return 0
+
+
+def _polecenie_place_znacznik_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.usun_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place znacznik usun"),
+            znacznik_id=args.id,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"Nie usunięto znacznika: {blad}", file=sys.stderr)
+        return 2
+    finally:
+        conn.close()
+    print(f"Usunięto znacznik niepełnosprawności nr {args.id}.")
+    return 0
+
+
 def _polecenie_place_zfss_dobrowolny(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -21460,6 +21501,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_znacznik_ustaw.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_znacznik_ustaw.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = orzeczenie bez terminu")
     place_znacznik_ustaw.add_argument("--podstawa", required=True, help="numer orzeczenia albo decyzji")
+    place_znacznik_zamknij = place_znacznik_sub.add_parser(
+        "zamknij", help="zamknij znacznik bez końca ostatnim dniem okna (numer z komunikatu „ustaw”)"
+    )
+    place_znacznik_zamknij.add_argument("--id", type=int, required=True, metavar="NUMER")
+    place_znacznik_zamknij.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_znacznik_usun = place_znacznik_sub.add_parser("usun", help="usuń błędny znacznik (zostaje ślad w dzienniku)")
+    place_znacznik_usun.add_argument("--id", type=int, required=True, metavar="NUMER")
     place_zfss_parser = place_sub.add_parser(
         "zfss",
         help="Zakładowy Fundusz Świadczeń Socjalnych: wybór na wniosek i odpis za rok (ustawa o ZFŚS)",
@@ -23421,6 +23469,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "znacznik":
             if args.place_znacznik_polecenie == "ustaw":
                 return _polecenie_place_znacznik_ustaw(args)
+            if args.place_znacznik_polecenie == "zamknij":
+                return _polecenie_place_znacznik_zamknij(args)
+            if args.place_znacznik_polecenie == "usun":
+                return _polecenie_place_znacznik_usun(args)
         if args.place_polecenie == "zfss":
             if args.place_zfss_polecenie == "dobrowolny":
                 return _polecenie_place_zfss_dobrowolny(args)
