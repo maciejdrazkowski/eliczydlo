@@ -47,7 +47,7 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=None) -> int:
+def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=None, wymiar_etatu="1/1") -> int:
     kod = "011000" if rodzaj == "umowa_o_prace" else "041100"
     kup = "podstawowe" if rodzaj == "umowa_o_prace" else "procent20"
     argumenty = {
@@ -64,7 +64,7 @@ def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=N
         "pit2": False,
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
-        "wymiar_etatu": "1/1" if rodzaj == "umowa_o_prace" else None,
+        "wymiar_etatu": wymiar_etatu if rodzaj == "umowa_o_prace" else None,
     }
     return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
 
@@ -245,3 +245,26 @@ def test_fep_obejmujacy_tylko_czesc_dni_umowy_nadal_odmawia(tmp_path, conn, kont
     with pytest.raises(NieprawidloweDaneError, match="tylko część dni umowy") as blad:
         _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "2600,00", dni_przepracowane_tekst="16")
     assert blad.value.kod == "place.fep_czesc_miesiaca"
+
+
+def test_polowa_etatu_minimum_za_okres_mnozy_sie_przez_wymiar(tmp_path, conn, kontekst):
+    # Umowa 1/2 od 16 listopada: 15 dni z 30. Minimum za 15 dni: 4806 × 15 / 30 = 2403,00 zł; × 1/2 = 1201,50 zł.
+    # Przed poprawką próg odmowy to 2403,00 zł, więc 1300,00 zł odmawia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-16", wymiar_etatu="1/2")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1300,00", dni_przepracowane_tekst="15")
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+
+
+def test_polowa_etatu_ponizej_1201_50_odmawia(tmp_path, conn, kontekst):
+    # 1201,49 zł < 1201,50 zł (2403,00 × 1/2): odmowa z kodem minimalnego wynagrodzenia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-16", wymiar_etatu="1/2")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="proporcjonalnego 1201,50") as blad:
+        _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1201,49", dni_przepracowane_tekst="15")
+    assert blad.value.kod == "place.minimalne"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0

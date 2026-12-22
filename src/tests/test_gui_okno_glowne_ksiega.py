@@ -31,6 +31,7 @@ from eliczydlo.gui.okno_glowne import (  # noqa: E402
     _POL_PULPIT,
     OknoGlowne,
 )
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
@@ -182,12 +183,18 @@ def test_natura_z_ksiegi_zapisuje_kwote_i_odswieza_ksiege(qtbot, tmp_path, pomos
     assert any(w.id == wpis_id for w in ekran._wszystkie_wiersze)
 
 
-def test_korekta_vat_z_ksiegi_zapisuje_wpis_i_odswieza_ksiege(qtbot, tmp_path, pomost_zadan, okno_ksiegi):
+def test_korekta_vat_z_ksiegi_zapisuje_wpis_i_odswieza_ksiege(
+    qtbot, tmp_path, pomost_zadan, okno_ksiegi, monkeypatch
+):
     okno, sciezka_bazy, _ = okno_ksiegi(tmp_path, _baza_z_utrata_zwolnienia)
     ekran = okno._ekran_ksiega
     assert ekran is not None
     # Przed zapisem w księdze nie ma wiersza korekty, więc jego obecność po odpowiedzi to dowód odświeżenia.
     assert not any(w.kol8_opis.startswith("Korekta kosztu o VAT") for w in ekran._wszystkie_wiersze)
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst)
+    )
 
     with pomost_zadan.czekaj_na(qtbot, _POL_KOREKTA_VAT, _POL_KSIEGA):
         ekran.korekta_vat_zadana.emit(ROK)
@@ -196,3 +203,9 @@ def test_korekta_vat_z_ksiegi_zapisuje_wpis_i_odswieza_ksiege(qtbot, tmp_path, p
     assert przychod == Decimal("115.00")
     assert koszt == Decimal("0")
     assert any(w.kol8_opis.startswith("Korekta kosztu o VAT") for w in ekran._wszystkie_wiersze)
+    # Ręcznie: VAT 115,00 zł (netto 500,00 zł × 23 %), bez kosztów w miesiącu, redukcja 0,00 zł,
+    # przychód 115,00 zł. Okno ma pokazać to samo, co CLI i strona, bez szukania w księdze.
+    assert pokazane == [
+        "Korekta kosztu o VAT zapisana za 2026-09: VAT 115,00 zł, "
+        "koszty zmniejszone o 0,00 zł, przychód 115,00 zł."
+    ]

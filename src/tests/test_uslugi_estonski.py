@@ -2,7 +2,7 @@
 
 Liczby policzone ręcznie z przepisu:
 
-* ZAW-RD złożone 20.01.2026 za rok od 1.01.2026 (w terminie, do 31.01.2026);
+* ZAW-RD złożone 20.01.2026 za rok od 1.01.2026 (w terminie, do 31.01.2026); termin z weekendem przechodzi na 2.02.2026;
 * podział zysku 2026 uchwalony 30.06.2027, kwota 100 000 zł, ryczałt 10 % = 10 000 zł, płatny do 31.03.2028;
 * ukryte zyski 5 000 zł z 15.03.2027, ryczałt 500 zł, wpłata do 20.04.2027;
 * dywidenda z tego podziału 100 000 zł: PIT 19 % = 19 000 zł, pomniejszenie 90 % × 10 000 zł = 9 000 zł,
@@ -112,6 +112,20 @@ def test_status_sprzeczny_z_zapisanym_ryczaltem_odmawia_i_nie_rusza_pozycji(conn
     assert uslugi_estonski.status_roku(conn, 2026) == "maly"
 
 
+def test_zmiana_oswiadczenia_dziala_na_polaczeniu_bez_row_factory(conn):
+    # CLI i strona otwierają połączenie bez sqlite3.Row: poprzednia odpowiedź musi się czytać po indeksie.
+    conn.row_factory = None
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=_OKRES, odpowiedzi=dict(_WSZYSTKIE_TAK)
+    )
+
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=_OKRES, odpowiedzi={"brak_sprawozdan_msr": False}
+    )
+
+    assert uslugi_estonski.oswiadczenia(conn, okres_od=_OKRES)["brak_sprawozdan_msr"] is False
+
+
 def test_zawiadomienie_zapisuje_wybor_w_kartotece_i_dziennik(conn):
     zaw = _ryczalt(conn)
 
@@ -121,9 +135,18 @@ def test_zawiadomienie_zapisuje_wybor_w_kartotece_i_dziennik(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.zawiadomienie") == 1
 
 
-def test_zawiadomienie_po_terminie_nie_zmienia_kartoteki(conn):
+def test_zawiadomienie_z_pierwszego_dnia_roboczego_po_weekendzie_przechodzi(conn):
+    # 31.01.2026 to sobota: art. 12 § 5 OP przenosi termin na poniedziałek 2.02.2026, więc ZAW-RD z 2.02 jest w terminie.
+    _zawiadomienie(conn, data_zlozenia=date(2026, 2, 2), dzisiaj=date(2026, 2, 2))
+
+    assert uslugi_estonski.status_roku(conn, 2026) == "maly"
+    assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1)).status_podatnika == "ryczalt"
+
+
+def test_zawiadomienie_po_przesunietym_terminie_nie_zmienia_kartoteki(conn):
+    # Termin to 2.02.2026 (poniedziałek), więc 3.02.2026 jest po terminie.
     with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, data_zlozenia=date(2026, 2, 1), dzisiaj=date(2026, 2, 2))
+        _zawiadomienie(conn, data_zlozenia=date(2026, 2, 3), dzisiaj=date(2026, 2, 3))
 
     assert blad.value.kod == "podatki.estonski_zaw_po_terminie"
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1)).status_podatnika == "pozostaly"
@@ -383,6 +406,46 @@ def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
+def _ksiegi_z_wynikiem(monkeypatch, wynik: str) -> None:
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_model, "okres_dla_daty", lambda _conn, _dzien: SimpleNamespace(id=1)
+    )
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
+        lambda _conn, *, okres: SimpleNamespace(wynik_netto=Decimal(wynik)),
+    )
+
+
+def test_pokrycie_straty_wlicza_sie_do_limitu_zysku(conn, monkeypatch):
+    # Zysk netto roku 2026 z ksiąg (podmieniony): 150 000 zł. Najpierw pokrycie straty 100 000 zł, potem
+    # podział 60 000 zł: razem 160 000 zł > 150 000 zł, więc odmowa (art. 28m ust. 1 pkt 1 lit. a i b CIT).
+    _ryczalt(conn)
+    _ksiegi_z_wynikiem(monkeypatch, "150000")
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("pokrycie"), rodzaj="pokrycie_strat", data=date(2027, 6, 30),
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027 o pokryciu straty",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        _podzial(conn, data=date(2027, 7, 30), kwota=Decimal("60000"), opis="Uchwała nr 2/2027")
+
+    assert blad.value.kod == "podatki.estonski_ponad_zysk"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+def test_pokrycie_i_podzial_do_wysokosci_zysku_przechodza(conn, monkeypatch):
+    # 100 000 zł pokrycia i 50 000 zł podziału to 150 000 zł: dokładnie zysk, więc w limicie.
+    _ryczalt(conn)
+    _ksiegi_z_wynikiem(monkeypatch, "150000")
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("pokrycie"), rodzaj="pokrycie_strat", data=date(2027, 6, 30),
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027 o pokryciu straty",
+    )
+    _podzial(conn, data=date(2027, 7, 30), kwota=Decimal("50000"), opis="Uchwała nr 2/2027")
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+
+
 def test_usuniecie_pozycji_bez_wplaty_zostawia_slad_w_dzienniku(conn):
     _ryczalt(conn)
     poz = uslugi_estonski.dodaj_podstawe(
@@ -412,6 +475,70 @@ def test_usuniecie_pozycji_z_wplata_odmawia(conn):
 
     assert blad.value.kod == "podatki.estonski_podstawa_zaplacona"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+def test_cofniecie_wplaty_przywraca_stan_i_usuniecie_przechodzi(conn):
+    # Ukryte zyski 5 000 zł dają ryczałt 500 zł. Wpłata 10 zł trafiła na złą pozycję: cofnięcie 10 zł
+    # zeruje zapłacone (1 000 gr do 0), a potem usunięcie pozycji już przechodzi.
+    _ryczalt(conn)
+    poz = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="Pomyłka w pozycji",
+    ).podstawa
+    uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=poz.id, kwota_zl=10)
+
+    cofnieta = uslugi_estonski.cofnij_wplate(
+        conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=poz.id, kwota_zl=10,
+    )
+
+    assert cofnieta.zaplacono_grosze == 0
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.wplata_cofnieta"
+    ) == 1
+    uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=poz.id)
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_cofniecie_wiekszej_kwoty_niz_wplacono_odmawia(conn):
+    # Wpłacono 10 zł (1 000 gr), cofnięcie 11 zł: odmowa, zapłacone zostaje 1 000 gr.
+    _ryczalt(conn)
+    poz = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="x",
+    ).podstawa
+    uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=poz.id, kwota_zl=10)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=poz.id, kwota_zl=11)
+
+    assert blad.value.kod == "podatki.estonski_cofniecie_ponad_wplate"
+    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000
+
+
+def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
+    # Podział 100 000 zł daje ryczałt 10 000 zł (1 000 000 gr), wpłacony w całości; dywidenda wskazuje podział.
+    _ryczalt(conn)
+    podzial = _podzial(conn)
+    uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=10000)
+    uslugi_dywidenda.zapisz_dywidende(
+        cfg, conn,
+        kontekst=kontekst_testowy("dywidenda"),
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026,
+        uchwala=date(2027, 6, 30),
+        dzien_dywidendy=date(2027, 7, 1),
+        kwota=Decimal("100000"),
+        data_wyplaty=date(2027, 7, 15),
+        podzial_id=podzial.id,
+        udzial=Decimal("100"),
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
+
+    assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
+    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000000
 
 
 def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):

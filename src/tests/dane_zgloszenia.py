@@ -11,7 +11,7 @@ DANE_OSOBY: dict[str, str] = {
     "nazwisko_rodowe": "Testowa",
     "obywatelstwo": "polskie",
     "kod_zawodu": "214301",
-    "kod_oddzialu_nfz": "101",
+    "kod_oddzialu_nfz": "07R",
     "zameldowanie_kod": "00-001",
     "zameldowanie_miejscowosc": "Testowo",
     "zameldowanie_gmina": "Gmina Testowa",
@@ -37,7 +37,7 @@ DANE_OSOBY: dict[str, str] = {
 #: To samo co `DANE_OSOBY`, wprost w kolumnach karty: kod pocztowy bez myślnika, jak zapisuje usługa.
 SQL_DANE_OSOBY = (
     "UPDATE ubezpieczony SET nazwisko_rodowe = 'Testowa', obywatelstwo = 'polskie', kod_zawodu = '214301', "
-    "kod_oddzialu_nfz = '101', zameldowanie_kod = '00001', zameldowanie_miejscowosc = 'Testowo', "
+    "kod_oddzialu_nfz = '07R', zameldowanie_kod = '00001', zameldowanie_miejscowosc = 'Testowo', "
     "zameldowanie_gmina = 'Gmina Testowa', zameldowanie_ulica = 'Testowa', zameldowanie_dom = '1'"
 )
 

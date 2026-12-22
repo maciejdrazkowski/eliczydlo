@@ -43,6 +43,7 @@ __all__ = [
     "odpowiedz",
     "odpowiedzi",
     "usun_odliczenie_straty",
+    "usun_strate",
     "wydruk_kontrolny",
     "zapisz_strate",
 ]
@@ -262,6 +263,50 @@ def usun_odliczenie_straty(
                 "rok": rok,
                 "kwota": f"{Decimal(int(odliczenie[1])) / 100:.2f}",
                 "jednorazowe": bool(odliczenie[2]),
+            },
+        )
+
+
+def usun_strate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+) -> None:
+    """Usuwa wpis straty CIT z lat ubiegłych (okno, strona, CLI): ta sama funkcja, co `cit cit8 strata usun`.
+
+    Strata z odliczeniami nie znika, dopóki odliczenia nie zostaną usunięte (jak przy zmianie kwoty w
+    `zapisz_strate`). Strata z zamkniętego zeznania nie jest wpisem człowieka: zmienia ją poprawka ksiąg
+    i ponowny eksport za ten rok, a nie usunięcie."""
+    uslugi_cit.wymagaj_cit(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, kwota_grosze, zrodlo FROM cit_strata WHERE rok_powstania = ?", (rok_powstania,)
+        ).fetchone()
+        if wiersz is None:
+            raise PodatkiError(f"Brak straty za {rok_powstania}.", kod="podatki.cit_strata_brak")
+        if wiersz[2] == "zamkniety_rok":
+            raise PodatkiError(
+                f"Strata za {rok_powstania} pochodzi z zamkniętego zeznania i nie jest usuwana ręcznie. "
+                "Poprawka ksiąg i ponowny eksport CIT-8 za ten rok zmieniają ją same.",
+                kod="podatki.cit_strata_zamknieta",
+            )
+        lata = _lata_odliczen(conn, int(wiersz[0]))
+        if lata:
+            raise PodatkiError(
+                f"Strata za {rok_powstania} ma odliczenia za lata {_lista_lat(lata)}; usunięcie straty wymaga ich "
+                f"wcześniejszego usunięcia: {_polecenie_usuniecia(rok_powstania, lata)}.",
+                kod="podatki.cit_strata_ma_odliczenia",
+            )
+        conn.execute("DELETE FROM cit_strata WHERE id = ?", (int(wiersz[0]),))
+        dziennik.zapisz(
+            conn,
+            operacja="cit_strata_usunieta",
+            encja="cit_strata",
+            dane_przed={
+                "rok_powstania": rok_powstania,
+                "kwota": f"{Decimal(int(wiersz[1])) / 100:.2f}",
             },
         )
 

@@ -513,6 +513,94 @@ def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):
     assert blad.value.kod == "kpir.metoda_niedozwolona"
 
 
+def test_degresywna_przed_2026_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    # Współczynnik 2,0 jest w rejestrze od 1.01.2026, a pierwszy odpis od lipca 2025 nie ma czym się
+    # policzyć. Odmowa idzie przed INSERT-em, bo zapisany wiersz psuł listę wszystkich środków.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            "Maszyna",
+            "491",
+            date(2025, 6, 10),
+            Decimal("100000"),
+            Decimal("0.14"),
+            metoda="degresywna",
+        )
+    assert blad.value.kod == "kpir.degresywna_brak_wspolczynnika"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_degresywna_przyjecie_w_grudniu_2025_liczy_sie_od_roku_2026(conn: sqlite3.Connection):
+    # Granica to rok pierwszego odpisu, nie rok przyjęcia: przyjęcie 15.12.2025 daje pierwszy odpis
+    # za styczeń 2026. Ręcznie: 100 000 zł × 14 % × 2,0 = 28 000 zł w 2026 roku.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Maszyna",
+        "491",
+        date(2025, 12, 15),
+        Decimal("100000"),
+        Decimal("0.14"),
+        metoda="degresywna",
+    )
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    rok_2026 = [p for p in plan if p.miesiac.startswith("2026-")]
+    assert len(rok_2026) == 12
+    assert sum((p.kwota for p in rok_2026), Decimal("0")) == Decimal("28000.00")
+
+
+# --- zawieszenie (art. 22c pkt 5) i wykaz na dzień zakończenia (art. 24 ust. 3a) ---
+
+
+def test_zawieszenie_przesuwa_rate_na_nastepny_miesiac(conn: sqlite3.Connection):
+    # Zawieszenie od 15.06.2026 do 31.08.2026: za czerwiec odpis jest, za lipiec i sierpień nie
+    # (art. 22c pkt 5: od miesiąca następującego po zawieszeniu). Rata 12 000 zł × 20 % / 12 = 200 zł,
+    # 60 rat od lutego 2026 do stycznia 2031. Dwie raty przechodzą na luty i marzec 2031, więc plan
+    # kończy się w marcu 2031 i nadal sumuje się do 12 000 zł.
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-06-15', '2026-08-31', 'wniosek CEIDG 1/2026')"
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2026, 1, 15), Decimal("12000"), Decimal("0.20")
+    )
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    miesiace = [p.miesiac for p in plan]
+    assert "2026-07" not in miesiace
+    assert "2026-08" not in miesiace
+    assert len(plan) == 60
+    assert miesiace[-1] == "2031-03"
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("12000")
+
+
+def test_wykaz_pomija_zbyte_i_podaje_date_nabycia(conn: sqlite3.Connection):
+    zbyty = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód sprzedany", "491", date(2026, 1, 5), Decimal("8000"), Decimal("0.20"),
+        data_nabycia=date(2025, 11, 28),
+    )
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = '2027-03-15', przyczyna_zbycia = 'S' WHERE id = ?",
+        (zbyty,),
+    )
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Komputer", "491", date(2026, 1, 5), Decimal("6000"), Decimal("0.20"),
+        data_nabycia=date(2025, 11, 28),
+    )
+
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2027, 9, 30))
+
+    assert [(w.nazwa, w.data_nabycia) for w in wykaz] == [("Komputer", date(2025, 11, 28))]
+
+
+def test_wykaz_odmawia_bez_daty_nabycia(conn: sqlite3.Connection):
+    # Data przyjęcia do ewidencji nie jest datą nabycia, więc wykaz nie może jej podać w jej miejsce.
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Stary sprzęt", "491", date(2026, 1, 5), Decimal("6000"), Decimal("0.20")
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+    assert blad.value.kod == "kpir.wykaz_brak_daty_nabycia"
+    assert "'Stary sprzęt'" in str(blad.value)
+
+
 # --- metoda jednorazowa (art. 22k ust. 7 i 12): limit 50 000 euro w złotych po kursie NBP ---
 
 # 50 000 euro × 4,3770 = 218 850 zł, zaokrąglone do 1000 zł: 219 000 zł (art. 22k ust. 12).

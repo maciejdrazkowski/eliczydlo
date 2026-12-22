@@ -64,6 +64,17 @@ def _krok(klucz: Klucz) -> tuple[str | None, tuple[Klucz, ...]]:
     znacznik: str | None = None
     nastepne: list[Klucz] = []
     for wezel in ast.walk(drzewo):
+        if (
+            isinstance(wezel, ast.Attribute)
+            and isinstance(wezel.value, ast.Name)
+            and wezel.value.id == "smtplib"
+            and wezel.attr in ("SMTP", "SMTP_SSL")
+        ):
+            # SMTP jest połączeniem sieciowym jak httpx: bez tego znacznika
+            # adapter e-maila wyglądałby na lokalny i kolejka nie żądałaby
+            # dla niego rodzaju. Liczy się samo sięgnięcie po klasę, bo program
+            # wybiera ją do zmiennej (z proxy albo bez) i dopiero potem woła.
+            znacznik = znacznik or f"smtplib.{wezel.attr}"
         if not isinstance(wezel, ast.Call):
             continue
         cel = wezel.func
@@ -73,15 +84,6 @@ def _krok(klucz: Klucz) -> tuple[str | None, tuple[Klucz, ...]]:
             and cel.value.id == "httpx"
         ):
             znacznik = znacznik or f"httpx.{cel.attr}"
-        if (
-            isinstance(cel, ast.Attribute)
-            and isinstance(cel.value, ast.Name)
-            and cel.value.id == "smtplib"
-        ):
-            # SMTP jest połączeniem sieciowym jak httpx: bez tego znacznika
-            # adapter e-maila wyglądałby na lokalny i kolejka nie żądałaby
-            # dla niego rodzaju.
-            znacznik = znacznik or f"smtplib.{cel.attr}"
         nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
         if nazwa == "_rclone_uruchom":
             znacznik = znacznik or "rclone"
