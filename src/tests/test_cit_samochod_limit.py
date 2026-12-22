@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import osoba
@@ -428,3 +428,46 @@ def test_dochod_po_odpisie_ponad_limit_przy_roznych_stawkach(spolka) -> None:
     )
     dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=_KONIEC)
     assert dochod.dochod == Decimal("8333.33")
+
+
+def test_korekta_cit_745_bez_odpowiedzi_odmawia_zamiast_kosztu_pelnego(spolka) -> None:
+    """KŚT 745 bez kategorii i bez odpowiedzi o samochód osobowy: korekta CIT nie zgaduje kosztu podatkowego.
+
+    Ręcznie: składnik 300 000 zł przyjęty 15.01.2026, stawka podatkowa 14 %, bilansowa 90 %. Rata bilansowa
+    300 000 × 90 % / 12 = 22 500 zł, więc 13 pełnych rat i reszta 7 500 zł kończą plan w marcu 2027. Od kwietnia zostaje
+    sama rata podatkowa 300 000 × 14 % / 12 = 3 500 zł i to jej koszt liczy korekta. NULL w odpowiedzi nie jest „nieosobowy”, więc koszt
+    podatkowy nie może być pełny (3 500 zł) ani limitowany bez podstawy: korekta odmawia z kodem
+    `podatki.cit_samochod_bez_odpowiedzi`. Przed poprawką korekta po prostu zwracała pełny koszt.
+    """
+    conn, okres_id = spolka
+    # Wstawiony wprost, więc kategoria i odpowiedź są NULL, jak po migracji 0485.
+    srodek_id = _przyjmij(
+        conn, kst="745", wartosc="300000", stawka="0.14", data_przyjecia=date(2026, 1, 15)
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("0.90")
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.korekty_amortyzacji(
+            conn, okres=uslugi_cit.okres_po_id(conn, okres_id), na_dzien=_KONIEC
+        )
+    assert blad.value.kod == "podatki.cit_samochod_bez_odpowiedzi"
+    # Spółka nie podaje lit. a–c, więc odmowa wskazuje napęd albo „nie_osobowy”, z wymaganym rokiem eksportu.
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+    assert "--kategoria-samochodu nie_osobowy --rok-eksportu 2027`" in str(blad.value)
+
+
+def test_odpis_745_bez_odpowiedzi_podaje_wykonalne_polecenia(spolka) -> None:
+    """Odpis spółki od KŚT 745 bez odpowiedzi odmawia przed zapisem i podaje oba polecenia z wymaganymi opcjami."""
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.14")
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+        )
+    assert blad.value.kod == "ksiegi.samochod_bez_odpowiedzi"
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+    assert "--kategoria-samochodu nie_osobowy --rok-eksportu RRRR`" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0

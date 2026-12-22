@@ -2247,4 +2247,6 @@ class EkranFakturyZakupu(QWidget):
                 f"(tabela {wynik.kurs.tabela}, dzień kursu {wynik.kurs.data_kursu.isoformat()}, {zrodlo})."
             )
         tresc += f"\nZasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
+        if wynik.informacja is not None:
+            tresc += f"\n{wynik.informacja}"
         QMessageBox.information(self, "Zadekretowano", tresc)

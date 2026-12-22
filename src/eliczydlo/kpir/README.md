@@ -341,6 +341,8 @@ Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150
 z 2.12.2021, Dz.U. 2021 poz. 2269): klucz wybiera `srodki_trwale.klucz_limitu_kategorii` po dacie
 przyjęcia z ewidencji, nie po miesiącu odpisu.
 
+KST 745 bez kategorii nie jest ani osobowy, ani nieosobowy, dopóki nikt nie odpowie: kolumna `samochod_osobowy` jest NULL. Odpis powyżej najniższego limitu takiego składnika odmawia przed zapisem, a odpowiedź „nie_osobowy” przyjmuje także po zaksięgowanych odpisach, bez ich przeliczania (lista miesięcy idzie do dziennika).
+
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 
 - `udzial_limitu_samochodu` i `koszt_samochodu`: limit z pkt 4, 47 i 47a,

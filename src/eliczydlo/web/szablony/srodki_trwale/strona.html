@@ -164,9 +164,7 @@
         {% for s in sposoby %}<label><input type="radio" name="sposob" value="{{ s.kod }}"><span>{{ s.opis }}</span></label>{% endfor %}
       </div>
     </fieldset>
-    {% if pokaz_kategorie_samochodu %}
-    {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego, gdy składnik przyjęto bez niej (art. 23 ust. 1 pkt 4; zapisanej kategorii nie zmienia)", limity_kategorii_samochodu, prefiks="jpk-", wymagane=False, pusta="nie zmieniaj", radio_do=0) }}
-    {% endif %}
+    {{ wybor_pola("kategoria_samochodu", "Odpowiedź o samochód osobowy, gdy składnik przyjęto bez niej (art. 23 ust. 1 pkt 4; zapisanej odpowiedzi nie zmienia)", limity_kategorii_samochodu, prefiks="jpk-", wymagane=False, pusta="nie zmieniaj", radio_do=0) }}
     <p class="pole"><label for="data_nabycia">Data nabycia (opcjonalnie)</label>
     <input type="date" id="data_nabycia" name="data_nabycia"></p>
     <p class="pole"><label for="dokument_przyjecia">Dokument przyjęcia (opcjonalnie)</label>

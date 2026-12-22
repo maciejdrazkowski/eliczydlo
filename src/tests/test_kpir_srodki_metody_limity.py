@@ -4,6 +4,7 @@ kategorii, plan degresywny i jednorazowy, koszt samochodu po limicie."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -537,8 +538,8 @@ def test_zapisana_inna_kategoria_odmawia_a_ta_sama_przechodzi(conn: sqlite3.Conn
         ("491", "6000", "0.30", None, "a", "kpir.kategoria_nie_samochod_osobowy"),
         # Litery spoza a–c to odmowa, nie cicha zmiana.
         ("741", "6000", "0.20", None, "d", "kpir.kategoria_nieznana"),
-        # „nie_osobowy” to odpowiedź przy przyjęciu, a uzupełnienie ustawia tylko a, b albo c.
-        ("745", "300000", "0.14", "nie_osobowy", "nie_osobowy", "kpir.kategoria_nieznana"),
+        # „nie_osobowy” to odpowiedź o KŚT 745, nie o samochodzie w ogóle: dla KŚT 741 program odmawia.
+        ("741", "6000", "0.20", None, "nie_osobowy", "kpir.kategoria_nie_samochod_osobowy"),
     ],
 )
 def test_uzupelnienie_kategorii_odmawia_nie_samochodu_i_nieznanej(
@@ -585,6 +586,127 @@ def test_745_nieosobowy_z_odpisem_nie_dostaje_kategorii(conn: sqlite3.Connection
         srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
     assert blad.value.kod == "kpir.kategoria_po_odpisach_nieosobowego"
     assert _kategoria_w_bazie(conn, srodek_id) is None
+
+
+# --- odpowiedź o samochód osobowy (kolumna `samochod_osobowy`, migracja 0485) ---
+
+
+def _przyjmij_745(conn: sqlite3.Connection, kategoria: str | None, wartosc: Decimal = Decimal("300000"), stawka: Decimal = Decimal("0.14")) -> int:
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Elektryk", "745", date(2026, 7, 15), wartosc, stawka, kategoria_samochodu=kategoria,
+    )
+
+
+def _bez_odpowiedzi(conn: sqlite3.Connection, srodek_id: int) -> None:
+    """Stan wiersza sprzed odpowiedzi (0.1.0): KŚT 745 bez kategorii i bez odpowiedzi. Przyjęcie tak nie zapisze,
+    więc stan ustawia się wprost, tak jak zostawia go migracja bez klucza w dzienniku."""
+    conn.execute(
+        "UPDATE srodek_trwaly SET kategoria_samochodu = NULL, samochod_osobowy = NULL WHERE id = ?", (srodek_id,)
+    )
+    conn.commit()
+
+
+def _ostatni_dziennik_uzupelnienia(conn: sqlite3.Connection) -> dict:
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_danych_jpk_st' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    return json.loads(dane_po)
+
+
+def test_745_bez_odpowiedzi_odmawia_odpisu_przed_zapisem(conn: sqlite3.Connection):
+    # Ręcznie: 300 000 zł, stawka 14 %, odpis 300 000 × 14 % / 12 = 3 500,00 zł. Najniższy limit (lit. c po 1.01.2026)
+    # to 100 000 zł, więc 300 000 zł jest powyżej. Bez odpowiedzi nie wiadomo, czy limit obowiązuje: odmowa przed zapisem.
+    srodek_id = _przyjmij_745(conn, "nie_osobowy")
+    _bez_odpowiedzi(conn, srodek_id)
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.samochod_bez_kategorii"
+    assert "--kategoria-samochodu <a|b|c|nie_osobowy>" in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'"
+    ).fetchone()[0] == 0
+
+
+def test_745_bez_odpowiedzi_ponizej_limitu_ksieguje_pelna_kwote(conn: sqlite3.Connection):
+    # Ręcznie: 90 000 zł, 14 %: odpis 90 000 × 14 % / 12 = 1 050,00 zł. Poniżej najniższego limitu 100 000 zł każda
+    # odpowiedź daje pełny koszt, więc odpis nie czeka na odpowiedź.
+    srodek_id = _przyjmij_745(conn, "nie_osobowy", wartosc=Decimal("90000"))
+    _bez_odpowiedzi(conn, srodek_id)
+
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1050.00")
+
+
+def test_przyjecie_zapisuje_odpowiedz_o_samochodzie_osobowym(conn: sqlite3.Connection):
+    osobowy_745 = _przyjmij_745(conn, "a")
+    nieosobowy_745 = _przyjmij_745(conn, "nie_osobowy")
+    osobowy_741 = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Osobowy", "741", date(2026, 7, 15), Decimal("6000"), Decimal("0.20")
+    )
+    nie_samochod = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Komputer", "491", date(2026, 7, 15), Decimal("12000"), Decimal("0.30")
+    )
+
+    # 741 jest osobowy z samego symbolu; 745 z kategorią też; 745 „nie_osobowy” ma 0; składnik spoza samochodów nie ma odpowiedzi.
+    assert dict(conn.execute("SELECT id, samochod_osobowy FROM srodek_trwaly").fetchall()) == {
+        osobowy_745: 1, nieosobowy_745: 0, osobowy_741: 1, nie_samochod: None,
+    }
+    dane_po = json.loads(
+        conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'przyjecie_srodka_trwalego' AND encja_id = ?",
+            (nieosobowy_745,),
+        ).fetchone()[0]
+    )
+    assert dane_po["samochod_osobowy"] == 0
+
+
+def test_uzupelnienie_nieosobowy_po_odpisach_bez_odpowiedzi(conn: sqlite3.Connection):
+    # Odpis za sierpień poszedł w pełnej kwocie, zanim była odpowiedź (3 500,00 zł, patrz wyżej). Odpowiedź
+    # „nie_osobowy” ją przyjmuje: odpisy nie zmieniają się, a dziennik podaje miesiące z pełnym kosztem.
+    srodek_id = _przyjmij_745(conn, "nie_osobowy")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    _bez_odpowiedzi(conn, srodek_id)
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="nie_osobowy")
+
+    assert tuple(conn.execute(
+        "SELECT samochod_osobowy, kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()) == (0, None)
+    assert _ostatni_dziennik_uzupelnienia(conn)["odpisy_w_pelnej_kwocie"] == ["2026-08"]
+    # Przy zapisanej odpowiedzi „nieosobowy” kategoria po odpisach nadal odmawia.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+    assert blad.value.kod == "kpir.kategoria_po_odpisach_nieosobowego"
+
+
+def test_uzupelnienie_kategorii_po_odpisach_bez_odpowiedzi_i_ponowna_zmiana(conn: sqlite3.Connection):
+    # Ręcznie: 300 000 zł, 18 %: odpis 300 000 × 18 % / 12 = 4 500,00 zł. Lit. a: limit 225 000 zł, udział 0,75,
+    # więc odpis za wrzesień w KPiR 4 500 × 0,75 = 3 375,00 zł. Odpis sierpniowy (przed odpowiedzią) zostaje w pełnej kwocie.
+    srodek_id = _przyjmij_745(conn, "nie_osobowy", stawka=Decimal("0.18"))
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    _bez_odpowiedzi(conn, srodek_id)
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+    assert tuple(conn.execute(
+        "SELECT samochod_osobowy, kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()) == (1, "a")
+    assert _ostatni_dziennik_uzupelnienia(conn)["odpisy_w_pelnej_kwocie"] == ["2026-08"]
+
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("3375.00")
+
+    # Zapisana odpowiedź nie zmienia się ani na „nie_osobowy”, ani na inną kategorię.
+    for nowa in ("nie_osobowy", "b"):
+        with pytest.raises(KpirError) as blad:
+            srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu=nowa)
+        assert blad.value.kod == "kpir.kategoria_samochodu_ustalona"
+    assert _kategoria_w_bazie(conn, srodek_id) == "a"
 
 
 def test_koszt_samochodu_udzial_limitu():

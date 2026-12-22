@@ -769,7 +769,7 @@ class EkranSrodkiTrwale(QWidget):
         if wiersz is None:
             return
         dialog = UzupelnijDaneJpkStDialog(
-            wiersz, parent=self, pokaz_kategorie=not prowadzi_ksiegi_handlowe(self._cfg)
+            wiersz, parent=self, tor_jdg=not prowadzi_ksiegi_handlowe(self._cfg)
         )
         if dialog.exec() != UzupelnijDaneJpkStDialog.DialogCode.Accepted:
             return

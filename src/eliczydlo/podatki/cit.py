@@ -933,8 +933,21 @@ def _koszt_podatkowy_raty(
     odpis w ogóle nie trafił do ksiąg. Limit liczy się od wartości samochodu i na ostatni
     dzień miesiąca, a klucz lit. c zależy od daty przyjęcia, tak samo jak
     `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`."""
-    if rata.kwota_podatkowa == 0 or not kpir_kst.jest_samochod_osobowy(skladnik["kst"], skladnik["kategoria_samochodu"]):
+    osobowy = kpir_kst.odpowiedz_samochod_osobowy(
+        skladnik["kst"], skladnik["kategoria_samochodu"], skladnik["samochod_osobowy"]
+    )
+    if rata.kwota_podatkowa == 0 or osobowy is False:
         return rata.kwota_podatkowa
+    if osobowy is None:
+        # KST 745 bez odpowiedzi: NULL nie jest „nieosobowy”, a bez odpowiedzi nie wiadomo, czy limit obowiązuje.
+        raise NieprawidloweDaneError(
+            f"Składnik {skladnik['id']} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc korekta CIT nie "
+            f"może policzyć limitu odpisu za {rata.miesiac}. Podaj napęd dla samochodu osobowego "
+            f"(`ksiegi amortyzacja samochod --srodek {skladnik['id']} --naped ...`) albo `srodki-trwale uzupelnij "
+            f"--id {skladnik['id']} --kategoria-samochodu nie_osobowy --rok-eksportu {rata.miesiac[:4]}` dla "
+            "samochodu nieosobowego.",
+            kod="podatki.cit_samochod_bez_odpowiedzi",
+        )
     rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])
     dzien = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
     return kpir_srodki_trwale.koszt_samochodu(
@@ -983,8 +996,8 @@ def korekty_amortyzacji(
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
     skladniki = conn.execute(
         """
-        SELECT id, nazwa, kst, kategoria_samochodu, data_przyjecia, wartosc_poczatkowa, naped_samochodu,
-               emisja_co2, stawka_amortyzacji_bilansowa
+        SELECT id, nazwa, kst, kategoria_samochodu, samochod_osobowy, data_przyjecia, wartosc_poczatkowa,
+               naped_samochodu, emisja_co2, stawka_amortyzacji_bilansowa
           FROM srodek_trwaly
          ORDER BY id
         """

@@ -381,7 +381,7 @@ def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None,
         return
     raise KpirError(
         "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
-        f"Symbol KST {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
+        f"Symbol KŚT {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
         "ani lokalem mieszkalnym (--potwierdzam-niemieszkalny).",
         kod="kpir.budynek_bez_potwierdzenia",
     )
@@ -394,12 +394,12 @@ def _sprawdz_potwierdzenie_placowki(kst: str, rodzaj_skladnika: str | None, potw
         return
     if stawka != Decimal("0.025"):
         raise KpirError(
-            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
+            f"KŚT {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
             kod="kpir.placowka_stawka",
         )
     if not potwierdzam:
         raise KpirError(
-            "KST 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+            "KŚT 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
             "medycznej z załącznika nr 1 do ustawy o PIT. Symbol tego nie mówi: potwierdź, że składnik jest "
             "budynkiem takiej placówki (--potwierdzam-placowke).",
             kod="kpir.placowka_bez_potwierdzenia",
@@ -495,6 +495,12 @@ def przyjmij_srodek_trwaly(
         kategoria_samochodu = None
     _sprawdz_kategorie_samochodu(kst, kategoria_samochodu)
     samochod = kst_slownik.jest_samochod_osobowy(kst, kategoria_samochodu)
+    # Odpowiedź o samochód osobowy zapisuje się przy przyjęciu, także „nieosobowy”: NULL oznacza, że nikt nie pytał.
+    odpowiedz_osobowy: int | None = None
+    if kst_slownik.symbol_wykazu(kst).startswith(
+        (kst_slownik.SYMBOL_SAMOCHOD_OSOBOWY, kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY)
+    ):
+        odpowiedz_osobowy = 1 if samochod else 0
     if metoda == "jednorazowa":
         if stawka_amortyzacji_roczna not in (None, Decimal("1")):
             raise ValueError("Przy jednorazowym odpisie stawka wynosi 100 %, bez podawania stawki.")
@@ -569,8 +575,8 @@ def przyjmij_srodek_trwaly(
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
                 faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip,
-                rodzaj_stawki, potwierdzenie_placowki
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rodzaj_stawki, potwierdzenie_placowki, samochod_osobowy
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -589,6 +595,7 @@ def przyjmij_srodek_trwaly(
                 rodzaj_wnip,
                 rodzaj_stawki,
                 1 if potwierdzam_placowke and _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika) else None,
+                odpowiedz_osobowy,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -604,6 +611,7 @@ def przyjmij_srodek_trwaly(
                 "stawka_amortyzacji_roczna": str(stawka),
                 "metoda_amortyzacji": metoda,
                 "kategoria_samochodu": kategoria_samochodu,
+                "samochod_osobowy": odpowiedz_osobowy,
                 "uzywany": uzywany,
                 "rodzaj_wnip": rodzaj_wnip,
                 "kurs_euro_nbp": str(kurs_euro) if kurs_euro is not None else None,
@@ -886,7 +894,14 @@ def _sprawdz_limit_jednorazowy(
 
 
 def wymagaj_kategorii_samochodu(
-    nazwa: str, wartosc: Decimal, data_przyjecia: date, na_dzien: date, *, srodek_trwaly_id: int | None
+    nazwa: str,
+    wartosc: Decimal,
+    data_przyjecia: date,
+    na_dzien: date,
+    *,
+    srodek_trwaly_id: int | None,
+    kst: str | None = None,
+    miesiace_w_pelnej_kwocie: tuple[str, ...] = (),
 ) -> None:
     """Samochód osobowy droższy niż najniższy limit musi mieć kategorię, bo od niej zależy koszt.
 
@@ -897,33 +912,62 @@ def wymagaj_kategorii_samochodu(
     jest `None`) flagę przyjęcia, a przy odpisie `srodki-trwale uzupelnij` dla tego środka i roku odpisu."""
     najnizszy = rejestr_regul.wartosc(klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
     if wartosc > najnizszy:
+        elektryczny = kst is not None and kst_slownik.symbol_wykazu(kst).startswith(
+            kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY
+        )
         if srodek_trwaly_id is None:
             podaj = "Podaj kategorię samochodu przy przyjęciu: `srodki-trwale przyjmij --kategoria-samochodu <a|b|c>`."
+        elif elektryczny:
+            # KST 745 bez odpowiedzi: „nie_osobowy” to też odpowiedź, a nie tylko brak kategorii.
+            podaj = (
+                "Podaj, czy samochód jest osobowy: `srodki-trwale uzupelnij --id "
+                f"{srodek_trwaly_id} --kategoria-samochodu <a|b|c|nie_osobowy> --rok-eksportu {na_dzien.year}`, "
+                "gdzie a, b albo c to kategoria osobowego, a nie_osobowy to odpowiedź „to nie samochód osobowy”."
+            )
         else:
             podaj = (
                 "Podaj kategorię samochodu: `srodki-trwale uzupelnij --id "
                 f"{srodek_trwaly_id} --kategoria-samochodu <a|b|c> --rok-eksportu {na_dzien.year}`."
             )
+        if miesiace_w_pelnej_kwocie:
+            podaj += (
+                f" Odpisy już zaksięgowane w pełnej kwocie, bez odpowiedzi: {', '.join(miesiace_w_pelnej_kwocie)}. "
+                "Za te miesiące koszt mógł być za wysoki; program ich nie przelicza."
+            )
         raise KpirError(
             f"Samochód {nazwa!r} kosztuje {wartosc} zł, ponad {najnizszy} zł. "
-            f"Odpis wymaga kategorii z art. 23 ust. 1 pkt 4 lit. a–c. {podaj}",
+            f"Odpis wymaga kategorii z art. 23 ust. 1 pkt 4 lit. a–c{' albo odpowiedzi, czy to samochód osobowy' if elektryczny else ''}. {podaj}",
             kod="kpir.samochod_bez_kategorii",
         )
 
 
-def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
+def _koszt_odpisu(
+    srodek: sqlite3.Row, kwota: Decimal, miesiac: str, miesiace_w_pelnej_kwocie: tuple[str, ...]
+) -> Decimal:
     """Koszt odpisu w KPiR. Odpis w ewidencji zostaje pełny; z samochodu osobowego do KPiR
     idzie część w limicie (art. 23 ust. 1 pkt 4). Bez kategorii przy wartości powyżej
-    najniższego limitu odpisu nie ma, bo nie wiadomo, który limit obowiązuje."""
-    if not kst_slownik.jest_samochod_osobowy(srodek["kst"], srodek["kategoria_samochodu"]):
+    najniższego limitu odpisu nie ma, bo nie wiadomo, który limit obowiązuje. KST 745 bez odpowiedzi
+    (`samochod_osobowy` NULL) to ten sam przypadek: NULL nie jest odpowiedzią „nieosobowy”, więc odpis
+    powyżej najniższego limitu odmawia. `miesiace_w_pelnej_kwocie` to odpisy już zaksięgowane bez odpowiedzi."""
+    osobowy = kst_slownik.odpowiedz_samochod_osobowy(
+        srodek["kst"], srodek["kategoria_samochodu"], srodek["samochod_osobowy"]
+    )
+    if osobowy is False:
         return kwota
     wartosc = Decimal(srodek["wartosc_poczatkowa"])
     kategoria = srodek["kategoria_samochodu"]
     na_dzien = date.fromisoformat(f"{miesiac}-01")
     data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
-    if kategoria is None:
+    if osobowy is None or kategoria is None:
+        # Poniżej najniższego limitu każda odpowiedź daje pełny koszt, więc odmowa jest tylko powyżej niego.
         wymagaj_kategorii_samochodu(
-            srodek["nazwa"], wartosc, data_przyjecia, na_dzien, srodek_trwaly_id=srodek["id"]
+            srodek["nazwa"],
+            wartosc,
+            data_przyjecia,
+            na_dzien,
+            srodek_trwaly_id=srodek["id"],
+            kst=srodek["kst"],
+            miesiace_w_pelnej_kwocie=miesiace_w_pelnej_kwocie,
         )
         return kwota
     klucz = klucz_limitu_kategorii(kategoria, data_przyjecia)
@@ -991,8 +1035,11 @@ def uzupelnij_dane_jpk_st(
         zmiany["dokument_przyjecia"] = dokument_przyjecia
     if wydatki_nabycia is not None:
         zmiany["wydatki_nabycia"] = str(wydatki_nabycia)
-    if kategoria_samochodu is not None:
+    if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
+        zmiany["samochod_osobowy"] = 0
+    elif kategoria_samochodu is not None:
         zmiany["kategoria_samochodu"] = kategoria_samochodu
+        zmiany["samochod_osobowy"] = 1
     if potwierdzam_placowke:
         zmiany["potwierdzenie_placowki"] = 1
     if not zmiany:
@@ -1002,13 +1049,26 @@ def uzupelnij_dane_jpk_st(
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
             "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
-            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu "
+            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu, samochod_osobowy "
             "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
-        if kategoria_samochodu is not None:
+        if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
+            if not kst_slownik.symbol_wykazu(przed["kst"]).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY):
+                raise NieprawidloweDaneError(
+                    f"Odpowiedź „{SAMOCHOD_NIEOSOBOWY}” dotyczy wyłącznie KŚT 745 (samochód elektryczny), "
+                    f"a składnik ma KŚT {przed['kst']!r}.",
+                    kod="kpir.kategoria_nie_samochod_osobowy",
+                )
+            if przed["samochod_osobowy"] == 1:
+                raise KpirError(
+                    "Składnik jest już oznaczony jako samochód osobowy, więc nie można ustawić „nie_osobowy”. "
+                    "Od tej odpowiedzi zależy limit odpisów, więc program jej nie zmienia.",
+                    kod="kpir.kategoria_samochodu_ustalona",
+                )
+        elif kategoria_samochodu is not None:
             _sprawdz_kategorie_samochodu(przed["kst"], kategoria_samochodu)
             zapisana = przed["kategoria_samochodu"]
             if zapisana is not None and zapisana != kategoria_samochodu:
@@ -1017,13 +1077,13 @@ def uzupelnij_dane_jpk_st(
                     "odpisy, które mogły wejść do księgi, więc program jej nie zmienia.",
                     kod="kpir.kategoria_samochodu_ustalona",
                 )
-            if zapisana is None and not kst_slownik.jest_samochod_osobowy(przed["kst"], None):
+            if przed["samochod_osobowy"] == 0:
                 odpisy = conn.execute(
                     "SELECT 1 FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? LIMIT 1", (srodek_trwaly_id,)
                 ).fetchone()
                 if odpisy is not None:
                     raise KpirError(
-                        "Składnik zapisany jako samochód nieosobowy (KST 745 bez kategorii) ma już odpisy zaksięgowane "
+                        "Składnik zapisany jako samochód nieosobowy (KŚT 745 bez kategorii) ma już odpisy zaksięgowane "
                         "jako nieosobowe. Dopisanie kategorii zmieniłoby ich koszt, a program ich nie przelicza.",
                         kod="kpir.kategoria_po_odpisach_nieosobowego",
                     )
@@ -1043,6 +1103,13 @@ def uzupelnij_dane_jpk_st(
                 kod="kpir.rodzaj_skladnika_ustalony",
             )
 
+        # Odpowiedź z NULL przechodzi w 0 albo 1: odpisy zaksięgowane przed nią poszły w pełnej kwocie. Program ich nie
+        # przelicza, więc ich miesiące idzą do dziennika jako lista do sprawdzenia.
+        odpisy_w_pelnej_kwocie = (
+            _miesiace_odpisow_w_pelnej_kwocie(conn, srodek_trwaly_id)
+            if przed["samochod_osobowy"] is None and "samochod_osobowy" in zmiany
+            else ()
+        )
         ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in zmiany)
         conn.execute(
             f"UPDATE srodek_trwaly SET {ustawienia} WHERE id = ?",
@@ -1057,7 +1124,11 @@ def uzupelnij_dane_jpk_st(
                 "id": srodek_trwaly_id,
                 **{kolumna: przed[kolumna] for kolumna in zmiany},
             },
-            dane_po={"id": srodek_trwaly_id, **zmiany},
+            dane_po={
+                "id": srodek_trwaly_id,
+                **zmiany,
+                **({"odpisy_w_pelnej_kwocie": list(odpisy_w_pelnej_kwocie)} if odpisy_w_pelnej_kwocie else {}),
+            },
         )
 
 
@@ -1069,6 +1140,18 @@ def odpis_miesieczny(
     groszy (ROUND_HALF_UP)."""
     odpis_roczny = wartosc_poczatkowa * stawka_amortyzacji_roczna
     return (odpis_roczny / Decimal("12")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _miesiace_odpisow_w_pelnej_kwocie(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[str, ...]:
+    """Miesiące już zaksięgowanych odpisów składnika, rosnąco. Gdy odpowiedzi o samochód osobowy nie było,
+    każdy z nich poszedł do KPiR w pełnej kwocie, więc to lista miesięcy, za które koszt mógł być za wysoki."""
+    return tuple(
+        str(w[0])
+        for w in conn.execute(
+            "SELECT miesiac FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? ORDER BY miesiac",
+            (srodek_trwaly_id,),
+        ).fetchall()
+    )
 
 
 def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> int:
@@ -1133,7 +1216,7 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
                 f"Miesiąc {miesiac} leży poza planem amortyzacji składnika "
                 f"id={srodek_trwaly_id}. Plan obejmuje: {zakres}.", kod="kpir.odpis_poza_planem")
         kwota = pozycja_planu.kwota
-        koszt = _koszt_odpisu(srodek, kwota, miesiac)
+        koszt = _koszt_odpisu(srodek, kwota, miesiac, _miesiace_odpisow_w_pelnej_kwocie(conn, srodek_trwaly_id))
         opis = f"Odpis amortyzacyjny — {srodek['nazwa']}"
         if koszt != kwota:
             opis += (
@@ -1884,6 +1967,8 @@ class WierszSrodkaTrwalego:
     #: Kategoria samochodu osobowego (lit. a–c) albo `None`. Czyta ją `jest_samochod_osobowy`, bo
     #: KŚT 745 jest samochodem osobowym tylko z kategorią.
     kategoria_samochodu: str | None = None
+    #: Odpowiedź, czy KŚT 745 jest samochodem osobowym: 1 osobowy, 0 nieosobowy, `None` nie zapytano.
+    samochod_osobowy: int | None = None
 
 
 def _dzis() -> date:
@@ -1943,6 +2028,7 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 data_zbycia=w["data_zbycia"],
                 przyczyna_zbycia=w["przyczyna_zbycia"],
                 kategoria_samochodu=w["kategoria_samochodu"],
+                samochod_osobowy=w["samochod_osobowy"],
             )
         )
     return tuple(wynik)

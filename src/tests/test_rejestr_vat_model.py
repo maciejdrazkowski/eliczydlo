@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
-from eliczydlo.faktury.odtworz import _NS
+from eliczydlo.faktury.odtworz import _NS, ZakupXmlError
 from eliczydlo.rejestr_vat import model as rv
 
 @pytest.fixture
@@ -568,3 +568,151 @@ def test_zakup_z_metoda_kasowa_przy_braku_prawa_zostaje_bez_kolumn_k(conn, tmp_p
     wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
     assert wiersz["k_42"] is None
     assert wiersz["k_43"] is None
+
+
+# --- data wykonania starego zakupu z KSeF (migracja 0121: w 0.1.0 kolumny nie było, więc NULL) ---
+
+
+def _plik_fa_z_p6(conn: sqlite3.Connection, faktura_id: int, p6: str | None) -> None:
+    """Podmienia plik zakupu na FA(3) z `P_6` (albo bez niego), tak jak zapisuje go pobieranie z KSeF."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"p6-{faktura_id}.xml"
+    p_6 = f"<P_6>{p6}</P_6>" if p6 is not None else ""
+    sciezka.write_text(f'<Faktura xmlns="{_NS["f"]}"><Fa>{p_6}</Fa></Faktura>', encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()
+
+
+def test_stary_zakup_z_p6_przed_wystawieniem_liczy_kurs_z_dnia_wykonania(conn):
+    # Ręcznie: wystawienie 10.03.2027 (środa), P_6 5.03.2027 (piątek). Kurs VAT z dnia roboczego przed P_6, czyli
+    # 4.03.2027 (czwartek). Kurs PIT z dnia przed wystawieniem, czyli 9.03.2027 (wtorek). Dni są różne, więc VAT
+    # potrzebuje własnego kursu. Bez P_6 dzień VAT byłby 9.03 i kurs VAT by nie był potrzebny.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+
+    assert rv.data_wykonania_zakupu(conn, faktura_id) == date(2027, 3, 5)
+    assert rv.dni_kursu_vat_zakupu(date(2027, 3, 10), date(2027, 3, 5), None).dzien_tabeli_vat == date(2027, 3, 4)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+    assert rv.kurs_vat_brakuje(conn, wiersz) is True
+
+
+def test_stary_zakup_z_p6_w_pozniejszym_miesiacu_daje_pozniejszy_okres(conn):
+    # Ręcznie: wpływ 10.03.2027, wykonanie 6.04.2027. Okres odliczenia to późniejszy z miesiąca wpływu i miesiąca
+    # wykonania (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT), czyli kwiecień 2027. Bez P_6 byłby marzec.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-04-06")
+
+    assert rv.okres_odliczenia_zakupu(conn, faktura_id) == "2027-04"
+
+
+def test_zakup_bez_pliku_odmawia_zamiast_daty_wystawienia(conn, tmp_path):
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "nie-ma.xml"), faktura_id)
+    )
+    conn.commit()
+
+    with pytest.raises(ZakupXmlError) as blad:
+        rv.data_wykonania_zakupu(conn, faktura_id)
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+
+    with pytest.raises(ZakupXmlError):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zakup_z_nieczytelnym_xml_odmawia(conn, tmp_path):
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    zly = tmp_path / "zly.xml"
+    zly.write_bytes(b"to nie jest xml")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(zly), faktura_id))
+    conn.commit()
+
+    with pytest.raises(ZakupXmlError) as blad:
+        rv.data_wykonania_zakupu(conn, faktura_id)
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+
+
+def test_zakup_z_xml_bez_p6_bierze_date_wystawienia(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, None)
+
+    assert rv.data_wykonania_zakupu(conn, faktura_id) == date(2027, 3, 10)
+
+
+def _zloz_jpk_recznie(conn, okres: str) -> None:
+    """Złożony JPK_V7M za `okres`, tak jak odnotowuje go ręczne złożenie (kanał `inny`, status `przyjete`)."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, '2027-04-20', 'przyjete', 'recznie')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def test_p6_w_zlozonym_okresie_wplywu_dostaje_zdanie_o_okresie_vat(conn):
+    # Ręcznie: wpływ 10.03.2027 (śr), wykonanie 5.03.2027 (pt). Okres odliczenia to max(wpływ, wykonanie), czyli
+    # marzec 2027. JPK_V7M za marzec złożony, więc wiersz nie wchodzi do złożonego pliku: program mówi o tym wprost.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    assert rv.okres_odliczenia_zakupu(conn, faktura_id) == "2027-03"
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id)
+    assert zdanie is not None
+    assert "2027-03" in zdanie
+    assert "jpk v7m --okres 2027-03" in zdanie
+    assert "jpk v7k --okres 2027-03" in zdanie
+
+
+def test_zakup_bez_odliczenia_w_zlozonym_okresie_nie_dostaje_zdania(conn):
+    # Ten sam układ co wyżej (wpływ 10.03.2027, JPK_V7M za marzec złożony), ale wiersz ma prawo `brak`:
+    # do JPK nie wchodzi, więc nie ma czego korygować.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    assert rv.ostrzezenie_okresu_zakupu(conn, faktura_id) is None
+
+
+def test_p6_w_otwartym_okresie_nie_dostaje_zdania(conn):
+    # Ręcznie: wpływ 10.03.2027, wykonanie 5.03.2027, okres marzec 2027, żadnego złożenia nie ma: brak zdania.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+
+    assert rv.ostrzezenie_okresu_zakupu(conn, faktura_id) is None
+
+
+def test_odmowa_po_utrwaleniu_cofa_date_wykonania_i_dziennik(conn):
+    # Wiersz z prawem `brak` powstaje bez odczytu XML (P_16 nie jest potrzebny), więc datę z P_6 nie utrwala. Potem
+    # zasilanie z `pelne` trafia w sprzeczny wiersz i odmawia, już po utrwaleniu w tej samej transakcji. Ręcznie: data z
+    # P_6 5.03.2027 nie może zostać w bazie po odmowie, a dziennik nie ma wpisu.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    conn.execute("UPDATE faktura_zakupu SET data_wykonania = NULL WHERE id = ?", (faktura_id,))
+    conn.execute("DELETE FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'")
+    conn.commit()
+
+    with pytest.raises(VatJpkError):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    # Utrwalenie w tej transakcji zapisało datę i dziennik, a odmowa w bloku cofnęła jedno i drugie.
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'"
+    ).fetchone()[0] == 0
+
+
+def test_zasilanie_utrwala_date_wykonania_z_xml_przed_zapisem(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] == "2027-03-05"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'"
+    ).fetchone()[0] == 1

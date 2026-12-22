@@ -173,9 +173,13 @@ def ustaw_dane_samochodu(
         przed = {
             "emisja_co2": None if wiersz["emisja_co2"] is None else str(wiersz["emisja_co2"]),
             "naped_samochodu": wiersz["naped_samochodu"],
+            "samochod_osobowy": wiersz["samochod_osobowy"],
         }
+        # Napęd podany dla KŚT 745 bez odpowiedzi jest odpowiedzią „osobowy”: człowiek wpisał dane samochodu osobowego.
+        # `COALESCE` nie rusza odpowiedzi zapisanej wcześniej; usługa już odmówiła, gdy była „nieosobowy”.
         conn.execute(
-            "UPDATE srodek_trwaly SET emisja_co2 = ?, naped_samochodu = ? WHERE id = ?",
+            "UPDATE srodek_trwaly SET emisja_co2 = ?, naped_samochodu = ?, "
+            "samochod_osobowy = COALESCE(samochod_osobowy, 1) WHERE id = ?",
             (emisja_co2, naped, srodek_trwaly_id),
         )
         core_dziennik.zapisz(
@@ -187,6 +191,7 @@ def ustaw_dane_samochodu(
             dane_po={
                 "emisja_co2": None if emisja_co2 is None else str(emisja_co2),
                 "naped_samochodu": naped,
+                "samochod_osobowy": 1 if wiersz["samochod_osobowy"] is None else wiersz["samochod_osobowy"],
             },
         )
 

@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.rejestr_vat import model as rv_model
 
 
@@ -139,7 +140,9 @@ class WierszFakturyZakupu:
     ujeta_w_ksiegach: bool = False
     #: Faktura spoza KSeF bez adresu dostawcy (K_5B). Przycisk „Adres dostawcy” ekranu jest aktywny tylko wtedy.
     adres_dostawcy_brak: bool = False
-    #: Data wykonania z kolumny `data_wykonania` (ISO), `None` gdy brak. Z niej liczy się `data_operacji`.
+    #: Data wykonania (ISO), `None` gdy brak. Z niej liczy się `data_operacji`. Dla starego zakupu z KSeF bez kolumny
+    #: to dzień z XML (P_6 albo koniec OkresFa), a gdy XML go nie niesie, dzień wystawienia. Zakup ujęty w księgach
+    #: i spoza KSeF zostaje z kolumną. Brak albo zły XML daje `None`, a księgowanie i tak odmawia.
     data_wykonania: str | None = None
     #: Rodzaj faktury z KSeF (`ZAL`, `KOR_ZAL`, ...), pusty w starych wierszach. Zaliczka datuje się wystawieniem.
     rodzaj_faktury: str = ""
@@ -184,11 +187,32 @@ def _status_ksiegowania(w: sqlite3.Row) -> str:
     return "zaksiegowana" if w["w_ksiegach"] else w["status_ksiegowania"]
 
 
-def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
-    """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT)."""
+def _potrzebuje_kursu(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
+    """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT).
+
+    Brak albo zły XML, z którego zależy dzień kursu VAT, to „potrzebuje”: listy i zamknięcie miesiąca czytają
+    ten widok, więc jeden brakujący plik nie może ich przerwać. Kurs uzupełniany poleceniem odmawia z powodem,
+    a księgowanie odmawia przed zapisem."""
     if w["waluta"] == "PLN":
         return False
-    return w["kurs_nbp"] is None or rv_model.kurs_vat_brakuje(w)
+    if w["kurs_nbp"] is None:
+        return True
+    try:
+        return rv_model.kurs_vat_brakuje(conn, w)
+    except ZakupXmlError:
+        return True
+
+
+def _data_wykonania_do_listy(conn: sqlite3.Connection, w: sqlite3.Row) -> str | None:
+    """Data wykonania wiersza listy. Stary zakup z KSeF bez kolumny czyta dzień z XML tą samą funkcją co rejestr VAT
+    i kurs, więc lista, dekret i zamknięcie liczą z jednej daty. Zakup już ujęty w księgach i spoza KSeF zostaje przy
+    kolumnie, bo jego dzień został zapisany. Brak albo zły XML zostawia `None`: lista nie może się przez to przerwać."""
+    if w["data_wykonania"] is not None or w["zrodlo"] != "ksef" or w["w_ksiegach"]:
+        return w["data_wykonania"]
+    try:
+        return rv_model.data_wykonania_zakupu(conn, int(w["id"])).isoformat()
+    except ZakupXmlError:
+        return None
 
 
 def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Decimal, Decimal, Decimal]:
@@ -257,6 +281,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         (str(rok),),
     ).fetchall()
     kwoty = {w["id"]: _kwoty_zakupu_widoku(conn, w) for w in wiersze}
+    wykonania = {w["id"]: _data_wykonania_do_listy(conn, w) for w in wiersze}
     return tuple(
         WierszFakturyZakupu(
             id=w["id"],
@@ -292,10 +317,10 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             zrodlo=w["zrodlo"],
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
-            potrzebuje_kursu=_potrzebuje_kursu(w),
+            potrzebuje_kursu=_potrzebuje_kursu(conn, w),
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
-            data_wykonania=w["data_wykonania"],
+            data_wykonania=wykonania[w["id"]],
             rodzaj_faktury=w["rodzaj_faktury"] or "",
         )
         for w in wiersze

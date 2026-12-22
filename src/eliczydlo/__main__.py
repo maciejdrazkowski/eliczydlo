@@ -1671,6 +1671,8 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             f"  kurs {wynik.kurs.waluta} {str(wynik.kurs.kurs).replace('.', ',')} "
             f"(tabela {wynik.kurs.tabela}, dzień kursu {wynik.kurs.data_kursu.isoformat()}, {zrodlo})."
         )
+    if wynik.informacja is not None:
+        print(wynik.informacja)
     # Bez gałęzi `else`: `rejestr_vat_id` jest tu ZAWSZE ustawione.
     # Jedyny przypadek, w którym rejestr VAT nie powstawał (faktura od
     # sprzedawcy testowego), kończy się teraz odmową wyżej — komunikat
@@ -7044,6 +7046,7 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     if args.sprzedaz:
         return _polecenie_kurs_uzupelnij_sprzedazy(args)
     from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.faktury.odtworz import ZakupXmlError
     from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -7059,7 +7062,7 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
             tabela_vat=args.tabela_vat,
             z_nbp=args.z_nbp,
         )
-    except NieprawidloweDaneError as e:
+    except (NieprawidloweDaneError, ZakupXmlError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -13658,11 +13661,12 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_uzupelnij.add_argument(
         "--kategoria-samochodu",
-        choices=["a", "b", "c"],
+        choices=["a", "b", "c", "nie_osobowy"],
         default=None,
         help=(
             "dla samochodu osobowego przyjętego bez kategorii: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT; "
-            "zapisanej kategorii nie zmienia, a tę samą wartość przyjmuje bez błędu"
+            "nie_osobowy: KŚT 745 bez odpowiedzi, który nie jest samochodem osobowym; "
+            "zapisanej odpowiedzi nie zmienia, a tę samą wartość przyjmuje bez błędu"
         ),
     )
     srodek_uzupelnij.add_argument(

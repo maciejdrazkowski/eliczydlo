@@ -1356,7 +1356,20 @@ def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqli
     wiersz: sqlite3.Row | None = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
     ).fetchone()
-    if wiersz is None or not kpir_kst.jest_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"]):
+    if wiersz is None:
+        return None
+    osobowy = kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"])
+    if osobowy is None:
+        # Limit spółki zależy od tego, czy samochód jest osobowy. Bez odpowiedzi odpis szedłby bez limitu,
+        # czyli program zgadywałby „nieosobowy”, więc odmawia przed zapisem.
+        raise KsiegiError(
+            f"Składnik {srodek_trwaly_id} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc limit odpisu "
+            "nie wie, czy obowiązuje. Podaj napęd dla samochodu osobowego (`ksiegi amortyzacja samochod --srodek "
+            f"{srodek_trwaly_id} --naped ...`) albo `srodki-trwale uzupelnij --id {srodek_trwaly_id} "
+            "--kategoria-samochodu nie_osobowy --rok-eksportu RRRR` dla samochodu nieosobowego.",
+            kod="ksiegi.samochod_bez_odpowiedzi",
+        )
+    if not osobowy:
         return None
     return wiersz
 
@@ -1426,9 +1439,9 @@ def ustaw_dane_samochodu(
             f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.",
             kod="ksiegi.skladnik_nieznany",
         )
-    if not kpir_kst.jest_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"]):
+    if kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"]) is False:
         raise NieprawidloweDaneError(
-            f"Składnik {srodek_trwaly_id} nie jest samochodem osobowym (KŚT 741), więc rodzaj "
+            f"Składnik {srodek_trwaly_id} nie jest samochodem osobowym (KŚT 741 albo 745 z odpowiedzią „nieosobowy”), więc rodzaj "
             "napędu i emisja CO2 nie mają tu znaczenia.",
             kod="ksiegi.nie_samochod",
         )

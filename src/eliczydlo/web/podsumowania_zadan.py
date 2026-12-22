@@ -338,6 +338,9 @@ def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
         )
     # Dekretacja zakupu zawsze zasila rejestr VAT: odmowa sprzedawcy testowego wraca wcześniej, jako odmowa.
     linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
+    # Zdanie o okresie VAT, gdy okres jest już w złożonym JPK. Dekret przeszedł, więc to jest ostrzeżenie, a nie odmowa.
+    if wynik.get("informacja"):
+        linie.append(f"OSTRZEŻENIE: {tekst(wynik.get('informacja'))}")
     return linie
 
 

@@ -1025,6 +1025,48 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
         raise ValueError(f"Plik XML {opis} ({sciezka}) {blad}") from blad
 
 
+def data_wykonania_z_fa(fa: etree._Element) -> str | None:
+    """Dzień dostawy albo wykonania z FA(3): `P_6`, a przy `OkresFa` jego koniec (`P_6_Do`). Brak obu to `None`.
+    FA(3) wypełnia `P_6` tylko wtedy, gdy data różni się od daty wystawienia, więc `None` znaczy wykonanie w dniu
+    wystawienia. Jeden parser dla pobierania z KSeF i dla odczytu kursu oraz okresu VAT zakupu."""
+    p_6 = _tekst_opcjonalny(fa, "f:P_6")
+    if p_6 is not None and p_6.strip():
+        return p_6.strip()
+    okres = fa.find("f:OkresFa", _NS)
+    if okres is not None:
+        koniec = _tekst_opcjonalny(okres, "f:P_6_Do")
+        if koniec is not None and koniec.strip():
+            return koniec.strip()
+    return None
+
+
+def data_wykonania_z_xml(xml_bytes: bytes) -> str | None:
+    """`data_wykonania_z_fa` dla całego pliku z pobierania KSeF. Zepsuty XML albo brak `Fa` daje `None`; taka
+    faktura idzie do kwarantanny przez XSD, a nie przez tę datę."""
+    try:
+        korzen = etree.fromstring(xml_bytes)
+    except etree.XMLSyntaxError:
+        return None
+    fa = korzen.find("f:Fa", _NS)
+    if fa is None:
+        return None
+    return data_wykonania_z_fa(fa)
+
+
+def data_wykonania_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, cel: str) -> date | None:
+    """Data wykonania zakupu z KSeF z jego pliku XML. Brak pliku to `ZakupXmlError` (`faktury.zakup_bez_xml`), plik,
+    który nie czyta się jako FA(3), albo P_6 niebędący datą, to `ZakupXmlError` (`faktury.zakup_xml_nieczytelny`).
+    `None`, gdy XML nie niesie ani P_6, ani OkresFa: wykonanie jest wtedy w dniu wystawienia."""
+    zakup = _zakup(conn, faktura_zakupu_id)
+    wartosc = data_wykonania_z_fa(_fa_zakupu(zakup, cel))
+    if wartosc is None:
+        return None
+    try:
+        return date.fromisoformat(wartosc)
+    except ValueError as blad:
+        raise _nieczytelny_xml_zakupu(zakup, f"ma datę wykonania {wartosc!r}, która nie jest datą", cel) from blad
+
+
 def wymagaj_xml_zakupu_z_ksef(conn: sqlite3.Connection, faktura_zakupu_id: int, cel: str) -> None:
     """Zakup z KSeF bez czytelnego XML to odmowa: bez XML nie wiadomo, `cel`, więc program nie zgaduje. Brak pliku albo
     pusta ścieżka to `faktury.zakup_bez_xml`, plik, którego nie da się czytać jako FA(3), to

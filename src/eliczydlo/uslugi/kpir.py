@@ -1402,6 +1402,13 @@ def zaksieguj_zakup_i_eksportuj(
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem, w tej samej transakcji: odmowa
+            # poniżej cofa też datę, więc nie zostaje utrwalona bez wpisu. Po wpisie zakup byłby zapisany i kurs VAT
+            # z rejestru czytałby już datę wystawienia. Zakup z prawem `brak` nie potrzebuje pliku XML. Prawo niepodane
+            # wynika dopiero z reguły niżej, więc przy prawie innym niż `brak` bez pliku odmawia zasilenie rejestru.
+            rv_model.utrwal_data_wykonania_zakupu(
+                conn, faktura_zakupu_id, wymagaj_xml=odliczenie not in (None, "brak")
+            )
             decyzja = _wymagaj_miesiaca_korekty(
                 cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
                 oryginal_spoza_programu=oryginal_spoza_programu,
@@ -1522,6 +1529,11 @@ def zaksieguj_zakup_i_eksportuj(
             if srodek_trwaly and ksiegowanie.wartosc_powyzej_progu and vat_nieodliczony > 0
             else None
         )
+        # Data wykonania z XML wskazuje inny miesiąc odliczenia albo zamknięty JPK: użytkownik dostaje to zdanie,
+        # bo program nie przenosi kosztu ani VAT sam (koszt idzie w dniu wystawienia, VAT w okresie wpływu lub wykonania).
+        ostrzezenie_vat = rv_model.ostrzezenie_okresu_zakupu(conn, faktura_zakupu_id)
+        if ostrzezenie_vat is not None:
+            informacja = ostrzezenie_vat if informacja is None else f"{informacja} {ostrzezenie_vat}"
         # Propozycja reguły to czysty odczyt PO transakcji: licznik jednakowych
         # decyzji czyta stan PO zapisie tego księgowania, a sama propozycja
         # niczego nie zapisuje — zapisanie reguły to osobna decyzja
@@ -2722,9 +2734,10 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     BEZ bramy `wymagaj_ksiege_podatkowej` z tego samego powodu co
     `przyjmij_srodek_trwaly_i_eksportuj` wyżej — uzupełnienie kartoteki
     nie jest księgowaniem."""
-    if kategoria_samochodu is not None:
+    if kategoria_samochodu is not None and kategoria_samochodu != kpir_srodki_trwale.SAMOCHOD_NIEOSOBOWY:
         # Spółka z o.o. limit odpisu liczy z napędu i emisji CO2, a kategorii nie podaje. Tor wybiera ten sam
-        # predykat co okno i strona, bez porównywania formy prawnej.
+        # predykat co okno i strona, bez porównywania formy prawnej. Odpowiedź „nie_osobowy” spółka podaje, bo
+        # bez niej odpis KST 745 nie wie, czy limit obowiązuje.
         from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):

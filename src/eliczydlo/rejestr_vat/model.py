@@ -23,6 +23,7 @@ from typing import Literal, get_args
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury.model import metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie, przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
@@ -766,7 +767,84 @@ def _kurs_z_tekstu(tekst: str) -> Decimal:
     return Decimal(tekst.replace(",", "."))
 
 
-def kurs_vat_zakupu(faktura: dict[str, str | None]) -> Decimal:
+#: Co czyta data wykonania zakupu: kurs VAT i okres VAT (art. 31a i art. 86 ust. 10 ustawy o VAT).
+_CEL_DATY_WYKONANIA_ZAKUPU = "jaki kurs i okres VAT ma zakup (dzień wykonania)"
+
+
+def data_wykonania_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, wymagaj_xml: bool = True
+) -> date:
+    """Dzień wykonania zakupu, z którego liczy się kurs VAT i okres VAT. To jedno miejsce odczytu dla obu.
+
+    Zakup z KSeF pobrany przed migracją 0121 ma `data_wykonania` NULL. Dopóki zakup nie jest w księgach, datę
+    bierze się z jego XML (P_6, a przy OkresFa jego koniec), bo tak liczy się kurs i okres od początku. XML bez
+    P_6 daje dzień wystawienia. Zakup zapisany w księgach zostaje przy dacie wystawienia, bo jego kurs i okres
+    są już zapisane w rejestrze i w KPiR. Brak albo zepsuty XML to odmowa, nie domyślna data. Z `wymagaj_xml`
+    równym fałsz zostaje dzień wystawienia: tak księguje się zakup z prawem `brak`, który nie wchodzi do JPK."""
+    wiersz = conn.execute(
+        "SELECT zrodlo, data_wystawienia, data_wykonania FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    if wiersz[2] is not None:
+        return date.fromisoformat(str(wiersz[2]))
+    wystawienie = date.fromisoformat(str(wiersz[1]))
+    if wiersz[0] != "ksef" or dokumenty_model.zapisany_w_ksiegach(
+        conn, encja_typ="faktura_zakupu", encja_id=faktura_zakupu_id
+    ):
+        return wystawienie
+    try:
+        wykonanie = faktury_odtworz.data_wykonania_zakupu_z_xml(conn, faktura_zakupu_id, _CEL_DATY_WYKONANIA_ZAKUPU)
+    except faktury_odtworz.ZakupXmlError:
+        if wymagaj_xml:
+            raise
+        return wystawienie
+    return wystawienie if wykonanie is None else wykonanie
+
+
+def utrwal_data_wykonania_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, wymagaj_xml: bool = True
+) -> None:
+    """Zapisuje datę wykonania z XML do starego zakupu z KSeF, zanim cokolwiek zapisze się w księgach.
+
+    Wejścia księgowania (KPiR, dekret, rejestr VAT) wołają to przed pierwszym zapisem. Po nim zakup jest zapisany
+    i `data_wykonania_zakupu` czytałby już datę wystawienia, więc kurs i okres w różnych zapisach by się rozjechały.
+    Zapis dotyczy tylko kolumny z NULL i tylko zakupu niezapisanego w księgach. XML bez P_6 nic nie zapisuje.
+    Brak albo zepsuty XML to odmowa przed każdym zapisem, chyba że `wymagaj_xml` jest fałszem: zakup z prawem
+    `brak` nie wchodzi do JPK, więc brak pliku go nie zatrzymuje, a data zostaje pusta."""
+    wiersz = conn.execute(
+        "SELECT zrodlo, data_wykonania FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    if wiersz[1] is not None or wiersz[0] != "ksef":
+        return
+    if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_zakupu_id):
+        return
+    try:
+        wykonanie = faktury_odtworz.data_wykonania_zakupu_z_xml(conn, faktura_zakupu_id, _CEL_DATY_WYKONANIA_ZAKUPU)
+    except faktury_odtworz.ZakupXmlError:
+        if wymagaj_xml:
+            raise
+        return
+    if wykonanie is None:
+        return
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE faktura_zakupu SET data_wykonania = ? WHERE id = ? AND data_wykonania IS NULL",
+            (wykonanie.isoformat(), faktura_zakupu_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zakup_data_wykonania_z_xml",
+            encja="faktura_zakupu",
+            encja_id=faktura_zakupu_id,
+            dane_po={"data_wykonania": wykonanie.isoformat()},
+        )
+
+
+def kurs_vat_zakupu(conn: sqlite3.Connection, faktura: dict[str, str | None]) -> Decimal:
     """Kurs, którym przelicza się netto i VAT faktury zakupu w walucie na złote dla rejestru VAT.
 
     Art. 31a ustawy o VAT: kurs ostatniego dnia roboczego przed dniem powstania obowiązku
@@ -775,7 +853,7 @@ def kurs_vat_zakupu(faktura: dict[str, str | None]) -> Decimal:
     jego dzień obowiązku (`data_obowiazku`) musi być ten, który wyliczają daty faktury, bo
     zapłata mogła go przesunąć. Brak takiego kursu to odmowa; program nie zgaduje kursu."""
     wystawienie = date.fromisoformat(str(faktura["data_wystawienia"]))
-    wykonanie = date.fromisoformat(str(faktura["data_wykonania"] or faktura["data_wystawienia"]))
+    wykonanie = data_wykonania_zakupu(conn, int(str(faktura["id"])))
     zaplata = date.fromisoformat(str(faktura["data_zaplaty"])) if faktura["data_zaplaty"] else None
     dni = dni_kursu_vat_zakupu(wystawienie, wykonanie, zaplata)
     if dni.dzien_tabeli_vat == dni.dzien_tabeli_pit:
@@ -922,7 +1000,7 @@ def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[
     netto, vat = Decimal(str(faktura["netto"])), Decimal(str(faktura["vat"]))
     if faktura["waluta"] == "PLN":
         return netto, vat
-    kurs = kurs_vat_zakupu(faktura)
+    kurs = kurs_vat_zakupu(conn, faktura)
     return przelicz_na_pln(netto, kurs), przelicz_na_pln(vat, kurs)
 
 
@@ -969,12 +1047,12 @@ def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
     return Decimal(str(netto_pln)), vat_pln
 
 
-def kurs_vat_brakuje(faktura: Mapping[str, object] | sqlite3.Row) -> bool:
+def kurs_vat_brakuje(conn: sqlite3.Connection, faktura: Mapping[str, object] | sqlite3.Row) -> bool:
     """Czy faktura zakupu w walucie potrzebuje kursu VAT (art. 31a ustawy o VAT) i go nie ma.
     Gdy dzień tabeli VAT to dzień tabeli PIT, kurs VAT to kurs PIT i nic nie brakuje. Gdy różni się,
     kurs VAT musi być zapisany dla dnia obowiązku, który wyliczają daty faktury (zapłata go przesuwa)."""
     wystawienie = date.fromisoformat(str(faktura["data_wystawienia"]))
-    wykonanie = date.fromisoformat(str(faktura["data_wykonania"] or faktura["data_wystawienia"]))
+    wykonanie = data_wykonania_zakupu(conn, int(str(faktura["id"])))
     zaplata = date.fromisoformat(str(faktura["data_zaplaty"])) if faktura["data_zaplaty"] else None
     dni = dni_kursu_vat_zakupu(wystawienie, wykonanie, zaplata)
     if dni.dzien_tabeli_vat == dni.dzien_tabeli_pit:
@@ -1358,12 +1436,14 @@ def wycofaj_zakup(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | Non
         return int(wiersz["id"])
 
 
-def dzien_i_okres_wplywu(faktura: sqlite3.Row) -> tuple[date, str]:
+def dzien_i_okres_wplywu(
+    conn: sqlite3.Connection, faktura: sqlite3.Row, *, wymagaj_xml: bool = True
+) -> tuple[date, str]:
     """Dzień wpływu zakupu i okres jego odliczenia (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT). Jedna reguła dla
     rejestru i dla wpisu pojazdu, bo proporcja art. 90 zależy od roku tego okresu."""
     if faktura["zrodlo"] == "ksef":
         dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
-        wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
+        wykonanie = data_wykonania_zakupu(conn, int(faktura["id"]), wymagaj_xml=wymagaj_xml)
         return dzien_wplywu, okres_miesieczny(max(dzien_wplywu, wykonanie))
     dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
     return dzien_wplywu, okres_miesieczny(dzien_wplywu)
@@ -1372,7 +1452,30 @@ def dzien_i_okres_wplywu(faktura: sqlite3.Row) -> tuple[date, str]:
 def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str:
     """Okres `RRRR-MM`, w którym zakup zostanie odliczony: ta sama reguła co w `zasilanie_zakup`."""
     conn.row_factory = sqlite3.Row
-    return dzien_i_okres_wplywu(_faktura_zakupu(conn, faktura_zakupu_id))[1]
+    return dzien_i_okres_wplywu(conn, _faktura_zakupu(conn, faktura_zakupu_id))[1]
+
+
+def ostrzezenie_okresu_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Zdanie dla użytkownika, gdy okres VAT zakupu (wpływ albo wykonanie, art. 86 ust. 10 i 10b pkt 1) jest zamknięty
+    w pliku JPK, albo wysyłka JPK za niego nie ma wyniku. Nie blokuje: wiersz zostaje w okresie odliczenia. Gdy urząd
+    przyjął plik za okres, `jpk v7m` albo `jpk v7k` buduje korektę (CelZlozenia 2 z `jpk.dane`). Zdanie podaje oba
+    polecenia, bo ten moduł nie rozstrzyga częstotliwości JPK. Okres obejmuje też późniejsze złożenia, bo wiersz trafia
+    do pliku za każdy późniejszy miesiąc (metoda kasowa). Wiersz z prawem `brak` do JPK nie wchodzi, więc nie ostrzega."""
+    bez_odliczenia = conn.execute(
+        "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND prawo_do_odliczenia = 'brak'",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if bez_odliczenia is not None:
+        return None
+    okres = okres_odliczenia_zakupu(conn, faktura_zakupu_id)
+    if not jpk_blokuje_wiersz(conn, okres):
+        return None
+    return (
+        f"Okres odliczenia zakupu to {okres}, a JPK za ten okres albo późniejszy jest już złożony albo wysłany bez "
+        f"wyniku. Wysłanego pliku program nie zmienia. Gdy urząd przyjął już plik za {okres}, zakup wejdzie do jego "
+        f"korekty: `jpk v7m --okres {okres}` i `jpk wyslij --okres {okres}`, a przy rozliczeniu kwartalnym "
+        f"`jpk v7k --okres {okres}` i `jpk wyslij-v7k --okres {okres}`."
+    )
 
 
 #: Źródła proporcji częściowego odliczenia (migracja 0407). Bez źródła korekta roczna nie wie, czy proporcja
@@ -1518,6 +1621,8 @@ def zasilanie_zakup(
     waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
 
     with transakcja(conn):
+        # Utrwalenie w tej samej transakcji co wiersz: odmowa dalej w bloku cofa datę wykonania.
+        utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id, wymagaj_xml=prawo_do_odliczenia != "brak")
         conn.row_factory = sqlite3.Row
         istniejacy = conn.execute(
             "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
@@ -1545,7 +1650,7 @@ def zasilanie_zakup(
         # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
         # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
-        dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
+        dzien_wplywu, okres = dzien_i_okres_wplywu(conn, faktura, wymagaj_xml=prawo_do_odliczenia != "brak")
         # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         kasowy_nabywca = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
         kasowa = kasowy_nabywca or dostawca_kasowy
