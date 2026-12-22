@@ -21,8 +21,10 @@ import pytest
 from lxml import etree
 
 from eliczydlo.bledy import KsiegiError
-from eliczydlo.faktury import numeracja
+from eliczydlo.faktury import numeracja, wizualizacja
 from eliczydlo.klienci import polecenia as klienci_polecenia
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -297,9 +299,15 @@ def test_korekta_odmawia_przed_numerem_gdy_okres_stornowanego_dekretu_zamkniety(
     assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None
 
 
-def _wstaw_pozycje_wyciagu(conn, *, kwota: str, data: date, hash_pozycji: str) -> int:
+def _wstaw_pozycje_wyciagu(
+    conn, *, kwota: str, data: date, hash_pozycji: str, waluta: str | None = "PLN"
+) -> int:
     """Pozycja wyciągu bez dopasowania. Zwrot albo dopłata zaliczki wiąże ją dopiero
-    `ksieguj_ruch_zaliczki_z_wyciagu`, więc bank nie ma tu nic do zrobienia."""
+    `ksieguj_ruch_zaliczki_z_wyciagu`, więc bank nie ma tu nic do zrobienia. Waluta rachunku trafia do
+    kartoteki, bo zwrot i dopłata księgują złote; `None` to waluta nieznana."""
+    conn.execute(
+        "UPDATE rachunek_bankowy SET waluta = ? WHERE iban = 'PL61109010140000071219812874'", (waluta,)
+    )
     cur = conn.execute(
         """
         INSERT INTO wyciag_pozycja (
@@ -514,3 +522,192 @@ def test_doplata_z_wyciagu_na_rachunku_vat_ksieguje_131(spolka, ksef) -> None:
     assert _saldo(conn, "131") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("-1000.00")
     _sprawdz_bilans(conn)
+
+
+#: Cztery wysyłki: ZAL 1, korekta 1, ZAL 2, korekta 2. Test przypisania tej samej pozycji do innej zaliczki.
+_KSEF_NUMERY_CZTERY = [*_KSEF_NUMERY, "1122003017-20270412-1A2B3C400004-14"]
+
+
+def _korekta_do_615(cfg, conn, http, zal):
+    return ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("615.00"),
+        przyczyna="zmniejszenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        http=http,
+    )
+
+
+@pytest.mark.parametrize("waluta", ["EUR", None])
+def test_zwrot_z_rachunku_bez_zlotych_odmawia_i_niczego_nie_zapisuje(spolka, ksef, waluta) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: nadpłata 615,00 zł, więc zwrot 615,00 by się zmieścił. Rachunek
+    w EUR (albo waluta nieznana w kartotece) daje kwotę, której program nie umie księgować jako złote. Odmowa
+    przed dekretem: 130 = +1230 bez zmian, zero nowych dekretów i wierszy `zaliczka_ruch_wyciagu`.
+    Bez poprawki zwrot przechodzi, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    pozycja_id = _wstaw_pozycje_wyciagu(
+        conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji=f"zwrot-waluta-{waluta}", waluta=waluta
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki z waluty"),
+            pozycja_id=pozycja_id,
+            faktura_id=zal.wystawienie.faktura_id,
+        )
+
+    assert blad.value.kod == "ksiegi.zaliczka_waluta_nie_pln"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+    assert _saldo(conn, "130") == Decimal("1230.00")
+
+
+@pytest.mark.parametrize("droga", ["uslugi", "dziennik"])
+def test_storno_zwrotu_zdejmuje_wiersz_i_pozycja_idzie_do_innej_zaliczki(spolka, droga) -> None:
+    """Ten sam zwrot na dwie zaliczki. ZAL 1 1230,00 zł, korekta na 615,00 zł: nadpłata 615,00. Zwrot -615,00 z
+    wyciągu (12.04.2027): 130 = +615, 201 = -500, nadpłata ZAL 1 = 0.
+    Storno dekretu zwrotu idzie jedną z dwóch dróg: `uslugi.ksiegi.stornuj_dekret` (CLI, okno, strona) albo
+    najniższa warstwa `ksiegi.dziennik.stornuj_czerwonym`. Obie zdejmują wiersz `zaliczka_ruch_wyciagu` i zostawiają
+    ślad w dzienniku. Wtedy 130 = +1230, 201 = -1115, nadpłata ZAL 1 = 615,00, a pozycja jest wolna.
+    ZAL 2 1230,00 zł z korektą na 615,00 zł ma nadpłatę 615,00; ta sama pozycja zwraca 615,00 na ZAL 2:
+    nadpłata ZAL 2 = 0, ZAL 1 = 615,00. Bez zdjęcia wiersza drugie przypisanie pada na `ksiegi.pozycja_uzyta`."""
+    cfg, conn = spolka
+    with httpx.Client(transport=httpx.MockTransport(_KSeF(_KSEF_NUMERY_CZTERY))) as ksef4:
+        zal1 = _wystaw_zal(cfg, conn, ksef4, "1230.00")
+        _korekta_do_615(cfg, conn, ksef4, zal1)
+        pozycja_id = _wstaw_pozycje_wyciagu(
+            conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-storno-615"
+        )
+        zwrot = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki"),
+            pozycja_id=pozycja_id,
+            faktura_id=zal1.wystawienie.faktura_id,
+        )
+        assert zwrot.rodzaj == "zwrot"
+
+        if droga == "uslugi":
+            uslugi_ksiegi.stornuj_dekret(
+                conn,
+                kontekst=kontekst_testowy("storno zwrotu zaliczki"),
+                dekret_id=zwrot.dekret_id,
+                data_zaksiegowania=date(2027, 4, 13),
+                opis="Storno zwrotu zaliczki z wyciągu",
+            )
+        else:
+            ksiegi_dziennik.stornuj_czerwonym(
+                conn,
+                dekret_id=zwrot.dekret_id,
+                data_zaksiegowania=date(2027, 4, 13),
+                opis="Storno zwrotu zaliczki z wyciągu",
+            )
+
+        assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zaliczka_ruch_wyciagu_storno'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert ksiegi_dokumenty.nadplata_zaliczki(conn, zal1.wystawienie.faktura_id) == Decimal("615.00")
+        assert _saldo(conn, "130") == Decimal("1230.00")
+        assert _saldo(conn, "201") == Decimal("-1115.00")
+
+        zal2 = _wystaw_zal(cfg, conn, ksef4, "1230.00")
+        _korekta_do_615(cfg, conn, ksef4, zal2)
+        drugi = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki do innej"),
+            pozycja_id=pozycja_id,
+            faktura_id=zal2.wystawienie.faktura_id,
+        )
+
+        assert drugi.faktura_id == zal2.wystawienie.faktura_id
+        assert drugi.kwota == Decimal("615.00")
+        assert ksiegi_dokumenty.nadplata_zaliczki(conn, zal2.wystawienie.faktura_id) == Decimal("0.00")
+        assert ksiegi_dokumenty.nadplata_zaliczki(conn, zal1.wystawienie.faktura_id) == Decimal("615.00")
+        _sprawdz_bilans(conn)
+
+
+def test_zwrot_z_zaliczki_odrzuconej_w_ksef_odmawia(spolka, ksef) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: nadpłata 615,00 zł jest. Korzeń ZAL ma status 'odrzucona'
+    (KSeF jej nie przyjął): wpłata nie ma faktury, na którą zwrot by się opierał, więc zwrot 100,00 zł odmawia
+    kodem `ksiegi.zaliczka_nie_w_ksef`, zanim sprawdzi nadpłatę. Zero nowych dekretów."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (zal.wystawienie.faktura_id,))
+    conn.commit()
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-100.00", data=date(2027, 4, 12), hash_pozycji="zwrot-odrzucona")
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki odrzuconej"),
+            pozycja_id=pozycja_id,
+            faktura_id=zal.wystawienie.faktura_id,
+        )
+
+    assert blad.value.kod == "ksiegi.zaliczka_nie_w_ksef"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def test_korekta_spolki_blad_pdf_po_ksef_wraca_numerem_ksef(spolka, ksef, monkeypatch) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: FK przyjęta w KSeF (numer `_KSEF_NUMERY[1]`), a zapis PDF pada.
+    Transakcja storna i dekretu korekty przeszła, więc wynik niesie numer KSeF i dekret, a nie wyjątek. Stan
+    ksiąg jak po korekcie: 130 = +1230, 201 = -1115, 221 = -115. Bez poprawki PDF wyjmuje wyjątek z funkcji."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+
+    def pdf_nie_powstaje(*_a, **_k):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(wizualizacja, "generuj_pdf", pdf_nie_powstaje)
+    korekta = _korekta_do_615(cfg, conn, ksef, zal)
+
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert korekta.dekret_id is not None
+    assert korekta.sciezka_pdf is None
+    assert korekta.nie_dokonczono is not None
+    assert _KSEF_NUMERY[1] in korekta.nie_dokonczono
+    assert "NIE WYSTAWIAJ" in korekta.nie_dokonczono
+    assert "faktury dokoncz-ksiegowanie" in korekta.nie_dokonczono
+    assert _saldo(conn, "201") == Decimal("-1115.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+
+
+def test_korekta_spolki_blad_przed_zapisem_nie_obiecuje_dokonczenia(spolka, ksef, monkeypatch) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: FK przyjęta w KSeF, a storno faktury pierwotnej pada w transakcji.
+    Transakcja wycofuje się w całości: faktura pierwotna zostaje z dekretem (201 = -1000, 221 = -230, jak przed
+    korektą), korekta nie ma dekretu. Wynik niesie numer KSeF i zakaz ponownego wysłania, a komunikat nie wskazuje
+    `faktury dokoncz-ksiegowanie`, bo ta komenda nie stornuje faktury pierwotnej."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+
+    def storno_pada(*_a, **_k):
+        raise sqlite3.OperationalError("baza zablokowana")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta = _korekta_do_615(cfg, conn, ksef, zal)
+
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert korekta.dekret_id is None
+    assert korekta.nie_dokonczono is not None
+    assert _KSEF_NUMERY[1] in korekta.nie_dokonczono
+    assert "NIE WYSTAWIAJ" in korekta.nie_dokonczono
+    assert "faktury dokoncz-ksiegowanie" not in korekta.nie_dokonczono
+    assert _saldo(conn, "201") == Decimal("-1000.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
