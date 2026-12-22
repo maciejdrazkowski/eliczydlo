@@ -183,7 +183,9 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
             )
             return {"wynik": wynik}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "integralnosc", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "integralnosc", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+        )
     return SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
