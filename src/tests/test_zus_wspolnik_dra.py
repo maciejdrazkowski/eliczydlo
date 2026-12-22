@@ -17,7 +17,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
@@ -180,3 +180,14 @@ def test_bez_okresu_wspolnika_brak_pozycji_zus(tmp_path, przecietne_2026):
     pozycja = uslugi_rozliczenie._zobowiazanie_skladek_wspolnika(cfg, conn, "2026-09", DZIS)
     conn.close()
     assert pozycja is None
+
+
+def test_platnik_jdg_z_okresem_wspolnika_odmawia(tmp_path, przecietne_2026):
+    # Zdrowotna wspólnika za wrzesień 2026 to 810,00 zł (jak w teście DRA właściciela wyżej). RCA płatnika jej nie niesie,
+    # więc bez odmowy DRA płatnika zaniżałaby IX.02 o 810,00 zł. Bez poprawki `_platnik_jdg` zwraca blok bez tej składki.
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "jdg")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus._platnik_jdg(cfg, conn, "2026-09", DZIS)
+    conn.close()
+    assert blad.value.kod == "zus.dra_rca_wspolnik"

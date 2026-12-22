@@ -312,10 +312,11 @@ def test_xii_doplata_wchodzi_do_vi_i_ix_a_wykazana_jest_w_xii():
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p20", namespaces=NS) == []
 
 
-def test_xii_bez_rozliczenia_w_kwietniu_odmowa():
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR)
-    assert blad.value.kod == "zus.dra_xii_brak_rozliczenia"
+def test_xii_bez_rozliczenia_w_kwietniu_buduje_dra_bez_bloku():
+    # Brak rocznego rozliczenia to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta),
+    # nie błąd: DRA za kwiecień powstaje bez bloku XII. Wcześniej ta odmowa zabierała całą deklarację.
+    xml = kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR)
+    assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
 
 
 def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):
@@ -1460,3 +1461,42 @@ def test_dra_cz2_w_generatorze_odmawia_formy_spoza_zasad_ogolnych():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
     assert blad.value.kod == "zus.dra_cz2_forma"
+
+
+def test_zlozona_dra_nie_zmienia_sie_dzien_po_zlozeniu(tmp_path: Path):
+    # Data wypełnienia (XIII p1) to dzień generowania. Dane te same, dzień później: bez poprawki skrót
+    # innego dnia różni się od złożonego, więc zwykłe generowanie odmawia `zus.dra_zlozona_inna`, a korekta
+    # tworzy pustą DRA 02. Kwota 2026-09 z danych wzorca: zdrowotna 4806,00 × 9 % = 432,54 (VI p2, IX p2).
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-30 10:00",
+        plik_zlozony=wynik.sciezka,
+    )
+    dzien_pozniej = date(2026, 10, 31)
+    ponowny = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=dzien_pozniej)
+    assert ponowny.sha256 == wynik.sha256
+    assert ponowny.do_zaplaty == Decimal("432.54")
+    with pytest.raises(NieprawidloweDaneError, match="nie zmieniły się"):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=dzien_pozniej, korekta=True)
+    conn.close()
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_kwiecien_bez_dzialalnosci_w_roku_skladkowym_bez_bloku_xii(tmp_path: Path):
+    # Start 1.03.2026: rok składkowy 2025 (luty 2025 – styczeń 2026) nie ma żadnego miesiąca działalności,
+    # więc nie ma czego rozliczać. DRA za kwiecień powstaje z samą składką miesięczną: podstawa minimalna
+    # 4806,00 × 9 % = 432,54 (zdrowotna właściciela, dochód 0). Bez poprawki odmowa `podatki.rozliczenie_niemozliwe`.
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2026, 3, 1))
+    oznacz_podmiot(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-04", dzis=date(2026, 5, 10))
+    conn.close()
+    assert wynik.skladka == Decimal("432.54")
+    assert etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []

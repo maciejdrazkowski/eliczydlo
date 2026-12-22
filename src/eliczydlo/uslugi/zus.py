@@ -32,6 +32,7 @@ from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
@@ -280,6 +281,21 @@ def _plik_jest_zlozony(conn: sqlite3.Connection, okres: str, sciezka: Path) -> b
         return hashlib.file_digest(strumien, "sha256").hexdigest() in skroty
 
 
+def _data_wypelnienia_zlozonej(conn: sqlite3.Connection, okres: str, sciezka: Path) -> date | None:
+    """Data wypełnienia (XIII p1) z pliku, który jest złożony; `None`, gdy plik na dysku nie jest złożony.
+    Datę zgadywać nie wolno, więc złożony plik bez czytelnej daty to odmowa."""
+    if not _plik_jest_zlozony(conn, okres, sciezka):
+        return None
+    data = kedu.data_wypelnienia_z_xml(sciezka.read_bytes())
+    if data is None:
+        raise NieprawidloweDaneError(
+            f"Złożony plik {sciezka.name} nie ma czytelnej daty wypełnienia, więc nie da się porównać z nim danych. "
+            "Plik zostaje bez zmian.",
+            kod="zus.dra_zlozona_bez_daty",
+        )
+    return data
+
+
 def _platnik(conn: sqlite3.Connection) -> podatki_ubezpieczenie.Ubezpieczony:
     wlasciciele = [
         u
@@ -489,8 +505,10 @@ def _zbuduj_dra(
     *,
     sciezka: Path,
     numer: int,
+    data_wypelnienia: date | None = None,
 ) -> PlikDraKedu:
-    """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`)."""
+    """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`).
+    `data_wypelnienia` to None dla dnia `dzis`; porównanie z już złożonym plikiem podaje jego datę (XIII p1)."""
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
@@ -561,7 +579,7 @@ def _zbuduj_dra(
         budzet_rentowe=tryb.budzet_rentowe,
         budzet_chorobowe=tryb.budzet_chorobowe,
         budzet_wypadkowe=tryb.budzet_wypadkowe,
-        data_wypelnienia=dzis,
+        data_wypelnienia=dzis if data_wypelnienia is None else data_wypelnienia,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
@@ -611,14 +629,29 @@ def _dra_kedu_zapisz(
     Korekta porównuje najpierw dane z ostatnią złożoną deklaracją (ten sam numer, bez przyrostu): zgodne
     bajty to odmowa, bo nic się nie zmieniło i nowy numer byłby pustą korektą. Zwykłe wywołanie przy złożonej
     deklaracji przepuszcza tylko plik zgodny z jej skrótem."""
+    # Data wypełnienia (XIII p1) jest w bajtach DRA, więc skrót zapisu z dnia dzisiejszego zawsze różni się od
+    # złożonego pliku z innego dnia. Porównanie idzie z datą złożonego pliku, a nie z `dzis`.
+    data_zlozonej = None
+    if ostatnia is not None:
+        data_zlozonej = _data_wypelnienia_zlozonej(conn, okres, sciezka_pliku(cfg, okres, ostatnia))
+        if data_zlozonej is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (jego SHA-256 nie zgadza "
+                "się z rejestrem), więc nie da się porównać danych z nią. Plik złożony zostaje bez zmian.",
+                kod="zus.dra_zlozona_brak_pliku",
+            )
     if korekta and ostatnia is not None:
-        porownanie = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia)
+        porownanie = _zbuduj_dra(
+            cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia, data_wypelnienia=data_zlozonej
+        )
         if porownanie.sha256 in _skroty_zlozone(conn, okres):
             raise NieprawidloweDaneError(
                 f"Dane DRA za {okres} nie zmieniły się od złożonej deklaracji nr {ostatnia:02d}: korekta "
                 "nie jest potrzebna. Plik złożony zostaje bez zmian.", kod="zus.dra_korekta_bez_zmian"
             )
-    wynik = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka, numer=numer)
+    wynik = _zbuduj_dra(
+        cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, data_wypelnienia=None if korekta else data_zlozonej
+    )
     if ostatnia is not None and not korekta and wynik.sha256 not in _skroty_zlozone(conn, okres):
         raise NieprawidloweDaneError(
             f"DRA za {okres} jest już złożona (nr {ostatnia:02d}), a z obecnych danych wychodzi inny plik. "
@@ -981,6 +1014,14 @@ def _platnik_jdg(
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
+    # Zdrowotna wspólnika idzie do DRA właściciela (`_zbuduj_dra`), a RCA płatnika jej nie niesie. Bez odmowy
+    # plik miałby zaniżone IX.02 i składka zniknęłaby z płatności, więc program odmawia.
+    if podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien) is not None:
+        raise NieprawidloweDaneError(
+            f"Za {okres} jest okres wspólnika jednoosobowej spółki z o.o. Składki wspólnika nie są jeszcze wpisane "
+            "w DRA płatnika (dra-rca-kedu), więc program nie zbuduje tej deklaracji bez nich. Plik nie powstał.",
+            kod="zus.dra_rca_wspolnik",
+        )
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
@@ -1042,9 +1083,28 @@ def _blok_e_wlasciciela(
     )
 
 
+def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> bool:
+    """Czy rok składkowy nie ma rocznego rozliczenia składki zdrowotnej (blok XII, art. 81 ust. 2 ustawy o świadczeniach):
+    nie było w nim działalności (żaden miesiąc roku składkowego nie jest po `cfg.data_rozpoczecia` i przed końcem),
+    albo każdy jego miesiąc jest na ryczałcie lub karcie, czyli poza art. 27, 30c i 30ca. Rozliczenie idzie wtedy
+    w ogóle nie powstaje, więc to brak obowiązku, a nie odmowa. Miesiąc bez profilu zostaje przy rozliczeniu."""
+    poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
+    koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
+    miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
+    if not miesiace:
+        return True
+    formy: set[str] = set()
+    for miesiac in miesiace:
+        profil = podatki_profil.na_dzien_albo_brak(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
+        if profil is None:
+            return False
+        formy.add(profil.forma_opodatkowania)
+    return formy <= {"ryczalt", "karta"}
+
+
 def _roczne_rozliczenie_wlasciciela(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, kod: str
-) -> kedu.RocznaSkladkaWlasciciela:
+) -> kedu.RocznaSkladkaWlasciciela | None:
     """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
     kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
     działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
@@ -1058,6 +1118,8 @@ def _roczne_rozliczenie_wlasciciela(
         *podatki_skladki_spoleczne.KOD_PREFERENCYJNE,
         *podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS,
     )
+    if _brak_rocznego_rozliczenia(cfg, conn, int(okres[:4]) - 1):
+        return None
     if kod[:4] not in zdrowotna_z_dzialalnosci:
         raise NieprawidloweDaneError(
             f"Roczne rozliczenie składki za {okres} nie obejmuje tytułu {kod[:2]} {kod[2:4]} {kod[4:]}: "
@@ -1459,7 +1521,13 @@ def dra_rca_kedu_platnika(
         wymog = wymog_dra_rca(conn, okres)
         if not wymog.wymagana:
             raise NieprawidloweDaneError(wymog.zdanie, kod="zus.dra_rca_brak_osob")
-        dane = replace(_dane_platnika(cfg, conn, okres, dzis), liczba_stanowisk_fep=stanowiska)
+        # Złożony plik niesie datę wypełnienia (XIII p1): porównanie skrótu idzie z tą datą, nie z `dzis`.
+        data_zlozonej = _data_wypelnienia_zlozonej(conn, okres, sciezka)
+        dane = replace(
+            _dane_platnika(cfg, conn, okres, dzis),
+            liczba_stanowisk_fep=stanowiska,
+            data_wypelnienia=dzis if data_zlozonej is None else data_zlozonej,
+        )
         xml = kedu_platnika.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
         skrot = hashlib.sha256(xml).hexdigest()
         _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_rca_kedu")
