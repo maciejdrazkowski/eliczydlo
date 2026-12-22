@@ -161,8 +161,14 @@ def test_sha256_b64_i_md5_b64_licza_jak_hashlib():
 _PRZYKLAD_MF = Path(__file__).resolve().parent / "golden" / "jpk_v7m3_przyklad-mf.xml"
 
 
-def test_szyfruj_paczke_zwraca_czesci_do_odczytu_tym_samym_kluczem():
+def test_szyfruj_paczke_zwraca_czesci_do_odczytu_tym_samym_kluczem(monkeypatch):
     xml = _PRZYKLAD_MF.read_bytes()
+    # Certyfikat MF podmieniony na własny: tylko wtedy da się odszyfrować to, co RSA zaszyfrował w potoku.
+    klucz_mf = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    certyfikat_lokalny = _certyfikat_z_klucza(klucz_mf.public_key())
+    monkeypatch.setattr(
+        szyfrowanie, "certyfikat_mf", lambda srodowisko, *, dzisiaj=None: certyfikat_lokalny
+    )
 
     paczka = szyfrowanie.szyfruj_paczke(xml, "test", "JPK_V7M_2026-02.xml")
 
@@ -171,8 +177,9 @@ def test_szyfruj_paczke_zwraca_czesci_do_odczytu_tym_samym_kluczem():
     archiwum = szyfrowanie.aes_odszyfruj(paczka.zaszyfrowane, paczka.klucz_aes, paczka.iv)
     with zipfile.ZipFile(io.BytesIO(archiwum)) as z:
         assert z.read("JPK_V7M_2026-02.xml") == xml
-    assert paczka.klucz_aes_zaszyfrowany != paczka.klucz_aes
+    # Klucz RSA z potoku odszyfrowuje dokładnie klucz AES (a nie iv ani nowe losowe bajty).
     assert len(paczka.klucz_aes_zaszyfrowany) == 256
+    assert klucz_mf.decrypt(paczka.klucz_aes_zaszyfrowany, asym_padding.PKCS1v15()) == paczka.klucz_aes
 
 
 def test_szyfruj_paczke_odmawia_czesci_ponad_limit(monkeypatch):
