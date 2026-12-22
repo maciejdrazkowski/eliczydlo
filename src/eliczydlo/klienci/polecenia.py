@@ -4820,7 +4820,7 @@ def zapisz_czynnosc_cywilnoprawna(
 ) -> uslugi_czynnosci.Czynnosc:
     """Wpis czynności cywilnoprawnej JDG (PCC) z okna, strony i CLI. Ta sama usługa co
     `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka.
-    Dzisiejsza data idzie do usługi tu, z zegara wołającego, i odmawia daty z przyszłości."""
+    Dzisiejsza data idzie do usługi z `uslugi_czynnosci.dzisiaj()`, i usługa odmawia daty z przyszłości."""
     return uslugi_czynnosci.zapisz(
         cfg,
         conn,
@@ -4828,9 +4828,21 @@ def zapisz_czynnosc_cywilnoprawna(
         data=data,
         wartosc=wartosc,
         pozyczkodawca=pozyczkodawca,
-        dzisiaj=date.today(),
+        dzisiaj=uslugi_czynnosci.dzisiaj(),
         kontekst=kontekst,
     )
+
+
+def wycofaj_czynnosc_cywilnoprawna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    czynnosc_id: int,
+    kontekst: Kontekst,
+) -> uslugi_czynnosci.Czynnosc:
+    """Wycofanie błędnie wpisanej czynności cywilnoprawnej z okna, strony i CLI: ta sama usługa co
+    `czynnosci-cywilnoprawne wycofaj`. Zwraca usuniętą czynność."""
+    return uslugi_czynnosci.wycofaj(cfg, conn, czynnosc_id=czynnosc_id, kontekst=kontekst)
 
 
 def stan_czynnosci_cywilnoprawnych(

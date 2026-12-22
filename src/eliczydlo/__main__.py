@@ -5186,7 +5186,7 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
             data=args.data,
             wartosc=args.wartosc,
             pozyczkodawca=args.pozyczkodawca,
-            dzisiaj=date.today(),
+            dzisiaj=uslugi_czynnosci.dzisiaj(),
             kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zapisz"),
         )
     except BladProgramuError as blad:
@@ -5219,6 +5219,37 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
             f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
             f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
         )
+    conn.close()
+    return 0
+
+
+def _polecenie_czynnosci_cywilnoprawne_wycofaj(args: argparse.Namespace) -> int:
+    """Wycofuje błędnie wpisaną czynność cywilnoprawną razem z jej pozycją w skrzynce. Bez `--potwierdzam`
+    odmawia: wycofanie usuwa wiersz z rejestru, więc nie idzie bez jawnej zgody."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    if not args.potwierdzam:
+        print("BŁĄD: wycofanie usuwa czynność z rejestru i ze skrzynki. Dodaj --potwierdzam, żeby je wykonać.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        usunieta = uslugi_czynnosci.wycofaj(
+            cfg,
+            conn,
+            czynnosc_id=args.id,
+            kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne wycofaj"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(
+        f"Wycofano: {uslugi_czynnosci.nazwa_czynnosci(usunieta)} z {usunieta.data:%d.%m.%Y}, "
+        f"wartość {formatuj_kwote(usunieta.wartosc)} zł, PCC {usunieta.podatek_zl} zł. "
+        "Ślad zostaje w dzienniku zdarzeń."
+    )
     conn.close()
     return 0
 
@@ -20213,6 +20244,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
     czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
+    cz_wycofaj = czynnosci_sub.add_parser(
+        "wycofaj", help="usuń błędnie wpisaną czynność (numer z listy) razem z jej pozycją w skrzynce"
+    )
+    cz_wycofaj.add_argument("--id", required=True, type=int, metavar="NR", help="numer czynności z listy")
+    cz_wycofaj.add_argument(
+        "--potwierdzam", action="store_true", help="wymagane: wycofanie usuwa czynność z rejestru i ze skrzynki"
+    )
 
     # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
     plik_parser = subparsers.add_parser(
@@ -24318,6 +24356,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_czynnosci_cywilnoprawne_zapisz(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":
         return _polecenie_czynnosci_cywilnoprawne_lista(args)
+    if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "wycofaj":
+        return _polecenie_czynnosci_cywilnoprawne_wycofaj(args)
 
     if args.polecenie == "sme" and args.sme_polecenie == "pokaz":
         return _polecenie_sme(args)

@@ -37,9 +37,17 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.wejscie import operacja
 
 OPERACJA = "czynnosc_cywilnoprawna.zapisz"
+OPERACJA_WYCOFANIA = "czynnosc_cywilnoprawna.wycofaj"
 ENCJA = "czynnosc_cywilnoprawna"
+
+
+def dzisiaj() -> date:
+    """Dzisiejszy dzień dla adapterów (okno, strona, CLI): jedyne miejsce, z którego wpis czynności czyta zegar.
+    Usługa go nie czyta; testy zamrażają tę funkcję, zamiast przesuwać daty czynności."""
+    return date.today()
 
 #: Rodzaje czynności, które wpisuje człowiek. Opis idzie do okna, strony i pomocy CLI.
 RODZAJE: dict[str, str] = {
@@ -168,6 +176,44 @@ def zapisz(
             encja_id=czynnosc_id,
         )
     return _czynnosc(czynnosc_id, rodzaj, data, kwota, pozyczkodawca, podatek)
+
+
+def wycofaj(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, czynnosc_id: int, kontekst: Kontekst
+) -> Czynnosc:
+    """Usuwa błędnie wpisaną czynność razem z jej pozycją w skrzynce (termin znika z terminów). Treść wiersza
+    zostaje w dzienniku (`dane_przed`). Zwraca usuniętą czynność, żeby wołający mógł ją pokazać. Brak numeru
+    to odmowa, bez zgadywania czynności."""
+    _wymagaj_kpir(cfg)
+    wiersz = conn.execute(
+        "SELECT rodzaj, data, wartosc_grosze, pozyczkodawca FROM czynnosc_cywilnoprawna WHERE id = ?",
+        (czynnosc_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma czynności o numerze {czynnosc_id}. Numer podaje lista czynności.",
+            kod="czynnosc.nieznana",
+        )
+    rodzaj, dzien, grosze, pozyczkodawca = wiersz
+    data = date.fromisoformat(dzien)
+    podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data, pozyczkodawca)
+    usunieta = _czynnosc(czynnosc_id, rodzaj, data, Decimal(grosze) / 100, pozyczkodawca, podatek)
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute("DELETE FROM czynnosc_cywilnoprawna WHERE id = ?", (czynnosc_id,))
+        dziennik.zapisz(
+            conn,
+            OPERACJA_WYCOFANIA,
+            ENCJA,
+            dane_przed={
+                "rodzaj": rodzaj,
+                "data": dzien,
+                "wartosc_grosze": grosze,
+                "pozyczkodawca": pozyczkodawca,
+                "podatek_zl": podatek,
+            },
+            encja_id=czynnosc_id,
+        )
+    return usunieta
 
 
 def czynnosci(conn: sqlite3.Connection) -> tuple[Czynnosc, ...]:

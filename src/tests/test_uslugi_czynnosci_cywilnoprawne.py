@@ -14,6 +14,7 @@ Wartości oczekiwane liczę ręcznie z ustawy o PCC, w komentarzach przy testach
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -420,6 +421,40 @@ def test_czynnosc_z_dzisiejszym_dniem_przechodzi_z_terminem(jdg):
     assert _liczba(conn) == 1
     assert czynnosc.podatek_zl == 70
     assert czynnosc.termin == date(2027, 1, 5)
+
+
+def test_wycofanie_usuwa_czynnosc_i_termin_i_zostawia_slad(jdg):
+    """Zakup 3 500 zł: PCC 70 zł, termin 24.03.2027 (14 dni od 10.03.2027, bez przesunięcia). Po wycofaniu
+    wiersza nie ma, termin znika ze skrzynki, a w dzienniku zostaje wpis z treścią przed usunięciem."""
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+    assert _terminy_pcc(cfg, conn, date(2027, 3, 11)) != []
+
+    usunieta = uslugi_czynnosci.wycofaj(
+        cfg, conn, czynnosc_id=czynnosc.id, kontekst=kontekst_testowy("czynności cywilnoprawne: wycofanie")
+    )
+
+    assert usunieta.podatek_zl == 70
+    assert _liczba(conn) == 0
+    assert _terminy_pcc(cfg, conn, date(2027, 3, 11)) == []
+    wpis = [w for w in dziennik.wpisy(conn, encja=uslugi_czynnosci.ENCJA) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA][-1]
+    assert json.loads(wpis["dane_przed"]) == {
+        "rodzaj": pcc.ZAKUP_RUCHOMOSCI,
+        "data": "2027-03-10",
+        "wartosc_grosze": 350000,
+        "pozyczkodawca": None,
+        "podatek_zl": 70,
+    }
+
+
+def test_wycofanie_nieistniejacej_czynnosci_odmawia_bez_wpisu(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_czynnosci.wycofaj(
+            cfg, conn, czynnosc_id=999, kontekst=kontekst_testowy("czynności cywilnoprawne: wycofanie")
+        )
+    assert blad.value.kod == "czynnosc.nieznana"
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA] == []
 
 
 def test_spolka_z_oo_nie_wpisuje_czynnosci_jdg(spolka):

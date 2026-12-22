@@ -565,6 +565,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "policz_zaliczki_wspolnikow",
     "cofnij_zaliczki_wspolnikow",
     "zapisz_czynnosc_cywilnoprawna",
+    "wycofaj_czynnosc_cywilnoprawna",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
@@ -775,6 +776,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
         "cofnij_zaplate_kasowa",
+        # Wycofanie czynności PCC usuwa wpis z rejestru i pozycję w skrzynce, więc potwierdza się je przed zapisem.
+        "wycofaj_czynnosc_cywilnoprawna",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

@@ -475,6 +475,16 @@ def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
 
+
+@pytest.fixture(autouse=True)
+def _dzisiaj_czynnosci_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Czynności cywilnoprawne z datami 2027 r. nie są z przyszłości dla zegara CI, który stoi w 2026 r.
+    Adaptery biorą dzień z `uslugi_czynnosci.dzisiaj()`, więc testy zamrażają go na koniec 2027 r.
+    Odmowę daty z przyszłości sprawdzają testy usługi i adaptera przez jawne `dzisiaj`."""
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne
+
+    monkeypatch.setattr(czynnosci_cywilnoprawne, "dzisiaj", lambda: date(2027, 12, 31))
+
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
