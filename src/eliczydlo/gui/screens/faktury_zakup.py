@@ -102,6 +102,7 @@ _POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
 _POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
+_POL_PODZIAL_KORYGOWANIA = "faktury_zakupu_podzial_korekty"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
@@ -151,6 +152,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_CALL_OFF_ZDARZENIE,
     _POL_CALL_OFF_LISTA,
     _POL_ZAPLATA_KASOWA,
+    _POL_PODZIAL_KORYGOWANIA,
     _POL_RR_ROLNIK,
     _POL_RR_ZMIEN_ROLNIKA,
     _POL_RR_WYSTAW,
@@ -296,6 +298,13 @@ class EkranFakturyZakupu(QWidget):
             "Zapisuje zapłatę spoza wyciągu za zaznaczony zakup, gdy nabywca rozlicza go na metodzie kasowej. "
             "Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama."
         )
+        # Zbiorcza korekta zakupu (art. 86 ust. 19a ustawy o VAT): podział jej kwoty między faktury pierwotne.
+        self._przycisk_podzial_korekty = QPushButton("Podział korekty…")
+        self._przycisk_podzial_korekty.setEnabled(False)
+        self._przycisk_podzial_korekty.setToolTip(
+            "Wpisuje, jaka część kwoty zbiorczej korekty przypada na każdą fakturę pierwotną (metoda kasowa). "
+            "Dla faktury, która nie jest zbiorczą korektą, program odmawia."
+        )
         self._przycisk_rr_rolnik = QPushButton("Rolnik VAT RR")
         self._przycisk_rr_zmien_rolnika = QPushButton("Zmień rolnika VAT RR")
         self._przycisk_rr_wystaw = QPushButton("Wystaw fakturę VAT RR")
@@ -347,6 +356,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_call_off_zdarzenie)
         pasek.addWidget(self._przycisk_call_off_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
+        pasek.addWidget(self._przycisk_podzial_korekty)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_zmien_rolnika)
         pasek.addWidget(self._przycisk_rr_wystaw)
@@ -440,6 +450,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
         self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
+        self._przycisk_podzial_korekty.clicked.connect(self._podziel_korekte)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
@@ -1136,6 +1147,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off_zdarzenie.setEnabled(wolny)
         self._przycisk_call_off_lista.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
+        self._przycisk_podzial_korekty.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
         self._przycisk_xml.setEnabled(
@@ -1582,6 +1594,31 @@ class EkranFakturyZakupu(QWidget):
             data_zaplaty=dzien,
             kwota=kwota,
             opis=f"Zapłata za zakup na metodzie kasowej {wiersz.numer_faktury}",
+        )
+
+    def _podziel_korekte(self) -> None:
+        """Podział zbiorczej korekty zakupu między faktury pierwotne: ta sama funkcja co `podatki vat-kasowy podziel-korekte`
+        i strona (`polecenia.podziel_korekte_zakupu_kasowo`). Części podaje się jako `ID=KWOTA;ID=KWOTA`; usługa sprawdza
+        sumę, brutto faktur i to, czy wybrana faktura jest korektą. Anulowanie nie zapisuje niczego."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        tekst, ok = QInputDialog.getText(
+            self,
+            "Podział korekty zakupu",
+            f"Korekta {wiersz.numer_faktury}: części jako ID=KWOTA;ID=KWOTA (id faktur pierwotnych, kwoty z groszami, "
+            "razem równe kwocie korekty):",
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODZIAL_KORYGOWANIA,
+            polecenia.podziel_korekte_zakupu_kasowo,
+            korekta_id=wiersz.id,
+            czesci=tekst,
+            opis=f"Podział korekty zakupu {wiersz.numer_faktury}",
         )
 
     def _zmien_reprezentacje(self, reprezentacja: bool) -> None:
