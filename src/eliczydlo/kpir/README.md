@@ -254,9 +254,9 @@ pozycjach (np. 745), wiersz węższy niż rodzaj (kioski w 103, podziemne garaż
 stawki to odmowa: stawkę podaje użytkownik. Stawka wiersza węższego nie obejmuje całego rodzaju,
 więc program nie podaje jej symbolowi, tylko zwraca obie stawki z nazwami. Wiersz, co do
 którego przegląd z nazwami KŚT 2016 nie dał pewności (np. 325, 561), traktuje się jak węższy.
-Zmiana stawki na rok (art. 22i ust. 9) dla symbolu węższego liczy się od stawki zapisanej przy
-składniku, o ile to jedna z dwóch stawek Wykazu dla tego symbolu (wąska albo ogólna); inna
-stawka to odmowa, a stawka z Wykazu dla symbolu pełnego działa jak dotąd.
+Zmiana stawki na rok (art. 22i ust. 9) liczy się od stawki zapisanej przy składniku, gdy symbol ma
+dwie stawki (wiersz węższy albo dwie pozycje pokrywające rodzaj, np. 745 i 511): składnik musi mieć jedną
+z tych stawek (wąskiej albo ogólnej), a inna to odmowa. Symbol z jedną stawką dostaje stawkę z Wykazu.
 
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
