@@ -22,7 +22,7 @@ from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
-from tests.test_ksiegi_sprawozdanie_zal5 import _dekrety_wtym_2027, _ksieguj_2026, _ksieguj_2027
+from tests.test_ksiegi_sprawozdanie_zal5 import _dekret, _dekrety_wtym_2027, _ksieguj_2026, _ksieguj_2027
 
 _START_2026 = date(2026, 1, 1)
 _KONIEC_2026 = date(2026, 12, 31)
@@ -467,4 +467,28 @@ def test_mala_xml_niesie_wiersze_wtym_bilansu(tmp_path: Path) -> None:
     assert _kwota(dokument, "Pasywa_B_II_1") == "1500.00"
     assert _kwota(dokument, "Pasywa_B_III_B") == "792.00"
     assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    conn.close()
+
+
+@pytest.mark.parametrize("zalacznik", ["5", "4"])
+def test_naleznosc_kapitalu_i_odpis_sa_w_obu_wzorach(tmp_path: Path, zalacznik: str) -> None:
+    # Ręcznie (rok 2027, po zamknięciu 2026): należna wpłata 1 000 (Wn 246, Ma 800) to Aktywa_C 1 000;
+    # odpis 500 (Wn 821, Ma 130) to A.VII −500. Mikro nie ma osobnego elementu A.VII, więc −500 wchodzi
+    # do sumy Pasywa_A: bez tego suma pasywów pliku byłaby o 500 zł większa niż aktywa.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, zalacznik)
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _dekret(conn, kontekst, date(2027, 6, 1), "Należna wpłata na kapitał", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 6, 2), "Zaliczka na dywidendę", [
+        ("821", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert _kwota(dokument, "Aktywa_C") == "1000.00"
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    if zalacznik == "5":
+        assert _kwota(dokument, "Pasywa_A_VII") == "-500.00"
     conn.close()

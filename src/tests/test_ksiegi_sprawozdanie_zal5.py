@@ -451,3 +451,40 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     bez = {(d.konto_numer, d.strona): d.kwota for d in place._pozycje_dekretu([pozycja])}
     assert ("405.EMER", "Wn") not in bez
     assert bez[("405", "Wn")] == Decimal("367")
+
+
+def test_odpis_i_naleznosc_kapitalu_maja_wlasne_pozycje(tmp_path: Path) -> None:
+    """Zaliczka na dywidendę w ciągu roku idzie na 821 (A.VII, wielkość ujemna), a należna wpłata na kapitał
+    na 246 (C aktywów). Ręcznie, rok 2026: bilans otwarcia 130 Wn 5 000 i 800 Ma 5 000; 246 Wn 1 000 i 800 Ma 1 000;
+    821 Wn 500 i 130 Ma 500; 130 Wn 300 i 820 Ma 300; 130 Wn 200 i 700 Ma 200.
+    Saldo 130 = 5 000 − 500 + 300 + 200 = 5 000 (B.III). Aktywa = 5 000 + 1 000 (C) = 6 000.
+    Pasywa: A.I (800) 6 000, A.V (820 Ma) +300, A.VI wynik +200, A.VII (821 Wn) −500; razem 6 000.
+    Wynik netto stoi przed odpisami z zysku, bo A.VII jest za A.VI w załączniku."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Należna wpłata na kapitał", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 3, 5), "Zaliczka na dywidendę", [
+        ("821", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 3, 10), "Zysk z lat ubiegłych", [
+        ("130", "Wn", "300.00"), ("820", "Ma", "300.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 3, 15), "Sprzedaż", [
+        ("130", "Wn", "200.00"), ("700", "Ma", "200.00"),
+    ])
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+
+    assert [w.pozycja for w in spr.pasywa] == ["A.I", "A.V", "A.VI", "A.VII"]
+    assert aktywa["B.III"] == Decimal("5000.00")
+    assert aktywa["C"] == Decimal("1000.00")
+    assert pasywa["A.I"] == Decimal("6000.00")
+    assert pasywa["A.V"] == Decimal("300.00")
+    assert pasywa["A.VI"] == Decimal("200.00")
+    assert pasywa["A.VII"] == Decimal("-500.00")
+    assert spr.suma_aktywow == Decimal("6000.00")
+    assert spr.suma_pasywow == Decimal("6000.00")
+    spr.sprawdz()
+    conn.close()

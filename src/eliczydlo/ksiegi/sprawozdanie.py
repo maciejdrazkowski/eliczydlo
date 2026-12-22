@@ -970,20 +970,21 @@ def sporzadz(
         "rzis", reguly=reguly, biezaca=biezaca, poprzednia=poprzednia, uklad_wtym=uklad_wtym
     )
 
-    # Wynik netto wchodzi do pasywów za ostatnią pozycją kapitału
-    # własnego (oznaczenia „A.…”), a nie na koniec listy: w załączniku
-    # nr 5 zysk netto jest pozycją kapitału własnego, więc doklejony po
-    # zobowiązaniach czytałby się jak zobowiązanie.
+    # Wynik netto wchodzi do pasywów wśród pozycji kapitału własnego
+    # (oznaczenia „A.…”), a nie na koniec listy: w załączniku nr 5 zysk
+    # netto jest pozycją kapitału własnego, więc doklejony po
+    # zobowiązaniach czytałby się jak zobowiązanie. Stoi przed A.VII
+    # (odpisy z zysku netto), które są za nim w załączniku.
     wiersz_wyniku = _wiersz(
         POZYCJA_WYNIK_NETTO,
         TYTUL_WYNIK_NETTO,
         biezaca.wynik_netto,
         None if poprzednia is None else poprzednia.wynik_netto,
     )
-    ostatni_kapitalowy = [
-        i for i, w in enumerate(pasywa) if w.pozycja.startswith("A.")
-    ]
-    wstaw = ostatni_kapitalowy[-1] + 1 if ostatni_kapitalowy else len(pasywa)
+    kapitalowe = [i for i, w in enumerate(pasywa) if w.pozycja.startswith("A.")]
+    # Oznaczenia „A.…” porządkują się leksykograficznie zgodnie z numeracją rzymską (A.V < A.VI < A.VII).
+    za_wynikiem = [i for i in kapitalowe if pasywa[i].pozycja > POZYCJA_WYNIK_NETTO]
+    wstaw = za_wynikiem[0] if za_wynikiem else (kapitalowe[-1] + 1 if kapitalowe else len(pasywa))
     pasywa.insert(wstaw, wiersz_wyniku)
 
     return Sprawozdanie(
