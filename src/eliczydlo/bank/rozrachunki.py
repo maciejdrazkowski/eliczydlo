@@ -95,6 +95,20 @@ def reszta_do_zaplaty(
     return reszta, uwaga
 
 
+def saldo_faktury_sprzedazy(
+    conn: sqlite3.Connection, faktura: sqlite3.Row, *, korekty_do: date | None = None
+) -> tuple[Decimal | None, str | None]:
+    """Saldo faktury sprzedaży ze znakiem, w jej walucie, liczone jak `reszta_do_zaplaty` (wszystkie wpłaty, korekty do
+    `korekty_do`). Dodatnie: jeszcze do zapłaty. Zero: nic nie zostało. Ujemne: nadpłata. `None` z uwagą znaczy, że program
+    nie wie, ile pokryła wcześniejsza zapłata, więc nie ma z czym porównać nowej."""
+    reszta, _, nadplata, uwaga = _naleznosc_faktury(conn, faktura, None, korekty_do)
+    if uwaga is not None:
+        return None, uwaga
+    if nadplata is not None:
+        return -nadplata, None
+    return (Decimal("0") if reszta is None else reszta), None
+
+
 def _naleznosc_faktury(
     conn: sqlite3.Connection,
     faktura: sqlite3.Row,

@@ -938,6 +938,17 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                 # Zapis bez różnicy kursowej zostawiałby w KPiR brak wpisu art. 24c na zawsze, bo pozycja
                 # przypisana automatycznie nie wraca do ręcznego rozstrzygnięcia. Kurs podaje człowiek.
                 kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_POWOD_KURSU_KPIR}")
+            if (
+                kandydat is not None
+                and kandydat.pewnosc == "pewne"
+                and _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id) == _PLN
+            ):
+                # Ta sama reguła co przy ręcznym przypisaniu: faktura bez reszty albo płatność ponad nią nie jest pewna.
+                zostalo = _reszta_przed_platnoscia(
+                    conn, kandydat.typ, kandydat.faktura_id, date.fromisoformat(p["data_waluty"])
+                )
+                if zostalo is None or zostalo <= 0 or abs(kwota) > zostalo:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_powod_reszty(kwota, zostalo)}")
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
                 przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
@@ -1204,16 +1215,27 @@ def _sprawdz_fakture_dopasowania(
         data_waluty = date.fromisoformat(
             str(conn.execute("SELECT data_waluty FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0])
         )
-        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id, data_waluty)
-        if reszta is None and oplacona is not None:
+        zostalo = _reszta_przed_platnoscia(conn, typ, faktura_id, data_waluty)
+        if zostalo is None:
             raise BankError(
-                f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
-                "Przypisanie nie zostało zapisane.",
+                f"Nie wiadomo, ile pokryły wcześniejsze zapłaty faktury {faktura['numer']} w złotych, więc przypisanie "
+                "nie zostało zapisane.",
+                kod="bank.brak_danych_o_zaplacie",
+            )
+        # Zero to nic nie zostało, niezależnie od tego, czym faktura została zapłacona albo wyzerowana.
+        if zostalo <= 0:
+            opis = (
+                f"jest już opłacona (pozycja wyciągu id={oplacona[0]})"
+                if oplacona is not None
+                else "nie ma już czego zapłacić: zapłacono ją gotówką, korektą albo wcześniejszą nadpłatą"
+            )
+            raise BankError(
+                f"Faktura {faktura['numer']} w złotych {opis}. Przypisanie nie zostało zapisane.",
                 kod="bank.faktura_juz_oplacona",
             )
-        if reszta is not None and abs(kwota) > abs(reszta):
+        if abs(kwota) > zostalo:
             raise BankError(
-                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {abs(reszta)} zł za fakturę {faktura['numer']}. "
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {zostalo} zł za fakturę {faktura['numer']}. "
                 "Przypisanie nie zostało zapisane.",
                 kod="bank.nadplata_faktury",
             )
@@ -1225,21 +1247,24 @@ def _suma_kwot(conn: sqlite3.Connection, sql: str, faktura_id: int) -> Decimal:
 
 
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int, data_waluty: date) -> Decimal | None:
-    """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
-    Pomniejszają ją wszystkie wcześniejsze zapłaty: wpłaty z wyciągu, przydziały rozdzielonej wpłaty oraz zapłaty
+    """Ile zostaje do zapłaty za fakturę w złotych przed nową płatnością, w wielkości (bez znaku), liczone w kierunku
+    faktury. Dodatnie: tyle jeszcze nie zapłacono. Zero: nic nie zostało (gotówką, korektą, w księgach albo przydziałem).
+    Ujemne: nadpłata zapisana wcześniej. `None`: brak danych, bo rozrachunki nie wiedzą, ile pokryła zapłata z innej
+    waluty. Pomniejszają ją wszystkie wcześniejsze zapłaty: wpłaty z wyciągu, przydziały rozdzielonej wpłaty oraz zapłaty
     ręczne (ewidencja VAT kasowego, a przy zakupie także zapłata bez rachunku). Sprzedaż liczy
-    `rozrachunki.reszta_do_zaplaty` (z korektami), zakup odejmuje od brutto."""
+    `rozrachunki.saldo_faktury_sprzedazy` (z korektami), zakup odejmuje od brutto."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-        reszta_sprzedazy, _uwaga = rozrachunki.reszta_do_zaplaty(conn, wiersz, korekty_do=data_waluty)
-        if reszta_sprzedazy is None:
+        saldo, _uwaga = rozrachunki.saldo_faktury_sprzedazy(conn, wiersz, korekty_do=data_waluty)
+        if saldo is None:
             return None
         reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", faktura_id)
-        # Korekta zmniejszająca ma ujemną należność, więc jej reszta też jest ujemna: zerem jest tylko zapłacona.
-        reszta = reszta_sprzedazy - reczne
-        return reszta if reszta != 0 else None
+        # Korekta zmniejszająca ma należność ujemną, więc jej zostało liczy się w kierunku zwrotu. Ręczna zapłata
+        # to zawsze wielkość dodatnia, więc odejmuje się ją od zostało w tym samym kierunku.
+        kierunek = Decimal("1") if _dec(wiersz["brutto"]) > 0 else Decimal("-1")
+        return kierunek * saldo - reczne
     # Kwota wiersza, a nie stan bieżący: korekta RR po zapłacie zmienia resztę dopiero przez wiersz VATRRK.
     # Korekta zakupu ma brutto ujemne, więc wielkości porównuje się bez znaku, tak jak przy sprzedaży.
     brutto = abs(rv_model.kwota_wiersza_zakupu(conn, faktura_id))
@@ -1247,7 +1272,16 @@ def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int
     reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?", faktura_id)
     reczne += _suma_kwot(conn, "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", faktura_id)
     reszta = brutto - reczne - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
-    return reszta if reszta > 0 else None
+    return reszta
+
+
+def _powod_reszty(kwota: Decimal, zostalo: Decimal | None) -> str:
+    """Dlaczego automat nie bierze płatności na tę fakturę w złotych jako pewnej. Nadpłatę przypisuje tylko człowiek."""
+    if zostalo is None:
+        return "nie wiadomo, ile pokryły wcześniejsze zapłaty tej faktury"
+    if zostalo <= 0:
+        return "faktura nie ma już czego zapłacić (zapłacona gotówką, korektą albo wcześniejszą płatnością)"
+    return f"płatność {abs(kwota)} zł przekracza resztę {zostalo} zł; nadpłatę przypisuje człowiek"
 
 
 def zatwierdz_dopasowanie(
