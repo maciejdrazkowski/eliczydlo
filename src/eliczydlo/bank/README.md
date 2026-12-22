@@ -315,7 +315,10 @@ python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
     Termin płatności pochodzi z dokumentu faktury (FA(3)
     `Platnosc/TerminPlatnosci/Termin`); faktury bez terminu w
     dokumencie stoją na liście jako BEZ TERMINU, z powodem, bez
-    liczby dni po terminie (patrz `rozrachunki.py`).
+    liczby dni po terminie (patrz `rozrachunki.py`). Reszta do zapłaty liczy się w walucie faktury:
+    wpłata z rachunku w tej walucie kwotą wyciągu, wpłata z rachunku w złotych za fakturę w walucie obcej
+    kwotą w walucie faktury z wiersza `roznica_kursowa`. Gdy takiego wiersza brak, faktura zostaje z pełnym
+    brutto i uwagą (`UWAGA:`), a nie znika z listy.
 
 python -m eliczydlo bank propozycje lista
     Wypisuje aktualne propozycje wpisów dla pozycji bez faktury

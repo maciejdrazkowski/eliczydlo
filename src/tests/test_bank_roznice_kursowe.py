@@ -20,6 +20,7 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
+from eliczydlo.bank import rozrachunki
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
@@ -621,3 +622,30 @@ def test_czesci_netto_narastajaco_zaokraglaja_sie_do_netto_pln_co_do_grosza(conn
         ("2026-10", Decimal("0"), Decimal("3.59"), "dowod_wewnetrzny"),
         ("2026-10", Decimal("0"), Decimal("4.10"), "dowod_wewnetrzny"),
     ]
+
+
+def test_sprzedaz_zaplata_zlotowa_czesciowa_zostawia_reszte_w_walucie_faktury(conn):
+    """FV 1 000,00 EUR, przelew 1 050,00 zł z konta w złotych pokrywa 250,00 EUR. Rozrachunki pokazują
+    750,00 EUR do zapłaty, a nie zdejmują całej faktury z listy."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1050.00", data="2026-09-20", opis="FV/2026/1")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kwota_waluty=Decimal("250.00"))
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.waluta, f.do_zaplaty, f.uwaga_pokrycia) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", "EUR", Decimal("750.00"), None)
+    ]
+
+
+def test_zaplata_zlotowa_bez_wiersza_roznicy_zostaje_na_liscie_z_uwaga(conn):
+    """Pozycja z konta w złotych przypisana do faktury w euro bez wiersza różnicy (jak zrobi automat): nie wiadomo,
+    ile pokryła, więc faktura zostaje z pełnym brutto i uwagą, a nie znika."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1050.00", data="2026-09-20", opis="FV/2026/1")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FV/2026/1", Decimal("1000.00"))]
+    assert raport.nieoplacone_faktury[0].uwaga_pokrycia is not None
