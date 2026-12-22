@@ -142,8 +142,8 @@ base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
 [backup]
 # Backup, trzy zasady nienegocjowalne:
 # 1. Żywy plik dane/eliczydlo.db NIGDY nie jest synchronizowany bezpośrednio przez klienta chmury.
-#    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py) oraz eksporty
-#    tekstowe z dane/eksport/ — nigdy plik otwarty przez program.
+#    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py), eksporty
+#    tekstowe z dane/eksport/ i załączniki z dane/zalaczniki/ — nigdy plik otwarty przez program.
 # 2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem do celu (dane finansowe i osobowe).
 #    Transport: rclone. Szyfrowanie: `sciezka` celu to korzeń remote'u rclone typu `crypt` (ten sam,
 #    co `rclone_remote_crypt`); program odmawia każdej innej ścieżki. Remote
