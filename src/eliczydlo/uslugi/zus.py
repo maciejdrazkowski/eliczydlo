@@ -2258,15 +2258,17 @@ def _przedluzenie_tytulu(okres: podatki_ubezpieczenie.OkresUbezpieczenia, nastep
     )
 
 
-def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Zgloszona:
+def _okres_wlasciciela_do_wyrejestrowania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int | None = None
+) -> _Zgloszona:
     """Okres właściciela, z którego idzie ZWUA bez podanego tytułu: najnowszy zakończony tytuł, czyli najnowszy okres
     z datą końca. Otwarty okres po zakończonym (zmiana tytułu: 05 10 do 31.12, potem 05 70 od 1.01) nie jest
     wyrejestrowywany: zakończony tytuł dostaje ZWUA, a nowy zgłasza się ZUA albo ZZA (art. 36 ust. 14 u.s.u.s.).
     Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł.
     Okres przedłużony następnym okresem tego samego tytułu (ten sam kod i zakres, od dnia po końcu) nie wygasł, więc jest
-    pomijany. Szukanie zatrzymuje się na najnowszym zakończonym tytule: jeśli jego ZWUA jest złożone
-    (`zgloszenie_zlozone`), polecenie odmawia kodem `zus.zgloszenie_zlozone` i nie schodzi do starszych okresów, także
-    wtedy, gdy za któryś z nich ZWUA nie odnotowano."""
+    pomijany. Gdy ZWUA najnowszego tytułu jest już złożone (`zgloszenie_zlozone`), odmowa kodem `zus.zgloszenie_zlozone` wymienia
+    starsze zakończone tytuły bez złożonego ZWUA, żeby wskazać jeden z nich przez `okres_id`. `okres_id` wybiera okres
+    z kartoteki zamiast najnowszego."""
     osoba = _platnik(conn)
     okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
     if not okresy:
@@ -2274,29 +2276,102 @@ def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Conne
             "Kartoteka nie ma okresu ubezpieczenia właściciela, więc nie ma kodu tytułu do zgłoszenia. "
             "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
         )
+    if okres_id is not None:
+        return _okres_wskazany_do_wyrejestrowania(cfg, conn, osoba, okresy, okres_id)
+    zakonczone = _zakonczone_tytuly_wlasciciela(cfg, okresy)
+    if zakonczone:
+        najnowszy, do = zakonczone[0]
+        if not _zwua_zlozone(cfg, conn, osoba, najnowszy, do):
+            return _zgloszona(
+                conn, osoba, najnowszy.kod_tytulu, najnowszy.obowiazuje_od, do, "wlasciciel", najnowszy.zakres_skladek,
+                pracownik=False,
+            )
+        starsze = [(okres, koniec) for okres, koniec in zakonczone[1:] if not _zwua_zlozone(cfg, conn, osoba, okres, koniec)]
+        if starsze:
+            wskazanie = (
+                "Starsze zakończone tytuły bez złożonego ZWUA: "
+                + "; ".join(_opis_tytulu_do_wyrejestrowania(okres, koniec) for okres, koniec in starsze)
+                + ". Wskaż wybrany tytuł: `zus wyrejestrowanie --przyczyna KOD --okres ID`."
+            )
+        else:
+            wskazanie = "Starszych zakończonych tytułów bez złożonego ZWUA nie ma, więc nie ma czego zgłaszać."
+        raise NieprawidloweDaneError(
+            f"Najnowszy zakończony tytuł właściciela (do {do.isoformat()}) ma już złożone ZWUA. {wskazanie}",
+            kod="zus.zgloszenie_zlozone",
+        )
+    raise NieprawidloweDaneError(
+        "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
+        "Zamknij okres poleceniem `podatki okres-zamknij --okres ID --do RRRR-MM-DD` (albo umowę datą końca), "
+        "a potem zgłoś ZWUA.", kod="zus.zgloszenie_tytul_trwa"
+    )
+
+
+def _zakonczone_tytuly_wlasciciela(
+    cfg: Konfiguracja, okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...]
+) -> list[tuple[podatki_ubezpieczenie.OkresUbezpieczenia, date]]:
+    """Zakończone tytuły właściciela od najnowszego, z ostatnim dniem każdego. Okres przedłużony następnym okresem tego
+    samego tytułu (od dnia po końcu, ten sam kod i zakres) nie wygasł, więc go pomijamy."""
+    zakonczone: list[tuple[podatki_ubezpieczenie.OkresUbezpieczenia, date]] = []
     for indeks, okres in enumerate(okresy):
         do = _koniec_tytulu_wlasciciela(cfg, okres.obowiazuje_do) if indeks == 0 else okres.obowiazuje_do
         if do is None:
             continue
         if indeks > 0 and _przedluzenie_tytulu(okres, okresy[indeks - 1], do):
             continue
-        identyfikator = identyfikator_zgloszenia(
-            conn, osoba_id=osoba.id, klucz="wlasciciel", data=do + timedelta(days=1), kod_umowy=okres.kod_tytulu
+        zakonczone.append((okres, do))
+    return zakonczone
+
+
+def _zwua_zlozone(
+    cfg: Konfiguracja, conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony,
+    okres: podatki_ubezpieczenie.OkresUbezpieczenia, do: date,
+) -> bool:
+    """Czy ZWUA za ten tytuł jest złożone: ten sam identyfikator co w pliku, sprawdzony w rejestrze złożeń."""
+    identyfikator = identyfikator_zgloszenia(
+        conn, osoba_id=osoba.id, klucz="wlasciciel", data=do + timedelta(days=1), kod_umowy=okres.kod_tytulu
+    )
+    return zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator)
+
+
+def _opis_tytulu_do_wyrejestrowania(okres: podatki_ubezpieczenie.OkresUbezpieczenia, do: date) -> str:
+    """Numer okresu, kod tytułu i ostatni dzień w jednym zdaniu odmowy. Bez PESEL-u i nazwiska."""
+    return f"okres {okres.id}: kod {_kod_z_spacjami(okres.kod_tytulu)}, ostatni dzień {do.isoformat()}"
+
+
+def _okres_wskazany_do_wyrejestrowania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    osoba: podatki_ubezpieczenie.Ubezpieczony,
+    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...],
+    okres_id: int,
+) -> _Zgloszona:
+    """Okres właściciela wskazany numerem (`OkresUbezpieczenia.id`). Musi należać do właściciela, mieć datę końca,
+    nie być przedłużony następnym okresem tego samego tytułu i nie mieć już złożonego ZWUA."""
+    wybrane = [(indeks, okres) for indeks, okres in enumerate(okresy) if okres.id == okres_id]
+    if not wybrane:
+        raise NieprawidloweDaneError(
+            f"Okres o numerze {okres_id} nie należy do właściciela w kartotece ubezpieczeń.", kod="zus.zgloszenie_okres_obcy"
         )
-        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
-            raise NieprawidloweDaneError(
-                f"Najnowszy zakończony tytuł właściciela (do {do.isoformat()}) ma już złożone ZWUA. Starsze tytuły "
-                "nie są wyrejestrowywane tym poleceniem, więc nie ma czego zgłaszać.",
-                kod="zus.zgloszenie_zlozone",
-            )
-        return _zgloszona(
-            conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, do, "wlasciciel", okres.zakres_skladek,
-            pracownik=False,
+    indeks, okres = wybrane[0]
+    do = _koniec_tytulu_wlasciciela(cfg, okres.obowiazuje_do) if indeks == 0 else okres.obowiazuje_do
+    if do is None:
+        raise NieprawidloweDaneError(
+            f"Okres {okres_id} nie ma daty końca, więc nie ma ostatniego dnia do wyrejestrowania. Zamknij okres poleceniem "
+            "`podatki okres-zamknij --okres ID --do RRRR-MM-DD`, a potem zgłoś ZWUA.",
+            kod="zus.zgloszenie_tytul_trwa",
         )
-    raise NieprawidloweDaneError(
-        "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
-        "Zamknij okres poleceniem `podatki okres-zamknij --okres ID --do RRRR-MM-DD` (albo umowę datą końca), "
-        "a potem zgłoś ZWUA.", kod="zus.zgloszenie_tytul_trwa"
+    if indeks > 0 and _przedluzenie_tytulu(okres, okresy[indeks - 1], do):
+        raise NieprawidloweDaneError(
+            f"Okres {okres_id} jest przedłużony następnym okresem tego samego tytułu, więc nie wygasł. "
+            "Wskaż okres, który kończy tytuł.",
+            kod="zus.zgloszenie_tytul_trwa",
+        )
+    if _zwua_zlozone(cfg, conn, osoba, okres, do):
+        raise NieprawidloweDaneError(
+            f"ZWUA dla okresu {okres_id} jest już złożone, więc nie ma czego zgłaszać.", kod="zus.zgloszenie_zlozone"
+        )
+    return _zgloszona(
+        conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, do, "wlasciciel", okres.zakres_skladek, pracownik=False,
     )
 
 
@@ -2310,14 +2385,21 @@ def wyrejestrowanie_zwua(
     kod_tytulu: str | None = None,
     data: date | None = None,
     klucz_pliku: str | None = None,
+    okres_id: int | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZWUA z wyrejestrowaniem osoby (właściciela albo z umowy) z ostatniego dnia tytułu z kartoteki. Dzień
     wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
     daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
-    Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
+    Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki. `okres_id` (`OkresUbezpieczenia.id`)
+    wskazuje okres właściciela zamiast najnowszego zakończonego."""
     if umowa_id is None and kod_tytulu is None:
-        zg = _okres_wlasciciela_do_wyrejestrowania(cfg, conn)
+        zg = _okres_wlasciciela_do_wyrejestrowania(cfg, conn, okres_id)
     else:
+        if okres_id is not None:
+            raise NieprawidloweDaneError(
+                "Okres właściciela podaje się bez umowy i bez kodu tytułu, bo one wskazują inny tytuł.",
+                kod="zus.zgloszenie_dane",
+            )
         zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
     osoba, kod, do, klucz = zg.osoba, zg.kod, zg.do, zg.klucz
     if do is None:
@@ -2455,6 +2537,7 @@ def zgloszenie_zus(
     dzis: date,
     kontekst: Kontekst,
     wspolnik: bool = False,
+    okres_id: int | None = None,
 ) -> PlikZgloszeniaKedu:
     """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-platnika`), okna i strony:
     rodzaj wybiera właściwą funkcję zgłoszenia. Daty przychodzą tekstem RRRR-MM-DD. Pola, których rodzaj nie używa,
@@ -2474,6 +2557,7 @@ def zgloszenie_zus(
             data_skladek_tekst=data_skladek_tekst,
             dzis=dzis,
             wspolnik=wspolnik,
+            okres_id=okres_id,
         )
         dziennik.zapisz(
             conn,
@@ -2503,7 +2587,13 @@ def _plik_zgloszenia(
     data_skladek_tekst: str,
     dzis: date,
     wspolnik: bool,
+    okres_id: int | None = None,
 ) -> PlikZgloszeniaKedu:
+    if okres_id is not None and (rodzaj != "ZWUA" or wspolnik or umowa_id is not None):
+        raise NieprawidloweDaneError(
+            "Okres właściciela wskazuje się tylko przy ZWUA właściciela, bez wspólnika i bez umowy.",
+            kod="zus.zgloszenie_dane",
+        )
     if wspolnik:
         if umowa_id is not None:
             raise NieprawidloweDaneError(
@@ -2513,7 +2603,9 @@ def _plik_zgloszenia(
     if rodzaj in RODZAJE_ZGLOSZENIA_OSOBY:
         return zgloszenie_do_ubezpieczen(cfg, conn, rodzaj=rodzaj, umowa_id=umowa_id, dzis=dzis)
     if rodzaj == "ZWUA":
-        return wyrejestrowanie_zwua(cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis)
+        return wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis, okres_id=okres_id
+        )
     if rodzaj == "ZPA":
         # Spółka z KRS nie zgłasza płatnika do ZUS (art. 43 ust. 5c u.s.u.s.): program nie tworzy pliku ZPA.
         raise NieprawidloweDaneError(ZDANIE_ZPA_KRS, kod="zus.zgloszenie_zpa_krs")

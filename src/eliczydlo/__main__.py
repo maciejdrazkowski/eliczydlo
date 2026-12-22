@@ -8793,8 +8793,9 @@ def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
-    """`zus wyrejestrowanie --przyczyna KOD [--umowa ID]`: plik KEDU 5.7 ZWUA z wyrejestrowaniem z ostatniego dnia
-    tytułu z kartoteki. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
+    """`zus wyrejestrowanie --przyczyna KOD [--umowa ID] [--okres ID]`: plik KEDU 5.7 ZWUA z wyrejestrowaniem z ostatniego
+    dnia tytułu z kartoteki. `--okres` wskazuje okres właściciela zamiast najnowszego zakończonego. Ta sama funkcja co
+    w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
@@ -8810,6 +8811,7 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
             data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, "zus wyrejestrowanie"),
+            okres_id=args.okres,
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -22198,6 +22200,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="ID",
         help="numer umowy z `place umowa lista`; bez tego właściciel",
+    )
+    zus_wyrejestrowanie_parser.add_argument(
+        "--okres",
+        type=int,
+        default=None,
+        metavar="ID",
+        help="identyfikator okresu właściciela z kartoteki zamiast najnowszego zakończonego tytułu; odmowa wymienia kandydatów",
     )
     zus_platnik_parser = zus_sub.add_parser(
         "zgloszenie-platnika",
