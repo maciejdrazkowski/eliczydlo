@@ -600,6 +600,18 @@ def powiaz_z_encja(
                 raise ValueError(
                     f"Dokument #{dokument_id} jest przypięty do wpisu: {opis}. {reszta}"
                 )
+        # Dokument już powiązany z inną encją nie przepina się po cichu: literówka w `--id` przepięaby
+        # dowód na obcy wiersz, a `ustaw_nr_ksef` (UPDATE po encji) nie trafiłby już w ten dokument.
+        if dokument.encja_typ is not None and (dokument.encja_typ, dokument.encja_id) != (
+            encja_typ,
+            encja_id,
+        ):
+            raise DokumentyError(
+                f"Dokument #{dokument_id} jest już powiązany z „{dokument.encja_typ}” nr "
+                f"{dokument.encja_id}; nie przepina się go na „{encja_typ}” nr {encja_id}. "
+                "Pierwsze powiązanie zostaje.",
+                kod="dokumenty.juz_powiazany",
+            )
         # Przypięty dokument odmawia przepięcia z głównym komunikatem o wpisie, zanim sprawdzi typ.
         rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
         if rodzaj_encji is not None and dokument.rodzaj != rodzaj_encji:

@@ -155,3 +155,35 @@ def test_numer_ze_spacja_na_brzegu_wykrywa_duplikat_z_numerem_bez_spacji(conn, t
     assert len(wynik.ostrzezenia) == 1
     assert _pole(conn, wynik.dokument_id, "numer_dokumentu") == "FV 12/2026"
     assert _pole(conn, wynik.dokument_id, "kontrahent_nip") == "5250000000"
+
+
+def test_powiazany_dokument_nie_przepina_sie_po_cichu_na_inna_encje(conn, tmp_path, kontekst):
+    """C211#7: dokument zakupu już powiązany z fakturą zakupu A (netto 1000,00 zł + VAT 230,00 zł = brutto 1230,00 zł)
+    nie przepina się na fakturę B tego samego rodzaju, bo literówka w `--encja-id` przepięłaby dowód na obcy wiersz.
+    Odmowa `dokumenty.juz_powiazany` przed zapisem: powiązanie zostaje na A, kwota dokumentu bez zmian.
+    Ponowne wskazanie A przechodzi (to nie przepięcie). Przed poprawką wywołanie na B przechodziło i encja_id == B."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+    plik = tmp_path / "przepiecie.pdf"
+    plik.write_bytes(b"zakup-przepiecie")
+    dokument_id = _rejestruj(conn, plik, kontekst, kwota_brutto="1230.00")
+    faktura_a = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-09-10")
+    faktura_b = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-09-11")
+    uslugi_dokumenty.powiaz_z_encja(
+        conn, dokument_id, encja_typ="faktura_zakupu", encja_id=faktura_a, kontekst=kontekst
+    )
+
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.powiaz_z_encja(
+            conn, dokument_id, encja_typ="faktura_zakupu", encja_id=faktura_b, kontekst=kontekst
+        )
+
+    assert blad.value.kod == "dokumenty.juz_powiazany"
+    assert _pole(conn, dokument_id, "encja_typ") == "faktura_zakupu"
+    assert _pole(conn, dokument_id, "encja_id") == faktura_a
+    assert _pole(conn, dokument_id, "kwota_brutto") == "1230.00"
+
+    uslugi_dokumenty.powiaz_z_encja(
+        conn, dokument_id, encja_typ="faktura_zakupu", encja_id=faktura_a, kontekst=kontekst
+    )
+    assert _pole(conn, dokument_id, "encja_id") == faktura_a
