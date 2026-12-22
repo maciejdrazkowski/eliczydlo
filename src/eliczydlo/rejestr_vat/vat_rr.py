@@ -60,6 +60,11 @@ def tytul_podpowiedz(numer: str, data_wystawienia: date) -> str:
     return f"Zapłata faktury VAT {numer} z {data_wystawienia.strftime('%d.%m.%Y')}"
 
 
+def tytul_korekty_podpowiedz(numer_korekty: str, data_korekty: date) -> str:
+    """Tytuł zwrotu albo dopłaty z numerem i datą korekty (art. 116 ust. 6c). Ta sama treść idzie na listę."""
+    return f"Rozliczenie korekty VAT RR {numer_korekty} z {data_korekty.strftime('%d.%m.%Y')}"
+
+
 def tytul_wskazuje_numer_i_date(tytul: str, numer: str, data_wystawienia: date) -> bool:
     """Czy tytuł przelewu niesie numer i datę faktury RR (art. 116 ust. 6 pkt 3). Numer nie może być
     fragmentem dłuższego numeru, a data (DD.MM.RRRR albo RRRR-MM-DD) fragmentem dłuższej liczby."""
@@ -84,6 +89,57 @@ class DecyzjaOdliczenia:
     ma_prawo: bool
     #: Przepis i powód, który trafia do listy faktur RR i do wydruku.
     powod: str
+
+
+def decyzja_rozliczenia_korekty(
+    *,
+    zwrot_wzrasta: bool,
+    nabywca_vat_czynny: bool,
+    rachunek_zaplaty: str | None,
+    rachunek_rolnika: str | None,
+    tytul_wskazuje_korekte: bool,
+    dokument_podany: bool,
+) -> DecyzjaOdliczenia:
+    """Czy przepływ rozliczający korektę po zapłacie zmienia podatek naliczony nabywcy.
+
+    Zwrot (kwota zryczałtowanego zwrotu spada) zawsze zmniejsza odliczenie w okresie zwrotu przez rolnika
+    (art. 116 ust. 6a pkt 1). Dopłata (kwota rośnie) daje odliczenie tylko wtedy, gdy trafia na rachunek bankowy
+    rolnika (art. 116 ust. 6b). Dokument zwrotu albo dopłaty ma nieść numer i datę korekty (ust. 6c). Brak tego
+    to dopłata bez odliczenia, nie odmowa: program wpisuje przepływ, a koszt zwrotu idzie do KPiR."""
+    if not zwrot_wzrasta:
+        return DecyzjaOdliczenia(
+            ma_prawo=True,
+            powod="zwrot kwoty zryczałtowanej przez rolnika: zmniejszenie odliczenia w okresie zwrotu (art. 116 ust. 6a pkt 1 ustawy o VAT)",
+        )
+    if not nabywca_vat_czynny:
+        return DecyzjaOdliczenia(
+            ma_prawo=False,
+            powod="nabywca nie jest VAT czynnym na dzień dopłaty, więc nie odlicza podatku (art. 88 ust. 4 ustawy o VAT)",
+        )
+    if rachunek_rolnika is None:
+        return DecyzjaOdliczenia(
+            ma_prawo=False,
+            powod="rolnik nie ma zapisanego rachunku bankowego, więc dopłata nie może na niego trafić (art. 116 ust. 6b ustawy o VAT)",
+        )
+    if rachunek_zaplaty != rachunek_rolnika:
+        return DecyzjaOdliczenia(
+            ma_prawo=False,
+            powod="dopłata nie na rachunek bankowy rolnika (art. 116 ust. 6b ustawy o VAT)",
+        )
+    if not tytul_wskazuje_korekte and not dokument_podany:
+        return DecyzjaOdliczenia(
+            ma_prawo=False,
+            powod="tytuł przelewu bez numeru i daty korekty ani dokument dopłaty bez danych korekty (art. 116 ust. 6c ustawy o VAT)",
+        )
+    wskazanie = (
+        "tytuł przelewu z numerem i datą korekty"
+        if tytul_wskazuje_korekte
+        else "dane identyfikacyjne dokumentu dopłaty z numerem i datą korekty"
+    )
+    return DecyzjaOdliczenia(
+        ma_prawo=True,
+        powod=f"dopłata na rachunek bankowy rolnika (art. 116 ust. 6b ustawy o VAT), {wskazanie} (ust. 6c)",
+    )
 
 
 def decyzja_odliczenia(
@@ -134,7 +190,7 @@ def decyzja_odliczenia(
     if not tytul_wskazuje_fakture and not dokument_zaplaty_podany:
         return DecyzjaOdliczenia(
             ma_prawo=False,
-            powod="tytuł przelewu bez numeru i daty faktury RR ani dokument zapłaty bez danych na fakturze (art. 116 ust. 6 pkt 3 ustawy o VAT)",
+            powod="tytuł przelewu bez numeru i daty faktury RR, a na fakturze nie ma danych dokumentu zapłaty (art. 116 ust. 6 pkt 3 ustawy o VAT)",
         )
     wskazanie = (
         "tytuł przelewu z numerem i datą faktury"
