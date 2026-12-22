@@ -69,6 +69,10 @@ tekstowych w dane/eksport/ i to one wchodzą do gita. Kroki odtworzenia:
    w dane/eksport/ (kpir-<rok>.csv, remanenty.csv, dziennik-zdarzen.jsonl
    i pozostałe) — to jest procedura, nie automat, żeby nie ryzykować
    pomyłki na danych finansowych.
+   Program nie założy pustej bazy, dopóki w dane/eksport/ albo w katalogu
+   kopii leżą pliki poprzedniej pracy. Dopiero świadoma decyzja daje
+   jednorazową furtkę: ustaw ELICZYDLO_ZALOZ_NOWA_BAZE_MIMO_SLADOW=1 tylko
+   przy tym jednym uruchomieniu.
 6. Po naprawie sprawdź stan księgi na Pulpicie (CLI: `kpir status`)
    przed dalszą pracą.
 """
