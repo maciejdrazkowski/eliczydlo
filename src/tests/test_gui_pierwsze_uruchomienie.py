@@ -446,6 +446,24 @@ def test_ekran_awaryjny_ze_startu_zwraca_config_do_startu_okna(qtbot, tmp_path, 
     assert wolania == [(ekran, tmp_path / "x" / "config.toml")]
 
 
+def test_blad_zapisu_zostaje_w_formularzu_zamiast_zabic_okna(qtbot, tmp_path, rejestr, monkeypatch):
+    """Błąd systemu plików (np. brak miejsca) to odmowa do pokazania w oknie, nie
+    wyjątek wychodzący z przycisku „Załóż”."""
+
+    def padnij(*args, **kwargs):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(ekran_awaryjny.klienci_polecenia, "zaloz_podmiot", padnij)
+    dialog = DialogNowegoPodmiotu(tmp_path / "dane-uzytkownika")
+    qtbot.addWidget(dialog)
+    _wypelnij(dialog)
+
+    dialog.zaloz()
+
+    assert dialog.wynik is None
+    assert "brak miejsca na dysku" in dialog.komunikat.text()
+
+
 def test_zmienna_na_plik_o_innej_nazwie_niz_config_toml_nie_wyznacza_katalogu(
     qtbot, tmp_path, monkeypatch, rejestr
 ):

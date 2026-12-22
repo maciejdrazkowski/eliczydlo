@@ -38,10 +38,9 @@ from PySide6.QtWidgets import (
 from eliczydlo.bledy import (
     nazwa_bledu,
     BazaError,
-    InicjacjaError,
+    BladProgramuError,
     KonfiguracjaError,
     OknoError,
-    RejestrError,
 )
 from eliczydlo.core import kontekst as core_kontekst
 from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG
@@ -231,7 +230,9 @@ class DialogNowegoPodmiotu(QDialog):
                 data_rozpoczecia=data_rozpoczecia,
                 forma_prawna=self.forma.currentData(),
             )
-        except (InicjacjaError, RejestrError) as e:
+        except (BladProgramuError, OSError) as e:
+            # Odmowa usługi (także config, którego TOML nie przeszedł) i błąd systemu plików
+            # zostają w oknie jako tekst; wyjątek poza tą parą zabiłby okno przy kliknięciu.
             self.komunikat.setText(str(e))
             return
         logging.getLogger(LOGGER_NAZWA).info(
