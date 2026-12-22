@@ -1224,7 +1224,9 @@ def zapisz_dane_zgloszenia_osoby(
     osoba = kartoteka.znajdz_osobe(conn, pesel)
     if osoba is None:
         raise NieprawidloweDaneError(
-            "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj ją: umowę płacową albo okres właściciela "
+            "w profilu ubezpieczonego.",
+            kod="place.osoba",
         )
     ubezpieczony_id, imie, nazwisko, _ = osoba
     with operacja(conn, kontekst), transakcja(conn):

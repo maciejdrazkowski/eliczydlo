@@ -168,7 +168,7 @@
     <summary>Dane do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy</summary>
     <p class="przytlumiony">Art. 36 ust. 10 ustawy o systemie ubezpieczeń społecznych: dane z dokumentów osoby, wpisuje się je raz na osobę. Bez nich zgłoszenie ZUA i ZZA odmawia. Płeć program czyta z PESEL-u.</p>
     {% call formularz("/kartoteka-placowa/dane-osoby", "wynik-dane-osoby", token_dane_osoby, "Zapisz dane") %}
-      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, osoba z umową w kartotece", prefiks="dane-") }}
+      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, pracownik albo właściciel w kartotece", prefiks="dane-") }}
       {{ pole("nazwisko_rodowe", "Nazwisko rodowe", prefiks="dane-") }}
       {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", prefiks="dane-") }}
       {{ pole("kod_zawodu", "Kod wykonywanego zawodu", podpowiedz="6 cyfr", tryb="numeric", wzorzec="[0-9]{6}", prefiks="dane-") }}
