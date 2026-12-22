@@ -79,6 +79,7 @@ _POL_RR_LISTA = "faktury_zakupu_rr_lista"
 _POL_RR_ROLNICY = "faktury_zakupu_rr_rolnicy"
 _POL_RR_PDF = "faktury_zakupu_rr_pdf"
 _POL_REGULY = "faktury_zakupu_reguly"
+_POL_PODPOWIEDZ_REGULY = "faktury_zakupu_podpowiedz_reguly"
 _POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
 _POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
 _POL_REGULA_USUN = "faktury_zakupu_regula_usun"
@@ -153,6 +154,8 @@ class EkranFakturyZakupu(QWidget):
         #: Faktury VAT RR i rolnicy ostatniego `odswiez` (tabela RR, wybór rolnika w dialogu wystawienia).
         self._wiersze_rr: tuple[WierszRR, ...] = ()
         self._rolnicy: tuple[WierszRolnika, ...] = ()
+        #: Faktura czekająca na podpowiedź reguły przed otwarciem dialogu „Zaksięguj”.
+        self._wiersz_do_zaksiegowania: object | None = None
         self._zajety = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
@@ -331,6 +334,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_ZAGRANICZNY, self._blad)
         router.zarejestruj(_POL_ODLICZENIE_IMPORTU, self._blad)
         router.zarejestruj(_POL_REGULY, self._blad)
+        router.zarejestruj(_POL_PODPOWIEDZ_REGULY, self._blad)
         router.zarejestruj(_POL_PROPOZYCJE_REGUL, self._blad)
         router.zarejestruj(_POL_REGULA_DODAJ, self._blad)
         router.zarejestruj(_POL_REGULA_USUN, self._blad)
@@ -704,6 +708,11 @@ class EkranFakturyZakupu(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_kursu(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_PODPOWIEDZ_REGULY:
+            self._ustaw_zajety(False)
+            wiersz, self._wiersz_do_zaksiegowania = self._wiersz_do_zaksiegowania, None
+            if wiersz is not None:
+                self._otworz_zaksieguj(wiersz, wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_REGULY:
             self._reguly = tuple(wynik)  # type: ignore[arg-type]
             self._wypelnij_tabele_regul()
@@ -831,6 +840,8 @@ class EkranFakturyZakupu(QWidget):
         # ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_PODPOWIEDZ_REGULY:
+            self._wiersz_do_zaksiegowania = None
         if id_polecenia in (
             _POL_PULL,
             _POL_ZAKSIEGUJ,
@@ -844,6 +855,7 @@ class EkranFakturyZakupu(QWidget):
             _POL_RR_WYSTAW,
             _POL_RR_ZAPLAC,
             _POL_RR_PDF,
+            _POL_PODPOWIEDZ_REGULY,
             _POL_ZAPLATA_KASOWA,
         ):
             self._ustaw_zajety(False)
@@ -1048,12 +1060,22 @@ class EkranFakturyZakupu(QWidget):
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.mozna_zaksiegowac:
             return
-        # Podpowiedź reguły dla NIP sprzedawcy z ostatniego odświeżenia:
-        # reguła WYPEŁNIA pola dialogu, decyzja zostaje przy użytkowniku.
-        regula = next(
-            (r for r in self._reguly if r.sprzedawca_nip == (wiersz.sprzedawca_nip or "")),
-            None,
+        # Podpowiedź reguły pyta usługa, nie lista z tego okna: usługa czyta NIP
+        # znormalizowany, a porównanie surowych napisów gubiło reguły zapisane z
+        # inną pisownią NIP. Dialog otwiera się po odpowiedzi wątku, w `_wynik_gotowy`.
+        self._wiersz_do_zaksiegowania = wiersz
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODPOWIEDZ_REGULY,
+            polecenia.pobierz_podpowiedz_reguly_zakupu,
+            wiersz.sprzedawca_nip,
+            opis=f"Podpowiedź reguły księgowania zakupu (id {wiersz.id})",
         )
+
+    def _otworz_zaksieguj(self, wiersz, regula: RegulaZakupu | None) -> None:
+        """Dialog księgowania z podpowiedzią reguły: reguła WYPEŁNIA pola dialogu,
+        decyzja zostaje przy użytkowniku."""
         dialog = ZaksiegujZakupDialog(wiersz, parent=self, regula=regula)
         if dialog.exec() != ZaksiegujZakupDialog.DialogCode.Accepted:
             return

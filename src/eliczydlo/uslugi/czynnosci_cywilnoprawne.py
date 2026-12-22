@@ -1,6 +1,9 @@
-"""Czynności cywilnoprawne JDG (PCC): zakup rzeczy ruchomych od osoby prywatnej i pożyczka
-zaciągnięta. Człowiek wpisuje datę czynności, wartość i kto pożycza; program liczy podatek
-w `podatki.pcc` z reguł na dzień czynności.
+"""Czynności cywilnoprawne JDG i spółki cywilnej (PCC): zakup rzeczy ruchomych od osoby prywatnej
+i pożyczka zaciągnięta. Człowiek wpisuje datę czynności, wartość i kto pożycza; program liczy podatek
+w `podatki.pcc` z reguł na dzień czynności. Obie formy prowadzą KPiR i obie czynności podlegają
+temu samemu podatkowi (art. 1 ust. 1 pkt 1 ustawy o PCC), więc bramą jest rodzaj księgi KPiR.
+Umowa spółki cywilnej (art. 1 ust. 1 pkt 1 lit. k) nie jest tu wpisywana: jej podatek płacą
+wspólnicy solidarnie (art. 4 pkt 9 i art. 5 ust. 2), a program nie dzieli kwot na wspólników.
 
 Termin zapłaty i deklaracji to 14 dni od czynności (art. 10 ust. 1 ustawy o PCC), przesuwany
 na dzień roboczy (art. 12 OP), więc wchodzi do terminów podmiotu jako termin przesuwany.
@@ -10,6 +13,11 @@ pozycji w skrzynce.
 Pożyczka od osoby z I grupy podatkowej jest odmową: jej zwolnienie zależy od kwoty wolnej
 i od rachunku bankowego (art. 9 pkt 10 lit. b i c), a program tego nie liczy. Zamiast zgadywać,
 wydaje odmowę z tym powodem.
+
+Pożyczka wspólnika spółki cywilnej nie jest umową pożyczki, tylko zmianą umowy spółki (art. 1 ust. 3 pkt 1
+ustawy o PCC): 0,5 % od całej kwoty, bez progu 1000 zł i bez zwolnienia z I grupy (zwolnienie z art. 9 pkt 10
+lit. i dotyczy tylko spółki kapitałowej). Program liczy ją tą drogą (`pcc.podatek_od_pozyczki_wspolnika`).
+Wspólnik jest w wyborze tylko przy spółce cywilnej, bo JDG nie ma wspólników.
 """
 
 from __future__ import annotations
@@ -27,6 +35,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 OPERACJA = "czynnosc_cywilnoprawna.zapisz"
@@ -40,16 +49,22 @@ RODZAJE: dict[str, str] = {
 }
 
 #: Kto pożycza, tylko przy pożyczce zaciągniętej. `i_grupa` jest w wyborze, żeby odmowa
-#: mówiła wprost, dlaczego program takiej pożyczki nie liczy.
+#: mówiła wprost, dlaczego program takiej pożyczki nie liczy. `wspolnik` jest tylko przy spółce
+#: cywilnej: wybór dla JDG daje `pozyczkodawcy_dla`, a usługa odmawia, gdyby wpisano go mimo to.
 POZYCZKODAWCY: dict[str, str] = {
-    "inny": "osoba spoza I grupy podatkowej",
-    "i_grupa": "osoba z I grupy podatkowej",
+    "inny": "osoba niebędąca wspólnikiem, spoza I grupy podatkowej",
+    "i_grupa": "osoba niebędąca wspólnikiem, z I grupy podatkowej",
+    pcc.POZYCZKODAWCA_WSPOLNIK: "wspólnik spółki cywilnej (zmiana umowy spółki, 0,5 % od całej kwoty)",
 }
 
 _NAZWA_W_TERMINIE: dict[str, str] = {
     pcc.ZAKUP_RUCHOMOSCI: "zakupu rzeczy ruchomych",
     pcc.POZYCZKA_ZACIAGNIETA: "pożyczki zaciągniętej",
 }
+#: Nazwa w mianowniku dla listy, komunikatu i CLI, jak pozostałe nazwy z `RODZAJE`.
+_NAZWA_POZYCZKI_WSPOLNIKA = "pożyczka od wspólnika (zmiana umowy spółki)"
+#: Ta sama nazwa w dopełniaczu, bo w terminie czyta się ją po „zapłata”: „PCC-3 i zapłata: …”.
+_NAZWA_POZYCZKI_WSPOLNIKA_W_TERMINIE = "pożyczki od wspólnika (zmiana umowy spółki)"
 
 
 @dataclass(frozen=True)
@@ -85,6 +100,14 @@ def _czynnosc(
     )
 
 
+def pozyczkodawcy_dla(cfg: Konfiguracja) -> dict[str, str]:
+    """Wybór „kto pożycza” dla tego podmiotu. Wspólnik jest tylko w spółce cywilnej, bo JDG nie ma
+    wspólników: okno i strona nie pokazują opcji, której w tym podmiocie nie ma."""
+    if uslugi_spolka.jest_spolka_cywilna(cfg):
+        return dict(POZYCZKODAWCY)
+    return {kod: opis for kod, opis in POZYCZKODAWCY.items() if kod != pcc.POZYCZKODAWCA_WSPOLNIK}
+
+
 def zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -98,7 +121,7 @@ def zapisz(
     """Wpisuje czynność i zwraca ją z podatkiem policzonym na dzień czynności. Odmowa przed
     zapisem, gdy brakuje danej, której przepis wymaga, albo gdy przepis tej czynności nie
     obejmuje tego programu."""
-    _wymagaj_jdg(cfg)
+    _wymagaj_kpir(cfg)
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
             f"Nieznany rodzaj czynności {rodzaj!r}. Dozwolone: {', '.join(RODZAJE)}.",
@@ -111,8 +134,9 @@ def zapisz(
             kod="czynnosc.nieprawidlowa_wartosc",
         )
     _wymagaj_pozyczkodawcy(rodzaj, pozyczkodawca)
+    _wymagaj_spolki_dla_wspolnika(cfg, pozyczkodawca)
     wartosc_grosze = int(kwota * 100)
-    podatek = pcc.podatek_od_czynnosci(rodzaj, wartosc_grosze, data)
+    podatek = pcc.podatek_od_czynnosci(rodzaj, wartosc_grosze, data, pozyczkodawca)
 
     with transakcja(conn):
         kursor = conn.execute(
@@ -146,7 +170,7 @@ def czynnosci(conn: sqlite3.Connection) -> tuple[Czynnosc, ...]:
     wynik: list[Czynnosc] = []
     for czynnosc_id, rodzaj, dzien, grosze, pozyczkodawca in wiersze:
         data = date.fromisoformat(dzien)
-        podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data)
+        podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data, pozyczkodawca)
         wynik.append(_czynnosc(czynnosc_id, rodzaj, data, Decimal(grosze) / 100, pozyczkodawca, podatek))
     return tuple(wynik)
 
@@ -161,19 +185,41 @@ def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
         wynik.append(
             (
                 czynnosc.termin,
-                f"PCC-3 i zapłata: {_NAZWA_W_TERMINIE[czynnosc.rodzaj]} z "
+                f"PCC-3 i zapłata: {_nazwa_w_terminie(czynnosc)} z "
                 f"{czynnosc.data:%d.%m.%Y}, {formatuj_kwote(Decimal(czynnosc.podatek_zl))} zł",
             )
         )
     return wynik
 
 
-def _wymagaj_jdg(cfg: Konfiguracja) -> None:
+def _wymagaj_kpir(cfg: Konfiguracja) -> None:
     if prowadzi_ksiegi_handlowe(cfg):
         raise KsiegiError(
-            "Czynności cywilnoprawne w tym programie są wpisywane dla JDG. Spółka ma swój tor "
-            "(umowa spółki w zdarzeniach podmiotu).",
-            kod="czynnosc.tylko_jdg",
+            "Czynności cywilnoprawne w tym programie są wpisywane dla JDG i spółki cywilnej (obie "
+            "prowadzą KPiR). Spółka z o.o. ma swój tor (umowa spółki w zdarzeniach podmiotu).",
+            kod="czynnosc.tylko_kpir",
+        )
+
+
+def _nazwa_w_terminie(czynnosc: Czynnosc) -> str:
+    if czynnosc.pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK:
+        return _NAZWA_POZYCZKI_WSPOLNIKA_W_TERMINIE
+    return _NAZWA_W_TERMINIE[czynnosc.rodzaj]
+
+
+def nazwa_czynnosci(czynnosc: Czynnosc) -> str:
+    """Nazwa czynności w listach i komunikatach (okno, strona, CLI). Pożyczka od wspólnika ma własną
+    nazwę, bo inaczej dwa wiersze o tej samej nazwie, od wspólnika i od osoby obcej, nie dają się odróżnić."""
+    if czynnosc.pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK:
+        return _NAZWA_POZYCZKI_WSPOLNIKA
+    return RODZAJE[czynnosc.rodzaj]
+
+
+def _wymagaj_spolki_dla_wspolnika(cfg: Konfiguracja, pozyczkodawca: str | None) -> None:
+    if pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK and not uslugi_spolka.jest_spolka_cywilna(cfg):
+        raise NieprawidloweDaneError(
+            "Wspólnik pożycza tylko spółce cywilnej: JDG nie ma wspólników. Wybierz osobę niebędącą wspólnikiem.",
+            kod="czynnosc.wspolnik_nie_dotyczy",
         )
 
 
@@ -181,8 +227,8 @@ def _wymagaj_pozyczkodawcy(rodzaj: str, pozyczkodawca: str | None) -> None:
     if rodzaj == pcc.POZYCZKA_ZACIAGNIETA:
         if pozyczkodawca is None:
             raise NieprawidloweDaneError(
-                "Pożyczka zaciągnięta wymaga wskazania, kto pożycza: osoba spoza I grupy albo "
-                "z I grupy. Brak tej danej to odmowa, program nie zakłada wartości.",
+                "Pożyczka zaciągnięta wymaga wskazania, kto pożycza: osoba niebędąca wspólnikiem (spoza albo z I grupy "
+                "podatkowej) albo, w spółce cywilnej, wspólnik. Brak tej danej to odmowa, program nie zakłada wartości.",
                 kod="czynnosc.brak_pozyczkodawcy",
             )
         if pozyczkodawca == "i_grupa":
@@ -199,6 +245,6 @@ def _wymagaj_pozyczkodawcy(rodzaj: str, pozyczkodawca: str | None) -> None:
             )
     elif pozyczkodawca is not None:
         raise NieprawidloweDaneError(
-            "Pole pożyczkodawcy dotyczy tylko pożyczki zaciągniętej przez JDG.",
+            "Pole pożyczkodawcy dotyczy tylko pożyczki zaciągniętej przez JDG albo spółkę cywilną.",
             kod="czynnosc.pozyczkodawca_nie_dotyczy",
         )

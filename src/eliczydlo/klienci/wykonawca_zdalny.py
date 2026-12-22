@@ -669,6 +669,11 @@ def _zwiaz_argumenty(
                     f"„{nazwa}” bierze ścieżkę z laptopa; zdalnie wołaj „{plik.zastepca}” z bajtami pliku.",
                 )
             continue
+        if plik.rodzaj == zdalne.LOKALNY_TYLKO:
+            raise OdmowaWykonawcyError(
+                KOD_ARGUMENTY,
+                f"„{nazwa}” zakłada coś na maszynie okna; zdalnie się go nie wykonuje.",
+            )
         if plik.rodzaj == zdalne.WYBIERA_SERWER:
             if parametr in wiazanie.arguments:
                 raise OdmowaWykonawcyError(KOD_ARGUMENTY, f"Argument „{parametr}” wybiera serwer; okno go nie przesyła.")

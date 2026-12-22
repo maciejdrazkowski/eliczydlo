@@ -431,6 +431,12 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     "pdf_faktury_rr": "zapis PDF faktury VAT RR w 20_BIEZACE/<rok>/vat-rr przez bibliotekę PDF; heurystyka nie widzi zapisu",
 }
 
+#: Mutujące adaptery bez ekranu na stronie, z powodem. Strona nie zakłada podmiotów:
+#: centrum pokazuje procedurę CLI, a zakładanie działa przed łączem (okno startu).
+BEZ_STRONY: dict[str, str] = {
+    "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
+}
+
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest
 #: osobną funkcją adaptera (np. bajty z przeglądarki zamiast ścieżki z okna). Test
 #: zamknięcia ekranu żąda wtedy wpięcia i testu ZASTĘPCY, nie oryginału.

@@ -227,6 +227,7 @@ from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import inicjacja as uslugi_inicjacja
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -9294,17 +9295,53 @@ class PodmiotRejestru:
     nazwa: str
 
 
-def pobierz_podmioty_rejestru(cfg: Konfiguracja) -> tuple[PodmiotRejestru, ...]:
+def pobierz_podmioty_rejestru(
+    cfg: Konfiguracja, *, rejestr: Path | None = None
+) -> tuple[PodmiotRejestru, ...]:
     """Podmioty znane stronie: podmiot głównego configu procesu (pierwszy)
-    i wpisy rejestru `ELICZYDLO_REJESTR` bez powtórzeń. Czysty odczyt
-    (config i rejestr, nie baza) — ta sama lista, którą pokazuje nagłówek
-    okna (`uslugi.rejestr_podmiotow.wczytaj`)."""
+    i wpisy rejestru bez powtórzeń. Czysty odczyt (config i rejestr, nie
+    baza), ta sama lista, którą pokazuje nagłówek okna. `rejestr` to spis
+    otwarty przez okno; `None` to rejestr z `ELICZYDLO_REJESTR` albo domyślny."""
     firma = cfg.dane_surowe.get("firma", {})
     wynik = [PodmiotRejestru(cfg.firma_nip, str(firma.get("nazwa", "")))]
-    for wpis in uslugi_rejestr_podmiotow.wczytaj():
+    for wpis in uslugi_rejestr_podmiotow.wczytaj(rejestr):
         if all(p.entity_id != wpis.entity_id for p in wynik):
             wynik.append(PodmiotRejestru(wpis.entity_id, wpis.nazwa))
     return tuple(wynik)
+
+
+def pobierz_plik_configu_podmiotu(entity_id: str, *, rejestr: Path | None = None) -> Path | None:
+    """Plik `config.toml` podmiotu z rejestru, który okno otwiera przy przełączeniu.
+    `None`, gdy rejestr podmiotu nie zna. Czysty odczyt, ten sam spis co lista podmiotów."""
+    for wpis in uslugi_rejestr_podmiotow.wczytaj(rejestr):
+        if wpis.entity_id == entity_id:
+            return wpis.plik_config
+    return None
+
+
+def zaloz_podmiot(
+    katalog: Path,
+    *,
+    kontekst: Kontekst,
+    nip: str,
+    nazwa: str,
+    data_rozpoczecia: date,
+    forma_prawna: str | None,
+    sekrety_katalog: str = "sekrety",
+) -> uslugi_inicjacja.WynikZalozenia:
+    """Zakładanie podmiotu dla okna startu i wiersza poleceń (`podmiot zaloz`): obie drogi
+    wołają tę samą usługę, `uslugi.inicjacja.zaloz_podmiot`. Przez łącze to odmowa (`LOKALNY_TYLKO`
+    w `klienci/zdalne.py`): katalog leży na maszynie okna, przed łączem i przed bazą.
+    `kontekst` niesie NIP zakładanego podmiotu i źródło zlecenia; usługa odmawia, gdy NIP się z nim nie zgadza."""
+    return uslugi_inicjacja.zaloz_podmiot(
+        katalog,
+        kontekst=kontekst,
+        nip=nip,
+        nazwa=nazwa,
+        data_rozpoczecia=data_rozpoczecia,
+        sekrety_katalog=sekrety_katalog,
+        forma_prawna=forma_prawna,
+    )
 
 
 def pobierz_stan_kopii_lokalny(

@@ -640,6 +640,33 @@ def test_sciezka_w_argumencie_niebedacym_plikiem_serwera_to_odmowa(repo: Path) -
     _odmowa(naglowek, KOD_ARGUMENTY)
 
 
+def test_zaloz_podmiot_przez_laczo_to_odmowa_przed_adapterem(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Katalog nowego podmiotu leży na maszynie okna, przed łączem i przed bazą: wykonawca
+    odmawia, zanim wywoła adapter, i nic nie trafia do dziennika."""
+    wywolania: list[tuple[Any, ...]] = []
+
+    def atrapa(*args: Any, **kwargs: Any) -> None:
+        wywolania.append(args)
+
+    monkeypatch.setattr(polecenia, "zaloz_podmiot", atrapa)
+    wierszy = _dziennik_wierszy(repo)
+    _, naglowek = _wykonaj(
+        repo,
+        "zaloz_podmiot",
+        argumenty=(repo / "nowy",),
+        nazwane={
+            "nip": NIP_TESTOWY,
+            "nazwa": "Nowa",
+            "data_rozpoczecia": date(2026, 4, 1),
+            "forma_prawna": "jdg",
+        },
+    )
+    _odmowa(naglowek, KOD_ARGUMENTY)
+    assert "zaloz_podmiot" in str(naglowek["wyjatek"])
+    assert wywolania == []
+    assert _dziennik_wierszy(repo) == wierszy
+
+
 def test_zapis_z_bajtami_pliku_i_sciezka_wyniku_z_serwera(repo: Path) -> None:
     kod, naglowek = _wykonaj(repo, "zapisz_plik_zeznania_z_bajtow", argumenty=(2026, "zeznanie.xml", b"<x/>\r\n\x00"))
     assert kod == 0 and naglowek["ok"] is True, naglowek

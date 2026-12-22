@@ -253,6 +253,28 @@ def test_diagnostyka_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_k
         assert _zwin(incydent) in tekst
 
 
+@pytest.mark.parametrize("format_hasla", ["dpapi", "systemd-credentials"])
+def test_diagnostyka_nazywa_format_hasla_p12(klient, csrf_sesji, ustawienia, monkeypatch, format_hasla):
+    """Kafel hasła .p12 mówi, CZYM zaszyfrowano (`haslo_p12_format`), a nie zawsze „DPAPI”: na serwerze
+    szyfrogram to poświadczenie systemd. Okno pokazuje ten sam napis."""
+    from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
+
+    stan = uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=False,
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="",
+        certyfikat_dni_do_wygasniecia=None,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format=format_hasla,
+    )
+    monkeypatch.setattr(uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+
+    odp = klient.get("/centrum/diagnostyka?uruchom=1")
+
+    assert odp.status_code == 200
+    assert f"Format zapisu hasła .p12: zaszyfrowane ({format_hasla})." in tekst_widoczny(odp.text)
+
+
 def test_diagnostyka_adapter_czyta_automat_z_dziennika(ustawienia, baza_ksiegowa):
     """Regresja z dnia P: adapter podawał `datetime.now` bez
     strefy, a znacznik `ksef_pull_koniec` w dzienniku jest w UTC z `Z`."""

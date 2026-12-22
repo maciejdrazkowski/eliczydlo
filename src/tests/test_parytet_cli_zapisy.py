@@ -460,6 +460,23 @@ def _zapisy_bez_adaptera() -> set[str]:
 # ---------------------------------------------------------------------
 
 
+def _wszystkie_parsery(parser: argparse.ArgumentParser) -> list[argparse.ArgumentParser]:
+    wynik = [parser]
+    for akcja in parser._actions:
+        if isinstance(akcja, argparse._SubParsersAction):
+            for podparser in akcja.choices.values():
+                wynik.extend(_wszystkie_parsery(podparser))
+    return wynik
+
+
+def test_pomoc_wszystkich_polecen_sie_formatuje():
+    """Pojedynczy `%` w tekście help psuje pomoc argparse: format_help rzuca ValueError albo
+    wypisuje cudzy napis zamiast procentu. Tekst z procentem ma wyjść dosłownie."""
+    pomoce = {p.prog: " ".join(p.format_help().split()) for p in _wszystkie_parsery(_parser())}
+    assert "20% rocznie" in pomoce["eliczydlo ksiegi amortyzacja stawka"]
+    assert "0,5 % od całej kwoty" in pomoce["eliczydlo czynnosci-cywilnoprawne zapisz"]
+
+
 def test_parser_daje_liscie_z_glownej_drogi():
     """Zbieranie liści idzie z tego samego parsera co `main`: znane polecenia są na liście,
     a liczba liści jest duża, bo parser ma setki podpoleceń."""

@@ -62,7 +62,7 @@ repozytorium (ta sama zasada pierwszeństwa co w `core.config.wczytaj()` — pat
 Zmienna wyznacza katalog logu także wtedy, gdy wskazanego pliku jeszcze nie ma (instalator Windows ustawia ją
 na `config.toml` w katalogu danych użytkownika): start bez configu zostawia wpis `KonfiguracjaError` w
 `gui.log` obok tego miejsca. Ekran awaryjny przy braku configu daje dwie drogi: wskazanie istniejącego
-`config.toml` i założenie nowego podmiotu (`uslugi.inicjacja.zaloz_podmiot`, to samo co `eliczydlo
+`config.toml` i założenie nowego podmiotu (adapter `klienci.polecenia.zaloz_podmiot`, czyli to samo co `eliczydlo
 podmiot zaloz`).
 
 **Co trafia do logu:**

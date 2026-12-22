@@ -19,8 +19,12 @@ podmiotu to założenie drugiej BAZY, nie drugiego wiersza w tej.
 
 Przycisk pokazuje procedurę `eliczydlo podmiot zaloz` z gotowym
 poleceniem do skopiowania, zamiast prowadzić ją w oknie (
-decyzja wariant węższy). Powód jest w tym, co ta procedura zwraca:
-`uslugi.inicjacja.zaloz_podmiot` kończy się LISTĄ CZYNNOŚCI WŁAŚCICIELA
+decyzja wariant węższy). Ekran awaryjny, który działa bez żadnego podmiotu, zakłada go
+w oknie przez adapter `klienci/polecenia.zaloz_podmiot`, tę samą usługę co wiersz poleceń.
+Przez łącze zakładanie jest odmową (`LOKALNY_TYLKO` w `klienci/zdalne.py`), bo katalog
+leży na maszynie okna, zanim jest podmiot i łącze.
+Powód jest w tym, co ta procedura zwraca: `uslugi.inicjacja.zaloz_podmiot`
+kończy się LISTĄ CZYNNOŚCI WŁAŚCICIELA
 — wniosek o certyfikat KSeF, zaszyfrowanie hasła do p12, VAT-R,
 uzupełnienie pól, których program odmawia użyć, dopóki są puste. Okno
 modalne, które zakłada katalog i zamyka się z komunikatem „gotowe",

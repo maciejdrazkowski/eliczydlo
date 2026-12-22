@@ -204,6 +204,7 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     # na torze KPiR), więc czekamy na komplet zleceń, nie tylko na zaksięgowanie.
     with pomost_zadan.czekaj_na(
         qtbot,
+        ekran_modul._POL_PODPOWIEDZ_REGULY,
         ekran_modul._POL_ZAKSIEGUJ,
         ekran_modul._POL_LISTA,
         ekran_modul._POL_REGULY,

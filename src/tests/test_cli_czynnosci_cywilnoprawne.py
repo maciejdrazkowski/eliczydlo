@@ -37,6 +37,19 @@ def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
 
+def _ustaw_forme(repo: Path, forma: str) -> None:
+    konfig = repo / "config.toml"
+    tekst = konfig.read_text(encoding="utf-8")
+    konfig.write_text(
+        tekst.replace('nazwa = "Testowa"\n', f'nazwa = "Testowa"\nforma_prawna = "{forma}"\n', 1),
+        encoding="utf-8",
+    )
+
+
+def _ustaw_forme_spolki_cywilnej(repo: Path) -> None:
+    _ustaw_forme(repo, "sp_cywilna")
+
+
 def _liczba_wpisow(repo: Path) -> int:
     baza = repo / "dane" / "k.db"
     if not baza.exists():
@@ -49,6 +62,24 @@ def _liczba_wpisow(repo: Path) -> int:
 
 
 def test_zakup_3500_wypisuje_pcc_70_zl_i_termin_24_03_2027(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "PCC: 70 zł, zapłata do 24.03.2027" in wyjscie
+    assert _liczba_wpisow(repo) == 1
+
+
+def test_zakup_3500_w_spolce_cywilnej_wypisuje_pcc_jak_u_jdg(repo, capsys):
+    """Spółka cywilna prowadzi KPiR i płaci PCC od czynności jak JDG: ten sam wynik z wiersza poleceń."""
+    _ustaw_forme_spolki_cywilnej(repo)
+
     kod = _uruchom(
         repo,
         "czynnosci-cywilnoprawne", "zapisz",
@@ -105,6 +136,38 @@ def test_pozyczka_od_osoby_z_i_grupy_konczy_sie_jedynka_bez_wpisu(repo, capsys):
     assert _liczba_wpisow(repo) == 0
 
 
+def test_pozyczka_wspolnika_w_jdg_konczy_sie_jedynka_bez_wpisu(repo, capsys):
+    _ustaw_forme(repo, "jdg")
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "1000",
+        "--pozyczkodawca", "wspolnik",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _liczba_wpisow(repo) == 0
+
+
+def test_pozyczka_wspolnika_w_spolce_cywilnej_wypisuje_pcc_5_zl(repo, capsys):
+    _ustaw_forme_spolki_cywilnej(repo)
+    kod = _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "1000",
+        "--pozyczkodawca", "wspolnik",
+    )
+
+    assert kod == 0
+    assert "PCC: 5 zł, zapłata do 24.03.2027" in capsys.readouterr().out
+    assert _liczba_wpisow(repo) == 1
+
+
 def test_lista_pokazuje_wpisane_czynnosci(repo, capsys):
     _uruchom(
         repo,
@@ -121,3 +184,22 @@ def test_lista_pokazuje_wpisane_czynnosci(repo, capsys):
     assert kod == 0
     assert "10.03.2027" in wyjscie
     assert "wartość 3500,00 zł, PCC 70 zł" in wyjscie
+
+
+def test_lista_nazywa_pozyczke_od_wspolnika(repo, capsys):
+    _ustaw_forme_spolki_cywilnej(repo)
+    _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "1000",
+        "--pozyczkodawca", "wspolnik",
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "lista")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "10.03.2027 pożyczka od wspólnika (zmiana umowy spółki): wartość 1000,00 zł, PCC 5 zł" in wyjscie

@@ -308,6 +308,13 @@ def test_pcc_zaokragla_polowe_w_gore():
     assert podatki_pcc.podatek_od_umowy_spolki(1_010_000, 0, date(2027, 2, 20)) == 51
 
 
+@pytest.mark.parametrize(("kapital_grosze", "podatek"), [(389_999, 20), (389_949, 19)])
+def test_pcc_umowa_spolki_stawka_od_podstawy_zaokraglonej_do_zlotych(kapital_grosze, podatek):
+    """3899,99 zł zaokrągla się do 3900 zł: 3900 × 0,5 % = 19,50 zł, połówka w górę: 20 zł.
+    3899,49 zł to 3899 zł: 3899 × 0,5 % = 19,495 zł, czyli 19 zł (OP art. 63 § 1)."""
+    assert podatki_pcc.podatek_od_umowy_spolki(kapital_grosze, 0, date(2027, 2, 20)) == podatek
+
+
 def test_pkd_pozycja_od_1_stycznia_2027_i_potwierdzenie(spolka, monkeypatch):
     """Przed 1.01.2027 brak pozycji. Od tego dnia pozycja, aż do potwierdzenia
     kodu z konfiguracji. Potwierdzony kod znika z listy."""

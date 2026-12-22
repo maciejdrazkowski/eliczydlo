@@ -1,9 +1,9 @@
 """Ekran „Czynności cywilnoprawne (PCC)” na stronie: zakup rzeczy ruchomych od osoby prywatnej
-i pożyczka zaciągnięta przez JDG, z podatkiem i terminem zapłaty. Odpowiednik
+i pożyczka zaciągnięta przez JDG albo spółkę cywilną, z podatkiem i terminem zapłaty. Odpowiednik
 `gui/screens/czynnosci_cywilnoprawne.py`.
 
 Podatek i termin liczy usługa `uslugi.czynnosci_cywilnoprawne`, ta sama co okno i CLI. Odmowę
-(brak danej, pożyczka od osoby z I grupy, zła kwota) wydaje ta sama usługa.
+(brak danej, pożyczka od osoby z I grupy, wspólnik w JDG, zła kwota) wydaje ta sama usługa.
 """
 
 from __future__ import annotations
@@ -33,11 +33,11 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
         )
         widok = {
             "rodzaje": list(uslugi_czynnosci.RODZAJE.items()),
-            "pozyczkodawcy": list(uslugi_czynnosci.POZYCZKODAWCY.items()),
+            "pozyczkodawcy": list(uslugi_czynnosci.pozyczkodawcy_dla(kon.cfg).items()),
             "czynnosci": [
                 {
                     "data": f"{czynnosc.data:%d.%m.%Y}",
-                    "rodzaj": uslugi_czynnosci.RODZAJE[czynnosc.rodzaj],
+                    "rodzaj": uslugi_czynnosci.nazwa_czynnosci(czynnosc),
                     "wartosc": formaty.kwota(czynnosc.wartosc),
                     "podatek": f"{czynnosc.podatek_zl} zł" if czynnosc.termin else "brak do zapłaty",
                     "termin": f"{czynnosc.termin:%d.%m.%Y}" if czynnosc.termin else "",
@@ -76,10 +76,10 @@ def zapisz(
             kontekst=kon.kontekst(f"strona: czynność cywilnoprawna {rodzaj.strip()}"),
         )
         if czynnosc.termin is None:
-            return Wynik((f"Zapisano: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, PCC brak do zapłaty.",))
+            return Wynik((f"Zapisano: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, PCC brak do zapłaty.",))
         return Wynik(
             (
-                f"Zapisano: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, PCC {czynnosc.podatek_zl} zł, "
+                f"Zapisano: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, PCC {czynnosc.podatek_zl} zł, "
                 f"zapłata do {czynnosc.termin:%d.%m.%Y}.",
             )
         )

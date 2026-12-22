@@ -4401,7 +4401,7 @@ def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
 
 
 def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
-    """Wpis czynności cywilnoprawnej JDG; PCC i termin liczy usługa, nie CLI."""
+    """Wpis czynności cywilnoprawnej JDG albo spółki cywilnej; PCC i termin liczy usługa, nie CLI."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
@@ -4444,7 +4444,7 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
         print("Nie ma wpisanych czynności cywilnoprawnych.")
     for czynnosc in czynnosci:
         print(
-            f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}: "
+            f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
             f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
         )
     conn.close()
@@ -9581,8 +9581,8 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
 def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
     """`eliczydlo podmiot zaloz` — procedura startu nowego podmiotu.
 
-    Cienki formater, jak każde inne polecenie: całą pracę robi
-    `uslugi.inicjacja.zaloz_podmiot`, tutaj zostaje wypisanie tego, co
+    Cienki formater, jak każde inne polecenie: całą pracę robi adapter
+    `klienci.polecenia.zaloz_podmiot` (czyli `uslugi.inicjacja.zaloz_podmiot`), tutaj zostaje wypisanie tego, co
     powstało, i tego, co zostało człowiekowi. Lista czynności właściciela
     jest DRUKOWANA, nie wykonywana — wniosek o certyfikat KSeF, VAT-R i
     rejestracja zadania w Harmonogramie są czynnościami wobec urzędów i
@@ -9591,6 +9591,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.core import kontekst as core_kontekst
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
     try:
@@ -9604,7 +9605,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
 
     try:
         nip = inicjacja.normalizuj_nip(args.nip)
-        wynik = inicjacja.zaloz_podmiot(
+        wynik = klienci_polecenia.zaloz_podmiot(
             Path(args.katalog),
             kontekst=core_kontekst.Kontekst.nowy(
                 entity_id=nip, source="cli", reason="podmiot zaloz"
@@ -14725,7 +14726,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="0.20",
         help=(
-            "ułamek roczny: 0,20 znaczy 20% rocznie. Program NIE podstawia tu "
+            "ułamek roczny: 0,20 znaczy 20%% rocznie. Program NIE podstawia tu "
             "stawki podatkowej, choćby miała być ta sama — równość obu stawek "
             "jest polityką rachunkowości spółki, a polityka "
             "wpisana przez program byłaby polityką, której nikt nie ustalił"
@@ -17326,10 +17327,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
 
-    # --- czynności cywilnoprawne JDG (PCC z zakupu i pożyczki, wpisuje człowiek) ---
+    # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
-        help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG: PCC i termin 14 dni",
+        help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG albo spółkę cywilną: PCC i termin 14 dni",
     )
     czynnosci_sub = czynnosci_parser.add_subparsers(dest="czynnosci_polecenie", required=True)
     cz_zapisz = czynnosci_sub.add_parser(
@@ -17346,9 +17349,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cz_zapisz.add_argument(
         "--pozyczkodawca",
-        choices=("inny", "i_grupa"),
+        choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
         default=None,
-        help="tylko pożyczka zaciągnięta: inny (spoza I grupy) albo i_grupa (program takiej pożyczki nie liczy)",
+        help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
     czynnosci_sub.add_parser("lista", help="pokaż wpisane czynności z podatkiem")
 

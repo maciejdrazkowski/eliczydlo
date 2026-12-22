@@ -1,5 +1,5 @@
 """Ekran „Podatki lokalne”: decyzje i deklaracje podatku od nieruchomości i od środków
-transportowych (JDG) z ratami.
+transportowych (JDG i spółki cywilnej) z ratami.
 
 Ekran niczego nie liczy: wpis i odmowy idą z adapterów `gui.polecenia`, ten sam co strona
 i CLI. Program nie zna stawek. Kwoty i terminy rat wpisuje człowiek z decyzji albo deklaracji.

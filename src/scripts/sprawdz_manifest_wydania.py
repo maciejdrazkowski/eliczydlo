@@ -38,12 +38,12 @@ Jeśli kiedyś pojawi się plik na dysku, który ŚWIADOMIE nie ma prawa trafić
 do koła, wyjątek dopisuje się tutaj po jednej, dosłownej ścieżce
 (`WYKLUCZENIA_JAWNE`) — nigdy jako wzorzec, z tego samego powodu co wyżej.
 
-Dziś lista ma dziewięć wpisów: osiem z dziewięciu `README.md` pakietu
-i `web/static/README.md`. Rozstrzygnięcie i uzasadnienie każdego z nich — po co, dlaczego
-akurat te osiem POZA kołem, a `core/schematy_xsd/README.md` W kole — stoi
-w `pyproject.toml`, przy `[tool.setuptools.package-data]`; ten skrypt tylko
-odzwierciedla tę samą decyzję, żeby manifest nie kłamał czerwonym wynikiem
-o czymś, co jest już rozstrzygnięte świadomie.
+Dziś lista ma piętnaście wpisów: czternaście `README.md` modułów pakietu
+i `web/static/README.md`. Rozstrzygnięcie i uzasadnienie stoi w `pyproject.toml`,
+przy `[tool.setuptools.package-data]`; ten skrypt tylko odzwierciedla tę samą
+decyzję, żeby manifest nie kłamał czerwonym wynikiem o czymś, co jest już
+rozstrzygnięte świadomie. `core/schematy_xsd/README.md` jest jedynym, który
+wchodzi do koła.
 """
 
 from __future__ import annotations
@@ -73,10 +73,10 @@ KATALOGI_WYKLUCZONE = {"__pycache__"}
 #: dosłownej ścieżce względem `KATALOG_SRC` (czyli z prefiksem
 #: `eliczydlo/`), nigdy jako wzorzec (patrz docstring modułu). Uzasadnienie
 #: każdego wpisu: `pyproject.toml`, `[tool.setuptools.package-data]`
-# — osiem notatek architektonicznych dla programisty, bez
-#: czytelnika w zainstalowanym programie. Dziewiąty README pakietu
-#: (`core/schematy_xsd/README.md`) NIE jest tu wypisany, bo naprawdę wchodzi
-#: do koła — to jedyny z dziewięciu, który dokumentuje czynność właściciela
+# czternaście notatek architektonicznych dla programisty, bez
+#: czytelnika w zainstalowanym programie, i `web/static/README.md`.
+#: `core/schematy_xsd/README.md` NIE jest tu wypisany, bo naprawdę wchodzi
+#: do koła, bo to jedyny README, który dokumentuje czynność właściciela
 #: (podstawienie nowszego schematu MF), nie tylko architekturę kodu.
 WYKLUCZENIA_JAWNE: set[str] = {
     "eliczydlo/bank/README.md",
@@ -84,9 +84,15 @@ WYKLUCZENIA_JAWNE: set[str] = {
     "eliczydlo/faktury/README.md",
     "eliczydlo/gui/README.md",
     "eliczydlo/jpk/README.md",
+    "eliczydlo/kpir/README.md",
     "eliczydlo/ksef/README.md",
+    "eliczydlo/ksiegi/README.md",
+    "eliczydlo/place/README.md",
+    "eliczydlo/podatki/README.md",
     "eliczydlo/rejestr_vat/README.md",
+    "eliczydlo/terminarz/README.md",
     "eliczydlo/vat_ue/README.md",
+    "eliczydlo/zus/README.md",
     # c strony: pochodzenie i skrót SHA-256 kopii htmx (dla dewelopera
     # aktualizującego plik), nie plik strony — patrz `pyproject.toml`,
     # wpisy `web/…` w `[tool.setuptools.package-data]`.

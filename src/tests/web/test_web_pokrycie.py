@@ -45,7 +45,7 @@ from tests.test_architektura import (
     _parsuj,
     _wszystkie_pliki_py,
 )
-from tests.web.mapa_pokrycia import DODATKOWE_MUTUJACE, MAPA, ZASTAPIONE_NA_STRONIE
+from tests.web.mapa_pokrycia import BEZ_STRONY, DODATKOWE_MUTUJACE, MAPA, ZASTAPIONE_NA_STRONIE
 
 PREFIKS_POLECEN = "eliczydlo.klienci.polecenia."
 KOLEJKA_ZLEC = "eliczydlo.uslugi.kolejka.zlec"
@@ -178,7 +178,7 @@ def test_heurystyka_widzi_znane_funkcje_mutujace_i_pomija_odczyty():
 
 
 def test_mapa_obejmuje_wszystkie_funkcje_mutujace():
-    brak = sorted(set(MUTUJACE) - set(MAPA))
+    brak = sorted(set(MUTUJACE) - set(MAPA) - set(BEZ_STRONY))
     assert not brak, (
         f"Funkcje mutujące adaptera bez wpisu w tests/web/mapa_pokrycia.py: {brak}. "
         "Dopisz ekran i etap, a test HTTP z @pokrywa_mutacje dodaje kolejny ekran."
@@ -203,12 +203,21 @@ def test_dodatkowe_mutujace_maja_powod():
     assert all(powod.strip() for powod in DODATKOWE_MUTUJACE.values())
 
 
+def test_bez_strony_to_mutujace_bez_mapy_i_bez_trasy_z_powodem():
+    assert all(powod.strip() for powod in BEZ_STRONY.values())
+    assert set(BEZ_STRONY) <= set(MUTUJACE)
+    assert not set(BEZ_STRONY) & set(MAPA)
+    assert not set(BEZ_STRONY) & funkcje_wpiete_w_trasy()
+
+
 @pytest.mark.parametrize("funkcja", MUTUJACE)
 def test_funkcja_wpieta_w_trase_ma_test_http(funkcja):
     if funkcja in ZASTAPIONE_NA_STRONIE:
         # Strona woła zastępcę, który woła oryginał (np. bajty zamiast ścieżki);
         # test jest wymagany dla zastępcy (patrz test zamknięcia ekranu).
         assert ZASTAPIONE_NA_STRONIE[funkcja] in MAPA
+        return
+    if funkcja in BEZ_STRONY:
         return
     if funkcja not in funkcje_wpiete_w_trasy():
         assert funkcja in MAPA  # ekranu jeszcze nie ma na stronie: wymóg dopiero po wpięciu

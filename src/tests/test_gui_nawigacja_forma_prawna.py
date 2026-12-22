@@ -460,6 +460,60 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
         przelacznik.watek.wait()
 
 
+#: Spółka cywilna: NIP z poprawną sumą kontrolną, fikcyjny.
+NIP_CYWILNA = "5280043213"
+
+
+def test_podatki_lokalne_i_pcc_sa_w_oknie_spolki_cywilnej(qtbot, dwie_formy, pomost_zadan, tmp_path):
+    """Spółka nieposiadająca osobowości prawnej płaci podatki lokalne i PCC jak JDG (art. 3 ust. 1 i art. 9
+    ust. 1 ustawy o podatkach i opłatach lokalnych, art. 1 ust. 1 pkt 1 ustawy o PCC), więc oba ekrany są
+    w jej nawigacji. Spółka z o.o. ich nie ma."""
+    _jdg, spolka_zoo, rejestr = dwie_formy
+    cywilna = _zaloz(tmp_path / "firma-cywilna", NIP_CYWILNA, "Firma cywilna", rejestr, "sp_cywilna")
+
+    okno, watek = _okno(qtbot, pomost_zadan, cywilna)
+    try:
+        etykiety = _etykiety(okno)
+        assert "Podatki lokalne" in etykiety
+        assert "Czynności cywilnoprawne (PCC)" in etykiety
+        assert okno._ekran_podatki_lokalne is not None
+        assert okno._ekran_czynnosci_cywilnoprawne is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    okno_zoo, watek_zoo = _okno(qtbot, pomost_zadan, spolka_zoo)
+    try:
+        etykiety = _etykiety(okno_zoo)
+        assert "Podatki lokalne" not in etykiety
+        assert "Czynności cywilnoprawne (PCC)" not in etykiety
+        assert okno_zoo._ekran_podatki_lokalne is None
+        assert okno_zoo._ekran_czynnosci_cywilnoprawne is None
+    finally:
+        watek_zoo.zatrzymaj()
+        watek_zoo.wait()
+
+
+def test_lista_podmiotow_przelacznika_jest_ta_sama_co_adapter_serwera_dla_tego_rejestru(
+    dwie_formy,
+):
+    """Przełącznik czyta swój rejestr (ten, który okno otworzył), a adapter serwera
+    `pobierz_podmioty_rejestru` (`ODCZYTY_SERWERA`) ma dać tę samą listę dla tego samego spisu.
+    Okno adaptera serwera nie woła (`test_zdalne_listy`), więc równość wyników to jedyne, co wolno sprawdzić."""
+    from eliczydlo.gui import przelaczanie
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    jdg, _spolka, rejestr = dwie_formy
+    cfg = core_config.wczytaj(sciezka_config=jdg.plik_config)
+
+    pozycje, ostrzezenie = przelaczanie.pozycje_podmiotow(cfg, rejestr=rejestr)
+    serwer = klienci_polecenia.pobierz_podmioty_rejestru(cfg, rejestr=rejestr)
+
+    assert ostrzezenie == ""
+    assert [entity_id for entity_id, _nazwa in pozycje] == [p.entity_id for p in serwer]
+    assert len(pozycje) == 2, "firma otwarta i drugi podmiot z rejestru"
+
+
 # --- zupełność dla OBU form, bez budowania okna ------------------------
 
 

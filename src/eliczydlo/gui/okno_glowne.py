@@ -329,9 +329,10 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("Estoński CIT", "podatki", "estonski", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
-            # Decyzje i deklaracje podatków lokalnych JDG wpisuje człowiek; spółka ich jeszcze nie ma.
-            Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", formy=TYLKO_JDG),
-            Pozycja("Czynności cywilnoprawne (PCC)", "podatki", "czynnosci_cywilnoprawne", formy=TYLKO_JDG),
+            # Podatki lokalne i PCC płacą JDG i spółka cywilna (obie prowadzą KPiR), bo spółka
+            # nieposiadająca osobowości prawnej jest ich podatnikiem. Spółka z o.o. ich jeszcze nie ma.
+            Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
+            Pozycja("Czynności cywilnoprawne (PCC)", "podatki", "czynnosci_cywilnoprawne", TYLKO_KPIR),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
             # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
             # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
@@ -775,8 +776,8 @@ class OknoGlowne(QMainWindow):
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
         self._ekran_estonski = EkranEstonski(cfg, watek) if ksiegi_handlowe else None
         self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
-        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if jdg else None
-        self._ekran_czynnosci_cywilnoprawne = EkranCzynnosciCywilnoprawne(cfg, watek) if jdg else None
+        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if kpir else None
+        self._ekran_czynnosci_cywilnoprawne = EkranCzynnosciCywilnoprawne(cfg, watek) if kpir else None
 
         # Klucz -> widget. Zastępuje dwudziestotrzygałęziowy łańcuch
         # `if nazwa == "..."`, który stał tu wcześniej: łańcuch dopasowywał

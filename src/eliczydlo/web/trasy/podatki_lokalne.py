@@ -1,5 +1,5 @@
 """Ekran „Podatki lokalne” na stronie: decyzje i deklaracje podatku od nieruchomości
-i od środków transportowych (JDG) z ratami. Odpowiednik `gui/screens/podatki_lokalne.py`.
+i od środków transportowych (JDG i spółki cywilnej) z ratami. Odpowiednik `gui/screens/podatki_lokalne.py`.
 
 Program nie liczy stawek i nie sprawdza górnych granic. Kwoty i terminy rat wpisuje człowiek
 z decyzji gminy albo deklaracji. Odmowę (brak kwoty, termin w innym roku, podatek spoza listy)

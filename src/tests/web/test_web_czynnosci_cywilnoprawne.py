@@ -6,6 +6,8 @@ a nie sam kod odpowiedzi. Odmowa nie zostawia wiersza.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -32,6 +34,17 @@ def test_ekran_pokazuje_formularz(klient, csrf_sesji):
 
     assert odp.status_code == 200
     assert "Wpisz czynność" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_spolka_cywilna_zakup_ma_pcc_jak_jdg(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    """Spółka cywilna płaci PCC od czynności jak JDG (art. 1 ust. 1 pkt 1 ustawy o PCC): ten sam wynik na stronie
+    i ten sam wiersz w bazie co u JDG."""
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+
+    assert odp.status_code == 200
+    assert "PCC 70 zł, zapłata do 24.03.2027." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 1
 
 
 @pokrywa_mutacje("zapisz_czynnosc_cywilnoprawna")
@@ -67,4 +80,32 @@ def test_zla_data_to_400_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
     odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500", data="10.03.2027")
 
     assert "RRRR-MM-DD" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_cywilna"])
+def test_wspolnik_w_liscie_kto_pozycza_tylko_przy_spolce_cywilnej(klient, csrf_sesji, forma_prawna):
+    odp = klient.get("/czynnosci-cywilnoprawne")
+
+    assert odp.status_code == 200
+    assert ('value="wspolnik"' in odp.text) == (forma_prawna == "sp_cywilna")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_pozyczka_wspolnika_spolki_cywilnej_ma_pcc_0_5_procent_i_wiersz(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    # 0,5 % z 1000 zł = 5 zł, termin 14 dni od 10.03.2027 (art. 7 ust. 1 pkt 9, art. 6 ust. 1 pkt 8 lit. d ustawy o PCC).
+    odp = _zapisz(klient, csrf_sesji, rodzaj="pozyczka_zaciagnieta", wartosc="1000", pozyczkodawca="wspolnik")
+
+    assert odp.status_code == 200
+    assert "PCC 5 zł, zapłata do 24.03.2027." in odp.text
+    assert "Zapisano: pożyczka od wspólnika (zmiana umowy spółki), PCC 5 zł, zapłata do 24.03.2027." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE pozyczkodawca = 'wspolnik'") == 1
+
+
+def test_pozyczka_wspolnika_w_jdg_nie_zostawia_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
+
+    odp = _zapisz(klient, csrf_sesji, rodzaj="pozyczka_zaciagnieta", wartosc="1000", pozyczkodawca="wspolnik")
+
+    assert "JDG nie ma wspólników" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed

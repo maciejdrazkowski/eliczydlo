@@ -5,6 +5,10 @@ Wartości oczekiwane liczę ręcznie z ustawy o PCC, w komentarzach przy testach
   art. 9 pkt 6, DU/2026/1354 art. 3), przed tą datą 1000 zł,
 - pożyczka zaciągnięta: 0,5 %, zwolnienie do 1000 zł od osoby spoza I grupy (art. 7 ust. 1 pkt 4,
   art. 9 pkt 10 lit. d),
+- podstawa (także zakupu, pożyczki i umowy spółki) zaokrąglona do pełnych złotych przed stawką (art. 63 § 1 OP),
+  próg zakupu liczony od zaokrąglonej podstawy, próg pożyczki od kwoty z groszami,
+- pożyczka wspólnika spółki cywilnej: zmiana umowy spółki, 0,5 % od całej kwoty bez progu i bez
+  zwolnienia z I grupy (art. 1 ust. 3 pkt 1, art. 6 ust. 1 pkt 8 lit. d, art. 7 ust. 1 pkt 9 ustawy o PCC),
 - termin: 14 dni od czynności, przesuwany na dzień roboczy (art. 10 ust. 1 PCC, art. 12 OP).
 """
 
@@ -52,6 +56,13 @@ def jdg(tmp_path: Path):
 @pytest.fixture
 def spolka(tmp_path: Path):
     cfg, conn = _zaloz(tmp_path, "sp_zoo")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka_cywilna(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "sp_cywilna")
     yield cfg, conn
     conn.close()
 
@@ -161,6 +172,49 @@ def test_pozyczka_1000_zl_zwolniona_a_1000_01_zl_oplacana(jdg):
     assert ponad.podatek_zl == 5
 
 
+@pytest.mark.parametrize(
+    ("wartosc", "podatek"),
+    [
+        # Podstawa 3000 zł (3000,49 zł zaokrąglone w dół) nie przekracza 3000 zł: zwolnienie, bez podatku.
+        ("3000,49", 0),
+        # 3274,50 zł zaokrągla się do 3275 zł: 3275 × 2 % = 65,50 zł, połówka w górę: 66 zł.
+        ("3274,50", 66),
+    ],
+)
+def test_zakup_liczy_stawke_od_podstawy_zaokraglonej_do_zlotych(jdg, wartosc, podatek):
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc=wartosc
+    )
+
+    assert czynnosc.podatek_zl == podatek
+    assert czynnosc.termin == (date(2027, 3, 24) if podatek else None)
+
+
+@pytest.mark.parametrize(
+    ("wartosc", "podatek"),
+    [
+        # 1099,99 zł zaokrągla się do 1100 zł: 1100 × 0,5 % = 5,50 zł, połówka w górę: 6 zł.
+        ("1099,99", 6),
+        # Próg 1000 zł dotyczy kwoty pożyczki z groszami: 1000,40 zł go przekracza, więc płaci się
+        # od podstawy 1000 zł: 1000 × 0,5 % = 5 zł.
+        ("1000,40", 5),
+    ],
+)
+def test_pozyczka_obca_liczy_stawke_od_podstawy_zaokraglonej_do_zlotych(jdg, wartosc, podatek):
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+        data=date(2027, 3, 10),
+        wartosc=wartosc,
+        pozyczkodawca="inny",
+    )
+
+    assert czynnosc.podatek_zl == podatek
+
+
 def test_zwolnienie_ruchomosci_zmienia_sie_3_11_2026(jdg):
     # Przed 3.11.2026 próg to 1000 zł, więc 2000 zł płaci 2 % = 40 zł. Od 3.11.2026 próg to 3000 zł.
     cfg, conn = jdg
@@ -221,6 +275,84 @@ def test_pozyczkodawca_przy_zakupie_to_odmowa(jdg):
     assert _liczba(conn) == 0
 
 
+@pytest.mark.parametrize(
+    ("wartosc", "podatek"),
+    [
+        # 0,5 % z 1000 zł = 5 zł. Próg 1000 zł z art. 9 pkt 10 lit. d tej czynności nie dotyczy.
+        ("1000", 5),
+        # 0,5 % z 50 000 zł = 250 zł.
+        ("50000", 250),
+        # Podstawa 1100 zł, 1100 × 0,5 % = 5,50 zł, połówka w górę (Ordynacja podatkowa, art. 63 § 1): 6 zł.
+        ("1100", 6),
+        # 1099,99 zł zaokrągla się do 1100 zł (końcówka 99 groszy), więc 5,50 zł i 6 zł, a nie 5,499995 zł.
+        ("1099,99", 6),
+        # 1099,49 zł zaokrągla się do 1099 zł: 1099 × 0,5 % = 5,495 zł, czyli 5 zł.
+        ("1099,49", 5),
+        # 99,50 zł zaokrągla się do 100 zł: 100 × 0,5 % = 0,50 zł, połówka w górę: 1 zł.
+        ("99,50", 1),
+    ],
+)
+def test_pozyczka_wspolnika_spolki_cywilnej_liczy_pol_procent_bez_progu(spolka_cywilna, wartosc, podatek):
+    # Zmiana umowy spółki (art. 1 ust. 3 pkt 1 ustawy o PCC): 0,5 % od całej kwoty, bez progu i bez
+    # zwolnienia z I grupy. Termin 14 dni od czynności (10.03.2027 + 14 = 24.03.2027).
+    cfg, conn = spolka_cywilna
+    czynnosc = _zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+        data=date(2027, 3, 10),
+        wartosc=wartosc,
+        pozyczkodawca="wspolnik",
+    )
+    assert czynnosc.podatek_zl == podatek
+    assert czynnosc.termin == date(2027, 3, 24)
+    assert _liczba(conn) == 1
+    assert [(c.pozyczkodawca, c.podatek_zl) for c in uslugi_czynnosci.czynnosci(conn)] == [("wspolnik", podatek)]
+    terminy = uslugi_czynnosci.terminy(conn)
+    assert [dzien for dzien, _opis in terminy] == [date(2027, 3, 24)]
+    assert "pożyczki od wspólnika (zmiana umowy spółki) z 10.03.2027" in terminy[0][1]
+
+
+def test_nazwa_czynnosci_odroznia_pozyczke_od_wspolnika_od_obcej():
+    """Lista i komunikat nazywają pożyczkę od wspólnika jej własną nazwą; obca pożyczka zaciągnięta dostaje nazwę z RODZAJE."""
+    od_wspolnika = uslugi_czynnosci.Czynnosc(
+        id=1, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10), wartosc=Decimal("1000"),
+        pozyczkodawca=pcc.POZYCZKODAWCA_WSPOLNIK, podatek_zl=5, termin=date(2027, 3, 10),
+    )
+    obca = uslugi_czynnosci.Czynnosc(
+        id=2, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10), wartosc=Decimal("1000"),
+        pozyczkodawca="inny", podatek_zl=0, termin=None,
+    )
+    assert uslugi_czynnosci.nazwa_czynnosci(od_wspolnika) == "pożyczka od wspólnika (zmiana umowy spółki)"
+    assert uslugi_czynnosci.nazwa_czynnosci(obca) == "pożyczka zaciągnięta przez JDG (płaci biorący pożyczkę)"
+
+
+def test_pozyczka_wspolnika_w_jdg_to_odmowa(jdg):
+    # JDG nie ma wspólników, więc taka pożyczka nie istnieje w tym podmiocie.
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.POZYCZKA_ZACIAGNIETA,
+            data=date(2027, 3, 10),
+            wartosc="1000",
+            pozyczkodawca="wspolnik",
+        )
+    assert blad.value.kod == "czynnosc.wspolnik_nie_dotyczy"
+    assert _liczba(conn) == 0
+
+
+def test_pozyczkodawcy_dla_jdg_nie_ma_wspolnika(jdg):
+    assert tuple(uslugi_czynnosci.pozyczkodawcy_dla(jdg[0])) == ("inny", "i_grupa")
+
+
+def test_pozyczkodawcy_dla_spolki_cywilnej_maja_wspolnika(spolka_cywilna):
+    """Dwa podmioty w jednym teście nie są możliwe: zakładanie używa stałego NIP testowego i rejestr
+    odmawia drugiego podmiotu o tym samym NIP."""
+    assert tuple(uslugi_czynnosci.pozyczkodawcy_dla(spolka_cywilna[0])) == ("inny", "i_grupa", "wspolnik")
+
+
 @pytest.mark.parametrize("wartosc", ["0", "-5", "12,345", "tekst", ""])
 def test_zla_wartosc_to_odmowa_bez_wpisu(jdg, wartosc):
     cfg, conn = jdg
@@ -236,11 +368,23 @@ def test_nieznany_rodzaj_to_odmowa(jdg):
     assert blad.value.kod == "czynnosc.nieznany_rodzaj"
 
 
-def test_spolka_nie_wpisuje_czynnosci_jdg(spolka):
+def test_spolka_z_oo_nie_wpisuje_czynnosci_jdg(spolka):
     cfg, conn = spolka
     with pytest.raises(KsiegiError):
         _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
     assert _liczba(conn) == 0
+
+
+def test_spolka_cywilna_wpisuje_pcc_jak_jdg(spolka_cywilna):
+    """Spółka cywilna prowadzi KPiR i podlega PCC od czynności tak jak JDG (art. 1 ust. 1 pkt 1 ustawy o PCC).
+    Zakup ruchomości 3 500 zł: 2 % z 3 500 = 70 zł, zapłata 14 dni od 10.03.2027, czyli 24.03.2027."""
+    cfg, conn = spolka_cywilna
+
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+
+    assert _liczba(conn) == 1
+    assert czynnosc.podatek_zl == 70
+    assert czynnosc.termin == date(2027, 3, 24)
 
 
 def test_zapis_idzie_do_dziennika_z_wskazaniem_czynnosci(jdg):

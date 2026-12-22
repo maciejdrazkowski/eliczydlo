@@ -102,6 +102,31 @@ def test_pelny_test_wypelnia_piec_pozycji_i_stan_pusty_dziennika(
     assert "nie znaleziono" in ekran._kafel_certyfikat.text().lower()
 
 
+@pytest.mark.parametrize("format_hasla", ["dpapi", "systemd-credentials"])
+def test_kafel_hasla_mowi_czym_zaszyfrowano_jak_strona(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, format_hasla
+):
+    """Kafel hasła podaje format zapisu z `haslo_p12_format`, tak jak strona. Na serwerze szyfrogram to
+    poświadczenie systemd, więc napis „DPAPI” byłby tam nieprawdziwy."""
+    cfg, watek = watek_gotowy
+    stan = uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=False,
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="",
+        certyfikat_dni_do_wygasniecia=None,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format=format_hasla,
+    )
+    monkeypatch.setattr(uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+    ekran = EkranCentrumDiagnostyka(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
+        ekran._przycisk_test.click()
+
+    assert ekran._kafel_haslo.text() == f"Format zapisu hasła .p12: zaszyfrowane ({format_hasla})."
+
+
 def test_awaria_sprawdzenia_sekretow_nie_udaje_ze_nic_nie_znaleziono(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):

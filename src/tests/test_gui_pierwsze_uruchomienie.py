@@ -183,6 +183,18 @@ def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
         raise InicjacjaError("podstawione, nic nie powstaje")
 
     monkeypatch.setattr(inicjacja, "zaloz_podmiot", podstawiona)
+    # Obie drogi wchodzą przez adapter `klienci.polecenia.zaloz_podmiot` (ta sama
+    # funkcja dla okna i CLI); sprawdzamy to zapisem wywołań adaptera.
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    przez_adapter: list[str] = []
+    oryginalny_adapter = klienci_polecenia.zaloz_podmiot
+
+    def adapter_z_zapisem(*args, **kwargs):
+        przez_adapter.append(kwargs["kontekst"].source)
+        return oryginalny_adapter(*args, **kwargs)
+
+    monkeypatch.setattr(klienci_polecenia, "zaloz_podmiot", adapter_z_zapisem)
     katalog = tmp_path / "nowy"
 
     cli._polecenie_podmiot_zaloz(
@@ -201,6 +213,7 @@ def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
     dialog.zaloz()
 
     assert len(wolania) == 2
+    assert sorted(przez_adapter) == ["cli", "gui"]
     (args_cli, kw_cli), (args_gui, kw_gui) = wolania
     assert args_cli == args_gui == (katalog,)
     assert kw_cli["kontekst"].source == "cli"
@@ -208,12 +221,14 @@ def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
     assert kw_gui["kontekst"].entity_id == NIP_NOWY
     for kw in (kw_cli, kw_gui):
         kw.pop("kontekst")
-    kw_cli.pop("sekrety_katalog")
+    # Katalog sekretów niesie wspólny domyślnik: CLI przekazuje swój domyślnik `sekrety`, okno nic,
+    # a adapter przekazuje domyślnik usługi. Oba wywołania mają więc tę samą wartość.
     assert kw_gui == kw_cli == {
         "nip": NIP_NOWY,
         "nazwa": NAZWA,
         "data_rozpoczecia": date(2026, 4, 1),
         "forma_prawna": "jdg",
+        "sekrety_katalog": "sekrety",
     }
     assert dialog.wynik is None
     assert "podstawione" in dialog.komunikat.text()
