@@ -148,7 +148,8 @@ from eliczydlo.faktury.widok import (
     faktury_roku,
     szkic_do_wznowienia,
 )
-from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia
+from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
+from eliczydlo.faktury.wystaw import ponow_wysylke_zapisanej as _ponow_wysylke_zapisanej
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -370,6 +371,18 @@ def pobierz_dane_pulpitu(
     ten sam dzień, z którego liczy „za N dni” — lista terminów i napis obok
     nich nie mogą liczyć z dwóch różnych dat."""
     return dane_pulpitu(cfg, conn, rok, dzisiaj=dzisiaj)
+
+def pobierz_dane_pulpitu_z_kopii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> DanePulpitu:
+    """Pulpit bez połączenia z serwerem: ta sama funkcja, z kopią laptopa. Zaległości VAT bez XML zakupu idą do
+    `nie_sprawdzono` z powodem, a nie do kwoty."""
+    return dane_pulpitu(cfg, conn, rok, dzisiaj=dzisiaj, z_kopii=True)
 
 
 def pobierz_stan_ksiegi(
@@ -735,6 +748,21 @@ def _dopisz_ostrzezenia_limitu(
         return wynik
     wystawienie = replace(wynik.wystawienie, ostrzezenia_limitu_vat=list(ostrzezenia))
     return replace(wynik, wystawienie=wystawienie)
+
+
+def ponow_wysylke_zapisanej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    http: httpx.Client | None = None,
+) -> WynikPonowienia:
+    """Wysyła szkic, którego próba nie miała wyniku, dokładnie tą treścią, którą wysłano wtedy
+    (`faktury.wystaw.ponow_wysylke_zapisanej`). Ta sama funkcja dla wiersza poleceń, okna i strony; bez danych
+    z formularza, więc nic po stronie wołającego nie zmienia treści."""
+    del kontekst  # Wysyłka zapisuje dziennik sama; kontekst operatora nie wpływa na treść ani na składanie.
+    return _ponow_wysylke_zapisanej(cfg, conn, faktura_id, http=http)
 
 
 def wystaw_fakture(

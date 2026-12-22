@@ -20,7 +20,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.harmonogram import ostrzezenie_dla_pulpitu
 from eliczydlo.bledy import nazwa_bledu
-from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_obrotowego
+from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_obrotowego, _odmowa_profilu
 
 #: Napisy `Konfiguracja.rodzaj_ksiegi` — brane z `core.config
 #: .RODZAJ_KSIEGI`, czyli z tego samego słownika, który tłumaczy formę
@@ -143,7 +143,7 @@ def _nowy_podmiot(conn: sqlite3.Connection) -> bool:
 
 
 def _zaleglosci_izolowane(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, z_kopii: bool
 ) -> uslugi_zaleglosci.Zaleglosci:
     """Zaległości z izolacją awarii jak w Skrzynce (`skrzynka_pracy`):
     wyjątek źródła NIE kładzie Pulpitu i nie zamienia się w cichy brak
@@ -151,7 +151,7 @@ def _zaleglosci_izolowane(
     twarda 5). Okres w takiej pozycji to cały zakres, którego nie
     policzono."""
     try:
-        return uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+        return uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
     except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
         zakres = f"{cfg.data_rozpoczecia:%Y-%m}–{dzisiaj:%Y-%m}"
         return uslugi_zaleglosci.Zaleglosci(
@@ -299,7 +299,10 @@ def dane_pulpitu(
     rok: int,
     *,
     dzisiaj: date | None = None,
+    z_kopii: bool = False,
 ) -> DanePulpitu:
+    """`z_kopii=True` to pulpit na kopii laptopa (bez połączenia): zaległości VAT, których XML zakupu nie ma na tym
+    komputerze, idą do `zaleglosci.nie_sprawdzono` z powodem, a nie do kwoty."""
     dzisiaj = dzisiaj or _dzis()
     # O TOR pyta ten sam predykat, co reszta usług — nie `cfg.rodzaj_
     # ksiegi`, która ODMAWIA (`KonfiguracjaError`) na configu sprzed pola
@@ -348,6 +351,10 @@ def dane_pulpitu(
             )
 
     blokady = _blokady_uzytkownika(cfg, conn, dzisiaj)
+    # Pulpit nie czyta stanu miesiąca, więc odmowę profilu bieżącego miesiąca dokłada tu, a nie w stanie.
+    odmowa = _odmowa_profilu(cfg, conn, dzisiaj)
+    if odmowa is not None:
+        blokady = (*blokady, odmowa)
 
     return DanePulpitu(
         rok=rok,
@@ -358,7 +365,7 @@ def dane_pulpitu(
         automat_pobierania=ostrzezenie_dla_pulpitu(conn, teraz=_teraz()),
         rodzaj_ksiegi=rodzaj_ksiegi,
         terminy_uwaga=terminy_uwaga,
-        zaleglosci=_zaleglosci_izolowane(cfg, conn, dzisiaj),
+        zaleglosci=_zaleglosci_izolowane(cfg, conn, dzisiaj, z_kopii=z_kopii),
         nowy_podmiot=_nowy_podmiot(conn),
         miesiace_w_zakresie=miesiace_w_zakresie,
         miesiace_z_dekretami=miesiace_z_dekretami,

@@ -1360,6 +1360,12 @@ def fraza_wysylki(srodowisko: str, nip: str) -> str:
     return f"WYSLIJ {srodowisko.upper()} {nip}".rstrip()
 
 
+def fraza_ponowienia(srodowisko: str, numer: str) -> str:
+    """Pisemne potwierdzenie ponowienia wysyłki szkicu: środowisko próby i numer faktury, budowane po stronie
+    serwera. Ponowienie idzie w to samo środowisko, więc napis musi je nazywać (produkcja jest nieodwracalna)."""
+    return f"PONOW {srodowisko.upper()} {numer}"
+
+
 def _termin_formularza(f: FormularzFaktury, tor_ksiegi: bool) -> date | None:
     """Termin płatności z formularza. Tor ksiąg handlowych wymaga go (dekret
     zakłada rozrachunek z odbiorcą, a program go nie zgaduje); tor KPiR
@@ -1558,6 +1564,7 @@ def _strona_szczegolow(
         "offline": w.status == "offline",
         "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
+        "ponowienie": w.ponowienie_mozliwe,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
@@ -1576,6 +1583,8 @@ def _strona_szczegolow(
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
             "token_srodowisko": operacje.nowy_token(),
+            "token_ponow": operacje.nowy_token(),
+            "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
         },
         status=status,
     )
@@ -1698,6 +1707,41 @@ def srodowisko_offline(
         )
         opis, kod = widok_wyniku(wynik, stan, f"Środowisko offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/ponow-wysylke")
+def ponow_wysylke(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, bez formularza,
+    ta sama funkcja co `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak
+    dosyłka. Dostępność i potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        if not w.ponowienie_mozliwe:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {w.numer} nie ma zamkniętej próby wysyłki do ponowienia. Akcja działa tylko dla "
+                "szkicu, którego próba została zamknięta jako nie doszła.",
+            )
+        srodowisko_proby = w.srodowisko_proby or ""
+        sprawdz_potwierdzenie(potwierdzenie, fraza_ponowienia(srodowisko_proby, w.numer))
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_ponow_wysylke",
+                {"faktura_id": faktura_id},
+                kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer} ({srodowisko_proby})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.get("/faktury-sprzedaz/{faktura_id}/pdf")

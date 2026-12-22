@@ -183,6 +183,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
     ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "konta_i_schemat_wplaty_zaliczki"): (
+        "funkcja czysta: mapuje formę zapłaty zaliczki na konta i schemat zapisu, bez bazy i bez zapisu. Okno, "
+        "strona i CLI wystawiają ZAL przez `wystaw_zaliczke_lub_rozliczenie` przed numerem (`faktury zaliczka`), "
+        "więc odmowa braku formy jest ta sama wszędzie."
+    ),
     ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
         "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
         "odnotowania DRA płatnika (`odnotuj_zlozenie_dra_kedu`). CLI nie woła go wprost: `zlozenia dodaj` dostaje "
@@ -730,6 +735,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        # `faktury ponow-wysylke` woła adapter, a ten przechodzi do usługi wysyłki zapisanej treści.
+        (_MODUL_ADAPTERA, "ponow_wysylke_zapisanej"),
         (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),

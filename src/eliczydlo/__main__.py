@@ -7315,6 +7315,34 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
         _wypisz_eksport(pozycja.eksport)
 
 
+def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
+    """`faktury ponow-wysylke --id N`: wysyła szkic po próbie bez wyniku tą samą treścią, którą wysłano
+    wtedy. Ta sama funkcja co okno i strona (`klienci.polecenia.ponow_wysylke_zapisanej`)."""
+    from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.ponow_wysylke_zapisanej(
+            cfg, conn, args.id, kontekst=_kontekst(cfg, f"faktury ponow-wysylke {args.id}")
+        )
+    except (FakturaOdrzuconaError, FakturyError, KsefError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(f"Faktura {wynik.numer} (id={wynik.faktura_id}): wysłano zapisaną treść bez zmian, status {wynik.status}.")
+    if wynik.nr_ksef:
+        print(f"  numer KSeF: {wynik.nr_ksef}")
+    print("  księgowanie domknij: `python -m eliczydlo faktury dokoncz-ksiegowanie`.")
+    if wynik.plan_do_wznowienia is not None:
+        print(
+            f"  plan cykliczny nr {wynik.plan_do_wznowienia} stoi w `wystawiana`: "
+            f"`python -m eliczydlo faktury plan wznow --id {wynik.plan_do_wznowienia}` domknie go bez wysyłki."
+        )
+    return 0
+
+
 def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     """`ksef dosylka` — dosłanie faktur wystawionych w trybie offline24
 . Kompozycja (uzupełnienie kolumny 3 +
@@ -22192,6 +22220,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     faktury_parser = subparsers.add_parser("faktury", help="faktury sprzedaży, FA(3), wysyłka KSeF")
     faktury_sub = faktury_parser.add_subparsers(dest="faktury_polecenie")
 
+    ponow_parser = faktury_sub.add_parser(
+        "ponow-wysylke",
+        help=(
+            "wyślij szkic po próbie bez wyniku dokładnie tą treścią, którą wysłano wtedy (bez formularza)"
+        ),
+    )
+    ponow_parser.add_argument("--id", required=True, type=int, help="id szkicu faktury sprzedaży")
     wystaw_parser = faktury_sub.add_parser(
         "wystaw", help="wystaw fakturę sprzedaży (jedna lub więcej pozycji) i wyślij do KSeF (albo offline24)"
     )
@@ -27509,6 +27544,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if getattr(args, "aktualizacja_polecenie", None) == "kopia":
             return _polecenie_aktualizacja_kopia(args)
 
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "ponow-wysylke":
+        return _polecenie_faktury_ponow_wysylke(args)
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wystaw":
         return _polecenie_faktury_wystaw(args)
 
