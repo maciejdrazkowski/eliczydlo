@@ -153,6 +153,21 @@ def test_zla_odpowiedz_czlonka_odmawia_zapisu_z_komunikatem(
     assert "oczekiwano oswiadczenie albo odmowa" in odp.text
     assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_podpis") == [(0,)]
 
+    poprawiony = klient.post(
+        "/sprawozdanie/podpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "podpisal": "Testowy Prezes",
+            "dzien": "2028-03-15",
+            "zarzad": "wieloosobowy",
+            "okres_id": str(_okres_id(spolka_z_okresem)),
+            "czlonkowie_tekst": "Anna Nowak:oswiadczenie",
+        },
+    )
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_podpis") == [(1,)]
+
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
