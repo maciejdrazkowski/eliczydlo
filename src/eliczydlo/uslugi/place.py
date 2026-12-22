@@ -48,6 +48,8 @@ from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.kartoteka import ZnacznikNiepelnosprawnosci as ZnacznikNiepelnosprawnosci
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
@@ -579,14 +581,15 @@ def _sprawdz_dzielo_u_pracodawcy(
 
 
 def _naleznosc_z_wejscia(rodzaj: str, tekst: str | None, nieokreslona: bool) -> tuple[Decimal | None, bool]:
-    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju innego niż
-    zlecenie i dzieło każda odpowiedź to odmowa, bo ryczałt 12 % dotyczy tylko tych dwóch rodzajów. Brak odpowiedzi
-    przy zapisie nie jest odmową: odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
+    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju bez ryczałtu 12 %
+    (`obliczenia.RODZAJE_RYCZALTU_ZLECEN`) każda odpowiedź to odmowa. Brak odpowiedzi przy zapisie nie jest odmową:
+    odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
     podana = tekst is not None and tekst.strip() != ""
-    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+    if rodzaj not in obliczenia.RODZAJE_RYCZALTU_ZLECEN:
         if podana or nieokreslona:
             raise NieprawidloweDaneError(
-                "Należność z umowy dotyczy wyłącznie umowy zlecenia i umowy o dzieło.",
+                "Należność z umowy dotyczy umowy zlecenia, umowy o dzieło i powołania (art. 30 ust. 1 pkt 5a "
+                "ustawy o PIT).",
                 kod="place.naleznosc",
             )
         return None, False
@@ -959,9 +962,9 @@ def skoryguj_umowe_placowa(
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
     brak_kwoty = naleznosc_umowy_tekst is None or not naleznosc_umowy_tekst.strip()
-    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
+    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in obliczenia.RODZAJE_RYCZALTU_ZLECEN:
         # Brak wartości w korekcie, także pusty tekst, zostawia zapisaną należność. Wyczyścić ją można
-        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie albo dzieło kasuje ją bez pytania.
+        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie, dzieło albo powołanie kasuje ją bez pytania.
         naleznosc_umowy_tekst = None if stara.naleznosc_umowy is None else str(stara.naleznosc_umowy)
         naleznosc_nieokreslona = stara.naleznosc_nieokreslona
     naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
@@ -2407,7 +2410,7 @@ def _licz_pozycje(
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     ppk_uczestniczy, uwaga_ppk = _ppk_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
-    # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
+    # Zlecenie, dzieło i powołanie do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
     # rezydenta. Ten sam wpis rezydencji czyta zestawienie IFT, więc lista i IFT nie rozjadą się.
@@ -2416,7 +2419,7 @@ def _licz_pozycje(
         conn,
         umowa_id=umowa.id,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
-        przychod=przychod,
+        brutto=brutto,
     )
     if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
@@ -5071,7 +5074,8 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
     """Zapis ryczałtu 12 % na pozycji powstał przy dodaniu z kwotą z umowy. Gdy umowa potem zmieniła kwotę albo
     rodzaj, zapis i bieżący predykat mogą się rozjechać: wtedy odmowa, bo pozycja przeniosłaby się między PIT-8AR
     a PIT-4. Pozycja bez kwoty w umowie (sprzed 0333, bez odpowiedzi „nieokreślona”) nie ma czego porównać:
-    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy."""
+    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy. Próg mierzy wynagrodzenie w gotówce, a
+    `pozycja.brutto` to cały przychód z naturą, więc natura odchodzi, tak jak przy dodaniu pozycji."""
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
@@ -5083,7 +5087,7 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
                 conn,
                 umowa_id=umowa.id,
                 miesiac_naleznosci=lista.miesiac_naleznosci,
-                przychod=pozycja.brutto,
+                brutto=pozycja.brutto - pozycja.natura,
             )
         if oczekiwany is None or oczekiwany == pozycja.ryczalt_zlecenia:
             continue
@@ -5981,7 +5985,8 @@ def zaplac_skladki_platnika(
     wpłata. Zobowiązanie wobec ZUS zamyka się tym zapisem; koszt składek jest już w
     dekrecie listy (Wn 404, Wn 405) w miesiącu należności. Wpłata po terminie, która
     domyka należne, odwraca nkup tej DRA (jeśli został ujęty) w dniu wpłaty
-    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT).
+    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT). Wpłata w terminie, która domyka
+    należne, zdejmuje nkup ujęty wcześniej: składki zapłacone w terminie nie są nkup.
 
     JDG: wpłata trafia do rejestru wpłat. Kol. 15 ze składkami płatnika powstaje:
     - w miesiącu należności, gdy wpłaty do terminu DRA pokrywają całe należne
@@ -6043,12 +6048,15 @@ def zaplac_skladki_platnika(
         odwrocenie_id = _odwroc_nkup_po_wplacie(
             cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
         )
+        zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
     if odwrocenie_id is not None:
         komunikat += (
             f" Nkup za DRA {okres} odwrócony w dniu wpłaty {data:%d.%m.%Y} "
             f"({PODSTAWA_ODWROCENIA_NKUP})."
         )
+    if zdjecie_nkup is not None:
+        komunikat += f" {zdjecie_nkup}"
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -6086,6 +6094,46 @@ def _odwroc_nkup_po_wplacie(
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
         return None
     return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+
+
+def _zdejmij_nkup_zaplaconego_w_terminie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, data: date
+) -> str | None:
+    """Zdejmuje nkup DRA `okres`, gdy wpłata w terminie `data` domyka należne. Nkup ujmuje się
+    dopiero po terminie i tylko przy zerowej wpłacie do terminu (`_sprawdz_warunki_nkup_dra`),
+    więc wpłata w terminie wpisana później czyni go błędnym: art. 15 ust. 4h CIT liczy składki
+    w miesiącu należności, gdy są opłacone w terminie. Zdjęcie to usunięcie korekty z ewidencji
+    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty,
+    korekta zostaje, a komunikat mówi, co zrobić poza programem. Zwraca zdanie do komunikatu albo
+    `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    if data > termin:
+        return None
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
+        return None
+    nkup = conn.execute(
+        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if nkup is None:
+        return None
+    roznica_id, okres_id = nkup
+    if conn.execute(
+        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+    ).fetchone() is not None:
+        return None
+    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
+        return (
+            f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
+            "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
+        )
+    podatki_cit.usun_roznice(conn, roznica_id)
+    return (
+        f"Nkup nr {roznica_id} za DRA {okres} usunięty: składki zapłacone w terminie "
+        f"{termin:%d.%m.%Y} nie są nkup (art. 15 ust. 4h CIT)."
+    )
 
 
 def _zapisz_odwrocenie_nkup(

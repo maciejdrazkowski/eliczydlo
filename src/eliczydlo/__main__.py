@@ -23599,11 +23599,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+        help="zlecenie, dzieło i powołanie: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
     )
     place_umowa_dodaj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",
-        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+        help="zlecenie, dzieło i powołanie: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -23702,12 +23702,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
+        help="zlecenie, dzieło i powołanie: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
         "bez tej flagi zostaje zapisana kwota",
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",
-        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+        help="zlecenie, dzieło i powołanie: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",

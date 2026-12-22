@@ -222,7 +222,7 @@ class _DodajUmoweDialog(QDialog):
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
         self._naleznosc = QLineEdit()
-        self._naleznosc.setPlaceholderText("kwota w zł, np. 600,00 — zlecenie i dzieło")
+        self._naleznosc.setPlaceholderText("kwota w zł, np. 600,00 — zlecenie, dzieło i powołanie")
         self._naleznosc_nieokreslona = QCheckBox("w umowie kwota należności nie jest określona")
 
         uklad_formularza = QFormLayout()
