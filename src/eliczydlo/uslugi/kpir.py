@@ -43,6 +43,7 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
@@ -953,6 +954,14 @@ def zaksieguj_przychod_i_eksportuj(
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    # Numer KSeF trafia do K_3B JPK_PKPiR, a walidacja XSD odrzuca wtedy cały plik roczny. Program
+    # odmawia przed zapisem, bo wpisu z błędnym numerem nie da się poprawić poleceniem.
+    if nr_ksef is not None and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef):
+        raise NieprawidloweDaneError(
+            f"„{nr_ksef}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX; "
+            "bez poprawnego numeru zostaw --nr-ksef pusty.",
+            kod="kpir.nr_ksef",
+        )
     # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
     # bo program nie zapisuje cudzego numeru z literówką.
     nip = nip_core.oczysc(nip_kontrahenta)
