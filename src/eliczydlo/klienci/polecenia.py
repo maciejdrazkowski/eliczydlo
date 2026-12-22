@@ -11906,6 +11906,30 @@ def ustaw_najem_prywatny_ryczalt(
     )
 
 
+def ustaw_dane_kontrahenta_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    nr_ksef: str | None,
+    kraj: str | None,
+    identyfikator: str | None,
+    bez_kontrahenta: bool,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.PrzychodRyczaltu:
+    """Kolumny 5-7 wpisu ewidencji (JPK_EWP od 1.01.2026). Okno, strona i CLI `ryczalt przychod kontrahent`
+    wołają tę samą usługę."""
+    return uslugi_ryczalt.ustaw_dane_kontrahenta(
+        conn,
+        kontekst=kontekst,
+        id_wpisu=id_wpisu,
+        nr_ksef=nr_ksef,
+        kraj=kraj,
+        identyfikator=identyfikator,
+        bez_kontrahenta=bez_kontrahenta,
+    )
+
+
 def zaliczka_ryczalt_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

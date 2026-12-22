@@ -12927,6 +12927,39 @@ def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ryczalt_kontrahent(args: argparse.Namespace) -> int:
+    """`ryczalt przychod kontrahent --id`: kolumny 5-7 wpisu ewidencji (JPK_EWP). Ta sama usługa co okno
+    i strona (adapter `klienci.polecenia.ustaw_dane_kontrahenta_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wpis = polecenia.ustaw_dane_kontrahenta_ryczalt(
+            cfg,
+            conn,
+            id_wpisu=args.id,
+            nr_ksef=args.nr_ksef,
+            kraj=args.kraj,
+            identyfikator=args.identyfikator,
+            bez_kontrahenta=args.bez_kontrahenta,
+            kontekst=_kontekst(cfg, f"ryczalt: dane kontrahenta wpisu {args.id}"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    if wpis.bez_kontrahenta:
+        print(f"Wpis nr {wpis.id}: dowód bez kontrahenta (bez kolumn 5-7).")
+    else:
+        print(
+            f"Wpis nr {wpis.id}: kontrahent {wpis.kontrahent_kraj} {wpis.kontrahent_id}, "
+            f"numer KSeF {wpis.nr_ksef or 'brak'}."
+        )
+    return 0
+
+
 def _polecenie_ryczalt_skoryguj(args: argparse.Namespace) -> int:
     """`ryczalt przychod skoryguj --id`: korekta wpisu ewidencji. Wiersz z kwotą ujemną
     wskazuje wpis `--id`. Ta sama usługa co okno i strona (`uslugi.ryczalt.skoryguj_przychod`,
@@ -22724,6 +22757,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
     )
+    ryczalt_kontrahent = ryczalt_przychod_sub.add_parser(
+        "kontrahent",
+        help="kolumny 5-7 JPK_EWP: numer KSeF, kraj i identyfikator kontrahenta albo dowód bez kontrahenta",
+    )
+    ryczalt_kontrahent.add_argument("--id", required=True, type=int)
+    ryczalt_kontrahent.add_argument("--nr-ksef", default=None, help="numer KSeF faktury (tylko faktura w KSeF)")
+    ryczalt_kontrahent.add_argument("--kraj", default=None, help="kod kraju kontrahenta, np. PL")
+    ryczalt_kontrahent.add_argument("--identyfikator", default=None, help="NIP albo identyfikator podatkowy kontrahenta")
+    ryczalt_kontrahent.add_argument(
+        "--bez-kontrahenta", action="store_true", help="dowód wewnętrzny albo raport fiskalny (bez kontrahenta)"
+    )
     ryczalt_najem_ustaw = ryczalt_przychod_sub.add_parser(
         "najem-ustaw",
         help="ustal cechę najmu prywatnego wpisu punktu 4 sprzed migracji 0252 (cecha nieznana)",
@@ -24001,6 +24045,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_dodaj(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "skoryguj":
             return _polecenie_ryczalt_skoryguj(args)
+        if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "kontrahent":
+            return _polecenie_ryczalt_kontrahent(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "najem-ustaw":
             return _polecenie_ryczalt_najem_ustaw(args)
         if args.ryczalt_polecenie == "ewidencja":

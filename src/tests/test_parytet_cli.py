@@ -688,6 +688,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
+        (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),
         (_MODUL_ADAPTERA, "zapisz_kontrahenta"),
         (_MODUL_ADAPTERA, "dodaj_umowe"),
         (_MODUL_ADAPTERA, "zamknij_umowe"),
