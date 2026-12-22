@@ -40,6 +40,7 @@ from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
@@ -885,6 +886,10 @@ def wycofaj_dostawe_art17(
         # storna trzeba zapisać od nowa, zanim wołający dostanie komunikat.
         for rok in sorted({int(obowiazek[:4]), dzien.year}):
             eksportuj_po_zmianie(cfg, conn, rok)
+        # Rozpięta pozycja wyciągu ma wyzerowane `faktura_zakupu_id` i `pewnosc_dopasowania`, a obie kolumny są w
+        # `wyciagi-{rok}.csv`. Każda mutacja `wyciag_pozycja` kończy się regeneracją tego pliku.
+        if pozycje:
+            uslugi_bank.eksportuj_wyciagi(cfg, conn)
     zaplaty = ""
     if pozycje:
         zaplaty = " Zapłata z wyciągu (pozycje id " + ", ".join(str(p) for p in pozycje) + ") wraca do nierozliczonych."

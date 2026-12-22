@@ -8,6 +8,7 @@ zaokrąglony do grosza, VAT nieodliczony trafia do kosztu KPiR (art. 23 ust. 1 p
 
 from __future__ import annotations
 
+import csv
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -755,6 +756,29 @@ def test_wycofana_faktura_nie_jest_na_liscie_sprawdzenia_rachunku(conn):
     )
     conn.commit()
     assert kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("1000")) == []
+
+
+def _wiersz_wyciagu(plik, pozycja: int) -> dict[str, str]:
+    with plik.open(encoding="utf-8", newline="") as f:
+        return next(w for w in csv.DictReader(f) if w["id"] == str(pozycja))
+
+
+def test_wycofanie_przepisuje_wyciagi_po_rozpieciu_zaplaty(cfg, conn):
+    """`wyciagi-2026.csv` zapisano przed wycofaniem, więc wiersz zapłaty wskazuje wycofaną fakturę. Po wycofaniu
+    pozycja wraca do nierozliczonych i w pliku ma puste `faktura_zakupu_id` i `pewnosc_dopasowania`."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    wynik = _dodaj(cfg, conn)
+    pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id)
+    uslugi_bank.eksportuj_wyciagi(cfg, conn)
+    plik = cfg.sciezka("eksport") / "wyciagi-2026.csv"
+    assert _wiersz_wyciagu(plik, pozycja)["faktura_zakupu_id"] == str(wynik.faktura_zakupu_id)
+
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    wiersz = _wiersz_wyciagu(plik, pozycja)
+    assert wiersz["faktura_zakupu_id"] == ""
+    assert wiersz["pewnosc_dopasowania"] == ""
 
 
 
