@@ -3398,6 +3398,13 @@ def _pozycje_zw_po_utracie(
     )
 
 
+#: Dopisek do pozycji SME po terminie. Program nie zapisuje złożenia informacji, więc nie twierdzi, że złożono.
+_UWAGA_PO_TERMINIE = (
+    " Termin minął. Program nie zapisuje, kiedy złożono informację: jeśli jej nie złożono, złóż ją "
+    "w e-Urzędzie Skarbowym."
+)
+
+
 def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Zwolnienie SME (art. 113b ustawy o VAT): przekroczenie limitu obrotu UE i informacje
     kwartalne roku, które jeszcze można złożyć. Bez numeru EX nie ma pozycji."""
@@ -3405,7 +3412,10 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     if zw is None:
         return ()
     pozycje: list[PozycjaSkrzynki] = []
-    if uslugi_sme.suma_roku(conn, rok - 1) > uslugi_sme.limit_roku(rok - 1):
+    # Limit roku bieżącego, tak jak w `zastosuj_zwolnienie`: obrót roku poprzedniego wobec niego. Rok bez
+    # limitu w rejestrze nie ma tej pozycji, bo nie ma czego porównać.
+    limit = uslugi_sme.limit_roku_znany(rok)
+    if limit is not None and uslugi_sme.suma_roku(conn, rok - 1) > limit:
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"sme-utrata:{rok}",
@@ -3413,7 +3423,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                 waga="Wysoki",
                 tytul=f"Zwolnienie SME nie przysługuje w {rok} r.",
                 zdanie=(
-                    f"Obrót UE w {rok - 1} r. przekroczył limit 100 000 euro, a zwolnienie "
+                    f"Obrót UE w {rok - 1} r. przekroczył limit {formatuj_kwote(limit)} euro, a zwolnienie "
                     "z art. 113b ustawy o VAT wymaga, by nie przekroczył go ani poprzedni, ani bieżący rok. "
                     "Faktury ze zwolnieniem SME tego roku program nie wystawi."
                 ),
@@ -3424,52 +3434,95 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                 naprawa="Wystawiaj sprzedaż UE z polskim VAT, zgodnie z przepisami, albo wyłącz zwolnienie SME.",
             )
         )
-    przekroczenie = uslugi_sme.przekroczenie(conn, rok)
-    if przekroczenie is not None:
+    # Brak kursu EBC waluty w roku bieżącym albo poprzednim: limit jest nieznany, więc faktury SME program nie
+    # wystawi (ta sama funkcja co w `zastosuj_zwolnienie`). Pozycja mówi, której faktury brakuje.
+    for rok_braku in (rok - 1, rok):
+        braki = uslugi_sme.braki_roku(conn, rok_braku)
+        if braki:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"sme-brak-kursu:{rok_braku}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Brak kursu EBC walut w {rok_braku} r.",
+                    zdanie=(
+                        "Sprzedaż w walucie bez kursu EBC wypada z obrotu UE, więc limit 100 000 euro jest nieznany "
+                        f"i faktur SME program nie wystawi. Brak kursu: {', '.join(braki)}."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa="Wpisz kurs EBC tej waluty poleceniem `sme kurs-waluty` albo na ekranie SME.",
+                )
+            )
+    # Przekroczenie roku poprzedniego pokazuje się, dopóki termin 15 dni roboczych (art. 113b ust. 17) wypada
+    # w bieżącym roku albo później. Rok bez limitu w rejestrze nie ma przekroczeń (`przekroczenie` daje `None`).
+    for rok_przekroczenia in (rok - 1, rok):
+        przekroczenie = uslugi_sme.przekroczenie(conn, rok_przekroczenia)
+        if przekroczenie is None:
+            continue
         termin = uslugi_sme.termin_przekroczenia(przekroczenie.sprzedaz.dzien)
+        if termin.year < rok:
+            continue
         pozycje.append(
             PozycjaSkrzynki(
-                identyfikator=f"sme-przekroczenie:{rok}",
+                identyfikator=f"sme-przekroczenie:{rok_przekroczenia}",
                 kategoria="Terminy",
                 waga="Wysoki",
-                tytul=f"Obrót UE przekroczył 100 000 euro w {rok} r.",
+                tytul=f"Obrót UE przekroczył 100 000 euro w {rok_przekroczenia} r.",
                 zdanie=(
                     f"Faktura {przekroczenie.sprzedaz.numer} z dnia "
                     f"{przekroczenie.sprzedaz.dzien.strftime('%d.%m.%Y')} przekroczyła limit: obrót "
                     f"{formatuj_kwote(przekroczenie.suma)} euro. Od tej sprzedaży zwolnienie SME traci moc "
                     "(art. 113a ust. 7 w zw. z art. 113b ust. 1), a informację kwartalną składa się w 15 dni "
                     "roboczych od dnia przekroczenia (art. 113b ust. 17)."
+                    + (_UWAGA_PO_TERMINIE if termin < dzisiaj else "")
                 ),
                 termin=termin,
                 termin_tekst=termin.strftime("%d.%m.%Y"),
                 zrodlo="VAT",
                 cel_nawigacji="VAT i JPK",
-                naprawa=f"sme informacja --rok {rok} --kwartal {_kwartal_daty(przekroczenie.sprzedaz.dzien)}",
-            )
-        )
-    for kwartal in (1, 2, 3, 4):
-        koniec = uslugi_sme.granice_kwartalu(rok, kwartal)[1]
-        termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok, kwartal)
-        if koniec < zw.od or koniec >= dzisiaj or termin_kw < dzisiaj:
-            continue
-        pozycje.append(
-            PozycjaSkrzynki(
-                identyfikator=f"sme-informacja:{rok}-K{kwartal}",
-                kategoria="Terminy",
-                waga="Średni",
-                tytul=f"Informacja kwartalna SME za {kwartal}. kwartał {rok} r.",
-                zdanie=(
-                    "Składa się ją przez e-Urząd Skarbowy z obrotami per państwo (art. 113b ust. 14 i 15). "
-                    "Termin to ostatni dzień miesiąca po kwartale; gdy wypada w dzień wolny, "
-                    "przechodzi na najbliższy dzień roboczy (art. 113b ust. 14 pkt 1)."
+                naprawa=(
+                    f"sme informacja --rok {rok_przekroczenia} --kwartal "
+                    f"{_kwartal_daty(przekroczenie.sprzedaz.dzien)}"
                 ),
-                termin=termin_kw,
-                termin_tekst=termin_kw.strftime("%d.%m.%Y"),
-                zrodlo="VAT",
-                cel_nawigacji="VAT i JPK",
-                naprawa=f"sme informacja --rok {rok} --kwartal {kwartal}",
             )
         )
+
+    # Informacja kwartalna za kwartał roku poprzedniego (IV kwartał wypada w styczniu) i za kwartały bieżącego
+    # roku. Pokazuje się od końca kwartału do końca roku jej terminu, także gdy Skrzynka liczona jest za rok
+    # kwartału (IV kwartał 2026 ma termin 1.02.2027 i w styczniu 2027 jest dalej do złożenia). Po terminie
+    # zostaje jako przeterminowana, do końca roku terminu. Informacja złożona i odnotowana przez człowieka
+    # (`sme zlozenie`) znika ze Skrzynki.
+    for rok_kwartalu in (rok - 1, rok):
+        for kwartal in (1, 2, 3, 4):
+            koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)[1]
+            termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
+            if koniec < zw.od or koniec >= dzisiaj or termin_kw.year < rok:
+                continue
+            if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
+                continue
+            przeterminowana = termin_kw < dzisiaj
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"sme-informacja:{rok_kwartalu}-K{kwartal}",
+                    kategoria="Terminy",
+                    waga="Wysoki" if przeterminowana else "Średni",
+                    tytul=f"Informacja kwartalna SME za {kwartal}. kwartał {rok_kwartalu} r.",
+                    zdanie=(
+                        "Składa się ją przez e-Urząd Skarbowy z obrotami per państwo (art. 113b ust. 14 i 15). "
+                        "Termin to ostatni dzień miesiąca po kwartale; gdy wypada w dzień wolny, "
+                        "przechodzi na najbliższy dzień roboczy (art. 113b ust. 14 pkt 1)."
+                        + (_UWAGA_PO_TERMINIE if przeterminowana else "")
+                    ),
+                    termin=termin_kw,
+                    termin_tekst=termin_kw.strftime("%d.%m.%Y"),
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=f"sme informacja --rok {rok_kwartalu} --kwartal {kwartal}",
+                )
+            )
     return tuple(pozycje)
 
 

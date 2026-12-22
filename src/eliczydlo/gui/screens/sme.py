@@ -1,8 +1,8 @@
 """Ekran „Podatki i deklaracje > Zwolnienie SME” (art. 113b ustawy o VAT).
 
 Odczyt i zapis idą przez `polecenia` (te same funkcje co strona i CLI `sme`):
-`pobierz_stan_sme`, `zapisz_zwolnienie_sme`, `zapisz_kurs_euro_sme`, `zapisz_kurs_waluty_sme` i
-`wydruk_informacji_sme`.
+`pobierz_stan_sme`, `zapisz_zwolnienie_sme`, `zapisz_kurs_euro_sme`, `zapisz_kurs_waluty_sme`, `wydruk_informacji_sme` i
+`zapisz_zlozenie_informacji_sme`.
 Ekran nie liczy: kwoty, kurs i zdania o przekroczeniu przychodzą gotowe z usługi. Puste pole
 w dialogu zatrzymuje zapis komunikatem, bo numer EX, państwa, dzień i kurs wpisuje człowiek.
 """
@@ -30,6 +30,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import sme as uslugi_sme
@@ -39,6 +40,7 @@ _SME_ZWOLNIENIE = "sme_zwolnienie"
 _SME_KURS = "sme_kurs"
 _SME_KURS_WALUTY = "sme_kurs_waluty"
 _SME_INFORMACJA = "sme_informacja"
+_SME_ZLOZENIE = "sme_zlozenie"
 
 #: Pola dialogu: (klucz parametru adaptera, etykieta do komunikatu „Uzupełnij”, podpowiedź).
 _POLA_ZWOLNIENIA = (
@@ -56,6 +58,9 @@ _POLA_KURSU_WALUTY = (
     ("dzien_kursu_tekst", "dzień kursu", "RRRR-MM-DD, pierwszy dzień roku albo najbliższy"),
     ("kurs_tekst", "kurs EBC waluty", "jednostek waluty za 1 euro, np. 11,2345"),
     ("zrodlo", "źródło kursu", "np. kurs EBC SEK z 2.01.2027"),
+)
+_POLA_ZLOZENIA = (
+    ("data_tekst", "dzień złożenia", "RRRR-MM-DD, po końcu kwartału, np. 2027-02-01"),
 )
 _KWARTALY = ((1, "I kwartał"), (2, "II kwartał"), (3, "III kwartał"), (4, "IV kwartał"))
 
@@ -133,8 +138,12 @@ class EkranSme(QWidget):
         self._przycisk_informacja = QPushButton("Zapisz informację kwartalną do pliku…")
         self._przycisk_informacja.setProperty("rola", "glowny")
         self._przycisk_informacja.clicked.connect(self._zapisz_informacje)
+        self._przycisk_zlozenie = QPushButton("Odnotuj złożenie informacji…")
+        self._przycisk_zlozenie.clicked.connect(self._odnotuj_zlozenie)
         self._etykieta_plik = QLabel("")
         self._etykieta_plik.setWordWrap(True)
+        # W trybie zdalnym plik leży na serwerze: panel pobiera go i otwiera, jak w innych ekranach.
+        self._panel_plikow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="informacja kwartalna SME")
 
         karta_rok = Karta("Rok")
         karta_rok.dodaj(self._rok)
@@ -155,7 +164,9 @@ class EkranSme(QWidget):
         karta_informacja = Karta("Informacja kwartalna")
         karta_informacja.dodaj(self._kwartal)
         karta_informacja.dodaj(self._przycisk_informacja)
+        karta_informacja.dodaj(self._przycisk_zlozenie)
         karta_informacja.dodaj(self._etykieta_plik)
+        karta_informacja.dodaj(self._panel_plikow)
 
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
@@ -173,7 +184,7 @@ class EkranSme(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_SME_STAN, _SME_ZWOLNIENIE, _SME_KURS, _SME_KURS_WALUTY, _SME_INFORMACJA):
+        for id_polecenia in (_SME_STAN, _SME_ZWOLNIENIE, _SME_KURS, _SME_KURS_WALUTY, _SME_INFORMACJA, _SME_ZLOZENIE):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Po podłączeniu sygnałów i routera, jak w `ksiegi_polityka`: szybka odpowiedź
@@ -193,6 +204,7 @@ class EkranSme(QWidget):
         self._etykieta_obrot.setText("")
         self._etykieta_przekroczenie.setText("")
         self._etykieta_plik.setText("")
+        self._panel_plikow.wyczysc()
         self._ustaw_zajety(False)
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -210,8 +222,15 @@ class EkranSme(QWidget):
         elif id_polecenia == _SME_KURS_WALUTY:
             QMessageBox.information(self, "Kurs zapisany", "Zapisano kurs EBC waluty na ten rok.")
             self.odswiez()
+        elif id_polecenia == _SME_ZLOZENIE:
+            QMessageBox.information(
+                self,
+                "Złożenie odnotowane",
+                "Odnotowano złożenie informacji kwartalnej. Pozycja kwartału znika ze Skrzynki.",
+            )
         elif id_polecenia == _SME_INFORMACJA:
-            self._etykieta_plik.setText(f"Zapisano w pliku: {wynik}")
+            self._etykieta_plik.setText(f"Zapisano w pliku: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}")
+            self._panel_plikow.ustaw_pliki([str(wynik)])
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -245,7 +264,9 @@ class EkranSme(QWidget):
             obrot = f"Obrót UE w roku: nie da się policzyć. {stan.brak_obrotu or ''}"
         else:
             obrot = f"Obrót UE w roku: {formatuj_kwote(stan.obrot)} euro"
-        self._etykieta_obrot.setText(f"Limit obrotu UE: {formatuj_kwote(stan.limit)} euro\n{obrot}")
+        limit = "brak w rejestrze reguł" if stan.limit is None else f"{formatuj_kwote(stan.limit)} euro"
+        powod = "" if stan.brak_limitu is None else f"\n{stan.brak_limitu}"
+        self._etykieta_obrot.setText(f"Limit obrotu UE: {limit}\n{obrot}{powod}")
         self._etykieta_przekroczenie.setText(stan.opis_przekroczenia() or "")
 
     def _wpisz_zwolnienie(self) -> None:
@@ -307,12 +328,34 @@ class EkranSme(QWidget):
             kwartal=int(kwartal),
         )
 
+    def _odnotuj_zlozenie(self) -> None:
+        kwartal = self._kwartal.currentData()
+        if kwartal is None:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: kwartał.")
+            return
+        dialog = _FormularzDialog(
+            f"Złożenie informacji za {kwartal} kwartał {self._rok.value()}", _POLA_ZLOZENIA, self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_ZLOZENIE,
+            polecenia.zapisz_zlozenie_informacji_sme,
+            opis=f"Złożenie informacji kwartalnej SME za {kwartal} kwartał {self._rok.value()}.",
+            rok=self._rok.value(),
+            kwartal=int(kwartal),
+            **dialog.wartosci(),
+        )
+
     def _ustaw_zajety(self, zajety: bool) -> None:
         for przycisk in (
             self._przycisk_zwolnienie,
             self._przycisk_kurs,
             self._przycisk_kurs_waluty,
             self._przycisk_informacja,
+            self._przycisk_zlozenie,
         ):
             przycisk.setEnabled(not zajety)
         if zajety:

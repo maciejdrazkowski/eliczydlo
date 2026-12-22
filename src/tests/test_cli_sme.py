@@ -132,6 +132,32 @@ def test_cli_kurs_waluty_zapisuje_raz_i_odmawia_powtorki(repo, capsys):
     assert "już jest" in capsys.readouterr().out
 
 
+def test_cli_pokaz_roku_2025_ma_limit_z_rejestru(repo, capsys):
+    """Limit 2025 r. jest w rejestrze od 1.01.2025: `sme pokaz --rok 2025` pokazuje limit i brak kursu, bez błędu."""
+    assert _uruchom(repo, "sme", "ustaw", "--ex", "PL123456EX", "--panstwa", "DE", "--od", "2026-01-01") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "sme", "pokaz", "--rok", "2025") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "Limit obrotu UE w 2025: 100000,00 euro" in wyjscie
+    assert "Kurs euro EBC na rok 2025: brak, wpisz go poleceniem `sme kurs`." in wyjscie
+
+
+def test_cli_zlozenie_odnotowuje_informacje_i_drugi_raz_to_blad(repo, capsys):
+    assert _uruchom(repo, "sme", "ustaw", "--ex", "PL123456EX", "--panstwa", "DE", "--od", "2026-01-01") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "sme", "zlozenie", "--rok", "2026", "--kwartal", "1", "--data", "2026-05-04") == 0
+    assert (
+        "Odnotowano złożenie informacji kwartalnej za 1. kwartał 2026 r. z dnia 2026-05-04."
+        in capsys.readouterr().out
+    )
+
+    assert _uruchom(repo, "sme", "zlozenie", "--rok", "2026", "--kwartal", "1", "--data", "2026-05-05") == 1
+    assert "już odnotowane z dnia 04.05.2026" in capsys.readouterr().out
+
+
 def test_cli_zly_numer_ex_to_blad_bez_zapisu(repo, capsys):
     kod = _uruchom(repo, "sme", "ustaw", "--ex", "DE123EX", "--panstwa", "DE", "--od", "2027-01-01")
 

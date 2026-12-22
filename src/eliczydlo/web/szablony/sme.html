@@ -71,19 +71,33 @@
 <section aria-labelledby="naglowek-obrot">
   <div class="karta-naglowek"><h2 id="naglowek-obrot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Obrót UE wobec limitu, rok {{ rok }}</h2></div>
   <dl>
-    <dt>Limit obrotu UE</dt><dd>{{ limit }}</dd>
+    <dt>Limit obrotu UE</dt><dd>{{ limit if limit else "brak w rejestrze reguł" }}</dd>
     <dt>Obrót UE w roku</dt><dd>{{ obrot if obrot else "—" }}</dd>
   </dl>
+  {% if brak_limitu %}{{ komunikat("uwaga", brak_limitu) }}{% endif %}
   {% if brak_obrotu %}{{ komunikat("uwaga", brak_obrotu) }}{% endif %}
   {% if przekroczenie %}{{ komunikat("blad", przekroczenie) }}{% endif %}
 </section>
 
 <section aria-labelledby="naglowek-informacja">
   <div class="karta-naglowek"><h2 id="naglowek-informacja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Informacja kwartalna SME</h2></div>
-  <p class="przytlumiony">Program zapisuje treść informacji do pliku w katalogu eksportu. Składa ją człowiek przez e-Urząd Skarbowy (art. 113b ust. 18); program nie wysyła.</p>
-  {% call formularz("/sme/informacja", "wynik-informacja", token_informacja, "Zapisz informację do pliku") %}
+  <p class="przytlumiony">Program przygotowuje treść informacji, a pobrany plik to ta sama treść, którą zapisuje w katalogu eksportu. Składa ją człowiek przez e-Urząd Skarbowy (art. 113b ust. 18); program nie wysyła.</p>
+  <form method="post" action="/sme/informacja" data-nowy-token>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_informacja }}">
     <input type="hidden" name="rok" value="{{ rok }}">
     {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    <button type="submit">Pobierz informację kwartalną</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zlozenie">
+  <div class="karta-naglowek"><h2 id="naglowek-zlozenie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Złożenie informacji kwartalnej</h2></div>
+  <p class="przytlumiony">Program nie wysyła informacji. Gdy złożysz ją w e-Urzędzie Skarbowym, zapisz dzień złożenia: pozycja kwartału znika ze Skrzynki.</p>
+  {% call formularz("/sme/zlozenie", "wynik-zlozenie", token_zlozenie, "Odnotuj złożenie") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    {{ pole("data", "Dzień złożenia", typ="date") }}
   {% endcall %}
 </section>
 {% endblock %}

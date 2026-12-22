@@ -649,11 +649,22 @@ def test_token_github_idzie_w_naglowku_wydani(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_eli_z_podstawy_regul_pokryte_akty_bazowe_albo_znane() -> None:
-    """Każdy ELI z `podstawy` reguł jest pilnowany przez czujkę albo znany z wyszukiwania frazy."""
+    """Każdy ELI z `podstawy` reguł jest pilnowany przez czujkę albo znany z wyszukiwania frazy.
+
+    Pilnowany przez czujkę to akt bazowy albo odnośnik zapamiętany u aktu bazowego (ustawa zmieniająca,
+    np. DU/2024/1721 przy DU/2004/535, z której pochodzi limit SME od 1.01.2025).
+    """
     znane = set().union(*(fraza.znane for fraza in sprawdz_przepisy.FRAZY_TYTULOW))
+    zapamietane = json.loads(sprawdz_przepisy.PLIK_ODNOSNIKOW.read_text(encoding="utf-8"))
+    odnosniki = {
+        odnosnik
+        for eli, stan in zapamietane.items()
+        if eli in sprawdz_przepisy.AKTY_BAZOWE
+        for odnosnik in stan["odnosniki"]
+    }
     podstawy = {podstawa.eli for regula in sprawdz_przepisy.rr.REGULY for podstawa in regula.podstawy}
     assert "DU/1998/930" in podstawy
-    assert sorted(podstawy - set(sprawdz_przepisy.AKTY_BAZOWE) - znane) == []
+    assert sorted(podstawy - set(sprawdz_przepisy.AKTY_BAZOWE) - znane - odnosniki) == []
 
 
 def test_akty_bazowe_pokryte_weryfikacja_z_api_eli() -> None:

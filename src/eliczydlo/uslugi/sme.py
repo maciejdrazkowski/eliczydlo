@@ -55,11 +55,13 @@ __all__ = [
     "Zwolnienie",
     "granice_kwartalu",
     "informacja_kwartalna",
+    "informacja_zlozona",
     "kurs_ebc_wpis",
     "kurs_euro",
     "kurs_wpis",
     "kurs_z_tekstu",
     "limit_roku",
+    "limit_roku_znany",
     "przekroczenie",
     "stan_roku",
     "suma_roku",
@@ -69,6 +71,7 @@ __all__ = [
     "zapisz_kurs_ebc",
     "zapisz_kurs_euro",
     "zapisz_wydruk_informacji",
+    "zapisz_zlozenie_informacji",
     "zapisz_zwolnienie",
     "zastosuj_zwolnienie",
     "zwolnienie",
@@ -102,6 +105,14 @@ def limit_roku(rok: int) -> Decimal:
     return rejestr_regul.wartosc(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1))
 
 
+def limit_roku_znany(rok: int) -> Decimal | None:
+    """Limit obrotu UE roku albo `None`, gdy rejestr regł nie ma reguły na ten rok (przed 1.01.2025, od kiedy
+    obowiązują art. 113a i 113b). Brak reguły to nie zero: nie wolno go porównywać z obrotem."""
+    if not rejestr_regul.obowiazuje_klucz(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1)):
+        return None
+    return limit_roku(rok)
+
+
 @dataclass(frozen=True)
 class Zwolnienie:
     """Numer EX podmiotu i państwa, w których z niego korzysta."""
@@ -116,14 +127,16 @@ class StanRoku:
     """Stan zwolnienia SME roku dla ekranu: numer EX, kurs EBC z jego źródłem, obrót UE wobec limitu.
 
     `obrot` jest `None`, gdy nie da się go policzyć (np. faktura w walucie obcej bez kursu). Powód
-    jest w `brak_obrotu`, żeby ekran pokazał przyczynę zamiast zera."""
+    jest w `brak_obrotu`, żeby ekran pokazał przyczynę zamiast zera. `limit` jest `None`, gdy rejestr
+    nie ma limitu na ten rok; powód jest w `brak_limitu`, a obrót nie jest wtedy porównywany z niczym."""
 
     rok: int
     zwolnienie: Zwolnienie | None
     kurs: Decimal | None
     kurs_dzien: date | None
     kurs_zrodlo: str | None
-    limit: Decimal
+    limit: Decimal | None
+    brak_limitu: str | None
     obrot: Decimal | None
     brak_obrotu: str | None
     przekroczenie: Przekroczenie | None
@@ -397,6 +410,63 @@ def zapisz_kurs_ebc(
             )
 
 
+def informacja_zlozona(conn: sqlite3.Connection, *, rok: int, kwartal: int) -> date | None:
+    """Dzień złożenia informacji kwartalnej roku i kwartału wpisany przez człowieka, albo `None`."""
+    wiersz = conn.execute(
+        "SELECT data_zlozenia FROM sme_informacja_zlozona WHERE rok = ? AND kwartal = ?", (rok, kwartal)
+    ).fetchone()
+    return None if wiersz is None else date.fromisoformat(wiersz[0])
+
+
+def zapisz_zlozenie_informacji(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kwartal: int,
+    data_zlozenia: date,
+    kontekst: Kontekst,
+) -> None:
+    """Odnotowuje, że informację kwartalną za `kwartal` roku `rok` złożono w e-Urzędzie Skarbowym dnia
+    `data_zlozenia`. Program jej nie wysyła, więc wpis jest oświadczeniem człowieka. Pozycja kwartału znika
+    ze Skrzynki. Informacja składa się po końcu kwartału, a wpisu jednego kwartału nie zmienia się."""
+    if kwartal not in (1, 2, 3, 4):
+        raise NieprawidloweDaneError(f"Kwartał {kwartal} nie istnieje: podaj 1, 2, 3 albo 4.")
+    if zwolnienie(conn) is None:
+        raise NieprawidloweDaneError(
+            "Brak numeru EX: informacja kwartalna dotyczy podatnika z numerem SME. CO ZROBIĆ: "
+            "wpisz numer EX poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`."
+        )
+    koniec = granice_kwartalu(rok, kwartal)[1]
+    if data_zlozenia < koniec:
+        raise NieprawidloweDaneError(
+            f"Informację za {kwartal}. kwartał {rok} r. składa się po jego końcu ({koniec.strftime('%d.%m.%Y')}), "
+            f"a podano {data_zlozenia.strftime('%d.%m.%Y')}."
+        )
+    if data_zlozenia > date.today():
+        raise NieprawidloweDaneError(
+            f"Nie odnotuje się złożenia z przyszłości: {data_zlozenia.strftime('%d.%m.%Y')} jest po dzisiejszym dniu. "
+            "Podaj dzień, w którym informacja została złożona."
+        )
+    zlozona = informacja_zlozona(conn, rok=rok, kwartal=kwartal)
+    if zlozona is not None:
+        raise NieprawidloweDaneError(
+            f"Złożenie informacji za {kwartal}. kwartał {rok} r. jest już odnotowane z dnia "
+            f"{zlozona.strftime('%d.%m.%Y')}. Program nie zmienia tego wpisu."
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO sme_informacja_zlozona (rok, kwartal, data_zlozenia) VALUES (?, ?, ?)",
+                (rok, kwartal, data_zlozenia.isoformat()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="sme_informacja_zlozona_zapisana",
+                encja="sme_informacja_zlozona",
+                dane_po={"rok": rok, "kwartal": kwartal, "data_zlozenia": data_zlozenia.isoformat()},
+            )
+
+
 def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kwartal: int) -> Path:
     """Zapisuje do katalogu eksportu treść informacji kwartalnej (art. 113b ust. 15) i zwraca jej
     ścieżkę. Składa ją człowiek przez e-Urząd Skarbowy (ust. 18); program tylko przygotowuje plik."""
@@ -465,7 +535,7 @@ def _sprzedaz_w_przedziale(
         try:
             eur = _eur(conn, numer=numer, dzien=dzien, waluta=waluta, netto=Decimal(netto))
         except BrakKursuEbcWaluty:
-            braki.append(f"{numer} w {waluta}")
+            braki.append(f"{numer} z {dzien.strftime('%d.%m.%Y')} w {waluta}")
             continue
         wynik.append(SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=kraj, eur=eur))
     return tuple(wynik), tuple(braki)
@@ -479,7 +549,8 @@ def _rok(conn: sqlite3.Connection, rok: int) -> tuple[SprzedazUE, ...]:
     return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))[0]
 
 
-def _braki_roku(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+def braki_roku(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    """Sprzedaż UE roku bez kursu EBC waluty: napisy z numerem, datą i walutą faktury."""
     return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))[1]
 
 
@@ -491,8 +562,10 @@ def suma_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
 
 def przekroczenie(conn: sqlite3.Connection, rok: int) -> Przekroczenie | None:
     """Pierwsza sprzedaż roku, po której narastający obrót przekracza limit. Równość z limitem
-    nie przekracza go (art. 113a ust. 1 pkt 1: „nie przekroczył”)."""
-    limit = limit_roku(rok)
+    nie przekracza go (art. 113a ust. 1 pkt 1: „nie przekroczył”). Roku bez limitu w rejestrze nie bada."""
+    limit = limit_roku_znany(rok)
+    if limit is None:
+        return None
     suma = _ZERO
     for sprzedaz in _rok(conn, rok):
         suma += sprzedaz.eur
@@ -505,13 +578,20 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
     """Stan zwolnienia SME roku. Brak danych do policzenia obrotu nie przerywa odczytu: obrót zostaje
     pusty z powodem (`brak_obrotu`), a numer EX i kurs są widoczne, żeby człowiek wiedział, co wpisać."""
     wpis = kurs_wpis(conn, rok)
+    limit = limit_roku_znany(rok)
+    brak_limitu: str | None = None
+    if limit is None:
+        brak_limitu = (
+            f"Rejestr reguł nie ma limitu obrotu UE na {rok} r. (art. 113a i 113b ustawy o VAT), "
+            "więc obrót roku nie jest porównywany z limitem."
+        )
     obrot: Decimal | None
     przekroczenie_roku: Przekroczenie | None
     brak: str | None
     try:
         obrot = suma_roku(conn, rok)
         przekroczenie_roku = przekroczenie(conn, rok)
-        braki = _braki_roku(conn, rok)
+        braki = braki_roku(conn, rok)
         brak = None
         if braki:
             obrot = None
@@ -529,7 +609,8 @@ def stan_roku(conn: sqlite3.Connection, rok: int) -> StanRoku:
         kurs=None if wpis is None else wpis[0],
         kurs_dzien=None if wpis is None else wpis[1],
         kurs_zrodlo=None if wpis is None else wpis[2],
-        limit=limit_roku(rok),
+        limit=limit,
+        brak_limitu=brak_limitu,
         obrot=obrot,
         brak_obrotu=brak,
         przekroczenie=przekroczenie_roku,
@@ -632,6 +713,16 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             f"Obrót UE w {dzien.year - 1} r. przekroczył {formatuj_kwote(limit)} euro, więc zwolnienie SME "
             f"nie przysługuje w {dzien.year} r. (art. 113a ust. 1 pkt 1 w zw. z art. 113b ust. 1 ustawy o VAT).",
             kod="sme.limit_roku_poprzedniego",
+        )
+    # Sprzedaż w walucie bez kursu EBC wypada z sumy, więc limit roku bieżącego i poprzedniego jest nieznany:
+    # faktura SME nie dostaje numeru, dopóki kurs nie zostanie wpisany (art. 113b ust. 1 w zw. z art. 113a ust. 8).
+    braki = braki_roku(conn, dzien.year - 1) + braki_roku(conn, dzien.year)
+    if braki:
+        raise FakturyError(
+            "Nie wystawię faktury SME: w roku są sprzedaże w walucie bez kursu EBC, więc limit 100 000 euro "
+            f"jest nieznany. Brak kursu: {', '.join(braki)}. CO ZROBIĆ: wpisz kurs EBC tych walut poleceniem "
+            "`sme kurs-waluty` i wystaw fakturę ponownie.",
+            kod="sme.brak_kursu_ebc_waluty",
         )
     netto = podsumuj_pozycje(dane.pozycje, dzien).netto
     wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto)

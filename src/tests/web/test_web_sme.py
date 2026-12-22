@@ -57,6 +57,16 @@ def test_ekran_pokazuje_profil_brak_kursu_i_limit(klient, konto, csrf_sesji, ust
     assert "100\u202f000,00 euro" in strona.text
 
 
+def test_ekran_roku_2025_renderuje_formularz_kursu_bez_bledu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Rok 2025 ma limit w rejestrze reguł (od 1.01.2025). Strona pokazuje limit i formularz kursu EBC tego roku
+    (faktury SME w 2026 r. potrzebują kursu 2025), a nie błąd serwera."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(f"{ADRES}?rok=2025")
+    assert strona.status_code == 200
+    assert "Wpisz kurs euro EBC roku 2025" in strona.text
+    assert "100\u202f000,00 euro" in strona.text
+
+
 def test_ekran_bez_numeru_ex_mowi_ze_faktura_nie_przejdzie(klient, konto, csrf_sesji):
     strona = klient.get(ADRES)
     assert strona.status_code == 200
@@ -128,24 +138,85 @@ def test_zapis_kursu_waluty_zapisuje_wiersz_i_nie_nadpisuje_roku(klient, konto, 
 
 
 @pokrywa_mutacje("wydruk_informacji_sme")
-def test_informacja_kwartalna_zapisuje_plik_w_eksporcie(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_informacja_kwartalna_pobiera_plik_z_eksportu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="1")
-    assert odp.status_code == 200 and "Informacja kwartalna SME zapisana w pliku" in odp.text
+    assert odp.status_code == 200
+    assert odp.headers["content-disposition"].startswith("attachment")
+    assert "sme-informacja-2026-kw1.txt" in odp.headers["content-disposition"]
 
+    # Pobrana treść to dokładnie plik zapisany w katalogu eksportu, a nie ścieżka na serwerze.
     plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt"
-    tekst = plik.read_text(encoding="utf-8")
+    assert odp.content == plik.read_bytes()
+    tekst = odp.content.decode("utf-8")
     assert f"Numer identyfikacyjny EX: {NUMER_EX}" in tekst
     # Koniec kwietnia 2026 (czwartek) to ostatni dzień terminu za I kwartał (art. 113b ust. 14 pkt 1).
     assert "Termin złożenia: 30.04.2026" in tekst
     assert "brak sprzedaży w kwartale" in tekst
 
 
+def test_informacja_kwartalna_dwa_pobrania_tym_samym_tokenem_oddaja_wlasciwy_kwartal(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Klucz operacji niesie rok i kwartał: drugie pobranie innego kwartału tym samym tokenem oddaje plik tego
+    kwartału, a nie zapisany wynik pierwszego. Nowy token po pobraniu dokłada `ui.js`."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    pierwsze = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="1")
+    drugie = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN, rok="2026", kwartal="2")
+
+    assert pierwsze.status_code == 200 and drugie.status_code == 200
+    assert "sme-informacja-2026-kw2.txt" in drugie.headers["content-disposition"]
+    plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw2.txt"
+    assert drugie.content == plik.read_bytes()
+    assert drugie.content.decode("utf-8").startswith("Informacja kwartalna SME za 2. kwartał 2026 r.")
+    assert drugie.content != pierwsze.content
+
+
+def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES)
+    assert strona.status_code == 200
+    assert 'action="/sme/informacja" data-nowy-token' in strona.text
+
+
 def test_informacja_bez_numeru_ex_odmawia_bez_pliku(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, f"{ADRES}/informacja", TOKEN + "i", rok="2026", kwartal="1")
-    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert odp.status_code == 400
+    assert "Brak numeru EX" in odp.text
+    assert "content-disposition" not in odp.headers
     assert "Brak numeru EX" in odp.text
     assert not (ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt").exists()
+
+
+@pokrywa_mutacje("zapisz_zlozenie_informacji_sme")
+def test_zlozenie_informacji_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
+
+    assert odp.status_code == 200
+    assert "Odnotowano złożenie informacji za 1. kwartał 2026 r. z dnia 2026-05-04." in odp.text
+    zapis = wiersze(ustawienia, "SELECT rok, kwartal, data_zlozenia FROM sme_informacja_zlozona")
+    assert zapis == [(2026, 1, "2026-05-04")]
+    assert liczba_dziennika(ustawienia, "sme_informacja_zlozona_zapisana") == 1
+
+
+def test_zlozenie_drugi_raz_tym_samym_tokenem_nie_dopisuje_wiersza(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
+    drugi = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-05")
+
+    assert drugi.status_code == 200
+    assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(1,)]
+
+
+def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN + "z", rok="2026", kwartal="2", data="2026-06-29")
+
+    assert "składa się po jego końcu" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(0,)]
 
 
 def test_formularz_faktury_ma_pole_sme_bez_wartosci_domyslnej(klient, konto, csrf_sesji):

@@ -1,7 +1,8 @@
 """Jednorazowe tokeny operacji.
 
 Każdy formularz mutujący niesie token wygenerowany przy renderowaniu
-strony. Operacja lokalna rezerwuje go w `web.db` (`konta.magazyn`): drugi
+strony. Wyjątek: formularz z `data-nowy-token` (wydruk bez odświeżania strony) dostaje nowy token po wysłaniu w `ui.js`.
+Operacja lokalna rezerwuje go w `web.db` (`konta.magazyn`): drugi
 POST z tym samym tokenem dostaje wynik pierwszego zamiast drugiego
 skutku. Operacja sieciowa przekazuje token do `uslugi.kolejka.zlec`,
 gdzie `UNIQUE(token_operacji)` daje to samo bez `web.db`.

@@ -495,6 +495,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "wydruk_informacji_sme",
     "zapisz_kurs_euro_sme",
     "zapisz_kurs_waluty_sme",
+    "zapisz_zlozenie_informacji_sme",
     "zapisz_zwolnienie_sme",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
