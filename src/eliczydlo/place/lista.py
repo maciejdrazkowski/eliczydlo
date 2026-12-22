@@ -606,18 +606,19 @@ def zatwierdzone_miesiace_pracownika_od(conn: sqlite3.Connection, ubezpieczony_i
     ]
 
 
-def zasilek_w_innej_liscie(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str, *, lista_id: int) -> bool:
-    """Czy zasiłek płatnika za ten miesiąc wypłaca już pozycja tej umowy na innej liście (roboczej albo
-    zatwierdzonej)."""
-    return (
-        conn.execute(
-            "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-            "WHERE p.umowa_placowa_id = ? AND l.miesiac_naleznosci = ? AND l.id <> ? "
-            "AND CAST(p.zasilek_platnika AS REAL) > 0 LIMIT 1",
-            (umowa_id, miesiac_naleznosci, lista_id),
-        ).fetchone()
-        is not None
-    )
+def zasilek_w_zatwierdzonej_liscie(
+    conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str, *, lista_id: int
+) -> int | None:
+    """Id zatwierdzonej listy innej niż `lista_id`, na której pozycja tej umowy już wypłaca zasiłek płatnika za
+    ten miesiąc, albo None. Tylko zatwierdzona lista zeruje zasiłek kolejnej pozycji: jest ostateczna. Robocza
+    może zniknąć razem z zasiłkiem, więc jej się nie zeruje."""
+    w = conn.execute(
+        "SELECT l.id FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE p.umowa_placowa_id = ? AND l.miesiac_naleznosci = ? AND l.id <> ? AND l.status = 'zatwierdzona' "
+        "AND CAST(p.zasilek_platnika AS REAL) > 0 ORDER BY l.id LIMIT 1",
+        (umowa_id, miesiac_naleznosci, lista_id),
+    ).fetchone()
+    return None if w is None else int(w[0])
 
 
 def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
@@ -766,18 +767,19 @@ def przychod_ppk_z_przekazan(conn: sqlite3.Connection, okres: str) -> dict[int, 
     return suma
 
 
-def pozycja_z_przychodem_ppk_w_innej_liscie(
+def pozycja_z_przychodem_ppk_w_zatwierdzonej_liscie(
     conn: sqlite3.Connection, umowa_id: int, okres: str, *, lista_id: int
-) -> bool:
-    """Czy umowa ma już pozycję z przychodem PPK w innej liście z wypłatą w `okres`. Przychód
-    z jednej wpłaty wchodzi do jednej listy, więc druga pozycja tej umowy w tym miesiącu go nie dostaje."""
+) -> int | None:
+    """Id zatwierdzonej listy innej niż `lista_id` z wypłatą w `okres` ('RRRR-MM'), na której pozycja tej umowy
+    już niesie przychód PPK, albo None. Przychód z jednej wpłaty wchodzi do jednej listy; jak przy zasiłku
+    tylko zatwierdzona lista jest ostateczna."""
     w = conn.execute(
-        "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "SELECT l.id FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE p.umowa_placowa_id = ? AND l.id <> ? AND substr(l.data_wyplaty, 1, 7) = ? "
-        "AND CAST(p.ppk_przychod AS REAL) > 0 LIMIT 1",
+        "AND l.status = 'zatwierdzona' AND CAST(p.ppk_przychod AS REAL) > 0 ORDER BY l.id LIMIT 1",
         (umowa_id, lista_id, okres),
     ).fetchone()
-    return w is not None
+    return None if w is None else int(w[0])
 
 
 def ustaw_przekazanie_ppk(conn: sqlite3.Connection, lista_id: int, dnia: date) -> None:

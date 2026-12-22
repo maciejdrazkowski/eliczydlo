@@ -2624,8 +2624,8 @@ def dodaj_pozycje_listy_plac(
     _sprawdz_dzielo_na_rzecz_pracodawcy(umowa)
     zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
     zasilek_macierzynski = _zasilek_macierzynski_umowy(conn, umowa_id, lista.miesiac_naleznosci)
-    if lista_plac.zasilek_w_innej_liscie(conn, umowa_id, lista.miesiac_naleznosci, lista_id=lista_id):
-        # Zasiłek za miesiąc wypłaca się raz: niesie go pierwsza pozycja tej umowy, a druga lista za ten miesiąc już nie.
+    if lista_plac.zasilek_w_zatwierdzonej_liscie(conn, umowa_id, lista.miesiac_naleznosci, lista_id=lista_id) is not None:
+        # Zasiłek za miesiąc wypłaca się raz: zatwierdzona lista tej umowy go już niesie, więc ta pozycja liczy się bez niego.
         zasilek_platnika = zasilek_macierzynski = Decimal(0)
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
     # Przychód PPK z wpłat przekazanych w miesiącu wypłaty (art. 11 ust. 1 ustawy o PIT) dopisuje się do
@@ -2633,10 +2633,10 @@ def dodaj_pozycje_listy_plac(
     ppk_przychod: Decimal | None = None
     if lista.ppk_od_nastepnego:
         ppk_przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres_wyplaty).get(umowa_id, Decimal(0))
-        if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_innej_liscie(
+        if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_zatwierdzonej_liscie(
             conn, umowa_id, okres_wyplaty, lista_id=lista_id
-        ):
-            # Przychód z tej wpłaty już stoi w innej liście z wypłatą w tym miesiącu. Przychód z jednej
+        ) is not None:
+            # Przychód z tej wpłaty już wchodzi do zatwierdzonej listy z wypłatą w tym miesiącu. Przychód z jednej
             # wpłaty wchodzi do jednej listy, więc ta pozycja liczy się z przychodem PPK równym 0.
             ppk_przychod = Decimal(0)
     ma_przychod_ppk = ppk_przychod is not None and ppk_przychod > 0
@@ -4688,6 +4688,28 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
         )
 
 
+def _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Zasiłek za miesiąc należności wypłaca jedna pozycja. Pozycja z zasiłkiem, którą policzono, gdy druga lista tej
+    umowy była jeszcze robocza, a zatwierdzona lista tej umowy za ten miesiąc już go niesie, wypłaciłaby go drugi raz.
+    Taka lista ma inny miesiąc wypłaty niż zatwierdzona, więc `_sprawdz_inna_robocza_tej_osoby` jej nie wyłapie. Pozycji
+    program nie przelicza: odmowa z drogą wyjścia."""
+    for pozycja in pozycje:
+        if pozycja.zasilek_platnika <= 0:
+            continue
+        inna = lista_plac.zasilek_w_zatwierdzonej_liscie(
+            conn, pozycja.umowa_id, lista.miesiac_naleznosci, lista_id=lista.id
+        )
+        if inna is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} niesie zasiłek za {lista.miesiac_naleznosci}, a zatwierdzona lista nr {inna} "
+                "tej umowy niesie go już. Zasiłek wypłaciłby się drugi raz. Usuń tę pozycję "
+                "(`place lista pozycja-usun`) i dodaj ją ponownie: policzy się bez zasiłku.",
+                kod="place.zasilek",
+            )
+
+
 def _sprawdz_dwie_umowy_przez_prog(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy], prog_skali: Decimal
 ) -> None:
@@ -4782,6 +4804,7 @@ def zatwierdz_liste_plac(
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
+    _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(conn, lista, pozycje)
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)

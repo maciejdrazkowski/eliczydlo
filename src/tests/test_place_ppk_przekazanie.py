@@ -186,6 +186,28 @@ def test_przychod_ppk_z_grudnia_wchodzi_do_listy_stycznia(jdg, rejestr_2027):
     assert stycznia[uczestnik][3] - stycznia[bez_ppk][3] == Decimal("18")
 
 
+def test_robocza_lista_nie_zeruje_przychodu_ppk_drugiej_listy(jdg, rejestr_2027):
+    """Dwie robocze listy stycznia tej samej osoby. Przychód 150 zł z grudniowej wpłaty stoi na pierwszej z nich, ale
+    ta lista jest robocza i może zniknąć, więc druga nie dostaje przychodu 0: zachowuje 150 zł i zatwierdza się z nim,
+    gdy pierwsza zostanie usunięta. Ręcznie: 1,5 % × 10 000 = 150 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    stycznia_a = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    assert _pozycje(conn, stycznia_a)[uczestnik][1] == Decimal("150")
+    stycznia_b = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1b/2027")
+    _pozycja(cfg, conn, lista_id=stycznia_b, umowa_id=uczestnik, brutto="10000")
+    _pozycja(cfg, conn, lista_id=stycznia_b, umowa_id=bez_ppk, brutto="10000")
+    assert _pozycje(conn, stycznia_b)[uczestnik][1] == Decimal("150")
+
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst_testowy("usuniecie"), lista_id=stycznia_a)
+    _zatwierdz(cfg, conn, stycznia_b, date(2027, 1, 29))
+    assert _pozycje(conn, stycznia_b)[uczestnik][1] == Decimal("150")
+
+
 def test_bez_daty_przekazania_przychod_idzie_do_miesiaca_po_wyplacie(jdg, rejestr_2027):
     """Bez wpisu daty program przyjmuje termin z ustawy o PPK (art. 28 ust. 4: do 15. dnia następnego
     miesiąca), czyli miesiąc po wypłacie: przychód 150 zł w styczniu."""
