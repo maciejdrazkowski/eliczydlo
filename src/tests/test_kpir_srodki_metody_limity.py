@@ -674,9 +674,9 @@ def test_uzupelnienie_nieosobowy_po_odpisach_bez_odpowiedzi(conn: sqlite3.Connec
 
     srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="nie_osobowy")
 
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT samochod_osobowy, kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
-    ).fetchone() == (0, None)
+    ).fetchone()) == (0, None)
     assert _ostatni_dziennik_uzupelnienia(conn)["odpisy_w_pelnej_kwocie"] == ["2026-08"]
     # Przy zapisanej odpowiedzi „nieosobowy” kategoria po odpisach nadal odmawia.
     with pytest.raises(KpirError) as blad:
@@ -692,9 +692,9 @@ def test_uzupelnienie_kategorii_po_odpisach_bez_odpowiedzi_i_ponowna_zmiana(conn
     _bez_odpowiedzi(conn, srodek_id)
 
     srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT samochod_osobowy, kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
-    ).fetchone() == (1, "a")
+    ).fetchone()) == (1, "a")
     assert _ostatni_dziennik_uzupelnienia(conn)["odpisy_w_pelnej_kwocie"] == ["2026-08"]
 
     wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")

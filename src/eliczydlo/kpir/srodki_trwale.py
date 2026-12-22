@@ -1057,7 +1057,7 @@ def uzupelnij_dane_jpk_st(
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
         if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
             if not kst_slownik.symbol_wykazu(przed["kst"]).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY):
-                raise KpirError(
+                raise NieprawidloweDaneError(
                     f"Odpowiedź „{SAMOCHOD_NIEOSOBOWY}” dotyczy wyłącznie KŚT 745 (samochód elektryczny), "
                     f"a składnik ma KŚT {przed['kst']!r}.",
                     kod="kpir.kategoria_nie_samochod_osobowy",
