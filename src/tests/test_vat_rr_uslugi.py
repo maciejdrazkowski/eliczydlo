@@ -1002,7 +1002,7 @@ def test_faktura_pierwotna_po_korekcie_zostaje_z_wystawienia_a_lista_i_wydruk_ma
     korekta = _skoryguj(cfg, conn, wynik.id, cena="700")
 
     # Wiersz faktury pierwotnej zostaje z wystawienia; nowe wartości niesie tylko wiersz korekty.
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT ilosc, cena_jednostkowa, wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr WHERE id = ?",
         (wynik.id,),
     ).fetchone()) == ("1", "7000", "7000.00", "490.00", "7490.00")
