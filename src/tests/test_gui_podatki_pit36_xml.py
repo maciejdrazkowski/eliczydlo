@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui import polecenia
+from eliczydlo.gui import pliki_zdalne, polecenia
 from eliczydlo.gui.dialogi_pit36_xml import DialogDanePit36, DialogUlgaPit36
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -126,13 +126,15 @@ def _cfg(tmp_path: Path) -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan) -> tuple[Konfiguracja, WatekBazy, EkranPodatki]:
+def _ekran(
+    qtbot, tmp_path: Path, pomost_zadan, *, watek_klasa=WatekBazy
+) -> tuple[Konfiguracja, WatekBazy, EkranPodatki]:
     cfg = _cfg(tmp_path)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     conn.close()
 
-    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    watek = watek_klasa(cfg, cfg.sciezka("baza_danych"))
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
@@ -397,3 +399,34 @@ def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
     qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
 
     assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_wydruk_pit36_w_trybie_zdalnym_pobiera_sie_z_serwera(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """C126#4: wydruk PIT-36 zapisany przez serwer dostaje przycisk pobrania w trybie zdalnym (`ustaw_plik`).
+    Przed poprawką panel chował przycisk i pokazywał tylko ścieżkę na serwerze. Pełny wydruk wymaga
+    skali i danych, więc wynik wstawiony jest wprost: `przyjmij` przepuszcza go atrapą, a plik leży na serwerze.
+    Oczekiwanie: po wyniku przycisk widoczny, a klik pobiera ten sam bajt-w-bajt plik i otwiera go."""
+    from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
+
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan, watek_klasa=WatekZdalnyTestowy)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.md"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text("# Dane do PIT-36 + PIT/B za rok 2026\n", encoding="utf-8")
+    otwarte: list[str] = []
+    monkeypatch.setattr(
+        pliki_zdalne.QDesktopServices, "openUrl", staticmethod(lambda url: otwarte.append(url.toLocalFile()) or True)
+    )
+    monkeypatch.setattr(panel._kontekst, "przyjmij", lambda _id_polecenia: True)
+    assert panel._otworz_plik.isHidden()
+
+    panel._wynik_gotowy("podatki_pit36_wydruk", str(plik))
+
+    assert not panel._otworz_plik.isHidden()
+    panel._otworz_plik.click()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=10000)
+    assert Path(otwarte[0]).read_bytes() == plik.read_bytes()
+    assert watek.lacze.pobrania_plikow == [str(plik)]
