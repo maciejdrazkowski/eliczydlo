@@ -51,12 +51,15 @@ from datetime import date
 import pytest
 
 from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
+from eliczydlo.uslugi import cit as uslugi_cit
 from tests.test_odbior_spolki_end_to_end import (
     PrzebiegCli,
     terminy_skrzynki_do_pulpitu,
@@ -135,6 +138,17 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
         assert [p.nazwa for p in wyliczenia.pozycje] == ["Zaliczka CIT", "VAT"]
         assert [k.title() for k in ekran._karty[:2]] == ["Zaliczka CIT", "VAT"]
         assert all(k.isVisibleTo(ekran) for k in ekran._karty[:2])
+        # Kwota CIT na karcie ma być zaliczką z usługi CIT za ten sam okres, a nie kreską. Porównanie idzie
+        # z `uslugi.cit.zaliczka` na tej samej bazie, nie z napisem składanym w teście.
+        cit = ekran._wyliczenia.pozycje[0]
+        conn = db.polacz(spolka_po_obiegu.sciezka_bazy)
+        try:
+            okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
+            zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac=spolka_po_obiegu.okres)
+        finally:
+            conn.close()
+        assert cit.kwota_tekst != "—"
+        assert cit.kwota_tekst == f"{formatuj_kwote(zaliczka.do_zaplaty)} zł"
         # Trzeci slot SCHOWANY, nie pusty: puste miejsce po składce
         # zdrowotnej czytałoby się jak „program tego jeszcze nie policzył".
         assert not ekran._karty[2].isVisibleTo(ekran)
@@ -192,11 +206,17 @@ def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
     luki = [
         ekran._lista_luki.item(i).text() for i in range(ekran._lista_luki.count())
     ]
-    assert luki, (
-        "Pulpit spółki po obiegu ma pokazać niepustą listę luk (miesiące "
-        "roku, w których nie ma dekretu) — inaczej nagłówek nad nią nie "
-        "ma czego nazywać."
+    # Dekrety roku: zakup (styczeń), odpis (luty) i faktura sprzedaży (dzisiejszy miesiąc).
+    # Luki to każdy miesiąc od stycznia do dziś bez tych trzech, czyli zbiór policzony ręcznie.
+    dzis = spolka_po_obiegu.dzis
+    oczekiwane = tuple(
+        f"{spolka_po_obiegu.rok}-{m:02d}"
+        for m in range(1, dzis.month + 1)
+        if m not in {1, 2, dzis.month}
     )
+    assert oczekiwane, "przy tej dacie luki muszą istnieć, inaczej test nic nie mierzy"
+    assert dane.miesiace_bez_wpisow == oczekiwane
+    assert luki == list(oczekiwane)
     assert spolka_po_obiegu.okres not in luki, (
         f"miesiąc {spolka_po_obiegu.okres} ma dekret faktury sprzedaży, a "
         f"Pulpit wymienia go wśród miesięcy bez dekretów: {luki}"
