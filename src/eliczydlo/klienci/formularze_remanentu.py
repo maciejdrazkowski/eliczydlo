@@ -38,24 +38,37 @@ class SpisRemanentu:
     wartosc: Decimal
 
 
+def _wiersz_pusty(wiersz: WierszSpisu) -> bool:
+    """Wiersz bez żadnego wpisu, który coś znaczy. Jednostka miary nie liczy się:
+    formularz wpisuje ją z góry jako „szt.”, więc sama nic nie oznacza."""
+    nazwa, ilosc, _jm, cena, arkusz = wiersz
+    return not any(pole.strip() for pole in (nazwa, ilosc, cena, arkusz))
+
+
 def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRemanentu:
-    """Spis z wierszy formularza. Wiersz bez nazwy jest pomijany (pusty wiersz
-    dodany i niewypełniony).     Odmowy: `NieprawidloweDaneError` z kodem
-    `remanent.niezgodnosc_z_arkuszem` (wartość z arkusza nie zgadza się
-    z ilość × cena) albo z kodem `remanent.brak_pozycji_spisu` (brak
-    pozycji bez deklaracji pustego spisu); zła ilość albo cena to kod
-    `kwoty.nieprawidlowa_kwota`."""
+    """Spis z wierszy formularza. Wiersz całkowicie pusty jest pomijany; wiersz
+    z czymkolwiek wpisanym bez nazwy składnika jest odmową, a nie cichym pominięciem
+    (inaczej zniknęłaby z remanentu cena albo wartość z arkusza, a zapis jest nieodwracalny).
+    Odmowy: `NieprawidloweDaneError` z kodem `remanent.niezgodnosc_z_arkuszem` (wartość
+    z arkusza nie zgadza się z ilość × cena), `remanent.brak_pozycji_spisu` (brak pozycji
+    bez deklaracji pustego spisu, albo pozycje przy zaznaczonym pustym spisie) i
+    `remanent.pozycja_bez_nazwy`; zła ilość albo cena to kod `kwoty.nieprawidlowa_kwota`."""
     if spis_pusty:
-        if any(w[0].strip() for w in wiersze):
+        if any(not _wiersz_pusty(w) for w in wiersze):
             raise NieprawidloweDaneError(
                 "Zaznaczono „spis wykonany — nic nie było do wymienienia”, a wpisano pozycje — "
                 "wybierz jedno z dwojga.", kod="remanent.brak_pozycji_spisu")
         return SpisRemanentu(pozycje=[], wartosc=parsuj_kwote("0"))
     pozycje: list[PozycjaRemanentu] = []
-    for nazwa_surowa, ilosc_tekst, jm_tekst, cena_tekst, arkusz_tekst in wiersze:
+    for numer, wiersz in enumerate(wiersze, start=1):
+        if _wiersz_pusty(wiersz):
+            continue
+        nazwa_surowa, ilosc_tekst, jm_tekst, cena_tekst, arkusz_tekst = wiersz
         nazwa = nazwa_surowa.strip()
         if not nazwa:
-            continue
+            raise NieprawidloweDaneError(
+                f"Wiersz {numer} ma wpisane ilość, cenę albo wartość z arkusza, ale nie ma nazwy składnika. "
+                "Uzupełnij nazwę albo usuń wiersz, żeby nie zniknął z remanentu.", kod="remanent.pozycja_bez_nazwy")
         # Spis z natury na 31.12 nie ma stawki VAT, więc każdy składnik to składnik remanentu KPiR.
         pozycja = PozycjaRemanentu(
             nazwa=nazwa,

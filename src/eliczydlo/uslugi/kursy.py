@@ -46,27 +46,29 @@ def pobierz_kurs_nbp(
     # `cfg` jest tu dla jednolitej sygnatury usług (jak w
     # `uslugi.kontrahenci.sprawdz_i_zapisz_cache`, która też go nie czyta):
     # sieć do NBP nie potrzebuje configu, baza służy dziennikowi.
-    with operacja(conn, kontekst), transakcja(conn):
+    with operacja(conn, kontekst):
         dzien = na_dzien or date.today()
+        # Sieć przed transakcją: blokada zapisu nie czeka na NBP (jak w `uzupelnij_kurs_zakupu`).
         wynik = nbp.pobierz(waluta, dzien, client=client)
         if wynik.blad is None:
             assert wynik.tabela is not None
             assert wynik.data_publikacji is not None
             assert wynik.kurs is not None
-            dziennik.zapisz(
-                conn,
-                operacja="kurs_nbp_pobrano",
-                encja="kurs_nbp",
-                dane_po={
-                    "waluta": wynik.waluta,
-                    "na_dzien": wynik.na_dzien.isoformat(),
-                    "tabela": wynik.tabela,
-                    "data_publikacji": wynik.data_publikacji.isoformat(),
-                    "kurs": str(wynik.kurs),
-                    "uwaga": "propozycja do zatwierdzenia; sam nie wchodzi do dokumentów",
-                },
-            )
-        return wynik
+            with transakcja(conn):
+                dziennik.zapisz(
+                    conn,
+                    operacja="kurs_nbp_pobrano",
+                    encja="kurs_nbp",
+                    dane_po={
+                        "waluta": wynik.waluta,
+                        "na_dzien": wynik.na_dzien.isoformat(),
+                        "tabela": wynik.tabela,
+                        "data_publikacji": wynik.data_publikacji.isoformat(),
+                        "kurs": str(wynik.kurs),
+                        "uwaga": "propozycja do zatwierdzenia; sam nie wchodzi do dokumentów",
+                    },
+                )
+    return wynik
 
 
 @dataclass(frozen=True)
@@ -200,11 +202,20 @@ def uzupelnij_kurs_zakupu(
         with transakcja(conn):
             if pit_potrzebny:
                 kurs_tekst = str(kurs_pit).replace(".", ",")
-                conn.execute(
+                zapisano = conn.execute(
                     "UPDATE faktura_zakupu SET kurs_nbp = ?, tabela_nbp = ?, netto_pln = ? "
                     "WHERE id = ? AND kurs_nbp IS NULL",
                     (kurs_tekst, tabela_pit, str(netto_pln), faktura_id),
-                )
+                ).rowcount
+                # Sieć trwa poza transakcją, więc drugie uzupełnienie tej faktury mogło zapisać kurs
+                # w międzyczasie. Wtedy UPDATE nic nie zmienia: odmowa wycofuje transakcję, a dziennik
+                # nie dostaje wpisu o kursie, którego nie ma w bazie.
+                if zapisano != 1:
+                    raise NieprawidloweDaneError(
+                        f"Faktura {wiersz['numer_faktury']} dostała kurs NBP w czasie tego uzupełniania, "
+                        "więc nic nie zapisano. Program nie nadpisuje zapisanego kursu.",
+                        kod="kurs.juz_jest",
+                    )
                 dziennik.zapisz(
                     conn,
                     operacja="faktura_zakupu_kurs_uzupelniony",
