@@ -297,7 +297,9 @@ def generuj(
             kod="przelew_qr.vat_nie_dotyczy",
         )
     pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
-    if pozycja.kwota is None or pozycja.zaplacono is None:
+    # Reszta po wpłatach liczy usługa (`ZobowiazanieDoZaplaty.pozostalo`), tą samą liczbą co kolumna na ekranie.
+    do_zaplaty = pozycja.pozostalo
+    if do_zaplaty is None:
         # Powód z pozycji, nie zgadywany: każda odmowa (PIT, składka, DRA, CIT, VAT bez
         # profilu) niesie własny tekst, a komunikat ma mówić to, co faktycznie zawiodło.
         raise PodatkiError(
@@ -305,13 +307,11 @@ def generuj(
             f"{pozycja.powod_braku_kwoty} Kod QR bez kwoty nie powstanie.",
             kod="przelew_qr.kwota_nieznana",
         )
-    do_zaplaty = max(pozycja.kwota - pozycja.zaplacono, Decimal("0"))
     if do_zaplaty <= 0:
         raise PodatkiError(
-            f"Zobowiązanie „{pozycja.nazwa}” za {okres} jest wyrównane "
-            f"(należność {formatuj_kwote(pozycja.kwota)} zł, "
-            f"zarejestrowane wpłaty {formatuj_kwote(pozycja.zaplacono)} "
-            "zł) — kod QR nie powstanie, bo nic nie zostało do zapłaty.",
+            f"Zobowiązanie „{pozycja.nazwa}” za {okres} jest wyrównane: "
+            "po zarejestrowanych wpłatach nic nie zostało do zapłaty, "
+            "kod QR nie powstanie.",
             kod="przelew_qr.nic_do_zaplaty",
         )
 
