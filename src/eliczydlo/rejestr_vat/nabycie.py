@@ -625,6 +625,44 @@ def _rodzina_nabycia(conn: sqlite3.Connection, nabycie_id: int) -> list[int]:
     return sorted({nabycie_id, *pierwotne, *korekty})
 
 
+def opis_nabycia_do_potwierdzenia(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
+    """Numer dokumentu, kontrahent i netto nabycia, które okno pyta o potwierdzenie przed skasowaniem. Tylko odczyt:
+    bez blokad i bez zmiany stanu, bo o odmowie decyduje `usun_nabycie` (i wycofanie `wycofaj_nabycie`)."""
+    wiersz = conn.execute(
+        "SELECT dowod, nazwa_kontrahenta, nr_kontrahenta, netto_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+        (nabycie_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    dowod, nazwa, nr, netto = wiersz
+    return f"dokument {dowod}, kontrahent {nazwa} ({nr}), netto {_zaokr(Decimal(netto))} zł"
+
+
+def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
+    """Numer faktury, nabywca, rodzaj i netto aktywnego dowodu wywozu, o które okno pyta przed wycofaniem.
+    Netto to suma pozycji `0 WDT` albo `0 EX` tej faktury. Tylko odczyt."""
+    wiersz = conn.execute(
+        "SELECT f.numer, f.nabywca_nazwa, d.rodzaj FROM faktura_sprzedazy f "
+        "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = f.id AND d.wycofane_dnia IS NULL "
+        "WHERE f.id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_sprzedazy_id} nie ma aktywnego dowodu wywozu do wycofania.",
+            kod="rejestr_vat.dowod_brak",
+        )
+    numer, nabywca, rodzaj = wiersz
+    netto = sum(
+        (Decimal(r[0]) for r in conn.execute(
+            "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = ?",
+            (faktura_sprzedazy_id, _STAWKA_DOWODU[rodzaj]),
+        ).fetchall()),
+        Decimal("0"),
+    )
+    return f"dowód {rodzaj} faktury {numer}, nabywca {nabywca}, netto {_zaokr(netto)}"
+
+
 def usun_nabycie(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
     """Usuwa nabycie (np. WNT z błędnym numerem albo pomyłkowy zapis), gdy nie ma ono korekt, i zostawia cały
     wiersz w dzienniku (`dane_przed`), żeby zniknięcie dało się ustalić i odtworzyć. Zwraca okres, za który

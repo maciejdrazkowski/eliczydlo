@@ -3,24 +3,31 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 pytest.importorskip("PySide6", reason="test okna VAT-UE wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
+
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui.screens.vat_ue import (  # noqa: E402
     _POL_DOWOD,
     _POL_IMPORT,
+    _POL_ODLICZENIE,
+    _POL_OPIS_NABYCIA,
+    _POL_POZYCJE,
     _POL_STAN,
     _POL_STAWKA,
+    _POL_USUN_NABYCIE,
     _POL_WNT,
     EkranVatUe,
 )
-from eliczydlo.gui.screens.vat_ue import _POL_ODLICZENIE, _POL_POZYCJE, _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from eliczydlo.rejestr_vat import nabycie  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.test_rejestr_vat_nabycie_towarow import _faktura  # noqa: E402
 
@@ -280,3 +287,101 @@ def test_stawka_krajowa_z_okna_zapisuje_wiersz(qtbot, tmp_path, watek_gotowy, po
         "SELECT p.faktura_id, s.stawka_vat FROM stawka_krajowa_pozycji s "
         "JOIN pozycja_faktury_sprzedazy p ON p.id = s.pozycja_faktury_id",
     ) == [(faktura_id, "8")]
+
+
+def _wnt_w_bazie(sciezka_bazy) -> int:
+    """WNT 1000 EUR po 4,30 = 4300,00 zł netto, VAT 23 % = 989,00 zł, zapisany przez usługę tak jak w produkcji."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        oznacz_podmiot(conn)
+        wynik = nabycie.zapisz_wnt(
+            conn,
+            dowod="DE-FV/2026/9",
+            nazwa_dostawcy="Muster GmbH",
+            kraj_dostawcy="DE",
+            nr_vat_dostawcy="DE123456789",
+            data_dostawy=date(2026, 9, 10),
+            data_wystawienia=date(2026, 9, 10),
+            waluta="EUR",
+            kwota=Decimal("1000"),
+            stawka_vat="23",
+            prawo_do_odliczenia="pelne",
+            kurs=Decimal("4.30"),
+            tabela_nbp="173/A/NBP/2026",
+        )
+        return wynik.id
+    finally:
+        conn.close()
+
+
+def _zatwierdz_pytanie(monkeypatch, odpowiedz: QMessageBox.StandardButton) -> list[str]:
+    """Zastępuje dialog potwierdzenia odpowiedzią `odpowiedz` i zwraca listę treści pytań.
+
+    Zapadka testów domyślnie zwraca `No` (bezpiecznik), więc „Tak” trzeba podstawić jawnie."""
+    pytania: list[str] = []
+
+    def atrapa(_okno, _tytul, tresc, *_reszta, **_kw):
+        pytania.append(tresc)
+        return odpowiedz
+
+    monkeypatch.setattr("eliczydlo.gui.screens.vat_ue.QMessageBox.question", atrapa)
+    return pytania
+
+
+def test_kasowanie_nabycia_nie_zmienia_nic(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    """Okno pyta przed skasowaniem nabycia. „Nie” zostawia wiersz i dziennik bez zmian."""
+    cfg, watek = watek_gotowy
+    nabycie_id = _wnt_w_bazie(tmp_path / "test.db")
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    pytania = _zatwierdz_pytanie(monkeypatch, QMessageBox.StandardButton.No)
+
+    ekran._usun_nabycie.pola["nabycie"].setText(str(nabycie_id))
+    ekran._przycisk_usun_nabycie.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_usun_nabycie.isEnabled(), timeout=5000)
+
+    assert len(pytania) == 1
+    assert "DE-FV/2026/9" in pytania[0] and "Muster GmbH" in pytania[0] and "4300.00 zł" in pytania[0]
+    assert ekran._wynik.toPlainText() == "Nic nie zmieniono."
+    assert _wiersze(tmp_path / "test.db", "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow") == [(1,)]
+    assert _wiersze(tmp_path / "test.db", "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_usuniete'") == [(0,)]
+
+
+def test_kasowanie_nabycia_tak_usuwa_wiersz_po_pytaniu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    """„Tak” kasuje dokładnie to nabycie, które okno opisało w pytaniu."""
+    cfg, watek = watek_gotowy
+    nabycie_id = _wnt_w_bazie(tmp_path / "test.db")
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    pytania = _zatwierdz_pytanie(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    ekran._usun_nabycie.pola["nabycie"].setText(str(nabycie_id))
+    with pomost_zadan.czekaj_na(qtbot, _POL_OPIS_NABYCIA, _POL_USUN_NABYCIE, timeout=5000):
+        ekran._przycisk_usun_nabycie.click()
+
+    assert len(pytania) == 1
+    assert "DE-FV/2026/9" in pytania[0] and "Muster GmbH" in pytania[0] and "4300.00 zł" in pytania[0]
+    assert _wiersze(tmp_path / "test.db", "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow") == [(0,)]
+
+
+def test_wycofanie_dowodu_nie_zmienia_nic(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    """Wycofanie dowodu WDT pyta z numerem faktury, nabywcą i netto. „Nie” nie wycofuje dowodu."""
+    cfg, watek = watek_gotowy
+    faktura_id = _faktura_w_bazie(tmp_path / "test.db", nr=1, kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        nabycie.zapisz_dowod(conn, faktura_sprzedazy_id=faktura_id, rodzaj="WDT", data_otrzymania=date(2026, 10, 10), dokument="CMR 1/2026")
+    finally:
+        conn.close()
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    pytania = _zatwierdz_pytanie(monkeypatch, QMessageBox.StandardButton.No)
+
+    ekran._wycofanie_dowodu.pola["faktura"].setText(str(faktura_id))
+    ekran._wycofanie_dowodu.pola["uzasadnienie"].setText("CMR z innej dostawy")
+    ekran._przycisk_wycofanie_dowodu.click()
+    qtbot.waitUntil(lambda: ekran._przycisk_wycofanie_dowodu.isEnabled(), timeout=5000)
+
+    assert len(pytania) == 1
+    assert f"id={faktura_id}" in pytania[0] and "1000.00" in pytania[0]
+    assert _wiersze(tmp_path / "test.db", "SELECT wycofane_dnia FROM dowod_wdt_eksportu") == [(None,)]

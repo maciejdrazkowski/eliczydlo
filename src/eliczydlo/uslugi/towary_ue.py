@@ -367,6 +367,16 @@ def lista_pozycji_wywozu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int)
     return rv_nabycie.opis_pozycji_wywozu(conn, faktura_sprzedazy_id)
 
 
+def opis_nabycia_do_potwierdzenia(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
+    """Opis nabycia przed skasowaniem, o który okno pyta. Tylko odczyt; odmowy i zapis robi `usun_nabycie`."""
+    return rv_nabycie.opis_nabycia_do_potwierdzenia(conn, nabycie_id=nabycie_id)
+
+
+def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
+    """Opis dowodu wywozu przed wycofaniem, o który okno pyta. Tylko odczyt; zapis robi `wycofaj_dowod`."""
+    return rv_nabycie.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+
+
 def zapisz_stawke_krajowa(
     conn: sqlite3.Connection,
     *,

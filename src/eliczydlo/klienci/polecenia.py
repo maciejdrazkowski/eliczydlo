@@ -13205,6 +13205,28 @@ def wycofaj_dowod_ue(
     )
 
 
+def opis_nabycia_do_potwierdzenia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Opis nabycia UE przed skasowaniem, o który pyta okno. Tylko odczyt: kontekst nie zapisuje dziennika."""
+    return uslugi_towary_ue.opis_nabycia_do_potwierdzenia(conn, nabycie_id=nabycie_id)
+
+
+def opis_dowodu_do_potwierdzenia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Opis dowodu wywozu przed wycofaniem, o który pyta okno. Tylko odczyt: kontekst nie zapisuje dziennika."""
+    return uslugi_towary_ue.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=faktura_id)
+
+
 def zapisz_dowod_wdt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

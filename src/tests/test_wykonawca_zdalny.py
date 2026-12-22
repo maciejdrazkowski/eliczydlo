@@ -552,6 +552,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "anuluj_zdarzenie_call_off",
         "ustanie_wylaczenia",
         "korekta_przeksztalcenia",
+        "usun_nabycie_ue",
+        "wycofaj_dowod_ue",
     }
 
 

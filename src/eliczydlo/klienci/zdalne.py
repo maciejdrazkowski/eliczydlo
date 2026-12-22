@@ -132,6 +132,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
         "pozycje_wywozu_ue",
+        # Opis przed skasowaniem nabycia albo wycofaniem dowodu: tylko odczyt, okno pyta przed zapisem.
+        "opis_nabycia_do_potwierdzenia_ue",
+        "opis_dowodu_do_potwierdzenia_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
         # Przejęcia i powroty z numerami do anulowania: okno pokazuje je przed anulowaniem zdarzenia call-off.
@@ -825,6 +828,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wykonaj_ksef_dosylke",
+        "usun_nabycie_ue",
+        "wycofaj_dowod_ue",
         "wykonaj_ksef_identyfikator_zbiorczy",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",

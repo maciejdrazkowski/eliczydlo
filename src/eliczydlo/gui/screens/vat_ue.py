@@ -15,6 +15,7 @@ from typing import cast
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QMessageBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -58,6 +59,8 @@ _POL_KOREKTA_NABYCIA = "vat_ue_korekta_nabycia"
 _POL_WYCOFANIE_NABYCIA = "vat_ue_wycofanie_nabycia"
 _POL_WYCOFANIE_DOWODU = "vat_ue_wycofanie_dowodu"
 _POL_USUN_NABYCIE = "vat_ue_usun_nabycie"
+_POL_OPIS_NABYCIA = "vat_ue_opis_nabycia"
+_POL_OPIS_DOWODU = "vat_ue_opis_dowodu"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
@@ -412,6 +415,9 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
+        # Id i uzasadnienie zapamiętane przed pytaniem: kasuje się dokładnie ten rekord, który opisano.
+        self._oczekujace_id: int | None = None
+        self._oczekujace_uzasadnienie = ""
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -429,6 +435,8 @@ class EkranVatUe(QWidget):
             _POL_WYCOFANIE_NABYCIA,
             _POL_WYCOFANIE_DOWODU,
             _POL_USUN_NABYCIE,
+            _POL_OPIS_NABYCIA,
+            _POL_OPIS_DOWODU,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -601,6 +609,20 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_USUN_NABYCIE:
             self._wynik.setPlainText(f"Nabycie usunięte z okresu {wynik}. Wygeneruj VAT-UE za ten okres ponownie.")
+        elif id_polecenia == _POL_OPIS_NABYCIA:
+            self._potwierdz(
+                f"Usunąć nabycie id={self._oczekujace_id}? Zapis idzie do dziennika, a VAT-UE za okres trzeba "
+                f"wygenerować ponownie: {cast(str, wynik)}.",
+                _POL_USUN_NABYCIE,
+                polecenia.usun_nabycie_ue,
+            )
+        elif id_polecenia == _POL_OPIS_DOWODU:
+            self._potwierdz(
+                f"Wycofać dowód wywozu faktury id={self._oczekujace_id}? Dostawa wróci do stanu bez dowodu: "
+                f"{cast(str, wynik)}.",
+                _POL_WYCOFANIE_DOWODU,
+                polecenia.wycofaj_dowod_ue,
+            )
 
     def ustaw_odliczenie(self) -> None:
         tekst = self._odliczenie_nabycia.pola["nabycie"].text().strip()
@@ -661,13 +683,14 @@ class EkranVatUe(QWidget):
         if not tekst.isdigit():
             self._wynik.setPlainText("Podaj id nabycia (liczbę), które chcesz usunąć.")
             return
+        self._oczekujace_id = int(tekst)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_USUN_NABYCIE,
-            polecenia.usun_nabycie_ue,
-            int(tekst),
-            opis="Usunięcie nabycia z UE",
+            _POL_OPIS_NABYCIA,
+            polecenia.opis_nabycia_do_potwierdzenia_ue,
+            self._oczekujace_id,
+            opis="Opis nabycia przed usunięciem",
         )
 
     def wycofaj_dowod(self) -> None:
@@ -676,14 +699,15 @@ class EkranVatUe(QWidget):
         if not tekst.isdigit():
             self._wynik.setPlainText("Podaj id faktury sprzedaży (liczbę) przed wycofaniem dowodu wywozu.")
             return
+        self._oczekujace_id = int(tekst)
+        self._oczekujace_uzasadnienie = f["uzasadnienie"].text().strip()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_WYCOFANIE_DOWODU,
-            polecenia.wycofaj_dowod_ue,
-            int(tekst),
-            f["uzasadnienie"].text().strip(),
-            opis="Wycofanie dowodu wywozu",
+            _POL_OPIS_DOWODU,
+            polecenia.opis_dowodu_do_potwierdzenia_ue,
+            self._oczekujace_id,
+            opis="Opis dowodu przed wycofaniem",
         )
 
     def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:
@@ -702,13 +726,43 @@ class EkranVatUe(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        self._oczekujace_id = None
         self._ustaw_zajety(False)
         self._wynik.setPlainText(str(wyjatek))
         pokaz_blad_domenowy(self, wyjatek)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._oczekujace_id = None
         self._tabela.setRowCount(0)
         self._wynik.setPlainText("")
+
+    def _potwierdz(self, pytanie: str, id_zapisu: object, polecenie: Callable[..., Any]) -> None:
+        odpowiedz = QMessageBox.question(
+            self,
+            "Potwierdzenie",
+            pytanie,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            self._oczekujace_id = None
+            self._ustaw_zajety(False)
+            self._wynik.setPlainText("Nic nie zmieniono.")
+            return
+        id_rekordu = self._oczekujace_id
+        uzasadnienie = self._oczekujace_uzasadnienie
+        self._oczekujace_id = None
+        if id_rekordu is None:
+            self._ustaw_zajety(False)
+            self._wynik.setPlainText("Nic nie zmieniono: wybór zmienił się w trakcie pytania.")
+            return
+        self._ustaw_zajety(True)
+        if id_zapisu == _POL_WYCOFANIE_DOWODU:
+            self._kontekst.wyslij(
+                self._watek, id_zapisu, polecenie, id_rekordu, uzasadnienie, opis="Wycofanie dowodu wywozu"
+            )
+            return
+        self._kontekst.wyslij(self._watek, id_zapisu, polecenie, id_rekordu, opis="Usunięcie nabycia z UE")
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_stan.setEnabled(not zajety)
