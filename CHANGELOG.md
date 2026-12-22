@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dostawa towaru z art. 17 zapisana w rejestrze: program nie anuluje jej ani nie koryguje na minus. Odmowa przy ujemnym netto mówi wprost, że korektę rejestru VAT i kosztu KPiR wykonuje się ręcznie, a opis w README podaje, czego program nie zrobi.
 - Dostawa towaru z art. 17 zapłacona w całości przed dniem dostawy: program przyjmuje ją po potwierdzeniu zapłaty całości (`--zaplata-calosc`, pole w oknie i na stronie), a obowiązek VAT przypada w dniu zapłaty. Zapłata części przed dostawą nadal jest odmawiana.
 - Storno raportu kasy (RO) wpisuje się w miesiącu stornowanego raportu, nie w miesiącu daty storna, bo korekta JPK dotyczy okresu błędu. Data storna idzie do dziennika, a przy złożonym JPK za ten okres komunikat wskazuje korektę w ciągu 14 dni. Zamknięty miesiąc raportu nie blokuje storna.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.

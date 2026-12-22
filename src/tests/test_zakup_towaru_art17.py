@@ -287,6 +287,15 @@ def test_od_2027_dostawa_niezwolniona_idzie_do_k31_k32(cfg, conn):
     assert _rzad(conn, "SELECT k_31, k_32 FROM rejestr_vat_dostawa_art17") == [("10000.00", "2300.00")]
 
 
+def test_faktura_korygujaca_na_minus_to_odmowa_z_korekta_reczna(cfg, conn):
+    """Program nie wpisuje korekty dostawy na minus, a odmowa mówi, że korektę rejestru i kosztu wykonuje się ręcznie."""
+    _dodaj(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="wykonuje się ręcznie"):
+        _dodaj(cfg, conn, numer_faktury="DE-0002", kwota_netto="-1000,00")
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 1
+
+
 def test_ta_sama_faktura_dwa_razy_to_odmowa(cfg, conn):
     _dodaj(cfg, conn)
 

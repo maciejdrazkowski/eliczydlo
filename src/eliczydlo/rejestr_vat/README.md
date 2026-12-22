@@ -393,6 +393,8 @@ Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art.
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
 
+Zapisanej dostawy program nie anuluje ani nie koryguje: nie ma ani usunięcia, ani faktury korygującej na minus (netto musi być dodatnie). Korektę wiersza K_31/K_32, wiersza K_42/K_43 i kosztu w KPiR wykonuje się ręcznie, a korekta JPK_V7M za okres dostawy składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).
+
 Dostawa z art. 17 wchodzi do limitu zwolnienia z art. 99 ust. 7a jako zdarzenie z art. 99 ust. 7b pkt 3 (`podatki.profil`).
 
 ## Przemieszczenie towarów i magazyn call-off (`rejestr_vat/przemieszczenia.py`)

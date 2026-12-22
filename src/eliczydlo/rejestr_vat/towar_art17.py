@@ -214,7 +214,11 @@ def przygotuj(
             f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN).", kod=_KOD
         )
     if kwota_netto <= 0:
-        raise NieprawidloweDaneError("Kwota netto musi być większa od zera.", kod=_KOD)
+        raise NieprawidloweDaneError(
+            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje ani nie anuluje: "
+            "korektę rejestru VAT i kosztu KPiR po dostawie art. 17 wykonuje się ręcznie.",
+            kod=_KOD,
+        )
     if kwota_vat_obcego != 0:
         raise NieprawidloweDaneError(
             "Faktura z polskim VAT nie jest dostawą z art. 17 ust. 1 pkt 5: dostawca bez siedziby "
