@@ -504,7 +504,8 @@ def _tekst_wykazu(wiersze: tuple[WierszWykazu, ...]) -> str:
     if not lista:
         return "Na dzień zakończenia nie ma składników majątku w ewidencji."
     linie = [
-        f"{w.lp}. {w.nazwa}; nabycie {w.data_nabycia.isoformat()}; wartość początkowa "
+        f"{w.lp}. {w.nazwa}; nabycie {w.data_nabycia.isoformat()}; "
+        f"wydatki na nabycie {formatuj_kwote(w.wydatki)} zł; wartość początkowa "
         f"{formatuj_kwote(w.wartosc_poczatkowa)} zł; metoda {w.metoda_amortyzacji}; "
         f"odpisy {formatuj_kwote(w.suma_odpisow)} zł; w kosztach {formatuj_kwote(w.zaliczone_do_kosztow)} zł"
         for w in lista
