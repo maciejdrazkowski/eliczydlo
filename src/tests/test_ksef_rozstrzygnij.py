@@ -1194,3 +1194,34 @@ def test_automatyczny_wynik_nie_nadpisuje_recznie_zamknietej_proby(cfg, conn, mo
         "SELECT operacja FROM dziennik_zdarzen WHERE operacja LIKE 'faktura_proba_rozstrzygnieta%'"
     ).fetchall()
     assert [w["operacja"] for w in wpisy] == ["faktura_proba_rozstrzygnieta_recznie"]
+
+
+def test_trafienie_bez_numeru_ksef_zostaje_nierozstrzygniete(cfg, conn, monkeypatch):
+    """C322#5. KSeF zna fakturę o naszym numerze i NIP-ie sprzedawcy, ale w metadanych nie ma numeru KSeF.
+    Strażnik `if not nr_ksef` musi zostawić próbę otwartą. Bez niego `str(None)` trafiłby do faktury jako
+    numer KSeF 'None' i status 'przyjeta'. Liczby: jedno zapytanie, zero zapisów w próbie i fakturze."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "seller": {"nip": _NASZ_NIP},
+            }
+        ]
+    ) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert "nie podał jej numeru KSeF" in wynik.powod
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts, nr_ksef FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+    assert proba["nr_ksef"] is None
+    faktura = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)
+    ).fetchone()
+    assert faktura["nr_ksef"] is None
+    assert faktura["status"] != "przyjeta"
