@@ -371,6 +371,40 @@ def test_roz_zly_numer_zaliczki_odmawia_przed_kolejka(klient, csrf_sesji, ustawi
     assert zadania == [("faktura_zaliczkowa", "oczekuje")]
 
 
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@JDG
+def test_roz_z_numerem_zaliczki_i_terminem_zleca_oba_pola(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """R192#3: rozliczenie (ROZ) niesie do zadania listę zaliczek i termin płatności. Zaliczka 1 230,00 zł brutto
+    (1 000,00 zł netto i 230,00 zł VAT). Strona, która gubi któreś z tych pól, przechodziła dotąd bez czerwieni."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki=numer, termin="2026-09-04"
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["rodzaj"] == "ROZ"
+    assert parametry["zaliczki"] == numer
+    assert parametry["termin"] == "2026-09-04"
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_usluga_budowlana_zaznaczona_idzie_do_zadania_jako_prawda(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C139#11: pole wyboru „tak” dochodzi do zadania jako prawda, a nie jako napis. Bez zaznaczenia jest fałsz
+    (`test_zal_zleca_zadanie_jeden_raz_na_token`)."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", usluga_budowlana="tak")
+
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=dane).status_code == 200
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["pola"]["usluga_budowlana"] is True
+
+
 @JDG
 def test_wykonanie_zamowienia_oplaconego_w_calosci_daje_przychod_w_dniu_wykonania(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
