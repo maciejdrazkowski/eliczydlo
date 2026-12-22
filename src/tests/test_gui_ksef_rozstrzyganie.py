@@ -127,9 +127,9 @@ def _zasiej_otwarta_probe(
     szkic = numeracja.zarezerwuj_numer(conn, rok)
     conn.execute(
         "UPDATE faktura_sprzedazy SET nabywca_nazwa = 'Gmina Testowa', "
-        "nabywca_nip = ?, tryb_vat = 'zwolniony_113', brutto = '1000.00', "
+        "nabywca_nip = ?, sprzedawca_nip = ?, tryb_vat = 'zwolniony_113', brutto = '1000.00', "
         "status = 'robocza' WHERE id = ?",
-        (_NABYWCA_NIP, szkic.id),
+        (_NABYWCA_NIP, _FIRMA_NIP, szkic.id),
     )
     kursor = conn.execute(
         "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts, szczegoly) "
