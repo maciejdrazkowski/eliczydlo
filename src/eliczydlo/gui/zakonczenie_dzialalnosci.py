@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDateEdit,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
@@ -281,16 +282,29 @@ class SekcjaZakonczenia(QGroupBox):
 
 
 class SekcjaPrzeksztalcenia(QGroupBox):
-    """Blok „Przekształcenie w spółkę” pod remanentami. Stan (data wpisu do KRS z bazy i skutki)
-    czyta się przy każdym odświeżeniu. Wykaz i spis są tylko w bazie JDG, bo tam je liczy usługa."""
+    """Blok „Przekształcenie w spółkę”: na Remanentach (baza JDG) i na Skrzynce (baza spółki).
+    Stan (data wpisu do KRS z bazy i skutki) czyta się przy każdym odświeżeniu. Wykaz i spis są
+    tylko w bazie JDG, bo tam je liczy usługa. `miejsce` odróżnia zlecenia obu ekranów."""
 
-    def __init__(self, kontekst, watek: WatekBazy, parent: QWidget | None = None) -> None:
+    #: Wpis zapisany w bazie. Ekran, w którym siedzi sekcja, przelicza wtedy swoje dane, bo sekcja
+    #: nie wie, co jeszcze pokazuje ten ekran.
+    zapisano = Signal()
+
+    def __init__(
+        self, kontekst, watek: WatekBazy, parent: QWidget | None = None, *, miejsce: str
+    ) -> None:
         super().__init__("Przekształcenie w spółkę", parent)
         self._kontekst = kontekst
         self._watek = watek
+        self._miejsce = miejsce
         self._stan: StanPrzeksztalcenia | None = None
 
         uklad = QVBoxLayout(self)
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad oknem, potem odśwież ten ekran.",
+            parent=self,
+        )
+        uklad.addWidget(self._banner_polaczenia)
         self._opis = QLabel("Wczytywanie stanu przekształcenia…")
         self._opis.setWordWrap(True)
         uklad.addWidget(self._opis)
@@ -308,15 +322,21 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._przycisk_wykaz.clicked.connect(self._pokaz_wykaz)
         self._przycisk_spis.clicked.connect(self._zapisz_spis)
 
-        for id_polecenia in _IDY_PRZ:
+        self._idy = tuple(self._id(pole) for pole in _IDY_PRZ)
+        for id_polecenia in self._idy:
             watek.router_bledow.zarejestruj(id_polecenia, self._blad)
         self._ustaw_przyciski(zajety=True)
+
+    def _id(self, pole: str) -> tuple[str, str]:
+        """Identyfikator zlecenia tej sekcji. Router przyjmuje jednego właściciela na `id`, a każdy
+        ekran ma własną sekcję."""
+        return (self._miejsce, pole)
 
     # --- stan i blokady ---
 
     def odswiez(self) -> None:
         self._ustaw_przyciski(zajety=True)
-        self._kontekst.wyslij(self._watek, _POL_PRZ_STAN, polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
+        self._kontekst.wyslij(self._watek, self._id(_POL_PRZ_STAN), polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
 
     def _ustaw_przyciski(self, zajety: bool) -> None:
         stan = self._stan
@@ -334,6 +354,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
 
     def _pokaz_stan(self, stan: StanPrzeksztalcenia) -> None:
         self._stan = stan
+        self._banner_polaczenia.hide()
         if stan.data_wpisu is None:
             self._opis.setText(
                 "Brak wpisu przekształcenia w bazie. Zapis daty wpisuje ją do dziennika zdarzeń; "
@@ -366,7 +387,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._ustaw_przyciski(zajety=True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_PRZ_ZAPISZ,
+            self._id(_POL_PRZ_ZAPISZ),
             polecenia.zapisz_przeksztalcenia,
             dzien,
             opis=f"Wpis przekształcenia {dzien.isoformat()}.",
@@ -390,7 +411,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._ustaw_przyciski(zajety=True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_PRZ_SPIS,
+            self._id(_POL_PRZ_SPIS),
             polecenia.zapisz_spis_przeksztalcenia,
             wiersze,
             spis_pusty=pusty,
@@ -401,7 +422,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._ustaw_przyciski(zajety=True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_PRZ_WYKAZ,
+            self._id(_POL_PRZ_WYKAZ),
             polecenia.pobierz_wykaz_przeksztalcenia,
             opis="Wykaz składników majątku na dzień wpisu przekształcenia.",
         )
@@ -409,16 +430,16 @@ class SekcjaPrzeksztalcenia(QGroupBox):
     # --- wyniki ---
 
     def obsluguje(self, id_polecenia: object) -> bool:
-        return id_polecenia in _IDY_PRZ
+        return id_polecenia in self._idy
 
     def wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia == _POL_PRZ_STAN:
+        if id_polecenia == self._id(_POL_PRZ_STAN):
             assert isinstance(wynik, StanPrzeksztalcenia)
             self._pokaz_stan(wynik)
             return
-        if id_polecenia == _POL_PRZ_ZAPISZ:
+        if id_polecenia == self._id(_POL_PRZ_ZAPISZ):
             assert isinstance(wynik, WynikPrzeksztalcenia)
             QMessageBox.information(
                 self,
@@ -426,7 +447,8 @@ class SekcjaPrzeksztalcenia(QGroupBox):
                 f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku zdarzeń.\n\n"
                 + "\n".join(wynik.konsekwencje),
             )
-        elif id_polecenia == _POL_PRZ_SPIS:
+            self.zapisano.emit()
+        elif id_polecenia == self._id(_POL_PRZ_SPIS):
             assert isinstance(wynik, WynikSpisu)
             QMessageBox.information(
                 self,
@@ -435,13 +457,20 @@ class SekcjaPrzeksztalcenia(QGroupBox):
                 f"Wartość: {formatuj_kwote(wynik.wartosc)} zł. "
                 f"Podatek należny VAT: {formatuj_kwote(wynik.podatek_vat)} zł.",
             )
-        elif id_polecenia == _POL_PRZ_WYKAZ:
+        elif id_polecenia == self._id(_POL_PRZ_WYKAZ):
             assert isinstance(wynik, tuple)
             QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
-        self._kontekst.wyslij(self._watek, _POL_PRZ_STAN, polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
+        self._kontekst.wyslij(self._watek, self._id(_POL_PRZ_STAN), polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Odczyt stanu bez połączenia nie jest czynnością użytkownika: stan jest na serwerze, więc
+        # sekcja mówi o tym sama, bez okna błędu przy każdym odświeżeniu ekranu.
+        if id_polecenia == self._id(_POL_PRZ_STAN) and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            self._stan = None
+            self._opis.setText("Stan przekształcenia jest na serwerze, a okno pracuje bez połączenia.")
+            self._ustaw_przyciski(zajety=False)
             return
         self._ustaw_przyciski(zajety=False)
         pokaz_blad_domenowy(self, wyjatek)
