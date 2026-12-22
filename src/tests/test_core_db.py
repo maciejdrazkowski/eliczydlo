@@ -332,6 +332,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
         "0439_naleznosc_od_uczestnika_ppk",
+        "0452_udzial_pojazdu_nabycia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1160,6 +1161,29 @@ def test_migracja_0356_zachowuje_srodek_trwaly_z_0321(tmp_path):
 
     assert conn.execute("SELECT okres, srodek_trwaly FROM rejestr_vat_nabycie_towarow").fetchall() == [
         ("2026-03", 1)
+    ]
+
+
+def test_udzial_pojazdu_nabycia_zostaje_po_przebudowie_tabeli_w_0356(tmp_path):
+    """0356 przebudowuje `rejestr_vat_nabycie_towarow` ze stałą listą kolumn, więc `udzial_pojazdu` musi powstać po niej.
+    Stary wiersz z częściowym prawem dostaje 'nieznany', wiersz z pełnym prawem zostaje bez udziału."""
+    conn = _baza_przed_0356(tmp_path)
+    for dowod, prawo, proporcja in (("IMP/1", "czesciowe", "0.5"), ("IMP/2", "pelne", None)):
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+            "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+            "prawo_do_odliczenia, proporcja_odliczenia) "
+            "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', ?, '2026-03-02', '2026-03-02', 'PLN', "
+            "'1000.00', '1000.00', '23', '230.00', ?, ?)",
+            (dowod, prawo, proporcja),
+        )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT dowod, udzial_pojazdu FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+        ("IMP/1", "nieznany"),
+        ("IMP/2", None),
     ]
 
 

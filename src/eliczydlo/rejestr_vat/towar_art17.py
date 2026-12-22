@@ -378,6 +378,7 @@ def zasilanie(
     *,
     srodek_trwaly: bool,
     podstawa_czesciowego: rv.PodstawaCzesciowego | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> tuple[int, int]:
     """Wpisuje dostawę z faktury art. 17 po obu stronach rejestru VAT jednym zapisem:
     `rejestr_vat_dostawa_art17` (K_31/K_32) i `rejestr_vat_zakup` (K_42/K_43 albo, dla środka
@@ -431,8 +432,8 @@ def zasilanie(
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
                 prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kurs_vat,
-                tabela_vat, {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                tabela_vat, {kol_netto}, {kol_vat}, udzial_pojazdu
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -450,6 +451,7 @@ def zasilanie(
                 f["tabela_vat"],
                 None if prawo == "brak" else podstawa,
                 None if vat_do_odliczenia is None else str(_zaokr(vat_do_odliczenia)),
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
             ),
         )
         return wymagany_lastrowid(cur_sprzedaz), wymagany_lastrowid(cur_zakup)

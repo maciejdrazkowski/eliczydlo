@@ -21920,7 +21920,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         choices=["tak", "nie", "czesciowe"],
         default=None,
-        help="czy przysługiwało pełne prawo do odliczenia VAT z nabycia (czesciowe odmawia); wymagane poza usługą",
+        help="czy przysługiwało prawo do odliczenia VAT z nabycia (czesciowe: VAT od całej ceny, jak pełne); wymagane poza usługą",
     )
     wewnetrzny_parser.add_argument(
         "--ewidencja",
@@ -22131,7 +22131,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
-        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (udział z rejestru, dziś połowa VAT, razy proporcja art. 90, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
     nabycie_wnt_parser.add_argument(
@@ -22157,7 +22157,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
-        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (udział z rejestru, dziś połowa VAT, razy proporcja art. 90, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
     nabycie_import_parser.add_argument(
