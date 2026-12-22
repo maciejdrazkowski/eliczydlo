@@ -305,7 +305,7 @@ def test_mdr_otrzymano_dwa_kolejne_zapisy_z_innymi_danymi(klient, konto, csrf_se
         data={"csrf": csrf_sesji, "token_operacji": token_2, "wpis_id": "2", "data_otrzymania": "2027-05-12"},
     )
     assert odp_2.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 2." in odp_2.text
-    assert "wcześniejszego wysyłania" not in odp_2.text
+    assert "nic nie zapisano drugi raz" not in odp_2.text
     assert wiersze(ustawienia, "SELECT id, otrzymano FROM mdr_informacja ORDER BY id") == [
         (1, "2027-05-10"), (2, "2027-05-12"),
     ]

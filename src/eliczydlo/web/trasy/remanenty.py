@@ -446,7 +446,14 @@ def zapisz(
                 f"Ciągłość z remanentem końcowym roku poprzedniego: {ciaglosc}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"remanent_{rodzaj}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"remanent_{rodzaj}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Remanent {_RODZAJE[rodzaj]} {rok_i}")
         # Po odmowie formularz wraca z wpisanymi wierszami, tak jak w podglądzie, a nie pusty.
         wpisany = (
@@ -548,7 +555,14 @@ def zakonczenie_data(
                 f"{blok}. " + " ".join(wynik.konsekwencje)
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dzialalnosc_zakonczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "dzialalnosc_zakonczenie",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Zakończenie działalności")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
 
@@ -576,7 +590,14 @@ def przeksztalcenie_data(
                 + " ".join(wynik.konsekwencje)
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_zapis", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "przeksztalcenie_zapis",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Wpis przekształcenia")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
 
@@ -605,7 +626,14 @@ def przeksztalcenie_korekta(
                 f"na {wynik.data_wpisu.isoformat()}. " + " ".join(wynik.konsekwencje)
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_korekta", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "przeksztalcenie_korekta",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Korekta wpisu przekształcenia")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
 
@@ -633,7 +661,14 @@ def przeksztalcenie_spis(
                 f"wartość {kwota(wynik.wartosc)}, podatek należny VAT {kwota(wynik.podatek_vat)}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "spis_przeksztalcenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "spis_przeksztalcenia",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień przekształcenia")
         wpisany = {"przeksztalcenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
         return _strona(
@@ -664,7 +699,14 @@ def zakonczenie_spis(
                 f"wartość {kwota(wynik.wartosc)}, podatek należny VAT {kwota(wynik.podatek_vat)}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "spis_zakonczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "spis_zakonczenia",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień zakończenia")
         wpisany = {"zakonczenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
         return _strona(

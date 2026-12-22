@@ -259,6 +259,23 @@ def test_cli_jpk_v7k_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
 def _wysylka_z_p51(conn, tabela: str, okres: str, p51: str) -> None:
     """Przyjęty plik wysłany przez program z P_51 = `p51`. Wpis `_zloz` jest z 20.11, a wysyłka z 25.11, więc złożenie
     poza programem nie jest po wysyłce i nadpłata jest znana. Korekta ma P_51 0 zł (zakup daje naliczony)."""
+    # Wysyłka idzie po wygenerowaniu deklaracji, więc `okres` wskazuje na jej wiersz (klucz obcy). Program kopiuje
+    # P_51 deklaracji do wysyłki, a korekta i tak nadpisuje deklarację (UPSERT), więc reszta kwot tu nie wchodzi.
+    if tabela == "jpk_v7m_wysylka":
+        conn.execute(
+            "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+            "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+            "VALUES (?, 'JPK_V7M.xml', '0.00', '0.00', '0.00', ?, '0.00', '0.00')",
+            (okres, p51),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, "
+            "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, "
+            "p_62_do_przeniesienia) "
+            "VALUES (?, 1, 'JPK_V7K.xml', '0.00', '0.00', '0.00', ?, '0.00', '0.00')",
+            (okres, p51),
+        )
     conn.execute(
         f"INSERT INTO {tabela} (okres, tryb_autoryzacji, srodowisko, status, p_51_do_zaplaty, wyslano_ts) "
         "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone', ?, '2026-11-25 10:00:00')",

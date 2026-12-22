@@ -82,5 +82,8 @@ def zakoncz_kontrole(
             )
             return {"tekst": f"Kontrola miesiąca {okres} oznaczona jako zakończona (wpis w dzienniku zdarzeń)."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"kontrola:{okres}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"kontrola:{okres}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_wyniku(request, "Kontrola miesiąca", wynik, stan)

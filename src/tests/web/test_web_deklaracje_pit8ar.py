@@ -77,6 +77,26 @@ def test_usun_pit8ar_kasuje_reczny_wpis_w_bazie(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
 
 
+@pokrywa_mutacje("usun_przychod_pit8ar")
+def test_usun_pit8ar_po_odmowie_poprawiony_wiersz_z_tym_samym_tokenem_kasuje_wpis(klient, konto, csrf_sesji, ustawienia):
+    """Pusty numer wiersza to odmowa przed usunięciem, więc ten sam token wykonuje poprawione usunięcie. Ponowne
+    wysłanie tych samych danych nie kasuje drugi raz i nie dopisuje drugiego wpisu dziennika."""
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+    token = TOKEN + "usun-po-odmowie"
+
+    odmowa = _post(klient, csrf_sesji, "/pit8ar/usun", token=token, rok="2025", wiersz="", miesiac="3")
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
+
+    poprawka = _post(klient, csrf_sesji, "/pit8ar/usun", token=token, rok="2025", wiersz="17", miesiac="3")
+    assert "Usunięto ręczny wpis PIT-8AR za 2025 r.: wiersz 17, miesiąc 3." in tekst_widoczny(poprawka.text), poprawka.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+
+    _post(klient, csrf_sesji, "/pit8ar/usun", token=token, rok="2025", wiersz="17", miesiac="3")
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert liczba_dziennika(ustawienia, "pit8ar_przychod_usuniecie") == 1
+
+
 @pokrywa_mutacje("wpisz_przychod_pit8ar")
 def test_wpis_pit8ar_po_zapisie_odswieza_widok(
     klient, konto, csrf_sesji, ustawienia

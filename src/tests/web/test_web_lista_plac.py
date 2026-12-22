@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core import db
+from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.formaty import kwota_do_przelewu
 from eliczydlo.kpir import model as kpir_model
 from tests.conftest import czas_pracy_tak, kontekst_testowy
@@ -536,6 +537,42 @@ def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto,
     assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
 
 
+@pokrywa_mutacje("zaksieguj_liste_plac")
+def test_zaksieguj_po_odmowie_poprawiony_identyfikator_z_tym_samym_tokenem_zapisuje_wpis(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty identyfikator listy to odmowa przed księgowaniem, więc ten sam token wykonuje poprawione zaksięgowanie.
+    Ponowne wysłanie tych samych danych nie dopisuje drugiego wpisu KPiR."""
+    # Księgowanie listy wymaga remanentu początkowego roku (pozycja 1 księgi). Remanent zerowy jest dopuszczalny.
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(
+        f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
+    )
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "zk-po-odmowie"}
+
+    odmowa = klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": ""})
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT kpir_wpis_pracownikow_id FROM lista_plac WHERE id = ?", (lista_id,)) == [
+        (None,)
+    ]
+
+    poprawka = klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": str(lista_id)})
+    assert "Zaksięgowano listę płac" in poprawka.text, poprawka.text
+    wpisy = wiersze(
+        ustawienia,
+        "SELECT k.data_zdarzenia, k.kol14_wynagrodzenia FROM lista_plac AS l "
+        "JOIN kpir_wpis AS k ON k.id = l.kpir_wpis_pracownikow_id WHERE l.id = ?",
+        (lista_id,),
+    )
+    assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
+    przed = wiersze(ustawienia, "SELECT COUNT(*) FROM kpir_wpis")
+
+    klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": str(lista_id)})
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM kpir_wpis") == przed
+
+
 def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
     odp = klient.post(
         f"{URL}/zatwierdz",
@@ -753,3 +790,57 @@ def test_przycisk_zaksiegowania_nazywa_zatwierdzona_liste_numerem_i_miesiacem(kl
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert "Zaksięguj listę nr 11/2026 za 2026-11" in odp.text
+
+
+def _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id: int) -> None:
+    """Pozycja sprzed migracji 0343 ma `autorskie` = 0, a KUP z praw autorskich zostaje (liczył się przy naliczeniu)."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute("UPDATE pozycja_listy_plac SET autorskie = '0' WHERE id = ?", (pozycja_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("ustaw_autorskie_pozycji_listy_plac")
+def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto(klient, konto, csrf_sesji, ustawienia):
+    """Pozycja 6000,00 z KUP twórcy, brutto z praw autorskich zerowane jak po migracji 0343. Ponad brutto pozycji
+    (7000,00) to odmowa bez śladu; 1000,00 zapisuje się w `autorskie` i w dzienniku z dawną wartością zero."""
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id)
+
+    odp = klient.post(
+        f"{URL}/pozycja-autorskie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa1", "pozycja_id": str(pozycja_id), "kwota": "7000,00"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "jest większe od brutto pozycji" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("0",)]
+
+    odp = klient.post(
+        f"{URL}/pozycja-autorskie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa2", "pozycja_id": str(pozycja_id), "kwota": "1000,00"},
+    )
+    assert "Wpisano brutto z praw autorskich" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("1000.00",)]
+    assert wiersze(
+        ustawienia,
+        "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
+        "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'",
+    ) == [("0", "1000.00")]

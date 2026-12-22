@@ -15,7 +15,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import profil as podatki_profil
@@ -29,11 +29,65 @@ from eliczydlo.uslugi.wejscie import operacja
 @dataclass(frozen=True)
 class DaneKartoteki:
     """Odczyt kartoteki dla okna i strony: wiersze okresów i status na dziś z tej samej
-    usługi, co CLI `vat-spolki lista`. `wiersze` to (od, do albo "nadal", status)."""
+    usługi, co CLI `vat-spolki lista`. `wiersze` to (od, do albo "nadal", status, częstotliwość
+    JPK, metoda kasowa), wszystko jako napisy. Dla statusu innego niż czynny oba ostatnie to "—"
+    (pola są puste z zasady), a "brak odpowiedzi" to wiersz sprzed migracji 0480."""
 
-    wiersze: tuple[tuple[str, str, str], ...]
+    wiersze: tuple[tuple[str, str, str, str, str], ...]
     status_na_dzien: str
     zrodlo: str
+
+
+_ETYKIETA_CZESTOTLIWOSCI = {"miesieczna": "miesięczna", "kwartalna": "kwartalna"}
+
+
+def _jpk_i_metoda_tekst(okres: podatki_status_vat.OkresVat) -> tuple[str, str]:
+    """Napisy kolumn JPK i metody kasowej dla okna, strony i CLI. Brak odpowiedzi nie jest „nie”."""
+    if okres.status_vat != "czynny":
+        return "—", "—"
+    if okres.czestotliwosc_jpk is None:
+        czestotliwosc = "brak odpowiedzi"
+    else:
+        czestotliwosc = _ETYKIETA_CZESTOTLIWOSCI[okres.czestotliwosc_jpk]
+    return czestotliwosc, podatki_profil.etykieta_metody_kasowej(okres.metoda_kasowa)
+
+
+def _sprawdz_jpk(status_vat: str, czestotliwosc_jpk: str | None, metoda_kasowa: bool | None) -> None:
+    """Częstotliwość JPK i odpowiedź o metodę kasową według statusu VAT.
+
+    Przy statusie czynnym obie są wymagane. Kwartalna i metoda kasowa mają te same warunki co
+    w profilu JDG (`sprawdz_metode_kasowa_profilu`, art. 21 ust. 1 i art. 99 ust. 2 ustawy o VAT).
+    Przy innym statusie obie są puste: metoda nie dotyczy podmiotu, który nie jest czynnym podatnikiem."""
+    if status_vat not in podatki_status_vat.STATUSY_VAT_SPOLKI:
+        return  # nieznany status odrzuci kartoteka, z właściwym komunikatem
+    if status_vat != "czynny":
+        if czestotliwosc_jpk is not None or metoda_kasowa is not None:
+            raise NieprawidloweDaneError(
+                f"Status VAT „{status_vat}” nie ma częstotliwości JPK ani metody kasowej: "
+                "te pola zostają puste.",
+                kod="podatki.status_vat_spolki",
+            )
+        return
+    if czestotliwosc_jpk is None:
+        raise NieprawidloweDaneError(
+            "Status czynny wymaga częstotliwości JPK: podaj --czestotliwosc-jpk miesieczna albo kwartalna.",
+            kod="podatki.status_vat_spolki",
+        )
+    if czestotliwosc_jpk not in podatki_profil.CZESTOTLIWOSCI_JPK:
+        raise NieprawidloweDaneError(
+            f"Częstotliwość JPK „{czestotliwosc_jpk}” jest nieznana. Dopuszczalne: "
+            + ", ".join(podatki_profil.CZESTOTLIWOSCI_JPK) + ".",
+            kod="podatki.status_vat_spolki",
+        )
+    if metoda_kasowa is None:
+        raise NieprawidloweDaneError(
+            "Status czynny wymaga odpowiedzi o metodę kasową (art. 21 ust. 1 ustawy o VAT): "
+            "podaj --metoda-kasowa tak albo nie.",
+            kod="podatki.status_vat_spolki",
+        )
+    podatki_profil.sprawdz_metode_kasowa_profilu(
+        status_vat=status_vat, czestotliwosc_jpk=czestotliwosc_jpk, metoda_kasowa=metoda_kasowa
+    )
 
 
 def ustal(
@@ -44,16 +98,21 @@ def ustal(
     obowiazuje_od: date,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> int:
     """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`.
-    Odmawia JDG przed zapisem."""
+    Odmawia JDG przed zapisem, a brakującej odpowiedzi przed zapisem."""
     wymagaj_ksiegi_handlowe(cfg)
+    _sprawdz_jpk(status_vat, czestotliwosc_jpk, metoda_kasowa)
     with operacja(conn, kontekst):
         return podatki_status_vat.ustal_spolki(
             conn,
             obowiazuje_od=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            metoda_kasowa=metoda_kasowa,
         )
 
 
@@ -66,6 +125,8 @@ def popraw(
     status_vat: str,
     podstawa: str,
     powod: str,
+    czestotliwosc_jpk: str | None = None,
+    metoda_kasowa: bool | None = None,
     nowy_od: date | None = None,
 ) -> int:
     """Poprawia status i podstawę wpisu kartoteki, którego okres zaczyna się `obowiazuje_od`.
@@ -74,6 +135,7 @@ def popraw(
     Odmawia okresu rozliczonego: tak samo jak wiersz rejestru VAT, okres, który niesie złożony
     JPK za swój miesiąc albo późniejszy, zmienia się tylko poza programem. Odmowa jest przed zapisem."""
     wymagaj_ksiegi_handlowe(cfg)
+    _sprawdz_jpk(status_vat, czestotliwosc_jpk, metoda_kasowa)
     with operacja(conn, kontekst):
         poczatek = obowiazuje_od if nowy_od is None else min(obowiazuje_od, nowy_od)
         for okres in podatki_status_vat.kartoteka_spolki(conn):
@@ -92,6 +154,8 @@ def popraw(
             obowiazuje_od=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            metoda_kasowa=metoda_kasowa,
             powod=powod,
             nowy_od=nowy_od,
         )
@@ -122,6 +186,7 @@ def dane(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> DaneK
                 okres.obowiazuje_od.isoformat(),
                 "nadal" if okres.obowiazuje_do is None else okres.obowiazuje_do.isoformat(),
                 okres.status_vat,
+                *_jpk_i_metoda_tekst(okres),
             )
             for okres in okresy
         ),

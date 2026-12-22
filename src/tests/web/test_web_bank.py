@@ -181,7 +181,7 @@ def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_se
     """Pozycja bez propozycji idzie do ręcznego rozstrzygnięcia. Jej wykaz jest w odpowiedzi, a widok się nie
     przeładowuje (`HX-Refresh` zgubiłby wykaz), tylko zostaje odsyłacz „Odśwież widok” do tego okresu."""
     _rachunek_pl0(baza_ksiegowa)
-    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
     odp = klient.post(
         "/bank/dopasuj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN},
@@ -192,6 +192,10 @@ def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_se
     assert "nikt nie wie za co fala4" in odp.text
     assert "HX-Refresh" not in odp.headers
     assert f'href="/bank?okres={OKRES}"' in odp.text
+    # Skutek w bazie: pozycja bez propozycji nie dostaje faktury, zostaje do rozstrzygnięcia.
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] is None
 
 
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
@@ -499,6 +503,35 @@ def test_upload_csv_bez_rachunku_odmawia_i_nie_zostawia_kopii(klient, csrf_sesji
     assert "komunikat-blad" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 0
     assert _wyciagi(ustawienia) == []
+
+
+CSV_WYCIAG_DRUGI = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-02;2026-09-02;Zaplata FV/2026/2;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF002\n"
+).encode("utf-8")
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
+def test_upload_csv_ten_sam_token_i_inny_wyciag_to_drugi_import(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Skrót danych wiąże wynik z plikiem: ten sam token z innym wyciągiem to kolejny import, a nie powtórka."""
+    _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    drugi = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG_DRUGI, rachunek=RACHUNEK_WLASNY_CSV)
+    assert drugi.status_code == 200, drugi.text
+    assert "zaimportowane 1" in drugi.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 2
+    assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv", "wyciag_2.csv"]
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
+def test_upload_csv_ten_sam_token_i_ten_sam_plik_to_powtorka(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    pierwszy = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    assert "zaimportowane 1" in pierwszy.text
+    powtorka = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    assert "nie został wykonany drugi raz" in powtorka.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 1
+    assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv"]
 
 
 @pokrywa_mutacje("importuj_mt940_z_bajtow", "importuj_mt940_wyciagu")

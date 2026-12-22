@@ -3675,7 +3675,8 @@ def ustal_okres_wplaty_cit(
 
 def usun_wplate(
     cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
+    """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
 
 
@@ -3749,9 +3750,12 @@ def ustal_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
 ) -> int:
     """„Zapisz status VAT spółki” z okna i strony: ta sama usługa co CLI
-    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza."""
+    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza, a odpowiedzi
+    o częstotliwość i metodę kasową jako wartości (`None` to brak odpowiedzi)."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3766,6 +3770,8 @@ def ustal_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -3777,6 +3783,8 @@ def popraw_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
     powod: str,
     nowy_od_tekst: str = "",
 ) -> int:
@@ -3805,6 +3813,8 @@ def popraw_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
         powod=powod,
         nowy_od=nowy_od,
     )
@@ -6683,19 +6693,21 @@ def rozlicz_rozrachunek(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
-    rozrachunek_id: int,
-    zapis_id: int,
+    rozrachunek_id: int | str,
+    zapis_id: int | str,
     kwota: str | None = None,
     wyciag_pozycja_id: int | None = None,
 ) -> int:
-    """Ręczne rozliczenie rozrachunku zapisem (`ksiegi rozrachunki rozlicz`, okno i strona).
-    `kwota=None` znaczy „ile się da", jak w usłudze. Zwraca id rozliczenia."""
+    """Ręczne rozliczenie rozrachunku zapisem wpłaty, kompensaty albo gotówki (`ksiegi rozrachunki rozlicz`,
+    okno Bank i dziennika, strona). Numery z formularza przychodzą napisami; napis, który nie jest liczbą, to
+    odmowa. `kwota` pusta albo `None` znaczy „ile się da”: mniejszą z reszty rozrachunku i reszty zapisu, jak
+    w usłudze. Zwraca id rozliczenia."""
     return uslugi_ksiegi.rozlicz_rozrachunek(
         conn,
         kontekst=kontekst,
-        rozrachunek_id=rozrachunek_id,
-        zapis_id=zapis_id,
-        kwota=None if kwota is None else parsuj_kwote(kwota),
+        rozrachunek_id=_liczba_ksiegi(str(rozrachunek_id), "rozrachunek"),
+        zapis_id=_liczba_ksiegi(str(zapis_id), "zapis"),
+        kwota=None if kwota is None or not kwota.strip() else parsuj_kwote(kwota),
         wyciag_pozycja_id=wyciag_pozycja_id,
     )
 
@@ -6705,11 +6717,14 @@ def cofnij_rozliczenie(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
-    rozliczenie_id: int,
+    rozliczenie_id: int | str,
 ) -> None:
-    """Cofnięcie powiązania rozliczenia (`ksiegi rozrachunki cofnij`, okno i strona).
-    Nie rusza zapisów, tylko usuwa wskazane powiązanie."""
-    uslugi_ksiegi.cofnij_rozliczenie(conn, kontekst=kontekst, rozliczenie_id=rozliczenie_id)
+    """Cofnięcie powiązania rozliczenia (`ksiegi rozrachunki cofnij`, okno Bank i dziennika, strona). Numer z
+    formularza przychodzi napisem. Nie rusza zapisów, tylko usuwa wskazane powiązanie; rozrachunek znowu jest
+    otwarty."""
+    uslugi_ksiegi.cofnij_rozliczenie(
+        conn, kontekst=kontekst, rozliczenie_id=_liczba_ksiegi(str(rozliczenie_id), "rozliczenie")
+    )
 
 
 def ksieguj_ruch_zaliczki_z_wyciagu(
@@ -7442,6 +7457,20 @@ def ustaw_rodzaj_pozycji_listy_plac(
 ) -> None:
     """Wpisuje rodzaj umowy pozycji sprzed migracji 0343: ta sama funkcja co CLI `place lista pozycja-rodzaj`, okno i strona."""
     uslugi_place.ustaw_rodzaj_pozycji_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, rodzaj=rodzaj)
+
+
+def ustaw_autorskie_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    kwota_tekst: str,
+) -> None:
+    """Wpisuje brutto z praw autorskich pozycji: ta sama funkcja co CLI `place lista pozycja-autorskie`, okno i strona."""
+    uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, kwota_tekst=kwota_tekst
+    )
 
 
 def usun_liste_plac(
@@ -8608,11 +8637,11 @@ def odrzuc_propozycje_bankowa(
 
 def cofnij_decyzje_propozycji_bankowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Mutacja — `uslugi.bank.cofnij_decyzje_propozycji`: cofa zatwierdzenie
     albo odrzucenie. Wpłatę utworzoną przez zatwierdzenie usuwa, wpłatę tylko
-    dowiązaną odpina; pozycja wraca do nierozliczonych."""
-    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
+    dowiązaną odpina; pozycja wraca do nierozliczonych. Zwraca zdanie o nkup, jeśli usunięcie wpłat je ma."""
+    return uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def rozstrzygnij_rozjazd_salda_bankowy(
@@ -10498,6 +10527,124 @@ def ustal_stawke_amortyzacji_bilansowej(
 
 
 @dataclass(frozen=True)
+class RozliczenieRozrachunku:
+    id: int
+    zapis_id: int
+    kwota: str
+    #: Pusty napis: rozliczenie bez dowodu z wyciągu (kompensata, gotówka, storno).
+    wyciag_pozycja_id: str
+
+
+@dataclass(frozen=True)
+class WierszRozrachunku:
+    id: int
+    zapis_id: int
+    #: Numer w dzienniku okresu; `None` dla zapisu z bilansu otwarcia.
+    numer_dekretu: int | None
+    konto: str
+    nip: str
+    rodzaj: str
+    termin: str
+    kwota: str
+    rozliczono: str
+    pozostalo: str
+    opis: str
+    rozliczenia: tuple[RozliczenieRozrachunku, ...]
+
+
+@dataclass(frozen=True)
+class WierszZapisuDoRozliczenia:
+    id: int
+    konto: str
+    strona: str
+    data_operacji: str
+    kwota: str
+    wolne: str
+    opis: str
+
+
+def lista_rozrachunkow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszRozrachunku, ...]:
+    """Rozrachunki ksiąg handlowych z ich rozliczeniami jako wiersze napisowe dla dziennika ksiąg (okno i strona).
+    Te same dane co `rozrachunki_lista` i `rozliczenia_rozrachunku`, które woła CLI. Każde rozliczenie ma
+    identyfikator, którym cofa się je przez `cofnij_rozliczenie`. Czysty odczyt."""
+    return tuple(
+        WierszRozrachunku(
+            id=r.id,
+            zapis_id=r.zapis_id,
+            numer_dekretu=r.numer_dekretu,
+            konto=r.konto_numer,
+            nip=r.kontrahent_nip,
+            rodzaj=r.rodzaj,
+            termin=r.termin.isoformat(),
+            kwota=str(r.kwota),
+            rozliczono=str(r.rozliczono),
+            pozostalo=str(r.pozostalo),
+            opis=r.opis,
+            rozliczenia=tuple(
+                RozliczenieRozrachunku(
+                    id=z.id,
+                    zapis_id=z.zapis_id,
+                    kwota=str(z.kwota),
+                    wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
+                )
+                for z in rozliczenia_rozrachunku(conn, r.id)
+            ),
+        )
+        for r in rozrachunki_lista(conn)
+    )
+
+
+def lista_zapisow_do_rozliczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszZapisuDoRozliczenia, ...]:
+    """Zapisy, którymi płaci się rozrachunek albo które można otworzyć jako rozrachunek: wpłata z wyciągu,
+    kompensata, gotówka albo faktura (okno, strona i CLI `ksiegi rozrachunki lista`). Czysty odczyt."""
+    return tuple(
+        WierszZapisuDoRozliczenia(
+            id=z.id,
+            konto=z.konto_numer,
+            strona=z.strona,
+            data_operacji=z.data_operacji.isoformat(),
+            kwota=str(z.kwota),
+            wolne=str(z.wolne),
+            opis=z.opis,
+        )
+        for z in uslugi_ksiegi.zapisy_do_rozliczenia(conn)
+    )
+
+
+def rozrachunki_i_zapisy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[WierszRozrachunku, ...], tuple[WierszZapisuDoRozliczenia, ...]]:
+    """Okno „Rozrachunki…”: rozrachunki i zapisy do rozliczenia z jednego odczytu na tym samym połączeniu,
+    więc obie listy pochodzą z tego samego stanu bazy. Czysty odczyt, bez zapisu."""
+    return (
+        lista_rozrachunkow(cfg, conn, kontekst=kontekst),
+        lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst),
+    )
+
+
+def otworz_rozrachunek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zapis_id_tekst: str,
+    termin_tekst: str,
+) -> int:
+    """Nazywa zapis na koncie kontrahenta rozrachunkiem z terminem płatności (okno, strona i CLI
+    `ksiegi rozrachunki otworz`). Nie tworzy zapisu w księgach. Zwraca id rozrachunku."""
+    return uslugi_ksiegi.otworz_rozrachunek(
+        conn,
+        kontekst=kontekst,
+        zapis_id=_liczba_ksiegi(zapis_id_tekst, "zapis"),
+        termin=_data_z_napisu(termin_tekst, "termin płatności"),
+    )
+
+
+@dataclass(frozen=True)
 class WierszDziennika:
     id: int
     numer: str
@@ -10518,6 +10665,8 @@ class DziennikOkresu:
     wiersze: tuple[WierszDziennika, ...]
     #: Identyfikator okresu, na który wskazuje ekran (bilans otwarcia wymaga pierwszego okresu).
     okres_id: int | None = None
+    #: Czy pokazany okres jest pierwszym okresem spółki: tylko on przyjmuje bilans otwarcia.
+    okres_pierwszy: bool = False
 
 
 def pobierz_dziennik(
@@ -10548,6 +10697,7 @@ def pobierz_dziennik(
         okres_status=okres.status,
         wiersze=wiersze,
         okres_id=okres.id,
+        okres_pierwszy=not any(o.data_od < okres.data_od for o in uslugi_ksiegi.okresy(conn)),
     )
 
 
@@ -11431,6 +11581,13 @@ class WierszOkresuObrotowego:
 
     okres_id: int
     etykieta: str
+    #: Dane okresu do wypełnienia poprawy w oknie (wybór okresu kopiuje je do pól); etykietę ekran składa z gotowej.
+    nazwa: str
+    data_od: date
+    data_do: date
+    pierwszy_po_zmianie_roku: bool
+    poczatek_roku_obrotowego: date | None
+    podstawa_zamkniecia: str | None
 
 
 def pobierz_okresy_obrotowe(
@@ -11448,14 +11605,32 @@ def pobierz_okresy_obrotowe(
             okres_id=o.id,
             etykieta=(
                 f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()}, "
-                f"{o.status})"
+                f"{o.status}{_dopisek_podstawy_zamkniecia(o.podstawa_zamkniecia)})"
             ),
+            nazwa=o.nazwa,
+            data_od=o.data_od,
+            data_do=o.data_do,
+            pierwszy_po_zmianie_roku=o.pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=o.poczatek_roku_obrotowego,
+            podstawa_zamkniecia=o.podstawa_zamkniecia,
         )
         for o in sorted(uslugi_ksiegi.okresy(conn), key=lambda o: (o.data_od, o.id), reverse=True)
     )
 
 
 # --- Okres obrotowy spółki: okno, strona i CLI wołają te same funkcje ---
+
+#: Podstawy zamknięcia ksiąg w połowie miesiąca (art. 12 ust. 2 pkt 2–6 UoR). Okno, strona i CLI biorą listę stąd,
+#: żeby mieć te same nazwy i opisy.
+PODSTAWY_ZAMKNIECIA_OKRESU: dict[str, str] = ksiegi_model.PODSTAWY_ZAMKNIECIA
+
+
+def _dopisek_podstawy_zamkniecia(podstawa: str | None) -> str:
+    """Etykieta okresu na liście (okno, strona, CIT, JPK, dziennik) pokazuje krótką nazwę podstawy zamknięcia.
+    Bez podstawy dopisku nie ma. Kod spoza listy to błąd danych, więc słownik rzuca wyjątkiem, nie zgaduje."""
+    if podstawa is None:
+        return ""
+    return f", zamknięcie: {ksiegi_model.PODSTAWY_ZAMKNIECIA_KROTKO[podstawa]}"
 
 
 def liczba_miesiecy_okresu(data_od: date, data_do: date) -> int:
@@ -11474,6 +11649,7 @@ def otworz_okres_obrotowy(
     podstawa: str | None = None,
     pierwszy_po_zmianie_roku: bool = False,
     poczatek_roku_obrotowego: date | None = None,
+    podstawa_zamkniecia: str | None = None,
 ) -> int:
     """„Otwórz okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres otworz`,
     `uslugi.ksiegi.otworz_okres_obrotowy`. Zwraca identyfikator nowego okresu; odmowa jest
@@ -11487,7 +11663,53 @@ def otworz_okres_obrotowy(
         podstawa=podstawa,
         pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        podstawa_zamkniecia=podstawa_zamkniecia,
+        cfg=cfg,
     )
+
+
+def popraw_okres_obrotowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    nazwa: str,
+    data_od: date,
+    data_do: date,
+    *,
+    kontekst: Kontekst,
+    podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool | None = None,
+    poczatek_roku_obrotowego: date | None = None,
+    bez_poczatku_roku_obrotowego: bool = False,
+    podstawa_zamkniecia: str | None = None,
+    bez_podstawy_zamkniecia: bool = False,
+) -> None:
+    """„Popraw okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres popraw`,
+    `uslugi.ksiegi.popraw_okres_obrotowy`. Dotyczy tylko okresu bez dekretów i powiązań. Pola roku obrotowego
+    bez wyboru zostają zapisane (szczegóły w `uslugi.ksiegi.popraw_okres_obrotowy`)."""
+    uslugi_ksiegi.popraw_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        nazwa=nazwa,
+        data_od=data_od,
+        data_do=data_do,
+        podstawa=podstawa,
+        pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        bez_poczatku_roku_obrotowego=bez_poczatku_roku_obrotowego,
+        podstawa_zamkniecia=podstawa_zamkniecia,
+        bez_podstawy_zamkniecia=bez_podstawy_zamkniecia,
+        cfg=cfg,
+    )
+
+
+def usun_okres_obrotowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> None:
+    """„Usuń okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres usun`.
+    Odmowa, gdy okres ma dekrety, jest zamknięty albo leży między dwoma okresami."""
+    uslugi_ksiegi.usun_okres_obrotowy(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def zamknij_okres(
@@ -13217,8 +13439,8 @@ def korekta_rejestracji_oss(
     wynik = uslugi_oss.korekta_rejestracji(
         conn,
         kontekst=kontekst,
-        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
-        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if data_rejestracji and data_rejestracji.strip() else None,
+        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if data_zakonczenia and data_zakonczenia.strip() else None,
         usun_zakonczenie=usun_zakonczenie,
         potwierdz_zamkniete=potwierdz_zamkniete,
     )

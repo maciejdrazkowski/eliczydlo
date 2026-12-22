@@ -386,7 +386,7 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
     samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
     zamkniętym miesiącu (krok Bank wraca do „Wymaga uwagi”), a ponowne zatwierdzenie z inną
-    kwotą lub datą może utworzyć drugą wpłatę.
+    kwotą lub datą może utworzyć drugą wpłatę. Gdy usunięcie takiej wpłaty składek płatnika przywraca nkup za DRA po terminie, cofnięcie zwraca zdanie „Nkup nr …” i CLI je wypisuje.
 
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji

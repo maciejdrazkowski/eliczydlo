@@ -116,6 +116,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
@@ -1317,7 +1318,7 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
 def _lata_pit8ar(conn: sqlite3.Connection) -> list[int]:
     """Lata z podatkiem zryczałtowanym, za które płatnik składa roczny PIT-8AR: zlecenia i dzieła 12 %, nierezydenci
     z list płac oraz dywidendy i odsetki wspólnika z pobranym PIT. Rok bez takiego podatku nie ma deklaracji."""
-    lata = {int(okres[:4]) for okres in uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn)}
+    lata = set(place_lista.lata_ryczaltu(conn))
     return sorted(lata | uslugi_dywidenda.lata_z_pit(conn))
 
 
@@ -2005,9 +2006,9 @@ def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
         if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
     )
 
-def _kwartalny_bez_kasowej(profil: podatki_profil.ProfilPodatkowy) -> bool:
-    """Profil czynnego podatnika na deklaracjach kwartalnych bez metody kasowej: ten, którego wejście rodzi zawiadomienie."""
-    return profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna" and profil.metoda_kasowa is False
+def _kwartalny_bez_kasowej(okres: kartoteka_vat.OkresVat) -> bool:
+    """Okres czynnego podatnika na deklaracjach kwartalnych bez metody kasowej: ten, którego wejście rodzi zawiadomienie."""
+    return okres.status_vat == "czynny" and okres.czestotliwosc_jpk == "kwartalna" and okres.metoda_kasowa is False
 
 
 def _terminy_zawiadomienia_kwartalnego(
@@ -2018,16 +2019,16 @@ def _terminy_zawiadomienia_kwartalnego(
     kasowej składają kwartalnie bez zawiadomienia (art. 99 ust. 2), a przy braku odpowiedzi
     o metodę termin nie powstaje, bo odmowa właśnie wymaga tej odpowiedzi."""
     wynik: list[terminarz_model.Termin] = []
-    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
-    poprzedni: podatki_profil.ProfilPodatkowy | None = None
-    for profil in profile:
+    okresy = kartoteka_vat.okresy(conn)
+    poprzedni: kartoteka_vat.OkresVat | None = None
+    for okres in okresy:
         # Zawiadomienie idzie przy WEJŚCIU w kwartalne bez metody kasowej. Zmiana danych w tym samym
         # rejimie (adres urzędu, forma PIT) nie jest pierwszym kwartałem i nie rodzi terminu.
-        wchodzi = _kwartalny_bez_kasowej(profil) and not (poprzedni is not None and _kwartalny_bez_kasowej(poprzedni))
-        poprzedni = profil
+        wchodzi = _kwartalny_bez_kasowej(okres) and not (poprzedni is not None and _kwartalny_bez_kasowej(poprzedni))
+        poprzedni = okres
         if not wchodzi:
             continue
-        poczatek = profil.obowiazuje_od
+        poczatek = okres.obowiazuje_od
         if poczatek.day != 1 or poczatek.month not in (1, 4, 7, 10):
             continue
         termin = terminarz_model.termin_zawiadomienia_kwartalnego(poczatek)

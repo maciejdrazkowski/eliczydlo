@@ -33,7 +33,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -169,11 +169,12 @@ _POLECENIA_JPK = {
 
 
 def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
-    """Polecenie dla częstotliwości z profilu obowiązującego pierwszego dnia okresu. Brak profilu
-    na ten dzień to oba polecenia: teka nie zgaduje, który JPK podatnik składa."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, date.fromisoformat(f"{okres}-01"))
-    if profil is not None and profil.czestotliwosc_jpk in _POLECENIA_JPK:
-        return _POLECENIA_JPK[profil.czestotliwosc_jpk].format(okres=okres)
+    """Polecenie dla częstotliwości z kartoteki VAT obowiązującej pierwszego dnia okresu (profil JDG
+    albo kartoteka spółki). Brak kartoteki na ten dzień albo brak częstotliwości to oba polecenia:
+    teka nie zgaduje, który JPK podatnik składa."""
+    okres_vat = kartoteka_vat.na_dzien(conn, date.fromisoformat(f"{okres}-01"))
+    if okres_vat is not None and okres_vat.czestotliwosc_jpk in _POLECENIA_JPK:
+        return _POLECENIA_JPK[okres_vat.czestotliwosc_jpk].format(okres=okres)
     return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
 
 

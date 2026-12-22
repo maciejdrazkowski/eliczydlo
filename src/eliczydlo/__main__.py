@@ -1182,14 +1182,71 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         podstawa=args.podstawa_dluzszego_okresu,
         pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        podstawa_zamkniecia=args.podstawa_zamkniecia,
+        cfg=cfg,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
     if args.podstawa_dluzszego_okresu is not None:
         print(
             f"  Podstawa zapisana w dzienniku: {args.podstawa_dluzszego_okresu.strip()}. "
-            "Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
+            "Pozostałych warunków z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
         )
+    if args.podstawa_zamkniecia is not None:
+        print(f"  Podstawa zamknięcia ksiąg zapisana w dzienniku: {args.podstawa_zamkniecia}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi okres popraw {args.id}"),
+            okres_id=args.id,
+            nazwa=args.nazwa,
+            data_od=date.fromisoformat(args.od),
+            data_do=date.fromisoformat(args.do),
+            podstawa=args.podstawa_dluzszego_okresu,
+            pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=(
+                None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
+            ),
+            bez_poczatku_roku_obrotowego=args.bez_poczatku_roku_obrotowego,
+            podstawa_zamkniecia=args.podstawa_zamkniecia,
+            bez_podstawy_zamkniecia=args.bez_podstawy_zamkniecia,
+            cfg=cfg,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Okres obrotowy (id {args.id}) poprawiony: „{args.nazwa}”, {args.od} — {args.do}. "
+        "Stan przed i po jest w dzienniku zdarzeń."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_okres_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.usun_okres_obrotowy(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi okres usun {args.id}"),
+            okres_id=args.id,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Okres obrotowy (id {args.id}) usunięty. Stan przed usunięciem jest w dzienniku zdarzeń.")
     conn.close()
     return 0
 
@@ -1259,9 +1316,10 @@ def _polecenie_ksiegi_okres_lista(args: argparse.Namespace) -> int:
     if not okresy:
         print("Nie ma ani jednego okresu obrotowego.")
     for okres in okresy:
+        zamkniecie = "" if okres.podstawa_zamkniecia is None else f"  zamknięcie: {okres.podstawa_zamkniecia}"
         print(
             f"{okres.id:>4}  {okres.nazwa:<24} "
-            f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}  {okres.status}"
+            f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}  {okres.status}{zamkniecie}"
         )
     conn.close()
     return 0
@@ -1604,28 +1662,54 @@ def _polecenie_ksiegi_rozrachunki_domknij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
-    """`ksiegi rozrachunki lista` — rozrachunki ksiąg handlowych z kwotami."""
+    """`ksiegi rozrachunki lista`: rozrachunki ksiąg handlowych z filtrami, pod każdym jego rozliczenia
+    (ich id podaje `cofnij`), a na końcu zapisy, którymi można zapłacić (ich id podaje `otworz` i `rozlicz`)."""
     from eliczydlo.klienci import polecenia
 
-    _cfg, conn = _otworz_baze(args)
+    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
+    cfg, conn = _otworz_baze(args)
     try:
         wiersze = polecenia.rozrachunki_lista(
             conn,
-            na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else None,
+            na_dzien=na_dzien,
             nip=args.nip,
             rodzaj=args.rodzaj,
             konto_syntetyczne=args.konto,
             tylko_otwarte=args.otwarte,
         )
+        rozliczenia = {r.id: polecenia.rozliczenia_rozrachunku(conn, r.id) for r in wiersze}
+        zapisy = polecenia.lista_zapisow_do_rozliczenia(
+            cfg, conn, kontekst=_kontekst(cfg, "ksiegi rozrachunki lista")
+        )
     finally:
         conn.close()
     if not wiersze:
-        print("Brak rozrachunków spełniających filtr.")
+        if na_dzien or args.nip or args.rodzaj or args.konto or args.otwarte:
+            print("Brak rozrachunków spełniających filtr.")
+        else:
+            print(
+                "Brak rozrachunków. Zapis na koncie kontrahenta otwiera się: "
+                "ksiegi rozrachunki otworz --zapis N --termin RRRR-MM-DD"
+            )
+    elif na_dzien:
+        print(
+            f"Rozliczono i pozostało na dzień {na_dzien.isoformat()}; "
+            "wiersze rozliczeń obejmują także późniejsze."
+        )
     for r in wiersze:
         print(
-            f"  rozrachunek {r.id}: {r.rodzaj}, konto {r.konto_numer}, zapis {r.zapis_id}, "
-            f"dekret {r.numer_dekretu}, termin {r.termin.isoformat()}, kwota {r.kwota} zł, "
-            f"rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {'-' if r.numer_dekretu is None else r.numer_dekretu}, "
+            f"konto {r.konto_numer}, NIP {r.kontrahent_nip}, {r.rodzaj}, termin {r.termin.isoformat()}, "
+            f"kwota {r.kwota} zł, rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
+        )
+        for z in rozliczenia[r.id]:
+            wyciag = "" if z.wyciag_pozycja_id is None else f", pozycja wyciągu {z.wyciag_pozycja_id}"
+            print(f"  rozliczenie {z.id}: zapis {z.zapis_id}, kwota {z.kwota} zł{wyciag}")
+    print("Zapisy do rozliczenia (wpłata, kompensata, gotówka):" if zapisy else "Brak zapisów do rozliczenia.")
+    for zapis in zapisy:
+        print(
+            f"zapis {zapis.id}: konto {zapis.konto}, {zapis.strona}, {zapis.data_operacji}, "
+            f"kwota {zapis.kwota} zł, zostało {zapis.wolne} zł, {zapis.opis}"
         )
     return 0
 
@@ -1647,6 +1731,30 @@ def _polecenie_ksiegi_rozrachunki_rozliczenia(args: argparse.Namespace) -> int:
             f"  rozliczenie {w.id}: zapis {w.zapis_id}, kwota {w.kwota} zł, "
             f"pozycja wyciągu {pozycja}"
         )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_otworz(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki otworz` — zapis staje się rozrachunkiem z terminem płatności."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozrachunek_id = polecenia.otworz_rozrachunek(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki otworz"),
+            zapis_id_tekst=str(args.zapis),
+            termin_tekst=args.termin,
+        )
+    except (BladProgramuError, ValueError) as blad:
+        # `ValueError`: termin wcześniejszy niż data operacji zapisu.
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapis {args.zapis} jest rozrachunkiem nr {rozrachunek_id}, termin {args.termin}.")
     return 0
 
 
@@ -2880,6 +2988,8 @@ def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
             obowiazuje_od=obowiazuje_od,
             status_vat=args.status_vat,
             podstawa=args.podstawa,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (KonfiguracjaError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
@@ -2917,6 +3027,8 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
             obowiazuje_od=obowiazuje_od,
             status_vat=args.status_vat,
             podstawa=args.podstawa,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             powod=args.powod,
             nowy_od=nowy_od,
         )
@@ -2952,8 +3064,8 @@ def _polecenie_vat_spolki_lista(args: argparse.Namespace) -> int:
         conn.close()
     if not dane.wiersze:
         print("Kartoteka statusu VAT spółki jest pusta. Zapisz ją poleceniem `vat-spolki ustal`.")
-    for od, do, status in dane.wiersze:
-        print(f"{od} — {do}: {status}")
+    for od, do, status, czestotliwosc, metoda in dane.wiersze:
+        print(f"{od} — {do}: {status}, JPK {czestotliwosc}, metoda kasowa: {metoda}")
     print(dane.zrodlo)
     return 0
 
@@ -3689,7 +3801,7 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_podatki.usun_wplate(
+        zdanie = uslugi_podatki.usun_wplate(
             cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
         )
     except NieprawidloweDaneError as e:
@@ -3699,6 +3811,8 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Usunięto wpłatę nr {args.id}.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 
@@ -11621,13 +11735,15 @@ def _polecenie_bank_propozycje_cofnij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     powod = f"bank propozycje cofnij --pozycja {args.pozycja}"
     try:
-        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
+        zdanie = uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
     print(f"pozycja #{args.pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 
@@ -17275,6 +17391,27 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_pozycja_autorskie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja-autorskie"),
+            pozycja_id=args.id,
+            kwota_tekst=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycji nr {args.id} wpisano brutto z praw autorskich {args.kwota}.")
+    return 0
+
+
 def _polecenie_place_lista_pozycja_rodzaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -19121,6 +19258,64 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    from eliczydlo.ksiegi.model import PODSTAWY_ZAMKNIECIA
+
+    opisy_podstaw_zamkniecia = "; ".join(f"{kod}: {opis}" for kod, opis in PODSTAWY_ZAMKNIECIA.items())
+    ksiegi_okres_otworz.add_argument(
+        "--podstawa-zamkniecia", default=None, metavar="KOD", choices=list(PODSTAWY_ZAMKNIECIA),
+        help=(
+            "przyczyna zamknięcia ksiąg, gdy okres kończy się w połowie miesiąca (art. 12 ust. 2 pkt 2–6 UoR): "
+            f"{opisy_podstaw_zamkniecia}"
+        ),
+    )
+
+    ksiegi_okres_popraw = ksiegi_okres_sub.add_parser(
+        "popraw",
+        help="popraw nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań (stan przed i po idzie do dziennika)",
+    )
+    ksiegi_okres_popraw.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
+    ksiegi_okres_popraw.add_argument("--nazwa", required=True, help="etykieta okresu po poprawie")
+    ksiegi_okres_popraw.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_okres_popraw.add_argument("--do", required=True, metavar="YYYY-MM-DD", help="ostatni dzień okresu, WŁĄCZNIE")
+    ksiegi_okres_popraw.add_argument(
+        "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
+        help="wymagane, gdy okres po poprawie ma więcej niż 12 miesięcy (jak przy `otworz`)",
+    )
+    zamkniecie_ksiag = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    zamkniecie_ksiag.add_argument(
+        "--podstawa-zamkniecia", default=None, metavar="KOD", choices=list(PODSTAWY_ZAMKNIECIA),
+        help=f"przyczyna zamknięcia ksiąg w połowie miesiąca (jak przy `otworz`): {opisy_podstaw_zamkniecia}",
+    )
+    zamkniecie_ksiag.add_argument(
+        "--bez-podstawy-zamkniecia", action="store_true",
+        help="zdejmij przyczynę zamknięcia ksiąg; okres musi wtedy kończyć się ostatniego dnia miesiąca",
+    )
+    # Bez opcji pole zostaje zapisane; opcje wzajemnie się wykluczają, żeby jedna komenda nie ustawiła i zdjęła to samo.
+    flaga_zmiany_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    flaga_zmiany_roku.add_argument(
+        "--pierwszy-po-zmianie-roku", dest="pierwszy_po_zmianie_roku", action="store_const", const=True,
+        default=None,
+        help="ustaw flagę pierwszego okresu po zmianie roku obrotowego (wymaga --podstawa-dluzszego-okresu)",
+    )
+    flaga_zmiany_roku.add_argument(
+        "--bez-pierwszego-po-zmianie-roku", dest="pierwszy_po_zmianie_roku", action="store_const", const=False,
+        help="zdejmij flagę pierwszego okresu po zmianie roku obrotowego",
+    )
+    poczatek_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    poczatek_roku.add_argument(
+        "--poczatek-roku-obrotowego", default=None, metavar="YYYY-MM-DD",
+        help="nowy początek przyjętego roku obrotowego, gdy nie jest 1 stycznia",
+    )
+    poczatek_roku.add_argument(
+        "--bez-poczatku-roku-obrotowego", action="store_true",
+        help="zdejmij początek roku obrotowego: wraca 1 stycznia",
+    )
+
+    ksiegi_okres_usun = ksiegi_okres_sub.add_parser(
+        "usun", help="usuń okres bez dekretów i powiązań (stan przed usunięciem idzie do dziennika)"
+    )
+    ksiegi_okres_usun.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
+
     ksiegi_okres_sub.add_parser("lista", help="pokaż okresy obrotowe")
 
     ksiegi_likwidacja_parser = ksiegi_sub.add_parser(
@@ -19335,7 +19530,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_dekret_zakup.add_argument(
         "--w-biezacym-okresie",
         action="store_true",
-        help="faktura w złotych z dniem wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
+        help="dzień wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
@@ -19421,9 +19616,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_rozrachunki_domknij.add_argument(
         "--do", default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
     )
-
     ksiegi_rozrachunki_lista = ksiegi_rozrachunki_sub.add_parser(
-        "lista", help="rozrachunki ksiąg handlowych: kwota, rozliczono i pozostało"
+        "lista",
+        help="rozrachunki ksiąg handlowych z rozliczeniami i zapisy, którymi można je zapłacić",
     )
     ksiegi_rozrachunki_lista.add_argument(
         "--nip", default=None, help="tylko kontrahent o tym NIP"
@@ -19445,6 +19640,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="tylko rozrachunki z kwotą jeszcze nierozliczoną",
     )
+
+    ksiegi_rozrachunki_otworz = ksiegi_rozrachunki_sub.add_parser(
+        "otworz", help="nazwij zapis na koncie kontrahenta rozrachunkiem z terminem płatności"
+    )
+    ksiegi_rozrachunki_otworz.add_argument(
+        "--zapis", type=int, required=True, help="id zapisu (pokazuje `ksiegi rozrachunki lista`)"
+    )
+    ksiegi_rozrachunki_otworz.add_argument("--termin", required=True, metavar="YYYY-MM-DD")
 
     ksiegi_rozrachunki_rozliczenia = ksiegi_rozrachunki_sub.add_parser(
         "rozliczenia", help="rozliczenia jednego rozrachunku; ich id podaje `cofnij`"
@@ -20305,6 +20508,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113); program tego nie sprawdza"
         ),
     )
+    vat_spolki_ustal.add_argument(
+        "--czestotliwosc-jpk", dest="czestotliwosc_jpk", default=None, metavar="CZESTOTLIWOSC",
+        help="miesieczna albo kwartalna; wymagana przy statusie czynny, pusta przy innym",
+    )
+    vat_spolki_ustal.add_argument(
+        "--metoda-kasowa", dest="metoda_kasowa", default=None, choices=("tak", "nie"),
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); wymagana przy statusie czynny, pusta przy innym",
+    )
 
     vat_spolki_popraw = vat_spolki_sub.add_parser(
         "popraw", help="popraw status i podstawę wpisu kartoteki od wskazanego dnia (z powodem)"
@@ -20316,6 +20527,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_spolki_popraw.add_argument(
         "--podstawa", required=True, help="skąd wiadomo, że status jest taki (VAT-R, art. 113)"
+    )
+    vat_spolki_popraw.add_argument(
+        "--czestotliwosc-jpk", dest="czestotliwosc_jpk", default=None, metavar="CZESTOTLIWOSC",
+        help="miesieczna albo kwartalna; wymagana przy statusie czynny, pusta przy innym",
+    )
+    vat_spolki_popraw.add_argument(
+        "--metoda-kasowa", dest="metoda_kasowa", default=None, choices=("tak", "nie"),
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); wymagana przy statusie czynny, pusta przy innym",
     )
     vat_spolki_popraw.add_argument(
         "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
@@ -25880,7 +26099,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj = place_lista_sub.add_parser(
         "pozycja-rodzaj",
-        help="wpisz rodzaj umowy pozycji sprzed migracji 0343, której dziennik nie pozwala uzupełnić z karty",
+        help="wpisz albo popraw rodzaj umowy pozycji bez rodzaju; rodzaju z chwili naliczenia to polecenie nie zmienia",
     )
     place_lista_pozycja_rodzaj.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj.add_argument(
@@ -25888,6 +26107,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"),
         help="rodzaj umowy z dokumentów z chwili naliczenia; kwot pozycji nie zmienia",
+    )
+    place_lista_pozycja_autorskie = place_lista_sub.add_parser(
+        "pozycja-autorskie",
+        help="wpisz brutto z praw autorskich pozycji z KUP twórcy bez tej kwoty (sprzed migracji 0343); z KUP nie wylicza",
+    )
+    place_lista_pozycja_autorskie.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_autorskie.add_argument(
+        "--kwota",
+        required=True,
+        help="brutto z praw autorskich z dokumentów, z groszami (np. 2000,00); nie może być większe od brutto pozycji",
     )
     place_lista_usun = place_lista_sub.add_parser(
         "usun", help="usuń roboczą listę razem z jej pozycjami (bez nieobecności)"
@@ -26796,6 +27025,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_okres_otworz(args)
             if args.ksiegi_okres_polecenie == "lista":
                 return _polecenie_ksiegi_okres_lista(args)
+            if args.ksiegi_okres_polecenie == "popraw":
+                return _polecenie_ksiegi_okres_popraw(args)
+            if args.ksiegi_okres_polecenie == "usun":
+                return _polecenie_ksiegi_okres_usun(args)
         if args.ksiegi_polecenie == "likwidacja":
             if args.ksiegi_likwidacja_polecenie == "otworz":
                 return _polecenie_ksiegi_likwidacja_otworz(args)
@@ -26830,16 +27063,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "rozrachunki":
             if args.ksiegi_rozrachunki_polecenie == "domknij":
                 return _polecenie_ksiegi_rozrachunki_domknij(args)
-            if args.ksiegi_rozrachunki_polecenie == "zaliczka-z-wyciagu":
-                return _polecenie_ksiegi_rozrachunki_zaliczka(args)
             if args.ksiegi_rozrachunki_polecenie == "lista":
                 return _polecenie_ksiegi_rozrachunki_lista(args)
-            if args.ksiegi_rozrachunki_polecenie == "rozliczenia":
-                return _polecenie_ksiegi_rozrachunki_rozliczenia(args)
+            if args.ksiegi_rozrachunki_polecenie == "otworz":
+                return _polecenie_ksiegi_rozrachunki_otworz(args)
             if args.ksiegi_rozrachunki_polecenie == "rozlicz":
                 return _polecenie_ksiegi_rozrachunki_rozlicz(args)
             if args.ksiegi_rozrachunki_polecenie == "cofnij":
                 return _polecenie_ksiegi_rozrachunki_cofnij(args)
+            if args.ksiegi_rozrachunki_polecenie == "zaliczka-z-wyciagu":
+                return _polecenie_ksiegi_rozrachunki_zaliczka(args)
+            if args.ksiegi_rozrachunki_polecenie == "rozliczenia":
+                return _polecenie_ksiegi_rozrachunki_rozliczenia(args)
             if args.ksiegi_rozrachunki_polecenie == "wiekowanie":
                 return _polecenie_ksiegi_rozrachunki_wiekowanie(args)
         if args.ksiegi_polecenie == "bilans-otwarcia":
@@ -27782,6 +28017,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "pozycja-usun":
                 return _polecenie_place_lista_pozycja_usun(args)
+            if args.place_lista_polecenie == "pozycja-autorskie":
+                return _polecenie_place_lista_pozycja_autorskie(args)
             if args.place_lista_polecenie == "pozycja-rodzaj":
                 return _polecenie_place_lista_pozycja_rodzaj(args)
             if args.place_lista_polecenie == "usun":

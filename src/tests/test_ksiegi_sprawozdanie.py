@@ -34,6 +34,7 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config, db
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
@@ -410,6 +411,24 @@ def test_mapowanie_dostarczone_z_programem_jest_spojne(spolka) -> None:
             assert len(pasujace) == 1, (
                 f"konto {numer} ({rodzaj}, saldo {saldo:+d} gr) ma {len(pasujace)} reguł: {pasujace}"
             )
+
+
+def test_kazde_konto_planu_ma_regule_dla_kazdej_dopuszczonej_strony() -> None:
+    """Każde konto bilansowe i wynikowe z planu wzorcowego ma DOKŁADNIE jedną regułę dla każdej strony,
+    którą dopuszcza jego typ salda: `dwustronne` to Wn i Ma, `Wn` albo `Ma` to jedna. Reguła `obie`
+    liczy się za obie strony. Poprzedni test sprawdzał tylko części i wpływ, więc brak zaliczek
+    otrzymanych (konto 201 `Ma`, pasywa B.III) przechodził. Przed poprawką 201 ma zero reguł Ma (oczekiwana jedna)."""
+    reguly = ksiegi_sprawozdanie.wczytaj_mapowanie()
+    with ksiegi_plan_kont.SEED_DOMYSLNY.open("r", encoding="utf-8", newline="") as f:
+        plan = [w for w in csv.reader(f) if w and w[0].isdigit()]
+    strony_wg_typu = {"Wn": ("Wn",), "Ma": ("Ma",), "dwustronne": ("Wn", "Ma")}
+    for wiersz in plan:
+        konto, rodzaj, typ = wiersz[0], wiersz[2], wiersz[3]
+        if rodzaj not in ("bilansowe", "wynikowe"):
+            continue
+        for strona in strony_wg_typu[typ]:
+            pasujace = [r for r in reguly if konto in r.konta and r.strona in (strona, "obie")]
+            assert len(pasujace) == 1, (konto, strona, len(pasujace))
 
 
 def test_wydruk_sprawozdania_zostawia_slad_a_nadpisanie_jest_widoczne(
