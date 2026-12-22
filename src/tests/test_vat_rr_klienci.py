@@ -28,6 +28,7 @@ TYTUL_2027 = "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
 def sciezka(tmp_path):
     plik = _zapisz_config(tmp_path)
     tekst = plik.read_text(encoding="utf-8")
+    tekst = tekst.replace("[dzialalnosc]\n", '[dzialalnosc]\nstatus_vat = "czynny"\n', 1)
     plik.write_text(tekst.replace("[firma]\n", '[firma]\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1), encoding="utf-8")
     polaczenie = db.polacz(_cfg(plik).sciezka("baza_danych"))
     db.migruj(polaczenie)

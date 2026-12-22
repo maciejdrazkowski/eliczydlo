@@ -80,6 +80,7 @@ class DecyzjaOdliczenia:
 def decyzja_odliczenia(
     *,
     zwiazane_z_dostawa: bool,
+    nabywca_vat_czynny: bool,
     forma: str,
     rachunek_zaplaty: str | None,
     rachunek_rolnika: str | None,
@@ -98,6 +99,11 @@ def decyzja_odliczenia(
         return DecyzjaOdliczenia(
             ma_prawo=False,
             powod="nabycie niezwiązane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1 ustawy o VAT)",
+        )
+    if not nabywca_vat_czynny:
+        return DecyzjaOdliczenia(
+            ma_prawo=False,
+            powod="nabywca nie jest VAT czynnym na dzień zapłaty, więc nie odlicza podatku (art. 88 ust. 4 ustawy o VAT)",
         )
     if forma == "gotowka":
         return DecyzjaOdliczenia(

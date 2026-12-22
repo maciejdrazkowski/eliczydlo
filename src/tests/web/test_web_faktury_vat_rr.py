@@ -11,6 +11,7 @@ from decimal import Decimal
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_faktur import TOKEN, liczba
+from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 
@@ -62,6 +63,8 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
     try:
         # KPiR wymaga remanentu początkowego roku przy każdym wpisie (kpir.model).
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -101,6 +104,8 @@ def test_zaplata_rr_ksieguje_zakup_i_rejestr_vat(klient, csrf_sesji, ustawienia)
     try:
         # KPiR wymaga remanentu początkowego roku przy każdym zaksięgowaniu (art. 22 ust. 4 PIT, kpir.model).
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -159,6 +164,8 @@ def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
     polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
     try:
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -268,6 +275,8 @@ def _rolnik_2027(ustawienia) -> None:
     polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
     try:
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"

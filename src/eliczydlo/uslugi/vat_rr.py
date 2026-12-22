@@ -36,6 +36,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
@@ -195,6 +196,19 @@ def dodaj_rolnika(
         return int(cursor.lastrowid or 0)
 
 
+def _wymagaj_vat_czynnego(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:
+    """Fakturę VAT RR wystawia podatnik zarejestrowany jako VAT czynny (art. 116 ust. 1 ustawy o VAT).
+    Status na ten dzień bierze się z profilu, a bez profilu z configu. `utrata` i `nieustalony` też odmawiają:
+    program nie zgaduje, że firma jest czynna."""
+    status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzien)
+    if status != "czynny":
+        raise NieprawidloweDaneError(
+            f"Na {dzien.isoformat()} podmiot ma status VAT {status!r}, a faktura VAT RR wymaga VAT czynnego "
+            "(art. 116 ust. 1 ustawy o VAT). Program nie wystawia faktury RR bez tego statusu.",
+            kod="rr.status_vat_nie_czynny",
+        )
+
+
 def wystaw_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -219,6 +233,7 @@ def wystaw_fakture(
     gdzie wejść). Klasa lub jakość produktu jest obowiązkowa (art. 116 ust. 2 pkt 6 ustawy o VAT);
     bez niej program odmawia, nie wpisuje domyślnej."""
     wymagaj_ksiege_podatkowej(cfg)
+    _wymagaj_vat_czynnego(cfg, conn, data_wystawienia)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:
         raise NieprawidloweDaneError(
@@ -466,6 +481,7 @@ def zaplac_fakture(
     )
     decyzja = dom.decyzja_odliczenia(
         zwiazane_z_dostawa=bool(zwiazane),
+        nabywca_vat_czynny=uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, data_zaplaty) == "czynny",
         forma=forma,
         rachunek_zaplaty=rachunek_zaplaty,
         rachunek_rolnika=rachunek_rolnika,

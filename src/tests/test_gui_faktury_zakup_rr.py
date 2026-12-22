@@ -37,6 +37,7 @@ def _zapisz_config_z_adresem(tmp_path: Path) -> Path:
     (`cfg.firma_adres`), a program nie zgaduje brakującego adresu, więc bez tego pola wydruk odmawia."""
     plik = _zapisz_config(tmp_path)
     tekst = plik.read_text(encoding="utf-8")
+    tekst = tekst.replace("[dzialalnosc]\n", '[dzialalnosc]\nstatus_vat = "czynny"\n', 1)
     plik.write_text(
         tekst.replace('forma_prawna = "jdg"\n', 'forma_prawna = "jdg"\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1),
         encoding="utf-8",
