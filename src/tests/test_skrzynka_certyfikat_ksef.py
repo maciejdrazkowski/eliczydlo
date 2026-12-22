@@ -154,3 +154,4 @@ def test_certyfikat_offline_prod_nie_wskazuje_polecenia_ktore_odmawia(monkeypatc
     assert pozycja.identyfikator == "certyfikat-ksef-offline:prod"
     assert "certyfikat-wniosek" not in pozycja.naprawa
     assert "ksef-offline-prod.p12" in pozycja.naprawa
+    assert "bez hasła" in pozycja.naprawa

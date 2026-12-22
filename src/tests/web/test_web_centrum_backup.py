@@ -130,6 +130,7 @@ def test_odtworzenie_wymaga_frazy_i_zostawia_slad_w_dzienniku(klient, konto, csr
     assert not probne.exists()
     odp = _post(klient, csrf_sesji, "odtworzenie", token=TOKEN + "2", potwierdzenie="SPRAWDZ ODTWORZENIE")
     assert "Próbne odtworzenie UDANE" in odp.text, odp.text
+    assert "HX-Refresh" not in odp.headers
     assert probne.is_dir() and any(probne.iterdir())
     assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'backup_testuj_odtworzenie'")[0][0] >= 1
     assert "nigdy" not in tekst_widoczny(klient.get(URL).text).split("Ostatnie udane próbne odtworzenie")[1][:12]

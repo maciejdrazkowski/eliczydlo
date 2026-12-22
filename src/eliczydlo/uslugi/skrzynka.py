@@ -3557,7 +3557,9 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
 #: Certyfikat offline dla prod też nie powstaje przez program (`SRODOWISKA_WNIOSKU` to test i demo).
 _OFFLINE_PROD_CO_ZROBIC = (
     "Program nie składa wniosku o certyfikat dla prod, także offline. Nowy certyfikat offline złóż w aplikacji KSeF "
-    "i wgraj go do sekretów tego podmiotu jako ksef-offline-prod.p12."
+    "i wgraj go do sekretów tego podmiotu jako ksef-offline-prod.p12, bez hasła. Jeżeli aplikacja da osobno klucz (.key) "
+    "i certyfikat (.crt), złóż je w jeden plik .p12: openssl pkcs12 -export -inkey plik.key -in plik.crt "
+    "-out ksef-offline-prod.p12 -passout pass:"
 )
 
 

@@ -339,7 +339,9 @@ DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
 #: więc zdanie wskazuje aplikację KSeF zamiast polecenia, które dla prod zawsze odmawia.
 CERTYFIKAT_PROD_CO_ZROBIC = (
     "Program nie składa wniosku o certyfikat dla prod. Nowy certyfikat złóż w aplikacji KSeF i wgraj go do "
-    "sekretów tego podmiotu jako ksef-prod.p12 (na serwerze poświadczenie systemd z NIP-em w nazwie)."
+    "sekretów tego podmiotu jako ksef-prod.p12 (na serwerze poświadczenie systemd z NIP-em w nazwie). "
+    "Jeżeli aplikacja da osobno klucz (.key) i certyfikat (.crt), złóż je w jeden plik .p12: openssl pkcs12 -export "
+    "-inkey plik.key -in plik.crt -out ksef-prod.p12. Hasło pliku .p12 zapisz w sekretach jako haslo_p12_prod."
 )
 
 
@@ -362,7 +364,7 @@ def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
     if srodowisko == "prod":
         return (
             f"Certyfikat KSeF (prod) wygasa {wygasa} (za {dni} dni). Nowy certyfikat dla prod trzeba złożyć "
-            "w aplikacji KSeF przed tym dniem; program wniosku dla prod nie składa."
+            f"w aplikacji KSeF przed tym dniem. {CERTYFIKAT_PROD_CO_ZROBIC}"
         )
     return (
         f"Certyfikat KSeF ({srodowisko}) wygasa {wygasa} (za {dni} dni). "
