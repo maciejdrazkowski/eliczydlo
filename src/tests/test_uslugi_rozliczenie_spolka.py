@@ -1268,3 +1268,22 @@ def test_czysty_miesiac_bez_zlozonego_jpk_nie_jest_zakonczony(spolka) -> None:
     conn.commit()
     po_zlozeniu = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, conn, "2026-10")
     assert po_zlozeniu.kroki[4].status == "Zakończone"
+
+
+def test_zaliczka_cit_nieznana_nie_dostaje_terminu_ani_tytulu(spolka, monkeypatch) -> None:
+    """C187#8: miesiąc z listy zaliczek, ale zaliczki nie da się policzyć (odmowę symuluje monkeypatch).
+    Pozycja ma kwotę nieznaną i NIE dostaje terminu ani tytułu przelewu, bo data i gotowy tytuł zachęcałyby
+    do wpłaty zgadniętej kwoty. Przed poprawką termin to 2026-09-21, a tytuł „CIT 26M08 / NIP …”."""
+    monkeypatch.setattr(
+        uslugi_rozliczenie,
+        "_zaliczka_cit_lub_powod",
+        lambda cfg, conn, okres: (None, "odmowa testowa"),
+    )
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
+    )
+    cit = platnosci.pozycje[0]
+    assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
+    assert cit.kwota is None
+    assert cit.termin == ""
+    assert cit.tytul_przelewu == ""

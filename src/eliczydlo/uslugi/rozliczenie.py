@@ -3156,7 +3156,11 @@ def _platnosci_miesiaca_ksiegi(
             nip=nip,
             miesiac=miesiac,
             rok=rok,
-            termin=_termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat(),
+            # Zaliczka nieznana nie ma terminu: data przy nieznanej kwocie to data zapłaty czegoś,
+            # czego program nie umie policzyć (patrz `_zobowiazanie_cit`).
+            termin=(
+                _termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat() if zaliczka_cit is not None else ""
+            ),
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
             wplacono=wplacono_cit,
