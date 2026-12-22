@@ -13,6 +13,7 @@ wymagana, i podaje powód z usługi; przyciski pliku są wtedy wyłączone."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -543,6 +544,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._usuwany = wpis
         self._przycisk_usun_nieobecnosc.setEnabled(False)
         self._wynik_nieobecnosci.clear()
+        adapter: Callable[..., None]
         if wpis.zrodlo == "wniosek":
             adapter, argument = polecenia.usun_wniosek_wyrownania, {"wniosek_id": wpis.id}
         elif wpis.zrodlo == "lista":

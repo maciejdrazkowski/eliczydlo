@@ -319,10 +319,20 @@ def test_anulowanie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(conn):
     )
 
 
-def test_anulowanie_za_kwartal_z_przyjetym_jpk_v7k_przypomina_o_korekcie(conn):
-    """Złożenie V7K zapisane na listopadzie obejmuje grudniowy dokument, bo kwartał to październik-grudzień."""
+def test_anulowanie_za_grudzien_z_v7k_za_listopad_nie_przypomina_o_korekcie(conn):
+    """JPK_V7K za listopad (miesiąc 2 kwartału) niesie ewidencję tylko za listopad. Dokument z 10.12.2026
+    nie jest w tym pliku, więc nie ma czego korygować: zdania o korekcie nie ma."""
     pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
     _zloz_jpk(conn, "JPK_V7K", "2026-11")
+
+    assert "14 dni" not in _anuluj(conn, pomylka.dowod)
+
+
+def test_anulowanie_za_grudzien_z_przyjetym_v7k_za_grudzien_przypomina_o_korekcie(conn):
+    """JPK_V7K za grudzień (miesiąc 3 kwartału) niesie ewidencję grudnia i deklarację kwartalną,
+    więc dokument z 10.12.2026 jest w złożonym pliku i trzeba go skorygować."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7K", _OKRES)
 
     assert "14 dni" in _anuluj(conn, pomylka.dowod)
 
@@ -378,10 +388,18 @@ def test_przekazanie_bez_prawa_do_odliczenia_jest_odmowa(conn):
     assert _liczba_wierszy(conn) == 0
 
 
-def test_czesciowe_prawo_do_odliczenia_jest_odmowa(conn):
-    with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo"):
-        _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="czesciowe")
-    assert _liczba_wierszy(conn) == 0
+def test_czesciowe_prawo_do_odliczenia_daje_vat_od_calej_ceny(conn):
+    """Art. 7 ust. 2: prawo przysługujące "w całości lub w części" wyłącza przekazanie z odliczenia, więc VAT
+    należy się od całej ceny nabycia (art. 29a ust. 2), bez proporcji. Ręcznie: 500,00 zł × 23 % = 115,00 zł."""
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="czesciowe")
+
+    assert wynik.kwoty == {"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}
+    assert wynik.powod_braku_vat is None
+    # Migracja 0169 zna tylko `pelne` i `brak` (CHECK), więc częściowe zapisuje się jako `pelne`.
+    prawo = conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_wewnetrzny WHERE id = ?", (wynik.rejestr_id,)
+    ).fetchone()[0]
+    assert prawo == "pelne"
 
 
 def test_prezent_bez_ewidencji_jest_odmowa(conn):

@@ -516,6 +516,9 @@ def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
     faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
     pierwszy = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
     _storno_zakupu(cfg, conn, faktura_id)
+    # Udział z poprzedniego wyboru pojazd-50 nie może zostać przy nowym prawie: korekta roczna liczyłaby od niego.
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = '0.5' WHERE faktura_zakupu_id = ?", (faktura_id,))
+    conn.commit()
 
     drugi = _dekret_zakupu(
         cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
@@ -524,11 +527,12 @@ def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
     assert drugi.dekret_id != pierwszy.dekret_id
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
-        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_40, k_41, k_42, k_43 "
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, udzial_pojazdu, k_40, k_41, k_42, k_43 "
         "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
         (faktura_id,),
     ).fetchone()
     assert wiersz["prawo_do_odliczenia"] == "czesciowe"
+    assert wiersz["udzial_pojazdu"] is None
     assert Decimal(wiersz["proporcja_odliczenia"]) == Decimal("0.5")
     assert (wiersz["k_40"], wiersz["k_41"]) == (None, None)
     assert wiersz["k_42"] == "10000.00"

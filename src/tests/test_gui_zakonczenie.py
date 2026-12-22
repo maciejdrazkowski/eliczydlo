@@ -162,6 +162,35 @@ def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, urucho
     assert komunikaty == ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
 
 
+def test_wykaz_podaje_wydatki_na_nabycie_osobno_od_wartosci_poczatkowej(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    # Art. 24 ust. 3a pkt 5 ustawy o PIT: wykaz podaje kwotę wydatków na nabycie, a nie tylko wartość początkową.
+    # Dane wpisane ręcznie: wartość początkowa 500 zł, wydatki na nabycie 850 zł (różnica nie jest liczona przez program).
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        conn.execute(
+            "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa,"
+            " stawka_amortyzacji_roczna, wydatki_nabycia)"
+            " VALUES ('Wiertarka', '8', '2026-07-20', '2026-08-01', '500', '0.20', '850')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda self, tytul, tekst, *a: komunikaty.append(tekst))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_WYKAZ):
+        ekran._zakonczenie._pokaz_wykaz()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert "1. Wiertarka; nabycie 2026-07-20; wydatki na nabycie 850,00 zł; wartość początkowa 500,00 zł" in komunikaty[0]
+
+
 def test_zapis_spisu_zapisuje_remanent_koncowy_i_pokazuje_wartosc_i_vat(
     qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
 ):

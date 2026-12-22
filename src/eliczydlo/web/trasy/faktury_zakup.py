@@ -454,6 +454,7 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    zaplata_calosc: str = Form(""),
     adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
 ) -> Response:
@@ -508,6 +509,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                zaplata_calosc=zaplata_calosc.strip() == "tak" if towar_art17.strip() == "tak" else None,
                 adres_dostawcy=adres_dostawcy.strip() or None,
                 potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )

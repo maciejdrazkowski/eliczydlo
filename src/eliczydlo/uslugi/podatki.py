@@ -2503,7 +2503,7 @@ def popraw_profil(
             else ()
         )
         sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     if sprzeczne:
@@ -5067,7 +5067,7 @@ def _rozliczenie_z_napisow(
     stan_tekst = stan_cywilny.strip()
     if stan_tekst and stan_tekst not in pit36_xml.STANY_CYWILNE:
         raise NieprawidloweDaneError(
-            "Stan cywilny: malzenstwo_caly_rok albo inny.",
+            "Stan cywilny: malzenstwo_caly_rok, slub_w_trakcie_roku albo inny.",
             kod="podatki.pit36_stan_cywilny",
         )
     stan = stan_tekst or zapisany_stan
