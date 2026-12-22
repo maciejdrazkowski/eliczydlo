@@ -242,7 +242,7 @@ def test_dochod_ponizej_minimum_daje_nadplate(conn: sqlite3.Connection):
     assert r.skladka_roczna == Decimal("2595.24")
     assert r.roznica == Decimal("432.54")
     assert r.kierunek == "nadpłata"
-    # Wariant z poradnika ZUS liczy minimum z siedmiu miesięcy roku
+    # Wariant z art. 79a ust. 1 pkt 2 liczy minimum z siedmiu miesięcy roku
     # składkowego: 9% * 7 * 4 806 = 3 027,78 — i wtedy różnicy nie ma.
     assert r.skladka_roczna_wariant_zus == Decimal("3027.78")
     assert r.rozbieznosc_interpretacyjna is True
@@ -705,3 +705,21 @@ def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
     assert r.suma_skladek_naleznych == Decimal("1453.08")
     assert r.skladka_roczna == Decimal("1297.62")
     assert (r.kierunek, r.roznica) == ("nadpłata", Decimal("155.46"))
+
+
+def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Connection):
+    """Rozbieżność w wydruku cytuje oba przepisy: art. 81 ust. 2b (rok kalendarzowy) i art. 79a ust. 1 pkt 2
+    (rok składkowy). Ani jeden nie jest „poradnikiem”.
+
+    Dane jak w test_dochod_ponizej_minimum_daje_nadplate: 3 000 zł w lipcu. Minimum z 6 miesięcy
+    (art. 81 ust. 2b) to 2 595,24 zł; z 7 miesięcy (art. 79a pkt 2) to 3 027,78 zł."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "3000"})
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    tekst = skladka_roczna.formatuj_wydruk(r)
+
+    assert "| ustawa, art. 81 ust. 2b („w roku kalendarzowym”) | 6 | 2595.24 zł |" in tekst
+    assert "| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | 7 | 3027.78 zł |" in tekst
+    assert "poradnik" not in tekst
