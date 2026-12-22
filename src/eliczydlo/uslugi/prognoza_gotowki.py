@@ -614,9 +614,13 @@ def _wplaty_miesiaca(
         # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku. CIT jest wyjątkiem: jego pozycja istnieje
         # tylko w miesiącach kalendarza zaliczek, a ostatni, niepełny kwartał roku obrotowego (np. kwiecień przy
         # roku do 30.04) jest płatny poza końcem kwartału kalendarzowego.
+        # Odmowa zaliczki PIT (bramka art. 22k) nie ma kwoty. W miesiącu 1 albo 2 kwartału zostaje na liście „bez kwoty”
+        # z powodem, a nie znika razem z pozycją bez wpłaty.
+        odmowa_pit = pozycja.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_PIT and pozycja.kwota is None
         if (
             pozycja.kwartalna
             and pozycja.rodzaj != podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and not odmowa_pit
             and not zaliczki_sposob.koniec_kwartalu(okres)
         ):
             continue
@@ -647,13 +651,10 @@ def _wplaty_miesiaca(
             )
             continue
         if pozycja.termin == "":
-            bez_kwoty.append(
-                PozycjaBezKwoty(
-                    rodzaj="wpłata",
-                    opis=f"{pozycja.nazwa} za {okres}",
-                    termin=None,
-                )
-            )
+            opis = f"{pozycja.nazwa} za {okres}"
+            if pozycja.powod_braku_kwoty:
+                opis += f": {pozycja.powod_braku_kwoty}"
+            bez_kwoty.append(PozycjaBezKwoty(rodzaj="wpłata", opis=opis, termin=None))
             continue
         termin = date.fromisoformat(pozycja.termin)
         okno_terminu = _okno_terminu(termin, na_dzien)
@@ -850,27 +851,34 @@ def _zaleglosci_prognozy(
     wplaty: list[WplataPrognozy] = []
     bez_kwoty: list[PozycjaBezKwoty] = []
     for z in raport.pozycje:
-        if z.brakuje is None:
+        # Pozycja samych odsetek (zaliczki do dnia złożenia zeznania) ma `brakuje` 0, więc płatna jest odsetkami.
+        # Bez kwoty (odmowa wyliczenia odsetek) zostaje z powodem w `bez_kwoty`, nie jako 0 zł.
+        kwota = z.odsetki if z.czego_brak == "odsetki" else z.brakuje
+        if not kwota:
             bez_kwoty.append(
                 PozycjaBezKwoty(rodzaj="zaległość", opis=z.zdanie, termin=z.termin)
             )
             continue
         wplaty.append(
             WplataPrognozy(
-                nazwa=f"{z.obowiazek} (po terminie)",
+                nazwa=(
+                    f"{z.obowiazek}: odsetki (po terminie)"
+                    if z.czego_brak == "odsetki"
+                    else f"{z.obowiazek} (po terminie)"
+                ),
                 okres=z.okres,
                 termin=z.termin,
                 okno="po terminie",
-                kwota=z.brakuje,
+                kwota=kwota,
                 zaplacono=None,
-                pozostalo=z.brakuje,
+                pozostalo=kwota,
                 szacunek=False,
                 status="po terminie",
                 odbiorca="",
                 rachunek="",
                 tytul_przelewu="",
-                kwota_tekst=f"{formatuj_kwote(z.brakuje)} zł",
-                pozostalo_tekst=f"{formatuj_kwote(z.brakuje)} zł",
+                kwota_tekst=f"{formatuj_kwote(kwota)} zł",
+                pozostalo_tekst=f"{formatuj_kwote(kwota)} zł",
                 poza_suma=z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA,
             )
         )
@@ -977,7 +985,8 @@ def _zakupy_prognozy(
     Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
     (`bank.rozrachunki`): jedna pozycja z kwotą obu dokumentów (po zapłatach pierwotnej) i terminem pierwotnej.
     Korekta zerująca należność niezapłaconej faktury znika z prognozy; korekta większa od faktury zostaje osobno,
-    jak nadpłata."""
+    jak nadpłata. Zapłata równa należności po korekcie znika z prognozy, a zapłata większa daje jedną pozycję z
+    ujemną różnicą."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
@@ -1003,13 +1012,21 @@ def _zakupy_prognozy(
         if not korekty:
             continue
         naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
-        reszta = bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
-        # `reszta` bez zapłat pierwotnej to sama należność. Gdy po zapłatach nie zostaje nic dodatniego, korekta
-        # zostaje osobną pozycją, żeby zwrot od sprzedawcy nie zniknął razem z zapłaconą fakturą.
-        if reszta == 0:
+        # Saldo liczy się z należności po korekcie, więc zapłata równa należności zeruje całą grupę. Bez zapłat
+        # saldo to sama należność, także ujemna, gdy korekta jest większa od faktury.
+        saldo, _uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
+        if saldo is None:
+            # Zapłaty w walucie obcej nie odejmują się w prognozie: faktura i korekty zostają osobno.
+            continue
+        if saldo == 0:
             pominiete.update({pierwotna_id, *korekty})
-        elif reszta is not None and (reszta > 0) == (brutto_po_id[pierwotna_id] > 0):
-            wlaczone[pierwotna_id] = reszta
+        elif saldo > 0 and brutto_po_id[pierwotna_id] > 0:
+            wlaczone[pierwotna_id] = saldo
+            pominiete.update(korekty)
+        elif saldo < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
+            # Nadpłata: zapłaty przekraczają należność po korekcie. Jedna pozycja z ujemną różnicą; sama faktura
+            # bez odjęcia zapłat pokazałaby kwotę do zapłaty, której nie ma.
+            wlaczone[pierwotna_id] = saldo
             pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:

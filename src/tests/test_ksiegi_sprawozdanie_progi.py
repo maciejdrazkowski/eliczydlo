@@ -478,6 +478,16 @@ def test_bez_statusu_roku_poprzedniego_status_jest_nieustalony(spolka, monkeypat
     assert any("status roku poprzedniego" in p for p in ocena.pozycje)
 
 
+def test_kurs_eur_zerowy_albo_ujemny_odmawia_progow(spolka, tmp_path: Path) -> None:
+    """Progi w euro przelicza się kursem NBP. Kurs 0 albo -4,30 dawałby progi 0 albo ujemne zamiast odmowy,
+    więc `progi_jednostki` odmawia przed oceną badania."""
+    conn, _okres_2026, okres_2027 = spolka
+    for kurs in (Decimal("0"), Decimal("-4.3")):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=kurs)
+        assert blad.value.kod == "ksiegi.kurs_nieprawidlowy"
+
+
 def test_status_roku_poprzedniego_podany_liczy_kategorie_i_zostawia_slad(spolka, monkeypatch, tmp_path: Path) -> None:
     _dzialalnosc_zaczeta_przed_ksiegami(monkeypatch)
     conn, _okres_2026, okres_2027 = spolka

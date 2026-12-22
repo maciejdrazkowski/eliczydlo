@@ -49,6 +49,8 @@ def zapisz_profil(
         # Scena nie prowadzi metody kasowej; kwartalny profil bez tej odpowiedzi odmawia (art. 21 ust. 1 ustawy o VAT).
         metoda_kasowa=False,
         zaliczki_sposob=zaliczki_sposob,
+        # Bramka art. 22k ust. 11: kwartalne w roku startu 2026 wymagają odpowiedzi o wcześniejszej działalności.
+        wczesniejsza_dzialalnosc=False if zaliczki_sposob == "kwartalne" else None,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",

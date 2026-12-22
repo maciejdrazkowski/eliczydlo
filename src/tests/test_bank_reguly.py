@@ -565,6 +565,30 @@ def test_zatwierdzenie_kwartalnego_vat_bez_okresu_w_tytule_odmawia(cfg, conn):
     assert wplaty.lista(conn) == []
 
 
+def test_pozycja_rozdzielona_na_faktury_zakupu_nie_jest_bez_faktury(conn):
+    """Przelew -1845,00 zł rozdzielony na dwie faktury zakupu (1230,00 i 615,00 zł) nie jest pozycją bez faktury:
+    reguły nie proponują dla niej wpisu, bo przyjęcie propozycji kończyłoby się odmową rozdziału. Opłata bankowa
+    z tego samego rachunku dalej jest pozycją bez faktury. Dane fikcyjne: netto i VAT drugiej faktury 500,00 + 115,00 zł."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+    faktura_1 = _dodaj_fakture_zakupu(conn, nr_ksef="KSEF-REG-1", netto="1000.00", vat="230.00")
+    faktura_2 = _dodaj_fakture_zakupu(conn, nr_ksef="KSEF-REG-2", netto="500.00", vat="115.00")
+    rozdzielona = _dodaj_pozycje(conn, kwota=Decimal("-1845.00"), opis="Przelew za dwie faktury")
+    oplata = _dodaj_pozycje(
+        conn, kwota=Decimal("-15.00"), opis="Oplata za prowadzenie rachunku", data_waluty="2026-09-06"
+    )
+    conn.executemany(
+        "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) VALUES (?, ?, ?)",
+        [(rozdzielona, faktura_1, 123000), (rozdzielona, faktura_2, 61500)],
+    )
+    conn.commit()
+
+    ids = [int(w["id"]) for w in bank_reguly._pozycje_bez_faktury(conn, okres=None)]
+
+    assert oplata in ids
+    assert rozdzielona not in ids
+
+
 def test_zatwierdzenie_bez_okresu_w_tytule_odmawia_a_okres_w_pozycji_dziala(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL", rachunek=MIKRO)
     with pytest.raises(BankError, match="Okres wpłaty"):
@@ -778,6 +802,27 @@ def test_przelew_dra_idzie_przez_usluge_skladek_platnika(cfg, conn):
     wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
     assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("2000.00") and wiersze[0].okres == "2026-11"
     assert [w["wplata_id"] for w in bank_reguly.wplaty_decyzji(conn, pozycja_id)] == [wiersze[0].id]
+
+
+def test_zdanie_z_wplaty_skladek_platnika_wraca_w_zatwierdzeniu(cfg, conn, monkeypatch):
+    """Komunikat zapisu wpłaty składek płatnika (nkup, korekta CIT-8) wraca w `WplataZatwierdzenia.zdanie`, a nie tylko
+    jako `wplata_id`. Zdanie podstawiam, bo nkup wymaga pełnej DRA; wpłatę zapisuje prawdziwa usługa."""
+    from dataclasses import replace
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    prawdziwa = uslugi_place.zaplac_skladki_platnika
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    monkeypatch.setattr(
+        uslugi_place, "zaplac_skladki_platnika", lambda *args, **kwargs: replace(prawdziwa(*args, **kwargs), komunikat=zdanie)
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-2000.00"), opis="ZUS DRA 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("DRA ze zdaniem"), okres="2026-11",
+        podzial={"skladki_zus_platnika": "2000,00"},
+    )
+    assert [(w.rodzaj, w.zdanie) for w in wynik.wplaty] == [("skladki_zus_platnika", zdanie)]
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)) == 1
 
 
 def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):

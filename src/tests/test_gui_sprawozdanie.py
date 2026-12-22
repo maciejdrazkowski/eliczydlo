@@ -628,7 +628,9 @@ def test_zmiana_okresu_czysci_kurs_tabele_i_wynik(qtbot, dwie_formy, pomost_zada
     MUTACJA-DOWOD: usunięcie `self._kurs_eur.clear()` albo `self._wyczysc_wynik()` z `_okres_zmieniony` czerwieni
     asercje po `setCurrentIndex`."""
     _jdg, spolka = dwie_formy
-    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    # Okres 2026 musi powstać PRZED zasiewem: okres 2027 dostaje bilans otwarcia, a od takiego okresu nie
+    # wolno otworzyć wcześniejszego (`ksiegi.okres_przed_bilansem_otwarcia`). Ekran po pierwszym odczycie
+    # wybiera najnowszy okres, więc 2027 zostaje wybrany, a 2026 jest drugim okresem na liście.
     conn = db.polacz(spolka.sciezka_bazy)
     try:
         uslugi_ksiegi.otworz_okres_obrotowy(
@@ -640,6 +642,7 @@ def test_zmiana_okresu_czysci_kurs_tabele_i_wynik(qtbot, dwie_formy, pomost_zada
         )
     finally:
         conn.close()
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
 
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
     try:

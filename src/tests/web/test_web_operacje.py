@@ -196,17 +196,14 @@ def test_blad_w_polowie_zmienione_dane_czekaja_na_odswiezenie(ustawienia):
     assert wywolania == ["a"]
 
 
-def test_proba_w_toku_zmienione_dane_nie_wykonuja_sie(ustawienia):
+def test_proba_w_toku_zmienione_dane_nie_wykonuja_sie(ustawienia, web_db):
     """Pierwsza próba jeszcze trwa (rezerwacja bez zakończenia). Zmienione dane z tym samym tokenem dostają
-    409 z komunikatem o sprawdzeniu skutku, a usługa nie jest wywołana."""
+    409 z komunikatem o sprawdzeniu skutku, a usługa nie jest wywołana. Token żyje w `web.db` (`konta.magazyn`),
+    tej samej, którą czyta `operacje.jednorazowo`, więc rezerwacja idzie przez fixture `web_db`, nie przez bazę księgową."""
     from eliczydlo.konta import magazyn
 
     rodzina = f"test_w_toku:{TOKEN}"
-    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
-    try:
-        assert magazyn.zarezerwuj_token(conn, f"{rodzina}:{'a' * 64}", rodzina).stan == "nowy"
-    finally:
-        conn.close()
+    assert magazyn.zarezerwuj_token(web_db, f"{rodzina}:{'a' * 64}", rodzina).stan == "nowy"
 
     wywolania: list[str] = []
 

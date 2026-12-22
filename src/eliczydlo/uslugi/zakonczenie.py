@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.config import Konfiguracja
@@ -25,6 +25,7 @@ from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
@@ -123,7 +124,8 @@ def _zdanie_o_zeznaniu(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date
 def _zdanie_o_ostatniej_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> str:
     """Ostatnia wpłata zaliczkowa. Nazwa to forma z profilu, a sposób wpłat (miesięczne albo kwartalne) też z profilu
     na miesiąc zakończenia. Kwartalna płatna jest za kwartał, w którym działalność się skończyła, do 20. dnia po jego
-    końcu (art. 44 ust. 6 ustawy o PIT). Bez profilu program nie nazywa wpłaty i nie podaje terminu."""
+    końcu (art. 44 ust. 6 ustawy o PIT). Sposób zaliczek PIT przechodzi bramkę art. 22k ust. 11. Bez profilu albo przy
+    odmowie bramki program nie podaje terminu."""
     okres = f"{koniec.year}-{koniec.month:02d}"
     profil = podatki_profil.na_dzien_albo_brak(conn, podatki_profil.dni_okresu(okres, cfg.data_rozpoczecia)[0])
     if profil is None:
@@ -135,7 +137,12 @@ def _zdanie_o_ostatniej_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, ko
     if profil.forma_opodatkowania == "ryczalt":
         kwartalna = profil.wplaty_ryczaltu == "kwartalna"
     else:
-        kwartalna = profil.zaliczki_sposob == zaliczki_sposob.SPOSOB_KWARTALNE
+        # Ta sama funkcja co silnik zaliczek i Skrzynka: kwartalne bez prawa do nich nie dostają terminu.
+        try:
+            sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
+        except PodatkiError as blad:
+            return f"{nazwa} za {okres}: program nie podaje terminu. {blad}"
+        kwartalna = sposob == zaliczki_sposob.SPOSOB_KWARTALNE
     okres_ostatni = zaliczki_sposob.miesiac_3_kwartalu(koniec) if kwartalna else okres
     ostatni_miesiac = int(okres_ostatni[5:7])
     if kwartalna:

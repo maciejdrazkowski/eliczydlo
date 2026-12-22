@@ -54,7 +54,9 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _profil_skala(conn: sqlite3.Connection, zaliczki_sposob: str | None = None) -> None:
+def _profil_skala(
+    conn: sqlite3.Connection, zaliczki_sposob: str | None = None, wczesniejsza_dzialalnosc: bool | None = None
+) -> None:
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -67,6 +69,7 @@ def _profil_skala(conn: sqlite3.Connection, zaliczki_sposob: str | None = None) 
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
         zaliczki_sposob=zaliczki_sposob,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -96,11 +99,15 @@ def _faktura_kosztowa(conn: sqlite3.Connection, miesiac: str, netto: str, nr: in
 
 
 def _rok_z_przychodem(
-    conn: sqlite3.Connection, przychod: str, koszty: str = "0", zaliczki_sposob: str | None = None
+    conn: sqlite3.Connection,
+    przychod: str,
+    koszty: str = "0",
+    zaliczki_sposob: str | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> None:
     """Pełny rok 2026 z jednym przychodem w styczniu i jednym kosztem: KPiR zamknięty,
     remanenty zerowe (kompletność roku, `waliduj_kompletnosc_roku`)."""
-    _profil_skala(conn, zaliczki_sposob)
+    _profil_skala(conn, zaliczki_sposob, wczesniejsza_dzialalnosc)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
     kpir_model.zaksieguj_przychod(
         conn,
@@ -1197,8 +1204,8 @@ def _brak_pozycji(xml: bytes, nazwa: str) -> None:
 def test_kwartalne_zaliczki_podatnika_daja_p_52(conn: sqlite3.Connection):
     # Art. 44 ust. 3g: podatnik wybrał kwartalny sposób. Przed poprawką zeznanie nie mówiło o tym nic.
     # Dochód 50 000 zł bez małżonka: P_52 = 1, a P_54 (uproszczony) nie występuje.
-    _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="kwartalne")
-    # Pierwszy rok działalności: kwartalne przysługują bez progu małego podatnika (art. 44 ust. 3h).
+    _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    # Pierwszy rok działalności bez wcześniejszej działalności: kwartalne przysługują bez progu małego podatnika (art. 44 ust. 3h).
 
     xml = _xml(conn, None, od_dzialalnosci=date(ROK, 1, 1))
 
@@ -1563,12 +1570,14 @@ def test_slub_w_trakcie_roku_wspolne_zeznanie_liczy_prog_tylko_z_dochodu_podatni
     assert _pozycja(xml, "P_306") == "8488"
     assert _pit_o_pozycja(xml, "P_50") == "1112.04"
 
+    # Przy małżeństwie przez cały rok łączne 140 000 zł > 112 000 zł, więc ulga przepada. Przy takim dochodzie program
+    # pyta o orzeczenie (ust. 2e), bo bez niego nie wie, czy próg w ogóle obowiązuje; dlatego dziecko bez orzeczenia.
     xml_malzenstwo = _xml_z_stanem(
         conn,
         stan=pit36_xml.STAN_MALZENSTWO,
         malzonek=malzonek,
         malzonek_osobno=None,
-        ulgi=_ulgi(dzieci=(_dziecko(),)),
+        ulgi=_ulgi(dzieci=(_dziecko(ma_orzeczenie=False),)),
     )
     assert _pozycja(xml_malzenstwo, "P_306") == "9600"
     assert etree.fromstring(xml_malzenstwo).find(f".//{NS_PIT_O}P_50") is None

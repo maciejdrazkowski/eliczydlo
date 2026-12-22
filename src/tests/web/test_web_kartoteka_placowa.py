@@ -100,11 +100,11 @@ def test_dodaj_umowe_zapisuje_wiersz_zakres_i_dziennik(klient, konto, csrf_sesji
         "zdrowotne",
     ]
     assert liczba_dziennika(ustawienia, "umowa_placowa_zapisana") == 1
-    # Ta sama odpowiedź nie drugi raz. Drugie żądanie ma TEN SAM token, ale INNE
-    # dane (inny PESEL, więc reguła nakładania się umów tej osoby by go nie
-    # odrzuciła i bez tokenu powstałby drugi wiersz). Jedyny wiersz dowodzi więc
-    # idempotencji tokenu, nie nakładania.
-    _umowa(klient, csrf_sesji, pesel=PESEL_STUDENTKA)
+    # Powtórka tych samych danych tym samym tokenem to wynik pierwszego zapisu, nie nowe wysyłanie
+    # (`konta.magazyn.zarezerwuj_token`: powtórka dotyczy tego samego klucza, czyli tego samego skrótu danych).
+    # Sam wiersz tu tokenu nie dowodzi, bo nakładanie umów tej osoby odmówiłoby drugiej bez niego; dowodzi go tekst powtórki.
+    powtorka = _umowa(klient, csrf_sesji)
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM umowa_placowa")) == 1
 
 
