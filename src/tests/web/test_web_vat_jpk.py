@@ -1049,3 +1049,29 @@ def test_jpk_v7k_zwrot_tylko_w_ostatnim_miesiacu_kwartalu_i_jeden_formularz(
     formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7k")
     assert len(formularze) == 1, len(formularze)
     assert ('name="zwrot_termin"' in formularze[0]) is z_wyborem
+
+
+def test_odmowa_danych_okresu_to_komunikat_a_nie_500(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Odmowa danych okresu (np. import usług sprzed migracji 0216 bez wybranego prawa do odliczenia) wraca na stronę
+    jako komunikat z instrukcją naprawy. Dawniej odczyt nie był przechwycony: GET dawał 500, a nieudana generacja
+    wołała ten sam odczyt drugi raz i komunikat z generacji ginął. Treść ma być na stronie dokładnie raz."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    komunikat = "Uzupełnij: rejestr-vat import-uslug-odliczenie za 2026-09."
+
+    def odmowa(*_argumenty, **_slowa):
+        raise NieprawidloweDaneError(komunikat, kod="rejestr_vat.test_odmowy")
+
+    monkeypatch.setattr(polecenia, "pobierz_dane_okresu_jpk", odmowa)
+    monkeypatch.setattr(polecenia, "generuj_jpk_v7m", odmowa)
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert strona.text.count(komunikat) == 1
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+    assert odp.status_code == 409
+    assert odp.text.count(komunikat) == 1

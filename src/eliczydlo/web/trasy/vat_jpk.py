@@ -217,39 +217,46 @@ def _widok(
         "token_podgladu": operacje.nowy_token(),
     }
     if okres:
-        dane = polecenia.pobierz_dane_okresu_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
-        widok["sprzedaz"] = [
-            {
-                "lp": str(w.lp),
-                "kontrahent": w.nazwa_kontrahenta,
-                "nip": w.nr_kontrahenta or "",
-                "dokument": w.dowod_sprzedazy,
-                "data": w.data_wystawienia,
-                "ksef": w.nr_ksef or "(OFF)",
-                "kwoty": _kwoty_wg_stawek(w.kwoty),
-            }
-            for w in dane.sprzedaz
-        ]
-        widok["zakup"] = [
-            {
-                "lp": str(w.lp),
-                "kontrahent": w.nazwa_dostawcy,
-                "nip": w.nr_dostawcy or "",
-                "dokument": w.dowod_zakupu,
-                "data": w.data_zakupu,
-                "ksef": w.nr_ksef or "(OFF)",
-                "kwoty": _kwoty_wg_stawek(w.kwoty),
-            }
-            for w in dane.zakup
-        ]
-        widok["sumy"] = [
-            ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
-            ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
-            ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
-            ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
-            ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
-            ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
-        ]
+        dane, odmowa_okresu = odczyt_lub_odmowa(
+            lambda: polecenia.pobierz_dane_okresu_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
+        )
+        # Odmowa danych (np. import usług sprzed migracji 0216 bez prawa do odliczenia) to komunikat dla
+        # człowieka. Ta sama treść może przyjść już z nieudanej generacji, więc `dict.fromkeys` pokazuje ją raz.
+        if odmowa_okresu:
+            widok["blad"] = " ".join(dict.fromkeys(k for k in (blad, odmowa_okresu) if k))
+        if dane is not None:
+            widok["sprzedaz"] = [
+                {
+                    "lp": str(w.lp),
+                    "kontrahent": w.nazwa_kontrahenta,
+                    "nip": w.nr_kontrahenta or "",
+                    "dokument": w.dowod_sprzedazy,
+                    "data": w.data_wystawienia,
+                    "ksef": w.nr_ksef or "(OFF)",
+                    "kwoty": _kwoty_wg_stawek(w.kwoty),
+                }
+                for w in dane.sprzedaz
+            ]
+            widok["zakup"] = [
+                {
+                    "lp": str(w.lp),
+                    "kontrahent": w.nazwa_dostawcy,
+                    "nip": w.nr_dostawcy or "",
+                    "dokument": w.dowod_zakupu,
+                    "data": w.data_zakupu,
+                    "ksef": w.nr_ksef or "(OFF)",
+                    "kwoty": _kwoty_wg_stawek(w.kwoty),
+                }
+                for w in dane.zakup
+            ]
+            widok["sumy"] = [
+                ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
+                ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
+                ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
+                ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
+                ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
+                ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
+            ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         # Metoda podatnika w tym okresie rozstrzyga, którego JPK dotyczy
         # miesiąca: miesięcznego V7M albo kwartalnego V7K (plik z ewidencją
