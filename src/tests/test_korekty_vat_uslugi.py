@@ -622,6 +622,7 @@ def test_proporcja_roku_z_obrotu_roku_poprzedniego(conn):
 
 
 def test_zle_dlugi_zaplata_po_90_dniach_koryguje_w_okresie_minus_i_plus(conn, monkeypatch):
+    oznacz_profil_vat(conn)
     # Zakup 1 230 zł brutto (VAT 230 zł), termin 10.01.2027, bez zapłaty: 90 dni to 10.04.2027,
     # więc K_46 = -230,00 w 04.2027 (art. 89b ust. 1). Zapłata 3.05.2027 idzie po końcu kwietnia
     # i daje ponowne odliczenie K_47 = +230,00 w 05.2027 (art. 89b ust. 4).
@@ -650,6 +651,7 @@ def test_zle_dlugi_zaplata_po_90_dniach_koryguje_w_okresie_minus_i_plus(conn, mo
 
 
 def test_skrzynka_pokazuje_korekte_89b_w_okresie_jpk(conn, monkeypatch):
+    oznacz_profil_vat(conn)
     # Ten sam scenariusz co zap\u0142ata 3.05.2027: K_46 w 04.2027 trafia do skrzynki jako pozycja
     # z terminem JPK_V7M za 04.2027 (25.05.2027, wtorek). Test pilnuje \u015bcie\u017cki kodu skrzynki.
     from eliczydlo.uslugi import skrzynka
@@ -988,17 +990,18 @@ def test_ulga_kwartalna_zaplata_przed_zlozeniem_jpk_v7k_znosi_minus(conn, monkey
     assert sprzedaz_czerwiec == ()
 
 
-def test_ulga_zaplata_po_okresie_bez_wpisu_zlozenia_to_odmowa_a_okres_ulgi_nie(conn, monkeypatch):
-    # Brak wpisu złożenia za 05 i zapłata 08.2026. Za sam okres ulgi plik jest pierwszym złożeniem, więc
-    # zapłata jest przed nim i 05 się liczy. Okres 08 dostaje zwrot z zapłaty, a na to potrzeba daty złożenia.
+def test_ulga_zaplata_po_terminie_bez_wpisu_zlozenia_to_odmowa_w_obu_okresach(conn, monkeypatch):
+    # Brak wpisu złożenia za 05, a zapłata 10.08.2026 jest po terminie JPK_V7M za 05 (25.06.2026): deklaracja
+    # powinna już być złożona. Program nie wie, czy zapłata była przed złożeniem (znosi ulgę w 05), czy po nim
+    # (zwrot w 08), więc odmawia w obu okresach, zamiast zgadywać datę złożenia.
+    oznacz_profil_vat(conn)
     faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
     _wplata_z_wyciagu(conn, faktura, "2026-08-10", "1230.00")
 
-    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
-    assert sprzedaz_maj == ()
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.wiersze_okresu(conn, "2026-08")
-    assert blad.value.kod == "korekty.brak_zlozenia"
+    for okres in ("2026-05", "2026-08"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            korekty_vat.wiersze_okresu(conn, okres)
+        assert blad.value.kod == "korekty.brak_zlozenia"
 
 
 def test_dwa_zlozenia_za_okres_ulgi_to_odmowa_a_nie_wybor(conn, monkeypatch):
@@ -1012,19 +1015,17 @@ def test_dwa_zlozenia_za_okres_ulgi_to_odmowa_a_nie_wybor(conn, monkeypatch):
     assert blad.value.kod == "korekty.zlozenie_sprzeczne"
 
 
-def test_nadplata_ponad_brutto_nie_zatrzymuje_jpk_i_idzie_do_wyjasnien(conn, monkeypatch):
-    # 1230 zł i 40 zł odsetek w tym samym przelewie, dwa wpisy w maju. Ulga nie może przekroczyć brutto,
-    # więc 40 zł nie wchodzi do JPK i zostaje pozycją do wyjaśnienia w tym samym okresie.
+def test_nadplata_ponad_brutto_to_odmowa_a_nie_ciecie(conn, monkeypatch):
+    # 1230 zł i 40 zł odsetek w tym samym przelewie, dwa wpisy w maju: w ewidencji zapłat jest 1270 zł przy brutto
+    # 1230 zł. Program nie wie, która część to zapłata za fakturę, więc odmawia zamiast ciąć do brutto.
     faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
     _zlozenie_rodzaj(conn, "JPK_V7M", "2026-05", "2026-06-25T09:00:00")
     _wplata_z_wyciagu(conn, faktura, "2026-05-20", "1230.00")
     _wplata_z_wyciagu(conn, faktura, "2026-05-21", "40.00")
 
-    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
-    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-05")
-
-    assert sprzedaz_maj == ()
-    assert [(w.rodzaj, w.kwota) for w in wyjasnienia] == [("nadwyzka", Decimal("40.00"))]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2026-05")
+    assert blad.value.kod == "korekty.zaplata_ponad_brutto"
 
 
 def _zakup_z_xml(conn, tmp_path, platnosc_xml):
@@ -1060,6 +1061,7 @@ def _wyplata_zakupu(conn, faktura, data, kwota):
 
 
 def test_zakup_zaplata_gotowka_w_terminie_znosi_k46(conn, monkeypatch):
+    oznacz_profil_vat(conn)
     # Zakup 1230 zł brutto, termin 10.01.2027, 90 dni do 10.04.2027, koniec miesiąca 30.04. Zapłata
     # gotówką 1.03.2027 (zaplata_bez_rachunku) zamyka sprawę przed końcem tego miesiąca: K_46 nie ma.
     faktura = _dodaj_fakture_zakupu(
@@ -1080,6 +1082,7 @@ def test_zakup_zaplata_gotowka_w_terminie_znosi_k46(conn, monkeypatch):
 
 
 def test_zakup_zaplata_czesciowa_w_terminie_zmniejsza_k46_a_reszta_daje_k47(conn, monkeypatch):
+    oznacz_profil_vat(conn)
     # 615 zł brutto zapłacone 1.03.2027 w terminie: połowa VAT (115 zł) jest już zapłacona, więc K_46 w 04.2027
     # to -115 zł. Druga połowa, 615 zł zapłacone 3.05.2027, daje K_47 = 115 zł w 05.2027 (art. 89b ust. 1 i 4).
     faktura = _dodaj_fakture_zakupu(
@@ -1099,6 +1102,7 @@ def test_zakup_zaplata_czesciowa_w_terminie_zmniejsza_k46_a_reszta_daje_k47(conn
 
 
 def test_zakup_zaplacono_w_xml_liczy_sie_jako_zaplata_w_terminie(conn, monkeypatch, tmp_path):
+    oznacz_profil_vat(conn)
     # Dokument FA(3) mówi 'zapłacono' 3.03.2027 (Platnosc/Zaplacono i DataZaplaty), a w ewidencji nic
     # nie ma. Zapłata z dokumentu jest dowodem: w terminie, więc K_46 nie powstaje.
     _zakup_z_xml(
@@ -1114,6 +1118,7 @@ def test_zakup_zaplacono_w_xml_liczy_sie_jako_zaplata_w_terminie(conn, monkeypat
 
 
 def test_zakup_zaplata_z_xml_i_z_wyciagu_ta_sama_liczy_sie_raz(conn, monkeypatch, tmp_path):
+    oznacz_profil_vat(conn)
     # Ta sama wpłata 3.05.2027 w wyciągu i w XML: liczy się raz, więc K_47 to 230 zł, a nie 460 zł.
     faktura = _zakup_z_xml(
         conn,
@@ -1158,6 +1163,7 @@ def test_zakup_uszkodzony_xml_to_odmowa_a_brak_pliku_nie_daje_korekty(conn, tmp_
 
 
 def test_zakup_zaplacono_w_xml_i_przelew_o_dzien_pozniej_to_jedna_zaplata(conn, monkeypatch, tmp_path):
+    oznacz_profil_vat(conn)
     # Dokument mówi 'zapłacono' 1.03.2027, a przelew z wyciągu z datą waluty 2.03 to ta sama wpłata 1230 zł.
     # Liczy się raz (1230, a nie 2460), więc w terminie nie ma K_46 ani nadwyżki i program nie odmawia.
     faktura = _zakup_z_xml(
@@ -1175,6 +1181,7 @@ def test_zakup_zaplacono_w_xml_i_przelew_o_dzien_pozniej_to_jedna_zaplata(conn, 
 
 
 def test_zakup_czesciowa_zaplata_z_xml_o_innej_dacie_liczy_sie_raz(conn, monkeypatch, tmp_path):
+    oznacz_profil_vat(conn)
     # Dwie wpłaty po 615 zł. XML zna pierwszą z datą 1.03, wyciąg ma tę samą wpłatę z datą 2.03, więc liczy się
     # raz. K_46 w 04 to -115 (połowa VAT zapłacona w terminie), K_47 w 05 to 115. Różnica dat idzie do wyjaśnienia.
     faktura = _zakup_z_xml(
@@ -1229,3 +1236,188 @@ def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
     _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
 
     assert zakup_kwiecien == ()
+
+
+_NR_KSEF_PIERWOTNEJ = "9999999999-20260905-ABCDEF123456-A1"
+
+
+def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef):
+    # Faktura korygująca na minus: netto -100, VAT -23, brutto -123. XML FA(3) z RodzajFaktury KOR i numerem KSeF
+    # faktury pierwotnej w DaneFaKorygowanej: po tym numerze program łączy korektę z fakturą zakupu.
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-89B-1", netto="-100.00", vat="-23.00", data=data, przyjecie_ksef=data
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    sciezka = tmp_path / f"kor-{faktura}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa>'
+        "<RodzajFaktury>KOR</RodzajFaktury>"
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{korygowana_ksef}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+    conn.commit()
+    return faktura
+
+
+def test_zakup_dwie_raty_z_xml_i_z_wyciagu_nie_znosza_sie(conn, monkeypatch, tmp_path):
+    # Dwie raty po 615 zł (brutto 1230, VAT 230): wyciąg 1.03.2027 i XML 3.03.2027. Ta sama kwota, inna data, więc
+    # to dwie wpłaty i obie się liczą: 1230 zł zapłacone w terminie, K_46 nie ma. Poprzedni program brał ratę z XML
+    # za duplikat wpisu, zostawiał 615 zł nieopłacone i wpisywał K_46 = -115 zł.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><ZnacznikZaplatyCzesciowej>1</ZnacznikZaplatyCzesciowej>"
+        "<ZaplataCzesciowa><KwotaZaplatyCzesciowej>615.00</KwotaZaplatyCzesciowej>"
+        "<DataZaplatyCzesciowej>2027-03-03</DataZaplatyCzesciowej></ZaplataCzesciowa></Platnosc>",
+    )
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-03-01", "-615.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        ("data_w_xml", Decimal("615.00"))
+    ]
+
+
+def test_zakup_dublet_z_xml_przy_sumie_ponad_brutto_jest_pomijany(conn, monkeypatch, tmp_path):
+    # Wyciąg: 615 zł 1.03 i 615 zł 20.03; XML: 615 zł 3.03. Razem 1845 zł przy brutto 1230 zł. Wpis XML o kwocie
+    # wpisu ewidencji i innej dacie to duplikat, więc odpada. Zostają 1230 zł zapłacone w terminie: K_46 nie ma.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><ZnacznikZaplatyCzesciowej>1</ZnacznikZaplatyCzesciowej>"
+        "<ZaplataCzesciowa><KwotaZaplatyCzesciowej>615.00</KwotaZaplatyCzesciowej>"
+        "<DataZaplatyCzesciowej>2027-03-03</DataZaplatyCzesciowej></ZaplataCzesciowa></Platnosc>",
+    )
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-03-01", "-615.00")
+    _wyplata_zakupu(conn, faktura, "2027-03-20", "-615.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        ("data_w_xml", Decimal("615.00"))
+    ]
+
+
+def test_zakup_kor_na_minus_zmniejsza_brutto_i_vat_przed_koncem_okresu_90(conn, monkeypatch, tmp_path):
+    # Zakup 1230 zł brutto (VAT 230), termin 10.01.2027, 90 dni do 10.04.2027. Korekta na minus z 10.02.2027 (brutto
+    # -123, VAT -23) wskazuje tę fakturę w XML. Po korekcie brutto 1107 zł, VAT 207 zł, bez zapłat: K_46 = -207 zł
+    # w 04.2027, a nie -230 zł (art. 89b ust. 1, odliczenie i należność po korekcie).
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(conn, tmp_path, "")
+    _kor_zakupu_z_xml(conn, tmp_path, data="2027-02-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ)
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-207.00")}]
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-04") == ()
+
+
+def test_zakup_kor_po_koncu_okresu_90_dnia_to_pytanie(conn, monkeypatch, tmp_path):
+    # Ta sama faktura 1230 zł: K_46 = -230 zł w 04.2027, liczony od kwot przed korektą. Korekta na minus z 10.05.2027
+    # (VAT -23) przychodzi po końcu okresu 90. dnia, więc nie zmienia K_46 i idzie do wyjaśnienia w 05.2027: program
+    # nie rozdziela jej między okresy sam.
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(conn, tmp_path, "")
+    _kor_zakupu_z_xml(conn, tmp_path, data="2027-05-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ)
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_maj = korekty_vat.wiersze_okresu(conn, "2027-05")
+
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
+    assert zakup_maj == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-05")] == [
+        ("korekta_na_minus", Decimal("-23.00"))
+    ]
+
+
+def test_zakup_kwartalny_zaplata_do_konca_kwartalu_nie_daje_k46(conn, monkeypatch, tmp_path):
+    # Podatnik kwartalny. Zakup 1230 zł, 90. dzień 10.04.2027 przypada w II kwartale, który kończy się 30.06.2027.
+    # Zapłata 20.06.2027 jest w kwartale, więc w terminie (art. 89b ust. 1a): K_46 nie ma ani w 04, ani w 06.
+    # Miesięczny podatnik dostałby K_46 = -230 w 04 i K_47 = +230 w 06.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-06-20", "-1230.00")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_czerwiec = korekty_vat.wiersze_okresu(conn, "2027-06")
+
+    assert zakup_kwiecien == ()
+    assert zakup_czerwiec == ()
+
+
+def test_zakup_kwartalny_nieoplacona_k46_w_ostatnim_miesiacu_kwartalu_i_k47_w_zaplacie(
+    conn, monkeypatch, tmp_path
+):
+    # Ten sam zakup bez zapłaty do końca kwartału: K_46 = -230 zł w 06.2027 (ostatni miesiąc kwartału, bo JPK_V7K
+    # składa się za kwartał), a nie w 04. Zapłata 10.08.2027 po kwartale daje K_47 = +230 zł w 08.2027.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    _, zakup_czerwiec = korekty_vat.wiersze_okresu(conn, "2027-06")
+    assert zakup_kwiecien == ()
+    assert [w.kwoty for w in zakup_czerwiec] == [{"k_46": Decimal("-230.00")}]
+
+    _wyplata_zakupu(conn, faktura, "2027-08-10", "-1230.00")
+    _, zakup_czerwiec = korekty_vat.wiersze_okresu(conn, "2027-06")
+    _, zakup_sierpien = korekty_vat.wiersze_okresu(conn, "2027-08")
+
+    assert [w.kwoty for w in zakup_czerwiec] == [{"k_46": Decimal("-230.00")}]
+    assert [w.kwoty for w in zakup_sierpien] == [{"k_47": Decimal("230.00")}]
+
+
+def test_zakup_zaplaty_ewidencji_ponad_brutto_to_odmowa(conn, monkeypatch, tmp_path):
+    # Wyciąg: 1000 zł i 300 zł w marcu 2027 przy brutto 1230 zł. Suma 1300 zł przekracza brutto. Program nie wie,
+    # która część to zapłata za fakturę, więc odmawia, a nie tnie do 1230 zł.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    _termin_zakupu_stub(monkeypatch)
+    _wyplata_zakupu(conn, faktura, "2027-03-01", "-1000.00")
+    _wyplata_zakupu(conn, faktura, "2027-03-02", "-300.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2027-04")
+    assert blad.value.kod == "korekty.zaplata_ponad_brutto"
+
+
+def test_ulga_zaplata_bez_zlozenia_przed_terminem_to_pytanie(conn, monkeypatch):
+    # Ulga w 05.2026 (1230 zł brutto), brak wpisu złożenia JPK za 05. Zapłata 10.06.2026 jest po końcu maja, ale
+    # przed terminem JPK_V7M (25.06.2026). Brak wpisu nie znaczy, że deklaracja była złożona przed zapłatą: zapłata
+    # liczy się jako przed złożeniem (znosi ulgę), a pozycja idzie do wyjaśnienia w 06.2026.
+    oznacz_profil_vat(conn)
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    _wplata_z_wyciagu(conn, faktura, "2026-06-10", "1230.00")
+
+    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    sprzedaz_czerwiec, _ = korekty_vat.wiersze_okresu(conn, "2026-06")
+
+    assert sprzedaz_maj == ()
+    assert sprzedaz_czerwiec == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2026-06")] == [
+        ("brak_zlozenia", Decimal("1230.00"))
+    ]
+
+
+def test_ulga_zaplata_bez_zlozenia_po_terminie_to_odmowa(conn, monkeypatch):
+    # Ta sama ulga, zapłata 20.07.2026, po terminie JPK_V7M za 05 (25.06.2026) i bez wpisu złożenia. Deklaracja
+    # powinna już być złożona, więc program odmawia i pokazuje wpis do dodania, zamiast zgadywać datę złożenia.
+    oznacz_profil_vat(conn)
+    faktura = _ulga_na_fakture_sprzedazy(conn, monkeypatch)
+    _wplata_z_wyciagu(conn, faktura, "2026-07-20", "1230.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2026-05")
+    assert blad.value.kod == "korekty.brak_zlozenia"

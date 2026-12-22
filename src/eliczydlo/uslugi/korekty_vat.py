@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.kontekst import Kontekst
@@ -32,6 +32,7 @@ from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
@@ -399,12 +400,14 @@ def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
 
 @dataclass(frozen=True)
 class WyjasnienieKorekty:
-    """Pozycja do wyjaśnienia w ewidencji korekt: program nie wlicza jej sam, bo zapłaty przekraczają
-    brutto faktury, faktura korygująca jest na minus albo ta sama zapłata ma różne daty w XML i w ewidencji.
-    Nie blokuje JPK; `kwota` to nadwyżka albo zapłata, której dotyczy uwaga."""
+    """Pozycja do wyjaśnienia w ewidencji korekt: program nie rozstrzyga jej sam. Nie blokuje JPK; `kwota`
+    to kwota, której dotyczy uwaga. `data_w_xml`: zapłata z XML i wpis ewidencji o tej samej kwocie, inna data,
+    obie liczone. `nadwyzka`: zapłaty z XML ponad brutto. `korekta_na_minus`: faktura korygująca bez
+    powiązania albo po okresie 90. dnia. `brak_zlozenia`: zapłata po końcu okresu deklaracji, przed jej
+    terminem, bez wpisu złożenia (liczona jako przed złożeniem)."""
 
     okres: str
-    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml"]
+    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia"]
     strona: Literal["sprzedaz", "zakup"]
     faktura_id: int
     dowod: str
@@ -451,41 +454,130 @@ def _data_zlozenia_deklaracji(conn: sqlite3.Connection, okres: str) -> date | No
     return v7m or v7k
 
 
+def _deklaracja_za(conn: sqlite3.Connection, okres: str) -> tuple[str, str]:
+    """Okres deklaracji obejmujący `okres` i rodzaj JPK: JPK_V7K za ostatni miesiąc kwartału przy kwartalnym
+    profilu, JPK_V7M za ten miesiąc przy miesięcznym (art. 99 ust. 1–3 ustawy o VAT). Brak metody z profilu to
+    odmowa: program nie zakłada metody miesięcznej."""
+    kwartalny = podatki_profil.jpk_kwartalny(conn, okres, date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {okres} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
+            "Od tego zależy koniec okresu rozliczeniowego (art. 89a ust. 3 i 4, art. 89b ust. 1a), więc uzupełnij "
+            "profil podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    if kwartalny:
+        return _koniec_kwartalu(okres), "JPK_V7K"
+    return okres, "JPK_V7M"
+
+
+def _koniec_okresu_gdy_trzeba(conn: sqlite3.Connection, okres: str, daty: Sequence[date]) -> date:
+    """Ostatni dzień okresu rozliczeniowego, w którym leży `okres`. Metoda z profilu jest potrzebna tylko, gdy
+    któraś z `daty` wypada po końcu miesiąca `okres`: do tego miesiąca obie metody dają ten sam wynik, więc
+    faktura sprzed lat bez profilu nie blokuje JPK, dopóki jej zapłaty są w tym miesiącu."""
+    koniec_miesiaca = _koniec_miesiaca(okres)
+    if all(dzien <= koniec_miesiaca for dzien in daty):
+        return koniec_miesiaca
+    okres_deklaracji, _ = _deklaracja_za(conn, okres)
+    return _koniec_miesiaca(okres_deklaracji)
+
+
+def _koniec_90_i_miejsce_k46(conn: sqlite3.Connection, okres_90: str, okres: str) -> tuple[date, str]:
+    """Koniec okresu rozliczeniowego, w którym upływa 90. dzień od terminu (art. 89b ust. 1 i 1a), i okres JPK,
+    w którym wchodzi K_46. Miesięczny podatnik: miesiąc 90. dnia. Kwartalny: ostatni miesiąc kwartału, bo zapłata
+    do końca kwartału jest w terminie (ust. 1a). Metoda z profilu jest potrzebna tylko dla `okres` w tym samym
+    kwartale co 90. dzień i tylko wtedy, gdy koniec kwartału różni się od końca miesiąca. Bez profilu odmowa:
+    program nie wie, w którym okresie wpisać K_46."""
+    koniec_miesiaca = _koniec_miesiaca(okres_90)
+    ostatni_miesiac_kwartalu = _koniec_kwartalu(okres_90)
+    if ostatni_miesiac_kwartalu == okres_90 or _koniec_kwartalu(okres) != ostatni_miesiac_kwartalu:
+        return koniec_miesiaca, okres_90
+    kwartalny = podatki_profil.jpk_kwartalny(conn, okres, date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {okres} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
+            "Od tego zależy, czy korekta art. 89b (K_46) wchodzi w miesiąc 90. dnia czy na koniec kwartału, "
+            "więc uzupełnij profil podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    if kwartalny:
+        return _koniec_miesiaca(ostatni_miesiac_kwartalu), ostatni_miesiac_kwartalu
+    return koniec_miesiaca, okres_90
+
+
+def _brutto_zdarzenia(zdarzenie: podatki_vat_kasowy.Zdarzenie) -> Decimal:
+    """Brutto zapłaty: suma kwot K wszystkich kolumn zdarzenia (podstawa i VAT)."""
+    return sum((_dec(kwota) for kwota in zdarzenie.kwoty.values()), _ZERO)
+
+
+def _termin_deklaracji(okres_deklaracji: str) -> date:
+    """Termin złożenia deklaracji za `okres_deklaracji`: 25. dzień miesiąca następującego po okresie, przesunięty
+    na dzień roboczy (art. 99 ust. 1–3 ustawy o VAT)."""
+    pierwszy_dzien_po = _koniec_miesiaca(okres_deklaracji) + timedelta(days=1)
+    return terminarz_model.przesun_na_dzien_roboczy(pierwszy_dzien_po.replace(day=25))
+
+
 def _przed_i_po_zlozeniu(
     conn: sqlite3.Connection,
     okres_ulgi: str,
     okres: str,
     zdarzenia: Sequence[podatki_vat_kasowy.Zdarzenie],
+    faktura_id: int,
+    wyjasnienia: list[WyjasnienieKorekty],
 ) -> tuple[list[podatki_vat_kasowy.Zdarzenie], list[podatki_vat_kasowy.Zdarzenie]]:
-    """Zapłaty ulgi na przed złożeniem deklaracji za `okres_ulgi` i po nim (art. 89a ust. 3 i 4).
+    """Zapłaty ulgi przed złożeniem deklaracji za `okres_ulgi` i po nim (art. 89a ust. 3 i 4).
 
-    Zapłata do końca okresu ulgi jest przed złożeniem, więc nie wymaga wpisu. Zapłata później wymaga daty
-    złożenia. Bez wpisu, za sam okres ulgi (albo za miesiące tego samego kwartału), plik, który właśnie
-    powstaje, jest pierwszym złożeniem: zapłaty do dziś są przed nim, a wpis powstaje przy wysyłce.
-    Bez wpisu dopiero okres po kwartale, który dostaje wiersz zwrotu z zapłaty, to odmowa: wtedy
-    wiadomo już, że deklaracja powinna być złożona, a program nie wie, kiedy."""
+    Z wpisem złożenia rozstrzyga data. Bez wpisu zapłata do końca okresu deklaracji jest przed złożeniem, bo
+    deklaracja za okres nie może być złożona przed jego końcem. Zapłata po tym końcu, a przed terminem złożenia,
+    liczy się jako przed złożeniem, ale idzie do wyjaśnień: deklaracja mogła już pójść. Zapłata po terminie bez
+    wpisu to odmowa, bo deklaracja powinna już być złożona, a program nie wie, kiedy."""
     if not zdarzenia:
         return [], []
     data = _data_zlozenia_deklaracji(conn, okres_ulgi)
-    if data is None:
-        if okres > _koniec_kwartalu(okres_ulgi) and any(z.okres == okres for z in zdarzenia):
-            raise NieprawidloweDaneError(
-                f"Za okres ulgi {okres_ulgi} nie ma w rejestrze złożeń deklaracji, a zapłata wchodzi w {okres} "
-                "(po końcu okresu deklaracji). Bez daty złożenia nie wiadomo, czy zapłata była przed złożeniem "
-                "(znosi ulgę) czy po nim (zwrot w okresie zapłaty, art. 89a ust. 4). Odnotuj złożenie: "
-                f"python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj JPK_V7M --okres {okres_ulgi} "
-                "--zlozono <data z UPO>; przy kwartalnym JPK_V7K za ostatni miesiąc kwartału: --rodzaj JPK_V7K.",
-                kod="korekty.brak_zlozenia",
-            )
+    if data is not None:
+        return [z for z in zdarzenia if z.data <= data], [z for z in zdarzenia if z.data > data]
+    koniec = _koniec_okresu_gdy_trzeba(conn, okres_ulgi, [z.data for z in zdarzenia])
+    if all(z.data <= koniec for z in zdarzenia):
         return list(zdarzenia), []
-    return [z for z in zdarzenia if z.data <= data], [z for z in zdarzenia if z.data > data]
+    okres_deklaracji, rodzaj = _deklaracja_za(conn, okres_ulgi)
+    termin = _termin_deklaracji(okres_deklaracji)
+    po_terminie = [z for z in zdarzenia if z.data > termin]
+    if po_terminie:
+        raise NieprawidloweDaneError(
+            f"Za okres ulgi {okres_ulgi} nie ma w rejestrze złożeń deklaracji, a zapłata z dnia "
+            f"{po_terminie[0].data.isoformat()} przypada po terminie złożenia {rodzaj} za {okres_deklaracji} "
+            f"({termin.isoformat()}), więc deklaracja powinna być już złożona. Zapłata przed złożeniem znosi ulgę, "
+            "po złożeniu daje zwrot w okresie zapłaty (art. 89a ust. 3 i 4), a program nie zgaduje daty. "
+            f"Odnotuj złożenie: python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj {rodzaj} "
+            f"--okres {okres_deklaracji} --zlozono <data z UPO>.",
+            kod="korekty.brak_zlozenia",
+        )
+    for z in zdarzenia:
+        if z.okres == okres and z.data > koniec:
+            wyjasnienia.append(
+                WyjasnienieKorekty(
+                    okres=okres,
+                    rodzaj="brak_zlozenia",
+                    strona="sprzedaz",
+                    faktura_id=faktura_id,
+                    dowod=_dowod(conn, "sprzedaz", faktura_id),
+                    kwota=_brutto_zdarzenia(z),
+                    powod=(
+                        f"zapłata z dnia {z.data.isoformat()} jest po końcu okresu deklaracji ({koniec.isoformat()}), "
+                        f"a nie ma wpisu złożenia {rodzaj} za {okres_deklaracji}: liczona jako przed złożeniem, "
+                        "więc znosi ulgę. Jeśli deklaracja była złożona przed tą zapłatą, odnotuj złożenie"
+                    ),
+                )
+            )
+    return list(zdarzenia), []
 
 
 def _ogranicz_do_brutto(
     zaplaty: list[tuple[date, Decimal]], brutto: Decimal
 ) -> tuple[list[tuple[date, Decimal]], Decimal]:
-    """Zapłaty do brutto faktury, od najwcześniejszej, i nadwyżka ponad brutto. Nadwyżka nie wchodzi do
-    ulgi ani do K_46 i idzie do wyjaśnienia: nadpłata (np. odsetki w tym samym przelewie) nie zatrzymuje JPK."""
+    """Zapłaty do brutto (od najwcześniejszej) i nadwyżka ponad brutto. Używane tylko dla zapłat z XML
+    po uzgodnieniu z ewidencją: zapłata z ewidencji ponad brutto to odmowa wcześniej. Nadwyżka nie wchodzi do
+    K_46 ani K_47 i idzie do wyjaśnienia."""
     uzyte: list[tuple[date, Decimal]] = []
     pozostalo = brutto
     nadwyzka = _ZERO
@@ -1204,7 +1296,7 @@ def _sprzedaz_zle_dlugi(
     Zapłata do złożenia deklaracji za okres ulgi znosi ulgę w zapłaconej części, więc minus to ulga
     pomniejszona o tę część. Data złożenia to `_data_zlozenia_deklaracji`, a jej brak rozstrzyga
     `_przed_i_po_zlozeniu`. Części liczy `rozloz_zakup`, więc minus i późniejsze plusy zamykają się co do grosza.
-    Nadpłata ponad brutto nie wchodzi do ulgi i idzie do `wyjasnienia`."""
+    Zapłaty ponad brutto to odmowa (`_sprawdz_nie_ponad_brutto`), a nie cięcie."""
     conn.row_factory = sqlite3.Row
     wiersze: list[WierszSprzedazy] = []
     ulgi = conn.execute(
@@ -1219,23 +1311,17 @@ def _sprzedaz_zle_dlugi(
         brutto = _dec(
             conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
         )
-        zaplaty, nadwyzka = _ogranicz_do_brutto(podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id), brutto)
-        if nadwyzka != _ZERO and u["okres"] == okres:
-            wyjasnienia.append(
-                WyjasnienieKorekty(
-                    okres=okres,
-                    rodzaj="nadwyzka",
-                    strona="sprzedaz",
-                    faktura_id=faktura_id,
-                    dowod=_dowod(conn, "sprzedaz", faktura_id),
-                    kwota=nadwyzka,
-                    powod="zapłaty przekraczają brutto faktury: nadwyżka nie wchodzi do ulgi ani zwrotu",
-                )
-            )
+        zaplaty = podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id)
+        # Ponad brutto to odmowa tylko przy ulgi dotyczącej tego okresu albo zapłaty w tym okresie: stara nadpłata
+        # nie blokuje późniejszych JPK.
+        if u["okres"] == okres or any(d.isoformat()[:7] == okres for d, _ in zaplaty):
+            _sprawdz_nie_ponad_brutto(zaplaty, brutto, f"za fakturę sprzedaży #{faktura_id}")
         zdarzenia = podatki_vat_kasowy.rozloz_zakup(ulga, brutto, zaplaty)
         if u["okres"] != okres and not any(z.okres == okres for z in zdarzenia):
             continue
-        przed_zlozeniem, po_zlozeniu = _przed_i_po_zlozeniu(conn, u["okres"], okres, zdarzenia)
+        przed_zlozeniem, po_zlozeniu = _przed_i_po_zlozeniu(
+            conn, u["okres"], okres, zdarzenia, faktura_id, wyjasnienia
+        )
         if u["okres"] == okres:
             zaplacone = {k: sum((z.kwoty.get(k, _ZERO) for z in przed_zlozeniem), _ZERO) for k in ulga}
             minus = {k: -(ulga[k] - zaplacone[k]) for k in ulga if ulga[k] != zaplacone[k]}
@@ -1327,6 +1413,11 @@ def _zakup_zle_dlugi(
     conn.row_factory = sqlite3.Row
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     poczatek_okna = date(rok - 2, miesiac, 1)
+    # Okno do końca kwartału okresu: korekta z KOR w późniejszym miesiącu tego kwartału może leżeć przed
+    # końcem okresu 90. dnia kwartalnego podatnika (art. 89b ust. 1a).
+    korekty = _korekty_zakupu_na_minus(
+        conn, poczatek_okna, _koniec_miesiaca(_koniec_kwartalu(okres)), okres, wyjasnienia
+    )
     kandydaci = conn.execute(
         "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
@@ -1336,44 +1427,76 @@ def _zakup_zle_dlugi(
     ).fetchall()
     wiersze: list[WierszZakupu] = []
     for r in kandydaci:
-        vat = _dec(r["k_41"] or 0) + _dec(r["k_43"] or 0)
-        if vat == _ZERO:
-            continue
-        faktura_id = r["faktura_zakupu_id"]
         brutto = _dec(r["brutto_faktury"])
         if brutto <= _ZERO:
-            # Faktura korygująca na minus zmniejsza VAT faktury pierwotnej, a program jej z nią nie łączy,
-            # więc nie liczy K_46 ani K_47 dla niej. Zgłasza się raz, w miesiącu wpisu, bez blokowania JPK.
-            if r["data_zakupu"][:7] == okres:
-                wyjasnienia.append(
-                    WyjasnienieKorekty(
-                        okres=okres,
-                        strona="zakup",
-                        faktura_id=faktura_id,
-                        dowod=_dowod(conn, "zakup", faktura_id),
-                        kwota=vat,
-                        rodzaj="korekta_na_minus",
-                        powod="faktura korygująca na minus: VAT nie wchodzi do korekty art. 89b, sprawdź fakturę pierwotną",
-                    )
-                )
+            # Faktura korygująca na minus nie ma własnego K_46 ani K_47: zmniejsza fakturę pierwotną,
+            # którą `_korekty_zakupu_na_minus` przypisało przez XML.
+            continue
+        faktura_id = int(r["faktura_zakupu_id"])
+        vat = _vat_wiersza(r)
+        kor = korekty.get(faktura_id, [])
+        if vat == _ZERO and not kor:
             continue
         termin = _termin_zakupu(conn, faktura_id)
         if termin is None:
             continue
         okres_90 = rv_korekty.okres_ulgi_zle_dlugi(termin)
-        koniec_90 = _koniec_miesiaca(okres_90)
-        zaplaty, nadwyzka, uwagi = _zaplaty_zakupu_pelne(conn, faktura_id, brutto)
-        if okres_90 == okres:
-            for uwaga in uwagi:
+        zaplaty_surowe, uwagi, ewidencja = _zaplaty_zakupu_pelne(conn, faktura_id, brutto)
+        koniec_90, miejsce_k46 = _koniec_90_i_miejsce_k46(conn, okres_90, okres)
+        # Ewidencja ponad brutto to odmowa, ale tylko przy wierszu dotyczącym tego okresu: stara nadpłata
+        # nie może blokować późniejszych JPK.
+        if miejsce_k46 == okres or any(d.isoformat()[:7] == okres for d, _ in ewidencja) or any(
+            k["data_zakupu"][:7] == okres for k in kor
+        ):
+            _sprawdz_nie_ponad_brutto(ewidencja, brutto, f"w ewidencji faktury zakupu #{faktura_id}")
+        kor_do_90: list[sqlite3.Row] = []
+        for k in kor:
+            if date.fromisoformat(k["data_zakupu"]) <= koniec_90:
+                kor_do_90.append(k)
+            elif k["data_zakupu"][:7] == okres:
+                # KOR po końcu okresu 90. dnia: K_46 już liczono od kwot przed korektą. Program nie rozdziela
+                # tej korekty między okresy sam, więc pytanie.
+                kor_id = int(k["faktura_zakupu_id"])
+                wyjasnienia.append(
+                    WyjasnienieKorekty(
+                        okres=okres,
+                        rodzaj="korekta_na_minus",
+                        strona="zakup",
+                        faktura_id=kor_id,
+                        dowod=_dowod(conn, "zakup", kor_id),
+                        kwota=_vat_wiersza(k),
+                        powod=(
+                            f"faktura korygująca na minus po końcu okresu 90. dnia faktury #{faktura_id}: "
+                            "K_46 liczono od kwot przed korektą, rozlicz ją ręcznie"
+                        ),
+                    )
+                )
+        brutto_eff = brutto + sum((_dec(k["brutto_faktury"]) for k in kor_do_90), _ZERO)
+        vat_eff = vat + sum((_vat_wiersza(k) for k in kor_do_90), _ZERO)
+        if brutto_eff < _ZERO or (brutto_eff == _ZERO and vat_eff != _ZERO):
+            raise NieprawidloweDaneError(
+                f"Korekty na minus przewyższają fakturę zakupu #{faktura_id} (brutto po korekcie {brutto_eff} zł, "
+                f"VAT {vat_eff} zł). Sprawdź faktury korygujące.",
+                kod="korekty.korekty_przewyzszaja_fakture",
+            )
+        if brutto_eff == _ZERO or vat_eff == _ZERO:
+            continue
+        zaplaty, nadwyzka = _uzgodnij_do_brutto(zaplaty_surowe, brutto_eff)
+        zdarzenia = podatki_vat_kasowy.rozloz_zakup({"vat": vat_eff}, brutto_eff, zaplaty)
+        zaplacone_do_90 = sum(
+            (z.kwoty.get("vat", _ZERO) for z in zdarzenia if z.data <= koniec_90), _ZERO
+        )
+        if miejsce_k46 == okres:
+            for opis, kwota in uwagi:
                 wyjasnienia.append(
                     WyjasnienieKorekty(
                         okres=okres,
                         strona="zakup",
                         faktura_id=faktura_id,
                         dowod=_dowod(conn, "zakup", faktura_id),
-                        kwota=uwaga[1],
+                        kwota=kwota,
                         rodzaj="data_w_xml",
-                        powod=uwaga[0],
+                        powod=opis,
                     )
                 )
             if nadwyzka != _ZERO:
@@ -1385,15 +1508,11 @@ def _zakup_zle_dlugi(
                         dowod=_dowod(conn, "zakup", faktura_id),
                         kwota=nadwyzka,
                         rodzaj="nadwyzka",
-                        powod="zapłaty przekraczają brutto faktury: nadwyżka nie wchodzi do K_46 ani K_47",
+                        powod="zapłaty z XML przekraczają brutto po korekcie: nadwyżka nie wchodzi do K_46 ani K_47",
                     )
                 )
-        zdarzenia = podatki_vat_kasowy.rozloz_zakup({"vat": vat}, brutto, zaplaty)
-        zaplacone_do_90 = sum(
-            (z.kwoty.get("vat", _ZERO) for z in zdarzenia if z.data <= koniec_90), _ZERO
-        )
-        if okres_90 == okres and zaplacone_do_90 != vat:
-            wiersze.append(_wiersz_zakupu(r, {"k_46": -(vat - zaplacone_do_90)}))
+            if zaplacone_do_90 != vat_eff:
+                wiersze.append(_wiersz_zakupu(r, {"k_46": -(vat_eff - zaplacone_do_90)}))
         for zdarzenie in zdarzenia:
             vat_czesci = zdarzenie.kwoty.get("vat", _ZERO)
             if zdarzenie.data > koniec_90 and zdarzenie.okres == okres and vat_czesci != _ZERO:
@@ -1420,16 +1539,43 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         ) from blad
 
 
+class _ZaplataZakupu(NamedTuple):
+    """Zapłata za zakup do korekty art. 89b. `dublet`: zapłata z XML o kwocie wpisu ewidencji z inną datą. Gdy
+    suma zapłat przekroczy brutto, można ją uznać za tę samą wpłatę i policzyć raz."""
+
+    data: date
+    kwota: Decimal
+    dublet: bool
+
+
+def _vat_wiersza(r: sqlite3.Row) -> Decimal:
+    """VAT do odliczenia wiersza rejestru zakupu (K_41 i K_43), tak jak liczy go JPK."""
+    return _dec(r["k_41"] or 0) + _dec(r["k_43"] or 0)
+
+
+def _sprawdz_nie_ponad_brutto(zaplaty: Sequence[tuple[date, Decimal]], brutto: Decimal, dokument: str) -> None:
+    """Zapłaty z ewidencji ponad brutto to odmowa, a nie cięcie: program nie wie, która część to zapłata za
+    fakturę (np. odsetki w tym samym przelewie, pomyłka w dopasowaniu). Naprawa to cofnięcie dopasowania pozycji
+    wyciągu albo usunięcie ręcznego wpisu zapłaty."""
+    suma = sum((kwota for _, kwota in zaplaty), _ZERO)
+    if suma > brutto:
+        raise NieprawidloweDaneError(
+            f"Zapłaty {dokument} ({suma} zł) przekraczają brutto faktury ({brutto} zł). Program nie wie, która "
+            "część to zapłata za fakturę, więc nie tnie kwoty do brutto. Cofnij dopasowanie pozycji wyciągu albo "
+            "usuń ręczny wpis zapłaty, który jest za duży.",
+            kod="korekty.zaplata_ponad_brutto",
+        )
+
+
 def _zaplaty_zakupu_pelne(
     conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal
-) -> tuple[list[tuple[date, Decimal]], Decimal, list[tuple[str, Decimal]]]:
-    """Zapłaty brutto za zakup do korekty art. 89b: wyciąg, gotówka i ręczne wpisy (wspólne źródło
-    metody kasowej) oraz zapłaty zapisane w XML faktury (`Platnosc`).
+) -> tuple[list[_ZaplataZakupu], list[tuple[str, Decimal]], list[tuple[date, Decimal]]]:
+    """Zapłaty za zakup do korekty art. 89b: wyciąg, gotówka i ręczne wpisy (wspólne źródło metody kasowej)
+    oraz zapłaty z XML faktury (`Platnosc`). Zwraca zapłaty bez cięcia do brutto, uwagi (opis, kwota) o zapłatach
+    z XML o innej dacie niż w ewidencji i samą ewidencję (sprawdza ją wołający, `_sprawdz_nie_ponad_brutto`).
 
-    Zwraca zapłaty do brutto, nadwyżkę ponad brutto i uwagi (opis, kwota) o zapłatach z XML, których data
-    różni się od ewidencji. `Zaplacono` z XML dopisuje tylko to brutto, którego ewidencja nie pokrywa
-    (z datą z XML), więc ta sama wpłata nie liczy się dwa razy. Częściowa zapłata z XML o tej samej kwocie
-    co wpis ewidencji to ta sama wpłata: liczy się raz, z datą z ewidencji (wyciąg to ruch na rachunku)."""
+    Zapłata z XML to ta sama wpłata co wpis ewidencji tylko przy tej samej kwocie i dacie. Inna data: zapłata z XML
+    liczy się osobno, a program nie wie, czy to dwie raty, czy jedna wpłata zapisana dwa razy, więc idzie do uwag."""
     ewidencja = list(podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id))
     try:
         z_xml = faktury_odtworz.zaplaty_zakupu_z_xml(conn, faktura_zakupu_id, brutto)
@@ -1439,30 +1585,112 @@ def _zaplaty_zakupu_pelne(
             "Bez tego nie wiadomo, czy korekta art. 89b należy, a program nie zgaduje.",
             kod="korekty.platnosc_xml_nieczytelna",
         ) from blad
-    zaplaty = list(ewidencja)
+    zaplaty = [_ZaplataZakupu(d, k, False) for d, k in ewidencja]
     wolne = list(ewidencja)
     uwagi: list[tuple[str, Decimal]] = []
     for pozycja in z_xml:
         if pozycja.calosc:
+            # `Zaplacono` to całe brutto z datą. Ewidencja już pokrywa część, więc dopisuje się tylko reszta.
             brak = brutto - sum((kwota for _, kwota in ewidencja), _ZERO)
             if brak > _ZERO:
-                zaplaty.append((pozycja.data, brak))
+                zaplaty.append(_ZaplataZakupu(pozycja.data, brak, False))
             continue
-        dopasowana = next((w for w in wolne if w[1] == pozycja.kwota), None)
-        if dopasowana is None:
-            zaplaty.append((pozycja.data, pozycja.kwota))
+        dopasowana = next((w for w in wolne if w == (pozycja.data, pozycja.kwota)), None)
+        if dopasowana is not None:
+            wolne.remove(dopasowana)
             continue
-        wolne.remove(dopasowana)
-        if dopasowana[0] != pozycja.data:
+        wpis = next((w for w in wolne if w[1] == pozycja.kwota), None)
+        zaplaty.append(_ZaplataZakupu(pozycja.data, pozycja.kwota, wpis is not None))
+        if wpis is not None:
             uwagi.append(
                 (
-                    f"ta sama zapłata: XML podaje {pozycja.data.isoformat()}, ewidencja "
-                    f"{dopasowana[0].isoformat()}; policzona raz, z datą z ewidencji",
+                    f"zapłata z XML {pozycja.kwota} zł z {pozycja.data.isoformat()} i wpis ewidencji {wpis[1]} zł z "
+                    f"{wpis[0].isoformat()}: nie wiadomo, czy to dwie raty, czy jedna wpłata. Program liczy obie, "
+                    "a gdy to przekracza brutto, uznaje zapłatę z XML za tę samą wpłatę; jeśli to dwie raty, "
+                    "popraw ewidencję",
                     pozycja.kwota,
                 )
             )
-    uzyte, nadwyzka = _ogranicz_do_brutto(zaplaty, brutto)
-    return uzyte, nadwyzka, uwagi
+    return zaplaty, uwagi, ewidencja
+
+
+def _uzgodnij_do_brutto(
+    zaplaty: list[_ZaplataZakupu], brutto: Decimal
+) -> tuple[list[tuple[date, Decimal]], Decimal]:
+    """Zapłaty do brutto i nadwyżka. Gdy suma przekracza brutto, zapłata z XML, która dubluje wpis ewidencji o tej
+    samej kwocie, nie jest liczona: zostaje data z ewidencji. Reszta ponad brutto idzie do nadwyżki."""
+    wybrane = list(zaplaty)
+    suma = sum((z.kwota for z in wybrane), _ZERO)
+    for z in list(wybrane):
+        if suma <= brutto:
+            break
+        if z.dublet:
+            wybrane.remove(z)
+            suma -= z.kwota
+    return _ogranicz_do_brutto([(z.data, z.kwota) for z in wybrane], brutto)
+
+
+def _korekty_zakupu_na_minus(
+    conn: sqlite3.Connection,
+    poczatek: date,
+    koniec: date,
+    okres: str,
+    wyjasnienia: list[WyjasnienieKorekty],
+) -> dict[int, list[sqlite3.Row]]:
+    """Faktury korygujące na minus z oknem `poczatek`..`koniec`, pogrupowane po id faktury, którą korygują.
+    Powiązanie to `DaneFaKorygowanej/NrKSeFFaKorygowanej` z XML korekty i `faktura_zakupu.nr_ksef`. Korekta bez
+    powiązania (brak XML, numer spoza KSeF, faktury nie ma w rejestrze) idzie do wyjaśnień w miesiącu wpisu:
+    program nie zgaduje, której faktury dotyczy. Więcej niż jedna faktura korygowana to odmowa."""
+    conn.row_factory = sqlite3.Row
+    korekty: dict[int, list[sqlite3.Row]] = {}
+    kandydaci = conn.execute(
+        "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE r.kasowa = 0 AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
+        (poczatek.isoformat(), koniec.isoformat()),
+    ).fetchall()
+    for kor in kandydaci:
+        if _dec(kor["brutto_faktury"]) > _ZERO:
+            continue
+        kor_id = int(kor["faktura_zakupu_id"])
+        try:
+            numery = faktury_odtworz.korygowane_zakupu_z_xml(conn, kor_id)
+        except (ValueError, OSError) as blad:
+            raise NieprawidloweDaneError(
+                f"Nie da się odczytać faktury korygowanej w XML korekty #{kor_id}: {blad}. Bez tego nie wiadomo, "
+                "której faktury korekta dotyczy (art. 89b), a program nie zgaduje.",
+                kod="korekty.korekta_xml_nieczytelna",
+            ) from blad
+        if len(numery) > 1:
+            raise NieprawidloweDaneError(
+                f"Korekta #{kor_id} wskazuje {len(numery)} faktury korygowane. Program rozdziela kwoty tylko przy "
+                "jednej faktury, a przy kilku nie wie, jak je podzielić.",
+                kod="korekty.korekta_wielu_faktur",
+            )
+        cel: int | None = None
+        if numery:
+            wiersz = conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = ?", (numery[0],)).fetchone()
+            if wiersz is not None:
+                cel = int(wiersz[0])
+        if cel is None:
+            if kor["data_zakupu"][:7] == okres:
+                wyjasnienia.append(
+                    WyjasnienieKorekty(
+                        okres=okres,
+                        rodzaj="korekta_na_minus",
+                        strona="zakup",
+                        faktura_id=kor_id,
+                        dowod=_dowod(conn, "zakup", kor_id),
+                        kwota=_vat_wiersza(kor),
+                        powod=(
+                            "faktura korygująca na minus bez powiązania z fakturą zakupu (brak XML albo numer KSeF "
+                            "faktury korygowanej spoza rejestru): program nie wie, której faktury dotyczy"
+                        ),
+                    )
+                )
+            continue
+        korekty.setdefault(cel, []).append(kor)
+    return korekty
 
 
 def _wiersz_zakupu(r: sqlite3.Row, kwoty: dict[str, Decimal]) -> WierszZakupu:

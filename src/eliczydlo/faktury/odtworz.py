@@ -550,6 +550,30 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
     return wynik
 
 
+def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[str | None]:
+    """Numery KSeF faktur korygowanych z XML faktury zakupu, po jednym na każdy `DaneFaKorygowanej`. `None` tam,
+    gdzie XML nie podaje `NrKSeFFaKorygowanej` (korekta bez numeru KSeF). Pusta lista, gdy dokument nie jest
+    korektą (KOR, KOR_ZAL, KOR_ROZ) albo nie ma pliku XML: wtedy powiązania nie ma i wołający pyta. Plik, który
+    jest, ale nie czyta się jako FA(3), to `ValueError`."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz["sciezka_xml"] or not Path(wiersz["sciezka_xml"]).is_file():
+        return []
+    fa = _fa_z_dokumentu(
+        Path(wiersz["sciezka_xml"]), f"faktury zakupu #{faktura_zakupu_id}", "faktury korygowanej"
+    )
+    if _tekst_opcjonalny(fa, "f:RodzajFaktury") not in _RODZAJ_KOREKTY_Z_XML:
+        return []
+    return [
+        _tekst_opcjonalny(dane, "f:NrKSeFFaKorygowanej")
+        for dane in fa.findall("f:DaneFaKorygowanej", _NS)
+    ]
+
+
 def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
     """Element `Fa` z pliku FA(3). `cel` to czego szukamy, dla komunikatu o braku pliku."""
     if not sciezka.is_file():
