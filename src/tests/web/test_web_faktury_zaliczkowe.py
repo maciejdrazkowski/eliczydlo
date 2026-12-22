@@ -63,6 +63,7 @@ def _formularz_zal(csrf: str, **zmiany: str) -> dict[str, str]:
         "kwota_zaplaty": "1230,00",
         "stawka_zaliczki": "23",
         "data_otrzymania": "2026-08-25",
+        "forma_zaplaty": "rachunek",
         "zaliczki": "",
         "potwierdzenie": f"WYSLIJ TEST {NIP}",
     }

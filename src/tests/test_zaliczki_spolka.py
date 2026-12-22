@@ -20,12 +20,13 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
@@ -196,6 +197,7 @@ def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
         tryb="offline",
         offline_przypadek="niedostepnosc",
         seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
     )
 
     assert _pozycje(conn, wynik.dekret_id) == [
@@ -244,6 +246,7 @@ def test_rozliczenie_zdejmuje_zaliczke_i_zostawia_dopłate_w_rozrachunku(
         tryb="offline",
         offline_przypadek="niedostepnosc",
         seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
     )
     zal_id = zal.wystawienie.faktura_id
     zal_numer = zal.wystawienie.numer
@@ -308,6 +311,7 @@ def test_roz_bez_terminu_odmawia_przed_numerem(
         tryb="offline",
         offline_przypadek="niedostepnosc",
         seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
     )
     zal_id = zal.wystawienie.faktura_id
     faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
@@ -329,5 +333,62 @@ def test_roz_bez_terminu_odmawia_przed_numerem(
         )
 
     assert blad.value.kod == "ksiegi.termin_niewskazany"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def test_wplata_zaliczki_ksieguje_konto_wskazanej_formy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """ZAL na 1230,00 zł brutto wpłacona do kasy: Wn 100 zamiast domyślnego 130.
+
+    Ręcznie: K_P = 1230 × 23 / 123 = 230,00 zł. Wpłata: Wn 100 1230,00 / Ma 201 1230,00, a rachunek 130 bez ruchu.
+    Bez poprawki wpłata zawsze idzie na 130, więc ten test jest czerwony."""
+    cfg, conn = spolka
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+        konta={"srodki_pieniezne": "100"},
+    )
+
+    assert _pozycje(conn, wynik.dekrety_dodatkowe[0]) == [
+        ("100", "Wn", Decimal("1230.00")),
+        (_KONTO_ZALICZEK, "Ma", Decimal("1230.00")),
+    ]
+    assert _obroty(conn, "130") == (Decimal("0"), Decimal("0"))
+
+
+def test_zal_w_spolce_bez_formy_zaplaty_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wpłata zaliczki bez formy (rachunek, kasa, mpp) to odmowa PRZED numerem: nie ma ani faktury, ani dekretu.
+
+    Bez poprawki adapter księguje domyślne 130 i idzie dalej, więc odmowy nie ma."""
+    cfg, conn = spolka
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            lambda numer: _zal(numer, "1230.00"),
+            kontekst=kontekst_testowy("wystawienie ZAL"),
+            rodzaj="ZAL",
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            zaliczka=_zal("X", "1230.00").zaliczka,
+            tryb="offline",
+        )
+
+    assert blad.value.kod == "faktury.forma_zaplaty_brak"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed

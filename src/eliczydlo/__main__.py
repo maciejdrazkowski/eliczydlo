@@ -4651,6 +4651,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             termin=date.fromisoformat(args.termin) if args.termin else None,
             gtu=kody_gtu,
             tp=args.tp,
+            forma_zaplaty=getattr(args, "forma_zaplaty", None),
             tryb=args.tryb,
         )
     except FakturaOdrzuconaError as e:
@@ -19010,6 +19011,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
+    zaliczka_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp 131)",
+    )
     zaliczka_parser.add_argument(
         "--kwota-zaplaty", required=True, metavar="BRUTTO", help="otrzymana zapłata brutto, np. 1230.00"
     )

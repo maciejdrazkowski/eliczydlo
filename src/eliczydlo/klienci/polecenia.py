@@ -942,6 +942,11 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
+#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
+FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100", "mpp": "131"}
+
+
 def wystaw_zaliczke_lub_rozliczenie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -958,6 +963,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -969,6 +975,18 @@ def wystaw_zaliczke_lub_rozliczenie(
     od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
     zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
     numerem. Żadnego z pól nie wolno podać w złym zestawie."""
+    # Forma zapłaty wybiera konto wpłaty w księgach spółki PRZED numerem (reguła 8). Pusty napis to brak formy.
+    # KPiR nie ma kont wpłat, a ROZ nie wpłaca zaliczki, więc pole dotyczy tylko ZAL w spółce i tam bywa wymagane.
+    forma = (forma_zaplaty or "").strip() or None
+    konta: dict[str, str] | None = None
+    if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if forma is None or forma not in FORMY_ZAPLATY_ZALICZKI:
+            raise FakturyError(
+                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
+                "rachunek (130), kasa (100) albo mpp (131). Program nie zgaduje konta.",
+                kod="faktury.forma_zaplaty_brak",
+            )
+        konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
     if rodzaj == "ZAL" and termin is not None:
         raise FakturyError(
             "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
@@ -1013,6 +1031,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            konta=konta,
             http=http,
         )
     return uslugi_faktury.wystaw_i_zaksieguj(
@@ -1118,6 +1137,7 @@ def wystaw_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1156,6 +1176,7 @@ def wystaw_zaliczke_z_formularza(
         termin=_data_terminu(termin),
         gtu=kody_gtu,
         tp=tp,
+        forma_zaplaty=forma_zaplaty,
         tryb=tryb,
         http=http,
     )

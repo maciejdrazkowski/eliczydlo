@@ -86,6 +86,8 @@ class EkranFakturyZaliczkowej(QWidget):
         self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
         self._stawka_zaliczki = QLineEdit()
+        self._forma_zaplaty = QComboBox()
+        self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
         self._data_otrzymania = QLineEdit()
         self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
@@ -122,6 +124,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
+        formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
         formularz.addRow("Termin płatności (ROZ w spółce)", self._termin)
@@ -253,6 +256,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "termin": self._termin.text().strip(),
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
+            "forma_zaplaty": self._forma_zaplaty.currentText(),
         }
         # Najpierw kwoty z usługi, potem dialog. Zapis idzie dopiero po zgodzie (C136#1).
         self._przycisk_wystaw.setEnabled(False)
@@ -355,6 +359,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
+        self._forma_zaplaty.setCurrentIndex(0)
         for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp):
             pole_wyboru.setChecked(False)
 

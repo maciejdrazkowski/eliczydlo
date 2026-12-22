@@ -272,7 +272,9 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
         nazwa="zaliczka_wplata",
         opis="Wpłata zaliczki od odbiorcy na rachunek bieżący",
         wiersze=(
-            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto="130"),
+            # Konto wpłaty (rachunek 130, kasa 100, MPP 131) wskazuje wołający według formy zapłaty.
+            # Brak konta to odmowa `ksiegi.konto_roli_niewskazane`, nie domyślne 130.
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto=None),
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
         ),
     ),
