@@ -3060,6 +3060,29 @@ def test_zaliczka_i_koncowa_z_roznymi_proporcjami_licza_sie_swoimi(
     ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
 
 
+def test_zaliczka_i_koncowa_bez_odliczenia_daja_koszt_12300_bez_222(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: VAT niepodlegający odliczeniu (prawo `brak`). Zaliczka 3000,00 + 690,00 i końcowa 7000,00 + 1610,00:
+    cały VAT jest ceną nabycia. Zaliczka: Wn 240 3690,00, Ma dostawca 3690,00. Końcowa: Wn 402 8610,00, Ma dostawca 8610,00.
+    Rozliczenie: Wn 402 3690,00, Ma 240 3690,00. Koszt łącznie 12300,00 (10000 + 2300), 222 zero, saldo konta zaliczek 0,00.
+    Bez poprawki odmowa albo VAT poza kosztem, więc test jest czerwony."""
+    cfg, conn = spolka
+    _zal_id, wynik_zal, _fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn, odliczenie="brak")
+    assert _sumy_dekretu(conn, wynik_zal.dekret_id) == {
+        (_KONTO_ZALICZEK, "Wn"): 369000,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 369000,
+    }
+    assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
+        ("402", "Wn"): 861000,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 861000,
+    }
+    assert _saldo_konta(conn, "402") == 1230000
+    assert _saldo_konta(conn, "222") == 0
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
 def test_powtorzona_zaliczka_na_liscie_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
