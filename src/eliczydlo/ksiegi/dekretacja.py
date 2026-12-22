@@ -88,6 +88,8 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest
     # rozdrabnianie nazw: konto kosztowe faktury zakupu wskazuje
@@ -713,36 +715,36 @@ def stornuj_dekret(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu wraz z domknięciem rozrachunków, które ten dekret otworzył.
+    """Storno czerwone dekretu razem z jego skutkami w rozrachunkach.
 
-    Zwraca identyfikator dekretu storna. Każda ścieżka storna (CLI, okno, strona, korekta
-    faktury) idzie tędy, nie przez samo `dziennik.stornuj_czerwonym`.
+    Jedna droga dla polecenia `ksiegi dekret storno` (CLI, okno, strona) i dla
+    `stornuj_dokument`, więc klienty nie rozjeżdżają się w tym, co zostaje w
+    rozrachunkach. Dwa skutki są częścią storna:
 
-    Domknięcie rozrachunku jest CZĘŚCIĄ storna: bez niego rozrachunek zostaje otwarty na kwotę,
-    której na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę bez błędu
-    w księgach. Storno odmawia PRZED zapisem, gdy rozrachunek jest już rozliczony wpłatą albo
-    gdy zapis tego dekretu sam zdejmuje czyjś rozrachunek: wtedy storno zostawiłoby rozliczenie
-    wiszące na zapisie, którego w księgach już nie ma. Najpierw trzeba cofnąć rozliczenie.
+    * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
+      zostają otwarte na kwotę, której na koncie już nie ma, a
+      `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę;
+    * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
+      się — wpłata przestaje istnieć, więc faktura wraca do otwartych.
+
+    Gdy rozrachunek otwarty tym dekretem zdjęła już w części albo w całości
+    wpłata, storno odmawia PRZED zapisem: domknięcie reszty ukryłoby nadpłatę.
+    Rozliczenie zaliczek faktury ROZ (dekret pomocniczy) jest częścią faktury,
+    a nie wpłatą.
+
+    Zwraca identyfikator dekretu storna.
     """
     with transakcja(conn):
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
         for rozrachunek_id, _konto in otwarte:
-            rozliczenia = rozrachunki.rozliczenia(conn, rozrachunek_id)
-            if rozliczenia:
+            if _rozliczony_wplata(conn, rozrachunek_id=rozrachunek_id, dekret_id=dekret_id):
                 raise KsiegiError(
-                    f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony "
-                    f"({len(rozliczenia)} rozliczeń). Storno zostawiłoby rozliczenie bez zapisu, "
-                    "który je wykazuje, a nadpłata by się ukryła. Najpierw cofnij rozliczenie "
-                    "tego rozrachunku, potem storno.",
+                    f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą. "
+                    "Storno ukryłoby nadpłatę. Najpierw stornuj dekret wpłaty (to zdejmuje "
+                    "rozliczenie), potem ten dekret.",
                     kod="ksiegi.rozrachunek_rozliczony",
                 )
-        if _zapis_dekretu_rozlicza(conn, dekret_id):
-            raise KsiegiError(
-                f"Dekret {dekret_id} rozlicza cudzy rozrachunek (zapis rozliczający). Storno "
-                "zdjęłoby z kont dług, który już został zdjęty rozliczeniem. Najpierw cofnij "
-                "rozliczenie, potem storno.",
-                kod="ksiegi.zapis_rozliczajacy",
-            )
+        rozliczenia = _rozliczenia_zapisow_dekretu(conn, dekret_id)
 
         storno_id = dziennik.stornuj_czerwonym(
             conn,
@@ -751,6 +753,8 @@ def stornuj_dekret(
             opis=opis,
         )
 
+        for rozliczenie_id in rozliczenia:
+            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
             if zapis_storna is None:
@@ -761,20 +765,46 @@ def stornuj_dekret(
     return storno_id
 
 
-def _zapis_dekretu_rozlicza(conn: sqlite3.Connection, dekret_id: int) -> bool:
-    """Czy któryś zapis tego dekretu wykorzystano w rozliczeniu innego rozrachunku."""
+def _rozliczony_wplata(conn: sqlite3.Connection, *, rozrachunek_id: int, dekret_id: int) -> bool:
+    """Czy rozrachunek zdjął zapis spoza tego dekretu, który nie jest rozliczeniem zaliczek ROZ."""
     return (
         conn.execute(
             """
-            SELECT 1 FROM rozliczenie_rozrachunku AS r
-              JOIN zapis AS z ON z.id = r.zapis_id
-             WHERE z.dekret_id = ?
+            SELECT 1 FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS z ON z.id = rr.zapis_id
+             WHERE rr.rozrachunek_id = ?
+               AND z.dekret_id <> ?
+               AND z.dekret_id NOT IN (
+                   SELECT dekret_id FROM dekret_pomocniczy_faktury
+                    WHERE rola = 'rozliczenie_zaliczek'
+               )
              LIMIT 1
             """,
-            (dekret_id,),
+            (rozrachunek_id, dekret_id),
         ).fetchone()
         is not None
     )
+
+
+def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[int]:
+    """Identyfikatory rozliczeń, których zapisem jest zapis tego dekretu.
+
+    Wpłata zdejmuje rozrachunek swoim zapisem; po stornie wpłaty to powiązanie
+    nie ma już podstawy i zostaje usunięte w tej samej transakcji."""
+    conn.row_factory = sqlite3.Row
+    return [
+        int(w["id"])
+        for w in conn.execute(
+            """
+            SELECT rr.id
+              FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS z ON z.id = rr.zapis_id
+             WHERE z.dekret_id = ?
+             ORDER BY rr.id
+            """,
+            (dekret_id,),
+        ).fetchall()
+    ]
 
 
 def _rozrachunki_dekretu(

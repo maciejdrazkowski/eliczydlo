@@ -802,6 +802,46 @@ def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
+def test_jdg_pierwszy_miesiac_bez_wyplaty_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
+    # Anna zatrudniona od 1.12.2026, płaca za grudzień przychodzi w styczniu: za grudzień nie ma listy, a w listopadzie
+    # (miesiąc należności) nie było żadnej umowy. Właściciel JDG płaci składki za siebie także wtedy, więc DRA za
+    # grudzień idzie z jego blokiem, a nie odmową `zus.dra_rca_brak_listy`.
+    # Ręcznie (podstawa 5652,00, stopa 1,67 %, zdrowotna 9 % z minimum 4806,00 zł): składki społeczne
+    # 5652 × 31,64 % = 1788,29 zł; zdrowotna 4806 × 9 % = 432,54 zł; FP i FS 5652 × 2,45 % = 138,47 zł.
+    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30 zł; do wpłaty z DRA bez składki zdrowotnej właściciela 1926,76 zł.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is True
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("1926.76")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1788.29")
+    assert wynik.zdrowotna == Decimal("432.54")
+    assert wynik.fp_fs_fgsp == Decimal("138.47")
+    assert wynik.ix02 == Decimal("2359.30")
+    assert wynik.do_zaplaty == Decimal("1926.76")
+    assert uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_spolka_bez_wyplaty_i_bez_umowy_za_naleznosci_dalej_odmawia(tmp_path, conn, kontekst):
+    # Ta sama kartoteka co wyżej, ale spółka: bez listy i bez umowy za listopad program nie składa DRA bez
+    # blokiem właściciela, bo spółka nie płaci składek za siebie. Odmowa przed zapisem pliku, jak dotąd.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is False
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
 def test_wymog_z_osobami_jest_wymagany(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _trzy_osoby_zatwierdzone(cfg, conn, kontekst)

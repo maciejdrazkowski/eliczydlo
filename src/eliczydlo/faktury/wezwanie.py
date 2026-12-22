@@ -157,7 +157,7 @@ def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
     Stawki pochodzą z rejestru reguł; okres, którego obwieszczenie nie
     ogłoszono, kończy się odmową (`PodatkiError`), nigdy stawką z pamięci."""
     dzien_wymagalnosci = wymagalnosc(termin)
-    if na_dzien < wymagalnosc:
+    if na_dzien < dzien_wymagalnosci:
         raise ValueError(
             f"Dzień naliczenia {na_dzien.isoformat()} jest przed dniem "
             f"wymagalności {dzien_wymagalnosci.isoformat()} (termin płatności "

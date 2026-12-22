@@ -164,10 +164,6 @@ class DaneOkresuJPK:
     #: Dostawy WDT albo eksportu, których nie wykazano w tym okresie, z powodem dla człowieka.
     #: Odmowa dotyczy tylko tych pozycji; reszta JPK powstaje.
     odmowy_pozycji: tuple[str, ...] = ()
-    #: Podatek należny od spisu z natury na dzień zakończenia działalności
-    #: (art. 14 ust. 5 ustawy o VAT), sumowany z pozycji spisu w okresie zakończenia.
-    #: Pole P_33 („Wysokość podatku należnego od towarów objętych spisem”).
-    p_33_spis_zaprzestania: Decimal = Decimal("0")
     #: Faktury zakupu z zapłatą w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`),
     #: z VAT przelanym w MPP (podpole `/VAT/` opisu wyciągu). Z nich liczy się udział w podatku naliczonym
     #: (art. 108c ust. 2 ustawy o VAT).
@@ -279,13 +275,25 @@ class DaneOkresuJPK:
         return sum((w.kwoty.get("k_32", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
+    def k_33(self) -> Decimal:
+        """K_33: podatek należny od spisu z natury na dzień zakończenia działalności (art. 14 ust. 5 ustawy o VAT).
+        Niesie go wiersz WEW ewidencji (`_spis_zaprzestania`), więc suma idzie po wszystkich wierszach sprzedaży."""
+        return sum((w.kwoty.get("k_33", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def p_33(self) -> Decimal:
+        """P_33 („Wysokość podatku należnego od towarów objętych spisem”) w pełnych złotych."""
+        return pole_deklaracji(self.k_33)
+
+    @property
     def podatek_nalezny(self) -> Decimal:
         """SprzedazCtrl/PodatekNalezny — "suma kwot z K_16, K_18, K_20, K_24,
         K_26, K_28, K_30, K_32, K_33 i K_34 pomniejszona o kwotę z K_35, K_36 i
-        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30+K_32 (WNT, import art. 33a,
-        import usług i dostawa z art. 17 ust. 1 pkt 5), reszta zawsze 0."""
+        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30+K_32+K_33 (WNT, import art. 33a,
+        import usług i dostawa z art. 17 ust. 1 pkt 5, spis z natury), reszta zawsze 0."""
         return (
             self.k_16 + self.k_18 + self.k_20 + self.k_24 + self.k_26 + self.k_28 + self.k_30 + self.k_32
+            + self.k_33
         )
 
     # --- Zakup ---
@@ -399,13 +407,13 @@ class DaneOkresuJPK:
         """"Łączna wysokość podatku należnego. Suma kwot z P_16, P_18, P_20,
         [...] pomniejszona o kwotę z P_35, P_36 i P_360" — u nas suma
         P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_24(=k_24)+P_26(=k_26)+P_28(=k_28)
-        +P_30(=k_30)+P_32(=k_32)+P_33, reszta zawsze 0. Każde pole w pełnych złotych."""
+        +P_30(=k_30)+P_32(=k_32)+P_33(=k_33), reszta zawsze 0. Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
                 for k in (
                     self.k_16, self.k_18, self.k_20, self.k_24, self.k_26, self.k_28, self.k_30, self.k_32,
-                    self.p_33_spis_zaprzestania,
+                    self.k_33,
                 )
             ),
             _ZERO,
@@ -549,11 +557,22 @@ _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
 
 
-def _poprzedni_okres(okres: str) -> str:
-    rok, miesiac = (int(x) for x in okres.split("-"))
-    if miesiac == 1:
-        return f"{rok - 1}-12"
-    return f"{rok}-{miesiac - 1:02d}"
+def _p62_poprzedniej_deklaracji(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """P_39 miesiąca `okres`: P_62 najnowszej deklaracji przed `okres`, z JPK_V7M albo z deklaracji kwartalnej
+    (JPK_V7K, z_deklaracja = 1). Po przejściu z metody kwartalnej na miesięczną poprzedni miesiąc nie ma wiersza
+    V7M, a nadwyżkę niesie deklaracja kwartalna (art. 99 ust. 4 ustawy o VAT). Po powrocie w trakcie kwartału
+    (art. 99 ust. 5) poprzednia deklaracja to ta sprzed tego kwartału. Brak deklaracji w programie to 0."""
+    wiersz = conn.execute(
+        "SELECT okres, p_62 FROM ("
+        "SELECT okres, p_62_do_przeniesienia AS p_62 FROM jpk_v7m_deklaracja "
+        "WHERE okres < ? AND p_62_do_przeniesienia IS NOT NULL "
+        "UNION ALL "
+        "SELECT okres, p_62_do_przeniesienia AS p_62 FROM jpk_v7k_deklaracja "
+        "WHERE okres < ? AND z_deklaracja = 1 AND p_62_do_przeniesienia IS NOT NULL"
+        ") ORDER BY okres DESC LIMIT 1",
+        (okres, okres),
+    ).fetchone()
+    return _dec(wiersz[1]) if wiersz is not None else _ZERO
 
 
 def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
@@ -566,8 +585,8 @@ def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
     return prefiks_vat_ue(kod_kraju)
 
 
-def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
-    """Podatek od spisu z natury z dnia zakończenia, jeśli wypada w `okres`.
+def _spis_zaprzestania(conn: sqlite3.Connection, okres: str) -> tuple[Decimal, str]:
+    """Podatek od spisu z natury z dnia zakończenia, jeśli wypada w `okres`, i data tego spisu (pusta, gdy brak podatku).
 
     Stawkę VAT niesie tylko spis z dnia zakończenia (`kpir.model.zapisz_pozycje_remanentu`),
     więc składniki ze stawką (zbiór `spis_vat` albo `oba`) w danym miesiącu to cały spis zaprzestania,
@@ -578,13 +597,13 @@ def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
     `zbierz_kwartal`). Art. 14 ust. 5 zdanie drugie ustawy o VAT w brzmieniu od 1.01.2027 (DU/2026/1270,
     art. 1 pkt 3) wykazuje tę kwotę w deklaracji za okres obejmujący dzień zaprzestania."""
     wiersze = conn.execute(
-        "SELECT p.nazwa, p.ilosc, p.jm, p.cena_jednostkowa, p.stawka_vat, p.zbior "
+        "SELECT p.nazwa, p.ilosc, p.jm, p.cena_jednostkowa, p.stawka_vat, p.zbior, r.data "
         "FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
         "WHERE r.typ = 'koncowy' AND substr(r.data, 1, 7) = ? AND p.stawka_vat IS NOT NULL "
         "ORDER BY p.lp",
         (okres,),
     ).fetchall()
-    return sum(
+    podatek = sum(
         (
             kpir_model.PozycjaRemanentu(
                 nazwa=w[0],
@@ -598,6 +617,7 @@ def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
         ),
         _ZERO,
     )
+    return podatek, min((w[6] for w in wiersze), default="")
 
 
 def znacznik_sprzedazy(
@@ -645,8 +665,8 @@ def zbierz(
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
-    P_62 zapisany dla poprzedniego okresu w `jpk_v7m_deklaracja`, 0 gdy
-    brak wcześniejszej deklaracji).
+    P_62 najnowszej deklaracji przed okresem, zob. `_p62_poprzedniej_deklaracji`,
+    0 gdy takiej deklaracji w programie nie ma).
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
@@ -777,6 +797,28 @@ def zbierz(
                 gtu=(),
                 tp=False,
                 kwoty=kwoty,
+                znacznik="DI",
+            )
+        )
+
+    # Spis z natury na dzień zakończenia działalności (art. 14 ust. 5 ustawy o VAT) niesie K_33 w ewidencji:
+    # dokument wewnętrzny bez kontrahenta, tak jak pozostałe dowody WEW. Bez tego wiersza P_33 i P_38 nie zgadzają się
+    # z ewidencją (SprzedazCtrl/PodatekNalezny), a podgląd programu porównuje je ze sobą.
+    podatek_spisu, data_spisu = _spis_zaprzestania(conn, okres)
+    if podatek_spisu != _ZERO:
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta="Spis z natury na dzień zakończenia działalności",
+                dowod_sprzedazy=f"SPIS-{data_spisu}",
+                data_wystawienia=data_spisu,
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="WEW",
+                gtu=(),
+                tp=False,
+                kwoty={"k_33": podatek_spisu},
                 znacznik="DI",
             )
         )
@@ -1011,11 +1053,7 @@ def zbierz(
             )
         )
 
-    poprzedni = conn.execute(
-        "SELECT p_62_do_przeniesienia FROM jpk_v7m_deklaracja WHERE okres = ?",
-        (_poprzedni_okres(okres),),
-    ).fetchone()
-    p_39 = _dec(poprzedni["p_62_do_przeniesienia"]) if poprzedni is not None else _ZERO
+    p_39 = _p62_poprzedniej_deklaracji(conn, okres)
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
@@ -1036,7 +1074,6 @@ def zbierz(
         cel_zlozenia=2 if zlozone is not None else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
-        p_33_spis_zaprzestania=_p33_spisu_zaprzestania(conn, okres),
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
@@ -1282,8 +1319,7 @@ def zbierz_kwartal(
         (okres,),
     ).fetchone()
 
-    # Podatek od spisu z natury wchodzi do P_33 deklaracji kwartalnej tylko przez sumę
-    # trzech miesięcy: bez tej sumy kwartalny plik zgubiłby podatek ze spisu zakończenia.
+    # Wiersz spisu z natury (K_33) każdego miesiąca wchodzi do ewidencji kwartału razem z pozostałymi wierszami.
     kwartal_dane = DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
@@ -1292,7 +1328,6 @@ def zbierz_kwartal(
         cel_zlozenia=2 if zlozone is not None else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
-        p_33_spis_zaprzestania=sum((d.p_33_spis_zaprzestania for d in dane_miesiecy), _ZERO),
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         # Deklaracja kwartalna niesie jeden wpis obniżenia, klucz to ostatni miesiąc kwartału.

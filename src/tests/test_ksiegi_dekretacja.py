@@ -102,7 +102,7 @@ def _zadekretuj_sprzedaz(conn: sqlite3.Connection, **nadpisania: object):
 
 
 def test_schemat_sprzedazy_czyta_sie_jak_polecenie_ksiegowania():
-    """Trzy wiersze, każdy z rolą, kontem, stroną i kwotą źródłową — i
+    """Trzy wiersze i czwarty dla podatku państwa konsumenta (OSS), każdy z rolą, kontem, stroną i kwotą źródłową — i
     ani jednego `if` po drodze. To jest cały zakres:
     „reguły dekretacji jako dane, nie jako `if`-y"."""
     wzor = dekretacja.schemat("sprzedaz_krajowa")
@@ -110,6 +110,7 @@ def test_schemat_sprzedazy_czyta_sie_jak_polecenie_ksiegowania():
         ("naleznosc", "200", "Wn", "brutto"),
         ("przychod", "700", "Ma", "netto"),
         ("vat_nalezny", "221", "Ma", "vat"),
+        ("vat_panstwa_konsumenta", "225", "Ma", "vat_panstwa"),
     ]
 
 
