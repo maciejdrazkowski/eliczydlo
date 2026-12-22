@@ -96,6 +96,7 @@ from eliczydlo.bledy import (
     RozliczenieError,
 )
 from eliczydlo.core import dziennik
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -1333,6 +1334,18 @@ def _stan_kroku_wyliczen_ksiegi(
     return "Zakończone", ""
 
 
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
+def _miesiac_trwa(okres: str) -> bool:
+    """`True`, gdy miesiąc `okres` ('RRRR-MM') się jeszcze nie skończył: bieżący albo przyszły.
+
+    Zamknięcie miesiąca pieczętuje księgę za cały miesiąc, więc miesiąca w toku nie wolno zamknąć ani
+    przez `stan_miesiaca` (przycisk), ani przez `waliduj_gotowosc_miesiaca` (CLI, okno, furtka)."""
+    return okres >= f"{_dzis():%Y-%m}"
+
+
 def stan_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> StanRozliczenia:
@@ -1484,6 +1497,12 @@ def stan_miesiaca(
             f"Miesiąc poza zakresem prowadzonej księgi — rozliczenie zaczyna się od "
             f"{cfg.data_rozpoczecia.isoformat()}."
         )
+    elif _miesiac_trwa(okres):
+        status_7 = "Oczekuje"
+        mozna_zamknac = False
+        powod_odmowy = (
+            f"Miesiąc {okres} jeszcze trwa — {czynnosc} można zrobić dopiero po jego końcu."
+        )
     elif blokujace_zamkniecie:
         status_7 = "Zablokowane"
         mozna_zamknac = False
@@ -1580,6 +1599,13 @@ def waliduj_gotowosc_miesiaca(
     żadnego z nich. Gdyby pisała sama, byłaby operacją mutującą i ekran
     nie mógłby jej zawołać, żeby wyszarzyć przycisk."""
     kpir_model.wymagaj_format_miesiaca(okres)
+    if _miesiac_trwa(okres):
+        # Poza podziałem na blokady obchodzalne i nie: miesiąca w toku nie obchodzi `mimo_ostrzezen`.
+        raise RozliczenieError(
+            f"Miesiąc {okres} jeszcze trwa. Zamknięcie pieczętuje księgę za cały miesiąc, więc "
+            "możliwe jest dopiero po jego końcu. Tej odmowy nie obchodzi nawet `--mimo-ostrzezen`.",
+            kod="rozliczenie.miesiac_trwa",
+        )
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
     )

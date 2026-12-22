@@ -25,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import straty
 from eliczydlo.podatki.straty import Odliczenie, StanStraty
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -182,8 +183,9 @@ def odlicz(
 ) -> int:
     """Odlicza część straty od dochodu roku `rok` (art. 9 ust. 3). Odmawia
     z przepisem i kwotą dopuszczalną, gdy łamie limit 50%, limit 5 000 000 zł,
-    okres 5 lat, sumę straty albo dochód roku. Wynik zapisu sprawdza się
-    ponownie przez `podatki.straty.odliczone_w_roku` w tej samej transakcji."""
+    okres 5 lat, sumę straty oraz (za rok kompletny) dochód roku. Wynik zapisu sprawdza się
+    ponownie przez `podatki.straty.odliczone_w_roku` w tej samej transakcji, gdy rok jest
+    kompletny; za rok otwarty limit dochodu sprawdza dopiero zeznanie."""
     uslugi_kpir.wymagaj_kpir(cfg)
     rok_i = _rok(rok, "rok odliczenia")
     kwota = _kwota(kwota_tekst, "kwota odliczenia", dodatnia=True)
@@ -202,7 +204,11 @@ def odlicz(
         )
         nowe = Odliczenie(id=id_nowy, strata_id=strata_id, rok=rok_i, kwota=kwota, jednorazowe=jednorazowe)
         straty.sprawdz_odliczenia(strata, [*istniejace, nowe])
-        straty.odliczone_w_roku(conn, rok_i)
+        # Dochód roku da się ustalić tylko za rok kompletny. Za rok otwarty zapis idzie po
+        # kontroli art. 9 ust. 3 wyżej; zeznanie roczne sprawdzi sumę, a zaliczki miesięczne
+        # liczą odliczenie narastająco i ograniczają je do dochodu narastająco.
+        if kpir_zamkniecie_roku.rok_kompletny(conn, rok_i):
+            straty.odliczone_w_roku(conn, rok_i)
         dziennik.zapisz(
             conn,
             operacja="strata_odliczenie_dodane",

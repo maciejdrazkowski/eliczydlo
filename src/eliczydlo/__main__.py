@@ -429,6 +429,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for blad in wynik.zbiorcze_bledy:
+        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
 
     if args.raport:
         for nr in wynik.nowe:
@@ -865,6 +867,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             towar_art17=args.towar_art17,
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
+            potwierdzam_art_28b=args.potwierdzam_art_28b,
         )
     except (
         ValueError,
@@ -1303,6 +1306,8 @@ def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
         typ_dowodu=args.typ_dowodu,
         uzasadnienie_dowodu=args.uzasadnienie_dowodu,
         wykaz_dowodow=args.wykaz_dowodow,
+        numer_dowodu=args.numer_dowodu,
+        data_dowodu=None if args.data_dowodu is None else date.fromisoformat(args.data_dowodu),
     )
     print(f"Dekret {dekret_id} zaksięgowany ({len(pozycje)} pozycji).")
     conn.close()
@@ -1579,6 +1584,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"cit zle-dlugi ujmij {args.rozrachunek}"),
             rozrachunek_id=args.rozrachunek,
             na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
+            dzisiaj=date.today(),
             potwierdzam_warunki=args.potwierdzam,
             koszt_tekst=args.koszt,
         )
@@ -2146,7 +2152,10 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     )
     print(
         _wiersz_zestawienia(
-            ["konto", "nazwa", "BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma"]
+            [
+                "konto", "nazwa", "BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma",
+                "obroty miesiąca Wn", "obroty miesiąca Ma",
+            ]
         )
     )
     if not zestawienie.wiersze:
@@ -2163,6 +2172,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
                     formatuj_kwote(w.obroty_ma),
                     formatuj_kwote(w.saldo_wn),
                     formatuj_kwote(w.saldo_ma),
+                    formatuj_kwote(w.obroty_wn_okres),
+                    formatuj_kwote(w.obroty_ma_okres),
                 ]
             )
         )
@@ -2177,6 +2188,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
                 formatuj_kwote(zestawienie.suma_obrotow_ma),
                 formatuj_kwote(zestawienie.suma_sald_wn),
                 formatuj_kwote(zestawienie.suma_sald_ma),
+                formatuj_kwote(zestawienie.suma_obrotow_okres_wn),
+                formatuj_kwote(zestawienie.suma_obrotow_okres_ma),
             ]
         )
     )
@@ -2184,6 +2197,11 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     kontrole = (
         ("bilanse otwarcia", zestawienie.suma_bo_wn, zestawienie.suma_bo_ma),
         ("obroty okresu", zestawienie.suma_obrotow_wn, zestawienie.suma_obrotow_ma),
+        (
+            "obroty miesiąca",
+            zestawienie.suma_obrotow_okres_wn,
+            zestawienie.suma_obrotow_okres_ma,
+        ),
         ("salda", zestawienie.suma_sald_wn, zestawienie.suma_sald_ma),
     )
     for etykieta, lewa, prawa in kontrole:
@@ -2353,6 +2371,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 ewidencja_przebiegu=args.ewidencja_przebiegu,
                 przewoz_10_osob=args.przewoz_10_osob,
                 srodek_trwaly=args.srodek_trwaly,
+                konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
+                odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
             )
             print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
@@ -2806,6 +2826,15 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                     rok=args.rok,
                 )
                 print(f"Odliczenie straty z {args.rok_powstania} za {args.rok} usunięte.")
+                return 0
+            if args.cit8_strata_polecenie == "usun":
+                polecenia.usun_strate_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata usun"),
+                    rok_powstania=args.rok_powstania,
+                )
+                print(f"Strata z {args.rok_powstania} usunięta.")
                 return 0
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -6147,6 +6176,48 @@ def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_pozycje_dosylki(pozycje: list) -> None:
+    """Wypisuje wynik partii dosyłki: ostrzeżenie o sekrecie, potem każda faktura z domknięciem księgi."""
+    # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie tylko na jednej pozycji
+    # (`ksef.dosylka.WynikDosylkiFaktury.ostrzezenia_bezpieczenstwa`), wypisane RAZ, przed pętlą.
+    for ostrzezenie in next(
+        (p.dosylka.ostrzezenia_bezpieczenstwa for p in pozycje if p.dosylka.ostrzezenia_bezpieczenstwa),
+        (),
+    ):
+        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+
+    for pozycja in pozycje:
+        wynik = pozycja.dosylka
+        if pozycja.nadrobienie:
+            print(
+                f"BŁĄD: faktura {wynik.numer} (id={wynik.faktura_id}) ma numer KSeF {wynik.nr_ksef}, "
+                f"ale księga NIE jest domknięta: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+            )
+            continue
+        if wynik.status == "pominieta":
+            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
+            continue
+        print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
+        if wynik.powod_odrzucenia:
+            print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+        _wypisz_wizualizacje(pozycja.wizualizacja)
+        if pozycja.blad_domkniecia:
+            print(
+                f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+            )
+            continue
+        if not wynik.nr_ksef:
+            continue
+        if pozycja.brak_wpisu_kpir:
+            print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
+            continue
+        if pozycja.kolumna_juz_wypelniona:
+            print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
+            continue
+        print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
+        _wypisz_eksport(pozycja.eksport)
+
+
 def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     """`ksef dosylka` — dosłanie faktur wystawionych w trybie offline24
 . Kompozycja (uzupełnienie kolumny 3 +
@@ -6168,6 +6239,12 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "ksef dosyłka"),
             srodowisko=args.srodowisko,
         )
+    except uslugi_ksef.DosylkaPrzerwanaError as e:
+        _wypisz_pozycje_dosylki(e.pozycje)
+        print(f"BŁĄD: {e}")
+        print("Faktury wypisane wyżej są już zapisane w bazie. Ponów `ksef dosyłka`, żeby dosłać resztę.")
+        conn.close()
+        return 1
     except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -6182,32 +6259,7 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
         conn.close()
         return 0
 
-    # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie wyłącznie na
-    # pierwszej pozycji (`ksef.dosylka.WynikDosylkiFaktury.
-    # ostrzezenia_bezpieczenstwa`) — wypisane RAZ, przed pętlą, nie raz
-    # na fakturę.
-    for ostrzezenie in pozycje[0].dosylka.ostrzezenia_bezpieczenstwa:
-        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
-
-    for pozycja in pozycje:
-        wynik = pozycja.dosylka
-        if wynik.status == "pominieta":
-            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
-            continue
-        print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
-        if wynik.powod_odrzucenia:
-            print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
-        _wypisz_wizualizacje(pozycja.wizualizacja)
-        if not wynik.nr_ksef:
-            continue
-        if pozycja.brak_wpisu_kpir:
-            print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
-            continue
-        if pozycja.kolumna_juz_wypelniona:
-            print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
-            continue
-        print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
-        _wypisz_eksport(pozycja.eksport)
+    _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
     return 0
@@ -8081,6 +8133,12 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
             )
             print(f"Usunięto wpis ({args.rodzaj}) za {args.rok}.")
             return 0
+        if args.rodzaj == "dziecko" and args.odlicza is None:
+            print("BŁĄD: dla dziecka wymagany --odlicza (podatnik albo malzonek). Program nie zgaduje, czyja to ulga.")
+            return 1
+        if args.rodzaj == "darowizna" and args.kraj is None:
+            print("BŁĄD: dla darowizny wymagany --kraj (kod kraju obdarowanego, np. PL). Program nie zgaduje kraju.")
+            return 1
         if args.rodzaj == "dziecko":
             dane = {
                 "imie": args.imie,
@@ -9314,6 +9372,7 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie"),
             rodzaj=args.rodzaj,
@@ -9346,6 +9405,7 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         id_wysylki = uslugi_rejestr_vat.zapisz_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off dodaj"),
             nazwa_nabywcy=args.nabywca,
@@ -9405,6 +9465,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
             call_off_id=args.id,
@@ -9456,6 +9517,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
             call_off_id=args.id,
@@ -11142,25 +11204,40 @@ def _polecenie_podatki_profil_ubezpieczonego(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
-    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD] [--tytul-skladek jdg|wspolnik]`: wpis do KRS jedynego
-    wspólnika w kartotece właściciela. Bez `--od` z `--tytul-skladek` wybiera tytuł składek w najnowszym okresie.
-    Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`, `ustaw_tytul_skladek_wspolnika`)."""
+    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD] [--tytul-skladek jdg|wspolnik] [--chorobowa tak|nie]`:
+    wpis do KRS jedynego wspólnika w kartotece właściciela. Bez `--od` z `--tytul-skladek` albo `--chorobowa` ustawia
+    tę odpowiedź w najnowszym okresie wspólnika. Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`,
+    `ustaw_tytul_skladek_wspolnika`, `ustaw_chorobowa_wspolnika`)."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.od is None:
-            if args.tytul_skladek is None:
-                print("BŁĄD: podaj --od (wpis do KRS) albo --tytul-skladek (wybór w najnowszym okresie wspólnika).")
+            if args.tytul_skladek is None and args.chorobowa is None:
+                print(
+                    "BŁĄD: podaj --od (wpis do KRS) albo --tytul-skladek / --chorobowa (wybór w najnowszym okresie wspólnika)."
+                )
                 return 1
-            id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
-                cfg,
-                conn,
-                kontekst=_kontekst(cfg, f"podatki wspolnik-okres --tytul-skladek {args.tytul_skladek}"),
-                tytul_skladek_tekst=args.tytul_skladek,
-            )
-            print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
+            if args.tytul_skladek is not None:
+                id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"podatki wspolnik-okres --tytul-skladek {args.tytul_skladek}"),
+                    tytul_skladek_tekst=args.tytul_skladek,
+                )
+                print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
+            if args.chorobowa is not None:
+                id_okresu = uslugi_podatki.ustaw_chorobowa_wspolnika(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"podatki wspolnik-okres --chorobowa {args.chorobowa}"),
+                    chorobowa_tekst=args.chorobowa,
+                )
+                print(f"Ustawiono chorobową dobrowolną {args.chorobowa} w okresie wspólnika nr {id_okresu}.")
             return 0
+        if args.chorobowa is not None:
+            print("BŁĄD: --chorobowa ustawia odpowiedź w istniejącym okresie, więc podaj go bez --od.")
+            return 1
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
             conn,
@@ -12012,7 +12089,7 @@ def _polecenie_backup_integralnosc(args: argparse.Namespace) -> int:
 
 def _polecenie_backup_pliki(args: argparse.Namespace) -> int:
     """`backup pliki` — kopia `20_BIEZACE` i `dane/eksport` do celów
-    szyfrowanych z weryfikacją `rclone check`. Ślad w dzienniku zostaje
+    szyfrowanych z weryfikacją `rclone cryptcheck`. Ślad w dzienniku zostaje
     także po niepowodzeniu."""
     from eliczydlo.core import backup
     from eliczydlo.uslugi import backup as uslugi_backup
@@ -12347,6 +12424,18 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                 )
                 print(
                     f"Wpłata zapisana: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
+                    f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
+                )
+                return 0
+            if args.estonski_podstawa_polecenie == "cofnij-wplate":
+                pozycja = uslugi_estonski.cofnij_wplate(
+                    conn,
+                    kontekst=_kontekst(cfg, "estonski: cofnięcie wpłaty ryczałtu"),
+                    podstawa_id=args.id,
+                    kwota_zl=args.kwota,
+                )
+                print(
+                    f"Wpłata cofnięta: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
                     f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
                 )
                 return 0
@@ -12785,7 +12874,7 @@ def _polecenie_ryczalt_pit28(args: argparse.Namespace) -> int:
     try:
         if args.xml:
             zeznanie = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=args.rok, dzis=date.today())
-            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie))
+            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=str(zeznanie.sciezka)))
             return 0
         wynik = uslugi_ryczalt.pit28_roczny(conn, rok=args.rok)
     except BladProgramuError as blad:
@@ -14986,9 +15075,8 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     if not wiersze:
         print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
         return 0
-    for r in wiersze:
-        powiazanie = "" if r.ubezpieczony_id is None else f"  kartoteka nr {r.ubezpieczony_id}"
-        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}{powiazanie}")
+    for linia in uslugi_rezydencja.linie_listy(wiersze):
+        print(linia)
     return 0
 
 
@@ -15994,6 +16082,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
     )
     zagraniczny_parser.add_argument(
+        "--potwierdzam-art-28b",
+        action="store_true",
+        help="potwierdzam, że usługa ma miejsce świadczenia w Polsce (art. 28b); bez tej flagi import to odmowa",
+    )
+    zagraniczny_parser.add_argument(
         "--vat-do-kosztow",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -16048,8 +16141,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przychod_parser.add_argument("--rok", type=int, required=True)
     przychod_parser.add_argument("--miesiac", required=True, metavar="YYYY-MM")
     przychod_parser.add_argument("--data", required=True, metavar="YYYY-MM-DD")
-    przychod_parser.add_argument("--nip", required=True, help="NIP kontrahenta")
-    przychod_parser.add_argument("--nazwa", required=True, help="nazwa kontrahenta")
+    przychod_parser.add_argument("--nip", default="", help="NIP kontrahenta, 10 cyfr z poprawną sumą kontrolną; bez kontrahenta pomiń (np. raport kasy)")
+    przychod_parser.add_argument("--nazwa", default="", help="nazwa kontrahenta (opcjonalna; do KPiR nazwę daje kontrahenci_cache)")
     przychod_parser.add_argument("--opis", required=True)
     przychod_parser.add_argument("--kwota", required=True, help="kwota netto w zł")
     przychod_parser.add_argument("--nr-ksef", default=None)
@@ -16386,6 +16479,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wykaz-dowodow",
         default=None,
         help="dowody źródłowe objęte dowodem zbiorczym, każdy wymieniony pojedynczo (art. 20 ust. 3 pkt 1)",
+    )
+    ksiegi_dekret_ksieguj.add_argument(
+        "--numer-dowodu",
+        default=None,
+        help="numer dowodu księgowego, gdy dekret nie ma dokumentu w kartotece (UoR art. 23 ust. 2 pkt 2); z --dokument-id odmowa",
+    )
+    ksiegi_dekret_ksieguj.add_argument(
+        "--data-dowodu",
+        default=None,
+        help="data dowodu w RRRR-MM-DD, gdy jest inna niż data operacji; wymaga --numer-dowodu",
     )
 
     ksiegi_dekret_sprzedaz = ksiegi_dekret_sub.add_parser(
@@ -17130,6 +17233,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cit8_strata_usun.add_argument("--rok-powstania", type=int, required=True)
     cit8_strata_usun.add_argument("--rok", type=int, required=True)
+    cit8_strata_usun_strate = cit8_strata_sub.add_parser(
+        "usun", help="usuwa stratę CIT bez odliczeń (zły rok albo kwota); strata z odliczeniami najpierw traci odliczenia"
+    )
+    cit8_strata_usun_strate.add_argument("--rok-powstania", type=int, required=True)
 
     vat_spolki_parser = subparsers.add_parser(
         "vat-spolki",
@@ -17173,6 +17280,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument("--udzial", type=int, choices=[50, 100], required=True, help="procent VAT")
     kv_pojazd.add_argument("--ewidencja-przebiegu", action="store_true")
     kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
+    kv_pojazd.add_argument(
+        "--konstrukcja-wyklucza-prywatne", action="store_true",
+        help="100 %%: konstrukcja wyklucza użycie prywatne (art. 86a ust. 4 pkt 2 i ust. 9; zaświadczenie z ust. 10)",
+    )
+    kv_pojazd.add_argument(
+        "--odprzedaz-najem-bez-ewidencji", action="store_true",
+        help="100 %%: przeznaczony wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu (art. 86a ust. 5 pkt 1)",
+    )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
@@ -17680,7 +17795,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     decyzja_dodaj.add_argument("--data-decyzji", required=True, help="RRRR-MM-DD")
     decyzja_dodaj.add_argument(
-        "--doreczono", default=None, help="RRRR-MM-DD; bez niej termin z art. 47 § 1 OP jest nieznany"
+        "--doreczono", default=None, help="RRRR-MM-DD; data doręczenia decyzji. Termin zaległości z raty nie zależy od niej (art. 47 § 3 OP)"
     )
     decyzja_dodaj.add_argument("--kwota", required=True, help="kwota z dokumentu, w zł")
     decyzja_dodaj.add_argument(
@@ -18111,7 +18226,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--data-urodzenia", default=None, help="RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
     pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
-    pit36_ulgi_parser.add_argument("--odlicza", choices=["podatnik", "malzonek"], default="podatnik")
+    pit36_ulgi_parser.add_argument(
+        "--odlicza", choices=["podatnik", "malzonek"], default=None,
+        help="dziecko: czyja jest ulga, podatnik albo malzonek (wymagane; art. 27f ust. 4 PIT, bez zgadywania)",
+    )
     pit36_ulgi_parser.add_argument(
         "--samotnie-wychowuje", choices=["tak", "nie"], default=None,
         help="dziecko: podatnik samotnie wychowuje dziecko (art. 6 ust. 4c); bez wpisu program nie zgaduje",
@@ -18125,7 +18243,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--rodzaj-darowizny", choices=["pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy", "odrebna"], default=None)
     pit36_ulgi_parser.add_argument("--nazwa", default=None, help="nazwa obdarowanego")
     pit36_ulgi_parser.add_argument("--identyfikator", default=None, help="KRS albo NIP obdarowanego")
-    pit36_ulgi_parser.add_argument("--kraj", default="PL", help="kod kraju obdarowanego")
+    pit36_ulgi_parser.add_argument("--kraj", default=None, help="darowizna: kod kraju obdarowanego, np. PL (wymagany)")
     pit36_ulgi_parser.add_argument("--wydatki", default=None, help="wydatki na internet za rok, zł")
     pit36_ulgi_parser.add_argument("--rok-pierwszego", type=int, default=None, help="rok pierwszego odliczenia ulgi internetowej")
 
@@ -20816,6 +20934,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tytuł składek przy zbiegu z JDG: jdg (składki z działalności) albo wspolnik (składki wspólnika, 05 43 00)",
     )
     wspolnik_okres_parser.add_argument(
+        "--chorobowa", default=None, choices=("tak", "nie"),
+        help="dobrowolna chorobowa wspólnika (art. 11 ust. 2 u.s.u.s.): tak (zgłoszona, 2,45%%) albo nie; bez --od ustawia ją w najnowszym okresie",
+    )
+    wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",
         help="dzień wykreślenia z KRS, włącznie; pusta, gdy spółka istnieje (wykreślenie wpisuje `wspolnik-zamknij`)",
     )
@@ -20968,7 +21090,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     backup_sub.add_parser(
         "pliki",
-        help="kopia 20_BIEZACE i dane/eksport do celów crypt, weryfikacja rclone check",
+        help="kopia 20_BIEZACE i dane/eksport do celów crypt, weryfikacja rclone cryptcheck",
     )
 
     # --- ustawienia ---
@@ -21319,7 +21441,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kod-zawodu", default="", metavar="KOD", help="6 cyfr, kod wykonywanego zawodu"
     )
     place_osoba_dane.add_argument(
-        "--kod-oddzialu-nfz", default="", metavar="KOD", help="3 cyfry, kod oddziału NFZ"
+        "--kod-oddzialu-nfz", default="", metavar="KOD", help="kod oddziału NFZ: 01R–16R, np. 07R"
     )
     place_osoba_dane.add_argument("--zameldowanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
     place_osoba_dane.add_argument("--zameldowanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
@@ -22013,6 +22135,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
     est_zaplac.add_argument("--id", required=True, type=int)
     est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_cofnij = est_podstawa_sub.add_parser(
+        "cofnij-wplate", help="cofnięcie błędnie wpisanej wpłaty, w pełnych złotych"
+    )
+    est_cofnij.add_argument("--id", required=True, type=int)
+    est_cofnij.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
     est_usun = est_podstawa_sub.add_parser(
         "usun", help="usunięcie błędnie wpisanej pozycji (bez wpłaty i bez dywidendy)"
     )
@@ -23692,6 +23819,8 @@ def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
             f"podstawa narastająco {z.podstawa_narastajaco_zl} zł, "
             f"zaliczka {formatuj_kwote(z.zaliczka)} zł (stawka {z.stawka * 100}%)"
         )
+    if wynik:
+        print(wynik[0].zastrzezenie)
     conn.close()
     return 0
 

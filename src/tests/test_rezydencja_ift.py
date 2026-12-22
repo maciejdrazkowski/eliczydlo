@@ -18,6 +18,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.klienci import polecenia
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.place import pit11 as place_pit11
@@ -317,6 +318,92 @@ def test_odsetki_od_pozyczki_z_certyfikatem_daja_notke(spolka):
 
     assert wynik.pit == Decimal("190")
     assert any("wymaga decyzji człowieka" in tekst for tekst in wynik.ostrzezenia)
+
+
+def test_dywidenda_zostaje_z_rezydencja_z_dnia_wyplaty(spolka):
+    """Dywidenda 10 000 zł dla wspólnika z DE w 2026 r.: podatek 19 % = 1 900 zł. Wspólnik przenosi się do PL,
+    kartoteka dostaje PL. Zestawienie za 2026 r. nadal ma tę wypłatę w IFT-1R z DE; przed poprawką znikała (`continue`)."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+    _ustaw(cfg, conn, kraj="PL")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.wspolnik, str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [
+        ("Wspólnik Niemiec", "10000", "1900", "DE")
+    ]
+    assert zestawienie.bez_rezydencji == ()
+
+
+def test_wyplata_bez_rezydencji_dostaje_wpisana_i_zostaje_przy_zmianie(spolka):
+    """Dywidenda 10 000 zł zapisana przed wpisaniem rezydencji: zestawienie pyta o nią (`bez_rezydencji`). Wpis DE
+    uzupełnia wypłatę (1 900 zł). Późniejsza zmiana kraju na PL nie przenosi jej do innej deklaracji."""
+    cfg, conn = spolka
+    _dywidenda(cfg, conn)
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [w.wspolnik for w in zestawienie.bez_rezydencji] == ["Wspólnik Niemiec"]
+
+    _ustaw(cfg, conn)
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.bez_rezydencji == ()
+    assert [(str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [("10000", "1900", "DE")]
+
+    _ustaw(cfg, conn, kraj="PL")
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [("10000", "1900", "DE")]
+
+
+def test_odsetki_zostaja_z_rezydencja_z_dnia_wyplaty(spolka):
+    """Odsetki 1 000 zł od pożyczki wspólnika z DE: 19 % = 190 zł. Zmiana kraju na PL nie usuwa ich z IFT-1R za 2026 r."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odsetki", nip=NIP_TESTOWY_SPOLKA),
+        wspolnik="Wspólnik Niemiec",
+        kwota=Decimal("1000"),
+        data_wyplaty=date(2026, 7, 15),
+    )
+    _ustaw(cfg, conn, kraj="PL")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.rodzaj, str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [
+        ("odsetki", "1000", "190", "DE")
+    ]
+
+
+def test_adapter_okna_i_strony_zdejmuje_powiazanie_przez_odlacz(spolka):
+    """Okno i strona wołają adapter, nie CLI. Bez `odlacz` w adapterze przypięta osoba z umowy zostaje na stałe
+    (kolejny zapis odmawia `ubezpieczony_inny`). Adapter przekazuje zdjęcie do usługi."""
+    cfg, conn = spolka
+    osoba = _osoba_umowy(conn, _umowa_dzielo(cfg, conn))
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+
+    zdjeta = polecenia.zapisz_rezydencje_odbiorcy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA),
+        odbiorca="Ludmila Testova",
+        osoba="fizyczna",
+        kraj="CZ",
+        odlacz=True,
+    )
+    assert zdjeta.ubezpieczony_id is None
+    assert uslugi_rezydencja.dla_ubezpieczonego(conn, osoba) is None
+
+
+def test_lista_rezydencji_w_adapterze_pokazuje_wiersz_z_certyfikatem(spolka):
+    """Lista dla okna i strony ma ten sam wiersz co CLI `place rezydencja lista`: osoba, kraj i certyfikat z datą."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Alfa", kraj="NL", cert_data=date(2026, 1, 10), cert_wazny_do=date(2027, 1, 9))
+
+    linie = polecenia.lista_rezydencji_odbiorcow(
+        cfg, conn, kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY_SPOLKA)
+    )
+    assert linie == (
+        "Alfa  osoba fizyczna  kraj NL  certyfikat od 2026-01-10 do 2027-01-09: stawkę z umowy ustala człowiek",
+    )
 
 
 def test_odsetki_bez_certyfikatu_nie_maja_notki(spolka):
