@@ -1449,6 +1449,9 @@ def zbierz_kwartal(
         cel_zlozenia=2 if zlozone is not None else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
+        # Zakup dopisany po decyzji (art. 91 ust. 7d) trafia do kwartału jako wiersz zbiorczy bez faktury, więc jego
+        # udział MPP idzie z tej listy, tak jak w miesięcznym pliku.
+        korekty_vat_zakupu=tuple(p for d in dane_miesiecy for p in d.korekty_vat_zakupu),
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         # Deklaracja kwartalna niesie jeden wpis obniżenia, klucz to ostatni miesiąc kwartału.
