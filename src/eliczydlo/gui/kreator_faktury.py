@@ -142,6 +142,14 @@ _OPERACJE_NIEDOKONCZONEGO_ZAPISU = (
     "faktura_dekretacja.nieudana",
     "faktura_dekretacja.nie_dokonczono",
 )
+#: Odmowa wpisu KPiR po wysyłce (`uslugi.faktury._zapisz_odmowe_kpir`): faktura jest w KSeF, a w KPiR jej nie ma.
+_OPERACJA_ODMOWY_KPIR = "faktura_zaksiegowanie.odmowa_kpir"
+_ZDANIE_ODMOWA_KPIR = (
+    "Faktura JEST w KSeF, ale wpisu w KPiR NIE MA: KPiR odmówił przychodu po wysyłce. "
+    "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
+    "CO ZROBIĆ: przyczyna odmowy jest w dzienniku zdarzeń (`faktura_zaksiegowanie.odmowa_kpir`). "
+    "Sposób domknięcia zależy od tej przyczyny. Nie wpisuj przychodu ręcznie do innego miesiąca."
+)
 _ZDANIE_NIEDOKONCZONY_ZAPIS = (
     "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
     "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
@@ -386,6 +394,12 @@ class KreatorFakturyDialog(QDialog):
         self._data_wystawienia.setCalendarPopup(True)
         self._data_sprzedazy = QDateEdit(QDate.currentDate())
         self._data_sprzedazy.setCalendarPopup(True)
+        # Dzisiejsza data to tylko podpowiedź. Usługa okresowa wymaga, żeby właściciel ją ustawił sam,
+        # więc pamiętamy, czy ją ruszył (ręcznie albo przez szkic).
+        self._data_sprzedazy_ustawiona = False
+        self._data_sprzedazy.userDateChanged.connect(self._data_sprzedazy_zmieniona)
+        # Wybór dzisiejszego dnia nie zmienia daty w polu, więc liczy się samo kliknięcie w kalendarzu.
+        self._data_sprzedazy.calendarWidget().clicked.connect(self._data_sprzedazy_zmieniona)
         # Termin płatności startuje PUSTY w obu torach. Dzisiejsza data
         # byłaby odpowiedzią za właściciela (reguła 5) i trafiałaby do FA(3)
         # i do KSeF jako „płatne natychmiast”, czego nie da się cofnąć.
@@ -475,7 +489,8 @@ class KreatorFakturyDialog(QDialog):
         )
         self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
         self._checkbox_okresowa.setToolTip(
-            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia)."
+            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). "
+            "Datę sprzedaży wybierz w kalendarzu, także gdy to dzień dzisiejszy."
         )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
@@ -802,7 +817,7 @@ class KreatorFakturyDialog(QDialog):
         return przygotuj_dane_faktury(
             PolaFaktury(
                 data_wystawienia=_data_z_pola(self._data_wystawienia),
-                data_sprzedazy=_data_z_pola(self._data_sprzedazy),
+                data_sprzedazy=self._data_sprzedazy_zlecenia(),
                 miejsce_wystawienia=self._pole_miejsce.text(),
                 sprzedawca_nip=sprzedawca_nip,
                 sprzedawca_nazwa=sprzedawca_nazwa,
@@ -901,6 +916,7 @@ class KreatorFakturyDialog(QDialog):
             self._data_wystawienia.setDate(QDate.fromString(szkic.data_wystawienia, "yyyy-MM-dd"))
         if szkic.data_sprzedazy:
             self._data_sprzedazy.setDate(QDate.fromString(szkic.data_sprzedazy, "yyyy-MM-dd"))
+            self._data_sprzedazy_ustawiona = True
         if szkic.waluta:
             self._pole_waluta.setText(szkic.waluta)
         if szkic.nabywca_kod_kraju:
@@ -967,6 +983,16 @@ class KreatorFakturyDialog(QDialog):
         )
 
     # --- wystawienie ---
+
+    def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
+        self._data_sprzedazy_ustawiona = True
+
+    def _data_sprzedazy_zlecenia(self) -> date | None:
+        """Data sprzedaży do formularza. Usługa okresowa bez daty ustawionej przez właściciela to `None`:
+        formularz odmawia przed numerem (ta sama reguła co CLI). Zwykła faktura bierze datę z pola jak dotąd."""
+        if self._checkbox_okresowa.isChecked() and not self._data_sprzedazy_ustawiona:
+            return None
+        return _data_z_pola(self._data_sprzedazy)
 
     def _termin_wybrany(self) -> date | None:
         """Termin płatności z formularza albo `None`, gdy pole nie ma wyboru (jak `--termin` w CLI)."""
@@ -1125,7 +1151,7 @@ class KreatorFakturyDialog(QDialog):
         i nazwa sprzedawcy idą z configu serwera, NIP nabywcy i termin osobno."""
         return {
             "data_wystawienia": _data_z_pola(self._data_wystawienia).isoformat(),
-            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat(),
+            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat() if self._data_sprzedazy_ustawiona else "",
             "miejsce_wystawienia": self._pole_miejsce.text(),
             "sprzedawca_adres_l1": self._pole_sprzedawca_adres_l1.text(),
             "sprzedawca_adres_l2": self._pole_sprzedawca_adres_l2.text(),
@@ -1308,8 +1334,14 @@ class KreatorFakturyDialog(QDialog):
             wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
             odrzucenie = next((w for w in wpisy if w.get("operacja") == _OPERACJA_ODRZUCENIA), None)
             niedokonczony = any(w.get("operacja") in _OPERACJE_NIEDOKONCZONEGO_ZAPISU for w in wpisy)
-            if wystawienie is not None and niedokonczony:
-                self._pokaz_niedokonczony_zapis()
+            odmowa_kpir = any(w.get("operacja") == _OPERACJA_ODMOWY_KPIR for w in wpisy)
+            if wystawienie is not None and (niedokonczony or odmowa_kpir):
+                zdania = []
+                if odmowa_kpir:
+                    zdania.append(_ZDANIE_ODMOWA_KPIR)
+                if niedokonczony:
+                    zdania.append(_ZDANIE_NIEDOKONCZONY_ZAPIS)
+                self._pokaz_niedokonczony_zapis("\n\n".join(zdania))
             elif wystawienie is not None:
                 # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
                 # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
@@ -1340,12 +1372,12 @@ class KreatorFakturyDialog(QDialog):
                 # albo wynik jest nieznany. Nie mówimy „wystawiona”, a formularz zostaje zablokowany.
                 self._etykieta_siec.setText(_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU)
 
-    def _pokaz_niedokonczony_zapis(self) -> None:
+    def _pokaz_niedokonczony_zapis(self, zdanie: str) -> None:
         """Faktura jest w KSeF (serwer ma wpis o wystawieniu), a zapis po wysyłce nie został
         dokończony. Numer i ostrzeżenia z wyniku nie wracają tą drogą, więc okno mówi to, co
         po `nie_dokonczono` z wyniku: nie wysyłać drugi raz i dokończyć księgowanie."""
         self._nierozstrzygniete = None
-        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", _ZDANIE_NIEDOKONCZONY_ZAPIS)
+        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", zdanie)
         self.faktura_wystawiona.emit()
         self.accept()
 
@@ -1595,7 +1627,8 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona: termin zapisu w KPiR",
                 wynik.ostrzezenie_zapisu,
             )
-        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.wystawienie.ostrzezenie_pliku_upo:
+        # Plik UPO nie zależy od torów: KPiR i księgi (`WynikWystawieniaIZadekretowania`) niosą to samo pole.
+        if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
             QMessageBox.warning(
                 self,
                 "Faktura wystawiona: plik UPO nie zapisany",

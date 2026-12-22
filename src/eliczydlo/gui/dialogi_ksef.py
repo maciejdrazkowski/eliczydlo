@@ -1366,7 +1366,8 @@ class ZakupZagranicznyDialog(QDialog):
         uklad.addWidget(
             QLabel(
                 "Import usług: koszt w KPIR w złotych po kursie NBP, a w rejestrze\n"
-                f"VAT i JPK_V7M podatek należny i naliczony ({rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, date.today())}%) po obu stronach.\n"
+                "VAT i JPK_V7M podatek należny i naliczony po obu stronach, stawką wybraną niżej\n"
+                "(import usług albo dostawa towaru z art. 17).\n"
                 "Dzień obowiązku to wcześniejsza z dat wykonania i zapłaty: kurs VAT z dnia przed nim,\n"
                 "kurs kosztu PIT z dnia przed wystawieniem."
             )
@@ -2113,13 +2114,23 @@ class DokonczenieKsiegowaniaDialog(QDialog):
     def accept(self) -> None:
         """Kody GTU sprawdza się przed zamknięciem, więc zła wartość zostaje w oknie, a nie trafia do usługi."""
         if self._oznaczenia_potrzebne:
-            try:
-                self._wynik_gtu = (
-                    frozenset() if self._bez_gtu.isChecked() else polecenia.kody_gtu_z_formularza(self._gtu.text())
-                )
-            except BladFormularzaFakturyError as blad:
-                QMessageBox.warning(self, "Nieprawidłowe GTU", str(blad))
-                return
+            if self._bez_gtu.isChecked():
+                self._wynik_gtu = frozenset()
+            else:
+                try:
+                    kody = polecenia.kody_gtu_z_formularza(self._gtu.text())
+                except BladFormularzaFakturyError as blad:
+                    QMessageBox.warning(self, "Nieprawidłowe GTU", str(blad))
+                    return
+                # Sam przecinek daje pusty zbiór, a ten to nie odpowiedź „bez GTU”: bez zaznaczenia nic nie wchodzi do rejestru.
+                if not kody:
+                    QMessageBox.warning(
+                        self,
+                        "Nieprawidłowe GTU",
+                        "Pole „Kody GTU” nie zawiera żadnego kodu. Wpisz kody albo zaznacz „Faktura bez GTU”.",
+                    )
+                    return
+                self._wynik_gtu = kody
             self._wynik_tp = self._combo_tp.currentIndex() == 1
         super().accept()
 
