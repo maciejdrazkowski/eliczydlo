@@ -280,6 +280,8 @@ def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int,
             ),
         )
         rejestr_id = wymagany_lastrowid(cur)
+        # Dokument nie jest poprawiany, tylko anulowany: ślad zapisu w dzienniku pozwala ustalić,
+        # kto i kiedy wpisał dokument do JPK. Wpis idzie w tej samej transakcji co INSERT.
         dziennik.zapisz(
             conn,
             "rejestr_vat.dokument_wewnetrzny.zapis",

@@ -459,6 +459,8 @@ def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
     assert len(braki) == 1, [p.identyfikator for p in pozycje]
     assert braki[0].termin is None, braki[0]
     assert "cit profil ustal" in braki[0].naprawa, braki[0].naprawa
+    # Ręcznie: brak kartoteki CIT prowadzi na ekran Podatek CIT (klucz `cit`), nie na VAT i JPK.
+    assert braki[0].cel_nawigacji == "Podatek CIT", braki[0].cel_nawigacji
 
 
 def test_zadne_zrodlo_skrzynki_nie_odmawia_spolce(spolka: Podmiot) -> None:

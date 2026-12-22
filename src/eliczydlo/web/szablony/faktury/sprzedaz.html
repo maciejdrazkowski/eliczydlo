@@ -98,4 +98,41 @@
   </form>
   <div id="wynik-zaplaty-kasowej" aria-live="polite"></div>
 </section>
+
+<section>
+  <h2>Zapłaty wpisane ręcznie</h2>
+  <p>Zapłaty spoza wyciągu za faktury sprzedaży i zakupów na metodzie kasowej. Cofnięcie usuwa zapłatę z JPK, a ślad zostaje w dzienniku zdarzeń. Potwierdza się je wpisaniem frazy z tego samego wiersza.</p>
+  {% if zaplaty %}
+  <table>
+    <thead>
+      <tr><th scope="col">Rodzaj</th><th scope="col">Nr zapłaty</th><th scope="col">Dzień zapłaty</th><th scope="col">Kwota brutto</th><th scope="col">Faktura</th><th scope="col">Cofnięcie</th></tr>
+    </thead>
+    <tbody>
+    {% for z in zaplaty %}
+      <tr>
+        <td>{{ z.rodzaj_opis }}</td>
+        <td>{{ z.id }}</td>
+        <td>{{ z.data }}</td>
+        <td>{{ z.kwota }}</td>
+        <td>{{ z.faktura }}</td>
+        <td>
+          <form method="post" action="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-post="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-target="#wynik-cofniecia-zaplaty">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="token_operacji" value="{{ z.token }}">
+            <input type="hidden" name="rodzaj" value="{{ z.rodzaj }}">
+            <input type="hidden" name="zaplata_id" value="{{ z.id }}">
+            <label for="cofnij_{{ z.rodzaj }}_{{ z.id }}">Wpisz <code>{{ z.fraza }}</code></label>
+            <input type="text" id="cofnij_{{ z.rodzaj }}_{{ z.id }}" name="potwierdzenie" required autocomplete="off" spellcheck="false">
+            <button type="submit">Cofnij zapłatę</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak zapłat wpisanych ręcznie.</p>
+  {% endif %}
+  <div id="wynik-cofniecia-zaplaty" aria-live="polite"></div>
+</section>
 {% endblock %}

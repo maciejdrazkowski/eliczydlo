@@ -446,6 +446,24 @@ def test_raport_kasy_bez_stawki_to_odmowa_i_brak_zapisu(klient, csrf_sesji, usta
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
 
 
+@JDG
+def test_raport_kasy_poprawiony_formularz_tym_samym_tokenem_zapisuje_raport(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """C228#2: odmowa domeny przed zapisem zwalnia token, wiec poprawiony formularz tym samym tokenem sie wykonuje.
+    Brutto 1230,00 przy 23 % to netto 1000,00 i VAT 230,00. Bez poprawki powtorka zwraca stara odmowe."""
+    dane = {**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00"}
+
+    odmowa = klient.post("/faktury-sprzedaz/raport-kasy", data={**dane, "stawka": ""})
+    assert "Podaj stawkę" in odmowa.text
+
+    poprawka = klient.post("/faktury-sprzedaz/raport-kasy", data={**dane, "stawka": "23"})
+    assert poprawka.status_code == 200, poprawka.text
+    assert "RO/2026/0001" in poprawka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 1
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy") == ("1000.00", "230.00")
+
+
 @pokrywa_mutacje("usun_raport_kasy")
 @JDG
 def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(

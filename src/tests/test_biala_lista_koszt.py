@@ -55,6 +55,25 @@ def test_faktura_2026_czesc_spoza_wykazu_wyklucza_tylko_te_czesc_w_miesiacu_zapl
     assert "Zmniejsz koszty w miesiącu 12.2026 o 8000,00 zł" in wynik.tekst
 
 
+def test_zaplata_mpp_nie_wyklucza_kosztu_jako_przelew_spoza_wykazu():
+    """Faktura 15.12.2026 na 18 000 zł, zapłata całości przelewem na rachunek spoza wykazu. Bez MPP
+    art. 22p ust. 1 pkt 2 wyłącza 18 000 zł w miesiącu zapłaty 12.2026. Zapłata w MPP jest wyjątkiem
+    z art. 22p ust. 4 pkt 3 PIT, więc wyłączenia nie ma."""
+    bez_mpp = komunikat_kosztu(
+        brutto=Decimal("18000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "18000")],
+    )
+    assert bez_mpp.wylaczenia == ((2026, 12, Decimal("18000")),)
+
+    z_mpp = komunikat_kosztu(
+        brutto=Decimal("18000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "18000", zaplata_mpp=True)],
+    )
+    assert z_mpp.wylaczenia == ()
+
+
 def test_zaw_nr_zlozony_3_dni_po_zaplacie_przywraca_koszt():
     """Faktura 15.12.2026, zapłata 10.02.2027 na rachunek spoza wykazu,
     ZAW-NR 13.02.2027 (3 dni od zlecenia, w terminie 7 dni z art. 22p ust. 4

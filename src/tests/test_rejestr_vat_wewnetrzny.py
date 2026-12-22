@@ -77,6 +77,21 @@ def test_towar_500_zl_daje_k19_500_i_k20_115(conn):
     assert tuple(wiersz) == ("500.00", "115.00", None, None, "WEW/2026/0001")
 
 
+def test_zapis_dokumentu_zostawia_wpis_w_dzienniku_z_kwotami(conn):
+    # Przekazanie 500,00 zł × 23 % = 115,00 zł (ręcznie): zapis idzie do dziennika w tej samej transakcji.
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.zapis'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, dane_po = wpisy[0]
+    po = json.loads(dane_po)
+    assert (encja, encja_id) == ("rejestr_vat_wewnetrzny", wynik.rejestr_id)
+    assert po["dowod_sprzedazy"] == "WEW/2026/0001"
+    assert (Decimal(po["k_19"]), Decimal(po["k_20"])) == (Decimal("500.00"), Decimal("115.00"))
+
+
 def test_numer_dokumentu_rosnie_w_roku(conn):
     _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", odliczenie="tak")
     wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", odliczenie="tak")

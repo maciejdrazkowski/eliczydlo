@@ -45,6 +45,7 @@ _POL_PLIK = "cit8_plik"
 _POL_STRATA = "cit8_strata"
 _POL_ODLICZENIE = "cit8_odliczenie"
 _POL_USUNIECIE_ODLICZENIA = "cit8_usuniecie_odliczenia"
+_POL_USUNIECIE_STRATY = "cit8_usuniecie_straty"
 _POL_STRATY_ODCZYT = "cit8_straty_odczyt"
 
 _KOLUMNY_STRAT = ("Rok powstania", "Kwota", "Źródło", "Odliczenia")
@@ -91,6 +92,7 @@ class PanelCit8(QGroupBox):
         self._kwota_straty = QLineEdit()
         self._kwota_straty.setPlaceholderText("np. 100000,00")
         self._przycisk_strata = QPushButton("Zapisz stratę")
+        self._przycisk_usun_strate = QPushButton("Usuń stratę z roku")
 
         self._strata_odliczenia = QSpinBox()
         self._strata_odliczenia.setRange(0, 2100)
@@ -138,6 +140,7 @@ class PanelCit8(QGroupBox):
         uklad_strata.addWidget(QLabel("kwota (zł):"))
         uklad_strata.addWidget(self._kwota_straty, 1)
         uklad_strata.addWidget(self._przycisk_strata)
+        uklad_strata.addWidget(self._przycisk_usun_strate)
 
         uklad_odliczenie = QHBoxLayout()
         uklad_odliczenie.addWidget(QLabel("Odliczenie straty z roku:"))
@@ -165,6 +168,7 @@ class PanelCit8(QGroupBox):
         self._przycisk_odczyt.clicked.connect(self._pokaz_odpowiedzi)
         self._przycisk_plik.clicked.connect(self._zapisz_plik)
         self._przycisk_strata.clicked.connect(self._zapisz_strate)
+        self._przycisk_usun_strate.clicked.connect(self._usun_strate)
         self._przycisk_odliczenie.clicked.connect(self._zapisz_odliczenie)
         self._przycisk_usun_odliczenie.clicked.connect(self._usun_odliczenie)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -175,6 +179,7 @@ class PanelCit8(QGroupBox):
             _POL_STRATA,
             _POL_ODLICZENIE,
             _POL_USUNIECIE_ODLICZENIA,
+            _POL_USUNIECIE_STRATY,
             _POL_STRATY_ODCZYT,
         ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
@@ -243,6 +248,26 @@ class PanelCit8(QGroupBox):
             opis=f"Strata CIT z {rok_powstania}",
         )
 
+    def _usun_strate(self) -> None:
+        rok_powstania = _rok_z(self._rok_straty)
+        if rok_powstania is None:
+            self._komunikat.setText("Najpierw wybierz rok powstania straty.")
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Usunąć stratę CIT z {rok_powstania}?",
+            "Strata znika z ewidencji. Strata z odliczeniami najpierw traci odliczenia.",
+            "Program usunie wpis straty z bazy.",
+        ):
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUNIECIE_STRATY,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_strate_cit8),
+            rok_powstania=rok_powstania,
+            opis=f"Usunięcie straty CIT z {rok_powstania}",
+        )
+
     def _zapisz_odliczenie(self) -> None:
         rok = self._rok_zeznania()
         rok_powstania = _rok_z(self._strata_odliczenia)
@@ -306,6 +331,7 @@ class PanelCit8(QGroupBox):
             _POL_STRATA,
             _POL_ODLICZENIE,
             _POL_USUNIECIE_ODLICZENIA,
+            _POL_USUNIECIE_STRATY,
             _POL_STRATY_ODCZYT,
         ):
             return
@@ -330,6 +356,9 @@ class PanelCit8(QGroupBox):
             self._odswiez_straty()
         elif id_polecenia == _POL_USUNIECIE_ODLICZENIA:
             self._komunikat.setText("Odliczenie straty usunięte.")
+            self._odswiez_straty()
+        elif id_polecenia == _POL_USUNIECIE_STRATY:
+            self._komunikat.setText("Strata usunięta.")
             self._odswiez_straty()
         else:
             assert isinstance(wynik, Cit8Wynik)

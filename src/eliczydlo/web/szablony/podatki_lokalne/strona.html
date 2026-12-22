@@ -38,6 +38,7 @@
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}
     </select></p>
+    <p class="pole"><label><input type="checkbox" name="korekta" value="1"> Korekta: zastępuje wszystkie raty tego podatku za rok (bez zaznaczenia istniejący wpis zostaje)</label></p>
     <p class="pole"><label for="raty">Raty, jedna na wiersz: termin;kwota</label>
     <textarea id="raty" name="raty" rows="5" required placeholder="15.05.2027;1234,56"></textarea></p>
   {% endcall %}

@@ -167,6 +167,13 @@ def _stan_pisma(w: podatki_ordynacja.Pismo) -> str:
     return "otwarte"
 
 
+def _liczba_calkowita(tekst: str) -> int | None:
+    """Liczba z pola formularza, albo `None`, gdy tekst nią nie jest. Nie wolno wołać `int()` wprost: wyjątek
+    w slocie Qt idzie do `sys.excepthook` i gubi wpisane pola."""
+    wartosc = tekst.strip()
+    return int(wartosc) if wartosc.isdecimal() else None
+
+
 class EkranKorespondencjiUrzedu(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -190,7 +197,7 @@ class EkranKorespondencjiUrzedu(QWidget):
              "Unieważnienie")
         )
         self._tab_interpretacji = _tabela(
-            ("Nr", "Znak", "Złożony", "Termin wydania", "Wydana", "Doręczona", "Stan", "Milcząca od (art. 14o)",
+            ("Nr", "Znak", "Złożony", "Opłata 40 zł do", "Termin wydania", "Wydana", "Doręczona", "Stan", "Milcząca od (art. 14o)",
              "Ochrona do (art. 14m)", "Unieważnienie")
         )
         self._tab_pism = _tabela(
@@ -262,6 +269,10 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     # --- odczyt ---
 
+    def odswiez(self) -> None:
+        """Ponowne czytanie list po zapisie w innym ekranie, po pobraniu kopii z serwera i przy wejściu na ekran."""
+        self._pokaz()
+
     def _pokaz(self) -> None:
         for id_polecenia, funkcja in (
             (_POL_PELNOMOCNICTWA, polecenia.lista_pelnomocnictw),
@@ -313,7 +324,7 @@ class EkranKorespondencjiUrzedu(QWidget):
     @staticmethod
     def _wiersz_interpretacji(i: podatki_ordynacja.Interpretacja) -> list[str]:
         return [
-            str(i.id), i.znak, i.data_zlozenia.isoformat(), i.termin_wydania.isoformat(),
+            str(i.id), i.znak, i.data_zlozenia.isoformat(), i.oplata_do.isoformat(), i.termin_wydania.isoformat(),
             i.data_wydania.isoformat() if i.data_wydania else "brak",
             i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
             podatki_ordynacja.opis_stanu_interpretacji(i),
@@ -399,10 +410,14 @@ class EkranKorespondencjiUrzedu(QWidget):
         ], self))
         if w is None:
             return
+        dni = _liczba_calkowita(w["dni_wylaczone"])
+        if dni is None:
+            QMessageBox.warning(self, "Wniosek o interpretację", "Wpisz liczbę dni wyłączonych, np. 0.")
+            return
         self._wyslij(
             _POL_INTERPRETACJA, polecenia.zapisz_interpretacje, f"Wniosek {w['znak']}.",
             znak=w["znak"], zakres=w["zakres"], data_zlozenia=w["data_zlozenia"],
-            dni_wylaczone=int(w["dni_wylaczone"]),
+            dni_wylaczone=dni,
         )
 
     def _doreczenie_interpretacji(self) -> None:
@@ -412,7 +427,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Doręczenie interpretacji", [
             ("wpis_id", "Wniosek", opcje, ""),
-            ("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", None, ""),
+            ("data_doreczenia", "Data doręczenia (e-doręczenie: dzień odebrania, a bez odebrania dzień po 14 dniach od wpłynięcia)", None, ""),
         ], self))
         if w is None:
             return
@@ -465,12 +480,13 @@ class EkranKorespondencjiUrzedu(QWidget):
         ], self))
         if w is None:
             return
-        if not w["dni_wylaczone"].isdigit():
+        dni = _liczba_calkowita(w["dni_wylaczone"])
+        if dni is None:
             QMessageBox.warning(self, "Dni wyłączone", "Wpisz liczbę dni, np. 0.")
             return
         self._wyslij(
             _POL_DNI_WYLACZONE, polecenia.zmien_dni_wylaczone, "Dni wyłączone z art. 139 § 4.",
-            wpis_id=int(w["wpis_id"]), dni_wylaczone=int(w["dni_wylaczone"]),
+            wpis_id=int(w["wpis_id"]), dni_wylaczone=dni,
         )
 
     def _zamknij_wniosek(self) -> None:
@@ -585,7 +601,11 @@ class EkranKorespondencjiUrzedu(QWidget):
         ], self, opcjonalne=("odebranie", "termin_liczba")))
         if w is None:
             return
-        liczba = int(w["termin_liczba"]) if w["termin_liczba"] else None
+        termin = w["termin_liczba"].strip()
+        liczba = _liczba_calkowita(termin) if termin else None
+        if termin and liczba is None:
+            QMessageBox.warning(self, "Pismo od organu", "Liczba dni albo miesięcy musi być liczbą, np. 14.")
+            return
         self._wyslij(
             _POL_PISMO, polecenia.zapisz_pismo_organu, f"Pismo od organu {w['znak']}.",
             kierunek="od_organu", organ=w["organ"], znak=w["znak"], sposob=w["sposob"],

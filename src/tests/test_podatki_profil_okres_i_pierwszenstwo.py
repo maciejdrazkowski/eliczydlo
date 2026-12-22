@@ -496,3 +496,23 @@ def test_miesiac_startu_nie_czyta_configu_przed_rozpoczeciem(tmp_path, conn):
         cfg, conn, pierwszy_dzien=date(2026, 7, 1), ostatni_dzien=date(2026, 7, 31),
         od_dzialalnosci=date(2026, 8, 15),
     ) is False
+
+
+def test_jpk_v7k_marzec_z_deklaracja_gdy_kwartal_byl_czynny_a_marzec_nie(tmp_path, conn):
+    """Kwartalny czynny od 1.01, niezarejestrowany od 1.02 (art. 99 ust. 2 i 3 ustawy o VAT).
+    Deklaracja za I kwartał składa się w marcu, więc JPK za marzec się należy, mimo że w marcu
+    podatnik nie był czynny. Styczeń ma JPK, bo był czynny; luty nie ma, bo nie był czynny i nie jest
+    3. miesiącem kwartału. Przed poprawką marzec dawał `False` i deklaracja kwartalna nie powstawała."""
+    cfg = _cfg(tmp_path, status_vat="niezarejestrowany")
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    _zaplanuj(
+        conn,
+        obowiazuje_od=date(2026, 2, 1),
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="kwartalna",
+    )
+
+    assert profil.jpk_kwartalny(conn, "2026-03", _OD_DZIALALNOSCI) is True
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-01", _OD_DZIALALNOSCI) is True
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-02", _OD_DZIALALNOSCI) is False
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-03", _OD_DZIALALNOSCI) is True

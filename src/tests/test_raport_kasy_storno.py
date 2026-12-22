@@ -208,7 +208,7 @@ def test_zapis_raportu_zostawia_wpis_w_dzienniku_z_kwotami(spolka) -> None:
     wynik = _zapisz(cfg, conn)
 
     wpisy = conn.execute(
-        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.raport_kasy.zapis'"
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'zapis_raportu_kasy'"
     ).fetchall()
     assert len(wpisy) == 1
     encja, encja_id, po = wpisy[0]

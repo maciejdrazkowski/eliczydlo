@@ -36,6 +36,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QPushButton, QTableView, QWidget
 
 from eliczydlo.gui import dialogi, powloka, styl, zasoby
+from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 
 
 @pytest.fixture
@@ -396,14 +397,32 @@ def test_zaslona_zakrywa_calego_rodzica_takze_po_zmianie_rozmiaru(qtbot):
     assert not zaslona.isVisibleTo(rodzic)
 
 
-def test_zaslona_zawsze_mowi_ze_dane_nie_zostaly_zmienione(qtbot):
-    """Zdanie o pieniądzach, nie o wygodzie — patrz `ZASLONA_UWAGA`."""
+def test_zaslona_nie_orzeka_o_stanie_danych(qtbot):
+    """Zasłona przy zapisie i wysyłce nie może mówić, że dane nie zostały zmienione:
+    wątek roboczy mógł już zatwierdzić zapis, a program tego nie wie (C089#1, C090#4)."""
     rodzic = QWidget()
     qtbot.addWidget(rodzic)
     zaslona = powloka.NakladkaZajetosci(rodzic)
 
-    assert "nie zostały jeszcze zmienione" in powloka.ZASLONA_UWAGA
+    assert "nie zostały" not in powloka.ZASLONA_UWAGA
+    assert powloka.ZASLONA_UWAGA == "Kontrolki są chwilowo zablokowane. Poczekaj na wynik."
     assert zaslona._uwaga.text() == powloka.ZASLONA_UWAGA
+
+
+def test_zaslona_blokuje_przycisk_pod_soba_i_zdejmuje_blokade(qtbot):
+    """Fokus zostaje na przycisku pod zasłoną, a spacja wysyłała zlecenie drugi raz.
+    Przycisk ma być wyłączony, dopóki zasłona stoi, i wrócić po jej zdjęciu (C089#2, C090#3)."""
+    rodzic = QWidget()
+    qtbot.addWidget(rodzic)
+    przycisk = QPushButton("Zapisz", rodzic)
+    zaslona = powloka.NakladkaZajetosci(rodzic)
+    assert przycisk.isEnabled()
+
+    zaslona.pokaz("Zapisywanie…")
+    assert not przycisk.isEnabled()
+
+    zaslona.ukryj()
+    assert przycisk.isEnabled()
 
 
 # --------------------------------------------------------------------
@@ -415,6 +434,28 @@ def test_zaslona_zawsze_mowi_ze_dane_nie_zostaly_zmienione(qtbot):
 #: powłoki, który potrafi ten cel złamać sam z siebie — nawigacja, stopka
 #: i pasek środowiska mają wymiary stałe i drobne.
 _MAKS_SZEROKOSC_OKNA = 1180
+
+
+def test_selektor_roku_w_pasku_pokazuje_rok_startu_sprzed_2020(qtbot):
+    """Firma od 2015 r.: pasek ma pokazać 2015, a nie przyciąć wartości do 2020.
+
+    Wcześniej `setRange(2020, 2100)` przed `setValue(2015)` przycinało rok, więc
+    pasek pokazywał 2020, a program liczył za 2015 (C090#1)."""
+    naglowek = powloka.NaglowekAplikacji(
+        "kowalski.example Jan Kowalski",
+        (("1122003017", "NIP 1122003017 — kowalski.example Jan Kowalski"),),
+        "test",
+        2015,
+    )
+    qtbot.addWidget(naglowek)
+    assert naglowek.wybor_roku.minimum() == 2015
+    assert naglowek.wybor_roku.value() == 2015
+
+
+def test_dolna_granica_roku_obejmuje_rok_startu_i_nie_schodzi_pod_2020():
+    """2015 zostaje 2015 (firma sprzed 2020), a 2026 daje dolną granicę 2020."""
+    assert dolna_granica_roku(2015) == 2015
+    assert dolna_granica_roku(2026) == 2020
 
 
 def _naglowek_testowy(nazwa: str = "kowalski.example Jan Kowalski"):
