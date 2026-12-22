@@ -15,6 +15,9 @@ uruchomieniu bez `--config`."""
 
 from __future__ import annotations
 
+import re
+import shlex
+import shutil
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -29,8 +32,9 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import harmonogram, inicjacja, podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow, wejscie
 
-NIP_NOWY = "1132988884"
+NIP_NOWY = "1132988888"
 NIP_OBCY = "1122003017"
+NIP_CYWILNEJ = "2110000002"
 DATA_STARTU = date(2026, 9, 1)
 
 
@@ -63,6 +67,11 @@ def _zaloz(tmp_path: Path, rejestr: Path, **nadpisania: object) -> inicjacja.Wyn
     parametry.update(nadpisania)
     katalog = parametry.pop("katalog", tmp_path / "podmioty" / "nowa")
     return inicjacja.zaloz_podmiot(Path(str(katalog)), **parametry)  # type: ignore[arg-type]
+
+
+def _klucz_kwoty() -> str:
+    """Klucz kwoty przychodu dla roku składania bieżącego: rok minus 2, jak w bramce JPK."""
+    return f"kwota_przychodu_{inicjacja._rok_skladania_biezacy() - 2}"
 
 
 # --------------------------------------------------------------------------
@@ -208,7 +217,21 @@ def test_pola_ktorych_program_nie_zgaduje_sa_wypisane_jako_braki(
 
     assert "[firma] adres" in wynik.braki_konfiguracji
     assert "[jpk] kod_urzedu_skarbowego" in wynik.braki_konfiguracji
-    assert "[jpk] kwota_przychodu_2024" in wynik.braki_konfiguracji
+    assert f"[jpk] {_klucz_kwoty()}" in wynik.braki_konfiguracji
+
+
+def test_puste_imie_i_nazwisko_jdg_sa_brakami(tmp_path: Path, rejestr: Path) -> None:
+    """Szablon JDG zostawia `imie` i `nazwisko` puste. Właściwość configu zwraca
+    pusty napis bez wyjątku, więc lista braków ich nie widziała, a JPK_V7M
+    wpisywał pusty `ImiePierwsze` do XML. Tu oba pola są puste, więc muszą być
+    na liście.
+
+    MUTACJA-DOWOD: bez `_niepusta_wlasnosc` w `_POLA_WYMAGANE_FORMY["jdg"]`
+    obie pozycje znikają z listy i test jest czerwony."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[podatnik] imie" in wynik.braki_konfiguracji
+    assert "[podatnik] nazwisko" in wynik.braki_konfiguracji
 
 
 def test_uzupelnione_pole_znika_z_listy_brakow(tmp_path: Path, rejestr: Path) -> None:
@@ -230,12 +253,13 @@ def test_uzupelnione_pole_znika_z_listy_brakow(tmp_path: Path, rejestr: Path) ->
 
 
 def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
-    tmp_path: Path, rejestr: Path
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Certyfikat KSeF wydaje się NA NIP, VAT-R składa się w urzędzie, a
     spis z natury robi człowiek w magazynie. Program ma je WYPISAĆ z
     gotowymi ścieżkami — wykonanie połowy z nich po cichu byłoby gorsze
     niż milczenie."""
+    monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "win32")
     wynik = _zaloz(tmp_path, rejestr)
     tekst = "\n".join(wynik.czynnosci_wlasciciela)
 
@@ -247,6 +271,82 @@ def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
     assert DATA_STARTU.isoformat() in tekst, (
         "polecenie remanentu początkowego ma nieść datę rozpoczęcia, nie <datę>"
     )
+
+
+#: Puste miejsca w poleceniach z listy i wartości, którymi test je wypełnia.
+_PODSTAWIENIA = {"<kwota>": "0", "<id>": "1", "<nazwa>": "2026", "<koniec>": "2027-08-31"}
+
+
+def test_czynnosci_na_serwerze_wypisuja_polecenia_systemd_creds(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lista na Linuksie kazała kłaść p12 w katalogu sekretów, szyfrować hasło DPAPI
+    i wpisywać token do `secrets.toml`. Na źródle `systemd-credentials` program
+    nie czyta ani pierwszego, ani drugiego (`sciezka_sekretu` daje poświadczenie,
+    `wymagaj_zrodla_dpapi` odmawia), a token e-US nie ma czytnika w kodzie
+    (`token_eus` występuje tylko w migracjach 0006, 0015, 0057).
+
+    Liczone ręcznie: NIP 1132988888 daje nazwy poświadczeń `1132988888.ksef-prod.p12`,
+    `1132988888.ksef-test.p12` i `1132988888.haslo_p12_prod`.
+
+    MUTACJA-DOWOD: powrót do układu Windowsa dla zródła systemd wstawia
+    `zaszyfruj-haslo-p12` do listy i test jest czerwony."""
+    monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "linux")
+    wynik = _zaloz(tmp_path, rejestr)
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+
+    assert "systemd-creds encrypt --with-key=host --name=1132988888.ksef-prod.p12" in tekst
+    assert "--name=1132988888.haslo_p12_prod" in tekst
+    assert "LoadCredentialEncrypted=1132988888.ksef-prod.p12:" in tekst
+    # Zdanie o tym, czego ta droga NIE używa, może nazwać polecenie DPAPI; zakazana
+    # jest tylko czynność: wywołanie `sekrety zaszyfruj-haslo-p12` z plikiem config.
+    assert re.search(r'eliczydlo --config "[^"]+" sekrety zaszyfruj-haslo-p12', tekst) is None
+    assert str(wynik.sekrety_katalog / "ksef-prod.p12") not in tekst
+    assert "secrets.toml" not in tekst
+    assert "e-US" not in tekst
+
+
+def _polecenia_z_listy(czynnosci: tuple[str, ...]) -> list[list[str]]:
+    """Polecenia `eliczydlo --config "<plik>" ...` wycięte z listy czynności.
+
+    Polecenie kończy się kropką zdania (tak pisze lista), więc wycięcie nie
+    łapie ścieżek w nawiasach ani dat w środku zdania. Pusta miejsca `<...>`
+    są wypełniane wartościami z `_PODSTAWIENIA`."""
+    tekst = "\n".join(czynnosci)
+    polecenia: list[list[str]] = []
+    for plik, reszta in re.findall(r'eliczydlo --config "([^"]+)" ([^.\n]+)\.', tekst):
+        for pusty, wartosc in _PODSTAWIENIA.items():
+            reszta = reszta.replace(pusty, wartosc)
+        assert "<" not in reszta, f"nie wypełniono miejsca w poleceniu: {reszta}"
+        polecenia.append(["--config", plik, *shlex.split(reszta)])
+    return polecenia
+
+
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_polecenia_z_listy_czynnosci_przechodza_przez_parser(
+    tmp_path: Path, rejestr: Path, forma: str
+) -> None:
+    """Brak: lista podawała `kpir remanent --kwota` (parser zna `--wartosc`),
+    `ksiegi konto` bez podpolecenia (kończy się pomocą i kodem 0), a
+    część spółki nie miała okresu ani planu kont, bez których bilans nie ma gdzie
+    trafić. Test wycina polecenia z listy i przepuszcza je przez prawdziwy
+    parser. Odmowa parsera to `SystemExit`; odmowa domeny to kod 1 i jest
+    dopuszczalna, bo nie dotyczy składni.
+
+    MUTACJA-DOWOD: powrót do `--kwota` w liście albo do `ksiegi konto` bez
+    podpolecenia czerwieni ten test."""
+    wynik = _zaloz(tmp_path, rejestr, forma_prawna=forma)
+    polecenia = _polecenia_z_listy(wynik.czynnosci_wlasciciela)
+
+    assert polecenia, "lista czynności nie ma żadnego polecenia programu"
+    for argv in polecenia:
+        assert "konto" not in argv or argv[argv.index("konto") + 1] in ("lista", "zasiej"), (
+            f"`ksiegi konto` bez podpolecenia: {argv}"
+        )
+        try:
+            main(argv)
+        except SystemExit as e:
+            pytest.fail(f"parser odrzucił polecenie z listy: {argv} (kod {e.code})")
 
 
 # --------------------------------------------------------------------------
@@ -298,6 +398,42 @@ def test_katalog_pod_cudzym_configiem_konczy_sie_odmowa(
     assert not katalog.exists()
 
 
+def test_nazwa_z_cudzyslowem_i_ukosnikiem_trafia_do_configu_bez_zmian(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: nazwa szła do szablonu bez ucieczki TOML, więc cudzysłów i ukośnik psuły
+    config.toml już po `mkdir`. Test sprawdza, że nazwa i katalog sekretów wracają
+    z pliku takie same, jakie były podane.
+
+    MUTACJA-DOWOD: bez `ucieczka_toml` w `zbuduj_config` `wczytaj` rzuca
+    `TOMLDecodeError` i test jest czerwony."""
+    nazwa = 'PPHU "Alfa" \\ sp. z o.o.'
+    sekrety = 'sekrety "wspolne"'
+
+    wynik = _zaloz(tmp_path, rejestr, nazwa=nazwa, sekrety_katalog=sekrety)
+
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.dane_surowe["firma"]["nazwa"] == nazwa
+    assert cfg.dane_surowe["sekrety"]["katalog"] == sekrety
+
+
+def test_nazwa_ze_znakiem_nowej_linii_odmowa_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: znak nowej linii w nazwie dawał zepsuty config.toml po `mkdir`,
+    a ponowienie kończyło się odmową „katalog nie jest pusty”.
+
+    MUTACJA-DOWOD: bez sprawdzenia `tomllib.loads` przed `mkdir` katalog
+    powstaje, a test jest czerwony."""
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(InicjacjaError, match="config.toml"):
+        _zaloz(tmp_path, rejestr, katalog=katalog, nazwa="Pierwsza\nDruga")
+
+    assert not katalog.exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
 def test_nip_bez_dziesieciu_cyfr_konczy_sie_odmowa(
     tmp_path: Path, rejestr: Path
 ) -> None:
@@ -312,11 +448,53 @@ def test_nip_bez_dziesieciu_cyfr_konczy_sie_odmowa(
 
 
 def test_nip_z_separatorami_jest_przyjmowany(tmp_path: Path, rejestr: Path) -> None:
-    """Kontrola do testu wyżej: `113-298-88-84` przepisany z KRS-u to ten
+    """Kontrola do testu wyżej: `113-298-88-88` przepisany z KRS-u to ten
     sam NIP, nie błąd użytkownika."""
     wynik = _zaloz(
-        tmp_path, rejestr, nip="113-298-88-84", kontekst=_koperta(NIP_NOWY)
+        tmp_path, rejestr, nip="113-298-88-88", kontekst=_koperta(NIP_NOWY)
     )
+
+    assert wynik.entity_id == NIP_NOWY
+
+
+def test_nip_z_bledna_cyfra_kontrolna_konczy_sie_odmowa_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Jedna przekręcona cyfra daje numer, który wygląda jak NIP i nie
+    istnieje. Dla 1132988884 suma ważona z wagami 6,5,7,2,3,4,5,6,7 to
+    6+5+21+4+27+32+40+48+56 = 239; 239 mod 11 = 8, a ostatnia cyfra to 4.
+
+    MUTACJA-DOWOD: bez sprawdzenia cyfry kontrolnej w `normalizuj_nip`
+    katalog powstaje, a test jest czerwony."""
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(InicjacjaError, match="cyfry kontrolnej"):
+        _zaloz(tmp_path, rejestr, katalog=katalog, nip="1132988884")
+
+    assert not katalog.exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
+def test_nip_z_litera_konczy_sie_odmowa_zamiast_cichego_wyrzucenia(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Litera wyrzucana po cichu zamieniała `1132988888A` w NIP 1132988888,
+    czyli zakładała podmiot pod numerem, którego nikt nie napisał.
+
+    MUTACJA-DOWOD: stare `isdigit()` przepuszcza ten napis i katalog powstaje."""
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(InicjacjaError, match="dziesięciu cyfr"):
+        _zaloz(tmp_path, rejestr, katalog=katalog, nip="1132988888A")
+
+    assert not katalog.exists()
+
+
+@pytest.mark.parametrize("nip", ["PL 113-298-88-88", " 1132988888 "])
+def test_nip_z_przedrostkiem_pl_i_spacjami_jest_przyjmowany(
+    tmp_path: Path, rejestr: Path, nip: str
+) -> None:
+    wynik = _zaloz(tmp_path, rejestr, nip=nip)
 
     assert wynik.entity_id == NIP_NOWY
 
@@ -349,6 +527,35 @@ def test_podmiot_juz_w_rejestrze_konczy_sie_odmowa_przed_zapisem(
     assert NIP_NOWY in str(e.value)
     assert not (tmp_path / "podmioty" / "nowa-bis").exists()
     assert len(rejestr_podmiotow.wczytaj(rejestr)) == 1
+
+
+def test_config_w_rejestrze_pod_innym_nip_konczy_sie_odmowa_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Pomyłka w NIP-ie: właściciel zakładał podmiot pod NIP_NOWY, usunął katalog
+    i zakłada od nowa pod NIP_OBCY w tym samym miejscu. Stary wpis wskazuje ten sam
+    `config.toml`, a NIP jest inny, więc sprawdzenie samego NIP-u przepuszczało
+    zapis configu i bazy, a dopiero `dopisz` odmawiał (`RejestrError`) i zostawia
+    katalog. Odmowa musi być przed `mkdir`.
+
+    MUTACJA-DOWOD: bez sprawdzenia `plik_config_nowy` w pętli rejestru katalog
+    powstaje, a wyjątek nie jest `InicjacjaError`; test jest czerwony."""
+    katalog = tmp_path / "podmioty" / "nowa"
+    _zaloz(tmp_path, rejestr, katalog=katalog)
+    shutil.rmtree(katalog)
+
+    with pytest.raises(InicjacjaError, match="w tym samym miejscu") as e:
+        _zaloz(
+            tmp_path,
+            rejestr,
+            katalog=katalog,
+            nip=NIP_OBCY,
+            kontekst=_koperta(NIP_OBCY),
+        )
+
+    assert NIP_NOWY in str(e.value)
+    assert not katalog.exists()
+    assert [w.entity_id for w in rejestr_podmiotow.wczytaj(rejestr)] == [NIP_NOWY]
 
 
 def test_pusta_nazwa_konczy_sie_odmowa(tmp_path: Path, rejestr: Path) -> None:
@@ -508,7 +715,7 @@ def test_cli_zarejestruj_dwa_razy_konczy_sie_komunikatem(
 # Wcześniej procedura startu znała jeden rodzaj podmiotu i nie wiedziała
 # o tym: szablon `config.toml` był szablonem osoby fizycznej w czterech
 # miejscach naraz ([podatnik], komentarz przy data_rozpoczecia, [podatki]
-# nip_pracodawcow, [jpk] kwota_przychodu_2024), a spółka dostawała je
+# nip_pracodawcow, [jpk] kwota_przychodu_<rok>), a spółka dostawała je
 # wszystkie i żadnego z nich nie mogła wypełnić. Testy niżej mierzą, że
 # gałąź spółki NIE JEST gałęzią JDG z innym napisem w nazwie.
 # --------------------------------------------------------------------------
@@ -579,7 +786,7 @@ def test_spolka_dostaje_config_bez_zalozen_osoby_fizycznej(
     assert "nip_pracodawcow" not in dane.get("podatki", {}), (
         "art. 9a ust. 3 ustawy o PIT — dla spółki pojęcie bez desygnatu"
     )
-    assert "kwota_przychodu_2024" not in dane["jpk"], (
+    assert _klucz_kwoty() not in dane["jpk"], (
         "dane autoryzujące osoby fizycznej do bramki JPK_V7M"
     )
     tresc = wynik.plik_config.read_text(encoding="utf-8")
@@ -612,9 +819,47 @@ def test_jdg_zostaje_przy_swoim_szablonie(tmp_path: Path, rejestr: Path) -> None
 
     assert dane["podatnik"]["imie"] == ""
     assert dane["podatki"]["nip_pracodawcow"] == []
-    assert dane["jpk"]["kwota_przychodu_2024"] == ""
+    assert dane["jpk"][_klucz_kwoty()] == ""
     assert "spolka" not in dane
     assert "rok_obrotowy" not in dane
+
+
+def test_status_vat_nie_jest_zgadywany_tylko_wchodzi_na_liste_brakow(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: szablon wpisywał `status_vat = "niezarejestrowany"` bez pytania, a od
+    tego pola zależy, czy wysyłka JPK jest dozwolona. Pole zostaje puste, trafia
+    na listę braków, a odczyt przed uzupełnieniem odmawia.
+
+    MUTACJA-DOWOD: powrót do wartości domyślnej w szablonie czerwieni ten test."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[dzialalnosc] status_vat" in wynik.braki_konfiguracji
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.dane_surowe["dzialalnosc"]["status_vat"] == ""
+    with pytest.raises(KonfiguracjaError, match="status_vat"):
+        _ = cfg.status_vat
+
+
+def test_klucz_kwoty_przychodu_idzie_za_rokiem_skladania(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Brak: szablon i lista braków znały na stałe `kwota_przychodu_2024`, a bramka
+    JPK liczy klucz jako rok składania minus 2. Od 2027 r. lista kazała wpisać
+    klucz, którego JPK nie czyta, a tego, który czyta, nie było na liście.
+
+    Ręcznie: składanie w 2027 r. minus 2 to 2025, więc klucz to kwota_przychodu_2025.
+
+    MUTACJA-DOWOD: stałe 2024 w szablonie albo w liście braków czerwieni ten test."""
+    monkeypatch.setattr(inicjacja, "_rok_skladania_biezacy", lambda: 2027)
+
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[jpk] kwota_przychodu_2025" in wynik.braki_konfiguracji
+    assert "[jpk] kwota_przychodu_2024" not in wynik.braki_konfiguracji
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.dane_surowe["jpk"]["kwota_przychodu_2025"] == ""
+    assert "kwota_przychodu_2024" not in cfg.dane_surowe["jpk"]
 
 
 def test_program_rozpoznaje_forme_ksiegi_zalozonego_podmiotu(
@@ -669,9 +914,32 @@ def test_braki_spolki_nie_kaza_uzupelniac_pol_osoby_fizycznej(
     for pole_osoby_fizycznej in (
         "[podatnik] data_urodzenia",
         "[podatnik] email",
-        "[jpk] kwota_przychodu_2024",
+        f"[jpk] {_klucz_kwoty()}",
     ):
         assert pole_osoby_fizycznej not in wynik.braki_konfiguracji
+
+
+def test_spolka_cywilna_dostaje_na_liste_brakow_email_spolki(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """JPK_V7M spółki cywilnej idzie pod `Podmiot1/OsobaNiefizyczna`, a jej
+    element `Email` jest obowiązkowy (`jpk/v7m.py`, gałąź inna niż jdg, czyta
+    `cfg.spolka_email`). Szablon nie miał sekcji `[spolka]`, a lista braków
+    była pusta, więc właściciel dowiadywał się o tym przy pierwszym JPK.
+
+    Liczone ręcznie: świeża spółka cywilna ma `[spolka] email = ""`, więc
+    braki zawierają `[spolka] email`, a nie zawierają `[spolka] krs` ani
+    `[podatnik] email`.
+
+    MUTACJA-DOWOD: bez wpisu `("[spolka] email", ...)` w
+    `_POLA_WYMAGANE_FORMY["sp_cywilna"]` pozycja nie pojawia się na liście."""
+    wynik = _zaloz(
+        tmp_path, rejestr, nazwa="Spółka Cywilna Alfa", forma_prawna="sp_cywilna"
+    )
+
+    assert "[spolka] email" in wynik.braki_konfiguracji
+    assert "[spolka] krs" not in wynik.braki_konfiguracji
+    assert "[podatnik] email" not in wynik.braki_konfiguracji
 
 
 def test_config_sprzed_decyzji_o_formie_dostaje_odmowe_zamiast_domyslnego_jdg(
@@ -749,12 +1017,12 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     przestało być prawdziwe. Miało zostać PRZEPISANE, nie skasowane po
     cichu — a nowa wersja ma nazwać granicę, która naprawdę istnieje.
 
-    PRZEPISANY DRUGI RAZ. Poprzednia wersja tego testu wymagała
-    słów „dekretacji", „bilansu" i „CIT-8" jako rzeczy, których program
-    NIE MA — a wszystkie trzy powstały. Test kodujący
-    nieaktualny brak jest gorszy niż brak testu: zieleni się i pilnuje,
-    żeby zdanie kłamało dalej. Dzisiejsza granica biegnie przy
-    DOKUMENTACH składanych na zewnątrz, więc tego pilnuje ta wersja."""
+    Trzecia wersja tego testu. Dwie poprzednie wymagały braków, które
+    już nie istnieją: dekretacji, bilansu i CIT-8 jako rzeczy, których program
+    nie ma. Test kodujący nieaktualny brak jest gorszy niż brak testu, bo
+    zieleni się i pilnuje, żeby zdanie kłamało dalej. Granica nazywa to, co
+    program umie (w tym odliczenie straty w CIT-8), i to, co zapisuje do złożenia
+    w urzędzie bez wysyłania. Dla spółki cywilnej to KPiR spółki, nie osoby."""
     spolka = _zaloz(
         tmp_path,
         rejestr,
@@ -771,17 +1039,22 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
         "to zdanie przestało być prawdziwe po — model ksiąg istnieje"
     )
     assert "Wn = Ma" in granica_spolki[0]
-    for co_juz_jest in ("dekretację faktur", "rachunek zysków i strat", "CIT-8"):
-        assert co_juz_jest in granica_spolki[0], (
+    for co_umie in (
+        "dekretację faktur",
+        "rachunek zysków i strat",
+        "CIT-8",
+        "odliczenie straty z lat ubiegłych",
+    ):
+        assert co_umie in granica_spolki[0], (
             "granica ma nazywać także to, co program UMIE — inaczej "
             "właściciel nie wie, czego szukać"
         )
-    for czego_jeszcze_nie_ma in ("deklaracji CIT-8", "e-Sprawozdania", "JPK_KR"):
-        assert czego_jeszcze_nie_ma in granica_spolki[0]
-    assert "straty podatkowej z lat ubiegłych" in granica_spolki[0], (
-        "odliczenia straty program nie prowadzi i ma to powiedzieć wprost, "
-        "bo milczenie o nim czyta się jak „liczy”"
-    )
+    for polecenie in ("cit cit8 eksport", "ksiegi sprawozdanie xml", "jpk kr-pd generuj"):
+        assert polecenie in granica_spolki[0], (
+            "pliki, które program zapisuje do złożenia, nazywamy poleceniem"
+        )
+    assert "NIE MA" not in granica_spolki[0]
+    assert "nie prowadzi" not in granica_spolki[0]
 
     jdg = _zaloz(
         tmp_path,
@@ -794,6 +1067,25 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     granica_jdg = [c for c in jdg.czynnosci_wlasciciela if c.startswith("GRANICA:")]
     assert len(granica_jdg) == 1
     assert granica_jdg[0] != granica_spolki[0]
+
+    # Jeden NIP to jedna baza (procedura startu odmawia drugiego podmiotu pod tym
+    # samym NIP-em), więc spółka cywilna dostaje własny numer.
+    cywilna = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "cywilna",
+        nip=NIP_CYWILNEJ,
+        kontekst=_koperta(NIP_CYWILNEJ),
+        nazwa="Spółka Cywilna Alfa",
+        forma_prawna="sp_cywilna",
+    )
+    granica_cywilnej = [c for c in cywilna.czynnosci_wlasciciela if c.startswith("GRANICA:")]
+    assert len(granica_cywilnej) == 1
+    assert "program prowadzi KPiR spółki cywilnej" in granica_cywilnej[0]
+    assert "program prowadzi KPiR osoby fizycznej" not in granica_cywilnej[0], (
+        "społka cywilna nie prowadzi KPiR osoby fizycznej; zdanie dla JDG jest tu kłamstwem"
+    )
+    assert granica_cywilnej[0] != granica_jdg[0]
 
 
 def test_jpk_v7m_dla_spolki_odmawia_zdaniem_a_nie_sladem_stosu(

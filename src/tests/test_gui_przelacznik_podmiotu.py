@@ -58,7 +58,7 @@ from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 NIP_A = NIP_TESTOWY
-NIP_B = "1132986013"
+NIP_B = "1132986010"
 ROK = 2026
 
 
@@ -493,6 +493,8 @@ def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
     assert okno.kontekst_powloki.entity_id == NIP_A
     assert okno._naglowek.wybor_podmiotu.entity_id() == NIP_A
     assert lista.currentIndex() == 0
+    # Następne zlecenie idzie już na firmę otwartą: koperta niesie NIP A, nie NIP B.
+    assert okno.kontekst_powloki.koperta().entity_id == NIP_A
 
 
 # --- fallback entity_id zniknął ------------------------------------
@@ -636,3 +638,42 @@ def test_zmiana_roku_w_pasku_zmienia_rok_liczenia_i_ustawien(qtbot, przelacznik_
 
     assert okno._stan.rok_podatkowy == 2031
     assert okno._ekran_ustawienia._selektor_roku.value() == 2031
+
+
+def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
+    """Wklejone z okna polecenie po podstawieniu wartości ma przejść parser CLI z kompletą opcji.
+
+    Sprawdza sam tekst, nie tylko obecność `--nip`: bez `--forma` polecenie dociera do adaptera
+    z `forma=None` i odmawia (`inicjacja.forma_prawna_brak`). Podstawione wartości: katalog /tmp/nowa,
+    NIP 1122003017 (suma kontrolna poprawna), nazwa "Firma Testowa", forma jdg, data 2026-01-01."""
+    import shlex
+
+    from eliczydlo import __main__ as cli
+    from eliczydlo.gui.screens import centrum_podmioty
+
+    linia = next(
+        wiersz.strip()
+        for wiersz in centrum_podmioty._PROCEDURA_DODAJ_PODMIOT.splitlines()
+        if wiersz.strip().startswith("eliczydlo podmiot zaloz")
+    )
+    podstawione = (
+        linia.replace("<pusty katalog>", "/tmp/nowa")
+        .replace("<NIP>", "1122003017")
+        .replace('"<nazwa firmy>"', '"Firma Testowa"')
+        .replace("<jdg|sp_zoo|sp_cywilna>", "jdg")
+        .replace("RRRR-MM-DD", "2026-01-01")
+    )
+    assert "<" not in podstawione
+
+    przechwycone: list[object] = []
+    monkeypatch.setattr(cli, "_polecenie_podmiot_zaloz", lambda args: przechwycone.append(args) or 0)
+    assert cli._uruchom(shlex.split(podstawione)[1:]) == 0
+
+    args = przechwycone[0]
+    assert (args.katalog, args.nip, args.nazwa, args.forma, args.data_rozpoczecia) == (
+        "/tmp/nowa",
+        "1122003017",
+        "Firma Testowa",
+        "jdg",
+        "2026-01-01",
+    )

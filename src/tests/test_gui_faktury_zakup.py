@@ -165,6 +165,41 @@ def test_model_koloruje_kwarantanne(qtbot):
     tlo = model.data(model.index(0, 0), Qt.ItemDataRole.BackgroundRole)
     assert tlo is not None
 
+
+def test_kwoty_faktury_w_walucie_maja_kod_waluty(qtbot):
+    """Faktura 1000 USD i faktura w PLN z tymi samymi kwotami. W kolumnach netto, VAT i brutto
+    (indeksy 5, 6, 7) pierwsza ma kod USD, druga nie. Napisy wpisane ręcznie: przecinek i dwa
+    miejsca po nim. Bez poprawki wiersz USD dawał „1000,00”, czyli test czerwony."""
+    from eliczydlo.ksef.widok import WierszFakturyZakupu
+
+    def wiersz(numer: int, waluta: str) -> WierszFakturyZakupu:
+        return WierszFakturyZakupu(
+            id=numer,
+            nr_ksef=f"KSEF-{numer}",
+            numer_faktury=f"INV/{numer}",
+            sprzedawca_nip="1112223344",
+            sprzedawca_nazwa="Dostawca",
+            data_wystawienia="2026-08-01",
+            data_trwalego_zapisu="2026-08-01",
+            netto=Decimal("1000.00"),
+            vat=Decimal("0.00"),
+            brutto=Decimal("1000.00"),
+            status_walidacji_xsd="ok",
+            status_ksiegowania="niezaksiegowana",
+            status_opis="niezaksięgowana",
+            sciezka_xml="x.xml",
+            mozna_zaksiegowac=True,
+            waluta=waluta,
+        )
+
+    model = ModelFakturZakupu((wiersz(1, "USD"), wiersz(2, "PLN")))
+
+    def kwoty(numer_wiersza: int) -> list[str]:
+        return [model.data(model.index(numer_wiersza, k), Qt.ItemDataRole.DisplayRole) for k in (5, 6, 7)]
+
+    assert kwoty(0) == ["1000,00 USD", "0,00 USD", "1000,00 USD"]
+    assert kwoty(1) == ["1000,00", "0,00", "1000,00"]
+
 def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
@@ -190,12 +225,14 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zaksieguj.isEnabled()
 
-    # Dialog parametrów zaksięgowania zaakceptowany z domyślnymi polami
-    # (miesiąc wypełniony z data_wystawienia, kolumna '15', pełne
-    # odliczenie) — bez otwierania prawdziwego okna modalnego.
-    monkeypatch.setattr(
-        dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-    )
+    # Dialog parametrów zaksięgowania zaakceptowany z wyborem użytkownika: start
+    # jest na „— wybierz —”, więc test sam wybiera „pełne” (miesiąc z data_wystawienia,
+    # kolumna '15') — bez otwierania prawdziwego okna modalnego.
+    def _wybierz_pelne_i_zatwierdz(self):
+        self._combo_odliczenie.setCurrentIndex(self._combo_odliczenie.findData("pelne"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", _wybierz_pelne_i_zatwierdz)
     monkeypatch.setattr(
         "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information", lambda *a, **k: None
     )
@@ -619,6 +656,8 @@ def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
     assert len(zapadka_okien_bledu) == 1
     assert ekran._zajety is False
     assert ekran._zaslona.isHidden()
+    # Przyciski wracają: odświeżanie nie zależy od zaznaczenia, więc po odmowie jest włączone.
+    assert ekran._przycisk_odswiez.isEnabled() is True
 
 
 def test_reprezentacja_jest_ukryta_na_ksiegach_handlowych(qtbot, watek_gotowy, pomost_zadan, monkeypatch):

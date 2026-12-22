@@ -101,19 +101,7 @@ def na_dzien(conn: sqlite3.Connection, dzien: date) -> OkresVat | None:
     return None
 
 
-def ustal_spolki(
-    conn: sqlite3.Connection,
-    *,
-    obowiazuje_od: date,
-    status_vat: str,
-    podstawa: str,
-) -> int:
-    """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`
-    i zwraca jej `id`. Otwarta poprzednia zostaje DOMKNIĘTA dniem
-    poprzedzającym, nie nadpisana: rok zamknięty ma zostać przy statusie,
-    który wtedy obowiązywał.
-
-    Bramę formy prawnej stawia `uslugi.vat_spolki`, przed tą funkcją."""
+def _sprawdz_status_i_podstawe(status_vat: str, podstawa: str) -> None:
     if status_vat not in STATUSY_VAT_SPOLKI:
         raise NieprawidloweDaneError(
             f"Status VAT „{status_vat}” jest nieznany. Dopuszczalne: "
@@ -127,6 +115,22 @@ def ustal_spolki(
             "podstawy jest cudzą pamięcią, nie ustaleniem.",
             kod="podatki.status_vat_spolki",
         )
+
+
+def ustal_spolki(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    status_vat: str,
+    podstawa: str,
+) -> int:
+    """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`
+    i zwraca jej `id`. Otwarta poprzednia zostaje DOMKNIĘTA dniem
+    poprzedzającym, nie nadpisana: rok zamknięty ma zostać przy statusie,
+    który wtedy obowiązywał.
+
+    Bramę formy prawnej stawia `uslugi.vat_spolki`, przed tą funkcją."""
+    _sprawdz_status_i_podstawe(status_vat, podstawa)
     with transakcja(conn):
         otwarty = conn.execute(
             f"SELECT id, obowiazuje_od FROM {_TABELA_SPOLKI} WHERE obowiazuje_do IS NULL"  # noqa: S608
@@ -161,6 +165,57 @@ def ustal_spolki(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "status_vat": status_vat,
                 "podstawa": podstawa.strip(),
+            },
+        )
+    return kartoteka_id
+
+
+def popraw_spolki(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    status_vat: str,
+    podstawa: str,
+    powod: str,
+) -> int:
+    """Poprawia status i podstawę wpisu kartoteki spółki, którego okres zaczyna się
+    `obowiazuje_od`. Zakres dat zostaje bez zmian: korekta poprawia wpis, nie przesuwa
+    granic. Każda zmiana idzie do dziennika z wartością przed i po oraz z powodem.
+
+    Odmowę dla okresów już rozliczonych stawia `uslugi.vat_spolki.popraw`, przed tą funkcją."""
+    _sprawdz_status_i_podstawe(status_vat, podstawa)
+    if not powod.strip():
+        raise NieprawidloweDaneError(
+            "Korekta statusu VAT spółki wymaga powodu: co było wpisane źle i dlaczego. "
+            "Bez powodu w dzienniku nie widać, dlaczego status zmieniono.",
+            kod="podatki.status_vat_spolki",
+        )
+    with transakcja(conn):
+        wiersz = conn.execute(
+            f"SELECT id, status_vat, podstawa FROM {_TABELA_SPOLKI} WHERE obowiazuje_od = ?",  # noqa: S608
+            (obowiazuje_od.isoformat(),),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Kartoteka statusu VAT spółki nie ma okresu od {obowiazuje_od.isoformat()}. "
+                "Korektę wskazuje się dniem początku istniejącego okresu.",
+                kod="podatki.status_vat_spolki",
+            )
+        kartoteka_id = int(wiersz[0])
+        conn.execute(
+            f"UPDATE {_TABELA_SPOLKI} SET status_vat = ?, podstawa = ? WHERE id = ?",  # noqa: S608
+            (status_vat, podstawa.strip(), kartoteka_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="korekta_statusu_vat_spolki",
+            encja=_TABELA_SPOLKI,
+            encja_id=kartoteka_id,
+            dane_przed={"status_vat": str(wiersz[1]), "podstawa": str(wiersz[2])},
+            dane_po={
+                "status_vat": status_vat,
+                "podstawa": podstawa.strip(),
+                "powod": powod.strip(),
             },
         )
     return kartoteka_id
