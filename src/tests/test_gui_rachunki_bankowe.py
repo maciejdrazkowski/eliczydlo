@@ -518,11 +518,17 @@ def test_podmiot_zmieniony_czysci_tabele_i_werdykt_natychmiast(qtbot, watek_goto
     po prostu odrzucona później."""
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
-    _dodaj_rachunek_wprost(conn, cfg, domyslny=True)
+    # R073#4: rachunek NIEdomyślny, bo przy domyślnym werdykt i przyciski są puste już bez czyszczenia.
+    _dodaj_rachunek_wprost(conn, cfg, domyslny=False)
     conn.close()
 
     ekran = _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek)
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+    # Przed zmianą podmiotu ostrzeżenie o braku domyślnego jest na ekranie, a zaznaczony rachunek ma aktywne przyciski.
+    qtbot.waitUntil(lambda: ekran._werdykt.text() != "", timeout=5000)
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_domyslny.isEnabled()
+    assert ekran._przycisk_dezaktywuj.isEnabled()
 
     ekran._podmiot_zmieniony(NIP_TESTOWY)
 
