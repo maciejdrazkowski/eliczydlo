@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from functools import partial
@@ -42,6 +42,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
@@ -49,6 +50,7 @@ from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
@@ -72,9 +74,13 @@ WYKLUCZENIA_KWARTALNE = (
     "Przed generacją program sprawdza import na zasadach art. 33a ust. 1 (art. 99 ust. 3a pkt 3, 3d i 4a), "
     "sprzedaż roku powyżej limitu do drugiego miesiąca kwartału (art. 99 ust. 5) oraz próg 50 000 zł z dostaw "
     "towarów z załącznika nr 15 (art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT): liczy go z pozycji oznaczonych "
-    "jako towary i odmawia też, gdy pozycje bez oznaczenia towar/usługa mogłyby go przekroczyć. NIE sprawdza "
+    "jako towary i odmawia też, gdy pozycje bez oznaczenia towar/usługa mogłyby go przekroczyć. Liczy wyłącznie "
+    "pozycje faktur wystawionych w programie: sprzedaży z raportów kasy (RO) program nie zna jako dostaw z załącznika "
+    "nr 15, więc do progu nie wchodzi i trzeba ją sprawdzić samemu. NIE sprawdza "
     "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 3a pkt 4 i ust. 3e), o którym "
-    "program nie ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
+    "program nie ma danych. Dostaw z poz. 92 załącznika nr 15 (paliwa na stacjach i gaz sieciowy, art. 99 ust. 3b) program "
+    "nie wyłącza z progu: nie oznaczaj ich załącznikiem nr 15, bo wejdą do sumy. Sprawdź to sam zanim złożysz "
+    "deklaracje kwartalne."
 )
 
 #: Próg z art. 99 ust. 3a pkt 2 ustawy o VAT: dostawy towarów z załącznika nr 15 bez kwoty podatku
@@ -125,6 +131,104 @@ def przekroczenie_progu_zal15(
         if nieznane > 0 and towary + nieznane > PROG_TOWARY_ZAL15_NETTO:
             return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=False, od_miesiaca=od)
     return None
+
+
+#: Statusy faktur wchodzących do obrotu, jak w rejestrze sprzedaży (`oss.sprzedaz.STATUSY_WYSTAWIONE`).
+STATUSY_SPRZEDAZY_WYSTAWIONE = ("wyslana", "przyjeta", "offline")
+
+
+def _netto_pln_do_progu(numer: str, netto: str, waluta: str, kurs: str | None) -> Decimal:
+    """Netto pozycji w złotych do progu z art. 99 ust. 3a pkt 2 ustawy o VAT. Próg jest w złotych, a netto faktury w
+    walucie obcej, więc przelicza się je po kursie VAT faktury (art. 31a ustawy o VAT), tym samym co rejestr sprzedaży.
+    Waluta obca bez kursu to odmowa: program nie zgaduje kursu."""
+    if waluta == "PLN":
+        return Decimal(netto)
+    if kurs is None:
+        raise VatJpkError(
+            f"Faktura {numer} w walucie {waluta} nie ma kursu VAT, więc nie da się policzyć progu z załącznika nr 15 "
+            "(art. 99 ust. 3a pkt 2 ustawy o VAT). Program nie zgaduje kursu.",
+            kod="jpk.v7k_zal15_brak_kursu",
+        )
+    return przelicz_na_pln(Decimal(netto), Decimal(kurs.replace(",", ".")))
+
+
+def okno_progu_zal15(okres: str) -> tuple[str, str]:
+    """Okno progu z art. 99 ust. 3a pkt 2 dla kwartału `okres`, `RRRR-MM` od-do: 4 poprzedzające kwartały i 2 miesiące
+    kwartału, czyli 14 miesięcy. Przekroczenie w 3. miesiącu kwartału nie wchodzi do okna, bo nie blokuje własnego
+    kwartału (art. 99 ust. 3c pkt 2)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
+    indeks_poczatku = rok * 12 + (pierwszy_miesiac_kwartalu - 1) - 12
+    poczatek = f"{indeks_poczatku // 12:04d}-{indeks_poczatku % 12 + 1:02d}"
+    koniec = f"{rok:04d}-{pierwszy_miesiac_kwartalu + 1:02d}"
+    return poczatek, koniec
+
+
+def naruszenie_progu_zal15(conn: sqlite3.Connection, okres: str) -> NaruszenieProguZal15 | None:
+    """Pierwsze przekroczenie progu z załącznika nr 15 w oknie kwartału `okres` albo `None`. Liczy je z pozycji faktur
+    sprzedaży z programu: rejestr kasowy (`rejestr_vat_raport_kasy`) nie niesie oznaczenia załącznika nr 15, więc do
+    progu nie wchodzi. Miesiąc dostawy to data sprzedaży, a bez niej data wystawienia, jak w rejestrze VAT. Korekta
+    "przed i po" wchodzi ze znakiem minus. Pozycje bez oznaczenia rodzaju liczą się jak możliwe towary: program ich nie
+    zgaduje."""
+    poczatek, koniec = okno_progu_zal15(okres)
+    znaki = ",".join("?" * len(STATUSY_SPRZEDAZY_WYSTAWIONE))
+    wiersze = conn.execute(
+        "SELECT substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7), "
+        "p.towar_zal15, p.wartosc_netto, p.stan_przed, f.numer, f.waluta, f.kurs_nbp "
+        "FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.zalacznik_15 = 1 AND f.status IN ({znaki}) "
+        "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ?",
+        (*STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, koniec),
+    ).fetchall()
+    sumy: dict[str, tuple[Decimal, Decimal]] = {}
+    for miesiac_dostawy, towar, netto, stan_przed, numer, waluta, kurs in wiersze:
+        if towar == 0:
+            continue  # usługa z załącznika nr 15: próg dotyczy wyłącznie towarów
+        netto_pln = _netto_pln_do_progu(numer, netto, waluta, kurs)
+        kwota = -netto_pln if stan_przed else netto_pln
+        towary, nieznane = sumy.get(miesiac_dostawy, (Decimal("0"), Decimal("0")))
+        if towar == 1:
+            towary += kwota
+        else:
+            nieznane += kwota
+        sumy[miesiac_dostawy] = (towary, nieznane)
+    naruszenie = przekroczenie_progu_zal15(sumy)
+    if naruszenie is None:
+        return None
+    # Rozliczenia miesięczne zaczynają się później z dwóch dat: kwartał przekroczenia albo początek bieżącej serii
+    # kwartalnej. Profil, który zaczął kwartalne po miesięcznym, nie cofa się do wcześniejszego przekroczenia.
+    poczatek_serii = podatki_profil.poczatek_serii_kwartalnej_okresu(conn, okres)
+    if poczatek_serii is None or poczatek_serii <= naruszenie.od_miesiaca:
+        return naruszenie
+    return replace(naruszenie, od_miesiaca=poczatek_serii)
+
+
+def naruszenie_progu_dla_okresu(conn: sqlite3.Connection, okres: str) -> NaruszenieProguZal15 | None:
+    """Przekroczenie, które zamyka kwartalną metodę za `okres`. Miesiąc `okres` przypada od miesiąca `od_miesiaca`, więc
+    rozlicza się go miesięcznie (art. 99 ust. 3c ustawy o VAT). Miesiące kwartału przed `od_miesiaca` zostają kwartalne."""
+    naruszenie = naruszenie_progu_zal15(conn, okres)
+    if naruszenie is None or okres < naruszenie.od_miesiaca:
+        return None
+    return naruszenie
+
+
+def opis_naruszenia_zal15(naruszenie: NaruszenieProguZal15, okres: str) -> str:
+    """Zdanie dla wiersza VAT: co przekroczono, od kiedy rozliczenie jest miesięczne i jaki jest termin, albo że kwota
+    jest nieznana, gdy przekroczenie zależy od pozycji bez rozstrzygniętego rodzaju."""
+    if naruszenie.pewne:
+        return (
+            f"Próg 50 000 zł z załącznika nr 15 przekroczony w miesiącu {naruszenie.miesiac} "
+            f"({naruszenie.towary} zł netto). Od {opis_kwartalu(naruszenie.od_miesiaca)} rozliczenie jest miesięczne, "
+            f"więc VAT za {okres} płacisz miesięcznie: termin 25. dnia miesiąca po miesiącu rozliczenia, "
+            "a za pierwszy miesiąc kwartału, gdy przekroczenie było w drugim jego miesiącu, 25. dnia miesiąca po "
+            "drugim miesiącu kwartału (art. 99 ust. 3c pkt 1 ustawy o VAT)."
+        )
+    return (
+        f"W miesiącu {naruszenie.miesiac} pozycje z załącznika nr 15 bez oznaczenia towar/usługa razem z towarami dają "
+        f"{naruszenie.towary + naruszenie.nieznane} zł netto, a próg to 50 000 zł. Program nie zgaduje rodzaju pozycji, "
+        f"więc kwota VAT za {okres} jest nieznana: oznacz rodzaj każdej pozycji (art. 99 ust. 3c ustawy o VAT)."
+    )
 
 
 def ostrzezenie_kwartalne(

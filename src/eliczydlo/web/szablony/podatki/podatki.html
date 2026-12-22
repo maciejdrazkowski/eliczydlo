@@ -12,7 +12,7 @@
 
 <div class="panel-karty" id="karta-zaliczki"{% if karta != "zaliczki" %} hidden{% endif %}>
   <section id="zaliczka" aria-labelledby="naglowek-zaliczki">
-    <div class="karta-naglowek"><h2 id="naglowek-zaliczki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#podatek"/></svg>Zaliczka PIT-36L narastająco</h2></div>
+    <div class="karta-naglowek"><h2 id="naglowek-zaliczki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#podatek"/></svg>Zaliczka PIT narastająco</h2></div>
     {% if odm_zaliczki %}
       {{ komunikat("blad", "Zaliczka nie została policzona. " ~ odm_zaliczki) }}
     {% elif zaliczka %}
