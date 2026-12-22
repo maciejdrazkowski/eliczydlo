@@ -1254,7 +1254,8 @@ def _zdarzenie_vat_w_zawieszeniu(
     w zawieszeniu wystawia się tylko jako korekta FK (`faktury.wystaw._sprawdz_sprzedaz_poza_zawieszeniem`),
     więc korekta FK w pełnym miesiącu zawieszenia też znosi zwolnienie. Zwykłe zakupy tu nie liczą się,
     bo ust. 7b nie wymienia odliczenia naliczonego. Korekty z `rejestr_vat_srodek_korekty` nie są ujęte,
-    bo ich okres wynika z daty oddania, a nie z kolumny okresu. Pkt 1 (zwrot) jest uchylony."""
+    bo ich okres wynika z daty oddania, a nie z kolumny okresu. Korekty art. 89a i 89b (zwrot ulgi, K_46 i K_47)
+    nie mają wiersza okresu, więc pyta się o nie dynamicznie (`korekty_vat.czy_korekty_zle_dlugi_w_okresie`). Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
     zapytania = (
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
@@ -1276,12 +1277,16 @@ def _zdarzenie_vat_w_zawieszeniu(
         return True
     # Zapłata przy metodzie kasowej nie ma wiersza w tych tabelach: podatek należny z zapłaty (albo z 180.
     # dnia) powstaje dopiero w `vat_kasowy.wiersze_okresu`, więc pytamy o niego miesiąc po miesiącu.
-    # Import w funkcji, bo `vat_kasowy` sam importuje ten moduł i na poziomie modułu powstałby cykl.
+    # Import w funkcji, bo `vat_kasowy` i `korekty_vat` sami importują ten moduł i na poziomie modułu powstałby cykl.
     from eliczydlo.podatki import vat_kasowy
+    from eliczydlo.uslugi import korekty_vat
 
     rok = int(pierwszy[:4])
     for miesiac in range(int(pierwszy[5:7]), int(ostatni[5:7]) + 1):
-        if vat_kasowy.wiersze_okresu(conn, f"{rok:04d}-{miesiac:02d}"):
+        okres_miesiaca = f"{rok:04d}-{miesiac:02d}"
+        if vat_kasowy.wiersze_okresu(conn, okres_miesiaca):
+            return True
+        if korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, okres_miesiaca):
             return True
     return False
 

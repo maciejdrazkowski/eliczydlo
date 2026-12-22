@@ -1545,6 +1545,21 @@ def test_zakup_termin_z_xml_bez_stubu_daje_k46_w_kwietniu(conn, tmp_path):
     assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
 
 
+def test_zakup_bez_zaplaty_daje_korekte_89b_wiec_zawieszenie_jej_nie_zwalnia(conn, tmp_path):
+    # Art. 99 ust. 7b pkt 5: okres z korektą art. 89b (K_46) nie jest zwolniony, nawet w zawieszeniu. Zakup 1230 zł brutto
+    # (VAT 230), termin 10.01.2027, bez zapłaty: K_46 = -230 zł w 04.2027 (90. dzień 10.04.2027, art. 89b ust. 1).
+    # Pytanie zawieszenia o ten okres ma być prawdziwe, a w maju (bez korekty) fałszywe.
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+
+    assert korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, "2027-04") is True
+    assert korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, "2027-05") is False
+
+
 def test_zakup_zaplata_w_ostatnim_dniu_okresu_90_dnia_nie_daje_k46_ani_k47(conn, monkeypatch, tmp_path):
     # Art. 89b ust. 1a: zapłata najpóźniej w ostatnim dniu okresu, w którym upłynął 90. dzień, zamyka sprawę.
     # Termin 10.01.2027, 90. dzień 10.04.2027, okres to kwiecień, więc granica to 30.04.2027. Zapłata 1230 zł

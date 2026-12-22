@@ -3284,6 +3284,17 @@ def _korekty_okresu(
     return tuple(sprzedaz), tuple(zakup), wyjasnienia
 
 
+def czy_korekty_zle_dlugi_w_okresie(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy okres ma wiersz korekty z art. 89a (zwrot ulgi po zapłacie) albo art. 89b (K_46, K_47 nabywcy).
+
+    Zawieszenie (art. 99 ust. 7b pkt 5) pyta o to, bo te wiersze nie mają wpisu w tabeli okresu: liczy się dynamicznie
+    z dat i zapłat. Używa tych samych funkcji co JPK, a wyjaśnień nie zbiera."""
+    wyjasnienia: list[WyjasnienieKorekty] = []
+    zakup = _zakup_zle_dlugi(conn, okres, wyjasnienia)
+    sprzedaz = _sprzedaz_zle_dlugi(conn, okres, wyjasnienia)
+    return bool(zakup) or bool(sprzedaz)
+
+
 def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
     """Zakupy z częściowym odliczeniem bez źródła proporcji (sprzed migracji 0407) i z prewspółczynnikiem z art. 86
     ust. 2a, także środki trwałe. Nie wchodzą do K_45 ani do K_44 z proporcji, bo program nie liczy ich korekty (art. 90c):
