@@ -802,7 +802,7 @@ def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
     _ustaw_row_factory(conn)
     kandydaci = conn.execute(
         """
-        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.data_operacji
+        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.opis AS opis_dekretu, d.data_operacji
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
          WHERE instr(z.konto_numer, '.') > 0
@@ -832,7 +832,7 @@ def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
                 kwota=z_groszy(kwota_g),
                 wolne=z_groszy(wolne_g),
                 data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
-                opis=str(wiersz["opis"]),
+                opis=str(wiersz["opis"] or wiersz["opis_dekretu"]),
             )
         )
     return wynik

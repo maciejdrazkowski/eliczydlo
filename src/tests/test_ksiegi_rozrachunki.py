@@ -1311,6 +1311,17 @@ def test_po_stornie_wplaty_1000_lista_zapisow_do_rozliczenia_jest_pusta(conn: sq
     assert rozr.zapisy_do_rozliczenia(conn) == []
 
 
+def test_zapis_bez_opisu_na_liscie_bierze_opis_dekretu_bez_napisu_none(conn: sqlite3.Connection):
+    """Pozycja dekretu bez opisu zapisuje `zapis.opis` jako NULL. `str(None)` dawało napis "None" w opisie
+    wiersza listy. Zapis ma więc opis dekretu, czyli "Wpłata" z `_wplata`."""
+    zapis_wplaty = _wplata(conn, kwota="1000.00")
+    assert conn.execute("SELECT opis FROM zapis WHERE id = ?", (zapis_wplaty,)).fetchone()[0] is None
+
+    wiersz = [z for z in rozr.zapisy_do_rozliczenia(conn) if z.id == zapis_wplaty]
+
+    assert [z.opis for z in wiersz] == ["Wpłata"]
+
+
 def test_zapis_storna_faktury_nie_jest_na_liscie_i_reczne_rozliczenie_go_odmawia(conn: sqlite3.Connection):
     """Faktura A 1230,00 zł ma rozrachunek, faktura B 1230,00 zł go nie ma. Storno B stoi po stronie
     długu z kwotą ujemną, więc zapis storna B przeszedłby test kierunku i zdjąłby 1230,00 zł z rozrachunku A,
