@@ -5449,8 +5449,9 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
     - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`);
     - pozycja bez rodzaju umowy (sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu; program go
       nie zgaduje), dzieło z prawami autorskimi, którego przychód idzie do wiersza 9 (art. 18 ustawy o PIT), a program
-      go nie wykazuje, i KUP z praw autorskich bez kwoty brutto z tych praw (pozycja sprzed migracji 0343, kolumna
-      `autorskie` ma zero; KUP nie daje się odwrócić na kwotę) (`place.pit11`).
+      go nie wykazuje, i KUP z praw autorskich bez kwoty brutto z tych praw przy stosunku pracy (wiersz 1; pozycja
+      sprzed migracji 0343, kolumna `autorskie` ma zero; KUP nie daje się odwrócić na kwotę) (`place.pit11`). Zlecenie
+      i powołanie z KUP twórcy kwoty brutto nie potrzebują: ich wiersz nie ma P_34 ani P_35.
     Miesiące PPK po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
     blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
     granica = dzis.strftime("%Y-%m")
@@ -5491,6 +5492,7 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
         elif p.rodzaj == "umowa_o_dzielo" and (p.autorskie or p.kup_autorski):
             dziela.setdefault(p.ubezpieczony_id, []).append(p)
         elif p.rodzaj == "umowa_o_prace" and p.kup_autorski and not p.autorskie:
+            # Kwota z praw autorskich idzie tylko do wiersza 1; zlecenie i powołanie jej nie wpisują.
             bez_autorskich.setdefault(p.ubezpieczony_id, []).append(p)
     for pozycje in bez_rodzaju.values():
         _dodaj_blokade(

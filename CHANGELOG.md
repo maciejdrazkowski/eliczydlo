@@ -31,6 +31,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KPiR, zakup z podstawą pojazd_86a (art. 86a ustawy o VAT) bez wyboru rodzaju samochodu odmawia kodem `kpir.pojazd_86a_bez_rodzaju_samochodu`, zamiast księgować koszt bez limitu. Odmowa zapada, gdy koszt wchodzi do KPiR; środek trwały powyżej progu 10 000 zł ma koszt zero (odpisy) i rodzaju nie wymaga, dostaje `bez_limitu`. Import usług i towar art. 17 z odliczeniem `pojazd-50` przyjmują rodzaj samochodu (CLI `--samochod`, okno i strona).
 - KPiR, faktury zakupu z flagą środka trwałego bez wiersza rejestru VAT sprzed migracji 0435 dostają flagę z dziennika księgowania (migracja 0474), więc skrzynka i przyjęcie środka je znajdują.
 - KPiR, opis korekty z błędu rachunkowego jest krótszy, a reprezentacja z VAT nieodliczonym nie podaje VAT jako kosztu, bo koszt wynosi zero.
+- Dziennik: gdy eksport po zapisie dekretu się nie uda (np. plik otwarty w Excelu), formularz nie otwiera się ponownie, więc dekret nie wejdzie dwa razy. Komunikat każe sprawdzić w dzienniku, czy dekret już jest.
+- Bank, cofnięcie decyzji o propozycji na stronie: zdanie o przywróconym nkup albo o korekcie CIT-8 zostaje na ekranie i nie znika przy przeładowaniu.
+- Bank, zatwierdzenie propozycji składek płatnika: zdanie o nkup albo o korekcie CIT-8 pokazuje się w oknie, w wierszu poleceń i na stronie. Strona zostaje z tym wynikiem, z odsyłaczem „Odśwież widok”.
+- `ksiegi okres popraw` ze złą datą (np. 2026-11-31) odmawia komunikatem BŁĄD, bez śladu stosu, przed otwarciem bazy.
+- PIT-11: zlecenie albo powołanie z KUP twórcy bez kwoty z praw autorskich (pozycja sprzed migracji 0343) nie blokuje już PIT-11. Kwota z praw autorskich jest wymagana tylko przy umowie o pracę.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.

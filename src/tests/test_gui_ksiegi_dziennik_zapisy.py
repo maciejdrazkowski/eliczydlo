@@ -31,6 +31,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi import dziennik, osoba
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import eksport as eksport_modul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
@@ -247,6 +248,54 @@ def test_niezbilansowany_dekret_odmawia_bez_zapisu(qtbot, przygotuj, monkeypatch
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "niezbilansowany" in odmowy[0]
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed
+
+
+@pytest.mark.parametrize(
+    "wyjatek_eksportu",
+    [lambda: OSError(13, "Brak dostępu", "dane/eksport/dziennik.csv"), lambda: RuntimeError("eksport w teście")],
+    ids=["os_error", "runtime_jako_baza_error"],
+)
+def test_blad_eksportu_po_zapisie_nie_otwiera_formularza_drugi_raz(
+    qtbot, przygotuj, monkeypatch, wyjatek_eksportu
+):
+    """Dekret zapisany, a eksport po zapisie pada (plik otwarty w Excelu). Dekret jest w dzienniku raz, a formularz
+    się nie otwiera ponownie: drugie OK zaksięgowałoby ten sam dekret drugi raz. Komunikat każe sprawdzić dziennik.
+    `RuntimeError` eksportu usługa zamienia na `BazaError`, `OSError` przechodzi bez zmian."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
+
+    otwarcia: list[int] = []
+
+    def wpisz_i_zatwierdz(self: FormularzDekretu) -> QDialog.DialogCode:
+        otwarcia.append(1)
+        self.ustaw_wartosci(
+            _NAGLOWEK,
+            [
+                {"konto": "130", "strona": "Wn", "kwota": "100,00", "opis": ""},
+                {"konto": "700", "strona": "Ma", "kwota": "100,00", "opis": ""},
+            ],
+        )
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(FormularzDekretu, "exec", wpisz_i_zatwierdz)
+
+    def eksport_pada(*_args, **_kwargs):
+        raise wyjatek_eksportu()
+
+    monkeypatch.setattr(eksport_modul, "_eksportuj_pliki", eksport_pada)
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
+
+    ekran.zaksieguj()
+
+    qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
+    assert len(otwarcia) == 1
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
+    assert any("czy dekret już jest" in notatka for notatka in bledy[0].__notes__)
+    assert ekran._ostatnia_proba is None
 
 
 def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypatch):
