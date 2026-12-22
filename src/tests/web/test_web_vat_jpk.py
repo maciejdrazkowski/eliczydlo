@@ -709,3 +709,11 @@ def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar,
     assert odp.status_code == 409
     assert "nierozstrzygniętej próby" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk") == 0
+@pokrywa_mutacje("dopytaj_status_jpk")
+def test_dopytanie_bramki_to_wiersz_w_kolejce(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_dopytaj_status"
+    assert json.loads(wiersz[1]) == {"okres": OKRES, "srodowisko": srodowisko_domyslne(ustawienia.cfg)}

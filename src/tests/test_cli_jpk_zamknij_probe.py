@@ -87,3 +87,8 @@ def test_zamkniecie_otwartej_proby_oznacza_ja_odrzucona_i_zostawia_wpis_w_dzienn
         polaczenie.close()
     assert wynik[0] == "odrzucone"
     assert wpisy == 1
+def test_dopytanie_bez_otwartej_proby_odmawia_z_komunikatem(repo: Path, capsys):
+    kod = _uruchom(repo, "jpk", "dopytaj-status", "--okres", "2026-08", "--srodowisko", "test")
+
+    assert kod == 1
+    assert "Nie ma nierozstrzygniętej próby" in capsys.readouterr().out

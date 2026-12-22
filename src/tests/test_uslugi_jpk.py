@@ -1471,3 +1471,125 @@ def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
         "SELECT encja FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
     ).fetchone()
     assert encja[0] == "proba_wysylki_jpk_v7k"
+# --- dopytanie o status po numerze referencyjnym (uwaga C033#3) ---
+
+_UPO_DOPYTANIE = "<UPO>dopytanie</UPO>"
+
+
+def _klient_statusu(odpowiedz: httpx.Response | None = None, wyjatek: Exception | None = None) -> httpx.Client:
+    """Atrapa bramki dla dopytania: odpowiada na Status zadaną odpowiedzią albo rzuca zadany wyjątek.
+    Każde inne żądanie to błąd testu: dopytanie nie składa deklaracji ponownie."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/Storage/Status/"):
+            if wyjatek is not None:
+                raise wyjatek
+            assert odpowiedz is not None
+            return odpowiedz
+        raise AssertionError(f"dopytanie wysłało niedozwolone żądanie: {request.method} {request.url}")
+
+    return httpx.Client(transport=httpx.MockTransport(obsluz))
+
+
+def _wstaw_probe_v7m(conn: sqlite3.Connection, numer: str | None) -> None:
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, numer_referencyjny) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', ?)",
+        (numer,),
+    )
+    conn.commit()
+
+
+def test_dopytanie_przyjecia_zapisuje_wysylke_i_zamyka_probe(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_DOPYTANIE}))
+
+    wynik = uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert wynik.status == "przetworzone"
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.read_bytes() == _UPO_DOPYTANIE.encode()
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        ("przetworzone", 1)
+    ]
+    assert [tuple(r) for r in conn.execute("SELECT status, numer_referencyjny FROM jpk_v7m_wysylka").fetchall()] == [
+        ("przetworzone", "REF-DOPYTANIE")
+    ]
+
+
+def test_dopytanie_odmowy_zamyka_probe_jako_odrzucona(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 400, "Description": "Błąd walidacji", "Details": "P_14", "Upo": ""}))
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert blad.value.kod == "jpk.bramka.odrzucenie"
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        ("odrzucone", 1)
+    ]
+    assert [tuple(r) for r in conn.execute("SELECT status FROM jpk_v7m_wysylka").fetchall()] == [("odrzucone",)]
+
+
+def test_dopytanie_w_toku_zostawia_probe_otwarta(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""}))
+
+    with pytest.raises(TimeoutError, match="wciąż przetwarza"):
+        uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        (None, 0)
+    ]
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_dopytanie_bez_numeru_odmawia_bez_pytania_bramki(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, None)
+    klient = _klient_statusu(wyjatek=AssertionError("bramka nie powinna być pytana bez numeru"))
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert blad.value.kod == "jpk.dopytanie_bez_numeru"
+    assert [tuple(r) for r in conn.execute("SELECT zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [(0,)]
+
+
+def test_dopytanie_bez_otwartej_proby_to_odmowa(tmp_path, conn, kontekst):
+    klient = _klient_statusu(wyjatek=AssertionError("bez próby bramka nie jest pytana"))
+
+    with pytest.raises(VatJpkError, match="Nie ma nierozstrzygniętej próby") as blad:
+        uslugi_jpk.dopytaj_status_probe(_cfg(tmp_path), conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert blad.value.kod == "jpk.brak_nierozstrzygnietej_proby"
+
+
+def test_dopytanie_v7k_zapisuje_przyjecie_w_rejestrze_kwartalnym(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'JPK_V7K_2026-09.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, numer_referencyjny) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'REF-KWARTALNY')"
+    )
+    conn.commit()
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_DOPYTANIE}))
+
+    wynik = uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-09", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert wynik.status == "przetworzone"
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k").fetchall()] == [
+        ("przetworzone", 1)
+    ]
+    assert [tuple(r) for r in conn.execute("SELECT okres, status FROM jpk_v7k_wysylka").fetchall()] == [
+        ("2026-09", "przetworzone")
+    ]

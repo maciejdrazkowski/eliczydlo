@@ -530,15 +530,16 @@ def _wymagaj_zgodnosci_pliku_v7k(
 
 @dataclass(frozen=True)
 class _TabeleWysylki:
-    """Tabele jednej drogi wysyłki: próba, rejestr złożeń i nazwa operacji w dzienniku."""
+    """Tabele jednej drogi wysyłki: próba, rejestr złożeń, deklaracja (źródło p_51) i nazwa operacji w dzienniku."""
 
     proba: str
     wysylka: str
+    deklaracja: str
     operacja: str
 
 
-_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jpk_v7m")
-_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k")
+_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "jpk_v7m_deklaracja", "wysylka_jpk_v7m")
+_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "jpk_v7k_deklaracja", "wysylka_jpk_v7k")
 
 
 def _zapisz_numer_proby(
@@ -597,6 +598,72 @@ def _zamknij_probe_po_bledzie(
                 encja=tabele.wysylka,
                 dane_po={"okres": okres, "srodowisko": srodowisko, "blad": str(blad)},
             )
+
+
+def _zapisz_wynik_wysylki(
+    conn: sqlite3.Connection,
+    tabele: _TabeleWysylki,
+    *,
+    okres: str,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji,
+    proba_id: int,
+    wynik: WynikWysylkiJPK,
+    sciezka_upo: Path | None,
+) -> str:
+    """Zapis przetworzonej albo przyjętej wysyłki: wiersz rejestru złożeń, zamknięcie próby i wpis
+    w dzienniku z UPO, w jednej transakcji, a plik UPO po commicie. Tę ścieżkę biorą wysyłka i dopytanie
+    o status, więc przyjęcie zapisane przez dopytanie wygląda w rejestrze tak samo jak z wysyłki.
+    Zwraca status ('przetworzone' albo 'wyslane')."""
+    upo_xml = wynik.upo_xml
+    status = "przetworzone" if wynik.przetworzone else "wyslane"
+    with transakcja(conn):
+        conn.execute(
+            f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
+            f"sciezka_upo, p_51_do_zaplaty) "
+            f"VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
+            (
+                okres,
+                tryb_autoryzacji,
+                srodowisko,
+                status,
+                wynik.numer_referencyjny,
+                wynik.upo_ref,
+                str(sciezka_upo) if sciezka_upo else None,
+                okres,
+            ),
+        )
+        conn.execute(
+            f"""
+            UPDATE {tabele.proba} SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = ?, numer_referencyjny = ?
+            WHERE id = ?
+            """,
+            (status, wynik.numer_referencyjny, proba_id),
+        )
+        dane_po = {
+            "okres": okres,
+            "status": status,
+            "numer_referencyjny": wynik.numer_referencyjny,
+        }
+        if upo_xml is not None and sciezka_upo is not None:
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja=tabele.operacja,
+                encja=tabele.wysylka,
+                sciezka=sciezka_upo,
+                bajty=upo_xml,
+                dane_po=dane_po,
+            )
+        else:
+            dziennik.zapisz(
+                conn,
+                operacja=tabele.operacja,
+                encja=tabele.wysylka,
+                dane_po=dane_po,
+            )
+    return status
 
 
 def wyslij_v7m_i_zapisz(
@@ -781,59 +848,20 @@ def wyslij_v7m_i_zapisz(
             raise
 
         sciezka_upo: Path | None = None
-        upo_xml = wynik.upo_xml
-        if upo_xml is not None:
+        if wynik.upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
             sciezka_upo = katalog / nazwa_upo_wysylki
 
-        status = "przetworzone" if wynik.przetworzone else "wyslane"
-        with transakcja(conn):
-            conn.execute(
-                "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-                "sciezka_upo, p_51_do_zaplaty) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?))",
-                (
-                    okres,
-                    tryb_autoryzacji,
-                    srodowisko,
-                    status,
-                    wynik.numer_referencyjny,
-                    wynik.upo_ref,
-                    str(sciezka_upo) if sciezka_upo else None,
-                    okres,
-                ),
-            )
-            conn.execute(
-                """
-                UPDATE proba_wysylki_jpk SET
-                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                    wynik = ?, numer_referencyjny = ?
-                WHERE id = ?
-                """,
-                (status, wynik.numer_referencyjny, proba_id),
-            )
-            dane_po = {
-                "okres": okres,
-                "status": status,
-                "numer_referencyjny": wynik.numer_referencyjny,
-            }
-            if upo_xml is not None and sciezka_upo is not None:
-                zapisz_wpis_z_plikiem(
-                    conn,
-                    operacja="wysylka_jpk_v7m",
-                    encja="jpk_v7m_wysylka",
-                    sciezka=sciezka_upo,
-                    bajty=upo_xml,
-                    dane_po=dane_po,
-                )
-            else:
-                dziennik.zapisz(
-                    conn,
-                    operacja="wysylka_jpk_v7m",
-                    encja="jpk_v7m_wysylka",
-                    dane_po=dane_po,
-                )
-
+        status = _zapisz_wynik_wysylki(
+            conn,
+            _TABELE_V7M,
+            okres=okres,
+            srodowisko=srodowisko,
+            tryb_autoryzacji=tryb_autoryzacji,
+            proba_id=proba_id,
+            wynik=wynik,
+            sciezka_upo=sciezka_upo,
+        )
         return WynikWysylkiIZapisu(
             okres=okres,
             srodowisko=srodowisko,
@@ -968,60 +996,124 @@ def wyslij_v7k_i_zapisz(
             raise
 
         sciezka_upo: Path | None = None
-        upo_xml = wynik.upo_xml
-        if upo_xml is not None:
+        if wynik.upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
             sciezka_upo = katalog / nazwa_upo_wysylki
 
-        status = "przetworzone" if wynik.przetworzone else "wyslane"
-        with transakcja(conn):
-            conn.execute(
-                "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-                "sciezka_upo, p_51_do_zaplaty) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?))",
-                (
-                    okres,
-                    tryb_autoryzacji,
-                    srodowisko,
-                    status,
-                    wynik.numer_referencyjny,
-                    wynik.upo_ref,
-                    str(sciezka_upo) if sciezka_upo else None,
-                    okres,
-                ),
-            )
-            conn.execute(
-                """
-                UPDATE proba_wysylki_jpk_v7k SET
-                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                    wynik = ?, numer_referencyjny = ?
-                WHERE id = ?
-                """,
-                (status, wynik.numer_referencyjny, proba_id),
-            )
-            dane_po = {
-                "okres": okres,
-                "status": status,
-                "numer_referencyjny": wynik.numer_referencyjny,
-            }
-            if upo_xml is not None and sciezka_upo is not None:
-                # Ten sam zapis co w V7M: wpis i UPO w jednej transakcji, plik po commicie.
-                zapisz_wpis_z_plikiem(
-                    conn,
-                    operacja="wysylka_jpk_v7k",
-                    encja="jpk_v7k_wysylka",
-                    sciezka=sciezka_upo,
-                    bajty=upo_xml,
-                    dane_po=dane_po,
-                )
-            else:
-                dziennik.zapisz(
-                    conn,
-                    operacja="wysylka_jpk_v7k",
-                    encja="jpk_v7k_wysylka",
-                    dane_po=dane_po,
-                )
+        status = _zapisz_wynik_wysylki(
+            conn,
+            _TABELE_V7K,
+            okres=okres,
+            srodowisko=srodowisko,
+            tryb_autoryzacji=tryb_autoryzacji,
+            proba_id=proba_id,
+            wynik=wynik,
+            sciezka_upo=sciezka_upo,
+        )
+        return WynikWysylkiIZapisu(
+            okres=okres,
+            srodowisko=srodowisko,
+            wynik=wynik,
+            status=status,
+            sciezka_upo=sciezka_upo,
+        )
 
+
+def _nierozstrzygnieta_proba_drogi(
+    conn: sqlite3.Connection, okres: str, srodowisko: str
+) -> tuple[_TabeleWysylki, str, sqlite3.Row] | None:
+    """Nierozstrzygnięta próba za `okres` na bramkę `srodowisko` z drogi V7M albo V7K: tabele drogi,
+    rodzaj deklaracji i wiersz próby. `None`, gdy żadna droga nie ma otwartej próby."""
+    wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko)
+    if wiersz is not None:
+        return _TABELE_V7M, "JPK_V7M", wiersz
+    wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k")
+    if wiersz is not None:
+        return _TABELE_V7K, "JPK_V7K", wiersz
+    return None
+
+
+def dopytaj_status_probe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Serwis: dopytuje bramkę o wynik nierozstrzygniętej próby wysyłki za `okres` (V7M albo V7K)
+    po numerze referencyjnym zapisanym w wierszu próby. Niczego nie składa ponownie.
+
+    Przyjęcie (200) zapisuje się tą samą ścieżką co wysyłka: rejestr złożeń, zamknięta próba, UPO
+    na dysku. Odmowa zamyka próbę jako odrzuconą, tak jak w wysyłce. Duplikat, status w toku
+    i błąd transportu zostawiają próbę otwartą; wyjątek niesie treść urzędu i idzie do `szczegoly`.
+    Próba bez numeru referencyjnego to odmowa z komunikatem: bramki nie ma czego zapytać.
+
+    Odmowa kolizji nazwy UPO (`_straz_pliku_upo`) przychodzi PRZED zapytaniem bramki, więc przyjęte
+    UPO nigdy nie zostaje bez miejsca na dysku."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            znaleziona = _nierozstrzygnieta_proba_drogi(conn, okres, srodowisko)
+            if znaleziona is None:
+                raise VatJpkError(
+                    f"Nie ma nierozstrzygniętej próby wysyłki za {okres} na bramkę {srodowisko}.",
+                    kod="jpk.brak_nierozstrzygnietej_proby",
+                )
+            tabele, rodzaj, proba = znaleziona
+            if proba["numer_referencyjny"] is None:
+                raise VatJpkError(
+                    f"Próba wysyłki {rodzaj} za {okres} na bramkę {srodowisko} nie ma numeru "
+                    "referencyjnego: przerwała się przed odpowiedzią InitUpload, więc bramka nie ma "
+                    "czego dopytać. CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy deklaracja za "
+                    f"{okres} jest zarejestrowana; jeśli nie, zamknij próbę `jpk zamknij-probe`.",
+                    kod="jpk.dopytanie_bez_numeru",
+                )
+            dekl = conn.execute(
+                f"SELECT sciezka_xml FROM {tabele.deklaracja} WHERE okres = ?", (okres,)
+            ).fetchone()
+            if dekl is None:
+                raise VatJpkError(
+                    f"Brak wygenerowanego {rodzaj} za {okres} — wygeneruj go najpierw.",
+                    kod="jpk.brak_wygenerowanego",
+                )
+            sciezka_xml = Path(dekl[0])
+            base_url = cfg.jpk_bramka_base_url(srodowisko)
+            jpk_bramka.sprawdz_srodowisko(srodowisko)
+            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj=rodzaj)
+            numer = str(proba["numer_referencyjny"])
+            proba_id = int(proba["id"])
+            tryb_autoryzacji = proba["tryb_autoryzacji"]
+
+        try:
+            wynik = jpk_bramka.sprawdz_status(base_url, numer, client=client)
+        except Exception as blad_statusu:
+            # Ten sam podział kodów co w wysyłce: odmowa zamyka, reszta zostawia próbę otwartą.
+            _zamknij_probe_po_bledzie(
+                conn,
+                blad_statusu,
+                proba_id=proba_id,
+                okres=okres,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                tabele=tabele,
+            )
+            raise
+
+        sciezka_upo: Path | None = None
+        if wynik.upo_xml is not None:
+            katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
+            sciezka_upo = katalog / nazwa_upo_wysylki
+        status = _zapisz_wynik_wysylki(
+            conn,
+            tabele,
+            okres=okres,
+            srodowisko=srodowisko,
+            tryb_autoryzacji=tryb_autoryzacji,
+            proba_id=proba_id,
+            wynik=wynik,
+            sciezka_upo=sciezka_upo,
+        )
         return WynikWysylkiIZapisu(
             okres=okres,
             srodowisko=srodowisko,

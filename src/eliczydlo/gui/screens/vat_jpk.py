@@ -108,6 +108,7 @@ _POL_ZAKUPY = "vat_jpk_zakupy_przed_utrata"
 _POL_ZWIAZEK = "vat_jpk_zwiazek_zakupu"
 _POL_WYSLIJ = "vat_jpk_wyslij"
 _POL_ZAMKNIJ_PROBE = "vat_jpk_zamknij_probe"
+_POL_DOPYTAJ_STATUS = "vat_jpk_dopytaj_status"
 _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
 _POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
@@ -385,6 +386,12 @@ class EkranVatJpk(QWidget):
         self._przycisk_zamknij_probe.setVisible(False)
         self._przycisk_zamknij_probe.clicked.connect(self._zamknij_probe)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ_PROBE, self._blad_zamkniecia_probe)
+        # Dopytanie bramki o wynik nierozstrzygniętej wysyłki: ta sama usługa co `jpk dopytaj-status`.
+        self._przycisk_dopytaj = QPushButton("Dopytaj bramkę o wynik")
+        self._przycisk_dopytaj.setObjectName("vat_jpk_dopytaj_przycisk")
+        self._przycisk_dopytaj.setVisible(False)
+        self._przycisk_dopytaj.clicked.connect(self._dopytaj_status)
+        self._watek.router_bledow.zarejestruj(_POL_DOPYTAJ_STATUS, self._blad_dopytania)
 
         self._etykieta_sumy = QLabel()
         self._etykieta_sumy.setWordWrap(True)
@@ -413,6 +420,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_uzasadnienia)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
         uklad_grupy_okres.addWidget(self._przycisk_zamknij_probe)
+        uklad_grupy_okres.addWidget(self._przycisk_dopytaj)
         uklad_grupy_okres.addWidget(self._etykieta_sumy)
         # Pliki zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
         self._panel_v7m = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_V7M")
@@ -1241,7 +1249,19 @@ class EkranVatJpk(QWidget):
         elif id_polecenia == _POL_ZAMKNIJ_PROBE:
             self._przycisk_zamknij_probe.setEnabled(True)
             self._przycisk_zamknij_probe.setVisible(False)
+            self._przycisk_dopytaj.setVisible(False)
             QMessageBox.information(self, "Zamknięto", f"Próba wysyłki zamknięta jako odrzucona (id {wynik}).")
+        elif id_polecenia == _POL_DOPYTAJ_STATUS:
+            self._przycisk_dopytaj.setEnabled(True)
+            if not isinstance(wynik, WynikWysylkiIZapisu):
+                return
+            self._wyczysc_stan_wysylki()
+            self._ustaw_przyciski_generowania()
+            QMessageBox.information(
+                self,
+                "Wynik z bramki",
+                f"Bramka {wynik.srodowisko} przyjęła deklarację za {wynik.okres}; wynik zapisano jako „{wynik.status}”.",
+            )
         elif id_polecenia == _POL_WYSLIJ:
             self._przycisk_wyslij.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -1380,6 +1400,8 @@ class EkranVatJpk(QWidget):
         self._etykieta_stan_wysylki.setVisible(True)
         self._przycisk_zamknij_probe.setVisible(True)
         self._przycisk_zamknij_probe.setEnabled(True)
+        self._przycisk_dopytaj.setVisible(True)
+        self._przycisk_dopytaj.setEnabled(True)
         self._przycisk_wyslij.setEnabled(False)
         self._przycisk_wyslij.setToolTip(
             "Zablokowane: poprzednia wysyłka za ten okres nie ma rozstrzygnięcia "
@@ -1412,6 +1434,26 @@ class EkranVatJpk(QWidget):
             opis=f"Zamknięcie próby wysyłki JPK za {okres} jako odrzuconej",
         )
 
+    def _dopytaj_status(self) -> None:
+        """Dopytanie bramki o wynik próby za okres ostatniej wysyłki. Niczego nie składa ponownie;
+        przyjęcie i odmowę zapisuje usługa tak samo jak wysyłka."""
+        okres = self._ostatni_okres_wysylki()
+        self._przycisk_dopytaj.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOPYTAJ_STATUS,
+            polecenia.dopytaj_status_jpk,
+            okres=okres,
+            srodowisko=srodowisko_wysylki_jpk(self._cfg),
+            opis=f"Dopytanie bramki o wynik wysyłki JPK za {okres}",
+        )
+
+    def _blad_dopytania(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_dopytaj.setEnabled(True)
+        pokaz_blad_domenowy(self, wyjatek)
+
     def _blad_zamkniecia_probe(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -1429,6 +1471,7 @@ class EkranVatJpk(QWidget):
         self._etykieta_stan_wysylki.setVisible(False)
         self._etykieta_stan_wysylki.setText("")
         self._przycisk_zamknij_probe.setVisible(False)
+        self._przycisk_dopytaj.setVisible(False)
         rodzaj = "JPK" if self._kwartalna is None else ("JPK_V7K" if self._kwartalna else "JPK_V7M")
         self._przycisk_wyslij.setToolTip(
             f"Wymaga najpierw wygenerowania {rodzaj} dla tego samego okresu."

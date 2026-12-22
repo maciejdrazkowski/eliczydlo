@@ -396,6 +396,68 @@ def _status(
     return None
 
 
+def _ocen_status(kod: int, opis: str, details: str) -> bool:
+    """Werdykt jednej odpowiedzi Status, wspólny dla pollingu (`_czekaj_na_status`) i dopytania
+    (`sprawdz_status`): True, gdy bramka przyjęła deklarację (200); False, gdy nadal przetwarza;
+    wyjątek, gdy wynik jest ostateczny: duplikat (`KOD_DUPLIKAT`) albo odmowa (`KOD_ODRZUCENIE`)."""
+    if kod == _KOD_PRZYJETO:
+        return True
+    if str(kod) in _KODY_DUPLIKATU:
+        raise VatJpkError(
+            f"Bramka e-Dokumenty uznała deklarację za duplikat (Status {kod}: {opis})."
+            + (f" Szczegóły urzędu: {details}" if details else "")
+            + f" {_WSKAZOWKA_DUPLIKATU}",
+            kod=KOD_DUPLIKAT,
+        )
+    if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
+        raise VatJpkError(
+            f"Bramka e-Dokumenty zakończyła przetwarzanie "
+            f"deklaracji odmownie (Status {kod}: {opis})."
+            + (f" Szczegóły urzędu: {details}" if details else ""),
+            kod=KOD_ODRZUCENIE,
+        )
+    return False
+
+
+def sprawdz_status(
+    base_url: str,
+    numer_referencyjny: str,
+    *,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiJPK:
+    """Jedno pytanie o status po numerze referencyjnym sesji, bez pollingu. Służy do dopytania
+    o próbę, której wyniku program nie zapisał (zerwane połączenie, wyczerpany budżet).
+
+    Kody interpretuje `_ocen_status`, tak jak `wyslij`: przyjęcie (200) daje wynik z UPO,
+    duplikat i odmowa to wyjątki z kodami `KOD_DUPLIKAT` i `KOD_ODRZUCENIE`. Kod w toku, odpowiedź
+    bez czytelnego statusu i błąd transportu to `TimeoutError`: wynik nadal jest nierozstrzygnięty."""
+    wlasny_klient = client is None
+    http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        wynik = _status(http, base_url, numer_referencyjny)
+    finally:
+        if wlasny_klient:
+            http.close()
+    if wynik is None:
+        raise TimeoutError(
+            f"Bramka nie zwróciła czytelnego statusu deklaracji ({numer_referencyjny}) — wynik "
+            "pozostaje nierozstrzygnięty. Dopytaj ponownie tym samym numerem."
+        )
+    kod, opis, details, upo = wynik
+    if not _ocen_status(kod, opis, details):
+        raise TimeoutError(
+            f"Bramka wciąż przetwarza deklarację (numer {numer_referencyjny}, Status {kod}: {opis}) "
+            "— wynik pozostaje nierozstrzygnięty. Dopytaj ponownie tym samym numerem."
+        )
+    return WynikWysylkiJPK(
+        numer_referencyjny=numer_referencyjny,
+        status_kod=kod,
+        status_opis=opis,
+        upo_ref=None,
+        upo_xml=_upo_bajty(upo) if upo else None,
+    )
+
+
 def _czekaj_na_status(
     http: httpx.Client,
     base_url: str,
@@ -415,23 +477,9 @@ def _czekaj_na_status(
     for próba in range(max(1, proby)):
         wynik = _status(http, base_url, numer_referencyjny)
         if wynik is not None:
-            kod, opis, details, upo = wynik
-            if kod == _KOD_PRZYJETO:
+            kod, opis, details, _upo = wynik
+            if _ocen_status(kod, opis, details):
                 return wynik
-            if str(kod) in _KODY_DUPLIKATU:
-                raise VatJpkError(
-                    f"Bramka e-Dokumenty uznała deklarację za duplikat (Status {kod}: {opis})."
-                    + (f" Szczegóły urzędu: {details}" if details else "")
-                    + f" {_WSKAZOWKA_DUPLIKATU}",
-                    kod=KOD_DUPLIKAT,
-                )
-            if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
-                raise VatJpkError(
-                    f"Bramka e-Dokumenty zakończyła przetwarzanie "
-                    f"deklaracji odmownie (Status {kod}: {opis})."
-                    + (f" Szczegóły urzędu: {details}" if details else ""),
-                    kod=KOD_ODRZUCENIE,
-                )
             widziano_w_toku = True
         if próba < proby - 1 and odstep_s > 0:
             time.sleep(odstep_s)

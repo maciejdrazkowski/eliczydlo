@@ -635,3 +635,68 @@ def test_status_http_400_z_message_bez_kodu_to_odmowa_ostateczna(tmp_path):
         _wyslij(tmp_path, atrapa)
 
     assert len(atrapa.metody_i_sciezki()) == 4
+# --- dopytanie o status po numerze referencyjnym (uwaga C033#3) ---
+
+
+def _klient_statusu(odpowiedz: httpx.Response | None = None, wyjatek: Exception | None = None) -> httpx.Client:
+    """Atrapa dla jednego pytania o Status: zwraca zadaną odpowiedź albo rzuca zadany wyjątek."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET", request.method
+        assert request.url.path == f"/api/Storage/Status/{_REF}", request.url.path
+        if wyjatek is not None:
+            raise wyjatek
+        assert odpowiedz is not None
+        return odpowiedz
+
+    return httpx.Client(transport=httpx.MockTransport(obsluz))
+
+
+def test_sprawdz_status_przyjecie_niesie_upo():
+    klient = _klient_statusu(
+        httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})
+    )
+
+    wynik = bramka.sprawdz_status(_BASE_URL, _REF, client=klient)
+
+    assert wynik.numer_referencyjny == _REF
+    assert wynik.status_kod == 200
+    assert wynik.przetworzone
+    assert wynik.upo_xml == _UPO_XML
+
+
+@pytest.mark.parametrize(
+    ("odpowiedz", "kod"),
+    [
+        (
+            httpx.Response(400, json={"Code": 300, "Description": "Nieznany numer", "Details": "", "Upo": ""}),
+            "jpk.bramka.odrzucenie",
+        ),
+        (
+            httpx.Response(200, json={"Code": 400, "Description": "Błąd walidacji", "Details": "P_14", "Upo": ""}),
+            "jpk.bramka.odrzucenie",
+        ),
+        (
+            httpx.Response(200, json={"Code": 407, "Description": "Duplikat", "Details": "", "Upo": ""}),
+            "jpk.bramka.duplikat",
+        ),
+    ],
+)
+def test_sprawdz_status_ostateczna_decyzja_to_wyjatek_z_kodem_jak_w_wysylce(odpowiedz, kod):
+    with pytest.raises(VatJpkError) as blad:
+        bramka.sprawdz_status(_BASE_URL, _REF, client=_klient_statusu(odpowiedz))
+    assert blad.value.kod == kod
+
+
+def test_sprawdz_status_w_toku_to_wynik_nierozstrzygniety():
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""}))
+
+    with pytest.raises(TimeoutError, match="wciąż przetwarza"):
+        bramka.sprawdz_status(_BASE_URL, _REF, client=klient)
+
+
+def test_sprawdz_status_zerwane_polaczenie_nie_rozstrzyga_wyniku():
+    klient = _klient_statusu(wyjatek=httpx.ConnectTimeout("zerwane", request=httpx.Request("GET", _BASE_URL)))
+
+    with pytest.raises(TimeoutError, match="czytelnego statusu"):
+        bramka.sprawdz_status(_BASE_URL, _REF, client=klient)
