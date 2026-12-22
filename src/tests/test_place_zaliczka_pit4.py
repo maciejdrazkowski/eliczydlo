@@ -197,6 +197,7 @@ def _umowy(cfg, conn, kontekst, *, naleznosc_zlecenia: str | None = None) -> dic
         kup="podstawowe",
         zarzad_inny_platnik=False,
         pit2=False,
+        naleznosc_nieokreslona=True,
         **wspolne,
     )
     return {"pracownik": pracownik, "zlecenie": zlecenie, "zarzad": zarzad}

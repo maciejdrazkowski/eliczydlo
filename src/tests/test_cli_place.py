@@ -201,8 +201,9 @@ def test_umowa_skoryguj_bez_opcji_zostawia_reszte_pol(repo, monkeypatch):
 
 
 def test_skoryguj_naleznosc_nieokreslona_przez_cli_czysci_kwote(repo, monkeypatch):
-    """Zlecenie z kwotą należności 600,00 w umowie. `--naleznosc-nieokreslona` w korekcie zastępuje kwotę
-    odpowiedzią „nieokreślona”: kod 0 i wiersz z (None, 1). Okno i strona wołają tę samą usługę."""
+    """Zlecenie z kwotą należności 600,00 w umowie. Korekta bez flag należności zostawia kwotę, a
+    `--naleznosc-nieokreslona` zastępuje ją odpowiedzią „nieokreślona”: kod 0 i wiersz z (None, 1).
+    Okno i strona wołają tę samą usługę."""
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
@@ -210,6 +211,8 @@ def test_skoryguj_naleznosc_nieokreslona_przez_cli_czysci_kwote(repo, monkeypatc
         "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "600,00",
     ) == 0
     sql = "SELECT CAST(naleznosc_umowy AS REAL), naleznosc_nieokreslona FROM umowa_placowa"
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(600.0, 0)]
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--kup", "brak") == 0
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [(600.0, 0)]
 
     assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--naleznosc-nieokreslona") == 0
