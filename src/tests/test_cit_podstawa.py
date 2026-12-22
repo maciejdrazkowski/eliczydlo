@@ -61,10 +61,10 @@ def _zaloz(
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     osoba.ustal(conn, nazwa="Anna Testowa", od=start)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
+    # Okres do 29.09 kończy się w połowie miesiąca: usługa `otworz_okres_obrotowy` tego nie przyjmuje
+    # (art. 3 ust. 1 pkt 9 UoR), a likwidację zakłada model. Helper zakłada okresy tym samym wejściem co likwidacja.
     ids = {
-        nazwa: uslugi_ksiegi.otworz_okres_obrotowy(
-            conn, kontekst=kontekst, nazwa=nazwa, data_od=od, data_do=do
-        )
+        nazwa: ksiegi_model.otworz_okres(conn, nazwa=nazwa, data_od=od, data_do=do)
         for nazwa, od, do in okresy
     }
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
