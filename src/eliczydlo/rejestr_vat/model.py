@@ -1439,15 +1439,18 @@ def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
 
 def ostrzezenie_okresu_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
     """Zdanie dla użytkownika, gdy okres VAT zakupu (wpływ albo wykonanie, art. 86 ust. 10 i 10b pkt 1) jest zamknięty
-    w pliku JPK, albo wysyłka JPK za niego nie ma wyniku. Nie blokuje: wiersz zostaje w okresie odliczenia, a korektę JPK
-    składa się poza tym wierszem (`jpk.dane`). Przy prawie `brak` wiersz do JPK nie wchodzi, więc nic nie pisze. Okres
-    obejmuje też późniejsze złożenia, bo wiersz trafia do pliku za każdy późniejszy miesiąc (metoda kasowa)."""
+    w pliku JPK, albo wysyłka JPK za niego nie ma wyniku. Nie blokuje: wiersz zostaje w okresie odliczenia. Korektę
+    ewidencji buduje sam program (`jpk v7m --okres`, CelZlozenia 2 z `jpk.dane`), a wysyła ją `jpk wyslij`. Pierwotnego
+    pliku za przyjęty okres nie wyśle (`jpk.juz_przyjeta`). Przy prawie `brak` wiersz do JPK nie wchodzi, więc nic nie
+    pisze. Okres obejmuje też późniejsze złożenia, bo wiersz trafia do pliku za każdy późniejszy miesiąc (metoda kasowa)."""
     okres = okres_odliczenia_zakupu(conn, faktura_zakupu_id)
     if not jpk_blokuje_wiersz(conn, okres):
         return None
     return (
         f"Okres odliczenia zakupu to {okres}, a JPK za ten okres albo późniejszy jest już złożony albo wysłany bez "
-        "wyniku. Wiersz trafia do korekty JPK poza tym programem, a program go nie przelicza."
+        f"wyniku. Wiersz wejdzie do korekty ewidencji za {okres}: wygeneruj ją `jpk v7m --okres {okres}` (program "
+        f"zapisze plik `_korekta`), a wyślij `jpk wyslij --okres {okres}`. Pierwotnego pliku za przyjęty okres nie "
+        "wyśle, bo urząd go już ma. Program nie przelicza deklaracji, która już poszła."
     )
 
 

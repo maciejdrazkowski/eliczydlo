@@ -391,6 +391,9 @@ class WynikDekretacjiZakupu(WynikDekretacjiFaktury):
     rejestr_vat_id: int | None
     #: Kurs, którym przeliczono kwoty; `None` dla faktury w PLN.
     kurs: KursDekretu | None = None
+    #: Zdanie o okresie VAT, gdy okres odliczenia jest już w złożonym JPK (`rejestr_vat.ostrzezenie_okresu_zakupu`).
+    #: `None`, gdy nic do powiedzenia. Dekret przechodzi, a użytkownik dostaje tekst obok wyniku.
+    informacja: str | None = None
 
 
 def _wiersz_faktury(
@@ -1291,6 +1294,7 @@ def _zadekretuj_zaliczke_zakupu(
         konto_rozrachunkowe=wynik.konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
         kurs=None,
+        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id),
     )
 
 
@@ -1660,6 +1664,7 @@ def zadekretuj_fakture_zakupu(
         konto_rozrachunkowe=wynik.konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
         kurs=kurs,
+        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id),
     )
 
 

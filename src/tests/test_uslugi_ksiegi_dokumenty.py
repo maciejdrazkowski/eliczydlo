@@ -66,6 +66,7 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from tests.conftest import (
 
@@ -4855,3 +4856,83 @@ def _plik_p6(katalog: Path, p6: str) -> Path:
     sciezka = katalog / f"p6-{p6}.xml"
     sciezka.write_text(f'<Faktura xmlns="{_NS["f"]}"><Fa><P_6>{p6}</P_6></Fa></Faktura>', encoding="utf-8")
     return sciezka
+
+
+def test_stary_zakup_p6_w_marcu_blokuje_zamkniecie_okresu_i_miesiaca(
+    spolka: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Punkt 3 dopisku: stary zakup z KSeF bez daty wykonania w kolumnie, wystawiony 2.04.2027, P_6 w XML 30.03.2027.
+    Lista zakupów podaje dzień wykonania z XML (marzec), więc dzień operacji to 30.03.2027 i leży w otwartym marcu.
+    Zamknięcie okresu 2027 odmawia i wymienia numer faktury, a przegląd marca zgłasza ją jako niezaksięgowaną.
+    Bez poprawki dzień operacji to 2.04.2027 (kwiecień), zamknięcie przechodzi cicho i test jest czerwony."""
+    cfg, conn = spolka
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    fv_id = _wstaw_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = ?, data_wykonania = NULL, sciezka_xml = ? WHERE id = ?",
+        ("2027-04-02", str(_plik_p6(tmp_path, "2027-03-30")), fv_id),
+    )
+    conn.commit()
+
+    zakup = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == fv_id)
+    assert zakup.data_wykonania == "2027-03-30"
+    assert ksef_widok.data_ksiegowa_zakupu(conn, zakup) == date(2027, 3, 30)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamkniecie"), okres_id=okres.id)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ 7/2027" in str(blad.value)
+
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2027-03")
+    assert any(p.kod == "zakup_niezaksiegowany" and p.numer_dokumentu == "FZ 7/2027" for p in stan.problemy)
+
+
+def test_dekret_zakupu_w_zlozonym_okresie_vat_niesie_zdanie_i_przechodzi(
+    spolka: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Punkt 7 dopisku: stary zakup z KSeF, P_6 w XML 5.03.2027 (piątek), wystawienie 10.03.2027 (środa). Okres VAT to
+    max(wpływ, wykonanie), czyli marzec 2027. JPK_V7M za marzec jest złożony (ręczne złożenie, kanał `inny`), więc
+    dekret przechodzi, a wynik niesie zdanie o okresie. Bez poprawki pole `informacja` nie istnieje albo jest puste:
+    test jest czerwony."""
+    cfg, conn = spolka
+    fv_id = _wstaw_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = ?, data_wykonania = NULL, sciezka_xml = ? WHERE id = ?",
+        ("2027-03-10", str(_plik_p6(tmp_path, "2027-03-05")), fv_id),
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-03', '2027-04-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekret w złożonym okresie VAT"),
+        faktura_id=fv_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    assert wynik.dekret_id is not None
+    assert wynik.informacja is not None
+    assert "2027-03" in wynik.informacja
+    assert "jpk v7m --okres 2027-03" in wynik.informacja

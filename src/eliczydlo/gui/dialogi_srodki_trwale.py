@@ -64,9 +64,13 @@ from eliczydlo.kpir.srodki_trwale import (
 from eliczydlo.podatki import rejestr_regul
 
 
+#: Odpowiedź o KŚT 745 bez kategorii: samochód elektryczny, który nie jest osobowy. Ten sam tekst w przyjęciu i w uzupełnieniu.
+_OPIS_NIE_OSOBOWY = "KŚT 745: samochód elektryczny inny niż osobowy"
+
+
 def _dodaj_kategorie_samochodu(kategoria: QComboBox, *, z_nie_osobowym: bool) -> None:
-    """Pozycje lit. a–c z limitami z rejestru na dziś. `z_nie_osobowym` dokłada przy przyjęciu odpowiedź
-    „KŚT 745 nieosobowy”, a przy uzupełnieniu jej nie ma, bo kategorii nie ma wtedy co dopisywać."""
+    """Pozycje lit. a–c z limitami z rejestru na dziś. `z_nie_osobowym` dokłada odpowiedź `nie_osobowy`, którą przy
+    przyjęciu zapisuje się od razu. Uzupełnienie dokłada ją zawsze, a na torze spółki jest tylko ona."""
     dzis = date.today()
     limit_a = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_A, dzis)
     limit_b = rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, dzis)
@@ -79,7 +83,7 @@ def _dodaj_kategorie_samochodu(kategoria: QComboBox, *, z_nie_osobowym: bool) ->
         "c",
     )
     if z_nie_osobowym:
-        kategoria.addItem("KŚT 745: samochód elektryczny inny niż osobowy", "nie_osobowy")
+        kategoria.addItem(_OPIS_NIE_OSOBOWY, "nie_osobowy")
 
 
 class PrzyjmijSrodekDialog(QDialog):
@@ -539,7 +543,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
     _BRAK = "— nie zmieniaj —"
 
     def __init__(
-        self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None, *, pokaz_kategorie: bool = True
+        self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None, *, tor_jdg: bool = True
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Uzupełnij kartotekę — {srodek.nazwa}")
@@ -554,9 +558,14 @@ class UzupelnijDaneJpkStDialog(QDialog):
         for kod, opis in SPOSOBY_NABYCIA.items():
             self._sposob.addItem(opis, kod)
 
+        # JDG podaje lit. a, b albo c albo odpowiedź „nie_osobowy”. Spółka nie podaje kategorii, więc widzi tylko
+        # „nie_osobowy”: limit jej odpisu liczy się z napędu i emisji, a odpowiedź dla KŚT 745 jest jej potrzebna.
         self._kategoria = QComboBox()
         self._kategoria.addItem(self._BRAK, None)
-        _dodaj_kategorie_samochodu(self._kategoria, z_nie_osobowym=False)
+        if tor_jdg:
+            _dodaj_kategorie_samochodu(self._kategoria, z_nie_osobowym=True)
+        else:
+            self._kategoria.addItem(_OPIS_NIE_OSOBOWY, "nie_osobowy")
 
         self._pole_data_nabycia = QLineEdit()
         self._pole_data_nabycia.setPlaceholderText("RRRR-MM-DD (opcjonalnie)")
@@ -575,8 +584,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
-        if pokaz_kategorie:
-            formularz.addRow("Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4):", self._kategoria)
+        formularz.addRow("Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4):", self._kategoria)
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
         formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
@@ -609,7 +617,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
         return self._sposob.currentData()
 
     def kategoria_samochodu(self) -> str | None:
-        """Lit. a, b albo c; `None` = nie zmieniaj. Bez pokazanego pola zawsze `None`."""
+        """Lit. a, b albo c (tylko JDG) albo `nie_osobowy` (oba tory); `None` = nie zmieniaj."""
         return self._kategoria.currentData()
 
     def data_nabycia_tekst(self) -> str:

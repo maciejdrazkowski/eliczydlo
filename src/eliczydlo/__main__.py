@@ -1671,6 +1671,8 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             f"  kurs {wynik.kurs.waluta} {str(wynik.kurs.kurs).replace('.', ',')} "
             f"(tabela {wynik.kurs.tabela}, dzień kursu {wynik.kurs.data_kursu.isoformat()}, {zrodlo})."
         )
+    if wynik.informacja is not None:
+        print(wynik.informacja)
     # Bez gałęzi `else`: `rejestr_vat_id` jest tu ZAWSZE ustawione.
     # Jedyny przypadek, w którym rejestr VAT nie powstawał (faktura od
     # sprzedawcy testowego), kończy się teraz odmową wyżej — komunikat

@@ -584,7 +584,7 @@ def _plik_fa_z_p6(conn: sqlite3.Connection, faktura_id: int, p6: str | None) -> 
 
 
 def test_stary_zakup_z_p6_przed_wystawieniem_liczy_kurs_z_dnia_wykonania(conn):
-    # Ręcznie: wystawienie 10.03.2027 (wtorek), P_6 5.03.2027 (piątek). Kurs VAT z dnia roboczego przed P_6, czyli
+    # Ręcznie: wystawienie 10.03.2027 (środa), P_6 5.03.2027 (piątek). Kurs VAT z dnia roboczego przed P_6, czyli
     # 4.03.2027 (czwartek). Kurs PIT z dnia przed wystawieniem, czyli 9.03.2027 (wtorek). Dni są różne, więc VAT
     # potrzebuje własnego kursu. Bez P_6 dzień VAT byłby 9.03 i kurs VAT by nie był potrzebny.
     faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")

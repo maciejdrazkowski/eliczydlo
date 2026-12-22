@@ -381,7 +381,7 @@ def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None,
         return
     raise KpirError(
         "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
-        f"Symbol KST {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
+        f"Symbol KŚT {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
         "ani lokalem mieszkalnym (--potwierdzam-niemieszkalny).",
         kod="kpir.budynek_bez_potwierdzenia",
     )
@@ -394,12 +394,12 @@ def _sprawdz_potwierdzenie_placowki(kst: str, rodzaj_skladnika: str | None, potw
         return
     if stawka != Decimal("0.025"):
         raise KpirError(
-            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
+            f"KŚT {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
             kod="kpir.placowka_stawka",
         )
     if not potwierdzam:
         raise KpirError(
-            "KST 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+            "KŚT 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
             "medycznej z załącznika nr 1 do ustawy o PIT. Symbol tego nie mówi: potwierdź, że składnik jest "
             "budynkiem takiej placówki (--potwierdzam-placowke).",
             kod="kpir.placowka_bez_potwierdzenia",
@@ -1058,8 +1058,8 @@ def uzupelnij_dane_jpk_st(
         if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
             if not kst_slownik.symbol_wykazu(przed["kst"]).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY):
                 raise KpirError(
-                    f"Odpowiedź „{SAMOCHOD_NIEOSOBOWY}” dotyczy wyłącznie KST 745 (samochód elektryczny), "
-                    f"a składnik ma KST {przed['kst']!r}.",
+                    f"Odpowiedź „{SAMOCHOD_NIEOSOBOWY}” dotyczy wyłącznie KŚT 745 (samochód elektryczny), "
+                    f"a składnik ma KŚT {przed['kst']!r}.",
                     kod="kpir.kategoria_nie_samochod_osobowy",
                 )
             if przed["samochod_osobowy"] == 1:
@@ -1083,7 +1083,7 @@ def uzupelnij_dane_jpk_st(
                 ).fetchone()
                 if odpisy is not None:
                     raise KpirError(
-                        "Składnik zapisany jako samochód nieosobowy (KST 745 bez kategorii) ma już odpisy zaksięgowane "
+                        "Składnik zapisany jako samochód nieosobowy (KŚT 745 bez kategorii) ma już odpisy zaksięgowane "
                         "jako nieosobowe. Dopisanie kategorii zmieniłoby ich koszt, a program ich nie przelicza.",
                         kod="kpir.kategoria_po_odpisach_nieosobowego",
                     )
