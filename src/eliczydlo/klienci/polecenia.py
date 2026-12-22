@@ -2843,6 +2843,7 @@ def przyjmij_srodek_trwaly(
     kategoria_samochodu: str | None = None,
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
+    rodzaj_stawki: str | None = None,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -2858,6 +2859,7 @@ def przyjmij_srodek_trwaly(
         kategoria_samochodu=kategoria_samochodu,
         uzywany=uzywany,
         uprawnienie_jednorazowe=uprawnienie_jednorazowe,
+        rodzaj_stawki=rodzaj_stawki,
     ).srodek_trwaly_id
 
 

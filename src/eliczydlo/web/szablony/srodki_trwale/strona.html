@@ -161,6 +161,7 @@
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
     {{ pole("stawka", "Stawka amortyzacji roczna (%), puste = z Wykazu stawek", wymagane=False, tryb="decimal") }}
     {{ wybor_pola("metoda", "Metoda amortyzacji", [("liniowa", "liniowa (art. 22i)"), ("degresywna", "degresywna (art. 22k ust. 1)"), ("jednorazowa", "jednorazowa (art. 22k ust. 7)")], wybrana="liniowa") }}
+    {{ wybor_pola("rodzaj_stawki", "Rodzaj stawki podanej wprost (obniżona albo indywidualna)", [("", "bez podanego rodzaju (stawka z Wykazu)"), ("obnizona", "obniżona (art. 22i ust. 5)"), ("indywidualna", "indywidualna (art. 22j)")], wybrana="") }}
     {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", limity_samochodu, wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="uzywany" value="1"> Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_uprawnienie_jednorazowe" value="1"> Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7): rozpoczęcie działalności albo mały podatnik</label></p>
