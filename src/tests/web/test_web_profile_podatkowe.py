@@ -1031,6 +1031,9 @@ def test_strona_ma_wyczyszczenie_i_podstawe_w_zmianie_i_korekcie(klient, konto, 
     """Wyczyszczenie NIP i odpowiedzi o wyłączeniach to jawne zaznaczenia w formularzu zmiany i w korekcie, a podstawa
     przejścia jest w obu. Formularz dodania ich nie ma, bo nie zmienia zapisanego profilu."""
     tekst = klient.get("/profile-podatkowe").text
+    # Zmiana nie ma „brak odpowiedzi”: pusty wybór metody kasowej znaczy „bez zmian”, a nie miesięczny JPK.
+    zmiana = tekst.split("Zaplanuj zmianę profilu</summary>")[1].split("</details>")[0]
+    assert "brak odpowiedzi (miesięczny JPK)" not in zmiana
     assert tekst.count('name="wyczysc_nip"') == 2
     assert tekst.count('name="wyczysc_wylaczenia_art113"') == 2
     assert tekst.count("Podstawa przejścia (powrót z kwartalnych na miesięczne") == 2

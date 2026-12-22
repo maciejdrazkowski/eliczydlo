@@ -4410,7 +4410,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     print(
         f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
         f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
-        "Rozliczenia zakończonych miesięcy się nie zmieniają."
+        "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
