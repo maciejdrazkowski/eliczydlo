@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
@@ -930,7 +930,37 @@ def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | 
 def komunikat_kosztu_faktury(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> KomunikatKosztu:
-    """Komunikat kosztu dla jednej faktury zakupu.
+    """Komunikat kosztu dla jednej faktury zakupu: ocena zapłat i ostrzeżenie o zapłacie bez rachunku za fakturę
+    w walucie obcej (C038#9). Ostrzeżenie idzie w `tekst`, bo CLI, okno i strona pokazują po zapisie właśnie ten tekst."""
+    koszt = _ocena_zaplat(conn, faktura_zakupu_id)
+    ostrzezenie = _ostrzezenie_zaplaty_bez_rachunku(conn, faktura_zakupu_id)
+    if ostrzezenie is None:
+        return koszt
+    return replace(
+        koszt,
+        ostrzezenia=(*koszt.ostrzezenia, ostrzezenie),
+        tekst="\n".join((koszt.tekst, ostrzezenie)),
+    )
+
+
+def _ostrzezenie_zaplaty_bez_rachunku(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Zapłata bez rachunku za fakturę w walucie obcej: program nie liczy od niej różnicy kursowej, bo nie idzie
+    przez rachunek ani wyciąg, więc komunikat kosztu musi to powiedzieć. Dla faktury w złotych `None`."""
+    wiersz = conn.execute(
+        "SELECT waluta, EXISTS (SELECT 1 FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = faktura_zakupu.id) "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] == "PLN" or not wiersz[1]:
+        return None
+    return (
+        f"Zapłata bez rachunku za fakturę w walucie {wiersz[0]}: program nie liczy różnicy kursowej od tej zapłaty, "
+        "bo nie przechodzi przez rachunek ani wyciąg. Tę różnicę rozlicz poza programem (art. 24c ustawy o PIT)."
+    )
+
+
+def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> KomunikatKosztu:
+    """Ocena zapłat jednej faktury zakupu.
 
     Zapłaty to pozycje wyciągu przypięte przez dopasowanie
     (`wyciag_pozycja.faktura_zakupu_id`, kwota ujemna) oraz zapisy

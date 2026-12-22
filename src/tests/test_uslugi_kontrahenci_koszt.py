@@ -262,6 +262,44 @@ def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
     assert (zwolniony.wylaczenia, zwolniony.nieustalone, zwolniony.ostrzezenia) == ((), (), ())
 
 
+def test_gotowka_za_fakture_w_walucie_obcej_dostaje_ostrzezenie_o_roznicy(conn):
+    """C038#9: gotówka 20 000,00 zł za fakturę w EUR nie idzie przez rachunek ani wyciąg, więc program nie liczy
+    od niej różnicy kursowej. Komunikat kosztu tej faktury ma to powiedzieć, a zaraz po zapisie pokazują go CLI, okno i strona."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W1")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("gotowka EUR"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert len(wynik.ostrzezenia) == 1
+    assert wynik.ostrzezenia[0].startswith("Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej")
+    assert wynik.tekst.endswith(wynik.ostrzezenia[0])
+
+
+def test_gotowka_za_fakture_w_zlotych_nie_dostaje_ostrzezenia_o_walucie(conn):
+    """Faktura w PLN nie ma różnicy kursowej, więc gotówka za nią nie niesie ostrzeżenia o walucie."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W2")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("gotowka PLN"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.ostrzezenia == ()
+    assert "w walucie" not in wynik.tekst
+
+
 def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
     """Trzy faktury po 20 000 zł jednego dostawcy: zapłacona zostaje bez tytułu przelewu, pominięta znika,
     a nieopłacona ma tytuł i nie dostaje przelewu zbiorczego z zapłaconą."""
