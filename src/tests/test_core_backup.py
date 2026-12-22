@@ -129,7 +129,9 @@ def test_zrob_snapshot_tworzy_plik_z_danymi(cfg):
     assert "dziennik_zdarzen" in tabele
 
 
-def test_wyslij_do_celow_nieaktywny_cel_nic_nie_robi(cfg, tmp_path, monkeypatch):
+def test_wyslij_do_celow_nieaktywny_cel_odmawia_przed_rclone(cfg, tmp_path, monkeypatch):
+    """Brak aktywnego celu to odmowa z kodem, nie pusta lista: pusta lista
+    byłaby przyjęta przez wołającego jako udana wysyłka."""
     wywolania = []
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: wywolania.append(a) or None
@@ -137,9 +139,10 @@ def test_wyslij_do_celow_nieaktywny_cel_nic_nie_robi(cfg, tmp_path, monkeypatch)
     zrzut = tmp_path / "falszywy.db"
     zrzut.write_bytes(b"")
 
-    wynik = backup.wyslij_do_celow(cfg, zrzut)
+    with pytest.raises(BackupError) as blad:
+        backup.wyslij_do_celow(cfg, zrzut)
 
-    assert wynik == []
+    assert blad.value.kod == "backup.brak_aktywnego_celu"
     assert wywolania == []  # cel nieaktywny -> rclone w ogóle nie jest wołany
 
 

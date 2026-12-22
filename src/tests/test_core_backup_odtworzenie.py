@@ -122,6 +122,39 @@ def test_pusta_tabela_w_zrzucie_jest_rozbieznoscia(cfg, baza_z_ksiega, tmp_path)
     assert any("kpir_wpis" in r for r in wynik.rozbieznosci)
 
 
+def test_pusta_tabela_dekret_w_zrzucie_jest_rozbieznoscia(cfg, baza_z_ksiega, tmp_path):
+    """Księgi handlowe nie są w KPiR: zrzut bez dekretów przy dekretach w bazie
+    to księga do wyrzucenia, a wynik musi to powiedzieć. Zrzut robi się PRZED
+    dekretem, więc w kopii dekretów jest zero, a w bazie jeden."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+    from eliczydlo.ksiegi import osoba
+
+    zrzut = backup.zrob_snapshot(cfg, baza_z_ksiega)
+    conn = db.polacz(baza_z_ksiega)
+    try:
+        okres_id = ksiegi_model.otworz_okres(
+            conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+        )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+        conn.execute(
+            """
+            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis, status)
+            VALUES (?, 1, '2026-07-14', '2026-07-14', 'ręczny', 'roboczy')
+            """,
+            (okres_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    wynik = backup.probne_odtworzenie(
+        cfg, zrzut, tmp_path / "probne", sciezka_bazy=baza_z_ksiega
+    )
+    assert wynik.udane is False
+    assert wynik.liczby_wierszy["dekret"] == 0
+    assert any(r.startswith("dekret: w bazie 1 wierszy") for r in wynik.rozbieznosci)
+
+
 def test_dopisanie_wiersza_po_zrzucie_nie_jest_bledem(cfg, baza_z_ksiega, tmp_path):
     """Zrzut powstaje na żywej bazie, więc wpis dopisany po nim jest
     normalny. Rozstrzyga wyłącznie ZERO w zrzucie przy niepustej bazie —

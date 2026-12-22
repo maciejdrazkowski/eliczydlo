@@ -400,6 +400,13 @@ def wyslij_do_celow(
     wyslane: list[str] = []
 
     aktywne = [cel for cel in cele_backupu(cfg) if cel.aktywny]
+    # Pusta lista znaczyłaby „nic nie wysłano”, a wołający zapisałby to jako
+    # udaną wysyłkę. Brak aktywnego celu to odmowa, nie wynik.
+    if not aktywne:
+        raise BackupError(
+            "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać kopii.",
+            kod="backup.brak_aktywnego_celu",
+        )
     # Wszystkie aktywne cele sprawdzone PRZED pierwszą wysyłką: odmowa dla drugiego
     # celu nie może zostawić kopii w pierwszym.
     for cel in aktywne:
@@ -519,13 +526,21 @@ class WynikProbnegoOdtworzenia:
 #: odtworzeniu znaczyłby utratę księgi, a nie utratę danych roboczych.
 _TABELE_KONTROLNE = (
     "kpir_wpis",
+    "ryczalt_przychod",
+    "okres_obrotowy",
+    "konto",
+    "dekret",
+    "zapis",
+    "zamkniecie_okresu",
     "faktura_sprzedazy",
     "faktura_zakupu",
     "rejestr_vat_sprzedaz",
     "rejestr_vat_zakup",
     "srodek_trwaly",
+    "odpis_amortyzacyjny",
     "wplata",
     "zamkniecie_miesiaca",
+    "zamkniecie_roku",
 )
 
 
