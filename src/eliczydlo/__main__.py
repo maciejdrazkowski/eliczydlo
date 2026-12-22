@@ -18947,7 +18947,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--nabywca-rodzaj-id",
         default="nip",
         choices=["nip", "vat_ue", "nr_id", "brak_id"],
-        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: krajowy nabywca bez NIP (BrakID)",
+        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: nabywca bez identyfikatora (BrakID), krajowy albo spoza UE; NIP pusty",
     )
     wystaw_parser.add_argument(
         "--nabywca-rozlicza-podatek",
