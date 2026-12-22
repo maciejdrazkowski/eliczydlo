@@ -260,7 +260,10 @@ def test_zbycie_odplatne_bez_kwoty_i_bez_faktury_nic_nie_zapisuje(klient, konto,
         przychod="0,00",
         potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
     )
-    klient.post("/srodki-trwale/zbycie", data=dane)
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    # Odmowa domeny to 409 z treścią, a nie cisza: trasa istnieje i odrzuciła żądanie tym powodem.
+    assert odp.status_code == 409, odp.text
+    assert "Odpłatne zbycie bez przychodu" in odp.text
     assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM wylaczenie_ze_skladki") == 0
 
