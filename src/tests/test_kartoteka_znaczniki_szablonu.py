@@ -55,6 +55,11 @@ def _szablon(conn, **nadpisania):
         gv=False,
         gv_nip=None,
         gv_nazwa=None,
+        # Znaczniki usługi nie mają wartości domyślnych w usłudze, więc test podaje je wprost.
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
     parametry.update(nadpisania)
     return uslugi_kartoteka.dodaj_szablon(conn, kontekst=kontekst_testowy("szablon"), **parametry)

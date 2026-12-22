@@ -92,6 +92,14 @@ _POLECENIA_KPIR: tuple[tuple[str, ...], ...] = (
     ("kpir", "reprezentacja", "--faktura-id", "1"),
     ("kpir", "reguly-zakupu", "lista"),
     ("kpir", "natura", "--wpis", "1", "--kwota", "0"),
+    ("kpir", "remanent-miesieczny", "--rok", "2027", "--miesiac", "2027-01", "--wartosc", "0"),
+    ("kpir", "remanent-miesieczny-wycofaj", "--miesiac", "2027-01", "--potwierdzam"),
+    ("srodki-trwale", "odpis-storno", "--id", "1", "--miesiac", "2027-02"),
+    ("srodki-trwale", "wpisy-zbycia"),
+    ("srodki-trwale", "nie-srodek", "--faktura-id", "1", "--uzasadnienie", "towar handlowy"),
+    ("ryczalt", "ewidencja", "--rok", "2027"),
+    ("ryczalt", "jpk-ewp", "--od", "2027-01-01", "--do", "2027-01-31"),
+    ("ryczalt", "pit28", "--rok", "2027"),
     ("podatki", "pit36l-xml", "--rok", "2027"),
     ("podatki", "pit36-xml", "--rok", "2027"),
 )
@@ -124,6 +132,11 @@ _POLECENIA_KSIEGI: tuple[tuple[str, ...], ...] = (
     ("ksiegi", "podpis", "--okres", "1", "--podpisal", "Testowy Prezes", "--dzien", "2028-03-15"),
     ("ksiegi", "osoba", "pokaz"),
     ("ksiegi", "wydruk-dziennika", "--okres", "1"),
+    ("ksiegi", "status-roku", "--okres", "1", "--kategoria", "mikro", "--osoba", "Testowy Kierownik",
+     "--dzien", "2028-01-20"),
+    ("ksiegi", "wycena", "zobowiazania", "--okres", "1"),
+    ("ksiegi", "wycena", "lista", "--okres", "1"),
+    ("ksiegi", "wycena", "cofnij", "--wycena", "1"),
 )
 
 

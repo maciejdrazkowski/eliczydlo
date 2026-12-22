@@ -90,7 +90,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 **Faktury i KSeF**
 
 - Offline24 w kreatorze z dniem dosyłki oraz dosyłka w oknie i na stronie.
-- Ponowienie wysyłki szkicu, którego próba nie zostawiła wyniku (`faktury ponow-wysylke --id N` albo „Ponów wysyłkę…” w oknie). Idzie ta sama treść do tego samego środowiska, więc druga faktura nie powstaje. Szkic, który nie doszedł do KSeF i nie da się go ponowić, zamyka `faktury zamknij-szkic`.
+- Ponowienie wysyłki szkicu, którego próba nie zostawiła wyniku (`faktury ponow-wysylke --id N` albo „Ponów wysyłkę…” w oknie). Idzie ta sama treść do tego samego środowiska, więc druga faktura nie powstaje. Zaliczka ZAL w spółce wymaga przy tym formy zapłaty. Szkic, który nie doszedł do KSeF i nie da się go ponowić, zamyka `faktury zamknij-szkic`.
 - Nowe rodzaje i tryby: faktury zaliczkowe (ZAL) i rozliczeniowe (ROZ) z korektami, faktura do paragonu (FP), korekta na ekranie „Korekta faktury”, faktury w walucie obcej.
 - Faktury cykliczne, kartoteka pozycji i plan „podobnej” faktury w oknie i na stronie. GTU, TP i usługa budowlana nie mają wartości domyślnej.
 - Faktury VAT RR od rolnika ryczałtowego: rejestr rolników, wystawienie do 7. dnia od nabycia z klasą albo jakością produktu, korekta, zapłata ze zwrotem 7 % i wydruk.

@@ -510,7 +510,7 @@ def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, mo
     assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 0
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 0
     assert _salda_syntetyczne(conn) == {"130": 61500, "201": -50000, "221": -11500}
-    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DOSTAWA)
+    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DOSTAWA, konto_syntetyczne="200")
     assert zgodnosc.saldo_ksiegi == zgodnosc.suma_rozrachunkow == Decimal("0")
 
 

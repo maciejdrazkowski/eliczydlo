@@ -31,11 +31,12 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from tests.conftest import REPO_ROOT, oznacz_podmiot
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 
 KONIEC = date(2027, 9, 30)
 XSD_JPK_V7M = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"

@@ -336,6 +336,16 @@ def _wyjasnij_tylko_kpir(
     if przesuniecie is not None:
         wyjasnienia.append(przesuniecie)
         return kpir
+    if f.wywoz:
+        # Wiersz jest w rejestrze VAT, tylko dostawa nie weszła do pliku: ponowne zasilenie rejestru nic by nie dało.
+        _niewyjasniona(
+            wyjasnienia,
+            niewyjasnione,
+            f"faktura {f.numer} (WDT/eksport): KPiR {kpir} zł za {okres}, jest w rejestrze VAT, ale nie wchodzi do JPK "
+            "za ten okres ani za pięć następnych miesięcy. Sprawdź dowód wywozu, stawkę krajową i częstotliwość JPK "
+            "w kartotece VAT — NIEWYJAŚNIONA.",
+        )
+        return Decimal("0")
     _niewyjasniona(
         wyjasnienia,
         niewyjasnione,
@@ -491,7 +501,8 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     # Strona JPK to ewidencja `zbierz` za okres. Wiersz bez kwot K nie wchodzi do pliku (SME), a FP jest poza
     # sumami deklaracji (`DaneOkresuJPK._sprzedaz_w_deklaracji`), więc tu też odpada, ale raport ją nazywa.
     # `z_nadwyzka=False`: uzgodnienie czyta tylko sprzedaż, więc brak deklaracji za poprzedni miesiąc (P_39) go nie dotyczy.
-    ewidencja = jpk_dane.zbierz(conn, okres, z_nadwyzka=False).sprzedaz
+    dane_jpk = jpk_dane.zbierz(conn, okres, z_nadwyzka=False)
+    ewidencja = dane_jpk.sprzedaz
     fp_numery = list(dict.fromkeys(w.dowod_sprzedazy for w in ewidencja if w.typ_dokumentu == "FP"))
     wiersze = [w for w in ewidencja if w.kwoty and w.typ_dokumentu != "FP"]
     suma_jpk = sum((_netto_jpk(w) for w in wiersze), Decimal("0"))
@@ -501,6 +512,9 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     suma_wyjasniona = Decimal("0")
     jpk_na_fakture: dict[int, Decimal] = {}
     raporty_kasy: list[WierszSprzedazy] = []
+    # Dostawa z odmową nie stoi w ewidencji, a pliku JPK za okres nie da się utworzyć, więc raport nie jest zgodny.
+    for odmowa in dane_jpk.odmowy_pozycji:
+        _niewyjasniona(wyjasnienia, niewyjasnione, f"poza JPK za {okres}: {odmowa}")
     for w in wiersze:
         netto = _netto_jpk(w)
         if w.faktura_sprzedazy_id is not None:

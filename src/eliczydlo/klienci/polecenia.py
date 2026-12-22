@@ -157,7 +157,6 @@ from eliczydlo.faktury.wystaw import (
     TrybWystawienia,
     WynikPonowienia,
 )
-from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -536,7 +535,7 @@ def podsumowanie_ponowienia(
     """Odczyt przed ponowieniem: numer, środowisko próby i data P_1 z zapisanej treści, z ostrzeżeniem o dacie. Okno i strona
     czytają go przez wątek roboczy, a CLI `faktury ponow-wysylke` tą samą funkcją, więc potwierdzenie pokazuje to samo co
     wysyłka. Odczyt nic nie zapisuje; `kontekst` jest tu tylko dla spójności sygnatury z resztą adapterów."""
-    return faktury_wystaw.podsumowanie_ponowienia(conn, faktura_id, dzisiaj=zegar.teraz().date())
+    return uslugi_faktury.podsumowanie_ponowienia(cfg, conn, faktura_id, dzisiaj=zegar.teraz().date())
 
 
 def dokoncz_ksiegowanie(
@@ -548,6 +547,7 @@ def dokoncz_ksiegowanie(
     termin: date | None = None,
     gtu: frozenset[str] | None = None,
     tp: bool | None = None,
+    forma_zaplaty: str | None = None,
 ) -> WynikDokonczenia | WynikDokonczeniaDekretacji:
     """WYJĄTEK 2 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu).
@@ -564,7 +564,10 @@ def dokoncz_ksiegowanie(
     nie zakłada rozrachunku i nie ma gdzie zapisać terminu.
 
     `gtu` i `tp` to oznaczenia dla rejestru VAT. Faktura z zapisanymi oznaczeniami bierze zapisane,
-    a podane inne są odmową. Faktura bez zapisanych oznaczeń wymaga podania obu (`None` to brak podania)."""
+    a podane inne są odmową. Faktura bez zapisanych oznaczeń wymaga podania obu (`None` to brak podania).
+
+    `forma_zaplaty` dotyczy WYŁĄCZNIE toru ksiąg i tylko ZAL: dekret zaliczki zapisuje wpłatę na konto tej formy.
+    Na KPiR i przy innych fakturach jest ignorowana, jak przy wystawieniu."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
             cfg,
@@ -574,6 +577,7 @@ def dokoncz_ksiegowanie(
             termin=uslugi_ksiegi_dokumenty.wymagaj_terminu_platnosci(termin),
             gtu=gtu,
             tp=tp,
+            forma_zaplaty=(forma_zaplaty or "").strip() or None,
         )
     return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst, gtu=gtu, tp=tp)
 
@@ -777,12 +781,20 @@ def ponow_wysylke_zapisanej(
     faktura_id: int,
     *,
     kontekst: Kontekst,
+    forma_zaplaty: str | None = None,
     http: httpx.Client | None = None,
 ) -> WynikPonowienia:
     """Wysyła szkic, którego próba nie miała wyniku, dokładnie tą treścią, którą wysłano wtedy
     (`faktury.wystaw.ponow_wysylke_zapisanej`). Ta sama funkcja dla wiersza poleceń, okna i strony; bez danych
     z formularza, więc nic po stronie wołającego nie zmienia treści."""
-    return uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst, http=http)
+    return uslugi_faktury.ponow_wysylke_zapisanej(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst,
+        forma_zaplaty=(forma_zaplaty or "").strip() or None,
+        http=http,
+    )
 
 
 def wystaw_fakture(

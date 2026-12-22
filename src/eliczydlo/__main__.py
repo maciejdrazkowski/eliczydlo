@@ -3003,15 +3003,12 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
         elif polecenie == "mk":
-            if args.mk_polecenie != "uzupelnij":
-                print("Podaj polecenie: uzupelnij.")
-                return 2
-            if args.faktura_zakup is None:
+            if args.mk_polecenie == "uzupelnij" and args.faktura_zakup is None:
                 for zdanie in polecenia.zdania_zakupow_bez_mk_vat(
                     cfg, conn, kontekst=_kontekst(cfg, "korekty-vat mk: lista")
                 ):
                     print(zdanie)
-            else:
+            elif args.mk_polecenie == "uzupelnij":
                 print(
                     polecenia.uzupelnij_mk_zakupu_vat(
                         cfg,
@@ -3020,6 +3017,9 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                         kontekst=_kontekst(cfg, "korekty-vat mk uzupelnij"),
                     )
                 )
+            else:
+                print("Podaj polecenie: uzupelnij.")
+                return 2
         elif polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(
@@ -7543,7 +7543,11 @@ def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
         return 1
     try:
         wynik = klienci_polecenia.ponow_wysylke_zapisanej(
-            cfg, conn, args.id, kontekst=_kontekst(cfg, f"faktury ponow-wysylke {args.id}")
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, f"faktury ponow-wysylke {args.id}"),
+            forma_zaplaty=args.forma_zaplaty,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7564,9 +7568,11 @@ def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
         termin = faktury_odtworz.termin_platnosci_z_xml(conn, wynik.faktura_id)
         termin_txt = f" --termin {termin.isoformat()}" if termin is not None else " --termin RRRR-MM-DD"
     conn.close()
+    # Forma idzie do dokończenia tylko tam, gdzie usługa ją wymaga (ZAL w spółce): inaczej dokończenie odmówi.
+    forma_txt = f" --forma-zaplaty {args.forma_zaplaty}" if podsumowanie.forma_zaplaty_wymagana else ""
     print(
         f"  księgowanie domknij: `python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {wynik.faktura_id}"
-        f"{termin_txt}`."
+        f"{termin_txt}{forma_txt}`."
     )
     if wynik.plan_do_wznowienia is not None:
         print(
@@ -8202,6 +8208,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
             termin=termin,
             gtu=gtu,
             tp=args.tp,
+            forma_zaplaty=args.forma_zaplaty,
         )
     except (FakturyError, KsiegiError, VatJpkError) as e:
         print(str(e))
@@ -22970,10 +22977,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ponow_parser = faktury_sub.add_parser(
         "ponow-wysylke",
         help=(
-            "wyślij szkic po próbie bez wyniku dokładnie tą treścią, którą wysłano wtedy (bez formularza)"
+            "wyślij szkic po próbie bez wyniku dokładnie tą treścią, którą wysłano wtedy; "
+            "zaliczka ZAL w spółce wymaga --forma-zaplaty"
         ),
     )
     ponow_parser.add_argument("--id", required=True, type=int, help="id szkicu faktury sprzedaży")
+    ponow_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help=(
+            "faktura ZAL w spółce wymaga formy: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, "
+            "mpp: VAT na 131, reszta na 130); bez znaczenia dla KPiR i innych faktur"
+        ),
+    )
     ponow_parser.add_argument(
         "--potwierdzam-srodowisko",
         dest="potwierdzam_srodowisko",
@@ -23817,6 +23832,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "termin płatności dla rozrachunku — WYMAGANY, gdy podmiot prowadzi "
             "księgi rachunkowe (dekret go potrzebuje, a program go nie zgaduje); "
             "bez znaczenia dla podmiotu na KPiR"
+        ),
+    )
+    dokoncz_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help=(
+            "faktura ZAL w spółce wymaga formy: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, "
+            "mpp: VAT na 131, reszta na 130); bez znaczenia dla KPiR i innych faktur"
         ),
     )
 
@@ -27285,7 +27307,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_podstawa_chorobowa = place_lista_sub.add_parser(
         "podstawa-chorobowa",
-        help="wpisz podstawę chorobową pozycji zatwierdzonej listy bez zapisanej podstawy (sprzed migracji 0476), gdy limit 250 % "
+        help="wpisz podstawę chorobową pozycji zatwierdzonej listy bez zapisanej podstawy (sprzed migracji 0476), gdy limit 250 %% "
         "przekroczono; sprawdza ją ze składką zapisaną przy pozycji",
     )
     place_lista_podstawa_chorobowa.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
@@ -29369,7 +29391,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.rr_polecenie in ("wystaw", "zaplac", "cofnij-zaplate", "korekta", "rozlicz-korekte", "lista", "pdf"):
             return _polecenie_rr(args)
 
-    if args.polecenie == "ryczalt":
+    if args.polecenie == "ryczalt" and args.ryczalt_polecenie is not None:
+        # Ewidencję przychodów prowadzi też spółka cywilna, a spółka z księgami handlowymi nie: bez bramy odczyt
+        # odpowiadałby jej „Brak przychodów” zamiast odmówić.
+        odmowa = _brama_ksiege_kpir(args)
+        if odmowa is not None:
+            return odmowa
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
             return _polecenie_ryczalt_dodaj(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "skoryguj":

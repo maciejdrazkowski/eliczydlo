@@ -5685,9 +5685,8 @@ def _pozycje_zaplat_zakupow(
                     waga="Wysoki",
                     tytul="Rachunek dostawcy inny niż przy wcześniejszych płatnościach",
                     zdanie=(
-                        f"{wspolne} różni się od rachunku "
-                        f"{o.rachunek_poprzedni}, na który ostatnio szła "
-                        "płatność temu samemu sprzedawcy. Zmiana rachunku "
+                        f"{wspolne} nie jest żadnym z rachunków, na które "
+                        f"szły wcześniejsze płatności temu samemu sprzedawcy: {o.rachunek_poprzedni}. Zmiana rachunku "
                         "bywa prawdziwa (nowe konto), ale to także typowy "
                         "sposób oszustwa na faktury. Potwierdź numer z "
                         "dostawcą inną drogą, niż przyszła faktura."

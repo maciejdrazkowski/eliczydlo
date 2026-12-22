@@ -19,7 +19,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import oss as uslugi_oss
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
 
 _OKRES = "2026-10"
@@ -30,6 +30,9 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Bez profilu VAT metoda JPK za miesiąc jest nieznana (reguła 5), a WDT z dowodem nie wchodzi do pliku.
+    # Testy liczą JPK miesięczny, jak w opisach przy każdym teście (termin za październik to 25.11).
+    oznacz_profil_vat(polaczenie)
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -644,6 +647,35 @@ def test_wdt_bez_dowodu_wykazane_w_pozniejszym_okresie_wyjasnione_w_obu_miesiaca
     listopad = uzgodnienie.uzgodnij(conn, "2026-11")
     assert listopad.suma_jpk_netto_sprzedaz == Decimal("1000.00")
     assert listopad.zgodne is True
+
+
+def test_wdt_bez_stawki_krajowej_pokazuje_odmowe_jpk_i_nie_jest_zgodne(conn):
+    """Ręcznie: WDT 1000,00 zł netto z 15.09.2026, bez dowodu wywozu i bez wpisanej stawki krajowej. Wrzesień: KPiR
+    1000,00 zł, JPK 0,00 zł, niewyjaśnione 1000,00 zł, a wiersz w rejestrze VAT jest. Listopad: KPiR 0,00 zł, JPK
+    0,00 zł, różnica 0,00 zł, ale plik JPK odmawia tej dostawy, więc raport podaje odmowę i nie mówi „zgodne”."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/4", data="2026-09-15", pozycje=(("0 WDT", "1000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
+
+    wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
+    assert wrzesien.roznica_niewyjasniona == Decimal("1000.00")
+    assert any("FV/2026/4" in linia and "jest w rejestrze VAT" in linia for linia in wrzesien.niewyjasnione)
+    assert not any("BRAK w rejestrze VAT" in linia for linia in wrzesien.wyjasnienia)
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert listopad.roznica_niewyjasniona == Decimal("0")
+    assert any(
+        linia.startswith("poza JPK za 2026-11: ") and "FV/2026/4" in linia for linia in listopad.niewyjasnione
+    )
+    assert listopad.zgodne is False
 
 
 def test_dwa_znoszace_sie_braki_nie_daja_zgodnosci(conn):

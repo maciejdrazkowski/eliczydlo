@@ -1878,8 +1878,20 @@ def test_strona_spolki_bez_metody_nieznanej_wskazuje_kartoteke_spolki(
 def test_jdg_bez_metody_nieznanej_wskazuje_profil_podatkowy(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """JDG bez profilu obejmującego okres: strona wskazuje profil podatkowy, nie kartotekę spółki."""
+    """JDG z profilem czynnym dopiero od 15 września: za wrzesień metoda jest nieznana, bo 1-14 września nie ma
+    profilu. Strona wskazuje profil podatkowy, nie kartotekę spółki. Bez żadnego profilu status bierze się
+    z configu, a tam firma jest niezarejestrowana, więc strona mówi „VAT nie dotyczy”, a nie „metoda nieznana”."""
     zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 9, 15),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     _nadwyzka_zero(baza_ksiegowa, ustawienia)
 
     tekst = html.unescape(klient.get(f"/vat-jpk?okres={OKRES}").text)

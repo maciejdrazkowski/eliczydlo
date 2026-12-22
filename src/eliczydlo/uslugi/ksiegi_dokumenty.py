@@ -293,18 +293,24 @@ FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
 FORMA_ZAPLATY_MPP = "mpp"
 
 
+def forma_zaplaty_zaliczki_wymagana(cfg: Konfiguracja, seria: str) -> bool:
+    """Forma zapłaty dotyczy tylko faktury ZAL w księgach spółki. Okno, strona i CLI pytają o to tą funkcją, a nie
+    o formę prawną, więc żaden klient nie dostaje własnego rozgałęzienia."""
+    return seria == "ZAL" and prowadzi_ksiegi_handlowe(cfg)
+
+
 def konta_i_schemat_wplaty_zaliczki(forma: str | None) -> tuple[dict[str, str], str]:
-    """Konta i schemat wpłaty zaliczki dla formy zapłaty. Woła to wystawienie ZAL i ręczne dekretowanie ZAL,
-    więc forma i odmowa są jedne."""
+    """Konta i schemat wpłaty zaliczki dla formy zapłaty. Woła to wystawienie ZAL, ponowienie wysyłki ZAL,
+    dokończenie dekretacji i ręczne dekretowanie ZAL, więc forma i odmowa są jedne."""
     if forma == FORMA_ZAPLATY_MPP:
         return {}, "zaliczka_wplata_mpp"
     if forma is None or forma not in FORMY_ZAPLATY_ZALICZKI:
         raise FakturyError(
             "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
             "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta. "
-            "CO ZROBIĆ: podaj formę zapłaty. Przy dokończeniu księgowania najpierw zadekretuj fakturę z formą "
-            "(`ksiegi dekret sprzedaz --forma-zaplaty` albo „Zadekretuj” w oknie i na stronie), potem ponów "
-            "dokończenie.",
+            "CO ZROBIĆ: podaj formę zapłaty `--forma-zaplaty rachunek|kasa|mpp` w poleceniu: "
+            "`faktury zaliczka`, `faktury ponow-wysylke --id N` albo `faktury dokoncz-ksiegowanie --faktura N "
+            "--termin RRRR-MM-DD` (N to id faktury). W oknie i na stronie wybierz ją w polu „Forma zapłaty zaliczki”.",
             kod="faktury.forma_zaplaty_brak",
         )
     return {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}, "zaliczka_wplata"
@@ -762,6 +768,7 @@ def dokoncz_dekretacje(
     termin: date,
     gtu: frozenset[str] | None = None,
     tp: bool | None = None,
+    forma_zaplaty: str | None = None,
 ) -> WynikDokonczeniaDekretacji:
     """Domknięcie trybu awarii nr 2 w torze ksiąg rachunkowych — BEZ
     ponownej wysyłki. Lustro `uslugi.faktury.dokoncz_ksiegowanie`, nad
@@ -770,6 +777,9 @@ def dokoncz_dekretacje(
     `termin` jest argumentem OBOWIĄZKOWYM z tego samego powodu, co w
     `zadekretuj_fakture_sprzedazy`: nie jest faktem księgowym, więc
     program go nie zgaduje (reguła 5).
+
+    `forma_zaplaty` jest potrzebna tylko wtedy, gdy ten krok zakłada dekret zaliczki (ZAL) w księgach spółki:
+    wpłata idzie na konto tej formy, tak jak przy wystawieniu i ponowieniu. Bez niej ZAL odmawia.
 
     Okres zamknięty kończy się odmową `ksiegi.okres_zamkniety` z
     wnętrza `zadekretuj_fakture_sprzedazy` — bez własnego tłumaczenia
@@ -835,6 +845,7 @@ def dokoncz_dekretacje(
                     kontekst=kontekst,
                     faktura_id=faktura_id,
                     termin=termin,
+                    forma_zaplaty=forma_zaplaty,
                 )
                 dekret_id = wynik_dekretacji.dekret_id
             if faktura.brak_rejestru_vat:
@@ -953,6 +964,7 @@ def wiersze_roku_z_brakami_w_ksiegach(
                 z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
             ),
             ponowienie_mozliwe=w.ponowienie_mozliwe and w.seria != "FK",
+            forma_zaplaty_wymagana=forma_zaplaty_zaliczki_wymagana(cfg, w.seria),
         )
         for w in wiersze
     )
