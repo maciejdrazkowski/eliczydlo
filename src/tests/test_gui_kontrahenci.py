@@ -1159,6 +1159,27 @@ def test_przycisk_dodaj_kontrahenta_jest_w_ukladzie_ekranu(qtbot, watek_gotowy):
     assert ekran._przycisk_dodaj.isVisibleTo(ekran)
 
 
+def test_blad_dodania_kontrahenta_odblokowuje_przyciski(qtbot, watek_gotowy, monkeypatch):
+    """NIP z dziewięcioma cyframi odrzuca usługa. Po błędzie przyciski mają wrócić do stanu aktywnego,
+    bo `_ustaw_zajety(True)` wyłączył je przy zleceniu. Bez zdjęcia zajętości dla `_POL_DODAJ` zostają wyłączone."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: ekran._model.rowCount() == 0 and not ekran._zaslona.isVisible(), timeout=5000)
+
+    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_DodajKontrahentaDialog, "nip", lambda self: "111222334")
+    monkeypatch.setattr(_DodajKontrahentaDialog, "nazwa", lambda self: "Kontrahent z błędnym NIP")
+    monkeypatch.setattr(_DodajKontrahentaDialog, "adres", lambda self: "ul. Testowa 2")
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda *a, **kw: None)
+
+    ekran._dodaj_kontrahenta()
+
+    qtbot.waitUntil(lambda: ekran._przycisk_odswiez.isEnabled(), timeout=5000)
+    assert ekran._przycisk_dodaj.isEnabled()
+    assert ekran._przycisk_sprawdz.isEnabled()
+
+
 def test_sprawdz_gus_testowy_nie_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     """DOWÓD BRAKU ZAPISU: okno domyślnie działa na środowisku testowym GUS, więc
     wynik nie trafia do `kontrahenci_cache`, czytany świeżym połączeniem."""

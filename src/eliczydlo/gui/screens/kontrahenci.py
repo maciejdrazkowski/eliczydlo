@@ -654,6 +654,7 @@ class EkranKontrahenci(QWidget):
             _POL_IDENTYFIKATOR_ZBIORCZY,
             _POL_SPRAWDZ_GUS,
             _POL_SPRAWDZ_VIES,
+            _POL_DODAJ,
         ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
