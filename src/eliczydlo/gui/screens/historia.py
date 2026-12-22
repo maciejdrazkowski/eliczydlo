@@ -94,8 +94,9 @@ _KOLUMNY = ("Data", "Operacja", "Encja", "Status", "Źródło")
 WSZYSTKIE = "Wszystkie"
 
 #: Szerokość zamkniętej listy filtru w znakach. Domyślnie `QComboBox` żąda miejsca na najdłuższą pozycję, a pozycje
-#: pochodzą z dziennika: opis zlecenia z okna rozpychał całe okno do 1518 px.
-_ZNAKI_FILTRU = 8
+#: pochodzą z dziennika: opis zlecenia z okna rozpychał całe okno do 1518 px. Qt liczy znak jako literę X i dokłada
+#: miejsce na ikonę, więc już 8 znaków to więcej niż „Wszystkie” i pięć list nie mieści się w oknie 1180 px.
+_ZNAKI_FILTRU = 4
 
 #: Operacje dziennika, które zostawia wykonawca na serwerze przy zleceniach z
 #: okna pracującego na kopii (rezerwacja `command_id` przed zapisem i
