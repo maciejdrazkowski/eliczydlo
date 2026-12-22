@@ -124,7 +124,7 @@ def dwie_formy(tmp_path, _rejestr_podmiotow_pod_tmp):
     return jdg, spolka
 
 
-def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
+def _zasiej_sprawozdanie(sciezka_bazy: Path) -> int:
     """Ten sam scenariusz, co fixture `spolka` w
     `test_ksiegi_sprawozdanie.py`: okres, wzorcowy plan kont, polityka
     (załącznik nr 5, wariant porównawczy), bilans otwarcia i trzy
@@ -210,6 +210,7 @@ def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
         )
     finally:
         conn.close()
+    return okres_id
 
 
 def _okno(qtbot, pomost_zadan, wynik) -> tuple[OknoGlowne, WatekBazy]:
@@ -628,13 +629,19 @@ def test_zmiana_okresu_czysci_kurs_tabele_i_wynik(qtbot, dwie_formy, pomost_zada
     MUTACJA-DOWOD: usunięcie `self._kurs_eur.clear()` albo `self._wyczysc_wynik()` z `_okres_zmieniony` czerwieni
     asercje po `setCurrentIndex`."""
     _jdg, spolka = dwie_formy
-    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    okres_2027 = _zasiej_sprawozdanie(spolka.sciezka_bazy)
     # Drugi okres (2028) dopisujemy PO zasiewie. Bilans otwarcia jest tylko w okresie pierwszym (2027), a okres
     # wcześniejszy po bilansie jest odmową (`ksiegi.okres_przed_bilansem_otwarcia`), więc 2026 przed 2027 się nie
     # da. Okres 2028 dostaje własne zatrudnienie i sprzedaż: RZiS bez ruchów jest pusty (zera się odfiltrowują),
     # a ekran po pierwszym odczycie wybiera najnowszy okres, więc 2028 zostaje wybrany z danymi, 2027 jest drugi.
     conn = db.polacz(spolka.sciezka_bazy)
     try:
+        # Sprawozdanie 2028 odmawia, gdy poprzedni okres nie jest zamknięty, a jego wynik nie jest przeniesiony
+        # na 860 (`ksiegi.poprzedni_okres_niezamkniety`). Okres 2027 zamykamy więc przed otwarciem drugiego, tak
+        # jak zamyka się rok w prawdziwej księdze. Reguła odmowy zostaje bez zmian.
+        uslugi_ksiegi.zamknij_okres(
+            conn, kontekst=kontekst_testowy(reason="zamkniecie 2027", nip=NIP_SPOLKA), okres_id=okres_2027
+        )
         kontekst = kontekst_testowy(reason="drugi okres", nip=NIP_SPOLKA)
         okres_2028 = uslugi_ksiegi.otworz_okres_obrotowy(
             conn, kontekst=kontekst, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31)

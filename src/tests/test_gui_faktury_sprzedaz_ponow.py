@@ -276,7 +276,10 @@ def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_pon
     ):
         ekran._ponow_wysylke()
 
-    assert [a[1] for a, _ in wyslane] == [ekran_modul._POL_PODSUMOWANIE_PONOW, ekran_modul._POL_PONOW], "najpierw odczyt, potem wysyłka"
+    # Po odebraniu wyniku wysyłki okno czyta listę od nowa (`_wynik_gotowy`, `_POL_PONOW`), więc te zlecenia
+    # leżą poza regułą. Reguła: odczyt podsumowania przed dokładnie jedną wysyłką.
+    odczyty_i_wysylki = [a[1] for a, _ in wyslane if a[1] in (ekran_modul._POL_PODSUMOWANIE_PONOW, ekran_modul._POL_PONOW)]
+    assert odczyty_i_wysylki == [ekran_modul._POL_PODSUMOWANIE_PONOW, ekran_modul._POL_PONOW], "najpierw odczyt, potem wysyłka"
     assert len(zapisane) == 2
     assert zapisane[1] == zapisane[0], "okno wysyła bajt w bajt ten sam XML co pierwsza próba"
     conn = db.polacz(sciezka_bazy)
