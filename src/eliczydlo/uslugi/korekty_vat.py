@@ -1909,7 +1909,7 @@ def _zakup_zle_dlugi(
     )
     kandydaci = conn.execute(
         "SELECT r.*, f.brutto AS brutto_faktury, f.data_wystawienia AS data_wystawienia_faktury, "
-        "f.art17_dostawa FROM rejestr_vat_zakup r "
+        "f.art17_dostawa, f.waluta AS waluta_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
         "AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
@@ -1946,7 +1946,7 @@ def _zakup_zle_dlugi(
         except _BrakXmlZakupuError as blad:
             # Bez XML program nie zna terminu i nie liczy K_46. Pozycja idzie do wyjaśnień, a JPK się składa,
             # chyba że 90 dni nie mogło upłynąć w tym okresie, faktura jest odwrotnym obciążeniem albo już zapłacona.
-            if _brak_xml_pomijany(conn, r, okres):
+            if _brak_xml_pomijany(conn, r, okres, kor):
                 continue
             wyjasnienia.append(
                 WyjasnienieKorekty(
@@ -2051,7 +2051,7 @@ def _koniec_okresu_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
     return _koniec_miesiaca(_koniec_kwartalu(okres) if kwartalny else okres)
 
 
-def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str) -> bool:
+def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str, kor: list[sqlite3.Row]) -> bool:
     """Czy faktura zakupu bez XML nie daje w `okres` pozycji `brak_xml`.
 
     Termin płatności nie jest wcześniejszy niż faktura, więc 90 dni od terminu nie może się skończyć przed
@@ -2060,12 +2060,19 @@ def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str) -> 
       `rejestr_vat_import_uslug`): dla nich pozycja z terminu płatności nie powstaje;
     - okres, którego koniec jest przed wystawieniem plus 90 dni;
     - faktura zapłacona w całości według ewidencji, z ostatnią zapłatą nie później niż w dniu wystawienia plus
-      90 dni (art. 89b ust. 1a). Zapłata późniejsza albo częściowa pozycji nie usuwa.
+      90 dni (art. 89b ust. 1a), liczona od brutto po korektach na minus (`kor`, art. 89b ust. 1). Zapłata późniejsza
+      albo częściowa pozycji nie usuwa.
+    - VAT RR (`dokument_zakupu = 'VAT_RR'`): odliczenie dopiero po zapłacie (art. 116 ust. 6 ustawy o VAT), więc
+      termin i 90 dni nie rodzą pozycji.
+    Faktura w walucie obcej nie jest porównywana: zapłaty (wyciąg, gotówka, ręczne) są w złotych, a brutto w walucie,
+      więc pozycja zostaje.
 
     Data wystawienia jest zawsze znana (`faktura_zakupu.data_wystawienia` jest NOT NULL). Gdy metody JPK nie da się
     ustalić z profilu, koniec okresu jest nieznany i pozycja zostaje: program nie zgaduje."""
     faktura_id = int(r["faktura_zakupu_id"])
     if r["art17_dostawa"] == 1:
+        return True
+    if r["dokument_zakupu"] == "VAT_RR":
         return True
     if conn.execute(
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_id,)
@@ -2075,11 +2082,15 @@ def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str) -> 
     koniec = _koniec_okresu_jpk(conn, okres)
     if koniec is not None and koniec < dzien_90:
         return True
+    if r["waluta_faktury"] != "PLN":
+        return False
     zaplaty = podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_id)
     if not zaplaty:
         return False
     zaplacone = sum((kwota for _, kwota in zaplaty), _ZERO)
-    return zaplacone >= _dec(r["brutto_faktury"]) and max(data for data, _ in zaplaty) <= dzien_90
+    # Korekta na minus zmniejsza brutto faktury pierwotnej (art. 89b), więc porównuje się z kwotą po korektach.
+    brutto_po_korektach = _dec(r["brutto_faktury"]) + sum((_dec(k["brutto_faktury"]) for k in kor), _ZERO)
+    return zaplacone >= brutto_po_korektach and max(data for data, _ in zaplaty) <= dzien_90
 
 
 class _BrakXmlZakupuError(ValueError):

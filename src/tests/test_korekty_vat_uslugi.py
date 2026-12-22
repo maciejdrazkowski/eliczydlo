@@ -2911,3 +2911,44 @@ def test_popraw_oddanie_z_ewidencja_zmiana_przed_przyjeciem_odmawia_bez_poleceni
     assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()) == (2025, 3)
+
+
+def test_brak_xml_vat_rr_nie_daje_pozycji(conn):
+    # VAT RR odlicza się dopiero przy zapłacie (art. 116 ust. 6 ustawy o VAT), więc 90 dni od terminu nie rodzi pozycji
+    # brak_xml. Faktura bez XML i bez zapłaty, okres 2026-12, po 90 dniach od wystawienia 05.08.2026 (03.11.2026).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE rejestr_vat_zakup SET dokument_zakupu = 'VAT_RR' WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
+    assert not any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)
+
+
+def test_brak_xml_faktura_z_korekta_na_minus_zaplacona_po_korekcie_nie_daje_pozycji(conn, tmp_path):
+    # Faktura 1230 zł brutto (netto 1000, VAT 230) bez pliku XML, korekta na minus -123 zł wskazuje jej numer KSeF.
+    # Brutto po korekcie: 1230 - 123 = 1107 zł. Zapłacone 1107 zł 15.10.2026, w terminie do 03.11.2026. Porownanie z 1230 zł
+    # zostawiało pozycję brak_xml, a po korekcie jej nie ma.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, nr_ksef=_NR_KSEF_PIERWOTNEJ, netto="1000.00", vat="230.00", data="2026-08-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    _kor_zakupu_z_xml(conn, tmp_path, data="2026-12-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ)
+    _zaplata_gotowka(conn, faktura, "2026-10-15", "1107.00")
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
+    assert not any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)
+
+
+def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata(conn):
+    # Brutto 1230 w walucie obcej, zapłata 1230 zł z gotówki. Zapłaty są w złotych, a brutto w walucie, więc
+    # porównania w jednej walucie nie ma i pozycja brak_xml zostaje (w terminie, po 90 dniach od wystawienia).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura,))
+    conn.commit()
+    _zaplata_gotowka(conn, faktura, "2026-10-15", "1230.00")
+
+    wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2026-12")
+    assert any(w.rodzaj == "brak_xml" and w.faktura_id == faktura for w in wyjasnienia)
