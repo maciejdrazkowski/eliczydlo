@@ -161,11 +161,11 @@ _NIE_DOTYCZY_HTML = (
 _WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
-def _tekst_odmow(odmowy: tuple[str, ...]) -> str:
-    """Pozycje, których JPK nie zawiera, z powodem. Okno wypisuje je zamiast cicho pominąć."""
-    if not odmowy:
+def _tekst_uwag(uwagi: tuple[str, ...]) -> str:
+    """Uwagi o pozycjach, które w pliku są albo informacyjnie wypadają z okresu. Nie są pozycjami poza JPK."""
+    if not uwagi:
         return ""
-    return "\n\nPozycje poza JPK:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy)
+    return "\n\nUwagi o pozycjach:\n" + "\n".join(f"- {uwaga}" for uwaga in uwagi)
 
 
 def _tekst_zwrotu(dane: DaneOkresuJPK) -> str:
@@ -500,7 +500,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_upo)
         # Eksport rejestru za rok (plik roczny), nie za okres: ta sama funkcja co `rejestr-vat eksportuj-*`.
         self._selektor_rok_rejestrow = QSpinBox()
-        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_rejestrow.setValue(stan.rok_podatkowy)
         self._przycisk_eksport_sprzedaz = QPushButton("Eksportuj rejestr sprzedaży")
         self._przycisk_eksport_sprzedaz.clicked.connect(lambda: self._eksportuj_rejestr("sprzedaz"))
@@ -551,7 +551,7 @@ class EkranVatJpk(QWidget):
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
-        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_pkpir.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_pkpir = QPushButton("Generuj JPK_PKPiR")
         self._etykieta_pkpir = QLabel()
@@ -586,7 +586,7 @@ class EkranVatJpk(QWidget):
         # jako zwykły błąd domenowy, a naprawa idzie przez „Uzupełnij
         # metadane JPK_ST…" na ekranie Środki trwałe.
         self._selektor_rok_st = QSpinBox()
-        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_st.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_st = QPushButton("Generuj JPK_ST")
         self._etykieta_st = QLabel()
@@ -880,13 +880,12 @@ class EkranVatJpk(QWidget):
     def _pokaz_zakupy(self, zakupy: tuple) -> None:
         self._tabela_zakupow.setRowCount(len(zakupy))
         for wiersz, z in enumerate(zakupy):
-            wplyw = z.data_wplywu.isoformat() if z.data_wplywu is not None else "brak daty"
             decyzja = (
                 f"z dnia {z.data_decyzji.isoformat()}"
                 if z.data_decyzji is not None
                 else "bez decyzji"
             )
-            for kolumna, tekst in enumerate((z.dowod, z.okres, wplyw, decyzja)):
+            for kolumna, tekst in enumerate((z.dowod, z.okres, z.dzien_tekst, decyzja)):
                 pozycja = QTableWidgetItem(tekst)
                 if kolumna == 0:
                     pozycja.setData(Qt.ItemDataRole.UserRole, z.faktura_zakupu_id)
@@ -1265,7 +1264,7 @@ class EkranVatJpk(QWidget):
                 # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
                 # potwierdzenia, żeby było widziane przed wysyłką.
                 dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
-                dodatek += _tekst_odmow(wynik.dane.odmowy_pliku)
+                dodatek += _tekst_uwag(wynik.dane.uwagi_pliku)
                 if wynik.z_deklaracja:
                     # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
                     kwoty = wynik.dane.kwartal_dane
@@ -1306,7 +1305,7 @@ class EkranVatJpk(QWidget):
                 f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
                 f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł"
                 + _tekst_zwrotu(wynik.dane)
-                + _tekst_odmow(wynik.dane.odmowy_pozycji),
+                + _tekst_uwag(wynik.dane.uwagi_pozycji),
             )
         elif id_polecenia == _POL_UZGODNIJ:
             self._przycisk_uzgodnij.setEnabled(True)

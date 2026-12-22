@@ -183,7 +183,11 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
             )
             return {"wynik": wynik}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "integralnosc", token_operacji, wykonaj)
+        # Bez zwolnienia tokenu: formularz nie ma pól, więc poprawionych danych z tym tokenem nie ma. Odmowa zostaje
+        # wynikiem tokenu, a ponowne sprawdzenie idzie z nowym tokenem strony.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "integralnosc", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+        )
     return SZABLONY.TemplateResponse(
         request,
         "_wynik.html",

@@ -146,6 +146,9 @@ class PanelZgloszeniaZus(QGroupBox):
         self._wydruk.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
+        # Numer okresu i kod przyczyny należą do podmiotu: zostawione po zmianie trafiłyby do ZWUA cudzej firmy.
+        self._okres_id.setValue(0)
+        self._wybor_przyczyny.setCurrentIndex(0)
         self.ustaw_osoby(())
 
     def _pokaz_wynik(self, widoczny: bool) -> None:

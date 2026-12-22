@@ -43,7 +43,8 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bank import reguly as bank_reguly
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -54,6 +55,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.place import lista as place_lista
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -79,6 +81,8 @@ from tests.test_zus_kedu_platnika import (
     _wlasciciel_jdg,
 )
 from tests.test_zus_kedu_platnika import _cfg as _cfg_dra
+from tests.test_zus_kedu_platnika import _budzet_wakacje_wlasciciela, _ustaw_tryb_wakacji
+from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -87,6 +91,8 @@ _NAZWA_SKROCONA = "PRZYKLAD SP Z O O"
 #: Fikcyjny rachunek składkowy (kontrolna poprawna), jak w `test_przelew_qr.py`.
 _RACHUNEK_ZUS = "74101000712222111111111100"
 _DZIS_PO_TERMINIE_SPOLKI = date(2027, 1, 16)
+#: Fikcyjny rachunek własny z poprawną sumą kontrolną, jak w `test_cli_bank_propozycje.py`.
+_IBAN_WLASNY = "PL61109010140000071219812874"
 
 
 @pytest.fixture
@@ -1384,6 +1390,21 @@ def test_cli_zlozenia_dodaj_odmawia_zus_dra_przy_pliku_platnika(spolka, capsys):
     assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
 
 
+def test_zlozenie_dra_spolki_nie_zalezy_od_wakacji(spolka, monkeypatch):
+    """Wakacje składkowe (art. 17a) dotyczą tylko właściciela JDG: spółka z budżetem w trybie składek nie dostaje
+    odmowy, a ręczny wpis „ZUS DRA” za ten miesiąc zapisuje się jak dotąd."""
+    cfg, conn = spolka
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
+            "--okres", "2026-12", "--zlozono", _ZLOZONO_DRA,
+        ]
+    )
+    assert kod == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'") == 1
+
+
 def test_odnotowanie_platnika_z_innym_skrotem_nie_zostawia_wpisu(spolka):
     """SHA-256 z wydruku musi zgadzać się z plikiem na dysku; odmowa nie zostawia ani złożenia, ani ujęcia."""
     cfg, conn = spolka
@@ -1631,7 +1652,7 @@ def test_spolka_wplata_po_terminie_przy_ekwiwalencie_sprzed_podstawy_zapisuje_si
     """Społka: DRA za 2026-12 (lista za 2026-11, wypłata 10.12.2026) z ekwiwalentem sprzed 0267 bez podstawy.
     Wpłata 20.01.2027 jest po terminie 15.01.2027, więc program szuka nkup do odwrócenia. Należności nie da się
     policzyć, więc wpłata zapisuje się z dekretem 225/130 (przed poprawką wyjątek wycofywał cały zapis), a komunikat
-    mówi, że nkup trzeba odwrócić ręcznie. Bez policzonej należności nie ma odwrócenia w bazie."""
+    nie mówi o odwracaniu nkup, bo nkup nie jest ujęty (PP1). Bez policzonej należności nie ma odwrócenia w bazie."""
     cfg, conn = spolka_z_lista
     lista_id, umowa_id = conn.execute("SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac").fetchone()
     _ekwiwalent_sprzed_podstawy(conn, lista_id, umowa_id)
@@ -1644,7 +1665,7 @@ def test_spolka_wplata_po_terminie_przy_ekwiwalencie_sprzed_podstawy_zapisuje_si
     assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 0
     assert "nie da się policzyć" in wynik.komunikat
     assert f"lista nr {lista_id}, umowa nr {umowa_id}" in wynik.komunikat
-    assert "odwróć go ręcznie" in wynik.komunikat
+    assert "odwróć go ręcznie" not in wynik.komunikat
 
 
 def test_jdg_doplata_po_zaksiegowanej_kol15_nie_mowi_ze_wpisu_nie_ma(jdg_z_pracownica_5000):
@@ -1777,3 +1798,304 @@ def test_usuniecie_wplaty_domykajacej_wskazuje_tylko_pozniejsza_wplate(spolka_z_
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
     assert _odwrocenia_nkup(conn) == []
     assert _roznice_nkup(conn) == 1
+
+
+def test_wplata_w_terminie_przy_roboczej_liscie_przechodzi_gdy_nkup_nie_ujety(spolka):
+    """K1: spółka z roboczą listą za 2026-11 płaci składki w terminie. Należnych nie da się policzyć, bo
+    lista nie jest zatwierdzona, ale nkup nie jest ujęty, więc nie ma czego zdejmować: wpłata przechodzi
+    z wierszem i dekretem. Bez poprawki liczenie należnych przed sprawdzeniem nkup cofało całą wpłatę."""
+    cfg, conn = spolka
+    uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista płac"),
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    dekret_id = conn.execute("SELECT dekret_id FROM wplata WHERE id = ?", (wynik.wplata_id,)).fetchone()[0]
+    assert dekret_id is not None
+    assert _roznice_nkup(conn) == 0
+
+
+def test_wplata_po_terminie_przy_roboczej_liscie_przechodzi_i_mowi_o_nkup(spolka_z_lista):
+    """K1b: nkup 1769,70 ujęty po terminie. Potem powstaje robocza lista z wypłatą w grudniu 2026, więc
+    należnych DRA 2026-12 nie da się policzyć. Wpłata 3815,67 (20.01.2027) przechodzi z wierszem, nie
+    tworzy odwrócenia, a komunikat mówi, że nkup nie został sprawdzony. Bez poprawki wpłata się cofała."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista płac"),
+        miesiac_tekst="2026-10",
+        data_wyplaty_tekst="2026-12-20",
+        numer_tekst="10/2026",
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "nie został sprawdzony" in wynik.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 1
+
+
+def test_wplata_po_terminie_przy_ekwiwalencie_po_odwroceniu_nkup_nie_kaze_odwracac_drugi_raz(spolka_z_lista):
+    """PP1: nkup 1769,70 ujęty, wpłata 3815,67 (20.01.2027) go odwraca. Potem ekwiwalent sprzed 0267 odbiera liczenie
+    należnych, więc wpłata 100,00 (25.01.2027) przechodzi bez policzenia należnych. Komunikat wskazuje korektę
+    odwrócenia i nie każe odwracać nkup drugi raz. Ręcznie: 1228,80 + 540,90 = 1769,70 zł."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    odwrocenie_id = _liczba(conn, "SELECT roznica_id FROM odwrocenie_nkup")
+    lista_id, umowa_id = conn.execute("SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac").fetchone()
+    _ekwiwalent_sprzed_podstawy(conn, lista_id, umowa_id)
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="100,00")
+
+    assert f"już odwrócony korektą nr {odwrocenie_id}" in wynik.komunikat
+    assert "odwóć go ręcznie" not in wynik.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
+
+
+def test_wplata_w_terminie_przy_zlozonym_cit8_zostawia_nkup_i_mowi_o_korekcie(spolka_z_lista):
+    """K3: nkup 1769,70 za DRA 2026-12 ujęty w okresie 2026. Złożony CIT-8 za 2026 traktuje rok jak zamknięty:
+    wpłata w terminie 15.01.2027 nie zdejmuje nkup, a komunikat mówi o korekcie CIT-8 i o poleceniu usunięcia wpisu.
+    Ręcznie: 1228,80 + 540,90 = 1769,70 zł. Wpłata 3815,67 zł domyka należne w terminie."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-31", okres="2026")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert "CIT-8" in wynik.komunikat
+    assert "korekta" in wynik.komunikat
+    assert "zostaje w CIT" in wynik.komunikat
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+
+def test_usuniecie_wplaty_w_terminie_przywraca_nkup_z_ta_sama_kwota_i_okresem(spolka_z_lista):
+    """K4: nkup 1769,70 ujęty 16.01.2027. Wpłata 3815,67 z 15.01.2027 (w terminie) go zdejmuje. Jej usunięcie
+    przywraca nkup z tą samą kwotą i okresem obrotowym, z wpisem w dzienniku, w tej samej transakcji. Ponowna wpłata
+    po terminie (20.01.2027) zapisuje odwrócenie z jej datą. Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT."""
+    cfg, conn = spolka_z_lista
+    roznica_id = _ujmij_nkup_2026_12(cfg, conn)
+    przed = tuple(
+        conn.execute("SELECT kwota_grosze, okres_id FROM roznica_podatkowa WHERE id = ?", (roznica_id,)).fetchone()
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    dziennik_przed = _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej'"
+    )
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
+    )
+
+    assert zdanie is not None and "ujęty po usunięciu wpłaty" in zdanie
+    assert _roznice_nkup(conn) == 1
+    po = tuple(
+        conn.execute(
+            "SELECT r.kwota_grosze, r.okres_id FROM nkup_dra AS n "
+            "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = '2026-12'"
+        ).fetchone()
+    )
+    assert po == przed
+    assert po[0] == 176970
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej'"
+    ) == dziennik_przed + 1
+
+    ponowna = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 20.01.2027" in ponowna.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
+
+
+class _DzienPoTerminie(date):
+    """Dzisiejsza data po terminie DRA 2026-12 (15.01.2027): cofnięcie decyzji czyta `date.today()`."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 1, 16)
+
+
+def _zamknij_okres(conn, nazwa: str) -> None:
+    okres = next(o for o in uslugi_ksiegi.okresy(conn) if o.nazwa == nazwa)
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres.id)
+
+
+def _brak_konfiguracji(*_argumenty, **_slowa):
+    """Stawka lub inne ustawienie niedostępne: należnych DRA nie da się policzyć."""
+    raise KonfiguracjaError("Brak ustawienia potrzebnego do DRA (test).", kod="konfiguracja.test")
+
+
+def test_usuniecie_wplaty_w_terminie_przy_zamknietym_okresie_nie_wraca_nkup_i_mowi_o_korekcie(spolka_z_lista):
+    """PP2: nkup 1769,70 ujęty w okresie 2026 i zdjęty wpłatą 3815,67 z 10.01.2027 (w terminie). Okres 2026 jest
+    zamknięty. Po terminie usuwa się tę wpłatę: nkup nie wchodzi do zamkniętego okresu (trigger z 0037 cofnąłby całe
+    usunięcie), wpłata znika, a zdanie mówi o korekcie poza programem. Ręcznie: 1228,80 + 540,90 = 1769,70 zł."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    _zamknij_okres(conn, "2026")
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
+    )
+
+    assert zdanie is not None and "jest zamknięty" in zdanie and "poza programem" in zdanie
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+    assert _roznice_nkup(conn) == 0
+
+
+def test_nkup_w_zamknietym_okresie_odmawia_zdaniem_programu(spolka_z_lista):
+    """Okres 2026 zamknięty przed ujęciem nkup za DRA 2026-12: odmowa programu z drogą poza programem, a nie surowy
+    błąd wyzwalacza z 0037. Nic się nie zapisuje."""
+    cfg, conn = spolka_z_lista
+    _zamknij_okres(conn, "2026")
+
+    with pytest.raises(NieprawidloweDaneError, match="jest zamknięty") as blad:
+        _ujmij_nkup_2026_12(cfg, conn)
+
+    assert blad.value.kod == "place.nkup"
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
+def test_usuniecie_wplaty_przy_zlozonym_cit8_i_otwartym_okresie_ujmuje_nkup_i_mowi_o_korekcie_cit8(spolka_z_lista):
+    """PP2: nkup 1769,70 zdjęty wpłatą z 10.01.2027. Za 2026 złożono CIT-8, a okres 2026 jest otwarty. Usunięcie
+    wpłaty po terminie ujmuje nkup z powrotem (ta sama kwota i okres), a zdanie mówi, że potrzebna jest korekta CIT-8."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=_SKLADKI_IX_02)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-31", okres="2026")
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
+    )
+
+    assert zdanie is not None and "korekta CIT-8 za 2026 poza programem" in zdanie
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+
+def test_wplata_w_terminie_przy_zlozonym_cit8_bez_naleznych_mowi_o_korekcie_nie_o_recznym_usunieciu(
+    spolka_z_lista, monkeypatch
+):
+    """PP3: nkup 1769,70 ujęty w okresie 2026, za który złożono CIT-8. Należnych nie da się policzyć, więc wpłata
+    w terminie nie zdejmuje nkup. Komunikat może mówić o korekcie CIT-8 poza programem, a nie o ręcznym usunięciu,
+    bo korekta jest już w zeznaniu. Bez poprawki gałąź wyjątku wracała przed odczytem CIT-8."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-31", okres="2026")
+    monkeypatch.setattr(uslugi_zus, "kwota_dra_do_zaplaty", _brak_konfiguracji)
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+
+    assert "korekta CIT-8" in wynik.komunikat
+    assert "usuń go ręcznie" not in wynik.komunikat
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+
+
+def test_wplata_w_terminie_bez_naleznych_przechodzi_zamiast_wycofac_wplaty(spolka_z_lista, monkeypatch):
+    """PP4: brak ustawienia (KonfiguracjaError) nie wycofuje wpłaty w terminie: wiersz i dekret zostają, a komunikat
+    mówi, że nkup nie został sprawdzony. Bez poprawki wyjątek cofał zapis."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    monkeypatch.setattr(uslugi_zus, "kwota_dra_do_zaplaty", _brak_konfiguracji)
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+
+    assert "nie został sprawdzony" in wynik.komunikat
+    assert "usuń go ręcznie" in wynik.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _roznice_nkup(conn) == 1
+
+
+def test_wplata_po_terminie_bez_naleznych_przechodzi_i_nie_odwraca_nkup(spolka_z_lista, monkeypatch):
+    """PP4, wpłata po terminie: brak ustawienia nie wycofuje wpłaty ani nie odwraca nkup bez policzenia należnych."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    monkeypatch.setattr(uslugi_zus, "kwota_dra_do_zaplaty", _brak_konfiguracji)
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+
+    assert "nie został sprawdzony wobec tej wpłaty po terminie" in wynik.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 1
+
+
+def test_usuniecie_wplaty_bez_naleznych_nie_wycofuje_usuniecia_i_mowi_o_nkup(spolka_z_lista, monkeypatch):
+    """PP4, przywrócenie: nkup 1769,70 zdjęty wpłatą w terminie. Usunięcie po terminie przy braku ustawienia nie
+    rzuca wyjątkiem: wpłata znika, nkup nie wraca, a zdanie mówi, czego nie da się policzyć."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    monkeypatch.setattr(uslugi_zus, "kwota_dra_do_zaplaty", _brak_konfiguracji)
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
+    )
+
+    assert zdanie is not None and "nie da się policzyć należnych" in zdanie
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
+def test_cofniecie_zatwierdzonej_wplaty_skladek_zwraca_zdanie_o_nkup(spolka_z_lista, monkeypatch):
+    """BB1: nkup 1769,70 ujęty 30.11.2026, a wpłata składek 3815,67 z przelewu z wyciągu (15.01.2027, w terminie) go
+    zdjęła. Przelew zatwierdzony przez bank jako wpłata utworzona. Cofnięcie decyzji po terminie usuwa wpłatę i
+    przywraca nkup, więc zwraca zdanie z numerem nkup. Ręcznie: 1228,80 + 540,90 = 1769,70 zł."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _rachunek_wlasny(conn, _IBAN_WLASNY, "PLN")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny=_IBAN_WLASNY,
+        kwota=Decimal("-3815.67"),
+        opis="ZUS składki za 11.2026",
+        kontrahent_rachunek=_RACHUNEK_ZUS,
+        data_waluty="2027-01-15",
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    bank_reguly.zapisz_decyzje(
+        conn,
+        pozycja_id,
+        decyzja="zatwierdzona",
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        okres="2026-12",
+        data_wplaty="2027-01-15",
+    )
+    bank_reguly.zapisz_wplate_decyzji(conn, pozycja_id, wplata_id=wynik.wplata_id, utworzona=True)
+    monkeypatch.setattr(uslugi_podatki, "date", _DzienPoTerminie)
+
+    zdanie = uslugi_bank.cofnij_decyzje_propozycji(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("cofnięcie decyzji")
+    )
+
+    assert zdanie is not None and "Nkup nr" in zdanie
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+
+
+def test_usuniecie_wplaty_przed_terminem_nie_ujmuje_nkup_i_nic_o_nim_nie_mowi(spolka_z_lista):
+    """K4, warunek nie spełniony: wpłata 15.01.2027 zdjęła nkup, a usunięcie 10.01.2027 (przed terminem) go nie
+    ujmuje, bo nkup powstaje dopiero po terminie. Zdania nie ma: do terminu składki można jeszcze opłacić."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=date(2027, 1, 10)
+    )
+
+    assert zdanie is None
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0

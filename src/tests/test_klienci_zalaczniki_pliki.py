@@ -101,7 +101,9 @@ def test_zalacznik_roczny_z_bajtow_nadpisuje_uciety_plik_i_dostaje_rok(cfg, conn
     sciezka.parent.mkdir(parents=True)
     sciezka.write_bytes(PDF[:10])
 
-    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(cfg, conn, 2026, "zestawienie.pdf", PDF, kontekst=kontekst)
+    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+        cfg, conn, 2026, "zestawienie.pdf", PDF, "2026-03-15", kontekst=kontekst
+    )
 
     assert sciezka.read_bytes() == PDF
     assert len(uslugi_dokumenty.zalaczniki_roku(conn, 2026)) == 1
@@ -113,7 +115,7 @@ def test_zalacznik_wskazany_z_dysku_jest_kopiowany_do_katalogu_roku(cfg, conn, k
     zrodlo = pobrane / "zestawienie.pdf"
     zrodlo.write_bytes(PDF)
 
-    polecenia.zarejestruj_zalacznik_roczny(cfg, conn, str(zrodlo), 2026, kontekst=kontekst)
+    polecenia.zarejestruj_zalacznik_roczny(cfg, conn, str(zrodlo), 2026, "2026-03-15", kontekst=kontekst)
     zrodlo.unlink()  # porządki w katalogu pobranych nie mogą zabrać załącznika z rejestru
 
     kopia = _sciezka_biezaca(cfg, "2026", "zalaczniki-roczne", nazwa="zestawienie.pdf", zawartosc=PDF)

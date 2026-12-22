@@ -68,3 +68,33 @@ def test_ksiega_natura_zapisuje_kwote_i_odmawia_ponad_kol14(
     )
     assert odp.status_code == 400
     assert baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura").fetchone()[0] == "4826.00"
+
+
+def test_ten_sam_token_z_inna_kwota_zmienia_wynagrodzenie_w_naturze(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Inna kwota w tym samym formularzu to nowy zapis (skrót danych), a wpis zostaje jeden: ON CONFLICT ustawia kwotę.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    wpis = _wynagrodzenie(baza_ksiegowa)
+    dane = {**_pola_formularza_natury(klient.get("/ksiega?rok=2026").text), "kwota": "4826,00"}
+    assert klient.post("/ksiega/natura", data=dane).status_code == 200
+
+    zmiana = klient.post("/ksiega/natura", data={**dane, "kwota": "1000,00"})
+
+    assert zmiana.status_code == 200, zmiana.text
+    assert baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis,)).fetchall() == [("1000.00",)]
+
+
+def test_odmowa_ponad_kol14_zwalnia_token_i_poprawiona_kwota_zapisuje_sie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Odmowa pada przed zapisem (kwota ponad kolumnę 14), więc poprawiona kwota z tym samym tokenem ma się zapisać.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    wpis = _wynagrodzenie(baza_ksiegowa)
+    dane = _pola_formularza_natury(klient.get("/ksiega?rok=2026").text)
+
+    odmowa = klient.post("/ksiega/natura", data={**dane, "kwota": "4826,01"})
+
+    assert odmowa.status_code == 400
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wynagrodzenie_natura").fetchone()[0] == 0
+
+    poprawiona = klient.post("/ksiega/natura", data={**dane, "kwota": "4826,00"})
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis,)).fetchall() == [("4826.00",)]

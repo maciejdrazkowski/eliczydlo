@@ -569,5 +569,54 @@
       <div id="wynik-zaliczki" aria-live="polite"></div>
     {% endif %}
   </section>
+
+  <section aria-labelledby="naglowek-przypisan">
+    <div class="karta-naglowek"><h2 id="naglowek-przypisan">Rozdział i cofnięcie przypisania</h2></div>
+    <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
+    <form method="post" action="/bank/rozdziel" hx-post="/bank/rozdziel" hx-target="#wynik-rozdzialu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_rozdziel }}">
+      <label for="rozdziel-pozycja">Id pozycji wyciągu</label>
+      <input type="text" id="rozdziel-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
+      <label for="rozdziel-przydzialy">Przydziały (ID:KWOTA;…), np. 12:1230,00; 13:100,00</label>
+      <input type="text" id="rozdziel-przydzialy" name="przydzialy" autocomplete="off" required>
+      <button type="submit">Rozdziel wpłatę</button>
+    </form>
+    <div id="wynik-rozdzialu" aria-live="polite"></div>
+    <form method="post" action="/bank/cofnij-przypisanie" hx-post="/bank/cofnij-przypisanie" hx-target="#wynik-cofniecia-przypisania">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_przypisanie }}">
+      <label for="cofnij-przypisanie-pozycja">Id pozycji wyciągu, której przypisanie cofasz</label>
+      <input type="text" id="cofnij-przypisanie-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
+      <button type="submit">Cofnij przypisanie</button>
+    </form>
+    <div id="wynik-cofniecia-przypisania" aria-live="polite"></div>
+    {% if ksiegi_handlowe %}
+      <h3>Rozliczenie rozrachunku</h3>
+      <p>Zdejmuje rozrachunek zapisem wpłaty z ksiąg (jak <code>ksiegi rozrachunki rozlicz</code>). Pusta kwota znaczy „ile się da”.</p>
+      <form method="post" action="/bank/rozlicz-rozrachunek" hx-post="/bank/rozlicz-rozrachunek" hx-target="#wynik-rozliczenia">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_rozlicz }}">
+        <label for="rozlicz-rozrachunek">Id rozrachunku</label>
+        <input type="text" id="rozlicz-rozrachunek" name="rozrachunek_id" inputmode="numeric" autocomplete="off" required>
+        <label for="rozlicz-zapis">Id zapisu wpłaty z ksiąg</label>
+        <input type="text" id="rozlicz-zapis" name="zapis_id" inputmode="numeric" autocomplete="off" required>
+        <label for="rozlicz-kwota">Kwota (puste: ile się da)</label>
+        <input type="text" id="rozlicz-kwota" name="kwota" autocomplete="off">
+        <label for="rozlicz-pozycja">Id pozycji wyciągu, jeśli wpłata z wyciągu (puste: brak)</label>
+        <input type="text" id="rozlicz-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off">
+        <button type="submit">Rozlicz rozrachunek</button>
+      </form>
+      <div id="wynik-rozliczenia" aria-live="polite"></div>
+      <form method="post" action="/bank/cofnij-rozliczenie" hx-post="/bank/cofnij-rozliczenie" hx-target="#wynik-cofniecia-rozliczenia">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozliczenie }}">
+        <label for="cofnij-rozliczenie-id">Id rozliczenia, którego powiązanie cofasz (zapisy zostają)</label>
+        <input type="text" id="cofnij-rozliczenie-id" name="rozliczenie_id" inputmode="numeric" autocomplete="off" required>
+        <button type="submit">Cofnij rozliczenie</button>
+      </form>
+      <div id="wynik-cofniecia-rozliczenia" aria-live="polite"></div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

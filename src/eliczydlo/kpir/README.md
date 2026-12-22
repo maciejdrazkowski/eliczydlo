@@ -220,6 +220,10 @@ zapłata częściowa z rachunku w walucie faktury i taka zapłata po zapłatach 
 odmawiane przed zapisem. Zapłata z rachunku w złotych wymaga kwoty w walucie faktury
 (`kwota_waluty`); różnica liczy się z tej części (netto i netto_pln w tej samej proporcji),
 a bez kwoty program odmawia.
+Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta w księgach), nie ma różnicy:
+przypisanie i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym odmawia
+z `bank.roznica_srodek_trwaly` przy zapłacie do dnia jego przyjęcia do używania: różnica naliczona do tego dnia koryguje cenę
+nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi. Późniejsza zapłata idzie do kol. 10 albo 15 zależnie od znaku różnicy, jak przy każdym zakupie.
 
 Kolejne zapłaty z rachunku w złotych tej samej faktury liczą się tak samo, każda we własnym
 wierszu, dopóki ich kwoty nie dojdą do brutto; większa kwota niż to, co zostało, jest odmową.
@@ -231,6 +235,16 @@ Automat `bank dopasuj` różnic nie liczy, a zapisuje parę bez wiersza `roznica
 w walucie nie jest znana. Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
 wiersza, jest odmową (`bank.roznica_inna_pozycja_bez_wiersza`). Tak samo przy parze sprzed tej zmiany,
 której różnica wyszła zero.
+
+## Zapłata z rachunku walutowego, cofnięcie i ostrzeżenia (art. 24c ust. 4 PIT)
+
+Kurs przy zapłacie z rachunku w walucie faktury to kurs NBP z ostatniego dnia roboczego przed dniem zapłaty. Program bierze go z tabeli NBP (`kursy/nbp.py`). Podany kurs (`bank rozstrzygnij --kurs`) musi być równy tabeli, inaczej przypisanie odmawia. Brak tabeli też jest odmową: program nie zgaduje kursu.
+
+`bank cofnij-przypisanie --pozycja N` (okno i strona wołają tę samą usługę) zdejmuje przypisanie, przydziały rozdzielonej wpłaty i różnicę kursową. Wpis KPiR tej różnicy zostaje skorygowany stornem w miesiącu zapłaty: ta sama kolumna (10 albo 15) dostaje kwotę ujemną, więc jej suma wraca do stanu sprzed zapłaty. Cofnięcie odmawia przed zapisem, gdy faktura ma inną płatność z wyciągu (`bank.cofniecie_inna_zaplata`, najpierw cofnij późniejszą), gdy pozycja jest już rozliczona w księgach handlowych (`bank.cofniecie_rozliczone`, najpierw `ksiegi rozrachunki cofnij` i storno wpłaty w księgach), gdy pozycja ma czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`, najpierw storno tego dekretu), albo gdy miesiąc zapłaty jest zamknięty. Odmowa nic nie zapisuje. Pozycja wraca jako „niepewna” i cofnięta para zostaje zapamiętana: automat nie przypnie tej samej pary ponownie jako pewnej, tylko zostawi ją do przejrzenia.
+
+Ostrzeżenie: wypłata z rachunku w walucie obcej zmniejsza środki własne w tej walucie. Program nie liczy różnicy od tych środków (art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT), więc przypisanie zwraca ostrzeżenie, które CLI, okno i strona pokazują. Tę różnicę trzeba rozliczyć poza programem.
+
+Zapłata bez rachunku (gotówka) za fakturę w walucie obcej nie idzie przez rachunek ani wyciąg, więc program nie liczy od niej różnicy kursowej. Komunikat kosztu tej faktury (`uslugi.kontrahenci.komunikat_kosztu_faktury`) dopisuje wtedy ostrzeżenie, a CLI, okno i strona pokazują ten komunikat zaraz po zapisie zapłaty. Tę różnicę trzeba rozliczyć poza programem: dzień zapłaty to dzień uregulowania zobowiązania w jakiejkolwiek formie (art. 24c ust. 7 PIT).
 
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 

@@ -32,9 +32,10 @@ from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia, wpis_kosztowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -67,7 +68,7 @@ RACINE = Path(__file__).resolve().parents[3]
 
 
 def _dane(csrf: str, token: str = TOKEN) -> dict[str, str]:
-    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK)}
+    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK), "data_dokumentu": f"{ROK}-03-15"}
 
 
 def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
@@ -76,6 +77,42 @@ def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
         data=_dane(csrf, token),
         files={"plik": (nazwa, zawartosc, "application/octet-stream")},
     )
+
+
+def test_data_dokumentu_trafia_do_rejestru_i_wyznacza_rok_listy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
+    assert odp.status_code == 200, odp.text
+    (data,) = baza_ksiegowa.execute("SELECT data_dokumentu FROM dokument").fetchone()
+    assert data == f"{ROK}-03-15"
+
+
+def test_data_spoza_roku_ekranu_jest_odrzucona_i_nic_nie_zostaje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Załącznik z datą spoza roku ekranu nie trafiłby na jego listę, więc adapter odmawia przed zapisem."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/rozliczenie-roczne/zalacznik",
+        data={**_dane(csrf), "data_dokumentu": f"{ROK - 1}-12-31"},
+        files={"plik": ("zestawienie.pdf", PDF, "application/pdf")},
+    )
+    assert odp.status_code != 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
+
+
+def test_okno_lokalne_kopiuje_zalacznik_jak_strona(tmp_path, konto, ustawienia, baza_ksiegowa):
+    """Okno wskazuje plik z dowolnego katalogu. Rejestr dostaje kopię w katalogu roku, więc skasowanie
+    oryginału nic nie zabiera. Przed poprawką okno rejestrowało ścieżkę oryginału."""
+    zrodlo = tmp_path / "Pobrane" / "zestawienie.pdf"
+    zrodlo.parent.mkdir()
+    zrodlo.write_bytes(PDF)
+    polecenia.zarejestruj_zalacznik_roczny(
+        ustawienia.cfg, baza_ksiegowa, str(zrodlo), ROK, f"{ROK}-03-15", kontekst=kontekst_testowy("okno")
+    )
+    zrodlo.unlink()
+    pliki = _pliki(ustawienia)
+    assert len(pliki) == 1 and pliki[0].read_bytes() == PDF
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
 
 
 def _katalog(ustawienia) -> Path:
@@ -124,14 +161,71 @@ def test_przygotowanie_rozliczenia_zamyka_rok_po_pisemnym_potwierdzeniu(
     assert list(ustawienia.cfg.sciezka("eksport").glob("*")), "eksport audytowy w dane/eksport"
 
 
+def _rok_bez_remanentu_koncowego(conn) -> None:
+    """Rok jak `rok_gotowy_do_zamkniecia`, bez ostatniego kroku: remanentu końcowego jeszcze nie ma."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    wpis_kosztowy(conn, f"{ROK}-01")
+    for numer in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer:02d}")
+
+
+@pokrywa_mutacje("zamknij_rok")
+def test_odmowa_zamkniecia_roku_zwalnia_token_a_poprawka_tym_samym_tokenem_zamyka_rok(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, po_koncu_roku
+):
+    _rok_bez_remanentu_koncowego(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dane = {**_dane(csrf, "token-zamkniecia-zwolnij-0123456789"), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"}
+    odmowa = klient.post("/rozliczenie-roczne/zamknij", data=dane)
+    assert odmowa.status_code == 409, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
+
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        baza_ksiegowa, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0")
+    )
+    poprawka = klient.post("/rozliczenie-roczne/zamknij", data=dane)
+    assert poprawka.status_code == 200, poprawka.text
+    wiersz = baza_ksiegowa.execute("SELECT suma_kontrolna FROM zamkniecie_roku WHERE rok = ?", (ROK,)).fetchone()
+    assert wiersz is not None and wiersz[0] in poprawka.text
+
+
+def test_zamkniecie_roku_w_trakcie_roku_odmawia_i_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """R204#2: 22.12.2026 rok z remanentem końcowym na 31.12 i zamkniętymi miesiącami nie może się zamknąć przed
+    swoim końcem. POST odmawia komunikatem „jeszcze trwa” i nie zostawia wiersza w `zamkniecie_roku`. Zegar ustawia test,
+    bo fixture w conftest stawia go po końcu roku."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/rozliczenie-roczne/zamknij", data={**_dane(csrf), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"})
+    assert odp.status_code == 409, odp.text
+    assert "jeszcze trwa" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
+
+
+def test_gotowosc_roku_w_trakcie_roku_niesie_powod_jeszcze_trwa(ustawienia, baza_ksiegowa, monkeypatch):
+    """R204#2: strona i okno biorą gotowość z `pobierz_gotowosc_roku`. W trakcie roku niesie ona powód „jeszcze trwa”
+    i nie pozwala zamknąć roku, nawet gdy remanent i miesiące są gotowe."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+
+    gotowosc = polecenia.pobierz_gotowosc_roku(
+        ustawienia.cfg, baza_ksiegowa, ROK, kontekst=kontekst_testowy("gotowość roku w trakcie roku")
+    )
+
+    assert "jeszcze trwa" in gotowosc.powod_niegotowosci
+    assert gotowosc.mozna_zamknac is False
+
+
 @pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
 def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     odp = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
     assert odp.status_code == 200, odp.text
-    # Komunikat z 4d5592f56: dokument dostaje datę roku, więc trafia na listę roku.
-    assert "wpisano do rejestru dokumentów z datą roku" in odp.text
+    # Komunikat podaje datę dokumentu z formularza, bo to ona wyznacza rok listy załączników.
+    assert f"wszedł do rejestru dokumentów z datą {ROK}-03-15" in odp.text
     pliki = _pliki(ustawienia)
     assert len(pliki) == 1 and pliki[0].name.endswith("-zestawienie 2026.pdf")
     assert pliki[0].read_bytes() == PDF  # bajt w bajt, nic nie zmieniono w drodze
@@ -150,9 +244,27 @@ def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     trzeci = _wgraj(klient, csrf, "inna-nazwa.pdf", PDF, token=TOKEN + "x")
-    assert trzeci.status_code == 200 and "już jest w rejestrze" in trzeci.text
+    # Duplikat to odmowa (409 z `blad`), a nie sukces z komunikatem.
+    assert trzeci.status_code == 409 and "już jest w rejestrze" in trzeci.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     assert len(_pliki(ustawienia)) == 1  # plik z odrzuconego duplikatu nie został na dysku
+
+
+@pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
+def test_odmowa_zalacznika_zwalnia_token_a_poprawione_wyslanie_zapisuje_wiersz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Plik z obcą zawartością to odmowa przed zapisem bajtów: token się zwalnia i poprawiony plik tym samym
+    tokenem trafia do rejestru. Bez zwolnienia ten sam token oddałby zapamiętaną odmowę jako niepewną."""
+    csrf = zaloguj(klient, zegar)
+    zly = _wgraj(klient, csrf, "udaje.pdf", b"<html><script>alert(1)</script>")
+    assert zly.status_code == 409, zly.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
+    poprawny = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
+    assert poprawny.status_code == 200, poprawny.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
+    assert len(_pliki(ustawienia)) == 1
 
 
 def test_nazwa_z_katalogami_laduje_w_katalogu_zalacznikow(klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path):
@@ -340,6 +452,113 @@ def test_wyliczenie_straty_z_ksiag_zapisuje_strate_z_dochodu_ujemnego(
     assert odp.status_code == 200, odp.text
     wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
     assert tuple(wiersz) == (ROK, "100.00", "ksiegi")
+
+
+@pytest.mark.parametrize(("kwota_drugi", "zapisow", "komunikat"), [
+    ("200000,00", 2, "Zapisano stratę"),
+    ("100000,00", 1, "nic nie zapisano drugi raz"),
+])
+def test_skrot_danych_straty_inne_dane_to_zapis_a_te_same_to_powtorka(
+    klient, konto, zegar, baza_ksiegowa, kwota_drugi, zapisow, komunikat
+):
+    csrf = zaloguj(klient, zegar)
+    token = "token-straty-skrot-0123456789abcdef"
+    _straty(klient, csrf, "dodaj", token, rok_powstania="2025", kwota="100000,00", odliczono_przed="0",
+            jednorazowe_przed_programem="nie", uwagi="")
+    drugi = _straty(klient, csrf, "dodaj", token, rok_powstania="2025", kwota=kwota_drugi, odliczono_przed="0",
+                    jednorazowe_przed_programem="nie", uwagi="")
+    assert komunikat in drugi.text, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == zapisow
+
+
+@pokrywa_mutacje("dodaj_strate")
+def test_odmowa_straty_zwalnia_token_i_poprawiona_strata_sie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    token = "token-straty-zwolnij-dodaj-0123456789abcdef"
+    zle = _straty(klient, csrf, "dodaj", token, rok_powstania="2025", kwota="100000,00", odliczono_przed="200000,00",
+                  jednorazowe_przed_programem="nie", uwagi="")
+    assert "Odliczono przed programem" in zle.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 0
+    odp = _straty(klient, csrf, "dodaj", token, rok_powstania="2025", kwota="100000,00", odliczono_przed="0",
+                  jednorazowe_przed_programem="nie", uwagi="")
+    assert "Zapisano stratę" in odp.text, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 1
+
+
+@pokrywa_mutacje("wylicz_strate_z_ksiag")
+def test_odmowa_wyliczenia_z_ksiag_zwalnia_token_i_poprawka_zapisuje_strate(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)  # wpis kosztowy 100 zł: dychód roku −100 zł
+    csrf = zaloguj(klient, zegar)
+    token = "token-straty-zwolnij-zksiag-0123456789abcdef"
+    zle = _straty(klient, csrf, "z-ksiag", token, rok_powstania=str(ROK), odliczono_przed="500,00",
+                  jednorazowe_przed_programem="nie")
+    assert "Odliczono przed programem" in zle.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 0
+    odp = _straty(klient, csrf, "z-ksiag", token, rok_powstania=str(ROK), odliczono_przed="0",
+                  jednorazowe_przed_programem="nie")
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 1
+
+
+@pokrywa_mutacje("odlicz_strate")
+def test_odmowa_odliczenia_zwalnia_token_i_poprawione_odliczenie_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    csrf = zaloguj(klient, zegar)
+    _straty(klient, csrf, "dodaj", "token-straty-zwolnij-odl-dodaj-0123456789abcdef", rok_powstania="2025",
+            kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
+    strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
+    _rok_z_przychodem(baza_ksiegowa, 80000)
+    token = "token-straty-zwolnij-odl-0123456789abcdef"
+    zle = _straty(klient, csrf, "odlicz", token, strata=str(strata_id), kwota="60000,00", jednorazowe="")
+    assert "najwyżej 50000,00 zł" in zle.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 0
+    odp = _straty(klient, csrf, "odlicz", token, strata=str(strata_id), kwota="50000,00", jednorazowe="")
+    assert "Zapisano odliczenie" in odp.text, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 1
+
+
+@pokrywa_mutacje("usun_odliczenie_straty")
+def test_odmowa_usuniecia_odliczenia_zwalnia_token_i_poprawka_usuwa(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _rok_z_przychodem(baza_ksiegowa, 80000)
+    csrf = zaloguj(klient, zegar)
+    _straty(klient, csrf, "dodaj", "token-straty-zwolnij-usunod-dodaj-0123456789abcdef", rok_powstania="2025",
+            kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
+    strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
+    _straty(klient, csrf, "odlicz", "token-straty-zwolnij-usunod-odlicz-0123456789abcdef",
+            strata=str(strata_id), kwota="50000,00", jednorazowe="")
+    odliczenie_id = baza_ksiegowa.execute("SELECT id FROM strata_odliczenie").fetchone()[0]
+    token = "token-straty-zwolnij-usunod-0123456789abcdef"
+    # Nieistniejące odliczenie to odmowa domeny po potwierdzeniu, więc token ma się zwolnić.
+    _straty(klient, csrf, "odliczenie-usun", token, odliczenie_id="99999", potwierdzenie="USUŃ ODLICZENIE 99999")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 1
+    odp = _straty(klient, csrf, "odliczenie-usun", token, odliczenie_id=str(odliczenie_id),
+                  potwierdzenie=f"USUŃ ODLICZENIE {odliczenie_id}")
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 0
+
+
+@pokrywa_mutacje("usun_strate")
+def test_odmowa_usuniecia_straty_zwalnia_token_i_poprawka_usuwa_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _rok_z_przychodem(baza_ksiegowa, 80000)
+    csrf = zaloguj(klient, zegar)
+    _straty(klient, csrf, "dodaj", "token-straty-zwolnij-usun-dodaj-0123456789abcdef", rok_powstania="2025",
+            kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
+    strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
+    _straty(klient, csrf, "odlicz", "token-straty-zwolnij-usun-odlicz-0123456789abcdef",
+            strata=str(strata_id), kwota="50000,00", jednorazowe="")
+    token = "token-straty-zwolnij-usun-0123456789abcdef"
+    zle = _straty(klient, csrf, "usun", token, strata_id=str(strata_id), potwierdzenie=f"USUŃ STRATĘ {strata_id}")
+    assert "Usuń je najpierw" in zle.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 1
+    odliczenie_id = baza_ksiegowa.execute("SELECT id FROM strata_odliczenie").fetchone()[0]
+    _straty(klient, csrf, "odliczenie-usun", "token-straty-zwolnij-usun-odliczenie-0123456789abcdef",
+            odliczenie_id=str(odliczenie_id), potwierdzenie=f"USUŃ ODLICZENIE {odliczenie_id}")
+    odp = _straty(klient, csrf, "usun", token, strata_id=str(strata_id), potwierdzenie=f"USUŃ STRATĘ {strata_id}")
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 0
 
 
 @pokrywa_mutacje("odlicz_strate")

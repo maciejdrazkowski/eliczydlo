@@ -30,6 +30,7 @@ from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -148,6 +149,14 @@ def _dekret_roznicy(conn: sqlite3.Connection) -> list[tuple[str, str, Decimal]]:
     return [(p.konto_numer, p.strona, p.kwota) for p in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id)]
 
 
+def _dekret_zaplaty(conn: sqlite3.Connection) -> list[tuple[str, str, Decimal]]:
+    """Pozycje dekretu wpłaty z wyciągu, czyli dekretu o opisie `Wyciąg: <opis pozycji>`."""
+    dekret_id = int(
+        conn.execute("SELECT id FROM dekret WHERE opis = ?", ("Wyciąg: Zapłata FZ EUR/2027",)).fetchone()[0]
+    )
+    return [(p.konto_numer, p.strona, p.kwota) for p in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id)]
+
+
 def test_zaplata_wyzsza_w_zlotych_to_koszt_finansowy_755(spolka) -> None:
     cfg, conn = spolka
     faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
@@ -160,6 +169,13 @@ def test_zaplata_wyzsza_w_zlotych_to_koszt_finansowy_755(spolka) -> None:
     assert _dekret_roznicy(conn) == [
         ("755", "Wn", Decimal("48.70")),
         ("130", "Ma", Decimal("48.70")),
+    ]
+    # Dekret zapłaty zdejmuje zobowiązanie po kursie z dnia powstania: 1230,00 EUR x 4,3100 = 5301,30 zł,
+    # na podkoncie dostawcy 210.1111111111 (KONTO_DOSTAWCY z analityką po NIP-ie sprzedawcy 1111111111),
+    # a nie na kwocie z wyciągu 5350,00 zł.
+    assert _dekret_zaplaty(conn) == [
+        ("210.1111111111", "Wn", Decimal("5301.30")),
+        ("130", "Ma", Decimal("5301.30")),
     ]
 
 
@@ -223,6 +239,35 @@ def test_zamkniecie_roku_odmawia_przy_niezaplaconym_zobowiazaniu_w_walucie(spolk
     assert not ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
 
 
+def test_przypisanie_platnosci_w_spolce_zapisuje_fk_bez_wpisu_kpir(spolka) -> None:
+    """`bank rozstrzygnij` w spółce przypisuje płatność z rachunku w złotych bez wpisu KPiR: różnicę liczy
+    domknięcie rozrachunków, a wpisu KPiR nie ma (`roznica_w_kpir=False` w `uslugi.bank`)."""
+    cfg, conn = spolka
+    faktura_id, _rozrachunek_id = _zadekretuj(cfg, conn)
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji
+        ) VALUES (?, ?, '-5350.00', 'Zapłata FZ EUR/2027', 'wyciag.mt940', 'mt940', 'hash-rozstrzygniecie')
+        """,
+        (_IBAN, _ZAPLATA.isoformat()),
+    )
+    conn.commit()
+    pozycja_id = db.wymagany_lastrowid(cur)
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kontekst=kontekst_testowy("rozstrzygnięcie płatności"),
+    )
+
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
 def test_zaplata_po_dniu_bilansowym_nie_zamyka_zobowiazania_na_ten_dzien(spolka) -> None:
     """Zobowiązanie otwarte na 15.03.2027 jest na ten dzień otwarte, mimo zapłaty 20.03.2027.
 
@@ -258,6 +303,37 @@ def test_bramka_walutowa_przepuszcza_zaplate_przed_dniem_bilansowym(spolka) -> N
     with pytest.raises(KsiegiError) as blad:
         ksiegi_zamkniecie._wymagaj_brak_zobowiazan_walutowych(conn, przed_zaplata)
     assert blad.value.kod == "ksiegi.zamkniecie_waluta"
+
+
+def test_czesciowo_rozliczone_zobowiazanie_w_walucie_zostaje_pominiete(spolka) -> None:
+    """R109#3: 1000,00 zł rozliczone ręcznie przed zapłatą z wyciągu 5350,00 zł. Ręcznie: pozostało 5301,30 - 1000,00 =
+    4301,30 zł. Program nie liczy różnicy z pozostałej kwoty (5350,00 - 4301,30 = 1048,70 zł), tylko zostawia
+    pozycję w `pominiete` z powodem gałęzi "już częściowo zapłacone" i nie zakłada dekretu."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+    reczna = ksiegi_dziennik.zaksieguj(
+        conn,
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Częściowa zapłata ręczna",
+        pozycje=[
+            ksiegi_dziennik.PozycjaDekretu("210.1111111111", "Wn", Decimal("1000.00")),
+            ksiegi_dziennik.PozycjaDekretu("130", "Ma", Decimal("1000.00")),
+        ],
+    )
+    zapis_id = next(z["id"] for z in ksiegi_dziennik.zapisy(conn, reczna) if z["konto_numer"] == "210.1111111111")
+    ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_id, kwota=Decimal("1000.00"))
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
+
+    assert wynik.domkniete == ()
+    assert len(wynik.pominiete) == 1
+    assert "już częściowo zapłacone" in wynik.pominiete[0].powod
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+    assert rozrachunek.rozliczono == Decimal("1000.00")
+    assert not rozrachunek.rozliczony
 
 
 def _obrot_konta(conn: sqlite3.Connection, konto: str, strona: str) -> Decimal:

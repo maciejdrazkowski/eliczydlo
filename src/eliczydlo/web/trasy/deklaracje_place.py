@@ -350,6 +350,7 @@ def usun_pit8ar(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -377,6 +378,7 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         skrot_danych=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -572,6 +574,9 @@ def wystaw_pit11(
             ),
         )
 
+    # Bez zwolnienia tokenu: rejestr informacji zatwierdza się po zapisie plików, a odczyt pominiętych osób po
+    # zatwierdzeniu może jeszcze odmówić. Wtedy pliki i wpisy zostają, więc poprawione wysłanie z tym tokenem
+    # nie może ponownie uruchomić tej partii.
     return uruchom(
         request,
         EKRAN,

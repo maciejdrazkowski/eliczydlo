@@ -126,7 +126,8 @@ def _upo_edeklaracji(qtbot, cfg, watek, tmp, _komunikaty, _mp):
         WynikWyslania(
             srodowisko="test", ref_id="REF1", status=200, status_opis="Przetwarzanie zakonczone",
             przyjete=True, odrzucone=False, sciezka_upo=upo, odnotowano_zlozenie=False,
-        )
+        ),
+        None,
     )
     return ekran._etykieta_edeklaracje.text(), [upo]
 

@@ -583,7 +583,7 @@ def test_krok5_wyciag_domyka_rozrachunek_odbiorcy_bez_udzialu_czlowieka(
     # Rozrachunki i księga mówią to samo — kontrola, której żaden z
     # dwóch rejestrów nie przechodzi sam z siebie.
     uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
-        przebieg.conn, na_dzien=_KONIEC
+        przebieg.conn, na_dzien=_KONIEC, konto_syntetyczne="200"
     ).sprawdz()
 
 # ---------------------------------------------------------------------
@@ -1078,15 +1078,17 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "ksiegi konto zasiej",
         "ksiegi", "konto", "zasiej", "--od", _START_CLI.isoformat(),
     )
-    # Profil VAT społki zakłada się wprost w bazie, jak `oznacz_profil_vat` w conftest:
-    # CLI `podatki profil zapisz` odmawia podmiotom bez KPiR (`uslugi.kpir.wymagaj_kpir`),
-    # a spółka KPiR nie ma. Brama JPK_V7M rozstrzyga metodę z profilu, więc bez
-    # tego wiersza generacja za okres odmawia.
-    konto_profilu = db.polacz(sciezka_bazy)
-    try:
-        oznacz_profil_vat(konto_profilu)
-    finally:
-        konto_profilu.close()
+    # Kartoteka VAT spółki zakłada się poleceniem kartoteki, tak jak robi to właściciel. Brama
+    # JPK_V7M rozstrzyga metodę z tej kartoteki, więc bez wpisu generacja za okres odmawia.
+    z_configiem(
+        "vat-spolki ustal",
+        "vat-spolki", "ustal",
+        "--od", _START_CLI.isoformat(),
+        "--status-vat", "czynny",
+        "--podstawa", "zgłoszenie VAT-R",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--metoda-kasowa", "nie",
+    )
 
     # --- 3. cit profil ustal ------------------------------------------
     z_configiem(

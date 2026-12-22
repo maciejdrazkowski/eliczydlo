@@ -402,3 +402,22 @@ def test_spis_pusty_odmawia_wiersza_z_sama_cena():
     with pytest.raises(NieprawidloweDaneError) as blad:
         zbierz_spis([("", "", "szt.", "5000,00", "")], spis_pusty=True)
     assert blad.value.kod == "remanent.brak_pozycji_spisu"
+
+
+def test_odmowa_daty_spisu_zwalnia_token_i_poprawiona_data_zapisuje_jeden_remanent(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Spis z datą spoza roku odmawia w usłudze, w transakcji, więc nic nie zostaje zapisane i token zostaje zwolniony.
+    # Poprawiona data pod tym samym tokenem ma zapisać jeden remanent, a nie oddać zapamiętany stan odmowy.
+    csrf = zaloguj(klient, zegar)
+
+    odmowa = _zapisz(klient, csrf, SPIS, data_spisu=f"{ROK - 1}-06-30")
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert "nie leży w roku" in odmowa.text
+    assert _remanenty(baza_ksiegowa) == []
+
+    poprawiony = _zapisz(klient, csrf, SPIS)
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert [(typ, rok) for typ, rok, _ in _remanenty(baza_ksiegowa)] == [("poczatkowy", ROK)]

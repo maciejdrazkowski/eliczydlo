@@ -193,3 +193,53 @@ def test_spis_po_wpisie_zapisuje_remanent_koncowy_na_dzien_wpisu(
         )
     ]
     assert stawki == ["23"]
+
+
+def test_korekta_tym_samym_tokenem_z_inna_data_to_kolejna_poprawka(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: inna data pod tym samym tokenem to nowa poprawka, a nie powtórka.
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+
+    pierwsza = klient.post(
+        "/remanenty/przeksztalcenie/korekta",
+        data={"csrf": csrf, "token_operacji": TOKEN + "k", "data": "2027-06-15", "potwierdzenie": FRAZA_KOREKTY},
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+
+    druga = klient.post(
+        "/remanenty/przeksztalcenie/korekta",
+        data={"csrf": csrf, "token_operacji": TOKEN + "k", "data": "2027-06-10", "potwierdzenie": FRAZA_KOREKTY},
+    )
+
+    assert druga.status_code == 200, druga.text
+    assert "poprawiony z 2027-06-15 na 2027-06-10" in druga.text
+    assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-06-10"
+    assert _liczba_dziennika(baza_ksiegowa, "przeksztalcenie.korekta") == 2
+
+
+def test_odmowa_daty_z_przyszlosci_zwalnia_token_i_poprawiona_data_zapisuje_wpis(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Odmowa daty z przyszłości pada przed zapisem, więc poprawiona data pod tym samym tokenem ma się zapisać.
+    csrf = zaloguj(klient, zegar)
+
+    odmowa = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2099-01-01", "potwierdzenie": FRAZA},
+    )
+
+    assert odmowa.status_code == 409
+    assert "późniejsza niż dziś" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM przeksztalcenie").fetchone()[0] == 0
+
+    poprawiona = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": FRAZA},
+    )
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-07-01"

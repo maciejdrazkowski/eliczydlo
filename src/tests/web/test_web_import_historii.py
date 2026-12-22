@@ -197,6 +197,16 @@ def test_zatwierdzenie_drugi_raz_z_tym_samym_tokenem_nie_dopisuje(klient, csrf_s
     assert liczba_dziennika(ustawienia, "import_historii_faktury") == 1
 
 
+def test_ten_sam_token_z_innym_plikiem_importuje_druga_partie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z trescia plikow: inny plik pod tym samym tokenem to nowy import, a nie powtórka.
+    pierwszy = _zatwierdz(klient, csrf_sesji, [("a.xml", faktura_xml("FV/2025/1"))])
+    drugi = _zatwierdz(klient, csrf_sesji, [("b.xml", faktura_xml("FV/2025/2"))])
+
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "Zaimportowano faktur: 1" in drugi.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 2
+
+
 def test_zatwierdzenie_duplikatu_jest_pomijany_z_komunikatem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     plik = faktura_xml("FV/2025/1")
     zatwierdz_faktury_fa3(
@@ -248,6 +258,13 @@ def test_zatwierdzenie_innej_partii_niz_w_podgladzie_odmawia(klient, csrf_sesji,
     assert odp.status_code == 200, odp.text
     assert "nie są tymi, które pokazał podgląd" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
+
+    # Odmowa pada przed zapisem, więc token został zwolniony: zatwierdzenie tych samych plików z podglądu
+    # tym samym tokenem ma zaimportować fakturę raz.
+    poprawione = _zatwierdz(klient, csrf_sesji, [("a.xml", podgladany)], token=TOKEN + "b")
+
+    assert poprawione.status_code == 200, poprawione.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 1
 
 
 def test_zatwierdzenie_bez_podgladu_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):

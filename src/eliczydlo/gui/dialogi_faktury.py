@@ -15,6 +15,9 @@
   planu: to NIE jest blokada absolutna, tylko wymuszone,
   ŚWIADOME potwierdzenie — stąd checkbox, który musi zostać zaznaczony,
   zanim przycisk potwierdzający w ogóle da się kliknąć (nie samo "OK").
+
+- `ModalProguOssDialog` — odmowa `oss.prog_przesuniety` (art. 22a ust. 2 ustawy o VAT): dostawa przesuwa
+  próg OSS na wystawione wcześniej faktury krajowe. Ten sam kształt potwierdzenia co `Modal9aDialog`.
   Treść wyjątku (`str(wyjatek)`) jest już napisana pod odbiorcę w oknie
   przez `core.stop_9a.sprawdz` — ten dialog jej nie przerabia. Nie
   dziedziczy z `OknoPotwierdzenia` — `_przyciski` musi zostać
@@ -141,6 +144,48 @@ class Modal9aDialog(QDialog):
         self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         # Sedno: NIE samo "OK" — przycisk potwierdzający jest
         # nieaktywny, dopóki checkbox nie zostanie świadomie zaznaczony.
+        self._przycisk_ok.setEnabled(False)
+        self._checkbox.toggled.connect(self._przycisk_ok.setEnabled)
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+
+class ModalProguOssDialog(QDialog):
+    """Odmowa `oss.prog_przesuniety` (art. 22a ust. 2 ustawy o VAT): dostawa przesuwa próg OSS na wystawione
+    wcześniej faktury krajowe. Potwierdzenie zapisuje dostawę, a korektę tych faktur wystawia się poza programem.
+    Kształt jak `Modal9aDialog`: przycisk nieaktywny, dopóki checkbox nie jest zaznaczony."""
+
+    def __init__(self, tresc_wyjatku: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Próg OSS: przesunięcie na wcześniejsze faktury (art. 22a ust. 2 ustawy o VAT)")
+
+        uklad = QVBoxLayout(self)
+
+        naglowek = QLabel("Dostawa przesuwa próg OSS")
+        naglowek.setProperty("rola", "tytul-modala")
+        naglowek.setWordWrap(True)
+        uklad.addWidget(naglowek)
+
+        etykieta = QLabel(tresc_wyjatku)
+        etykieta.setWordWrap(True)
+        etykieta.setObjectName("modal_oss_tresc")
+        etykieta.setProperty("blad", "true")
+        uklad.addWidget(etykieta)
+
+        self._checkbox = QCheckBox(
+            "Potwierdzam: wystawiam krajową sprzedaż, a późniejsze faktury wymagają korekty po przekroczeniu progu."
+        )
+        self._checkbox.setObjectName("modal_oss_checkbox")
+        uklad.addWidget(self._checkbox)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        self._przycisk_ok = self._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self._przycisk_ok.setText("Wystaw fakturę mimo to")
+        self._przycisk_ok.setProperty("rola", "glowny")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         self._przycisk_ok.setEnabled(False)
         self._checkbox.toggled.connect(self._przycisk_ok.setEnabled)
         self._przyciski.accepted.connect(self.accept)

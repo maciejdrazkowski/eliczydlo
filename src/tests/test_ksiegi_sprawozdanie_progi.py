@@ -2,18 +2,23 @@
 ustawy o rachunkowości, ze sprawozdania i z kartoteki zatrudnienia.
 
 Liczby oczekiwane policzono ręcznie z przepisu: progi z tekstu jednolitego (DU/1994/591,
-t.j. DU/2026/522), euro przeliczone kursem 4,3000 i zaokrąglone do 1000 zł (art. 3 ust. 3).
+t.j. DU/2026/522), euro przeliczone kursem 4,3000 do grosza, bez zaokrąglenia do 1000 zł (art. 3 ust. 2).
 """
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.ksiegi.sprawozdanie import (
     DaneProgow,
@@ -22,9 +27,11 @@ from eliczydlo.ksiegi.sprawozdanie import (
     obowiazek_badania,
     pewnie_co_najmniej_mala,
 )
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki, spolka  # noqa: F401  (fixture)
 
 #: Mikro: 2 000 000 zł aktywa, 4 000 000 zł przychody, 10 etatów.
@@ -64,6 +71,15 @@ def test_status_roku_wczesniejszego_rozstrzyga_wynik_mieszany() -> None:
     poprzedni = _dane("5000000", "5000000", "8")
     assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="mikro") == "mikro"
     assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="inna") == "mala"
+
+
+def test_wynik_mieszany_od_poczatku_dzialalnosci_liczy_sie_od_pierwszego_roku() -> None:
+    # Ciąg od pierwszego roku działalności (bez statusu podanego). Pierwszy rok: 5 mln zł aktywów (> 2 mln) i
+    # 5 mln zł przychodów (> 4 mln), więc jednostka nie jest mikro. Drugi: 1,5 mln zł, 3 mln zł, 8 osób, w progach,
+    # ale nabycie mikro wymaga dwóch kolejnych lat w progach, więc mikro nie ma. Mała nieprzekroczona w obu: „mala”.
+    pierwszy = _dane("5000000", "5000000", "8")
+    drugi = _dane("1500000", "3000000", "8")
+    assert kategoria_jednostki((pierwszy, drugi), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mala"
 
 
 def test_obie_lata_ponad_mikro_daja_mala() -> None:
@@ -122,13 +138,44 @@ def test_drugi_kolejny_rok_z_dwoma_progami_odbiera_mikro() -> None:
 
 
 def test_eur_przeliczony_kursem_zaokragla_sie_do_tysiecy_zl() -> None:
+    # `przelicz_euro` liczy limity z zaokrągleniem do 1000 zł (np. amortyzacja jednorazowa). Progi badania liczą
+    # się do grosza przez `przelicz_na_zlote`.
     # 3 125 000 euro × 4,3000 = 13 437 500 zł; w zaokrągleniu do 1000 zł (połowa w górę)
     # to 13 438 000 zł. Próg przychodów: 6 250 000 euro × 4,3000 = 26 875 000 zł.
     assert przelicz_euro(Decimal("3125000"), Decimal("4.3")) == Decimal("13438000")
     assert przelicz_euro(Decimal("6250000"), Decimal("4.3")) == Decimal("26875000")
 
 
-BADANIE = Progi(Decimal("13438000"), Decimal("26875000"), Decimal("50"))
+def test_przekroczenie_malej_tylko_w_roku_biezacym_nie_odbiera_statusu() -> None:
+    # Rok bieżący: 40 mln zł aktywów (> 33 mln) i 70 mln zł przychodów (> 66 mln), 40 etatów (≤ 50). Dwie wielkości
+    # ponad progami małej, ale w roku poprzedzającym (30 mln, 60 mln, 40) żadnej. Status małej trwa. Mikro już w roku
+    # poprzedzającym nie było (status „mala”), a rok bieżący też ją przekracza, więc wynik to „mala”.
+    biezacy = _dane("40000000", "70000000", "40")
+    poprzedni = _dane("30000000", "60000000", "40")
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="mala") == "mala"
+
+
+def test_mikro_utracone_a_mala_przekroczona_w_jednym_roku_daje_mala() -> None:
+    # Rok poprzedni (status „mikro”): 5 mln zł aktywów (> 2 mln), 10 mln zł przychodów (> 4 mln), 8 etatów (≤ 10):
+    # mikro przekroczona dwoma progami, mała żadnym (5 mln < 33 mln, 10 mln < 66 mln, 8 < 50). Rok bieżący: 40 mln zł
+    # aktywów, 70 mln zł przychodów, 8 etatów: mikro znów przekroczona dwoma, czyli utracona w drugim kolejnym roku.
+    # Mała: 40 mln > 33 mln i 70 mln > 66 mln, czyli dwa progi w roku bieżącym i zero w poprzednim. Przekroczenie
+    # w jednym roku nie odbiera statusu małej, więc wynik to „mala”, a nie „inna”.
+    biezacy = _dane("40000000", "70000000", "8")
+    poprzedni = _dane("5000000", "10000000", "8")
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="mikro") == "mala"
+
+
+def test_progi_malej_przekroczone_w_obu_latach_daja_inna_nawet_po_mikro() -> None:
+    # Te same wartości w obu latach: 40 mln zł aktywów (> 33 mln), 70 mln zł przychodów (> 66 mln), 8 etatów. Mała
+    # przekroczona w obu latach, więc traci status. Mikro też (dwa progi w każdym roku), wynik to „inna”.
+    dane = _dane("40000000", "70000000", "8")
+    assert kategoria_jednostki((dane, dane), mikro=MIKRO, mala=MALA, status_pierwszego="mikro") == "inna"
+
+
+# Progi badania z art. 64 ust. 1 pkt 4 przy kursie 4,3000: 3 125 000 euro = 13 437 500 zł,
+# 6 250 000 euro = 26 875 000 zł. Bez zaokrąglenia do tysięcy.
+BADANIE = Progi(Decimal("13437500"), Decimal("26875000"), Decimal("50"))
 
 
 def test_badanie_gdy_w_roku_poprzednim_spelnione_wszystkie_trzy() -> None:
@@ -138,7 +185,7 @@ def test_badanie_gdy_w_roku_poprzednim_spelnione_wszystkie_trzy() -> None:
 
 def test_badanie_wymaga_dwoch_z_trzech_nie_jednego() -> None:
     # Spełnione tylko zatrudnienie (50 osób): aktywa 13 437 000 zł są poniżej progu
-    # 13 438 000 zł, a przychody 26 000 000 zł poniżej 26 875 000 zł. Jeden z trzech, brak badania.
+    # 13 437 500 zł, a przychody 26 000 000 zł poniżej 26 875 000 zł. Jeden z trzech, brak badania.
     poprzedni = _dane("13437000", "26000000", "50")
     assert obowiazek_badania(poprzedni, BADANIE) is False
 
@@ -237,6 +284,183 @@ def test_zalacznik_5_dla_malej_spolki_daje_sprawozdanie(spolka, tmp_path: Path) 
     assert sprawozdanie.zalacznik == "5"
 
 
+def test_badanie_od_kursu_bez_zaokraglenia_do_tysiecy_zl(spolka, monkeypatch, tmp_path: Path) -> None:
+    # R111#2: aktywa roku poprzedniego 13 437 600 zł przy kursie 4,3000. Próg aktywów to 3 125 000 euro = 13 437 500 zł,
+    # więc aktywa go spełniają; zatrudnienie 50 też (próg 50); przychody 26 000 000 zł nie (próg 26 875 000 zł).
+    # Dwa z trzech, czyli badanie. Zaokrąglenie do 1000 zł dałoby próg 13 438 000 zł: jeden z trzech, brak badania.
+    conn, _okres_2026, okres_2027 = spolka
+
+    def dane_roku(_conn, _okres, _sprawozdanie, *, poprzedni: bool) -> tuple[DaneProgow, str]:
+        if poprzedni:
+            return DaneProgow(Decimal("13437600"), Decimal("26000000"), Decimal("50")), "oswiadczenie"
+        return DaneProgow(Decimal("5000"), Decimal("5000"), Decimal("3")), "oswiadczenie"
+
+    monkeypatch.setattr(uslugi_ksiegi, "_dane_roku", dane_roku)
+    ocena = uslugi_ksiegi.progi_jednostki(
+        cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3")
+    )
+    assert ocena.obowiazek_badania is True
+
+
+
+def test_badanie_dokladnie_dwa_z_trzech_daje_tak() -> None:
+    # Aktywa 13 437 600 zł ≥ 13 437 500 zł (tak), przychody 26 000 000 zł < 26 875 000 zł (nie),
+    # zatrudnienie 50 ≥ 50 (tak). Dwa z trzech: badanie. Warunek „≥ 3” dałby False.
+    poprzedni = _dane("13437600", "26000000", "50")
+    assert obowiazek_badania(poprzedni, BADANIE) is True
+
+
+def test_badanie_w_usludze_pozycja_zapis_firmy_i_odmowa_bez_daty(spolka, monkeypatch, tmp_path: Path) -> None:
+    # Rok poprzedni jak w testach kursu: dwa z trzech progów, więc obowiązek badania jest True.
+    conn, _okres_2026, okres_2027 = spolka
+
+    def dane_roku(_conn, _okres, _sprawozdanie, *, poprzedni: bool) -> tuple[DaneProgow, str]:
+        if poprzedni:
+            return DaneProgow(Decimal("13437600"), Decimal("26000000"), Decimal("50")), "oswiadczenie"
+        return DaneProgow(Decimal("5000"), Decimal("5000"), Decimal("3")), "oswiadczenie"
+
+    monkeypatch.setattr(uslugi_ksiegi, "_dane_roku", dane_roku)
+    kontekst = kontekst_testowy("podpis z badaniem")
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert ocena.obowiazek_badania is True
+    assert any("badanie przed zatwierdzeniem" in p for p in ocena.pozycje)
+
+    # Firma bez daty umowy o badanie: odmowa przed zapisem, pozycja zostaje.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zapisz_podpis_i_badanie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_2027,
+            podpisal="Testowa Osoba",
+            data_podpisu=date(2028, 3, 15),
+            zarzad_jednoosobowy=True,
+            badanie_firma="Firma Audytorska Testowa",
+        )
+    assert blad.value.kod == "ksiegi.badanie_niepelne"
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert any("badanie przed zatwierdzeniem" in p for p in ocena.pozycje)
+
+    # Firma z datą umowy: zapis zdejmuje pozycję.
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_2027,
+        podpisal="Testowa Osoba",
+        data_podpisu=date(2028, 3, 15),
+        zarzad_jednoosobowy=True,
+        badanie_firma="Firma Audytorska Testowa",
+        badanie_umowa_data=date(2027, 11, 15),
+    )
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert not any("badanie przed zatwierdzeniem" in p for p in ocena.pozycje)
+
+
+def _umowy_2027(_conn, miesiac: str) -> list[SimpleNamespace]:
+    """Osoba 2: „3/4” cały rok. Osoba 1: „1/2” cały rok, a w I–VI drugą umowę „1/1” (liczy się najwyższa).
+    Osoba 3: zlecenie, nie wlicza się."""
+    wynik = [
+        SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=2, wymiar_etatu="3/4"),
+        SimpleNamespace(rodzaj="umowa_zlecenie", ubezpieczony_id=3, wymiar_etatu="1/1"),
+        SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=1, wymiar_etatu="1/2"),
+    ]
+    if int(miesiac[5:7]) <= 6:
+        wynik.append(SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=1, wymiar_etatu="1/1"))
+    return wynik
+
+
+def test_zatrudnienie_z_kartoteki_liczy_najwyzszy_wymiar_na_osobe_i_srednia(monkeypatch) -> None:
+    # Stan I–VI: 1,0 (osoba 1, najwyższa umowa) + 0,75 = 1,75. Stan VII–XII: 0,5 + 0,75 = 1,25.
+    # Suma 6·1,75 + 6·1,25 = 18,00, średnia za 12 miesięcy 18 / 12 = 1,5.
+    monkeypatch.setattr(place_kartoteka, "umowy_w_miesiacu", _umowy_2027)
+    okres = OkresObrotowy(id=1, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31), status="otwarty")
+    zatrudnienie, zrodlo = uslugi_ksiegi._zatrudnienie_okresu(sqlite3.connect(":memory:"), okres)
+    assert zatrudnienie == Decimal("1.5")
+    assert zrodlo == uslugi_ksiegi.ZRODLO_KARTOTEKA
+
+
+def test_zatrudnienie_z_kartoteki_bez_wymiaru_odmawia(monkeypatch) -> None:
+    monkeypatch.setattr(
+        place_kartoteka,
+        "umowy_w_miesiacu",
+        lambda _conn, _miesiac: [SimpleNamespace(rodzaj="umowa_o_prace", ubezpieczony_id=1, wymiar_etatu=None)],
+    )
+    okres = OkresObrotowy(id=1, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31), status="otwarty")
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi._zatrudnienie_okresu(sqlite3.connect(":memory:"), okres)
+    assert blad.value.kod == "ksiegi.zatrudnienie_brak_wymiaru"
+
+
+def test_rok_poprzedni_bez_progow_w_rejestrze_nie_blokuje_statusu_roku_biezacego(tmp_path: Path) -> None:
+    # Spółka od 1.01.2023. Rok 2023 bez zapisów (pod progami mikro, a niezamknięty okres z zerowym wynikiem nie
+    # blokuje sprawozdania za 2024). Rok 2024: sprzedaż 5 000 000 zł, czyli
+    # aktywa (5 000 000 zł > 2 mln zł) i przychody (5 000 000 zł > 4 mln zł) ponad mikro, mała nieprzekroczona.
+    # Księgi mają wszystkie lata od początku działalności, a status liczy się kolejno progami roku 2024 (rejestr
+    # nie jest pytany o 2023 r.): 2023 w progach (0 zł, 0 zł, 3 etaty), 2024 z dwoma progami mikro. Status traci się
+    # dopiero po dwóch kolejnych latach, więc mikro zostaje.
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2023, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okresy = {
+        rok: uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=str(rok), data_od=date(rok, 1, 1), data_do=date(rok, 12, 31)
+        )
+        for rok in (2023, 2024)
+    }
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2023, 1, 1))
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2023, 1, 1),
+        uchwala_data=date(2022, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2022 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa="Anna Testowa", od=date(2023, 1, 1))
+    for okres_id in okresy.values():
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            zatrudnienie=Decimal("3"),
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(2025, 1, 20),
+        )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2024, 3, 10),
+        data_zaksiegowania=date(2024, 3, 10),
+        opis="Sprzedaż 2024",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("5000000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("5000000.00")),
+        ],
+    )
+
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okresy[2024])
+
+    assert ocena.kategoria == "mikro"
+    assert ocena.pewnie_co_najmniej_mala is True
+    # Dla samego roku bez progów w rejestrze odmowa zostaje.
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okresy[2023])
+    assert blad.value.kod == "podatki.brak_reguly"
+    conn.close()
+
+
 # --- Status roku poprzedniego, gdy księgi nie mają wszystkich lat od początku działalności ---
 # Fikcyjna spółka z fixtury zaczyna działalność 1.01.2026. Podmiana początku na 1.03.2025 udaje, że księgi
 # nie mają roku, w którym spółka już działała, więc status roku 2026 trzeba podać ręcznie.
@@ -267,9 +491,10 @@ def test_status_roku_poprzedniego_podany_liczy_kategorie_i_zostawia_slad(spolka,
     )
     ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert ocena.kategoria == "mikro"
-    assert conn.execute(
+    # `Row` z połączenia nie równa się krotce: porównujemy wartości wiersza, nie jego typ.
+    assert tuple(conn.execute(
         "SELECT kategoria, osoba, dzien FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_2027,)
-    ).fetchone() == ("mikro", "Anna Testowa", "2027-12-31")
+    ).fetchone()) == ("mikro", "Anna Testowa", "2027-12-31")
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'status_roku_poprzedniego'"
     ).fetchone()[0] == 1
@@ -299,4 +524,3 @@ def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_w_zamknietym_okr
         )
     assert blad.value.kod == "ksiegi.status_roku_zamkniety"
     assert conn.execute("SELECT COUNT(*) FROM status_poprzedniego_roku").fetchone()[0] == 0
-

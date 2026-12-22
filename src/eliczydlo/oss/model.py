@@ -64,9 +64,10 @@ def zaokr(kwota: Decimal) -> Decimal:
 
 
 def czy_konsument_z_ue(kod_kraju: str, rodzaj_id: str, kraje_ue: frozenset[str]) -> bool:
-    """Nabywca bez numeru identyfikacyjnego w państwie UE innym niż Polska: konsument,
-    na rzecz którego działa art. 22a i 28k."""
-    return rodzaj_id == "brak_id" and kod_kraju != "PL" and kod_kraju in kraje_ue
+    """Nabywca z państwa UE innego niż Polska bez numeru VAT UE: konsument, na rzecz którego działa
+    art. 22a i 28k. Numer VAT UE ma podatnik, a konsument ma brak identyfikatora (`brak_id`) albo
+    identyfikator podatkowy spoza UE (`nr_id`), który też nie jest numerem VAT UE."""
+    return rodzaj_id in ("brak_id", "nr_id") and kod_kraju != "PL" and kod_kraju in kraje_ue
 
 
 def cel_zagraniczny(
