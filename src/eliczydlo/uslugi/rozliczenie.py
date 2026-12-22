@@ -211,7 +211,9 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
             # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
             data_wytworzenia=_dzis(),
         )
-    except KonfiguracjaError as blad:
+    except (KonfiguracjaError, PodatkiError) as blad:
+        # Dzień okresu bez profilu (`podatki.brak_profilu`) to brak, który blokuje wysyłkę. Odmowa ma wyjść jako blokada,
+        # a nie jako wyjątek, bo wyjątek zabiera krok 5 i z nim całe płatności miesiąca, także VAT.
         blokady.append(str(blad))
     return tuple(blokady)
 
