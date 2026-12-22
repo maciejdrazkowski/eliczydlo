@@ -235,8 +235,8 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_sesji, ustawienia):
-    """Wynik zostaje na stronie bez przeładowania (HX-Refresh gubi komunikat), z linkiem do ?miesiac= i z nowym
-    tokenem w formularzu, więc kolejne wysłanie nie wraca odpowiedzią poprzedniej operacji."""
+    """Wynik zostaje na stronie bez przeładowania (HX-Refresh gubi komunikat), z linkiem do ?miesiac=. Formularz
+    zostaje przy tym samym tokenie: odpowiedź nie podmienia go, a link przeładowuje stronę z nowym."""
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
     assert (
         _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
@@ -264,8 +264,7 @@ def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_s
     assert "HX-Refresh" not in odp.headers
     assert "Policzono zaliczki wspólników za 2027-01: 2." in odp.text
     assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in odp.text
-    nowy = re.search(r'id="tok-wynik-wspolnicy-policz" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
-    assert nowy is not None and nowy.group(1) != TOKEN_ZMIANY
+    assert 'name="token_operacji"' not in odp.text
 
     cofniete = klient.post(
         "/wspolnicy-spolki/cofnij",
@@ -275,7 +274,7 @@ def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_s
     assert "HX-Refresh" not in cofniete.headers
     assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
     assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in cofniete.text
-    assert re.search(r'id="tok-wynik-wspolnicy-cofnij" name="token_operacji" value="([^"]+)" hx-swap-oob', cofniete.text)
+    assert 'name="token_operacji"' not in cofniete.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
