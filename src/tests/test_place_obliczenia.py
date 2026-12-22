@@ -369,6 +369,32 @@ def test_zwolnienie_wiekowe_55_zeruje_fp_fs_i_fgsp():
     assert w.koszt_pracodawcy == Decimal("7075.80")
 
 
+@pytest.mark.parametrize(
+    ("pesel", "wiek", "zwolniony"),
+    [
+        # Kobieta: 54 lata na 1.11.2026, 55. urodziny 2.11.2026.
+        ("71110200121", 54, False),
+        # Kobieta: 55 lat na 1.11.2026 (urodziny tego dnia).
+        ("71110100124", 55, True),
+        # Mężczyzna: 59 lat na 1.11.2026, 60. urodziny 2.11.2026.
+        ("66110200110", 59, False),
+        # Mężczyzna: 60 lat na 1.11.2026 (urodziny tego dnia).
+        ("66110100113", 60, True),
+    ],
+)
+def test_zwolnienie_wiekowe_na_progu_55_i_60_lat_na_pierwszy_dzien(pesel, wiek, zwolniony):
+    # Próg z art. 261 ustawy o rynku pracy (55 lat kobiet, 60 lat mężczyzn) liczy się na pierwszy dzień miesiąca.
+    # Osoba, która kończy lata tego dnia, jest już w wieku progowym; dzień wcześniej jeszcze nie.
+    # Ręcznie dla brutto 6000: FP+FS 2,45 % = 147,00 i FGŚP 0,10 % = 6,00, gdy nie ma zwolnienia; przy zwolnieniu 0,00.
+    urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    assert obliczenia.wiek_na_dzien(urodzenie, MIESIAC) == wiek
+    w = _wylicz(plec=obliczenia.plec_z_pesel(pesel), urodzenie=urodzenie)
+    if zwolniony:
+        assert (w.fp_fs, w.fgsp) == (Decimal("0.00"), Decimal("0.00"))
+    else:
+        assert (w.fp_fs, w.fgsp) == (Decimal("147.00"), Decimal("6.00"))
+
+
 def test_zlecenie_bez_obowiazku_er_ma_fgsp_zero():
     # Studentka do 26 lat na zleceniu: tylko zdrowotne (art. 6 ust. 4 i
     # art. 12 ust. 1 u.s.u.s., t.j. Dz.U. 2026 poz. 1474), więc NIE MA
