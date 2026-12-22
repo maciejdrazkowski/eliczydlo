@@ -10014,6 +10014,18 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _kwota_argumentu(tekst: str):
+    """Typ argumentu kwoty. Odmowa programu idzie do argparse z własnym tekstem, a nie jako „invalid value”,
+    bo argparse gubi treść wyjątku dziedziczącego po ValueError."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+
+    try:
+        return parsuj_kwote(tekst)
+    except NieprawidloweDaneError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
+
+
 def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
     """`bank mpp` — znacznik MPP zapłaty już dopasowanej do faktury zakupu. Ta sama usługa co okno i strona."""
     from eliczydlo.klienci import polecenia as klienci_polecenia
@@ -24830,8 +24842,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień, w którym pracownik złożył wniosek na piśmie",
     )
-    from eliczydlo.core.kwoty import parsuj_kwote
-
     place_pit11_pobierz = place_sub.add_parser(
         "pit11-pobierz",
         help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego"
@@ -24856,13 +24866,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--dzien-dywidendy", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="tylko dywidenda: dzień dywidendy w ciągu dwóch miesięcy od uchwały (KSH art. 193 § 3)",
     )
-    place_dywidenda.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_dywidenda.add_argument("--kwota", required=True, type=_kwota_argumentu, metavar="ZŁ")
     place_dywidenda.add_argument(
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty z uchwały; bez niego program odmawia",
     )
     place_dywidenda.add_argument(
-        "--podstawa-zaliczki", type=parsuj_kwote, default=None, metavar="ZŁ",
+        "--podstawa-zaliczki", type=_kwota_argumentu, default=None, metavar="ZŁ",
         help="tylko zaliczka: zysk, od którego liczy się połowę (KSH art. 195 § 1)",
     )
     place_dywidenda.add_argument(
@@ -24883,7 +24893,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="odsetki od pożyczki udzielonej spółce przez wspólnika: 19 %% przy wypłacie (PIT art. 30a ust. 1 pkt 1)",
     )
     place_odsetki.add_argument("--wspolnik", required=True, metavar="NAZWA")
-    place_odsetki.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_odsetki.add_argument("--kwota", required=True, type=_kwota_argumentu, metavar="ZŁ")
     place_odsetki.add_argument(
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty odsetek; bez niego program odmawia",
@@ -24918,7 +24928,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")
     pozyczka_dodaj.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
-    pozyczka_dodaj.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    pozyczka_dodaj.add_argument("--kwota", required=True, type=_kwota_argumentu, metavar="ZŁ")
     pozyczka_dodaj.add_argument(
         "--oprocentowana", choices=["tak", "nie"], default=None,
         help="dla_wspolnika: tak, gdy pożyczka jest oprocentowana (odpłatna); bez tego program odmawia",
