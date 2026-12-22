@@ -117,8 +117,8 @@ Faktura podatnika na ryczałcie (FV, ROZ, korekta) idzie do KSeF i do rejestru V
   wysyłki — dosłanie to osobne polecenie `ksef dosylka`, patrz `ksef/README.md`). Tryb offline bez
   przypadku to offline24 (art. 106nda ust. 1-2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): legalny
   w każdym roku, z dosyłką do KSeF niepóźniej niż w następnym dniu roboczym po dniu wystawienia;
-  okresowy wyjątek pozwalający NIE dosyłać (sprzedaż do 10 000 zł w miesiącu, art. 145m ustawy
-  o VAT, Dz.U. 2025 poz. 1203) obowiązuje do 31.12.2026. Zadeklarowaną awarię podaje opcja
+  każdą fakturę offline z programu dosyła się w terminie (`ksef dosylka`), poza przypadkiem `komunikat`. Okresowy wyjątek z art. 145m ustawy
+  o VAT (t.j. Dz.U. 2026 poz. 1263). Dotyczy on tylko faktur elektronicznych i papierowych wystawianych poza KSeF; sprzedaż do 10 000 zł w miesiącu obowiązuje do 31.12.2026. Program takich faktur nie wystawia i limitu nie liczy. Zadeklarowaną awarię podaje opcja
   `--awaria` o wartości: `awaria` (ogłoszona w Biuletynie Informacji Publicznej, art. 106ne ust. 1
   w zw. z art. 106nf, dosyłka 7 dni roboczych od zakończenia), `niedostepnosc` (art. 106nh, dosyłka
   następny dzień roboczy po zakończeniu) albo `komunikat` (ogłoszona w środkach przekazu,
