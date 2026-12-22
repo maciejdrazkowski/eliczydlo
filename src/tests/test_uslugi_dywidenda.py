@@ -23,6 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -384,7 +385,7 @@ def test_usuniecie_wpisu_zostawia_slad_w_dzienniku(spolka):
     wynik = _dywidenda(cfg, conn)
 
     usuniety = uslugi_dywidenda.usun_wpis(
-        cfg, conn, kontekst=kontekst_testowy("usuni\u0119cie wpisu", nip=NIP_TESTOWY_SPOLKA),
+        cfg, conn, kontekst=kontekst_testowy("usunięcie wpisu", nip=NIP_TESTOWY_SPOLKA),
         tabela="dywidenda", wpis_id=wynik.id,
     )
 
@@ -406,7 +407,7 @@ def test_usuniecie_w_zamknietym_miesiacu_odmawia_i_wpis_zostaje(spolka, monkeypa
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.usun_wpis(
-            cfg, conn, kontekst=kontekst_testowy("usuni\u0119cie wpisu", nip=NIP_TESTOWY_SPOLKA),
+            cfg, conn, kontekst=kontekst_testowy("usunięcie wpisu", nip=NIP_TESTOWY_SPOLKA),
             tabela="dywidenda", wpis_id=wynik.id,
         )
 
@@ -423,6 +424,22 @@ def test_wplata_od_wyplaty_dywidendy_jest_w_skrzynce_do_terminu(spolka):
     assert len(pozycje) == 1
     assert pozycje[0].termin == date(2027, 8, 20)
     assert pozycje[0].kategoria == "Terminy"
-    assert "1900.00 z\u0142" in pozycje[0].zdanie
+    assert "1900.00 zł" in pozycje[0].zdanie
     assert skrzynka._pozycje_wplat_wspolnikow(cfg, conn, date(2027, 8, 21)) == ()
 
+
+def test_bez_polityki_rachunkowosci_wyplata_idzie_a_ostrzezenie_mowi_co_nie_sprawdzono(spolka):
+    """Okres za 2026 istnieje, ale nie ma polityki rachunkowości, więc bilansu nie da się wyliczyć i KSH art. 233
+    nie jest sprawdzony. To ostrzeżenie, a nie blokada: wpis, PIT 1 900 zł i termin zostają."""
+    cfg, conn = spolka
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY_SPOLKA), nazwa="2026",
+        data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+
+    wynik = _dywidenda(cfg, conn)
+
+    assert wynik.pit == Decimal("1900")
+    assert len(_wiersze(conn, "dywidenda")) == 1
+    assert len(wynik.ostrzezenia) == 1
+    assert "nie zostało sprawdzone z bilansu" in wynik.ostrzezenia[0]
