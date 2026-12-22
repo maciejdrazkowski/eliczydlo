@@ -1588,3 +1588,24 @@ def test_wplata_w_terminie_przy_roboczej_liscie_przechodzi_gdy_nkup_nie_ujety(sp
     dekret_id = conn.execute("SELECT dekret_id FROM wplata WHERE id = ?", (wynik.wplata_id,)).fetchone()[0]
     assert dekret_id is not None
     assert _roznice_nkup(conn) == 0
+
+
+def test_wplata_po_terminie_przy_roboczej_liscie_przechodzi_i_mowi_o_nkup(spolka_z_lista):
+    """K1b: nkup 1769,70 ujęty po terminie. Potem powstaje robocza lista z wypłatą w grudniu 2026, więc
+    należnych DRA 2026-12 nie da się policzyć. Wpłata 3815,67 (20.01.2027) przechodzi z wierszem, nie
+    tworzy odwrócenia, a komunikat mówi, że nkup nie został sprawdzony. Bez poprawki wpłata się cofała."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista płac"),
+        miesiac_tekst="2026-10",
+        data_wyplaty_tekst="2026-12-20",
+        numer_tekst="10/2026",
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "nie został sprawdzony" in wynik.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 1

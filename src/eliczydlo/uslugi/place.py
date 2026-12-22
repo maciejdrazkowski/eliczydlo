@@ -6047,7 +6047,7 @@ def zaplac_skladki_platnika(
             plik=plik,
             dekret_id=dekret_id,
         )
-        odwrocenie_id = _odwroc_nkup_po_wplacie(
+        odwrocenie_id, uwaga_nkup = _odwroc_nkup_po_wplacie(
             cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
         )
         zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
@@ -6059,6 +6059,8 @@ def zaplac_skladki_platnika(
         )
     if zdjecie_nkup is not None:
         komunikat += f" {zdjecie_nkup}"
+    if uwaga_nkup is not None:
+        komunikat += f" {uwaga_nkup}"
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -6080,22 +6082,32 @@ def _odwroc_nkup_po_wplacie(
     okres: str,
     data: date,
     kwota: Decimal,
-) -> int | None:
+) -> tuple[int | None, str | None]:
     """Odwraca nkup DRA `okres` w dniu wpłaty, która domyka należne wpłacone po terminie.
     Wpłata jest już w `wplata` (ta sama transakcja), więc suma wpłat zawiera `kwota`.
-    Zwraca id odwrócenia albo `None`: nie ma nkup, wpłata nie domyka należnych albo
-    odwrócenie już jest."""
-    listy = _listy_dra(conn, okres)
-    if not listy:
-        return None
+    Zwraca `(id odwrócenia albo None, zdanie o nkup, którego nie da się sprawdzić, albo None)`.
+    Kolejność sprawdzeń jak w `_zdejmij_nkup_zaplaconego_w_terminie`: termin, nkup, należne, suma."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data <= termin:
-        return None
+        return None, None
+    nkup = _nkup_dra_nieodwrocony(conn, okres)
+    if nkup is None:
+        return None, None
+    roznica_id, _ = nkup
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    except NieprawidloweDaneError as blad:
+        return None, (
+            f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty po terminie, "
+            f"bo nie da się policzyć należnych: {blad}"
+        )
     zaplacono = sum((w for w, _, _ in _wplaty_skladek(conn, okres)), Decimal("0"))
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
-        return None
-    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+        return None, None
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        return None, None
+    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy), None
 
 
 def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> tuple[int, int] | None:
