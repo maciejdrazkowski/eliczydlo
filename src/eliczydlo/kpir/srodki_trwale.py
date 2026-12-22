@@ -747,7 +747,7 @@ PRZYCZYNA_ODPLATNE_ZBYCIE = "S"
 
 #: Kod „I” obejmuje likwidację i wycofanie na cele osobiste, a los wartości niezamortyzowanej jest przy nich
 #: różny. Strata z likwidacji jest kosztem, chyba że środek stracił przydatność gospodarczą przez zmianę
-#: rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
+#: rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
 POWODY_INNEGO_ZBYCIA = {
     "likwidacja": "likwidacja, np. zużycie albo zniszczenie",
     "likwidacja_zmiana_dzialalnosci": "likwidacja przez zmianę rodzaju działalności",
@@ -906,7 +906,7 @@ def zbadz_skladnik(
     2. Przy ODPŁATNYM zbyciu wartość niezamortyzowana jest kosztem —
        art. 23 ust. 1 pkt 1 in fine. Jest kosztem także przy likwidacji,
        chyba że wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1
-       pkt 5). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
+       pkt 6). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
        wartości trzeba podać `powod_innego` z `POWODY_INNEGO_ZBYCIA`.
        Przy pozostałych przyczynach program kosztu NIE KSIĘGUJE i mówi o
        tym wprost.
@@ -1025,7 +1025,7 @@ def zbadz_skladnik(
         if przyczyna == "I" and powod_innego is None and wartosc_niezamortyzowana > 0:
             raise KpirError(
                 f"Składnik ma niezamortyzowane {wartosc_niezamortyzowana} zł. Przy likwidacji to koszt, chyba że "
-                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT), a przy wycofaniu na "
+                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT), a przy wycofaniu na "
                 "cele osobiste kosztu nie ma. Wskaż powód: likwidacja, likwidacja przez zmianę rodzaju "
                 "działalności albo cele osobiste. Zbycia nie da się cofnąć, więc nic nie zapisano.",
                 kod="kpir.zbycie_bez_powodu",
@@ -1083,7 +1083,7 @@ def zbadz_skladnik(
             koszt_pominiety_powod = (
                 f"Przyczyna zbycia to „{opis_przyczyny}”. Program księguje wartość niezamortyzowaną jako koszt przy "
                 "odpłatnym zbyciu (art. 23 ust. 1 pkt 1 ustawy o PIT) i przy likwidacji, której nie wymusiła "
-                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 5). "
+                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 6). "
                 f"Wartość niezamortyzowana {wartosc_niezamortyzowana} zł została zapisana w ewidencji, ale nie "
                 "trafiła do księgi. Czy przy tej przyczynie jest kosztem, rozstrzyga właściciel."
             )
