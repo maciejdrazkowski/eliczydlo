@@ -1070,7 +1070,7 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
@@ -1083,6 +1083,48 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     k_42, k_43 = wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
     assert Decimal(k_42) == Decimal("1000.00") and Decimal(k_43) == Decimal("230.00")
     assert wiersz(ustawienia, "SELECT termin FROM rozrachunek") == ("2026-09-04",)
+
+
+@SPOLKA
+def test_dekretacja_zaliczkowa_zlecana_bez_konta_kosztu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura ZAL nie ma konta kosztu: strona zleca zadanie z kontem zaliczek i bez pola `konto_kosztu`.
+    Przed poprawką trasa odmawiała brakiem konta kosztu, więc zlecenie w ogóle nie powstawało.
+
+    Dane fikcyjne: konto zaliczek 221, zaliczki id 7 i 9 wpisane w polu jako „7, 9”."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    dane = _dane_dekretu(csrf_sesji, konto_kosztu="", konto_zaliczek="221", zaliczki="7, 9")
+
+    odpowiedz = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
+
+    assert odpowiedz.status_code == 200, odpowiedz.text
+    parametry = json.loads(
+        wiersz(
+            ustawienia,
+            "SELECT parametry FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'",
+        )[0]
+    )
+    assert "konto_kosztu" not in parametry
+    assert parametry["konto_zaliczek"] == "221"
+    assert parametry["zaliczki"] == [7, 9]
+
+
+@SPOLKA
+def test_dekretacja_odmawia_zlych_zaliczek_i_braku_kont_przed_zadaniem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Zaliczka, która nie jest liczbą, i brak obu kont to 400 przed zleceniem: nic nie trafia do kolejki."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+
+    zla_zaliczka = klient.post(
+        "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, zaliczki="7, dziewięć")
+    )
+    bez_kont = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, konto_kosztu=""))
+
+    assert zla_zaliczka.status_code == 400 and "Zaliczki do rozliczenia" in zla_zaliczka.text, zla_zaliczka.text
+    assert bez_kont.status_code == 400, bez_kont.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 0
 
 
 @SPOLKA
@@ -1177,7 +1219,7 @@ def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ul
     )
 
     assert odp.status_code == 200, odp.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     proporcja, prawo = baza_ksiegowa.execute(

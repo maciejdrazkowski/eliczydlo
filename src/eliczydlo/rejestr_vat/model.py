@@ -701,15 +701,22 @@ def _odmow_przy_sprzecznym_wierszu(
     prawo_do_odliczenia: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    oczekiwane_k: dict[str, Decimal | None],
     podstawa_czesciowego: str | None,
 ) -> None:
-    """Wiersz rejestru VAT zakupu już istnieje, a JPK i KPiR liczą z jego prawa, proporcji i znacznika
-    środka trwałego. Sprzeczny argument to odmowa: samo zwrócenie id cicho zostawiałoby 222 i K_43
+    """Wiersz rejestru VAT zakupu już istnieje, a JPK i KPiR liczą z jego prawa, proporcji, znacznika
+    środka trwałego i kwot K. Sprzeczny argument to odmowa: samo zwrócenie id cicho zostawiałoby 222 i K_43
     w rozjeździe, a program pisałby, że rejestr zasilono."""
     proporcja_w_wierszu = (
         None if wiersz["proporcja_odliczenia"] is None else Decimal(str(wiersz["proporcja_odliczenia"]))
     )
     srodek_w_wierszu = bool(wiersz["srodek_trwaly"])
+    kwoty_rozne = any(_kwota_z_wiersza(wiersz[kolumna]) != kwota for kolumna, kwota in oczekiwane_k.items())
+    uwaga_o_kwotach = (
+        " Kwoty K_40 do K_43 w wierszu różnią się od tych, które wynikają z tej faktury (zaliczki, kurs)."
+        if kwoty_rozne
+        else ""
+    )
     raise VatJpkError(
         f"Faktura zakupu id={faktura_zakupu_id} ma już wiersz rejestru VAT zakupu: prawo "
         f"{wiersz['prawo_do_odliczenia']!r}, proporcja "
@@ -717,14 +724,19 @@ def _odmow_przy_sprzecznym_wierszu(
         f"{'tak' if srodek_w_wierszu else 'nie'}, źródło {wiersz['podstawa_czesciowego'] or 'brak'}. "
         f"Podano: prawo {prawo_do_odliczenia!r}, proporcja "
         f"{'brak' if proporcja is None else proporcja}, środek trwały "
-        f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}. "
+        f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}.{uwaga_o_kwotach} "
         "Program nie nadpisuje wiersza rejestru, więc nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić "
         "wiersz, podaj prawo, proporcję, środek trwały i źródło jak w wierszu. Wiersz bez źródła (sprzed "
-        "migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`. Zmiana prawa wymaga storna (`ksiegi dekret storno`) i ponownego "
-        "zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, środka trwałego, korekty "
-        "przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki za okres wiersza.",
+        "migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`. Zmiana prawa albo kwot wymaga storna "
+        "(`ksiegi dekret storno`) i ponownego zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, "
+        "środka trwałego, korekty przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki "
+        "za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
     )
+
+
+def _kwota_z_wiersza(wartosc: object) -> Decimal | None:
+    return None if wartosc is None else Decimal(str(wartosc))
 
 
 def _wiersz_zgodny(
@@ -732,8 +744,13 @@ def _wiersz_zgodny(
     prawo_do_odliczenia: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    oczekiwane_k: dict[str, Decimal | None],
     podstawa_czesciowego: str | None,
 ) -> bool:
+    """Czy istniejący wiersz niesie to samo prawo i te same K_40..K_43, co wyliczy zasilenie teraz.
+
+    Kwoty liczą się tak samo jak prawo: po stornie zaliczka zmienia netto i VAT bez zmiany prawa,
+    a wiersz ze starą kwotą odliczyłby VAT dwa razy."""
     proporcja_w_wierszu = (
         None if wiersz["proporcja_odliczenia"] is None else Decimal(str(wiersz["proporcja_odliczenia"]))
     )
@@ -741,6 +758,7 @@ def _wiersz_zgodny(
         wiersz["prawo_do_odliczenia"] == prawo_do_odliczenia
         and proporcja_w_wierszu == proporcja
         and bool(wiersz["srodek_trwaly"]) == srodek_trwaly
+        and all(_kwota_z_wiersza(wiersz[kolumna]) == kwota for kolumna, kwota in oczekiwane_k.items())
         and wiersz["podstawa_czesciowego"] == podstawa_czesciowego
     )
 
@@ -772,6 +790,22 @@ def _kolumny_kwot(
         return netto, vat
     assert proporcja is not None
     return netto, _zaokr(vat * proporcja)
+
+
+def _kolumny_k_zakupu(
+    netto: Decimal,
+    vat: Decimal,
+    prawo_do_odliczenia: PrawoDoOdliczenia,
+    proporcja: Decimal | None,
+    srodek_trwaly: bool,
+) -> dict[str, Decimal | None]:
+    """Wszystkie cztery K_40..K_43 wiersza zakupu: para środka trwałego albo pozostałych, druga para pusta."""
+    k_netto, k_vat = _kolumny_kwot(netto, vat, prawo_do_odliczenia, proporcja)
+    kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
+    kolumny: dict[str, Decimal | None] = {"k_40": None, "k_41": None, "k_42": None, "k_43": None}
+    kolumny[kol_netto] = k_netto
+    kolumny[kol_vat] = k_vat
+    return kolumny
 
 
 def jpk_zlozony_od(conn: sqlite3.Connection, okres: str) -> bool:
@@ -879,11 +913,10 @@ def _popraw_wiersz_po_stornie(
     poprzedniego prawa, a dekret go nie podaje. Zmiana zostawia ślad w dzienniku z wartościami przed i po."""
     _odmow_jesli_wiersz_zamkniety(conn, faktura, wiersz["okres"])
     netto, vat = _kwoty_pln_wiersza(conn, faktura, kwoty_pln)
-    k_netto, k_vat = _kolumny_kwot(netto, vat, prawo_do_odliczenia, proporcja)
-    kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
-    kolumny: dict[str, str | None] = {"k_40": None, "k_41": None, "k_42": None, "k_43": None}
-    kolumny[kol_netto] = None if k_netto is None else str(k_netto)
-    kolumny[kol_vat] = None if k_vat is None else str(k_vat)
+    kolumny = {
+        kolumna: None if kwota is None else str(kwota)
+        for kolumna, kwota in _kolumny_k_zakupu(netto, vat, prawo_do_odliczenia, proporcja, srodek_trwaly).items()
+    }
     proporcja_tekst = None if proporcja is None else str(proporcja)
     przed = {
         "prawo_do_odliczenia": wiersz["prawo_do_odliczenia"],
@@ -1071,10 +1104,10 @@ def zasilanie_zakup(
     `NAZWA_SPRZEDAWCY_TESTOWEGO` (syntetyczna faktura testowa z
     api-test.ksef.mf.gov.pl — analogicznie do `kpir.model.zaksieguj_fakture_zakupu`).
 
-    Idempotentne: ponowne wywołanie dla tej samej faktury z tym samym prawem, proporcją
-    i znacznikiem środka trwałego zwraca id już istniejącego wiersza. Sprzeczne argumenty to
-    `VatJpkError` przed jakimkolwiek zapisem, chyba że `po_stornie`; wtedy wiersz się poprawia
-    i zostawia ślad w dzienniku.
+    Idempotentne: ponowne wywołanie dla tej samej faktury z tym samym prawem, proporcją,
+    znacznikiem środka trwałego i kwotami (zaliczki, kurs) zwraca id już istniejącego wiersza.
+    Sprzeczne argumenty to `VatJpkError` przed jakimkolwiek zapisem, chyba że `po_stornie`; wtedy
+    wiersz się poprawia i zostawia ślad w dzienniku.
 
     Walidacja argumentów (`prawo_do_odliczenia`/`proporcja`) zostaje PRZED
     transakcją — jej wynik nie zależy od stanu bazy, więc nie ma po co
@@ -1090,8 +1123,13 @@ def zasilanie_zakup(
             "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
+        faktura = _faktura_zakupu(conn, faktura_zakupu_id)
         if istniejacy is not None:
-            if _wiersz_zgodny(istniejacy, prawo_do_odliczenia, proporcja, srodek_trwaly, podstawa_czesciowego):
+            netto, vat = _kwoty_pln_wiersza(conn, faktura, kwoty_pln)
+            oczekiwane_k = _kolumny_k_zakupu(netto, vat, prawo_do_odliczenia, proporcja, srodek_trwaly)
+            if _wiersz_zgodny(
+                istniejacy, prawo_do_odliczenia, proporcja, srodek_trwaly, oczekiwane_k, podstawa_czesciowego
+            ):
                 return istniejacy["id"]
             if not po_stornie:
                 _odmow_przy_sprzecznym_wierszu(
@@ -1100,12 +1138,13 @@ def zasilanie_zakup(
                     prawo_do_odliczenia,
                     proporcja,
                     srodek_trwaly,
+                    oczekiwane_k,
                     podstawa_czesciowego,
                 )
             _popraw_wiersz_po_stornie(
                 conn,
                 wiersz=istniejacy,
-                faktura=_faktura_zakupu(conn, faktura_zakupu_id),
+                faktura=faktura,
                 prawo_do_odliczenia=prawo_do_odliczenia,
                 proporcja=proporcja,
                 srodek_trwaly=srodek_trwaly,
@@ -1114,7 +1153,6 @@ def zasilanie_zakup(
             )
             return istniejacy["id"]
 
-        faktura = _faktura_zakupu(conn, faktura_zakupu_id)
         if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
 
