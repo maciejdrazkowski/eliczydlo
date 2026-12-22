@@ -167,3 +167,58 @@ def test_odliczenie_ponad_polowe_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zada
         assert conn.execute("SELECT COUNT(*) FROM cit_odliczenie_straty").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_usuniecie_odliczenia_potwierdzone_zdejmuje_wiersz_i_zostawia_strate(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+    panel._rok.setValue(2027)
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("50000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_odliczenie()
+
+    # Potwierdzenie w dialogu zastępujemy zgodą; sam przycisk idzie tą samą drogą co u użytkownika.
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", lambda *a, **k: True)
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._przycisk_usun_odliczenie.click()
+    assert panel._komunikat.text() == "Odliczenie straty usunięte."
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM cit_odliczenie_straty").fetchone()[0] == 0
+        assert conn.execute("SELECT rok_powstania, kwota_grosze FROM cit_strata").fetchall() == [(2026, 10000000)]
+    finally:
+        conn.close()
+
+
+def test_usuniecie_odliczenia_za_inny_rok_odmawia_i_nic_nie_usuwa(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+    panel._rok.setValue(2027)
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("50000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_odliczenie()
+
+    # Za 2028 r. odliczenia nie ma: odmowa z komunikatem, odliczenie za 2027 r. zostaje.
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", lambda *a, **k: True)
+    panel._rok.setValue(2028)
+    panel._przycisk_usun_odliczenie.click()
+    qtbot.waitUntil(lambda: "nie ma odliczenia" in panel._komunikat.text(), timeout=10000)
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT rok, kwota_grosze FROM cit_odliczenie_straty").fetchall() == [(2027, 5000000)]
+    finally:
+        conn.close()
