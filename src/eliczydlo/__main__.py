@@ -294,6 +294,11 @@ def _pesel_z_wejscia() -> str:
     return pesel
 
 
+#: Opis poleceń, które zawsze czytają PESEL z wejścia. `help` podpolecenia widać tylko na liście grupy, a jego własne
+#: `--help` pokazuje `description`, więc bez niego użytkownik wpisuje PESEL argumentem i dostaje odmowę parsera.
+_OPIS_PESEL_Z_WEJSCIA = "PESEL czyta się z wejścia standardowego (jedna linia), nie z argumentu."
+
+
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
@@ -25868,6 +25873,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ubezpieczony_parser = podatki_sub.add_parser(
         "profil-ubezpieczonego",
         help="dodaj osobę do kartoteki ubezpieczeń (PESEL ze stdin)",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     ubezpieczony_parser.add_argument("--imie", required=True)
     ubezpieczony_parser.add_argument("--nazwisko", required=True)
@@ -26298,6 +26304,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_dodaj = place_umowa_sub.add_parser(
         "dodaj",
         help="dopisz osobę do kartoteki i jej umowę; PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_umowa_dodaj.add_argument("--imie", required=True)
     place_umowa_dodaj.add_argument("--nazwisko", required=True)
@@ -26518,7 +26525,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_sub = place_osoba_parser.add_subparsers(dest="place_osoba_polecenie")
     place_osoba_status = place_osoba_sub.add_parser(
-        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA); PESEL czyta się z wejścia standardowego"
+        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA); PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_osoba_status.add_argument(
         "--prawo",
@@ -26540,6 +26548,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "dane",
         help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV); "
         "PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     # Pole nie podane zostaje z kartoteki. Pusty tekst (np. `--lokal ""`) jawnie je czyści.
     place_osoba_dane.add_argument("--nazwisko-rodowe", default=None, metavar="NAZWISKO")
@@ -26578,7 +26587,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
     place_znacznik_ustaw = place_znacznik_sub.add_parser(
-        "ustaw", help="wpisz znacznik z oknem dat i podstawą; PESEL czyta się z wejścia standardowego (jedna linia)"
+        "ustaw", help="wpisz znacznik z oknem dat i podstawą; PESEL czyta się z wejścia standardowego (jedna linia)",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_znacznik_ustaw.add_argument(
         "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
@@ -27099,7 +27109,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycje.add_argument("--lista", type=int, required=True)
     place_pit11_adres = place_sub.add_parser(
-        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11; PESEL czyta się z wejścia standardowego"
+        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11; PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_pit11_adres.add_argument("--miejscowosc", required=True)
     place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
@@ -27128,6 +27139,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pit11_wniosek = place_sub.add_parser(
         "pit11-wniosek",
         help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku; PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_pit11_wniosek.add_argument("--rok", type=int, required=True)
     place_pit11_wniosek.add_argument(
@@ -27136,7 +27148,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit11_pobierz = place_sub.add_parser(
         "pit11-pobierz",
-        help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego"
+        help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_pit11_pobierz.add_argument("--rok", type=int, required=True)
     place_pit11_pobierz.add_argument("--do", required=True, metavar="PLIK", help="plik docelowy, np. PIT-11.xml")
