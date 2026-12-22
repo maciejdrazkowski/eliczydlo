@@ -66,7 +66,7 @@ def fragment_zadania(
     odnow_token: str = "",
 ) -> Response:
     """Fragment HTMX stanu zadania kolejki (`_zadanie.html`): odpytuje sam
-    siebie co 2 s do stanu końcowego. Wspólny dla wszystkich ekranów — trasa
+    siebie co 2 s do stanu końcowego (`kolejka.stan`). Wspólny dla wszystkich ekranów — trasa
     ekranu zleca `kolejka.zlec` i zwraca ten fragment; stan odpytuje
     `GET /zadania/{token}` (dowolny rodzaj zadania).
 
