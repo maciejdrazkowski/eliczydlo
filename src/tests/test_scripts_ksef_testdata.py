@@ -13,6 +13,7 @@ import base64
 import importlib.util
 import json
 import random
+import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -279,11 +280,37 @@ def test_losowe_nipy_i_pesele_maja_poprawne_sumy_kontrolne(testdata):
     for nip in nipy:
         cyfry = [int(c) for c in nip]
         assert len(nip) == 10 and nip[0] != "0"
-        # Suma kontrolna NIP: wagi 6,5,7,2,3,4,5,6,7, modulo 11, 10 staje się 0.
+        # Suma kontrolna NIP: wagi 6,5,7,2,3,4,5,6,7, modulo 11. Reszta 10 nie ma cyfry kontrolnej,
+        # więc takiego NIP-u generator nie zwraca; wzór TNrNIP odrzuca cyfry 2 i 3 równe 0.
         kontrolna = sum(w * c for w, c in zip((6, 5, 7, 2, 3, 4, 5, 6, 7), cyfry)) % 11
-        assert cyfry[9] == (0 if kontrolna == 10 else kontrolna)
+        assert kontrolna != 10
+        assert cyfry[9] == kontrolna
+        assert re.fullmatch(r"[1-9]((\d[1-9])|([1-9]\d))\d{7}", nip)
     for pesel in pesele:
         cyfry = [int(c) for c in pesel]
         assert len(pesel) == 11
         # Suma kontrolna PESEL: wagi 1,3,7,9,1,3,7,9,1,3; 10 minus reszta modulo 10.
         assert cyfry[10] == (10 - sum(w * c for w, c in zip((1, 3, 7, 9, 1, 3, 7, 9, 1, 3), cyfry)) % 10) % 10
+
+
+class _RngZKolejki:
+    """Kolejne wartości `randint` z podanej listy: pozwala ułożyć losowania, które generator ma odrzucić."""
+
+    def __init__(self, *wartosci: int) -> None:
+        self._wartosci = iter(wartosci)
+
+    def randint(self, _a: int, _b: int) -> int:
+        return next(self._wartosci)
+
+
+def test_losowy_nip_odrzuca_reszte_10_i_zerowe_cyfry_2_i_3(testdata):
+    """Trzy losowania po dziewięć cyfr (pierwsza z 1..9, reszta 0..9), policzone ręcznie:
+    - 1,0,0,0,0,0,0,0,0: suma 1*6 = 6, ale cyfry 2 i 3 są obie zerem, więc TNrNIP odrzuca.
+    - 1,0,1,4,0,0,0,0,0: suma 6 + 7 + 2*4 = 21, 21 mod 11 = 10, reszta 10, odrzucone.
+    - 1,0,1,5,0,0,0,0,0: suma 6 + 7 + 2*5 = 23, 23 mod 11 = 1, NIP 1015000001."""
+    rng = _RngZKolejki(
+        1, 0, 0, 0, 0, 0, 0, 0, 0,
+        1, 0, 1, 4, 0, 0, 0, 0, 0,
+        1, 0, 1, 5, 0, 0, 0, 0, 0,
+    )
+    assert testdata.losowy_nip(rng) == "1015000001"

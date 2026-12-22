@@ -164,10 +164,15 @@ def test_odpowiedz_biezacej_rewizji_trafia_na_ekran(ekran, okna):
 
 
 def _pokaz_okres(ekran, okres: str) -> None:
-    """Ustawia okres i dokłada odpowiedź metody JPK. Fixture `watek` tu jest
-    nieuruchomiony, więc `_POL_METODA` idzie ręcznie, jak wynik generacji niżej.
+    """Ustawia okres jak przycisk „Pokaż rejestry” i dokłada odpowiedź metody JPK.
+
+    `_pokaz_rejestry` zapisuje okres, za który poszło pytanie o metodę (`_okres_metody`);
+    bez tego kroku `_wynik_gotowy(_POL_METODA, …)` jest odrzucany jako odpowiedź na inny
+    okres i metoda zostaje nieznana. Fixture `watek` jest nieuruchomiony, więc samo zlecenie
+    trafia do kolejki i nie wraca; odpowiedź podajemy ręcznie, jak wynik generacji niżej.
     Bez metody klik „Generuj” trafia w wyłączony przycisk (generacja czeka na metodę)."""
     ekran._pole_okres.setText(okres)
+    ekran._pokaz_rejestry()
     ekran._wynik_gotowy(_POL_METODA, "miesieczna")
 
 

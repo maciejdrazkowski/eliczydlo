@@ -265,3 +265,44 @@ def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _teksty_etykiet(okno) -> str:
+    from PySide6.QtWidgets import QLabel
+
+    return " ".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
+
+
+def test_dialog_wklejenia_mowi_ze_wartosc_dziala_od_wklejenia_a_nie_od_daty(qtbot):
+    # Data „Obowiązuje od” nie trafia do config.toml: program zmienia wartość od wklejenia i restartu.
+    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
+    from eliczydlo.uslugi.ustawienia import WynikZapisu, ZmianaUstawienia
+
+    wynik = WynikZapisu(
+        zastosowane=(
+            ZmianaUstawienia(
+                klucz="firma.adres", z_wartosci="", na_wartosc="ul. Testowa 1", obowiazuje_od="2027-01-01"
+            ),
+        ),
+        sciezka_pliku="config.toml",
+        do_recznego_wklejenia='[firma]\nadres = "ul. Testowa 1"',
+    )
+    dialog = ekran_modul._DoRecznegoWklejeniaDialog(wynik)
+    qtbot.addWidget(dialog)
+    teksty = _teksty_etykiet(dialog)
+    assert "od chwili wklejenia" in teksty
+    assert "ponownego uruchomienia" in teksty
+
+
+def test_potwierdzenie_z_data_przyszla_ostrzega_osobno(qtbot):
+    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
+    from eliczydlo.uslugi.ustawienia import ZmianaUstawienia
+
+    zmiany = (ZmianaUstawienia(klucz="firma.adres", z_wartosci="", na_wartosc="ul. Testowa 1", obowiazuje_od="2999-01-01"),)
+    przyszla = ekran_modul._PotwierdzZapisDialog(zmiany, "2999-01-01")
+    qtbot.addWidget(przyszla)
+    assert "Data w przyszłości" in _teksty_etykiet(przyszla)
+
+    minela = ekran_modul._PotwierdzZapisDialog(zmiany, "2000-01-01")
+    qtbot.addWidget(minela)
+    assert "Data w przyszłości" not in _teksty_etykiet(minela)

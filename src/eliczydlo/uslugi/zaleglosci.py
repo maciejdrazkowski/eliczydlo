@@ -111,7 +111,6 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
-from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -215,7 +214,9 @@ _PROG_ZALICZKI_PIT = Decimal("1000")
 OBOWIAZEK_SKLADKA_ZDROWOTNA = "Składka zdrowotna"
 #: Obowiązki, od których odsetki mają próg z 1% minimalnego wynagrodzenia (art. 23
 #: ust. 1a ustawy o SUS), a nie próg z art. 54 § 1 pkt 5 Ordynacji.
-_OBOWIAZKI_SKLADKOWE = frozenset({"ZUS DRA", OBOWIAZEK_SKLADKA_ZDROWOTNA})
+_OBOWIAZKI_SKLADKOWE = frozenset(
+    {"ZUS DRA", OBOWIAZEK_SKLADKA_ZDROWOTNA, uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA}
+)
 
 #: Pierwszy rok zeznania, za który moduł sprawdza złożenie PIT-36L.
 #: Wcześniej program nie przygotowywał zeznania.
@@ -431,6 +432,9 @@ def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
     if zobowiazanie == "zaliczka-pit":
         # Zaliczka PIT-4 to podatek pobrany pracownikom, osobne zobowiązanie płatnika.
         return zaleglosc.obowiazek.startswith("Zaliczka PIT") and zaleglosc.obowiazek != "Zaliczka PIT-4"
+    if zobowiazanie == "zus-dra":
+        # Składki właściciela poza DRA to też należność na rachunek składkowy ZUS.
+        return zaleglosc.obowiazek in ("ZUS DRA", uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA)
     return zaleglosc.obowiazek == uslugi_decyzje.NAZWY_ZOBOWIAZAN[zobowiazanie]
 
 
@@ -982,39 +986,34 @@ def zaleglosci(
             )
         )
 
-    # Właściciel JDG bez osób płaci składki społeczne za każdy miesiąc, także bez pracowników (art. 6 ust. 1 pkt 5
-    # ustawy o systemie ubezpieczeń społecznych). Miesiąc z osobami idzie w DRA płatnika wyżej, a miesiąc wspólnika
-    # w składkach wspólnika (zbieg), więc tu zostaje reszta. Należność i rodzaj wpłaty są te same, co w odliczeniu
-    # składek w zeznaniu rocznym (`skladki_spoleczne_wlasciciela`), więc zeznanie i zaległości liczą jedną kwotę.
-    if cfg.forma_prawna == "jdg":
-        for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+    # Składki społeczne właściciela JDG poza DRA: stoją na rachunku składkowym, bez listy płac. Ta sama reguła
+    # i kwota co w płatnościach miesiąca (`uslugi.rozliczenie._zobowiazanie_skladek_spolecznych_jdg`).
+    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+            # Zawieszenie w całości: właściciel nie płaci składek społecznych za ten miesiąc.
+            continue
+        try:
+            if not uslugi_rozliczenie.skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
                 continue
-            if uslugi_zus.dra_za_okres(cfg, conn, okres) or uslugi_rozliczenie.okres_wspolnika_w_miesiacu(
-                conn, okres
-            ):
-                continue
-            try:
-                naleznosc = podatki_skladki.odliczenie_miesiaca(conn, okres).odliczenie_pit
-            except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
-                nie_sprawdzono.append(
-                    Nieustalone(okres, "składki społeczne właściciela", f"składki społeczne właściciela: {blad}")
-                )
-                continue
-            brakuje = naleznosc - _wplacono(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres)
-            if naleznosc <= 0 or brakuje <= 0:
-                continue
-            pozycje.append(
-                _pozycja(
-                    "ZUS DRA",
-                    "wpłata",
-                    okres,
-                    termin,
-                    dzisiaj,
-                    _naprawa_wplaty(wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres),
-                    brakuje=brakuje,
-                )
+            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
+            nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
+            continue
+        brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres)
+        if brakuje <= 0:
+            continue
+        pozycje.append(
+            _pozycja(
+                uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres),
+                brakuje=brakuje,
             )
+        )
 
     # Zaliczki PIT płatnika (PIT-4) są w obu torach: wypłata z zatwierdzonej listy
     # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).
