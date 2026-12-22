@@ -338,7 +338,10 @@ _SQL_ROZRACHUNKI = f"""
         COALESCE((
             SELECT SUM(rr.kwota_grosze)
               FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS zr  ON zr.id = rr.zapis_id
+              JOIN dekret AS dr ON dr.id = zr.dekret_id
              WHERE rr.rozrachunek_id = r.id
+               AND dr.data_operacji <= COALESCE(?, '9999-12-31')
         ), 0)               AS rozliczono_g
       FROM rozrachunek AS r
       JOIN zapis AS z  ON z.id = r.zapis_id
@@ -388,10 +391,20 @@ def rozrachunki(
     `tylko_otwarte` filtruje po ROZLICZENIU, a nie po terminie —
     rozrachunek zapłacony w terminie jest zamknięty, a niezapłacony po
     terminie wciąż otwarty.
+
+    Z `na_dzien` rozliczenia liczą się tylko te, których zapis rozliczający
+    ma datę operacji nie późniejszą niż ten dzień. Zapłata po dniu bilansowym
+    nie zdejmuje zobowiązania ze stanu na ten dzień, więc rozliczony w pełni
+    później rozrachunek jest na ten dzień otwarty i musi tak wyjść z filtra.
     """
     _ustaw_row_factory(conn)
     sql = _SQL_ROZRACHUNKI
-    parametry: list[object] = [*STATUSY_W_KSIEGACH]
+    # Pierwszy parametr to granica dat rozliczeń w podzapytaniu SELECT, które stoi
+    # przed WHERE. Bez `na_dzien` granica jest daleko w przyszłości: rozliczenia całe.
+    parametry: list[object] = [
+        None if na_dzien is None else na_dzien.isoformat(),
+        *STATUSY_W_KSIEGACH,
+    ]
     if na_dzien is not None:
         sql += " AND d.data_operacji <= ?"
         parametry.append(na_dzien.isoformat())
@@ -423,7 +436,7 @@ def rozrachunek(conn: sqlite3.Connection, rozrachunek_id: int) -> Rozrachunek:
     miejsca, w którym gorzej widać, o który rozrachunek chodziło."""
     _ustaw_row_factory(conn)
     wiersz = conn.execute(
-        _SQL_ROZRACHUNKI + " AND r.id = ?", (*STATUSY_W_KSIEGACH, rozrachunek_id)
+        _SQL_ROZRACHUNKI + " AND r.id = ?", (None, *STATUSY_W_KSIEGACH, rozrachunek_id)
     ).fetchone()
     if wiersz is None:
         raise KsiegiError(

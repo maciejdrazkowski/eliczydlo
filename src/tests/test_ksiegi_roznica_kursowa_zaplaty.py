@@ -195,3 +195,21 @@ def test_zamkniecie_roku_odmawia_przy_niezaplaconym_zobowiazaniu_w_walucie(spolk
 
     assert blad.value.kod == "ksiegi.zamkniecie_waluta"
     assert not ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
+
+
+def test_zaplata_po_dniu_bilansowym_nie_zamyka_zobowiazania_na_ten_dzien(spolka) -> None:
+    """Zobowiązanie otwarte na 15.03.2027 jest na ten dzień otwarte, mimo zapłaty 20.03.2027.
+
+    Liczba policzona ręcznie: 1230,00 EUR x 4,3100 = 5301,30 zł (kurs z dnia powstania). Rozliczenie
+    z 20.03.2027 nie należy do stanu na 15.03.2027, więc rozrachunek jest tam otwarty w pełnej kwocie
+    5301,30 zł i bez rozliczeń. Na koniec roku, po zapłacie, jest już zamknięty.
+    """
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+    _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
+
+    na_15_marca = ksiegi_rozrachunki.rozrachunki(conn, na_dzien=date(2027, 3, 15), tylko_otwarte=True)
+    assert [(r.id, r.kwota, r.rozliczono) for r in na_15_marca] == [
+        (rozrachunek_id, Decimal("5301.30"), Decimal("0")),
+    ]
+    assert ksiegi_rozrachunki.rozrachunki(conn, na_dzien=_KONIEC, tylko_otwarte=True) == []
