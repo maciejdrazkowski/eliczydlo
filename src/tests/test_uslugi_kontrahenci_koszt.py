@@ -60,6 +60,15 @@ def _zasiej_fakture(conn, brutto: str, data_wystawienia: str, numer: str) -> int
     return int(kursor.lastrowid)
 
 
+def _przelicz_na_euro(conn, faktura_id: int, kurs_nbp: str | None) -> None:
+    """Faktura w euro z kursem NBP i datą wykonania równą dacie wystawienia, więc kurs VAT to ten sam kurs. Data jest
+    w bazie, jak przy każdej fakturze pobranej dziś: bez niej kurs VAT wymagałby pliku XML."""
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = ?, data_wykonania = data_wystawienia WHERE id = ?",
+        (kurs_nbp, faktura_id),
+    )
+
+
 def _zasiej_rachunek(conn, iban: str, waluta: str) -> None:
     conn.execute(
         "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
@@ -332,12 +341,13 @@ def test_zaplata_bez_rachunku_odmawia_nadplaty(conn):
 
 
 def test_zaplata_bez_rachunku_waluta_obca_odmawia_dopiero_przy_pokryciu_faktury(conn):
-    """Faktura 5 000 EUR, kurs VAT 4,30 (dzień wystawienia, bez wykonania i zapłaty), brutto w złotych 21 500 zł.
+    """Faktura 5 000 EUR, kurs VAT 4,30 (wykonanie w dniu wystawienia, bez zapłaty), brutto w złotych 21 500 zł.
     Gotówka 21 750 zł (kurs dnia zapłaty 4,35) przechodzi, bo faktura jeszcze nie jest pokryta. Po niej 100 zł to
     odmowa: faktura jest już opłacona. Przed poprawką 21 750 zł było odmową od limitu po kursie VAT."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR")
     conn.execute(
-        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000' WHERE id = ?",
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000', "
+        "data_wykonania = data_wystawienia WHERE id = ?",
         (faktura_id,),
     )
     kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
@@ -391,7 +401,8 @@ def test_ta_sama_gotowka_za_fakture_w_walucie_drugi_raz_odmawia(conn):
     jeszcze tej kwoty, więc powtórzony wpis przechodził i podwajał wyłączenie kosztu do 42 000 zł."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR")
     conn.execute(
-        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000' WHERE id = ?",
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000', "
+        "data_wykonania = data_wystawienia WHERE id = ?",
         (faktura_id,),
     )
     kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
@@ -634,7 +645,7 @@ def test_faktura_w_euro_liczy_prog_i_koszt_w_zlotych_po_kursie_nbp(conn):
     15 000 zł. Zapłata 5 000 EUR na rachunek spoza wykazu wyłącza koszt w 12.2026 w równowartości
     21 000 zł. Bez przeliczenia próg widziałby 5 000 i nie oceniałby nic."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/11")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
@@ -653,7 +664,7 @@ def test_faktura_w_euro_zaplacona_z_rachunku_pln_liczy_koszt_z_czesci_faktury_po
     (kurs banku wyższy). Wiersz różnicy kursowej: ta zapłata pokrywa 5 000 EUR. Koszt to 5 000 EUR po kursie NBP,
     czyli 21 000 zł. Nie 21 300 zł z wyciągu i nie 89 460 zł (21 300 razy 4,2000)."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/40")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     pozycja_id = _zasiej_zaplate_z_wyciagu(
@@ -670,7 +681,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_roznicy_nie_jest_ocen
     """Ta sama faktura i rachunek w złotych, ale bez wiersza różnicy kursowej: nie wiadomo, jaką częścią faktury
     była zapłata. Program nie mnoży kwoty z wyciągu ani nie zgaduje kwoty w euro: "Nie ustalono kosztu", bez wyłączeń."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/41")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(
@@ -687,7 +698,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_bez_waluty_w_kartotece_nie_jest_oceni
     """Rachunek własny pozycji nie ma wpisu w kartotece, więc nie wiadomo, w jakiej walucie był wyciąg.
     Program nie zgaduje złotych: "Nie ustalono kosztu", bez wyłączeń."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/42")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h42")
@@ -704,7 +715,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_nie_blokuje_oceny_res
     ocenia. Zapłata 1 000 EUR z rachunku w euro to 4 200 zł po kursie NBP i idzie na rachunek spoza wykazu bez ZAW-NR,
     przy czynnym dostawcy: wyłączenie 4 200 zł w 12.2026 i ostrzeżenie art. 117ba. Nieustalona zapłata nie wchodzi do żadnej sumy."""
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/43")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_status_vat(conn, "2026-12-16")
@@ -729,7 +740,7 @@ def test_faktura_w_euro_ponizej_progu_nie_ocenia_zaplat_bez_wiersza_roznicy(conn
     w złotych bez wiersza różnicy nie zmienia wyniku: próg wypada przed oceną zapłat, więc nie ma
     "Nie ustalono kosztu" ani wyłączeń."""
     faktura_id = _zasiej_fakture(conn, "1000.00", "2026-12-15", "FZ/44")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(
@@ -813,7 +824,7 @@ def test_gotowka_za_fakture_w_walucie_obcej_dostaje_ostrzezenie_o_roznicy(conn):
     """C038#9: gotówka 20 000,00 zł za fakturę w EUR nie idzie przez rachunek ani wyciąg, więc program nie liczy
     od niej różnicy kursowej. Komunikat kosztu tej faktury ma to powiedzieć, a zaraz po zapisie pokazują go CLI, okno i strona."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W1")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.0000")
     conn.commit()
     uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
         conn,
@@ -834,7 +845,7 @@ def test_gotowka_za_fakture_w_walucie_obcej_dostaje_ostrzezenie_o_roznicy(conn):
 def test_gotowka_za_fakture_w_walucie_obcej_w_spolce_podaje_ustawe_o_cit(conn):
     """Spółka prowadzi księgi handlowe, więc dzień zapłaty ustala art. 15a ust. 7 ustawy o CIT, a nie PIT."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/W3")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (faktura_id,))
+    _przelicz_na_euro(conn, faktura_id, "4.0000")
     conn.commit()
     uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
         conn,
@@ -981,7 +992,7 @@ def test_wycofana_faktura_nie_wchodzi_na_liste_do_zaplaty(conn):
 def _faktura_w_euro(conn, numer: str, kurs_nbp: str | None) -> int:
     """Faktura 4 000,00 EUR z kursem NBP na fakturze (albo bez kursu, gdy `kurs_nbp` to None)."""
     faktura = _zasiej_fakture(conn, "4000.00", "2026-12-01", numer)
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = ? WHERE id = ?", (kurs_nbp, faktura))
+    _przelicz_na_euro(conn, faktura, kurs_nbp)
     conn.commit()
     return faktura
 

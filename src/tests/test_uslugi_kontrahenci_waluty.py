@@ -50,14 +50,15 @@ def conn(tmp_path):
 
 
 def _faktura_w_walucie(conn, numer: str, waluta: str, brutto: str, kurs_nbp: str | None) -> int:
-    """Faktura zakupu z KSeF w `waluta` (brutto = netto, VAT zero) z kursem NBP z faktury albo bez kursu."""
+    """Faktura zakupu z KSeF w `waluta` (brutto = netto, VAT zero) z kursem NBP z faktury albo bez kursu. Data
+    wykonania jest w bazie, jak przy każdej fakturze pobranej dziś: bez niej kurs VAT wymagałby pliku XML."""
     kursor = conn.execute(
         """
         INSERT INTO faktura_zakupu
             (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
-             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+             data_wystawienia, data_wykonania, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
              waluta, netto, vat, brutto, kurs_nbp, sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
-        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', '1122003017', '2026-12-01', '2026-08-20T10:00:00Z',
+        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', '1122003017', '2026-12-01', '2026-12-01', '2026-08-20T10:00:00Z',
                 '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z', ?, ?, '0.00', ?, ?, 'x.xml', 'hash', 'ok')
         """,
         (f"KSEF-{numer}", numer, _NIP_DOSTAWCY, waluta, brutto, brutto, kurs_nbp),
