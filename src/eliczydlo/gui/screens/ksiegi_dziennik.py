@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -235,6 +236,23 @@ def _tekst_rozrachunkow(
     linie.append("Zapisy do rozliczenia (wpłata, kompensata, gotówka):" if zapisy else "Nie ma zapisów do rozliczenia.")
     linie.extend(f"Zapis {z.id}: konto {z.konto}, {z.strona}, zostało {z.wolne}, {z.opis}." for z in zapisy)
     return "\n".join(linie)
+
+
+class _OknoRozrachunkow(QDialog):
+    """Lista rozrachunków i zapisów do rozliczenia w polu tylko do odczytu z przewijaniem. Lista rośnie z liczbą
+    rozrachunków, więc w zwykłym okienku komunikatu zapisy na dole wypadają poza ekranem."""
+
+    def __init__(self, tekst: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Rozrachunki")
+        self.resize(720, 480)
+        pole = QPlainTextEdit(tekst, self)
+        pole.setReadOnly(True)
+        zamknij = QPushButton("Zamknij", self)
+        zamknij.clicked.connect(self.accept)
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(pole)
+        uklad.addWidget(zamknij)
 
 
 class EkranDziennik(QWidget):
@@ -508,7 +526,9 @@ class EkranDziennik(QWidget):
             QMessageBox.information(self, "Dziennik", _KOMUNIKATY_DZIENNIKA[str(id_polecenia)])
             self.odswiez()
         elif id_polecenia == _POL_ROZRACHUNKI:
-            QMessageBox.information(self, "Rozrachunki", _tekst_rozrachunkow(wynik))  # type: ignore[arg-type]
+            okno = _OknoRozrachunkow(_tekst_rozrachunkow(wynik), self)  # type: ignore[arg-type]
+            okno.exec()
+            okno.deleteLater()
         elif id_polecenia == _POL_WYDRUK:
             self._odblokuj_akcje()
             self._panel_wydruku.ustaw_pliki([str(wynik)])

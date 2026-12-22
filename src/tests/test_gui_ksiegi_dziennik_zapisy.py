@@ -18,7 +18,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QPoint
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QScrollArea
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -400,14 +400,20 @@ def test_rozrachunki_z_okna_zdalnego_pokazuja_dane_z_kopii(qtbot, przygotuj, pom
         ekran = EkranDziennik(cfg, watek)
         qtbot.addWidget(ekran)
         _czekaj_na_odczyt(qtbot, watek, ekran)
-        komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+        # Okno pokazuje listę w dialogu z przewijanym polem tylko do odczytu; test czyta tekst z tego pola.
+        teksty: list[str] = []
+        monkeypatch.setattr(
+            ekran_modul._OknoRozrachunkow,
+            "exec",
+            lambda self: teksty.append(self.findChild(QPlainTextEdit).toPlainText()) or 0,
+        )
         ekran.pokaz_rozrachunki()
-        qtbot.waitUntil(lambda: bool(komunikaty), timeout=15000)
+        qtbot.waitUntil(lambda: bool(teksty), timeout=15000)
     finally:
         watek.zatrzymaj()
         watek.wait(30000)
 
-    tekst = komunikaty[0]
+    tekst = teksty[0]
     assert f"Rozrachunek {rozrachunek}: zapis {zapis_faktury}, konto {konto}, termin 2026-07-01" in tekst
     assert f"Zapis {zapis_wplaty}: konto {konto}" in tekst
     assert "Nie ma rozrachunków." not in tekst
