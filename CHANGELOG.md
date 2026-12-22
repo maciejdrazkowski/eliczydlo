@@ -5,6 +5,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Kartoteka płacowa: odmowa odczytu „Dane do zgłoszenia ZUS” wraca do okna i odblokowuje przycisk. Wcześniej okno zostawało zasłonięte do ponownego wejścia na ekran.
+- Kartoteka płacowa: „ZFŚS na wniosek” wymaga jawnego wyboru „tak” albo „nie”, a OK bez wyboru nic nie zapisuje. Odznaczone pole nie wyłącza już funduszu.
+- Kartoteka płacowa: po dodaniu, zamknięciu i usunięciu znacznika niepełnosprawności okno pokazuje numer wpisu i tabelę znaczników z numerami, a zapis ZFŚS mówi, jaki wybór poszedł do bazy.
+- Do zapłaty: zapłata nieustalona (zapłata z rachunku w innej walucie bez kursu) ma w oknie, na stronie i w CLI tekst „nie ustalono zapłaty”, a nie „brak numeru KSeF”, bo numer KSeF jest w bazie.
+- JPK_KR_PD: zmiana okresu albo podmiotu zdejmuje przycisk „Otwórz plik” i zaznaczenie korekty. Wcześniej plik i korekta przechodziły na inny okres.
+- Osoba odpowiedzialna w oknie i na stronie dziennika zapisuje się od początku okresu wybranego na liście, a nie od początku ostatniego okresu.
+- Lista płac: tabela pozycji ma numer pozycji, zaznaczenie jest pojedyncze, „Usuń pozycję…” działa tylko przy zaznaczonej pozycji, a potwierdzenie podaje osobę i brutto.
+- Obroty i salda: nieudany odczyt wybranego okresu czyści tabelę, panel szczegółów i etykietę po poprzednim okresie.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
 - Faktura zagraniczna spoza KSeF jeszcze niezapłacona (import usług i dostawa towaru z art. 17) ma znacznik „niezapłacona” w oknie i na stronie oraz `--niezaplacona` w CLI. Obowiązek VAT przypada wtedy z wykonaniem usługi albo dostawą i kurs VAT da się pobrać. Pusta data zapłaty bez znacznika to odmowa. Wcześniej import usług bez zapłaty nie dawał się zapisać.
