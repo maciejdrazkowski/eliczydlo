@@ -88,6 +88,26 @@ def faktura_z_vatem(
     return faktura_id
 
 
+#: Rachunek własny w złotych (IBAN o poprawnej sumie kontrolnej, dane fikcyjne).
+RACHUNEK_PLN = "PL61109010140000071219812874"
+#: Drugi rachunek własny, w euro.
+RACHUNEK_EUR = "PL34109010140000071219812875"
+
+
+def _rachunek_w_kartotece(conn: Connection, iban: str, waluta: str) -> None:
+    """Rachunek własny z walutą w kartotece: z niego program bierze walutę wyciągu."""
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            """
+            INSERT INTO rachunek_bankowy
+                (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
+                 nazwa_banku, waluta, zrodlo, aktywny, domyslny)
+            VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, ?, 'recznie', 1, 0)
+            """,
+            (iban, waluta),
+        )
+
+
 def wplata_klienta(
     conn: Connection,
     *,
@@ -95,10 +115,13 @@ def wplata_klienta(
     kwota: str = "1230.00",
     data: str = "2026-03-20",
     hash_pozycji: str | None = None,
+    rachunek: str = RACHUNEK_PLN,
+    waluta_rachunku: str = "PLN",
 ) -> int:
     """Wpływ w wyciągu. `hash_pozycji` jest kluczem idempotencji (UNIQUE w
     migracji 0007), więc domyślnie składa się z treści pozycji. Zwraca `id`
-    pozycji wyciągu."""
+    pozycji wyciągu. Rachunek trafia do kartoteki z walutą `waluta_rachunku`, jeśli go tam jeszcze nie ma."""
+    _rachunek_w_kartotece(conn, rachunek, waluta_rachunku)
     klucz = hash_pozycji or f"hash-{faktura_id}-{kwota}-{data}"
     cur = conn.execute(
         """
@@ -106,11 +129,11 @@ def wplata_klienta(
             rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
             typ_zrodla, hash_pozycji, faktura_sprzedazy_id, pewnosc_dopasowania
         ) VALUES (
-            'PL61109010140000071219812874', ?, ?, 'Zapłata FV/2026/1',
+            ?, ?, ?, 'Zapłata FV/2026/1',
             'test.csv', 'csv', ?, ?, 'pewne'
         )
         """,
-        (data, kwota, klucz, faktura_id),
+        (rachunek, data, kwota, klucz, faktura_id),
     )
     conn.commit()
     return int(cur.lastrowid or 0)

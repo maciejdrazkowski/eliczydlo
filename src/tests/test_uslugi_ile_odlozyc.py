@@ -54,6 +54,7 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.pomocnicze_ile_odlozyc import (
+    RACHUNEK_EUR,
     START_SPOLKI,
     faktura_z_vatem,
     ustal_kartoteke_cit,
@@ -1051,3 +1052,29 @@ def test_kwartalna_zaliczka_pit_nie_pokazuje_zera_w_miesiacu_bez_platnosci(tmp_p
     assert styczen.razem.status == "nieznana"
     marzec = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
     assert marzec.pit.status == "kwota"
+
+
+def test_wplyw_z_rachunku_w_euro_ma_kod_waluty_a_nie_zl(tmp_path, conn):
+    """Wpływ 1000 EUR z rachunku w euro bez dopasowanej faktury ma być „1000,00 EUR”, a nie „1000,00 zł”.
+    Wpływ 1230 zł z rachunku w złotych zostaje „1230,00 zł”. Wpływ 500 EUR oznaczony jako „brak dopasowania”
+    nie wchodzi do „kwoty w złotych”: uwaga liczy go jako wpływ w walucie obcej, bez sumy. Przed poprawką
+    wszystkie kwoty miały „zł” i uwaga podawała „500,00 zł”."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    wplata_klienta(
+        conn, faktura_id=None, kwota="1000.00", data="2026-03-21", rachunek=RACHUNEK_EUR, waluta_rachunku="EUR"
+    )
+    zwrot = wplata_klienta(
+        conn, faktura_id=None, kwota="500.00", data="2026-03-22", rachunek=RACHUNEK_EUR, waluta_rachunku="EUR"
+    )
+    conn.execute("INSERT INTO wyciag_pozycja_bez_dopasowania (pozycja_id) VALUES (?)", (zwrot,))
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert {w.kwota_tekst for w in dane.wplaty} == {"1230,00 zł", "1000,00 EUR"}
+    assert dane.vat.status == "nieznana"
+    assert any("brak dopasowania" in u and "walucie obcej" in u and ": 1." in u for u in dane.uwagi)
+    assert not any("500,00 zł" in u for u in dane.uwagi)

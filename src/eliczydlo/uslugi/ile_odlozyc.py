@@ -45,6 +45,7 @@ from typing import Literal
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -219,12 +220,22 @@ class DaneIleOdlozyc:
     uwagi: tuple[str, ...]
 
 
-def _wiersz_bez_faktury(w: sqlite3.Row) -> WierszWplatyKlienta:
+def _kwota_wplaty_tekst(kwota: Decimal, waluta: str | None) -> str:
+    """Kwota wpływu z kodem jej waluty. „zł” tylko dla PLN: rachunek bez waluty w kartotece to
+    „nieznana”, a nie złotówki (program nie zgaduje PLN, migracja 0026)."""
+    if waluta is None:
+        return f"{formatuj_kwote(kwota)} (waluta rachunku nieznana)"
+    if waluta == "PLN":
+        return f"{formatuj_kwote(kwota)} zł"
+    return f"{formatuj_kwote(kwota)} {waluta}"
+
+
+def _wiersz_bez_faktury(w: sqlite3.Row, waluta: str | None) -> WierszWplatyKlienta:
     """Wpłata bez dopasowanej faktury: VAT nie wiadomo, bo nie wiadomo, z czego."""
     return WierszWplatyKlienta(
         pozycja_id=int(w["id"]),
         data=str(w["data_waluty"]),
-        kwota_tekst=f"{formatuj_kwote(Decimal(str(w['kwota'])))} zł",
+        kwota_tekst=_kwota_wplaty_tekst(Decimal(str(w["kwota"])), waluta),
         faktura="",
         vat_tekst="—",
         vat=None,
@@ -232,14 +243,19 @@ def _wiersz_bez_faktury(w: sqlite3.Row) -> WierszWplatyKlienta:
     )
 
 
-def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
+def _wiersz_faktury(wplaty: list[sqlite3.Row], waluty: dict[int, str | None]) -> WierszWplatyKlienta:
     """Faktura z jej wpłatami miesiąca. Kwota to SUMA wpłat za nią, a VAT
     faktury jest pewny tylko wtedy, gdy ta suma równa się brutto faktury.
     Wpłata częściowa albo nadpłata to „nieznana” z powodem: VAT proporcjonalny
-    do wpłaty byłby drugim silnikiem podatkowym."""
+    do wpłaty byłby drugim silnikiem podatkowym. Wpłaty z rachunku w innej
+    walucie niż złote albo z rachunku bez waluty nie są sumowane ze złotymi."""
     pierwsza = wplaty[0]
     suma = sum((Decimal(str(w["kwota"])) for w in wplaty), Decimal("0"))
     numer = str(pierwsza["numer"]) if pierwsza["numer"] else ""
+    waluty_wplat = {waluty[int(w["id"])] for w in wplaty}
+    wielowalutowe = len(waluty_wplat) > 1
+    waluta_wplat = next(iter(waluty_wplat)) if not wielowalutowe else None
+    kwota_tekst = "—" if wielowalutowe else _kwota_wplaty_tekst(suma, waluta_wplat)
     vat: Decimal | None
     powod = ""
     if pierwsza["waluta"] not in (None, "", "PLN"):
@@ -247,6 +263,15 @@ def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
         # zrównanie liczbowe nic nie dowodzi, więc VAT nie jest pewny.
         vat = None
         powod = f"faktura {numer} jest w walucie {pierwsza['waluta']}, nie w złotych"
+    elif wielowalutowe:
+        vat = None
+        powod = f"wpłaty za fakturę {numer} przyszły z rachunków w różnych walutach"
+    elif waluta_wplat != "PLN":
+        vat = None
+        if waluta_wplat is None:
+            powod = f"wpłata za fakturę {numer} jest z rachunku bez waluty w kartotece"
+        else:
+            powod = f"wpłata za fakturę {numer} jest z rachunku w walucie {waluta_wplat}, nie w złotych"
     elif pierwsza["vat"] in (None, "") or pierwsza["brutto"] in (None, ""):
         vat = None
         powod = "dopasowana faktura nie ma kwoty VAT"
@@ -265,7 +290,7 @@ def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
     return WierszWplatyKlienta(
         pozycja_id=int(pierwsza["id"]),
         data=max(str(w["data_waluty"]) for w in wplaty),
-        kwota_tekst=f"{formatuj_kwote(suma)} zł",
+        kwota_tekst=kwota_tekst,
         faktura=numer if liczba == 1 else f"{numer}, wpłat: {liczba}",
         vat_tekst=f"{formatuj_kwote(vat)} zł" if vat is not None else "—",
         vat=vat,
@@ -275,11 +300,13 @@ def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
 
 @dataclass(frozen=True)
 class _Pominiete:
-    """Wpływy wyciągu miesiąca, które NIE wchodzą do rezerwy, z powodu. Liczba
-    i suma idą do uwagi, żeby właściciel widział kwotę wyłączoną z rezerwy."""
+    """Wpływy wyciągu miesiąca, które NIE wchodzą do rezerwy, z powodem. Liczba
+    i suma idą do uwagi, żeby właściciel widział kwotę wyłączoną z rezerwy. Suma to
+    tylko złote (PLN); wpływy w walucie obcej albo bez waluty są liczone osobno, bez sumy."""
 
     oznaczone: int
     oznaczone_kwota: Decimal
+    oznaczone_bez_sumy: int
     zakupowe: int
 
 
@@ -297,7 +324,7 @@ def _wplaty_klientow(
     wiersze = conn.execute(
         """
         SELECT w.id, w.data_waluty, w.kwota, w.faktura_sprzedazy_id,
-               w.faktura_zakupu_id,
+               w.faktura_zakupu_id, w.rachunek_wlasny,
                f.numer, f.vat, f.brutto, f.waluta,
                EXISTS (SELECT 1 FROM wyciag_pozycja_bez_dopasowania AS b
                         WHERE b.pozycja_id = w.id) AS brak_dopasowania
@@ -308,12 +335,16 @@ def _wplaty_klientow(
         """,
         (okres,),
     ).fetchall()
+    # Waluta wyciągu to waluta rachunku własnego z kartoteki (`bank.dopasowanie.waluta_wyciagu`),
+    # nie złotówki: bez wpisu w kartotece `None`, a kwota pokazywana jest bez zdania „zł”.
+    waluty = {int(w["id"]): waluta_wyciagu(conn, str(w["rachunek_wlasny"])) for w in wiersze}
     # Filtr „wpływ” w PYTHONIE, nie w SQL: `kwota` to TEXT, a SQLite
     # porównuje napis z liczbą zawsze na korzyść napisu ("−500" > 0
     # wyszłoby prawdą). Dokładną decyzję bierze Decimal, jak w
     # `bank.dopasowanie.dopasuj_pozycje`.
     wiersze = [w for w in wiersze if Decimal(str(w["kwota"])) > 0]
     oznaczone = [w for w in wiersze if w["brak_dopasowania"]]
+    oznaczone_pln = [w for w in oznaczone if waluty[int(w["id"])] == "PLN"]
     # Wpływ dopasowany do faktury ZAKUPU (zwrot od dostawcy, korekta) nie jest
     # wpłatą klienta: nie ma faktury sprzedaży, więc bez tego filtru zgasiłby
     # „razem” z powodem „nie jest dopasowana do faktury sprzedaży”.
@@ -332,12 +363,12 @@ def _wplaty_klientow(
     widziane: set[int] = set()
     for w in wiersze:
         if w["faktura_sprzedazy_id"] is None:
-            gotowe.append(_wiersz_bez_faktury(w))
+            gotowe.append(_wiersz_bez_faktury(w, waluty[int(w["id"])]))
             continue
         faktura_id = int(w["faktura_sprzedazy_id"])
         if faktura_id not in widziane:
             widziane.add(faktura_id)
-            gotowe.append(_wiersz_faktury(po_fakturze[faktura_id]))
+            gotowe.append(_wiersz_faktury(po_fakturze[faktura_id], waluty))
 
     suma_vat = Decimal("0")
     powod_nieznanej = ""
@@ -351,8 +382,9 @@ def _wplaty_klientow(
     pominiete = _Pominiete(
         oznaczone=len(oznaczone),
         oznaczone_kwota=sum(
-            (Decimal(str(w["kwota"])) for w in oznaczone), Decimal("0")
+            (Decimal(str(w["kwota"])) for w in oznaczone_pln), Decimal("0")
         ),
+        oznaczone_bez_sumy=len(oznaczone) - len(oznaczone_pln),
         zakupowe=len(zakupowe),
     )
     if powod_nieznanej:
@@ -486,12 +518,19 @@ def ile_odlozyc(
             "„nieznana”, aż faktura zostanie opłacona w całości w tym miesiącu; "
             "faktura w walucie obcej zostaje „nieznana” bez względu na wpłaty."
         )
-    if pominiete.oznaczone:
+    oznaczone_pln = pominiete.oznaczone - pominiete.oznaczone_bez_sumy
+    if oznaczone_pln:
         uwagi.append(
             f"Wpływy oznaczone w wyciągu jako „brak dopasowania” do faktury: "
-            f"{pominiete.oznaczone} na kwotę "
+            f"{oznaczone_pln} na kwotę "
             f"{formatuj_kwote(pominiete.oznaczone_kwota)} zł. Nie są wpłatami "
             "klientów i nie wchodzą do rezerwy."
+        )
+    if pominiete.oznaczone_bez_sumy:
+        uwagi.append(
+            f"Wpływy oznaczone jako „brak dopasowania” z rachunku w walucie obcej albo bez waluty "
+            f"w kartotece: {pominiete.oznaczone_bez_sumy}. Kwoty nie są sumowane ze złotymi "
+            "i nie wchodzą do rezerwy."
         )
     if not wplaty_klientow:
         uwagi.append(
