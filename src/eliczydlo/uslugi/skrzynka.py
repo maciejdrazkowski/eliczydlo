@@ -1860,6 +1860,24 @@ def _wplata_za_okres(
     return "miesieczna", f"{zaliczka} za poprzedni miesiąc"
 
 
+def _okres_graniczny_zaliczek(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> str:
+    """Ostatni okres (RRRR-MM), za który jeszcze płatna jest wpłata zaliczkowa po zakończeniu działalności.
+    Przy wpłatach kwartalnych to koniec kwartału, w którym działalność się skończyła: zaliczka za ten kwartał
+    płatna jest do 20. dnia po jego końcu (art. 44 ust. 6 ustawy o PIT), więc przerwanie na miesiącu zakończenia
+    by ją zgubiło. Przy miesięcznych to miesiąc zakończenia."""
+    okres = f"{koniec.year:04d}-{koniec.month:02d}"
+    profil = _profil_okresu(cfg, conn, okres)
+    if profil is None:
+        return okres
+    if profil.forma_opodatkowania == "ryczalt":
+        kwartalna = profil.wplaty_ryczaltu == "kwartalna"
+    else:
+        kwartalna = profil.zaliczki_sposob == zaliczki_sposob.SPOSOB_KWARTALNE
+    if not kwartalna:
+        return okres
+    return f"{koniec.year:04d}-{((koniec.month - 1) // 3 + 1) * 3:02d}"
+
+
 class _BrakProfiluWplaty(Exception):
     """Wpłata nie ma profilu na dzień `dzien`: program nie wie, jaka wpłata i jaka nazwa."""
 
@@ -1887,7 +1905,7 @@ def _wplaty_pit_i_ryczaltu(
     ):
         if termin.data < dzisiaj:
             continue
-        if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
+        if koniec is not None and okres > _okres_graniczny_zaliczek(cfg, conn, koniec):
             break
         profil = _profil_okresu(cfg, conn, okres)
         if profil is None:

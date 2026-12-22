@@ -504,6 +504,18 @@ def test_kwartalny_platnik_konczy_zaliczka_za_kwartal_zakonczenia(tmp_path, conn
     assert not any("2027-07" in z and "Zaliczka" in z for z in zdania)
 
 
+def test_skrzynka_zostawia_zaliczke_kwartalna_po_zakonczeniu_w_lipcu(tmp_path, conn: sqlite3.Connection):
+    """Kwartalny płatnik kończy 15.07.2027. Skrzynka nie przerywa na lipcu: zaliczka za III kwartał (wrzesień
+    zamyka kwartał) płatna do 20.10.2027 (środa) zostaje, a za IV kwartał już nie ma żadnej."""
+    koniec = date(2027, 7, 15)
+    _profil_formy(conn, "liniowy", zaliczki_sposob="kwartalne")
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(_cfg(tmp_path, zakonczenie=koniec), conn, date(2027, 8, 1))
+
+    zaliczki = [(t.data, t.opis) for t in terminy if t.opis.startswith("Zaliczka PIT-36L")]
+    assert zaliczki == [(date(2027, 10, 20), "Zaliczka PIT-36L za III kwartał 2027")]
+
+
 def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Connection):
     _zapisz_poczatkowy(conn)
     _spis_likwidacyjny(
