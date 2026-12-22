@@ -265,3 +265,33 @@ def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
     _przychod(conn, "2027-01", "10000.00")
     wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
     assert [z.zaliczka for z in wynik] == [Decimal("2850.00"), Decimal("2850.00")]
+
+
+def test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki(cfg, conn, monkeypatch):
+    """Zaliczka za styczeń liczona 30 stycznia odmawia przed zapisem, bo dochód z KPiR nie jest pełny, a zapisana
+    zaliczka zostaje. Po końcu miesiąca ta sama operacja przechodzi: dwóch wspólników po 1/2, 1 900,00 zł każdemu."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    monkeypatch.setattr(uslugi_spolka, "_dzis", lambda: date(2027, 1, 30))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    assert blad.value.kod == "spolka.miesiac_trwa"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+    monkeypatch.setattr(uslugi_spolka, "_dzis", lambda: date(2027, 2, 1))
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    assert [z.zaliczka for z in wynik] == [Decimal("1900.00"), Decimal("1900.00")]
+
+
+def test_zdanie_zaliczki_mowi_ze_skladek_nie_odliczono(cfg, conn):
+    """Program nie odlicza składek wspólnika, więc kwota z 1/2 z 20 000,00 zł (1 900,00 zł) może być zawyżona. Każde
+    zdanie Płatności, które pokazują okno i strona, mówi o tym wprost, zamiast podawać kwotę jak należną."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    zdania = uslugi_spolka.zdania_zaliczek_wspolnikow(conn, "2027-01")
+    assert len(zdania) == 2
+    for zdanie in zdania:
+        assert "Nie odliczono składek społecznych i zdrowotnej wspólnika" in zdanie
+        assert "może być zawyżona" in zdanie

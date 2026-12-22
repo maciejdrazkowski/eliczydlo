@@ -154,6 +154,11 @@ def zakoncz_wspolnika_z_napisu(
     )
 
 
+def _dzis() -> date:
+    """Dzień biegu. Osobna funkcja, żeby test mógł podać datę przed końcem miesiąca i po nim."""
+    return date.today()
+
+
 def policz_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -173,6 +178,12 @@ def policz_zaliczki(
         raise NieprawidloweDaneError(
             f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.",
             kod="spolka.miesiac_zly_format",
+        )
+    if podatki_wspolnicy.ostatni_dzien_miesiaca(miesiac) >= _dzis():
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac} jeszcze się nie skończył. Zaliczka liczy się od dochodu narastającego do końca "
+            "miesiąca: przed jego końcem dochód z KPiR nie jest pełny, a zaliczka zapisana raz zostaje.",
+            kod="spolka.miesiac_trwa",
         )
     if podatki_wspolnicy.miesiac_juz_policzony(conn, miesiac):
         raise NieprawidloweDaneError(
@@ -226,6 +237,14 @@ def zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> tuple
     return podatki_wspolnicy.zaliczki_za_miesiac(conn, miesiac)
 
 
+#: Zastrzeżenie przy każdej kwocie zaliczki: program nie prowadzi składek wspólnika, więc nie odlicza ich z podstawy.
+#: Kwota jest wtedy wyższa od należnej (art. 30c ust. 2 PIT). Wspólne dla CLI, okna i strony.
+ZASTRZEZENIE_BEZ_SKLADEK = (
+    "Nie odliczono składek społecznych i zdrowotnej wspólnika (art. 30c ust. 2 PIT), bo program ich nie prowadzi: "
+    "kwota może być zawyżona."
+)
+
+
 def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[str, ...]:
     """Zaliczki PIT wspólników za `miesiac` jako zdania informacyjne ekranu Płatności.
 
@@ -241,6 +260,6 @@ def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[
     return tuple(
         f"Zaliczka PIT wspólnika {z.nazwa} ({z.udzial.numerator}/{z.udzial.denominator}) za {miesiac}: "
         f"{formatuj_kwote(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
-        "kwota nie wchodzi do zobowiązań spółki."
+        f"kwota nie wchodzi do zobowiązań spółki. {ZASTRZEZENIE_BEZ_SKLADEK}"
         for z in zaliczki_miesiaca
     )
