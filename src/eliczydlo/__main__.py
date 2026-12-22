@@ -7048,8 +7048,8 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         return 1
     if system == harmonogram.SYSTEM_SYSTEMD:
-        print("Zapisz te pliki jako root pod podanymi ścieżkami w /etc/systemd/system/")
-        print("i włącz timery poleceniem z komentarza na końcu każdego bloku:")
+        print("Na serwerze jednostki tworzy deploy/instaluj.sh. Zamienników nie zapisuj;")
+        print("włącz timery poleceniem z każdego bloku poniżej:")
     else:
         print("Wklej to do PowerShella uruchomionego JAKO TEN SAM UŻYTKOWNIK,")
         print("który pracuje w programie — zadanie dziedziczy jego dostęp do plików:")
@@ -7118,6 +7118,7 @@ def _polecenie_harmonogram_sprawdz(args: argparse.Namespace) -> int:
             nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(cfg),
             nazwa_zadania_backupu_podmiotu=harmonogram.nazwa_zadania_backupu(cfg),
             zapytaj_szczegoly=lambda nazwa: harmonogram.zapytaj_szczegoly_zadania(cfg, nazwa),
+            wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")

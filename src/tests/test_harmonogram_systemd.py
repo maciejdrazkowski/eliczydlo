@@ -83,43 +83,146 @@ def test_schtasks_zostawia_dotychczasowe_nazwy(tmp_path: Path) -> None:
     assert "Register-ScheduledTask" in harmonogram.polecenie_rejestracji(cfg)
 
 
-def test_polecenie_rejestracji_systemd_to_unity_a_nie_powershell(tmp_path: Path) -> None:
+def test_polecenie_rejestracji_systemd_to_wskazowka_bez_jednostek(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
-    python = Path("/usr/local/lib/eliczydlo/venv/bin/python")
 
-    tekst = harmonogram.polecenie_rejestracji(cfg, godzina="07:00", python=python)
+    tekst = harmonogram.polecenie_rejestracji(cfg, godzina="07:00")
 
     nazwa = f"eliczydlo-ksef-pull-{NIP_TESTOWY}"
     assert "Register-ScheduledTask" not in tekst
-    assert f"/etc/systemd/system/{nazwa}.service" in tekst
-    assert f"/etc/systemd/system/{nazwa}.timer" in tekst
-    assert "OnCalendar=*-*-* 07:00:00" in tekst
-    assert f"Unit={nazwa}.service" in tekst
-    assert f'ExecStart={python} -m eliczydlo --config "{cfg.plik_config}" ksef pull --raport' in tekst
-    assert f"Environment=ELICZYDLO_CONFIG={cfg.plik_config}" in tekst
-    # Poświadczenia środowiska domyślnego z configu (tu: test), z NIP-em.
-    assert (
-        f"LoadCredentialEncrypted={NIP_TESTOWY}.ksef-test.p12:"
-        f"/etc/eliczydlo/creds/{NIP_TESTOWY}.ksef-test.p12.cred"
-    ) in tekst
-    assert f"LoadCredentialEncrypted={NIP_TESTOWY}.haslo_p12_test:" in tekst
-    assert "prod" not in tekst
-
-
-def test_polecenie_rejestracji_systemd_bierze_wskazane_srodowisko(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
-    tekst = harmonogram.polecenie_rejestracji(cfg, srodowisko="prod")
-    assert f"LoadCredentialEncrypted={NIP_TESTOWY}.ksef-prod.p12:" in tekst
-    assert "--srodowisko prod" in tekst
-
-
-def test_polecenie_backupu_systemd_bez_poswiadczen_ksef(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
-    tekst = harmonogram.polecenie_rejestracji_backupu(cfg, godzina="03:00")
-    assert f"eliczydlo-backup-{NIP_TESTOWY}.timer" in tekst
-    assert "backup zrzut --wyslij" in tekst
-    assert "OnCalendar=*-*-* 03:00:00" in tekst
+    assert "/etc/systemd/system" not in tekst
     assert "LoadCredentialEncrypted" not in tekst
+    assert "deploy/instaluj.sh" in tekst
+    assert f"systemctl daemon-reload && systemctl enable --now {nazwa}.timer" in tekst
+
+
+def test_wskazowka_systemd_nie_wypisuje_zamiennika_utwardzenia(tmp_path: Path) -> None:
+    """Zamiennik bez NetworkNamespacePath i IPAddressDeny nadpisałby utwardzone
+    jednostki z deploy/ (C215#5). Wydruk niesie tylko wskazówkę i włączenie timera."""
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
+
+    tekst = harmonogram.polecenie_rejestracji_backupu(cfg, godzina="03:00")
+
+    assert f"systemctl enable --now eliczydlo-backup-{NIP_TESTOWY}.timer" in tekst
+    assert "backup zrzut --wyslij" not in tekst
+    for zakazane in ("[Service]", "[Timer]", "ExecStart=", "OnCalendar=", "NetworkNamespacePath=", "IPAddressDeny="):
+        assert zakazane not in tekst
+
+
+def test_usluga_nie_biegla_w_tym_uruchomieniu_nie_daje_zera(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Po restarcie systemu `Result=success` i `ExecMainStatus=0` są wartościami domyślnymi,
+    a `LastTriggerUSec` zostaje (`Persistent=true`). Nocny bieg, który padł przed restartem,
+    nie może pokazać zera (sukcesu). Brak `ExecMainStartTimestamp` to brak wyniku (C215#8)."""
+    monkeypatch.setattr(
+        harmonogram.subprocess,
+        "run",
+        _AtrapaSystemctl(
+            _wyjscie(
+                {
+                    "LoadState": "loaded",
+                    "UnitFileState": "enabled",
+                    "ActiveState": "active",
+                    "LastTriggerUSec": "Mon 2026-12-21 03:00:01 CET",
+                },
+                {
+                    "LoadState": "loaded",
+                    "Result": "success",
+                    "ExecMainStatus": "0",
+                    "ExecMainStartTimestamp": "",
+                },
+            )
+        ),
+    )
+
+    wynik = harmonogram.zapytaj_systemd_szczegoly("eliczydlo-backup-1")
+
+    assert (wynik.istnieje, wynik.ostatni_wynik) == (True, None)
+
+
+def test_timer_zainstalowany_bez_enable_nie_jest_wlaczony(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Timer z `LoadState=loaded`, ale `UnitFileState=disabled`, jest w systemie, a nie
+    odpali się po restarcie. Program nie może go liczyć jak działającego (C215#9)."""
+    monkeypatch.setattr(
+        harmonogram.subprocess,
+        "run",
+        _AtrapaSystemctl(
+            _wyjscie(
+                {
+                    "LoadState": "loaded",
+                    "UnitFileState": "disabled",
+                    "ActiveState": "inactive",
+                    "LastTriggerUSec": "n/a",
+                },
+                {"LoadState": "loaded", "Result": "success", "ExecMainStatus": "0"},
+            )
+        ),
+    )
+
+    wynik = harmonogram.zapytaj_systemd_szczegoly("eliczydlo-ksef-pull-1")
+
+    assert (wynik.istnieje, wynik.wlaczony) == (True, False)
+
+
+def test_komunikat_niewlaczonego_timera_podaje_polecenie_wlaczenia(conn: sqlite3.Connection) -> None:
+    stan = harmonogram.stan_automatu(
+        conn,
+        teraz=datetime.now(UTC),
+        nazwa_zadania_podmiotu="eliczydlo-ksef-pull-1",
+        zapytaj_szczegoly=lambda _n: harmonogram.WynikZadaniaSystemu(
+            istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=False
+        ),
+    )
+    assert "NIE WŁĄCZONE" in stan.komunikat
+    assert "systemctl enable --now eliczydlo-ksef-pull-1.timer" in stan.komunikat
+    assert "zarejestrowane w systemie" not in stan.komunikat
+
+
+def test_zrzut_bez_udanej_wysylki_do_celu_nie_jest_kopia_poza_dyskiem(conn: sqlite3.Connection) -> None:
+    """Cel poza komputerem jest aktywny, a zrzut z 21.12.2026 03:00 UTC nie ma po sobie
+    `backup_wyslij`, więc leży tylko na tym dysku. Dni bez kopii: 1 (teraz 22.12 05:00)."""
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja) VALUES (?, ?)",
+        ("2026-12-21T03:00:00+00:00", "backup_zrzut"),
+    )
+
+    stan = harmonogram.stan_automatu(
+        conn,
+        teraz=datetime(2026, 12, 22, 5, 0, tzinfo=UTC),
+        nazwa_zadania_podmiotu="eliczydlo-ksef-pull-1",
+        zapytaj_szczegoly=lambda _n: harmonogram.WynikZadaniaSystemu(
+            istnieje=True, system=harmonogram.SYSTEM_SYSTEMD
+        ),
+        wysylka_wymagana=True,
+    )
+
+    assert stan.dni_bez_backupu == 1
+    assert stan.backup_w_porzadku is False
+    assert "nie został wysłany do celu" in stan.komunikat_backupu
+    assert "Kopia zapasowa powstaje" not in stan.komunikat_backupu
+
+
+def test_zrzut_po_udanej_wysylce_to_kopia_poza_dyskiem(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja) VALUES (?, ?)",
+        ("2026-12-21T03:00:00+00:00", "backup_zrzut"),
+    )
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja) VALUES (?, ?)",
+        ("2026-12-21T03:00:05+00:00", "backup_wyslij"),
+    )
+
+    stan = harmonogram.stan_automatu(
+        conn,
+        teraz=datetime(2026, 12, 22, 5, 0, tzinfo=UTC),
+        nazwa_zadania_podmiotu="eliczydlo-ksef-pull-1",
+        zapytaj_szczegoly=lambda _n: harmonogram.WynikZadaniaSystemu(
+            istnieje=True, system=harmonogram.SYSTEM_SYSTEMD
+        ),
+        wysylka_wymagana=True,
+    )
+
+    assert stan.wysylka_kopii_zalegla is False
+    assert stan.backup_w_porzadku is True
 
 
 # --- systemctl show ------------------------------------------------------
@@ -129,7 +232,8 @@ def test_timer_po_udanym_biegu_to_istnieje_i_wynik_zero(monkeypatch: pytest.Monk
     atrapa = _AtrapaSystemctl(
         _wyjscie(
             {"LoadState": "loaded", "LastTriggerUSec": "Wed 2026-09-30 07:00:01 CEST"},
-            {"LoadState": "loaded", "Result": "success", "ExecMainStatus": "0"},
+            {"LoadState": "loaded", "Result": "success", "ExecMainStatus": "0",
+             "ExecMainStartTimestamp": "Wed 2026-09-30 07:00:02 CEST"},
         )
     )
     monkeypatch.setattr(harmonogram.subprocess, "run", atrapa)
@@ -179,7 +283,8 @@ def test_bieg_z_bledem_niesie_kod(monkeypatch: pytest.MonkeyPatch) -> None:
         _AtrapaSystemctl(
             _wyjscie(
                 {"LoadState": "loaded", "LastTriggerUSec": "Wed 2026-09-30 07:00:01 CEST"},
-                {"Result": "exit-code", "ExecMainStatus": "2"},
+                {"Result": "exit-code", "ExecMainStatus": "2",
+                 "ExecMainStartTimestamp": "Wed 2026-09-30 07:00:02 CEST"},
             )
         ),
     )
@@ -296,9 +401,10 @@ def test_cli_pokaz_systemd_drukuje_unity(
 
     wyjscie = capsys.readouterr().out
     assert kod == 0
-    assert "/etc/systemd/system/" in wyjscie
-    assert f"eliczydlo-ksef-pull-{NIP_TESTOWY}.timer" in wyjscie
-    assert f"eliczydlo-backup-{NIP_TESTOWY}.timer" in wyjscie
+    assert "/etc/systemd/system" not in wyjscie
+    assert "deploy/instaluj.sh" in wyjscie
+    assert f"systemctl enable --now eliczydlo-ksef-pull-{NIP_TESTOWY}.timer" in wyjscie
+    assert f"systemctl enable --now eliczydlo-backup-{NIP_TESTOWY}.timer" in wyjscie
     assert "PowerShell" not in wyjscie
     assert "Register-ScheduledTask" not in wyjscie
 
