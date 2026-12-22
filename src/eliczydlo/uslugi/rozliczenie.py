@@ -2476,6 +2476,7 @@ def _wyliczenia_miesiaca_po_zakonczeniu(
         razem_tekst=_KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł",
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
         policzono_ts="",
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         razem=razem,
     )
 

@@ -229,15 +229,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
                 "okresu pierwotnego przez VAT-UEK, nie ujemną pozycją tego okresu.",
                 kod="vat_ue.ujemna_pozycja",
             )
-        kwota = zaokr_do_zlotych(suma)
-        if kwota == 0:
+        kwota_zl = zaokr_do_zlotych(suma)
+        if kwota_zl == 0:
             ostrzezenia.append(
                 f"Pozycja {klucz[0]} {klucz[1]} {klucz[2]} za {okres} ma sumę {suma} zł "
                 "i po zaokrągleniu do pełnych złotych daje 0: nie wchodzi do informacji. "
                 "Sprawdź, czy kwota jest właściwa."
             )
             continue
-        pozycje[klucz] = kwota
+        pozycje[klucz] = kwota_zl
     return StanInformacji(
         okres=okres, pozycje=pozycje, ostrzezenia=tuple(ostrzezenia), wykluczone=tuple(wykluczone)
     )

@@ -2013,7 +2013,12 @@ class EkranFakturyZakupu(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_DOWOD_PRZEMIESZCZENIA,
-            partial(polecenia.zapisz_dowod_przemieszczenia, **parametry),
+            partial(
+                polecenia.zapisz_dowod_przemieszczenia,
+                numer=parametry["numer"],
+                data_otrzymania=parametry["data_otrzymania"],
+                dokument=parametry["dokument"],
+            ),
             opis=f"Dowód wywozu przemieszczenia {parametry['numer']}",
         )
 
@@ -2026,7 +2031,11 @@ class EkranFakturyZakupu(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_STAWKA_PRZEMIESZCZENIA,
-            partial(polecenia.zapisz_stawke_przemieszczenia, **parametry),
+            partial(
+                polecenia.zapisz_stawke_przemieszczenia,
+                numer=parametry["numer"],
+                stawka_vat=parametry["stawka_vat"],
+            ),
             opis=f"Stawka krajowa przemieszczenia {parametry['numer']}",
         )
 
