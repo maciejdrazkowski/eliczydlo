@@ -84,6 +84,8 @@ def test_okno_potwierdza_i_cofa_zerowa_sprzedaz_przez_watek(
     """Okno zapisuje zerową sprzedaż za rok przez wątek tą samą funkcją co CLI i cofa ją tak samo."""
     ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
     monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+    # Po zapisie okno pokazuje komunikat z rokiem; prawdziwe okno modalne zatrzymałoby test.
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA, timeout=5000):
         ekran._potwierdz_zerowa_sprzedaz()
