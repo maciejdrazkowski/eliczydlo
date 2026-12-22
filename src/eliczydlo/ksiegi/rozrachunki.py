@@ -876,7 +876,7 @@ def zgodnosc_z_ksiega(
     """Liczy obie strony kotwicy NIEZALEŻNIE i porównuje.
 
     Saldo idzie przez `ksiega_glowna.saldo_konta` — czyli przez ten sam
-    odczyt, którym liczy je zestawienie obrótów i sald. Suma rozrachunków
+    odczyt, którym liczy je zestawienie obrotów i sald. Suma rozrachunków
     idzie przez `rozrachunki`. Gdyby ta funkcja liczyła obie strony tym
     samym zapytaniem, zgadzałyby się zawsze i nie dowodziłyby niczego.
 
