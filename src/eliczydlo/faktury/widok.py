@@ -97,6 +97,29 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
     )
 
 
+@dataclass(frozen=True)
+class PozycjaZal15:
+    """Pozycja faktury z załącznikiem nr 15 i jej rodzaj: `True` towar, `False` usługa, `None` nie podano."""
+
+    lp: int
+    nazwa: str
+    towar_zal15: bool | None
+
+
+def pozycje_zal15(conn: sqlite3.Connection, faktura_id: int) -> tuple[PozycjaZal15, ...]:
+    """Pozycje faktury z załącznikiem nr 15 po numerze pozycji. Karta faktury pokazuje z nich sekcję rodzaju;
+    faktura bez takiej pozycji ma pusty wynik."""
+    wiersze = conn.execute(
+        "SELECT lp, nazwa, towar_zal15 FROM pozycja_faktury_sprzedazy "
+        "WHERE faktura_id = ? AND zalacznik_15 = 1 ORDER BY lp",
+        (faktura_id,),
+    ).fetchall()
+    return tuple(
+        PozycjaZal15(lp=lp, nazwa=nazwa, towar_zal15=None if towar is None else bool(towar))
+        for lp, nazwa, towar in wiersze
+    )
+
+
 def _oss_z_wiersza(rodzaj: str | None, stawka: str | None, zrodlo: str | None) -> OssPozycja | None:
     """Oznaczenie OSS odtworzone z kolumn zapisu; brak rodzaju to pozycja poza OSS, bez zgadywania."""
     if rodzaj is None:

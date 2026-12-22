@@ -2204,7 +2204,7 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()
 
 
-# Kwartał III 2026: okno progu to od 2025-07 (III kwartał 2026 minus 12 miesięcy) do 2026-09.
+# Kwartał III 2026: okno progu to od 2025-07 (III kwartał 2026 minus 12 miesięcy) do 2026-08, czyli 2. miesiąc kwartału.
 _OKRES_ZAL15 = "2026-09"
 
 
@@ -2292,6 +2292,41 @@ def test_v7k_trzeci_miesiac_zamyka_metode_od_nastepnego_kwartalu(tmp_path, conn)
         uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-12")
     assert info.value.kod == "jpk.v7k_zal15_towary"
     assert "od 4. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_przekroczenie_w_sierpniu_odmawia_za_sierpien(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 1: 60 000,00 zł netto towarów z zał. 15 w sierpniu 2026 (2. miesiąc III kwartału) zamyka
+    kwartalne rozliczenia od III kwartału. Plik za sierpień nie może więc przejść jako kwartalny; wcześniej
+    okno pomijało miesiąc równy `okres` i przepuszczało go."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-08")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 3. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_przekroczenie_w_sierpniu_odmawia_za_lipiec(tmp_path, conn):
+    """Sierpień 2026 (2. miesiąc III kwartału) z 60 000,00 zł netto towarów zamyka kwartalną metodę także dla pliku
+    za lipiec: okno kończy się na 2. miesiącu kwartału, a nie na miesiącu pliku. Plik za lipiec to ten sam kwartał,
+    więc odmowa ma ten sam komunikat co za sierpień."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-07")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 3. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_przekroczenie_we_wrzesniu_nie_blokuje_lipca(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 2: 60 000,00 zł netto towarów z zał. 15 we wrześniu 2026 (3. miesiąc III kwartału) nie
+    blokuje kwartalnej metody za lipiec tego kwartału. Wrzesień zamyka metodę dopiero od IV kwartału."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/9", data="2026-09-10", netto="60000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-07")
 
 
 def test_v7k_drugi_miesiac_zamyka_metode_od_swojego_kwartalu(tmp_path, conn):

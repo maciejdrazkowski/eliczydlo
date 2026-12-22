@@ -419,7 +419,7 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
     """Art. 99 ust. 3a pkt 2 ustawy o VAT: kwartalna metoda nie przysługuje, gdy w którymkolwiek miesiącu
     tego kwartału albo 4 poprzedzających kwartałów dostawy towarów z załącznika nr 15 przekroczyły
     50 000 zł netto. Przekroczenie w 1. albo 2. miesiącu kwartału zamyka kwartalne rozliczenia od tego
-    kwartału, w 3. miesiącu od następnego (art. 99 ust. 3c), więc 3. miesiąc samego `okres` nie blokuje. Okno to 15 miesięcy: od pierwszego miesiąca najstarszego z tych kwartałów do `okres`.
+    kwartału, w 3. miesiącu od następnego (art. 99 ust. 3c). Dlatego okno zawsze kończy się na 2. miesiącu kwartału, do którego należy `okres`, a nie na samym `okres`: przekroczenie w sierpniu zamyka kwartał także dla pliku za lipiec, a 3. miesiąc (wrzesień) nie wchodzi, bo nie blokuje swojego kwartału. Okno to 4 poprzedzające kwartały i 2 miesiące: 14 miesięcy.
     Miesiąc dostawy to data sprzedaży, a bez niej data wystawienia, jak w rejestrze VAT. Korekta
     „przed i po” wchodzi ze znakiem minus. Pozycje bez oznaczenia rodzaju liczą się jak możliwe towary:
     program ich nie zgaduje."""
@@ -427,6 +427,7 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     indeks_poczatku = rok * 12 + (pierwszy_miesiac_kwartalu - 1) - 12
     poczatek = f"{indeks_poczatku // 12:04d}-{indeks_poczatku % 12 + 1:02d}"
+    koniec = f"{rok:04d}-{pierwszy_miesiac_kwartalu + 1:02d}"
     znaki = ",".join("?" * len(_STATUSY_SPRZEDAZY_WYSTAWIONE))
     wiersze = conn.execute(
         "SELECT substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7), "
@@ -435,7 +436,7 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
         f"WHERE p.zalacznik_15 = 1 AND f.status IN ({znaki}) "
         "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ?",
-        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, okres),
+        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, koniec),
     ).fetchall()
     sumy: dict[str, tuple[Decimal, Decimal]] = {}
     for miesiac_dostawy, towar, netto, stan_przed, numer, waluta, kurs in wiersze:
@@ -449,7 +450,7 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         else:
             nieznane += kwota
         sumy[miesiac_dostawy] = (towary, nieznane)
-    naruszenie = jpk_v7k.przekroczenie_progu_zal15(sumy, okres)
+    naruszenie = jpk_v7k.przekroczenie_progu_zal15(sumy)
     if naruszenie is None:
         return
     prog = jpk_v7k.PROG_TOWARY_ZAL15_NETTO
@@ -469,7 +470,7 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         f"WHERE p.zalacznik_15 = 1 AND p.towar_zal15 IS NULL AND f.status IN ({znaki}) "
         "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ? "
         "ORDER BY f.id, p.lp",
-        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, okres),
+        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, koniec),
     ).fetchall()
     polecenia = "\n".join(
         f"  {numer}, pozycja {lp}: python -m eliczydlo faktury rodzaj-zal15 --faktura {faktura_id} "

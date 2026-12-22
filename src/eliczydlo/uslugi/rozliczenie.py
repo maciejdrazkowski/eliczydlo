@@ -4526,8 +4526,11 @@ def _platnosci_miesiaca_jdg(
 #: zgadzać z `PozycjaWyliczenia.nazwa`, które produkuje `wyliczenia_
 #: miesiaca` — stan 9 podstawia pod te same nazwy „—”, więc bez jednej
 #: wspólnej listy dwa stany TEGO SAMEGO ekranu miałyby dwie różne listy
-#: nazw i tabela zmieniałaby wiersze przy przełączeniu roku.
-_NAZWY_KWOT_ZAMKNIECIA: tuple[str, ...] = ("PIT-36L", "Składka zdrowotna", "VAT")
+#: nazw i tabela zmieniałaby wiersze przy przełączeniu roku. Pierwsza nazwa to zaliczka PIT z formy profilu za okres
+#: (PIT-36L albo PIT-36; bez formy z zaliczką PIT: „Zaliczka PIT”), tak jak w wierszu wyliczenia.
+def _nazwy_kwot_zamkniecia(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
+    return (nazwa_pit, "Składka zdrowotna", "VAT")
 
 #: To samo dla toru ksiąg rachunkowych — dwie pozycje, bo spółka nie
 #: płaci ani PIT-36L, ani składki zdrowotnej przedsiębiorcy. Trzeci
@@ -4817,7 +4820,7 @@ def artefakty_miesiaca(
 def _nazwa_kwoty_zamkniecia(pozycja: PozycjaWyliczenia) -> str:
     """Nazwa wiersza kwot kroku 7. Przy kwocie nieznanej dopisuje powód z karty: wiersz z samym
     myślnikiem nie mówi, czemu kwoty nie ma, a właściciel nie odróżni wtedy „nie policzono”
-    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_NAZWY_KWOT_ZAMKNIECIA`."""
+    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_nazwy_kwot_zamkniecia`."""
     if pozycja.kwota is None and pozycja.zastrzezenie:
         return f"{pozycja.nazwa} — {pozycja.zastrzezenie}"
     return pozycja.nazwa
@@ -4869,7 +4872,7 @@ def _kwoty_zamkniecia(
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     nazwy_zastepcze = (
-        _NAZWY_KWOT_ZAMKNIECIA_KSIEGI if ksiegi_handlowe else _NAZWY_KWOT_ZAMKNIECIA
+        _NAZWY_KWOT_ZAMKNIECIA_KSIEGI if ksiegi_handlowe else _nazwy_kwot_zamkniecia(cfg, conn, okres)
     )
     if poza_zakresem:
         return (

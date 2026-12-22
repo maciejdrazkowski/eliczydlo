@@ -111,14 +111,13 @@ def opis_kwartalu(miesiac: str) -> str:
 
 def przekroczenie_progu_zal15(
     sumy: Mapping[str, tuple[Decimal, Decimal]],
-    okres: str,
 ) -> NaruszenieProguZal15 | None:
-    """Pierwszy miesiąc okna, którego przekroczenie zamyka kwartalną metodę za `okres` (ostatni miesiąc kwartału),
-    albo `None`. Trzeci miesiąc samego `okres` nie blokuje jego deklaracji kwartalnej (art. 99 ust. 3c pkt 2),
-    więc go pomija. `sumy`: miesiąc: (towary jawnie, pozycje bez rodzaju), obie kwoty netto, liczy je wołający."""
+    """Pierwszy miesiąc w `sumy`, którego przekroczenie zamyka kwartalną metodę, albo `None`.
+    `sumy`: miesiąc: (towary jawnie, pozycje bez rodzaju), obie kwoty netto, liczy je wołający. Wołający podaje okno
+    kwartału od 4 poprzedzających kwartałów do 2. miesiąca kwartału, którego dotyczy plik. 3. miesiąc tego kwartału
+    w oknie nie leży: przekroczenie w nim nie blokuje jego deklaracji kwartalnej, tylko następny kwartał (art. 99 ust. 3c
+    pkt 2 ustawy o VAT). 3. miesiąc kwartału poprzedzającego wchodzi do okna, bo przekroczenie w nim zamyka kwartał wołającego."""
     for miesiac in sorted(sumy):
-        if miesiac == okres:
-            continue
         towary, nieznane = sumy[miesiac]
         od = pierwszy_miesiac_rozliczen_miesiecznych(miesiac)
         if towary > PROG_TOWARY_ZAL15_NETTO:

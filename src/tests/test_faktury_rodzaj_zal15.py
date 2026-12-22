@@ -10,8 +10,20 @@ import json
 import pytest
 
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.core import db
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+
+@pytest.fixture
+def conn(tmp_path):
+    """Migrowana baza z podmiotem, tak jak w `test_uslugi_jpk.py`."""
+    polaczenie = db.polacz(tmp_path / "rodzaj.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
 
 
 def _faktura(conn, *, zal15: bool = True, numer: str = "FV/2026/6") -> int:

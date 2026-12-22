@@ -56,7 +56,9 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_pit,
     dzien_powstania_kursu_vat,
 )
+from eliczydlo.faktury.widok import pozycje_zal15
 from eliczydlo.klienci import polecenia
+from eliczydlo.oss.sprzedaz import STATUSY_WYSTAWIONE
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
@@ -1408,6 +1410,10 @@ def kreator_wystaw(
     return fragment_zadania(request, zadanie)
 
 
+#: Etykiety rodzaju pozycji z załącznika nr 15 na karcie faktury (`None` to pozycja bez oznaczenia).
+_ETYKIETY_RODZAJU_ZAL15 = {True: "towar", False: "usługa", None: "nie podano"}
+
+
 def _strona_szczegolow(
     request: Request, kon: Any, faktura_id: int, *, wynik: dict[str, str] | None = None, status: int = 200
 ) -> Response:
@@ -1432,6 +1438,15 @@ def _strona_szczegolow(
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
+    # Sekcja rodzaju zał. 15 dotyczy tylko faktury, która weszła do obrotu: szkic nie ma rodzaju do oznaczenia.
+    zal15_pozycje = (
+        [
+            {"lp": p.lp, "nazwa": p.nazwa, "rodzaj": _ETYKIETY_RODZAJU_ZAL15[p.towar_zal15]}
+            for p in pozycje_zal15(kon.conn, faktura_id)
+        ]
+        if w.status in STATUSY_WYSTAWIONE
+        else []
+    )
     return strona_ekranu(
         request,
         kon,
@@ -1440,6 +1455,7 @@ def _strona_szczegolow(
             "f": widok,
             "rok": rok_widoku,
             "tor_ksiegi": tor_ksiegi,
+            "zal15_pozycje": zal15_pozycje,
             "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
