@@ -1654,3 +1654,60 @@ def test_zaliczka_uproszczona_nie_ma_progu_1000_zl(tmp_path, conn, monkeypatch):
     assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
         ("2026-07", Decimal("800"), date(2026, 8, 20))
     ]
+
+
+def _zeznania_pit36(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
+    return [z for z in wynik.pozycje if z.obowiazek == "Zeznanie PIT-36"]
+
+
+def test_zeznanie_pit36_skala_za_2026_po_30_kwietnia_jest_zalegle_a_zlozenie_je_zdejmuje(tmp_path, conn):
+    # Forma skala: zeznanie za 2026 to PIT-36, termin 30.04.2027 (piątek, dzień roboczy).
+    # Bez złożenia to zaległość bez kwoty. Złożenie PIT-36 za 2026 ją zdejmuje.
+    cfg = _cfg(tmp_path)
+    _profil_skala_od_poczatku(conn)
+
+    pozycje = _zeznania_pit36(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1)))
+
+    assert [(z.okres, z.czego_brak, z.termin, z.brakuje) for z in pozycje] == [
+        ("2026", "złożenie", date(2027, 4, 30), None)
+    ]
+    assert "--rodzaj PIT-36 " in pozycje[0].naprawa
+
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36",
+        zlozono="2027-04-20 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+    assert _zeznania_pit36(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))) == []
+
+
+def test_zeznanie_pit36_po_zmianie_formy_na_skale_daje_zalegle_zeznanie_za_2027(tmp_path, conn):
+    # Liniowy w 2026 (PIT-36L za 2026), skala od 2027 (PIT-36 za 2027, termin 30.04.2028 to niedziela,
+    # 1.05 święto, więc 02.05.2028). Dzisiaj 15.05.2028: oba zeznania po terminie, każde z własnym wzorem.
+    cfg = _cfg(tmp_path)
+    wspolne = dict(
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        forma_opodatkowania="liniowy",
+        **wspolne,
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="skala", **wspolne
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 15))
+
+    assert [(z.okres, z.termin) for z in _zeznania_pit36(wynik)] == [("2027", date(2028, 5, 2))]
+    assert [z.okres for z in _zeznania_pit36l(wynik)] == ["2026"]
