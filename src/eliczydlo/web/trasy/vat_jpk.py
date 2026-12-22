@@ -804,14 +804,23 @@ def korekty_zmiana(
             podstawa_pelnego_tekst=podstawa_pelnego,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
+        # Harmonogram czytany PO zapisie: jego odmowa zostaje w tekście. Wyjątek zwolniłby token, a zmiana jest już
+        # w bazie, więc poprawione wysłanie zapisałoby ją drugi raz.
+        zdania, odmowa_harmonogramu = odczyt_lub_odmowa(
+            lambda: polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
+            )
         )
-        return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
+        tekst = f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. "
+        if odmowa_harmonogramu:
+            return tekst + f"Harmonogramu nie pokazano: {odmowa_harmonogramu}"
+        return tekst + " ".join(zdania or ())
 
+    # Wynik niesie harmonogram z kwotami, więc przeładowanie strony by go zgubiło: zostaje odsyłacz. Skrót danych
+    # odróżnia kolejną zmianę z tego formularza od powtórki, a odmowa przed zapisem zwalnia token.
     return uruchom(
         request,
         EKRAN,
@@ -820,7 +829,8 @@ def korekty_zmiana(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -921,6 +931,8 @@ def popraw_kartoteke_spolki(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
