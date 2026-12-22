@@ -1676,11 +1676,15 @@ def wycofaj_remanent_miesieczny(
         return wartosc
 
 
-def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
-    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, Decimal]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt. Wartość idzie jako `Decimal`,
+    bo adapter ekranu i strony nie ma czym jej przeliczyć (`klienci` nie importuje `decimal`)."""
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
-    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    return [
+        (miesiac, Decimal(wartosc))
+        for miesiac, wartosc in kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    ]
 
 
 def sprawdz_ciaglosc_remanentow(

@@ -255,6 +255,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         # więc WNiP z odpisem jednorazowym zapisałby się jako zwykły składnik.
         "rodzaj_stawki": "str?",
         "potwierdzam_niemieszkalny": "bool?",
+        "potwierdzam_placowke": "bool?",
         "rodzaj_skladnika": "str?",
         "rodzaj_wnip": "str?",
     },
