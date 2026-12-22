@@ -521,6 +521,7 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
 
     def _exec_wypelniony(self):
         self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._przyczyna.setCurrentIndex(self._przyczyna.findData("S"))
         self._pole_dokument.setText("Faktura sprzedaży nr 1/2026")
         # Sprzedaż bez faktury z programu musi mieć przychód: 0,00 bez wpisu KPiR
         # to odmowa `kpir.zbycie_bez_przychodu`, a nie zapis zbycia.
@@ -612,6 +613,7 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
         pozycje_listy.append(self._wpis_faktury.count())
         self._wpis_faktury.setCurrentIndex(1)
         self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._przyczyna.setCurrentIndex(self._przyczyna.findData("S"))
         self._pole_dokument.setText("Faktura sprzedaży nr FV/2026/4")
         return QDialog.DialogCode.Accepted
 
