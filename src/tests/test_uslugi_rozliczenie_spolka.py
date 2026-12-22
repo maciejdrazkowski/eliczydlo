@@ -491,25 +491,78 @@ def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
     assert [k.nazwa for k in stan.kroki] == list(uslugi_rozliczenie.NAZWY_KROKOW)
     assert stan.okres == _OKRES
 
-def test_krok_6_spolki_pyta_o_tor_cit_a_nie_o_skladke(spolka) -> None:
-    """Krok 6 domyka się po wpłatach TORU CIT (`wplaty.RODZAJE_TORU_CIT`).
+def _zaplac_naleznosci(conn, platnosci, *, data_wplaty: date) -> None:
+    """Wpłaca każdą należną kwotę okresu co do grosza. Pozycja z kwotą zero nie ma czego wpłacać."""
+    for pozycja in platnosci.pozycje:
+        assert pozycja.kwota is not None
+        if pozycja.kwota > 0:
+            wplaty.zapisz(
+                conn,
+                rodzaj=pozycja.rodzaj,
+                okres=platnosci.okres,
+                kwota=pozycja.kwota,
+                data_wplaty=data_wplaty,
+            )
 
-    Do pytanie szło `wplaty.RODZAJE` — kompletem czterech
-    rodzajów — więc krok 6 nie mógł się domknąć NIGDY: ani spółce (za
-    składkę zdrowotną przedsiębiorcy), ani jednoosobowej działalności (za
-    zaliczkę CIT). Mutacja: podmiana `RODZAJE_TORU_CIT` z powrotem na
-    `RODZAJE` czerwieni dokładnie ten przypadek."""
-    for rodzaj in wplaty.RODZAJE_TORU_CIT:
-        wplaty.zapisz(
-            spolka.conn,
-            rodzaj=rodzaj,
-            okres=_OKRES,
-            kwota=Decimal("100.00"),
-            data_wplaty=date(2026, 9, 20),
-        )
+
+def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
+    """Krok 6 domyka się po zapłaceniu należnych kwot toru CIT i VAT, a nie po samym rodzaju.
+
+    Dawniej wystarczało, że za okres była jakakolwiek wpłata każdego rodzaju z toru, więc 100,00 zł
+    przy należnej kwocie większej niż 100,00 zł już zamykało krok. Pozycje czyta ten sam kod co ekran Płatności."""
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
+    )
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (
+        wplaty.RODZAJ_ZALICZKA_CIT,
+        wplaty.RODZAJ_VAT,
+    )
+    _zaplac_naleznosci(spolka.conn, platnosci, data_wplaty=date(2026, 9, 20))
 
     stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
     assert stan.kroki[5].status == "Zakończone"
+
+
+def test_wplata_z_nastepnego_roku_zamyka_krok_6_za_poprzedni_okres(spolka_kwartalna) -> None:
+    """Wrzesień kwartalnika: VAT 230,00 zł (1000,00 netto + 23%, ta sama faktura co w teście wyżej).
+    Wpłata za wrzesień zrobiona 20.01.2027 ma zamknąć krok 6 za wrzesień 2026. Dawniej `lista(rok=...)`
+    filtrowała po ROKU WPŁATY, więc wpłata z 2027 nie liczyła się do 2026 i krok został na „Oczekuje”."""
+    conn = spolka_kwartalna.conn
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    assert platnosci.pozycje[1].kwota == Decimal("230.00")
+
+    _zaplac_naleznosci(conn, platnosci, data_wplaty=date(2027, 1, 20))
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka_kwartalna.cfg, conn, "2026-09")
+    assert stan.kroki[5].status == "Zakończone"
+
+
+def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwartalna) -> None:
+    """Ta sama faktura, VAT za wrzesień należny 230,00 zł. Wpłata 229,00 zł (o złotówkę za mało) nie
+    zamyka kroku 6: zostaje „Oczekuje”. Dawniej sama obecność wpłaty rodzaju VAT dawała „Zakończone”."""
+    conn = spolka_kwartalna.conn
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    vat = platnosci.pozycje[1]
+    assert vat.kwota == Decimal("230.00")
+    # Zaliczka CIT wpłacona symbolicznie (1,00 zł), żeby rodzaj był zapłacony: jedyną przyczyną
+    # „Oczekuje” ma być niedobór VAT, czyli 230,00 − 229,00 = 1,00 zł.
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, okres="2026-09", kwota=Decimal("1.00"), data_wplaty=date(2026, 10, 5)
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, okres="2026-09", kwota=Decimal("229.00"), data_wplaty=date(2026, 10, 5)
+    )
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka_kwartalna.cfg, conn, "2026-09")
+    assert stan.kroki[5].status == "Oczekuje"
 
 def test_platnosci_spolki_to_cit_i_vat(spolka) -> None:
     """Krok 6, model widoku: dwa zobowiązania toru CIT zamiast trzech

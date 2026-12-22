@@ -619,11 +619,13 @@ def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     assert _krok(stan, 6).problemy == ()
     assert stan.mozna_zamknac is True
 
-def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
+def test_wplaty_bez_naleznej_kwoty_nie_koncza_kroku_platnosci(conn):
+    """Bez KPiR nie ma zaliczki PIT, więc pozycja toru PIT nie ma kwoty (odmowa wyliczenia) i wpłaty
+    tego rodzaju nie domykają kroku 6: zostaje „Oczekuje”. Dawniej sama obecność wpłaty każdego
+    rodzaju za okres dawała „Zakończone”, nawet 100,00 zł przy należnej kwocie, której program nie zna.
+    Dopłata z zeznania ma okres roczny, więc nie należy do toru miesiąca."""
     from eliczydlo.podatki import wplaty
 
-    # Tor PIT krok 6 czeka na swoje rodzaje w okresie. Dopłata z zeznania ma okres roczny,
-    # więc nie należy do tego zbioru.
     for rodzaj in wplaty.RODZAJE_TORU_PIT:
         wplaty.zapisz(
             conn,
@@ -636,7 +638,7 @@ def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
 
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
 
-    assert _krok(stan, 6).status == "Zakończone"
+    assert _krok(stan, 6).status == "Oczekuje"
 
 # --------------------------------------------------------------------
 # Komunikaty

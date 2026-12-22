@@ -88,6 +88,7 @@ from pathlib import Path
 from typing import Literal
 
 from eliczydlo.bledy import (
+    BladProgramuError,
     KonfiguracjaError,
     KpirError,
     KsiegiError,
@@ -1442,21 +1443,10 @@ def stan_miesiaca(
     # jej dokonać i zarejestrować przed złożeniem deklaracji. Migracja 0013 mówi to
     # samo o tabeli: `wplata` jest rejestrem pomocniczym OBOK księgi.
     #
-    # `RODZAJE_TORU_*`, nie `RODZAJE` (komplet): ten drugi zawiera od
-    # migracji 0037 także `zaliczka_cit`, więc pytanie nim trzymałoby krok
-    # 6 jednoosobowej działalności na „Oczekuje" na zawsze — za wpłatę
-    # podatku, którego ona nie płaci. To jest pierwszy konsument
-    # `RODZAJE_TORU_CIT` (`podatki/wplaty.py:100`), wcześniej stałej
-    # bez ani jednego wołającego.
-    rodzaje_toru: tuple[str, ...]
-    if ksiegi_handlowe:
-        rodzaje_toru = wplaty.RODZAJE_TORU_CIT
-    elif _forma_ryczalt_okresu(cfg, conn, okres):
-        rodzaje_toru = wplaty.RODZAJE_TORU_RYCZALT
-    else:
-        rodzaje_toru = wplaty.RODZAJE_TORU_PIT
-    zaplacone = {w.rodzaj for w in wplaty.lista(conn, rok=rok) if w.okres == okres}
-    status_6: Status = "Zakończone" if set(rodzaje_toru) <= zaplacone else "Oczekuje"
+    # Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
+    # Sam zbiór rodzajów z toru nie wystarcza: kwartalnik nie płaci VAT w miesiącach 1
+    # i 2, a spółka cywilna nie płaci PIT. Pozycje liczy ten sam kod co ekran Płatności.
+    status_6: Status = _status_kroku_6(cfg, conn, okres)
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -2968,17 +2958,14 @@ def _platnosci_miesiaca_ksiegi(
         razem_tekst = f"{formatuj_kwote(razem_ksiegi)} zł"
         pozostalo_tekst = f"{formatuj_kwote(pozostalo_ksiegi)} zł"
 
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
-
     return PlatnosciMiesiaca(
         okres=okres,
         pozycje=tuple(p for p in (cit, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(wplacono_cit_w_sumie + wplacono_vat)} zł",
         pozostalo_tekst=pozostalo_tekst,
-        zablokowane=krok5.status == "Zablokowane",
-        powod_blokady=krok5.powod_blokady,
+        zablokowane=False,
+        powod_blokady="",
         razem=razem_ksiegi,
         zarejestrowano=wplacono_cit_w_sumie + wplacono_vat,
         pozostalo=pozostalo_ksiegi,
@@ -3041,17 +3028,14 @@ def _platnosci_miesiaca_spolki_cywilnej(
         razem = kwota_vat
         pozostalo = max(kwota_vat - wplacono_vat, Decimal("0"))
 
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
-
     return PlatnosciMiesiaca(
         okres=okres,
         pozycje=() if vat is None else (vat,),
         razem_tekst=_KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł",
         zarejestrowano_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
         pozostalo_tekst=_KWOTA_NIEZNANA if pozostalo is None else f"{formatuj_kwote(pozostalo)} zł",
-        zablokowane=krok5.status == "Zablokowane",
-        powod_blokady=krok5.powod_blokady,
+        zablokowane=False,
+        powod_blokady="",
         razem=razem,
         zarejestrowano=wplacono_vat,
         pozostalo=pozostalo,
@@ -3391,6 +3375,21 @@ def platnosci_miesiaca(
     pozycji nie dostaje. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
+    zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
+    krok5 = stan_miesiaca(cfg, conn, okres).kroki[4]
+    return replace(
+        zobowiazania,
+        zablokowane=krok5.status == "Zablokowane",
+        powod_blokady=krok5.powod_blokady,
+    )
+
+
+def _zobowiazania_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
+) -> PlatnosciMiesiaca:
+    """Zobowiązania okresu i ich sumy BEZ kroku 5. `zablokowane` i `powod_blokady` zostają puste,
+    ustawia je `platnosci_miesiaca` z `stan_miesiaca`. Ta funkcja nie woła `stan_miesiaca`, bo
+    krok 6 stanu sam liczy swój status z tych pozycji (`_status_kroku_6`)."""
     if uslugi_spolka.jest_spolka_cywilna(cfg):
         bazowe = _platnosci_miesiaca_spolki_cywilnej(cfg, conn, okres, dzisiaj=dzisiaj)
     elif _prowadzi_ksiegi(cfg):
@@ -3398,6 +3397,23 @@ def platnosci_miesiaca(
     else:
         bazowe = _platnosci_miesiaca_jdg(cfg, conn, okres, dzisiaj=dzisiaj)
     return _z_platnikiem(cfg, conn, okres, dzisiaj, bazowe)
+
+
+def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Status:
+    """Krok 6 „Zakończone” dopiero, gdy każde zobowiązanie okresu jest zapłacone co najmniej w
+    należnej kwocie. Wpłata za inny okres, wpłata z innego roku kalendarzowego i wpłata samego
+    rodzaju bez kwoty niczego nie zamykają: liczy się `wplaty.sumy_po_okresach` za okres. Pozycja bez
+    kwoty (odmowa wyliczenia) daje „Oczekuje”, bo nie wiadomo, ile zapłacić. Brak pozycji, czyli nic
+    nie należy w tym miesiącu, to „Zakończone”. Błąd domenowy wyliczenia też daje „Oczekuje” i nie
+    przerywa stanu miesiąca, bo stan jest czytany przy zamknięciu i wysyłce."""
+    try:
+        pozycje = _zobowiazania_miesiaca(cfg, conn, okres, None).pozycje
+    except BladProgramuError:
+        return "Oczekuje"
+    zaplacone = all(
+        p.kwota is not None and p.zaplacono is not None and p.zaplacono >= p.kwota for p in pozycje
+    )
+    return "Zakończone" if zaplacone else "Oczekuje"
 
 
 def _dane_pit_lub_powod(
@@ -3676,17 +3692,14 @@ def _platnosci_miesiaca_jdg(
         pozostalo_tekst = f"{formatuj_kwote(pozostalo)} zł"
     zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat + wplacono_zus
 
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
-
     return PlatnosciMiesiaca(
         okres=okres,
         pozycje=tuple(p for p in (pit, skladka, zus, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(zarejestrowano)} zł",
         pozostalo_tekst=pozostalo_tekst,
-        zablokowane=krok5.status == "Zablokowane",
-        powod_blokady=krok5.powod_blokady,
+        zablokowane=False,
+        powod_blokady="",
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
