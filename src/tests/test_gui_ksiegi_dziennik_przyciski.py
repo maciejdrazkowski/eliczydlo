@@ -149,6 +149,10 @@ def test_przycisk_osoba_zapisuje_wskazanie_od_poczatku_okresu(
     monkeypatch.setattr(dziennik_modul, "QInputDialog", _OknoNazwy)
     ekran, watek = _ekran(qtbot, pomost_zadan, spolka)
     try:
+        # Osoba idzie do okresu wybranego na liście. Bez wczytanej listy nie ma wybranego okresu, a ekran
+        # to odmawia ostrzeżeniem, więc test czyta okresy jak ekran po otwarciu.
+        ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._lista_okresow.count() == 1, timeout=10000)
         with qtbot.waitSignal(
             pomost_zadan.wynik_gotowy,
             timeout=10000,
