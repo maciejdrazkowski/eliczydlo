@@ -1147,7 +1147,10 @@ def kategoria_jednostki(
     if st_mikro == "mieszany" and not status_znany:
         return "nieustalona"
     st_mala = _status_progu(lata, mala)
-    if st_mala == "spelnia" or (st_mala == "mieszany" and status_poprzedni == "mala"):
+    # Jednostka mikro w roku poprzedzającym traci mikro w tym roku, ale nie jest przez to inna: mała
+    # trwa, dopóki progi małej nie są przekroczone w obu latach (art. 3 ust. 1 pkt 1b). Przekroczenie
+    # w jednym roku nie odbiera statusu, więc przy poprzednim mikro też wynik to mała.
+    if st_mala == "spelnia" or (st_mala == "mieszany" and status_poprzedni in ("mikro", "mala")):
         return "mala"
     if st_mala == "mieszany" and not status_znany:
         return "nieustalona"

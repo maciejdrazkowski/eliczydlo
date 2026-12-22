@@ -102,6 +102,24 @@ def test_przekroczenie_malej_tylko_w_roku_biezacym_nie_odbiera_statusu() -> None
     assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mala") == "mala"
 
 
+def test_mikro_utracone_a_mala_przekroczona_w_jednym_roku_daje_mala() -> None:
+    # Rok poprzedni: 5 mln zł aktywów (> 2 mln), 10 mln zł przychodów (> 4 mln), 8 etatów (≤ 10): mikro przekroczona
+    # dwoma progami, mała żadnym (5 mln < 33 mln, 10 mln < 66 mln, 8 < 50). Rok bieżący: 40 mln zł aktywów (> 2 mln),
+    # 70 mln zł przychodów (> 4 mln), 8 etatów: mikro znów przekroczona dwoma, czyli utracona w obu latach. Mała:
+    # 40 mln > 33 mln i 70 mln > 66 mln, 8 < 50, czyli dwa progi w roku bieżącym i zero w poprzednim. Przekroczenie
+    # w jednym roku nie odbiera statusu małej, więc przy poprzednim mikro wynik to „mala”, a nie „inna”.
+    biezacy = _dane("40000000", "70000000", "8")
+    poprzedni = _dane("5000000", "10000000", "8")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mala"
+
+
+def test_progi_malej_przekroczone_w_obu_latach_daja_inna_nawet_po_mikro() -> None:
+    # Te same wartości w obu latach: 40 mln zł aktywów (> 33 mln), 70 mln zł przychodów (> 66 mln), 8 etatów. Mała
+    # przekroczona w obu latach, więc traci status. Mikro też (dwa progi w każdym roku), wynik to „inna”.
+    dane = _dane("40000000", "70000000", "8")
+    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "inna"
+
+
 # Progi badania z art. 64 ust. 1 pkt 4 przy kursie 4,3000: 3 125 000 euro = 13 437 500 zł,
 # 6 250 000 euro = 26 875 000 zł. Bez zaokrąglenia do tysięcy.
 BADANIE = Progi(Decimal("13437500"), Decimal("26875000"), Decimal("50"))
