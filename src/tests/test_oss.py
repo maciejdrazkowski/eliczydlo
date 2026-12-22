@@ -874,3 +874,92 @@ def test_dostawa_tuz_pod_progiem_ze_stawka_panstwa_odmawia(cfg_i_baza):
         waluta="EUR", kurs=Decimal("4.30"), cena=Decimal("100"),
     )
     sprzedaz.sprawdz_sprzedaz(conn, ponad_progiem)
+
+
+# --- odmowy OSS, których kody nie miały testu ----------------------------------------------
+
+
+def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
+    """Korekta z pozycją OSS to odmowa `oss.korekta`. Bez niej VIU-DO liczy wiersz przed i po korekcie, bo
+    `deklaracja` i `_suma_progowa_pln` nie znają `stan_przed`."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    pozycja = _pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"))
+    dane = _dane(pozycje=(pozycja, replace(pozycja, stan_przed=True)), nabywca_kod="DE", data=date(2027, 3, 15))
+    dane = replace(
+        dane,
+        korekta=DaneKorekty(
+            przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
+            numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
+        ),
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.korekta"
+
+
+def test_zaliczka_w_oss_odmawia_przed_ksef(cfg_i_baza):
+    """Zaliczka z pozycją OSS z stawką państwa to odmowa `oss.zaliczka`: wzór z art. 106f liczy polski VAT."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    pozycja = _pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"))
+    dane = _dane(pozycje=(pozycja,), nabywca_kod="DE", data=date(2027, 3, 15))
+    dane = replace(
+        dane,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2027, 3, 15)),
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.zaliczka"
+
+
+def test_oznaczenie_oss_dla_nabywcy_z_polski_odmawia(cfg_i_baza):
+    """Oznaczenie WSTO dotyczy wyłącznie konsumenta z innego państwa UE. Nabywca z Polski to odmowa."""
+    cfg, conn = cfg_i_baza
+    dane = _dane(
+        pozycje=(_pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %")),),
+        nabywca_kod="PL",
+        data=date(2027, 3, 15),
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.nabywca_nie_konsument"
+
+
+def test_stawka_panstwa_bez_zrodla_odmawia(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    dane = _dane(
+        pozycje=(_pozycja("np I", oss=OssPozycja("wsto", Decimal("19"))),), nabywca_kod="DE", data=date(2027, 3, 15)
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.brak_zrodla_stawki"
+
+
+def test_stawka_panstwa_przy_poza_oss_odmawia(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    dane = _dane(
+        pozycje=(_pozycja("np I", oss=OssPozycja("poza_oss", Decimal("19"), "DE: 19 %")),),
+        nabywca_kod="DE",
+        data=date(2027, 3, 15),
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.stawka_przy_poza_oss"
+
+
+def test_waluta_spoza_pln_i_eur_odmawia_przed_progiem(cfg_i_baza):
+    """Próg liczy się w złotych albo euro. Faktura w USD bez przelicznika to odmowa `oss.waluta`, a nie zgadywanie."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    dane = _dane(
+        pozycje=(_pozycja("np I", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %")),),
+        nabywca_kod="DE",
+        data=date(2027, 3, 15),
+        waluta="USD",
+        kurs=Decimal("4.00"),
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.waluta"
