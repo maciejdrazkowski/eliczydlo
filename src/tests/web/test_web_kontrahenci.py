@@ -17,6 +17,7 @@ cofnięciu zielono.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 import pytest
@@ -368,6 +369,32 @@ def test_formularze_gus_i_vies_na_stronie(klient, csrf_sesji, baza_ksiegowa):
 
 _RACHUNEK_FAKTURY = "61 1090 1014 0000 0712 1981 2874"
 _KOMUNIKAT_ZAPLATY = "Zmniejsz koszty w miesiącu 10.2026 o 20000,00 zł"
+
+
+def _tag_formularza(html: str, akcja: str) -> str:
+    """Otwierający znacznik `<form>` z podaną akcją albo pusty napis, gdy go nie ma."""
+    trafienie = re.search(r'<form[^>]*action="' + re.escape(akcja) + r'"[^>]*>', html)
+    return trafienie.group(0) if trafienie else ""
+
+
+@DWA_TORY
+def test_formularze_sprawdzen_dostaja_nowy_token_a_zapisy_nie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Sprawdzenia GUS, VIES i rachunku przy fakturze tylko czytają wykaz, więc ich formularz dostaje nowy token po
+    każdej odpowiedzi (`data-nowy-token`, `ui.js`): drugie sprawdzenie z innymi danymi albo ponowne po awarii MF
+    idzie jako nowe zadanie, a nie jako stare zadanie albo 409. Zapisy (zapłata, ZAW-NR, identyfikator) takiego
+    atrybutu nie mają: nowy token po zapisie pozwoliłby zapisać to samo drugi raz."""
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    for akcja in ("/kontrahenci/sprawdz-gus", "/kontrahenci/sprawdz-vies", "/kontrahenci/sprawdz-rachunek"):
+        assert "data-nowy-token" in _tag_formularza(odp.text, akcja), akcja
+    for akcja in (
+        "/kontrahenci/zaw-nr",
+        "/kontrahenci/zaplata-bez-rachunku",
+        "/kontrahenci/identyfikator-zbiorczy",
+        "/kontrahenci/dodaj",
+    ):
+        assert "data-nowy-token" not in _tag_formularza(odp.text, akcja), akcja
 
 
 @pokrywa_mutacje("zapisz_zawiadomienie_zaw_nr")
