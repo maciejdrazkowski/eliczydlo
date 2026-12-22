@@ -289,7 +289,14 @@ def test_kwartalna_odmawia_gdy_rok_poprzedni_nie_byl_na_ryczalcie(tmp_path):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
     )
-    podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", **wspolne)
+    # Profil liniowy 2026 r. domykamy 31.12, bo otwarty nachodzi na ryczałt od 2027 (profil nie może nachodzić).
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        forma_opodatkowania="liniowy",
+        **wspolne,
+    )
     podatki_profil.zapisz(
         conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="ryczalt", wplaty_ryczaltu="kwartalna", **wspolne
     )

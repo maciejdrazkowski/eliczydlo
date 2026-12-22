@@ -129,7 +129,6 @@ __all__ = [
     "niezaksiegowane_w_ksiegach",
     "prowadzi_ksiegi_handlowe",
     "koryguj_zadekretuj_i_zasil_rejestr",
-    "stornuj_dekret_faktury",
     "wiersze_roku_z_brakami_w_ksiegach",
     "wymagaj_ksiegi_handlowe",
     "wymagaj_terminu_platnosci",
@@ -929,6 +928,26 @@ def zadekretuj_fakture_zakupu(
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
+    # Pominięta faktura nie wchodzi do ksiąg. Odmowa jak w KPiR, żeby decyzja o pominięciu nie dała się
+    # obejść tym torem.
+    if conn.execute(
+        "SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchone() is not None:
+        raise KsiegiError(
+            f"Faktura zakupu id={faktura_id} jest pominięta. Jedno pojęcie, jedna droga: żeby ją zaksięgować, "
+            "najpierw cofnij decyzję poleceniem "
+            f"`ksef cofnij-pominiecie --faktura-id {faktura_id}`. Dekret NIE POWSTAŁ.",
+            kod="ksiegi.faktura_zakupu_pominieta",
+        )
+    # Zaliczka od dostawcy nie jest kosztem. Konto zaliczek i rozliczenie z fakturą końcową program jeszcze
+    # nie prowadzi, więc zamiast zgadywać konto kosztowe odmawia.
+    if faktura["rodzaj_faktury"] in ("ZAL", "KOR_ZAL"):
+        raise KsiegiError(
+            f"Faktura zakupu {faktura['numer_faktury']} jest zaliczkowa ({faktura['rodzaj_faktury']}) od dostawcy. "
+            "Zaliczka nie jest kosztem: ma iść na konto zaliczek i rozliczyć się przy fakturze końcowej, "
+            "a program tego konta i rozliczenia jeszcze nie prowadzi. Dekret NIE POWSTAŁ.",
+            kod="ksiegi.zakup_zaliczkowy_nieobslugiwany",
+        )
     # Dekret zapisuje kwoty w złotych (art. 21 ust. 3 ustawy o rachunkowości). Faktura
     # w walucie obcej przelicza się jednym kursem z `_kurs_zakupu_w_walucie`. Ten sam
     # przelicznik idzie do rejestru VAT, bo dekret i rejestr zapisują jedną kwotę podatku.
@@ -1007,32 +1026,6 @@ def zadekretuj_fakture_zakupu(
         rejestr_vat_id=rejestr_vat_id,
         kurs=kurs,
     )
-
-
-def stornuj_dekret_faktury(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    encja_typ: str,
-    faktura_id: int,
-    data_zaksiegowania: date,
-    opis: str,
-) -> int:
-    """Storno czerwone dekretu faktury — jedyna droga korekty.
-
-    Domyka też rozrachunki, które stornowany dekret otworzył: bez tego
-    zostałaby należność na kwotę, której na koncie już nie ma. Po stornie
-    tę samą fakturę wolno zadekretować od nowa."""
-    wymagaj_ksiegi_handlowe(cfg)
-    with operacja(conn, kontekst):
-        dokument_id = _dowod_faktury(conn, encja_typ=encja_typ, encja_id=faktura_id)
-        return ksiegi_dekretacja.stornuj_dokument(
-            conn,
-            dokument_id=dokument_id,
-            data_zaksiegowania=data_zaksiegowania,
-            opis=opis,
-        )
 
 
 # ---------------------------------------------------------------------

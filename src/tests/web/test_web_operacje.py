@@ -64,7 +64,7 @@ def test_operacja_sieciowa_jedno_zadanie(klient, konto, zegar, ustawienia):
     assert _kolejka(ustawienia) == [(TOKEN, "kontrahent_sprawdz", "oczekuje")]
     assert _dziennik(ustawienia, "kolejka_zlecono") == 1
     # Ten sam token z innymi danymi to konflikt, nie cudze zadanie.
-    odp = klient.post("/zadania/biala-lista", data={**dane, "nip": "1132988884"})
+    odp = klient.post("/zadania/biala-lista", data={**dane, "nip": "1132988888"})
     assert odp.status_code == 409
 
 
