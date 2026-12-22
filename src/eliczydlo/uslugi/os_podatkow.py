@@ -53,11 +53,13 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
 from eliczydlo.podatki import stawki
+from eliczydlo.podatki import straty
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
@@ -711,7 +713,8 @@ def _pozycja_prog_skaly(
         przepis=przepis,
         uzycie_opis=(
             "dochód narastająco za zamknięte miesiące księgi (kol. 11 − kol. 12/13/16 "
-            "− składki społeczne), zaokrąglony do pełnych złotych jak w rocznym silniku PIT"
+            "− składki społeczne − straty z lat ubiegłych, najwyżej do dochodu), zaokrąglony do pełnych "
+            "złotych jak w rocznym silniku PIT"
         ),
         uzycie=dochod,
         baza=dochod,
@@ -995,7 +998,13 @@ def _pozycja_danina(
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "dochód narastająco za zamknięte miesiące księgi — DOLNE oszacowanie: "
+            "dochód narastająco za zamknięte miesiące księgi"
+            + (
+                " po odliczeniu strat z lat ubiegłych"
+                if rok >= danina_solidarnosciowa.ROK_PIERWSZEJ_DANINY_ZE_STRATA
+                else " przed stratą z lat ubiegłych"
+            )
+            + " — DOLNE oszacowanie: "
             "art. 30h ust. 2 ustawy o PIT sumuje dochody ze WSZYSTKICH źródeł (także "
             "etat, najem), a program zna tylko działalność z księgi" + dopisek
         ),
@@ -1129,6 +1138,21 @@ def _pozycja_vat(
     )
 
 
+def _dochod_po_stracie(
+    conn: sqlite3.Connection, rok: int, dochod: Decimal | None, powod: str | None
+) -> tuple[Decimal | None, str | None]:
+    """Dochód z księgi pomniejszony o stratę z lat ubiegłych odliczoną w `rok`, najwyżej do wysokości
+    dochodu. Tak liczy zaliczka (`deklaracja.wylicz_narastajaco`): odliczenie nie wyprowadza podstawy poniżej
+    zera. Ewidencja strat, która nie przechodzi kontroli, to odmowa pozycji z powodem."""
+    if dochod is None:
+        return None, powod
+    try:
+        odliczenie = min(straty.suma_odliczen_roku(conn, rok), max(dochod, _ZERO))
+    except PodatkiError as blad:
+        return None, str(blad)
+    return (dochod - odliczenie).quantize(_GROSZ), None
+
+
 def _dochod_z_ksiegi(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
 ) -> tuple[Decimal | None, str | None]:
@@ -1192,6 +1216,13 @@ def os_podatkow(
     miesiace = len(zamkniete)
     ostatni = _ostatni_numer(zamkniete)
     dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
+    dochod_po_stracie, powod_po_stracie = _dochod_po_stracie(conn, rok, dochod, powod_dochodu)
+    # Danina od 2027 odlicza stratę z art. 9 (art. 30h ust. 2 pkt 1 lit. a w brzmieniu Dz.U. 2026 poz. 1585),
+    # za 2026 podstawa jest przed stratą, tak jak w `danina_solidarnosciowa.wylicz`.
+    if rok >= danina_solidarnosciowa.ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        dochod_daniny, powod_daniny = dochod_po_stracie, powod_po_stracie
+    else:
+        dochod_daniny, powod_daniny = dochod, powod_dochodu
     (
         odliczenie_do_dnia,
         odliczenie_zamknietych,
@@ -1207,8 +1238,8 @@ def os_podatkow(
     pozycje = (
         _pozycja_prog_skaly(
             forma=forma,
-            dochod=dochod,
-            powod_dochodu=powod_dochodu,
+            dochod=dochod_po_stracie,
+            powod_dochodu=powod_po_stracie,
             miesiace=miesiace,
             ostatni=ostatni,
             rok=rok,
@@ -1220,8 +1251,8 @@ def os_podatkow(
         ),
         _pozycja_danina(
             forma=forma,
-            dochod=dochod,
-            powod_dochodu=powod_dochodu,
+            dochod=dochod_daniny,
+            powod_dochodu=powod_daniny,
             odliczenie_do_dnia=odliczenie_do_dnia,
             odliczenie_zamknietych=odliczenie_zamknietych,
             zaplacona_zamknietych=zaplacona_zamknietych,

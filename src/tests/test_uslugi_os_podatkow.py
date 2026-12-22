@@ -35,6 +35,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import straty
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import os_podatkow
@@ -1222,6 +1223,57 @@ def test_skladka_za_okres_na_innej_formie_nie_zuzywa_limitu_liniowca(tmp_path, c
     )
 
     assert _pozycja(dane, "zdrowotnej").uzycie == Decimal("400.00")
+
+
+def test_strata_z_lat_ubieglych_obniza_dochod_do_progu_skali(tmp_path, conn):
+    # Skala 2026: dochód z ksiąg 150 000 (3 × 50 000 zamknięte). Strata z 2025 (80 000) odliczona w 2026
+    # w kwocie 40 000 (50 % straty). Próg skali liczy się od 150 000 − 40 000 = 110 000: pod progiem 120 000,
+    # zapas 10 000. Bez odliczenia wyszedłby dochod 150 000, po progu.
+    _rok_skala(conn, przychod="50000.00")
+    strata = straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("80000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        uwagi=None,
+    )
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=ROK, kwota=Decimal("40000"), jednorazowe=False)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+    skala = _pozycja(dane, "skali")
+
+    assert skala.uzycie == Decimal("110000.00")
+    assert skala.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert skala.zapas_do_progu == Decimal("10000.00")
+    # Danina za 2026 nie odlicza straty (art. 30h ust. 2 w brzmieniu Dz.U. 2026 poz. 592): podstawa 150 000.
+    assert _pozycja(dane, "Danina").uzycie == Decimal("150000.00")
+
+
+def test_danina_2027_odlicza_strate_a_2026_nie(tmp_path, conn):
+    # Od daniny za 2027 strata z art. 9 pomniejsza podstawę (art. 30h ust. 2 pkt 1 lit. a w brzmieniu
+    # Dz.U. 2026 poz. 1585). Dochód z ksiąg 2027: 3 × 50 000 = 150 000, strata 80 000 odliczona w 2027
+    # w kwocie 40 000. Podstawa daniny 2027 to 110 000 zł.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 4):
+        _wpis(conn, miesiac=f"2027-{numer:02d}", przychod="50000.00", koszty="0.00")
+        zamkniecie.zamknij_miesiac(conn, f"2027-{numer:02d}")
+    strata = straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("80000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        uwagi=None,
+    )
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=2027, kwota=Decimal("40000"), jednorazowe=False)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, 2027, dzisiaj=date(2027, 4, 10))
+
+    assert _pozycja(dane, "Danina").uzycie == Decimal("110000.00")
 
 
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
