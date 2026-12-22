@@ -226,6 +226,31 @@ def test_zatwierdzenie_bez_partii_nie_zleca_niczego(qtbot, watek_gotowy, monkeyp
     assert _z_dysku(sciezka_bazy, lambda c: c.execute("SELECT count(*) FROM faktura_import").fetchone()[0]) == 0
 
 
+def test_odpowiedz_nie_w_oknie_potwierdzenia_nie_zatwierdza(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Odpowiedź „Nie" w oknie potwierdzenia: nic nie idzie do wątku bazy, faktury nie wchodzą do
+    `faktura_import`, partia zostaje w ekranie, a przycisk zatwierdzenia pozostaje aktywny."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    pytania: list = []
+    zlecenia: list = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.import_historii.QMessageBox.question",
+        lambda *a, **k: pytania.append(a) or QMessageBox.StandardButton.No,
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000, check_params_cb=lambda i, _w: i == POL_PODGLAD):
+        ekran._podglad_partii([("a.xml", faktura_xml("FV/2025/1"))])
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(a))
+
+    ekran._zatwierdz()
+
+    assert len(pytania) == 1
+    assert zlecenia == []
+    assert len(ekran._partia) == 1
+    assert ekran._przycisk_zatwierdz.isEnabled()
+    assert _z_dysku(sciezka_bazy, lambda c: c.execute("SELECT count(*) FROM faktura_import").fetchone()[0]) == 0
+
+
 def test_kopia_pliku_zatwierdzonej_faktury_lezy_w_zalacznikach(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
