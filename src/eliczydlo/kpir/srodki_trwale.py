@@ -116,11 +116,18 @@ def _waliduj_dane_jpk_st(
         raise ValueError(f"Nieznany sposób nabycia {sposob_nabycia!r}. Dozwolone: {opis}.")
 
 
+def _placowka_opiekunczo_wychowawcza(kst: str) -> bool:
+    """KST 110 z Wykazu (2,5 %): budynki placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki
+    medycznej. Jedyny symbol 11x, który jest amortyzowany."""
+    return kst_slownik.symbol_wykazu(kst).startswith("110")
+
+
 def kst_nieamortyzowany(kst: str) -> bool:
-    """Budynki i lokale mieszkalne (KŚT 11x, 122) nie podlegają amortyzacji (art. 22c pkt 2
+    """Budynki i lokale mieszkalne (KST 11x poza 110, 122) nie podlegają amortyzacji (art. 22c pkt 2
     ustawy o PIT). Program nie przyjmuje ich do ewidencji i nie liczy dla nich odpisu, nawet
-    przy jawnie podanej stawce."""
-    return kst_slownik.symbol_wykazu(kst).startswith(("11", "122"))
+    przy jawnie podanej stawce. KST 110 jest amortyzowany (Wykaz, 2,5 %), tylko przy potwierdzeniu placówki."""
+    symbol = kst_slownik.symbol_wykazu(kst)
+    return symbol.startswith(("11", "122")) and not _placowka_opiekunczo_wychowawcza(kst)
 
 
 def _komunikat_nieamortyzowany(kst: str) -> str:
@@ -207,17 +214,37 @@ def _sprawdz_stawke_wykazu(
 
 
 def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool) -> None:
-    """Grupa 1 KŚT to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne,
-    a symbol KŚT tego nie mówi (Wykaz zna budynki i lokale niemieszkalne, pozycje 10 i 121). Program
-    nie zgaduje, więc bez potwierdzenia odmawia."""
-    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1":
+    """Grupa 1 KST to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne.
+    Symbole 11x i 122 mówią, że są mieszkalne, więc odmawia ich wcześniej `kst_nieamortyzowany`. Tutaj
+    trafiają pozostałe symbole grupy 1 (np. 10, 121), a symbol nie rozstrzyga o mieszkalności tego konkretnego
+    budynku, więc program nie zgaduje i bez potwierdzenia odmawia. KST 110 ma własne potwierdzenie."""
+    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1" or _placowka_opiekunczo_wychowawcza(kst):
         return
     raise KpirError(
         "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
-        "Symbol KŚT tego nie mówi: potwierdź, że składnik nie jest budynkiem ani lokalem mieszkalnym "
-        "(--potwierdzam-niemieszkalny).",
+        f"Symbol KST {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
+        "ani lokalem mieszkalnym (--potwierdzam-niemieszkalny).",
         kod="kpir.budynek_bez_potwierdzenia",
     )
+
+
+def _sprawdz_potwierdzenie_placowki(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool, stawka: Decimal) -> None:
+    """KST 110 (Wykaz, 2,5 %): budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki
+    medycznej, z załącznika nr 1. Symbol tego nie mówi, więc program wymaga potwierdzenia i stawki 2,5 % podanej wprost."""
+    if rodzaj_skladnika == "wnip" or not _placowka_opiekunczo_wychowawcza(kst):
+        return
+    if stawka != Decimal("0.025"):
+        raise KpirError(
+            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj stawkę 0,025 wprost.",
+            kod="kpir.placowka_stawka",
+        )
+    if not potwierdzam:
+        raise KpirError(
+            "KST 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+            "medycznej z załącznika nr 1 do ustawy o PIT. Symbol tego nie mówi: potwierdź, że składnik jest "
+            "budynkiem takiej placówki (--potwierdzam-placowke).",
+            kod="kpir.placowka_bez_potwierdzenia",
+        )
 
 
 def przyjmij_srodek_trwaly(
@@ -241,11 +268,15 @@ def przyjmij_srodek_trwaly(
     rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
 
-    `potwierdzam_niemieszkalny`: składnik z grupy 1 KŚT (budynki i lokale) przyjmuje się tylko,
+    `potwierdzam_niemieszkalny`: składnik z grupy 1 KST (budynki i lokale) przyjmuje się tylko,
     gdy podatnik potwierdzi, że nie jest to budynek ani lokal mieszkalny (art. 22c pkt 2).
+
+    `potwierdzam_placowke`: KST 110 (placówka opiekuńczo-wychowawcza) przyjmuje się ze stawką 2,5 % podaną
+    wprost, gdy podatnik potwierdzi, że budynek należy do placówki z załącznika nr 1.
 
     `kurs_euro`: średni kurs euro z art. 22k ust. 12 (dzień roboczy października roku
     poprzedzającego przyjęcie). Wymagany przy metodzie jednorazowej, bo od niego zależy
@@ -349,6 +380,7 @@ def przyjmij_srodek_trwaly(
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
     _sprawdz_stawke_wykazu(kst, data_przyjecia, stawka_amortyzacji_roczna, stawka, metoda, uzywany, rodzaj_skladnika)
     _sprawdz_potwierdzenie_niemieszkalny(kst, rodzaj_skladnika, potwierdzam_niemieszkalny)
+    _sprawdz_potwierdzenie_placowki(kst, rodzaj_skladnika, potwierdzam_placowke, stawka)
     if metoda == "degresywna":
         _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":

@@ -1039,6 +1039,41 @@ def test_lokal_mieszkalny_122_odmawia_takze_z_potwierdzeniem(conn: sqlite3.Conne
     assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
+def test_kst_110_placowka_jest_amortyzowana_a_11x_i_122_nie(conn: sqlite3.Connection):
+    # KST 110 (placówka opiekuńczo-wychowawcza, Wykaz 2,5 %) nie jest mieszkalny; 111 i 122 są mieszkalne.
+    assert srodki_trwale.kst_nieamortyzowany("110") is False
+    assert srodki_trwale.kst_nieamortyzowany("111") is True
+    assert srodki_trwale.kst_nieamortyzowany("122") is True
+
+
+def test_placowka_110_przyjmuje_sie_ze_stawka_25_i_potwierdzeniem(conn: sqlite3.Connection):
+    # Ręcznie: 300 000 zł × 2,5 % = 7 500 zł rocznie. Bez potwierdzenia odmowa i zero wierszy.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Placówka", "110", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
+        )
+    assert blad.value.kod == "kpir.placowka_bez_potwierdzenia"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Placówka", "110", date(2026, 7, 15), Decimal("300000"), Decimal("0.025"),
+        potwierdzam_placowke=True,
+    )
+    wiersz = conn.execute("SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,))
+    assert Decimal(wiersz.fetchone()[0]) == Decimal("0.025")
+
+
+def test_placowka_110_ze_stawka_innej_niz_wykaz_jest_odmowa(conn: sqlite3.Connection):
+    # Stawka 2 % przy potwierdzeniu nie jest stawką z pozycji 110 (2,5 %), więc program nie przyjmuje składnika.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Placówka", "110", date(2026, 7, 15), Decimal("300000"), Decimal("0.02"),
+            potwierdzam_placowke=True,
+        )
+    assert blad.value.kod == "kpir.placowka_stawka"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
 def test_uzupelnienie_nie_ustawia_wnip_bez_przyjecia_z_okresem(conn: sqlite3.Connection):
     # Środek 487 przyjęty bez rodzaju (12 000 zł, 30 % z Wykazu) nie staje się WNiP przez uzupełnienie:
     # tam nie ma okresu z art. 22m ani kontroli metody.

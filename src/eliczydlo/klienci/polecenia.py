@@ -2960,6 +2960,7 @@ def przyjmij_srodek_trwaly(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
     rodzaj_skladnika: str | None = None,
     rodzaj_wnip: str | None = None,
 ) -> int:
@@ -2979,6 +2980,7 @@ def przyjmij_srodek_trwaly(
         uprawnienie_jednorazowe=uprawnienie_jednorazowe,
         rodzaj_stawki=rodzaj_stawki,
         potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+        potwierdzam_placowke=potwierdzam_placowke,
         rodzaj_skladnika=rodzaj_skladnika,
         rodzaj_wnip=rodzaj_wnip,
     ).srodek_trwaly_id

@@ -122,6 +122,10 @@ class PrzyjmijSrodekDialog(QDialog):
         self._niemieszkalny = QCheckBox(
             "Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)"
         )
+        self._placowka = QCheckBox(
+            "KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej "
+            "bez opieki medycznej (stawka 2,5 % podana wprost)"
+        )
         self._faktura = QComboBox()
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
@@ -141,6 +145,7 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("", self._uzywany)
         formularz.addRow("", self._uprawnienie)
         formularz.addRow("", self._niemieszkalny)
+        formularz.addRow("", self._placowka)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -205,6 +210,9 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def potwierdzam_niemieszkalny(self) -> bool:
         return self._niemieszkalny.isChecked()
+
+    def potwierdzam_placowke(self) -> bool:
+        return self._placowka.isChecked()
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()

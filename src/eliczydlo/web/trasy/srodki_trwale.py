@@ -259,6 +259,7 @@ def przyjmij(
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
     rodzaj_stawki: str = Form(""),
     potwierdzam_niemieszkalny: str = Form(""),
+    potwierdzam_placowke: str = Form(""),
     rodzaj_skladnika: str = Form(""),
     rodzaj_wnip: str = Form(""),
 ) -> Response:
@@ -366,6 +367,7 @@ def przyjmij(
                 uzywany=bool(uzywany),
                 uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
                 potwierdzam_niemieszkalny=bool(potwierdzam_niemieszkalny),
+                potwierdzam_placowke=bool(potwierdzam_placowke),
                 rodzaj_skladnika=rodzaj_skladnika_wybor,
                 rodzaj_wnip=rodzaj_wnip_wybor,
             )

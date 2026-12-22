@@ -10629,6 +10629,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             rodzaj_wnip=args.rodzaj_wnip,
             rodzaj_stawki=args.rodzaj_stawki,
             potwierdzam_niemieszkalny=args.potwierdzam_niemieszkalny,
+            potwierdzam_placowke=args.potwierdzam_placowke,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -11353,6 +11354,14 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         help=(
             "składnik z grupy 1 KŚT (budynki i lokale): potwierdzam, że nie jest to budynek ani lokal "
             "mieszkalny (art. 22c pkt 2 ustawy o PIT)"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--potwierdzam-placowke",
+        action="store_true",
+        help=(
+            "KŚT 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej, "
+            "Wykaz 2,5 %): potwierdzam, że składnik należy do takiej placówki; wymaga stawki 0,025 podanej wprost"
         ),
     )
     srodek_przyjmij.add_argument(

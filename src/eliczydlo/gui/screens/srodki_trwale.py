@@ -589,6 +589,7 @@ class EkranSrodkiTrwale(QWidget):
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
             potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
+            potwierdzam_placowke=dialog.potwierdzam_placowke(),
         )
 
     def _otworz_wyposazenie(self) -> None:
