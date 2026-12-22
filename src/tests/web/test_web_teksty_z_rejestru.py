@@ -11,7 +11,6 @@ MUTACJA-DOWOD: wpisanie na stałe `9%` w `web/trasy/cit.py::_brak_profilu` czerw
 from __future__ import annotations
 
 import dataclasses
-from datetime import date
 from decimal import Decimal
 
 import pytest
