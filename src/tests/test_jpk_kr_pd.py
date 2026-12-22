@@ -121,6 +121,19 @@ def _xml(dane: kr_pd.DaneKrPd) -> bytes:
     return kr_pd.buduj_xml(dane, kod_urzedu="2213", data_wytworzenia=DATA_WYTWORZENIA)
 
 
+def test_cel_zlozenia_bez_flagi_to_zlozenie_pierwsze_a_korekta_daje_2():
+    """CelZlozenia w nagłówku: bez wyboru korekty plik ma 1 (złożenie po raz pierwszy), a z
+    `korekta=True` ma 2. Sumy pliku nie zależą od celu; sprawdzam sam znacznik w XML."""
+    def cel(bajty: bytes) -> list[str]:
+        return etree.fromstring(bajty).xpath("//*[local-name()='CelZlozenia']/text()")
+
+    assert cel(_xml(_dane())) == ["1"]
+    korekta = kr_pd.buduj_xml(
+        _dane(), kod_urzedu="2213", data_wytworzenia=DATA_WYTWORZENIA, korekta=True
+    )
+    assert cel(korekta) == ["2"]
+
+
 def test_data_wytworzenia_idzie_jako_utc_a_naiwny_czas_odmawia():
     # Czas lokalny z literą Z przesunąłby plik o godzinę (zima) albo dwie (lato).
     # Ze strefą Warszawy 10:00 to 09:00 UTC; naiwny czas nie może cicho dać `Z`.

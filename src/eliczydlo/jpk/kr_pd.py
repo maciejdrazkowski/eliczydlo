@@ -767,15 +767,16 @@ def _adres(podmiot_el: etree._Element, siedziba: Siedziba) -> None:
     _el(pol, f"{{{ETD}}}KodPocztowy", siedziba.kod_pocztowy)
 
 
-def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) -> bytes:
+def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime, korekta: bool = False) -> bytes:
     """Plik JPK_KR_PD(1). `data_wytworzenia` jest parametrem, nie zegarem,
-    dzięki czemu wynik jest deterministyczny."""
+    dzięki czemu wynik jest deterministyczny. `korekta` ustawia CelZlozenia 2
+    (korekta złożonego już pliku), a bez niego plik jest złożeniem pierwszym."""
     root = etree.Element("JPK", nsmap={None: TNS, "etd": ETD, "kus": KUS})
 
     naglowek = etree.SubElement(root, "Naglowek")
     _el(naglowek, "KodFormularza", "JPK_KR_PD", kodSystemowy="JPK_KR_PD (1)", wersjaSchemy="1-1")
     _el(naglowek, "WariantFormularza", "1")
-    _el(naglowek, "CelZlozenia", "1")
+    _el(naglowek, "CelZlozenia", "2" if korekta else "1")
     _el(naglowek, "DataWytworzeniaJPK", czas_utc(data_wytworzenia).strftime("%Y-%m-%dT%H:%M:%SZ"))
     _el(naglowek, "DataOd", dane.okres_od.isoformat())
     _el(naglowek, "DataDo", dane.okres_do.isoformat())

@@ -4421,11 +4421,18 @@ def podglad_jpk_wygenerowanego(
 
 
 def generuj_jpk_kr_pd(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst, nadpisz: bool = False
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    kontekst: Kontekst,
+    nadpisz: bool = False,
+    korekta: bool = False,
 ) -> WynikGeneracjiKrPd:
     """JPK_KR_PD za zamknięty okres. Odmawia z przyczyną, gdy cokolwiek nie
-    przechodzi (okres, dekrety, konta, adres, zera bez potwierdzenia)."""
-    return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz)
+    przechodzi (okres, dekrety, konta, adres, zera bez potwierdzenia). `korekta`
+    wybiera CelZlozenia 2; bez niego plik jest złożeniem pierwszym."""
+    return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz, korekta=korekta)
 
 
 def wspolnicy_spolki(
