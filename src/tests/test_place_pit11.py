@@ -234,8 +234,16 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     zapis = " ".join(str(v) for v in conn.execute("SELECT * FROM informacja_pit11_wydana").fetchone())
     assert PESEL_PRACOWNIK not in zapis
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    # Zbiorcze wystawienie pomija osobę z wydaną informacją i nie zapisuje jej drugi raz; odmowa „już wydany”
+    # zostaje dla osoby wskazanej po PESEL-u.
+    ponownie = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert ponownie.wyniki == ()
+    assert [w.nazwisko for w in ponownie.pominiete] == ["Testowa"]
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 1
+    with pytest.raises(NieprawidloweDaneError, match="już wydany") as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
+        )
     assert blad.value.kod == "place.pit11"
 
 
@@ -393,8 +401,13 @@ def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, konte
     - przekazanie 05.11.2026: przychód 90,00 zł wchodzi do listy 10/2026 (wypłata 10.11.2026).
     - lista 10/2026, brutto 1000,00: składki 13,71% × 1000 = 137,10. Podstawa 1000 + 90 − 137,10 − 250
       = 702,90 → 703; zaliczka 12% × 703 = 84,36 → 84 zł.
-    PIT-11 za 2026, wiersz 1: P_29 przychód 6000 + 1000 + 90 = 7090,00; P_30 KUP 2 × 250 = 500,00;
-    P_31 = 7090 − 500 = 6590,00; P_33 zaliczka 591 + 84 = 675 zł.
+    - wpłata PPK z listy 10/2026 nie ma dnia przekazania, więc przychód przypada na termin z ustawy o PPK
+      (15.12.2026, art. 28 ust. 4): 1,5% × 1000 = 15,00 zł wchodzi do listy z wypłatą w grudniu. Bez takiej
+      listy program odmawia PIT-11, więc lista 12/2026 jest w scenie (brutto 0, Anna nie pracowała).
+      Podstawa 0 + 15 − 250 < 0, zaliczka 0.
+    PIT-11 za 2026, wiersz 1: P_29 przychód 6000 + 1000 + 90 + 15 = 7105,00; P_30 KUP 3 × 250 = 750,00
+    (KUP idzie też od wpłaty PPK, także bez wynagrodzenia w pozycji); P_31 = 7105 − 750 = 6355,00;
+    P_33 zaliczka 591 + 84 + 0 = 675 zł.
     """
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
@@ -412,6 +425,11 @@ def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, konte
         cfg, conn, kontekst=kontekst, lista_id=pazdziernik, umowa_id=umowa, brutto_tekst="1000,00"
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=pazdziernik)
+    grudzien = _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-12-10", numer="12/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=grudzien, umowa_id=umowa, brutto_tekst="0"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=grudzien)
 
     dzis = date.today()
     przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
@@ -433,9 +451,9 @@ def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, konte
     )
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
-    assert _wartosc(xml, "P_29") == "7090.00"
-    assert _wartosc(xml, "P_30") == "500.00"
-    assert _wartosc(xml, "P_31") == "6590.00"
+    assert _wartosc(xml, "P_29") == "7105.00"
+    assert _wartosc(xml, "P_30") == "750.00"
+    assert _wartosc(xml, "P_31") == "6355.00"
     assert _wartosc(xml, "P_33") == "675"
 
 
