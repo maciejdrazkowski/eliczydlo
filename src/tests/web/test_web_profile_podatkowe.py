@@ -663,7 +663,7 @@ def test_sukces_dodania_przeladowuje_strone_zeby_formularz_dostal_nowy_token(kli
 def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto, csrf_sesji, ustawienia):
     """Siedem profili to lista na select, nie na przełączniki. Bez pustej opcji przeglądarka
     wybierze pierwszy wiersz, czyli najnowszy (może przyszły) profil. Pusta opcja zostaje zaznaczona
-    w formularzu metody kasowej i w formularzu historii."""
+    w formularzu metody kasowej, w formularzu historii i w formularzu korekty."""
     _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
     for dzien in ("2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01"):
         odp = _post(
@@ -672,7 +672,12 @@ def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto,
         )
         assert "Zaplanowano zmianę profilu" in odp.text
     strona = klient.get("/profile-podatkowe").text
-    assert strona.count('value="" selected>— wybierz profil —</option>') == 2
+    # Każdy z trzech formularzy z listą profili ma własną pustą opcję. Sprawdzamy je osobno, bo liczba
+    # na całej stronie rośnie wraz z każdym nowym formularzem z listą profili.
+    for akcja in ("/profile-podatkowe/historia", "/profile-podatkowe/popraw", "/profile-podatkowe/metoda-kasowa"):
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>(.*?)</form>', strona, re.S)
+        assert formularz is not None, akcja
+        assert formularz.group(1).count('value="" selected>— wybierz profil —</option>') == 1, akcja
 
 
 @pokrywa_mutacje("popraw_profil_podatkowy")
@@ -701,7 +706,14 @@ def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, us
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
     strona = klient.get("/profile-podatkowe").text
-    daty = [tag for tag in re.findall(r'<input type="date"[^>]*>', strona) if 'name="do"' not in tag]
+    # Tylko formularze POST: pole „Widok na dzień” jest w filtrze GET i ma wpisaną dzisiejszą datę z zapytania.
+    formularze = re.findall(r'<form method="post".*?</form>', strona, re.S)
+    daty = [
+        tag
+        for formularz in formularze
+        for tag in re.findall(r'<input type="date"[^>]*>', formularz)
+        if 'name="do"' not in tag
+    ]
     assert {re.search(r'name="(\w+)"', tag).group(1) for tag in daty} == {
         "obowiazuje_od", "od", "data_wszczecia", "data_zakonczenia", "data_doreczenia",
     }
