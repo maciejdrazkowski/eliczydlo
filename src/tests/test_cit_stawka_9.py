@@ -442,6 +442,19 @@ def test_zwolnienie_z_zaliczek_czyta_odpowiedz_pod_rokiem_konca_okresu(spolka):
         data_od=date(2026, 7, 1),
         data_do=date(2027, 6, 30),
     )
+    # Okres po podmianie zaczyna się 1.07.2026, więc potwierdzenie musi mieć kurs z tego dnia; kurs z 4.01.2027
+    # z fixtury dotyczy innego dnia i program by go odrzucił.
+    podatki_cit.zapisz_potwierdzenie_stawki(
+        conn,
+        okres=okres,
+        ust_1a=False,
+        ust_1c=False,
+        zyski_kapitalowe=False,
+        dzien_kursu=date(2026, 7, 1),
+        kurs=Decimal("4.2763"),
+        tabela="001/A/NBP/2026",
+        data_publikacji=date(2026, 7, 1),
+    )
     conn.execute("INSERT INTO cit8_odpowiedz (rok, pole, wartosc) VALUES (2027, 'P_26_korzysta', '1')")
     zaliczka = podatki_cit.zaliczka(
         conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2026, 7, 1)
