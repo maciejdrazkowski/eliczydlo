@@ -19,7 +19,6 @@ from eliczydlo.oss.model import (
     RODZAJE_IOSS,
     RODZAJE_PROGOWE,
     OssPozycja,
-    PROG_IOSS_EUR,
     STAWKA_VAT_POZA_KRAJEM,
     cel_zagraniczny,
     czy_konsument_z_ue,
@@ -216,7 +215,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         if pozycja.oss is not None and pozycja.oss.rodzaj in RODZAJE_IOSS
     ]
     if ioss:
-        _sprawdz_ioss(conn, dane, ioss)
+        _sprawdz_ioss(dane, ioss)
         return
     progowe: list[tuple[int, PozycjaFaktury, OssPozycja]] = []
     for numer, pozycja in enumerate(dane.pozycje, start=1):
@@ -449,13 +448,14 @@ def prog_ioss(conn: sqlite3.Connection, rok: int) -> Decimal:
 
 
 def _sprawdz_ioss(
-    conn: sqlite3.Connection,
     dane: DaneFaktury,
     pozycje: list[tuple[int, PozycjaFaktury, OssPozycja]],
 ) -> None:
-    """Procedura importu IOSS: wszystkie odmowy przed rezerwacją numeru (AGENTS, reguła 8).
-    Przepisy: art. 138a pkt 2 (próg 150 euro, bez wyrobów akcyzowych), art. 138b-138e (zgłoszenie),
-    art. 138f (obowiązek przy akceptacji płatności; w programie data sprzedaży)."""
+    """Procedura importu IOSS: odmowa przed rezerwacją numeru (AGENTS, reguła 8).
+    Program nie wystawia faktur IOSS, więc taka faktura zawsze kończy się odmową
+    `ioss.faktura_poza_programem`. Przed nią sprawdza się tylko mieszanie z innymi procedurami
+    i wyrób akcyzowy (art. 138a pkt 2 ustawy o VAT), bo tylko one zmieniają treść odmowy.
+    Sprzedaż IOSS wpisuje się w zestawieniu miesięcznym, z którego powstaje deklaracja (art. 138g)."""
     if any(
         pozycja.oss is not None and pozycja.oss.rodzaj not in RODZAJE_IOSS
         for pozycja in dane.pozycje
@@ -471,71 +471,10 @@ def _sprawdz_ioss(
                 "ustawy o VAT). Rozlicz tę sprzedaż poza procedurą.",
                 kod="ioss.akcyza",
             )
-    zgloszenie = zgloszenie_ioss(conn)
-    if zgloszenie is None:
-        raise OssError(
-            "Brak zgłoszenia IOSS: sprzedaży w procedurze importu nie wystawia się bez numeru IM "
-            "(art. 138e ustawy o VAT). Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
-            kod="ioss.brak_zgloszenia",
-        )
-    if dane.data_sprzedazy < zgloszenie.data_zgloszenia:
-        # Numer IM obowiązuje od dnia zgłoszenia; wcześniejsza sprzedaż nie ma podstawy w procedurze.
-        raise OssError(
-            f"Sprzedaż z {dane.data_sprzedazy.isoformat()} jest przed zgłoszeniem IOSS od "
-            f"{zgloszenie.data_zgloszenia.isoformat()}: numer IM wtedy nie obowiązywał. "
-            "Rozlicz tę sprzedaż poza procedurą importu.",
-            kod="ioss.przed_zgloszeniem",
-        )
-    if dane.waluta == "EUR":
-        # Próg 150 euro jest w euro (art. 138a pkt 2): netto porównuje się z nim wprost, bez kursu.
-        netto_eur = sum((pozycja.wartosc_netto for _n, pozycja, _o in pozycje), Decimal("0"))
-        if netto_eur > PROG_IOSS_EUR:
-            raise OssError(
-                f"Przesyłka {netto_eur} EUR przekracza próg {PROG_IOSS_EUR} euro (art. 138a pkt 2 "
-                "ustawy o VAT). Sprzedaż nie wchodzi do procedury importu: odmowa przed numerem.",
-                kod="ioss.prog",
-            )
-    else:
-        # Faktura w złotych: próg w złotych z kursu EBC z 1 października roku poprzedniego.
-        kurs = dane.kurs.kurs if dane.kurs is not None else None
-        try:
-            wartosc = sum(
-                (wartosc_pln(pozycja.wartosc_netto, dane.waluta, kurs) for _n, pozycja, _o in pozycje),
-                Decimal("0"),
-            )
-        except ValueError as blad:
-            raise OssError(str(blad), kod="oss.waluta") from blad
-        prog = prog_ioss(conn, dane.data_sprzedazy.year)
-        if zaokr(wartosc) > prog:
-            raise OssError(
-                f"Przesyłka {zaokr(wartosc)} zł przekracza próg {prog} zł (150 euro, art. 138a pkt 2 "
-                "ustawy o VAT). Sprzedaż nie wchodzi do procedury importu: odmowa przed numerem.",
-                kod="ioss.prog",
-            )
-    for numer, pozycja, oss in pozycje:
-        if oss.stawka_panstwa is None:
-            raise OssError(
-                f"Pozycja {numer}: brak stawki VAT państwa konsumenta ({dane.nabywca.kod_kraju}). "
-                "Wpisz stawkę ze źródłem przy pozycji; program nie przyjmuje wartości domyślnej.",
-                kod="ioss.brak_stawki_panstwa",
-            )
-        if oss.zrodlo is None:
-            raise OssError(
-                f"Pozycja {numer}: stawka {oss.stawka_panstwa}% bez źródła. Wpisz, skąd ją wzięto.",
-                kod="ioss.brak_zrodla_stawki",
-            )
-        if pozycja.stawka_vat != STAWKA_VAT_POZA_KRAJEM:
-            raise OssError(
-                f"Pozycja {numer}: w procedurze importu stawka VAT PL to "
-                f"{STAWKA_VAT_POZA_KRAJEM!r} (podatek rozlicza się w procedurze), nie {pozycja.stawka_vat!r}.",
-                kod="ioss.stawka_vat_pl",
-            )
-    # Ostatnia kontrola: program nie ma drogi wystawienia faktury IOSS. Pozycja `np I` bez stawki
-    # i kwoty VAT państwa konsumenta trafiłaby do KSeF jako sprzedaż bez podatku (art. 106e ust. 1
-    # pkt 12, 14 i 15 ustawy o VAT), a program wystawia tylko faktury w KSeF. Odmowa przed numerem.
     raise OssError(
-        "Faktura IOSS nie wychodzi z programu: pozycja `np I` nie niesie stawki ani kwoty VAT państwa "
-        "konsumenta, a program wystawia tylko faktury w KSeF. Rozlicz tę sprzedaż poza programem.",
+        "Faktura IOSS nie wychodzi z programu: program wystawia tylko faktury w KSeF. Sprzedaż IOSS "
+        "wpisz w zestawieniu miesięcznym (`oss ioss-zestawienie-dodaj`), z którego powstaje deklaracja "
+        "(art. 138g ustawy o VAT).",
         kod="ioss.faktura_poza_programem",
     )
 

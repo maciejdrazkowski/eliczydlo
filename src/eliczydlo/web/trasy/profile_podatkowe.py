@@ -171,6 +171,8 @@ def profile_podatkowe(request: Request) -> Response:
             "token_usun_zawieszenie": operacje.nowy_token(),
             "token_wznow_zawieszenie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
+            "token_zerowa": operacje.nowy_token(),
+            "token_zerowa_cofnij": operacje.nowy_token(),
             "token_podstawa": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
@@ -341,6 +343,57 @@ def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) 
                 )
             return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
+
+
+@router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz")
+def zerowa_sprzedaz(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Trwałe potwierdzenie zerowej sprzedaży VAT za rok, bez sieci: ta sama funkcja co
+    `maly-podatnik zerowa-sprzedaz potwierdz`. Odmawia, gdy za rok są wpisy sprzedaży."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = _rok_z_napisu(rok)
+        polecenia.potwierdz_zerowa_sprzedaz_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zerowa sprzedaż VAT za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+        return [f"Zerowa sprzedaż VAT za {rok_podatkowy} r. zapisana."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zerowa_sprzedaz_vat_potwierdz",
+        tytul="Zerowa sprzedaż VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz/cofnij")
+def zerowa_sprzedaz_cofnij(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Cofnięcie potwierdzenia zerowej sprzedaży za rok: ta sama funkcja co `maly-podatnik zerowa-sprzedaz cofnij`."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = _rok_z_napisu(rok)
+        polecenia.cofnij_zerowa_sprzedaz_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie zerowej sprzedaży VAT za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+        return [f"Potwierdzenie zerowej sprzedaży VAT za {rok_podatkowy} r. cofnięte."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zerowa_sprzedaz_vat_cofnij",
+        tytul="Cofnięcie zerowej sprzedaży VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/zaliczka-uproszczona")

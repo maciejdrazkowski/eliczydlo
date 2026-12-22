@@ -28,7 +28,7 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import oznacz_podmiot
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
-from tests.test_zus_zgloszenie_umowa import _dane_osoby, _umowa
+from tests.test_zus_zgloszenie_umowa import _dane_osoby, _umowa, _zlecenie_w_zbiegu
 
 PESEL_WLASCICIEL = "75031500005"
 PESEL_ZARZAD = "76010100003"  # 1976-01-01, jak w test_zus_kedu_platnika.py
@@ -45,6 +45,10 @@ def conn(tmp_path):
 
 def _zua_umowy(terminy, umowa_id: int) -> list:
     return [t for t in terminy if t.opis.startswith(f"ZUS ZUA, umowa nr {umowa_id} ")]
+
+
+def _zza_umowy(terminy, umowa_id: int) -> list:
+    return [t for t in terminy if t.opis.startswith(f"ZUS ZZA, umowa nr {umowa_id} ")]
 
 
 def _zwua(terminy) -> list:
@@ -119,8 +123,7 @@ def test_zlozony_plik_po_terminie_zdejmuje_zaleglosc(tmp_path, conn, kontekst):
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4),
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4),
     )
     uslugi_zlozenia.odnotuj(
         conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-12", sha256_pliku=wynik.sha256
@@ -147,8 +150,7 @@ def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4),
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4),
     )
     assert _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 4)), umowa_id)
 
@@ -159,14 +161,35 @@ def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
     assert _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 5)), umowa_id) == []
 
 
+def test_zlecenie_w_zbiegu_pokazuje_zza_i_znika_po_zlozeniu_zza(tmp_path, conn, kontekst):
+    """Zlecenie w zbiegu z etatem niesie tylko składkę zdrowotną, więc ZUA dla niego odmawia i zgłasza się ZZA.
+    Terminarz i skrzynka pokazują ZZA, a nie ZUA. Pozycja znika po odnotowaniu złożonego pliku ZZA. Bez poprawki
+    pokazywała ZUA i nie znikała po ZZA."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 5))
+    zza = _zza_umowy(terminy, umowa_id)
+    assert [t.data for t in zza] == [date(2027, 1, 11)]
+    assert f"python -m eliczydlo zus zgloszenie --rodzaj ZZA --umowa {umowa_id}" in zza[0].opis
+    assert _zua_umowy(terminy, umowa_id) == []
+
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 5),
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZZA", zlozono="2027-01-06", sha256_pliku=wynik.sha256
+    )
+
+    assert _zza_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 6)), umowa_id) == []
+
+
 def test_zlozenie_innego_pliku_nie_zdejmuje_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4),
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4),
     )
     uslugi_zlozenia.odnotuj(
         conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-05",

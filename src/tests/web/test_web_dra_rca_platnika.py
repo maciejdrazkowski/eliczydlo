@@ -53,7 +53,8 @@ def _dane_platnika_jdg(podmiot_web: Path) -> None:
         tekst, ile = re.subn(rf'(?m)^{pole} = "[^"]*"', f'{pole} = "{wartosc}"', tekst)
         assert ile == 1, pole
     assert "[zus]" not in tekst
-    tekst += f'\n[zus]\nrachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
+    # II.p6 RCA płatnika JDG z `[zus]` (poradnik ZUS DRA): bez nazwy skróconej program odmawia.
+    tekst += f'\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\nrachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 

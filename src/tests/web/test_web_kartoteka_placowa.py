@@ -708,6 +708,7 @@ def test_status_osoby_ze_strony_zapisuje_karte_i_kod_w_dra(klient, konto, csrf_s
             "pesel": PESEL,
             "prawo_emerytury_renty": "emerytura",
             "stopien": "2",
+            "od_dnia": "2026-11-01",
         },
     )
     assert "Zapisano status osoby" in odp.text, odp.text
@@ -743,6 +744,7 @@ def test_status_osoby_ze_strony_zla_wartosc_odmawia_bez_zmiany(klient, konto, cs
             "pesel": PESEL,
             "prawo_emerytury_renty": "emerytura",
             "stopien": "7",
+            "od_dnia": "2026-11-01",
         },
     )
     assert "Stopień niepełnosprawności" in odp.text, odp.text

@@ -81,7 +81,7 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
-from eliczydlo.bank.rachunki import znormalizuj_rachunek_wlasny
+from eliczydlo.bank.rachunki import rachunek_z_pola_25, znormalizuj_rachunek_wlasny
 from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
@@ -312,16 +312,72 @@ def hash_wyciagu(wyciag: WyciagBankowy) -> str:
     opisują WYŁĄCZNIE ten jeden wyciąg; dwie różne wersje tego samego
     wyciągu (bank poprawił saldo) różnią się hashem i dostają osobny
     wiersz, a rozjazd między nimi zostaje widoczny w `bank.salda`."""
+    return _klucz_wyciagu(
+        wyciag.rachunek_wlasny,
+        wyciag.numer,
+        str(wyciag.saldo_otwarcia),
+        str(wyciag.saldo_zamkniecia) if wyciag.saldo_zamkniecia is not None else None,
+        wyciag.data_zamkniecia,
+    )
+
+
+def _klucz_wyciagu(
+    rachunek_wlasny: str,
+    numer: str | None,
+    saldo_otwarcia: str,
+    saldo_zamkniecia: str | None,
+    data_zamkniecia: str | None,
+) -> str:
+    """Hash składników klucza wyciągu. Rachunek idzie tak, jak zapisany: wiersz zapisany przed normalizacją
+    pola `:25:` ma hash z surowym rachunkiem, więc tylko ta funkcja z tymi samymi składnikami go odtwarza
+    (`_id_wyciagu_pod_starym_kluczem`)."""
     skladniki = "|".join(
         [
-            wyciag.rachunek_wlasny,
-            _normalizuj(wyciag.numer),
-            str(wyciag.saldo_otwarcia),
-            str(wyciag.saldo_zamkniecia) if wyciag.saldo_zamkniecia is not None else "",
-            wyciag.data_zamkniecia or "",
+            rachunek_wlasny,
+            _normalizuj(numer),
+            saldo_otwarcia,
+            saldo_zamkniecia or "",
+            data_zamkniecia or "",
         ]
     )
     return hashlib.sha256(skladniki.encode("utf-8")).hexdigest()
+
+
+def _id_wyciagu_pod_starym_kluczem(conn: sqlite3.Connection, wyciag: WyciagBankowy, hash_nowy: str) -> int | None:
+    """Id wiersza `bank_wyciag` zapisanego pod kluczem sprzed normalizacji `:25:`, albo None.
+
+    Wcześniej rachunek własny szedł do klucza tak, jak stał w polu `:25:` (z ukośnikiem, walutą albo
+    spacjami), więc ponowny import tego samego wyciągu po normalizacji dostawał inny hash i dopisywał drugi
+    wiersz `bank_wyciag`. Łańcuch sald grupuje wiersze po rachunku, więc taki wiersz tworzył osobny łańcuch.
+    Wiersz ze starym kluczem ma hash policzony z surowego rachunku, więc szukamy go po treści: rachunek po rozpoznaniu
+    `:25:` ma być rachunkiem tego wyciągu, a hash wiersza ma się zgadzać z kluczem policzonym z jego własnych
+    zapisanych składników. Wymaga `row_factory = sqlite3.Row` (ustawia go `zapisz_wyciagi`)."""
+    kandydaci = conn.execute(
+        "SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia, hash_wyciagu "
+        "FROM bank_wyciag WHERE saldo_otwarcia = ? AND rachunek_wlasny <> ?",
+        (str(wyciag.saldo_otwarcia), wyciag.rachunek_wlasny),
+    ).fetchall()
+    for wiersz in kandydaci:
+        if rachunek_z_pola_25(wiersz["rachunek_wlasny"]) != wyciag.rachunek_wlasny:
+            continue
+        stary = _klucz_wyciagu(
+            wiersz["rachunek_wlasny"],
+            wiersz["numer"],
+            wiersz["saldo_otwarcia"],
+            wiersz["saldo_zamkniecia"],
+            wiersz["data_zamkniecia"],
+        )
+        # Ten sam wyciąg, a nie inna wersja: po normalizacji rachunku klucz wiersza ma być kluczem tego wyciągu.
+        nowy = _klucz_wyciagu(
+            wyciag.rachunek_wlasny,
+            wiersz["numer"],
+            wiersz["saldo_otwarcia"],
+            wiersz["saldo_zamkniecia"],
+            wiersz["data_zamkniecia"],
+        )
+        if stary == wiersz["hash_wyciagu"] and nowy == hash_nowy:
+            return int(wiersz["id"])
+    return None
 
 
 def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tuple[int, ...]:
@@ -337,9 +393,12 @@ def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tu
             istniejacy = conn.execute(
                 "SELECT id FROM bank_wyciag WHERE hash_wyciagu = ?", (hash_w,)
             ).fetchone()
-            if istniejacy is not None:
-                wyciag_id = int(istniejacy["id"])
-            else:
+            wyciag_id = (
+                int(istniejacy["id"])
+                if istniejacy is not None
+                else _id_wyciagu_pod_starym_kluczem(conn, wyciag, hash_w)
+            )
+            if wyciag_id is None:
                 cur = conn.execute(
                     """
                     INSERT INTO bank_wyciag (

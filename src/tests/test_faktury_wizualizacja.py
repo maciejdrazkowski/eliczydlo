@@ -236,7 +236,6 @@ def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_pa
     przejść na kolejną stronę, a stopka powiedzieć, która to strona. Każdy wiersz pozycji ma stanąć
     nad dolną granicą treści, a nagłówek tabeli wraca na drugiej stronie."""
     polozenia = _przechwyc_polozenia(monkeypatch)
-    teksty = [t for _, _, t, _ in polozenia]
     nazwa = ("Wdrożenie systemu ewidencji przesyłek — moduł magazynowy z integracją "
              "czytników kodów i migracją danych z arkuszy")
     pozycje = tuple(
@@ -247,6 +246,8 @@ def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_pa
 
     generuj_pdf(replace(_dane(), pozycje=pozycje), b"<Faktura/>", srodowisko="test",
                 nr_ksef=None, sciezka_wyjsciowa=sciezka)
+    # Lista powstaje po rysowaniu: `_przechwyc_polozenia` wypełnia się podczas `generuj_pdf`.
+    teksty = [t for _, _, t, _ in polozenia]
 
     stron = len(re.findall(rb"/Type /Page\b(?!s)", sciezka.read_bytes()))
     assert stron > 1

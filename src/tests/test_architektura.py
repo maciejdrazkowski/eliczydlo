@@ -2185,6 +2185,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         przyczyna="reguła 8",
         typ_korekty=1,
         data_wystawienia=date(2027, 1, 31),
+        dzisiaj=date(2027, 1, 31),
     ),
     "sprawdz_przed_numerem": lambda cfg, conn: uslugi_faktury.sprawdz_przed_numerem(
         cfg, conn, rok=2027, nabywca_nip=NIP_TESTOWY, potwierdzono_9a=False, tryb="online", srodowisko=None
@@ -4359,6 +4360,13 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         wspolnik="Wspólnik Pierwszy",
         data=date(2027, 3, 10),
         kwota=Decimal("20000"),
+    ),
+    "pozyczka_wspolnika.lista": lambda cfg, conn: uslugi_pozyczka.lista(cfg, conn),
+    "pozyczka_wspolnika.usun": lambda cfg, conn: uslugi_pozyczka.usun(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: usunięcie pożyczki"),
+        wpis_id=1,
     ),
 }
 

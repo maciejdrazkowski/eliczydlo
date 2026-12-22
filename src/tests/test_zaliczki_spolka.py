@@ -176,6 +176,52 @@ def test_migracja_0092_dopisuje_konto_201_do_istniejacego_planu(
     assert po_drugim == po_pierwszym
 
 
+_SCIEZKA_0434 = (
+    Path(__file__).resolve().parents[1] / "eliczydlo" / "core" / "migrations" / "0434_konta_kredytow_i_kapitalow_rezerwowych.sql"
+)
+
+
+def test_migracja_0434_dopisuje_konta_138_i_802_do_planu_bez_nich(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Plan zasiany przed wzorcowym dopisaniem 138 i 802 nie ma ich. Migracja dopisuje oba konta
+    z planu wzorcowego (138: zespół 1, Ma; 802: zespół 8, Ma), nie rusza innych wierszy i drugi przebieg nic nie dokłada."""
+    _cfg, conn = spolka
+    conn.execute("DELETE FROM konto WHERE numer IN ('138', '802')")
+    przed = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+
+    conn.executescript(_SCIEZKA_0434.read_text(encoding="utf-8"))
+    po_pierwszym = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+    conn.executescript(_SCIEZKA_0434.read_text(encoding="utf-8"))
+    po_drugim = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+
+    assert [tuple(w) for w in po_pierwszym if w[0] in ("138", "802")] == [
+        ("138", "Kredyty i pożyczki krótkoterminowe", "Ma", str(_START)),
+        ("802", "Pozostałe kapitały rezerwowe", "Ma", str(_START)),
+    ]
+    assert [tuple(w) for w in po_pierwszym if w[0] not in ("138", "802")] == [tuple(w) for w in przed]
+    assert po_drugim == po_pierwszym
+
+
+def test_migracja_0434_pomija_konto_138_dodane_recznie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Konto 138 dodane ręcznie przed migracją zostaje z własną nazwą i typem salda. Migracja nie
+    tworzy drugiego wiersza ani nie nadpisuje go: dopisuje tylko brakujące 802."""
+    _cfg, conn = spolka
+    conn.execute("DELETE FROM konto WHERE numer IN ('138', '802')")
+    ksiegi_plan_kont.dodaj_konto(
+        conn, numer="138", nazwa="Kredyt reczny", rodzaj="bilansowe", typ_salda="Ma", obowiazuje_od=_START
+    )
+    przed = conn.execute("SELECT numer, nazwa, typ_salda FROM konto WHERE numer = '138'").fetchall()
+
+    conn.executescript(_SCIEZKA_0434.read_text(encoding="utf-8"))
+
+    assert conn.execute("SELECT numer, nazwa, typ_salda FROM konto WHERE numer = '138'").fetchall() == przed
+    assert conn.execute("SELECT COUNT(*) FROM konto WHERE numer = '138'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM konto WHERE numer = '802'").fetchone()[0] == 1
+
+
 def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
@@ -216,6 +262,70 @@ def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
 
     okres = uslugi_ksiegi.okresy(conn)[0]
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_reczne_dokonczenie_zal_daje_te_same_konta_co_wystawienie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret ZAL zdjęty po wystawieniu (stan „brak dekretu”) i zadekretowany ręcznie ma te same pozycje co
+    wystawienie. Ręcznie: K_P = 1230 × 23 / 123 = 230,00; Wn 201 230,00 / Ma 221 230,00; wpłata Wn 130 1230,00 /
+    Ma 201 1230,00. Bez formy zapłaty ręczny dekret odmawia, bo konta wpłaty faktura nie niesie. Gdy czynna została
+    sama wpłata, ponowny dekret odmawia, żeby nie zaksięgować jej drugi raz. Bez poprawki dokonczenie księgowało
+    sprzedaż krajową (Wn 200 1230,00, Ma 700 1000,00, Ma 221 230,00), więc test jest czerwony."""
+    cfg, conn = spolka
+    zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
+    )
+    assert _pozycje(conn, zal.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+
+    def stornuj(dekret_id: int) -> None:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("zdjęcie dekretu ZAL przed dokonczeniem"),
+            dekret_id=dekret_id,
+            data_zaksiegowania=_ZAPLATA,
+            opis="test: dekret ZAL zdjęty przed dokonczeniem",
+        )
+
+    def zadekretuj(forma: str | None) -> ksiegi_dokumenty.WynikDekretacjiFaktury:
+        return ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ręczne Zadekretuj ZAL"),
+            faktura_id=zal.wystawienie.faktura_id,
+            termin=_TERMIN,
+            forma_zaplaty=forma,
+        )
+
+    stornuj(zal.dekret_id)
+    with pytest.raises(KsiegiError) as blad_wplaty:
+        zadekretuj("rachunek")
+    assert blad_wplaty.value.kod == "ksiegi.dekret_pomocniczy_czynny"
+
+    stornuj(zal.dekrety_dodatkowe[0])
+    with pytest.raises(FakturyError) as blad_formy:
+        zadekretuj(None)
+    assert blad_formy.value.kod == "faktury.forma_zaplaty_brak"
+
+    reczny = zadekretuj("rachunek")
+    assert _pozycje(conn, reczny.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+    assert _obroty(conn, "130") == (Decimal("1230.00"), Decimal("0"))
 
 
 def test_rozliczenie_zdejmuje_zaliczke_i_zostawia_dopłate_w_rozrachunku(

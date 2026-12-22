@@ -451,8 +451,8 @@ class DaneZaliczki:
                 f"Stawka zaliczki {self.stawka!r} nie ma wartości S_P — dopuszczone: "
                 f"{STAWKI_ZALICZKI}."
             )
-        if self.kwota_zaplaty <= 0:
-            raise ValueError("Kwota otrzymanej zapłaty (zaliczki) musi być dodatnia.")
+        if self.kwota_zaplaty < 0:
+            raise ValueError("Kwota otrzymanej zapłaty (zaliczki) nie może być ujemna.")
 
     @property
     def kwota_podatku(self) -> Decimal:
@@ -875,6 +875,11 @@ class DaneFaktury:
         if self.zaliczka is not None:
             if self.korekta is not None and self.korekta.rodzaj_korygowanej != "ZAL":
                 raise ValueError("Faktura zaliczkowa może być korektą wyłącznie zaliczki (KOR_ZAL).")
+            if self.korekta is None and self.zaliczka.kwota_zaplaty == 0:
+                raise ValueError(
+                    "Faktura zaliczkowa musi mieć dodatnią kwotę zapłaty. Zerową zaliczkę niesie tylko korekta "
+                    "KOR_ZAL, która zwraca całość."
+                )
             if self.data_sprzedazy != self.zaliczka.data_otrzymania:
                 raise ValueError(
                     "Faktura zaliczkowa ma datę sprzedaży (P_6) równą dacie otrzymania "

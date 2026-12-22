@@ -25,6 +25,12 @@
     {{ wybor("decyzja", "Czy postępowanie zakończyła decyzja określająca zobowiązanie", decyzje_postepowan, pusta="wybierz", radio_do=0) }}
   {% endcall %}
   {% endif %}
+  {% if opcje_zakonczonych %}
+  {% call formularz("/postepowania-podatkowe/anuluj-zakonczenie", "wynik-anuluj-zakonczenie", token_anuluj_zakonczenie, "Anuluj zakończenie wpisu") %}
+    {{ wybor("wpis_id", "Zakończony wpis (zakończenie się cofnie, wpis znowu trwa)", opcje_zakonczonych, pusta="wybierz wpis", radio_do=0) }}
+    {{ pole("powod", "Dlaczego zakończenie było błędne (zapisze się w dzienniku)") }}
+  {% endcall %}
+  {% endif %}
   {% if opcje_doreczenia %}
   {% call formularz("/postepowania-podatkowe/doreczenie", "wynik-doreczenie-postepowania", token_doreczenie_postepowania, "Wpisz doręczenie zawiadomienia") %}
     {{ wybor("wpis_id", "Wpis z art. 119g bez daty doręczenia", opcje_doreczenia, pusta="wybierz wpis", radio_do=0) }}

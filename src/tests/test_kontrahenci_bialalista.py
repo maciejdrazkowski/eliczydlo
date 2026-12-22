@@ -67,6 +67,20 @@ def test_nip_nieznaleziony_generuje_ostrzezenie():
     assert "nie znaleziony" in wynik.ostrzezenia[0]
 
 
+def test_sprawdzenie_nip_idzie_na_dzien_wystawienia_w_parametrze_date():
+    # Ręcznie: NIP 1111111111, dzień 25.08.2026 (różny od dzisiejszego). Zapytanie idzie na /api/search/nip/<nip>
+    # z parametrem date=2026-08-25. Zamiana na dzisiejszą datę albo zgubienie parametru daje błąd w tym teście.
+    zapytania: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
+        return httpx.Response(200, json={"result": {"subject": None, "requestId": "X"}})
+
+    bialalista.sprawdz("1111111111", date(2026, 8, 25), client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert [r.url.path for r in zapytania] == ["/api/search/nip/1111111111"]
+    assert zapytania[0].url.params["date"] == "2026-08-25"
+
+
 def test_blad_sieci_zwraca_wynik_z_ostrzezeniem_nie_rzuca_wyjatku():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, text="Internal Server Error")

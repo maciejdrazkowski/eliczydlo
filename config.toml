@@ -182,8 +182,9 @@ brak_pracodawcow = false
 # producent_programu = "kowalski.example"
 
 # Nazwa skrócona płatnika (DRA i RCA, pole II.p6, do 31 znaków), tak jak figuruje
-# w ePpłatniku. Wymagana przez `zus dra-rca-kedu` (społka z osobami zgłoszonymi);
-# brak wpisu to odmowa, program nie zgaduje nazwy (core.config.zus_nazwa_skrocona_platnika).
+# w ePłatniku. Wymagana przez każdą DRA: `zus dra-kedu` (także właściciel JDG bez osób,
+# bo jego DRA też ma II.p6) i `zus dra-rca-kedu` (płatnik z osobami zgłoszonymi).
+# Brak wpisu to odmowa, program nie zgaduje nazwy (core.config.zus_nazwa_skrocona_platnika).
 # nazwa_skrocona_platnika = "PRZYKLAD SP Z O O"
 
 # Decyzja płatnika o wynagrodzeniu od zasiłku chorobowego (DRA V.02: 0,1 % kwoty zasiłku 313,

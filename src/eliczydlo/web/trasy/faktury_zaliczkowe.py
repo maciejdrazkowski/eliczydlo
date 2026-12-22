@@ -192,12 +192,11 @@ def wystaw(
             }
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
-            parametry["zaliczki"] = zaliczki
-            # Termin płatności idzie tylko z ROZ: do XML i do rozrachunku spółki. Pusty nie idzie do zadania:
-            # spółka i ROZ z art. 19a odmawiają bez niego już w sprawdzeniu przed kolejką, a ROZ bez art. 19a
-            # u JDG wychodzi bez terminu w XML.
-            if termin.strip():
-                parametry["termin"] = termin.strip()
+            # Puste pole opcjonalne nie trafia do zadania: kolejka odrzuca pusty napis w polu `str?`. Termin płatności
+            # idzie tylko z ROZ: do XML i do rozrachunku spółki. Spółka i ROZ z art. 19a odmawiają bez niego już
+            # w sprawdzeniu przed kolejką, a ROZ bez art. 19a u JDG wychodzi bez terminu w XML.
+            pola_rozliczenia = {"zaliczki": zaliczki, "termin": termin.strip()}
+            parametry.update({nazwa: wartosc for nazwa, wartosc in pola_rozliczenia.items() if wartosc.strip()})
         # Dane formularza sprawdza się przed kolejką: odmowa nie zużywa tokenu, więc poprawiony formularz wysyła się
         # tym samym tokenem. Gdy token ma już zadanie, `zlec` sam zwraca je albo konflikt; wtedy nie sprawdzamy
         # ponownie, bo po wykonaniu zaliczka bywa już rozliczona, a to nie błąd danych.
