@@ -187,6 +187,38 @@ def test_zrzut_w_katalogu_z_apostrofem_w_nazwie(cfg):
         kopia.close()
 
 
+class _PelnyDysk:
+    """Połączenie, którego VACUUM INTO zapisuje ucięty plik i pada jak przy braku miejsca."""
+
+    def __init__(self, prawdziwe: sqlite3.Connection) -> None:
+        self._prawdziwe = prawdziwe
+
+    def execute(self, sql: str, parametry: tuple = ()) -> None:
+        Path(parametry[0]).write_bytes(b"SQLite format 3\x00ucieta-kopia")
+        raise sqlite3.OperationalError("database or disk is full")
+
+    def close(self) -> None:
+        self._prawdziwe.close()
+
+
+def test_przerwany_zrzut_nie_zostawia_niepelnej_kopii(cfg, baza_z_ksiega, monkeypatch):
+    """Brak miejsca w środku VACUUM INTO zostawiał niepełny `eliczydlo-<NIP>-<czas>.db`, który
+    liczy się jako dzień retencji i może być wskazany jako „Najnowsza kopia” (C008#4).
+    Teraz zrzut kończy się `BackupError` i w katalogu zrzutów zostaje 0 plików."""
+    prawdziwe_connect = sqlite3.connect
+
+    def connect_pelny_dysk(sciezka, *args, **kwargs):
+        return _PelnyDysk(prawdziwe_connect(sciezka, *args, **kwargs))
+
+    monkeypatch.setattr(backup.sqlite3, "connect", connect_pelny_dysk)
+
+    with pytest.raises(BackupError):
+        backup.zrob_snapshot(cfg, baza_z_ksiega)
+
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    assert list(katalog.iterdir()) == []
+
+
 # ---: wykrycie zrzutu nowszego niż ta instalacja ----------------------
 
 

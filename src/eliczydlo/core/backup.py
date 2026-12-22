@@ -23,6 +23,7 @@ Po każdej wysyłce wynik jest weryfikowany `rclone check` — niezgodność
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import sqlite3
@@ -170,11 +171,26 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
         cel = katalog_zrzutow / f"eliczydlo-{nip}-{znacznik}-{numer}.db"
         numer += 1
 
-    conn = sqlite3.connect(zrodlo)
+    # Zrzut powstaje pod nazwą roboczą spoza wzorca `eliczydlo-*.db` i dopiero po pełnym
+    # zapisie dostaje nazwę właściwą. Przerwany VACUUM (brak miejsca, zabicie procesu) zostawia
+    # więc tylko plik roboczy, który sprząta poniższy `except`.
+    roboczy = katalog_zrzutow / f".{cel.name}.tmp"
+    roboczy.unlink(missing_ok=True)
     try:
-        conn.execute("VACUUM INTO ?", (str(cel),))
-    finally:
-        conn.close()
+        try:
+            conn = sqlite3.connect(zrodlo)
+            try:
+                conn.execute("VACUUM INTO ?", (str(roboczy),))
+            finally:
+                conn.close()
+        except sqlite3.Error as blad:
+            raise BackupError(
+                f"Zrzut bazy nie powiódł się: {blad}", kod="backup.zrzut_nieudany"
+            ) from blad
+        os.replace(roboczy, cel)
+    except BaseException:
+        roboczy.unlink(missing_ok=True)
+        raise
     return cel
 
 
