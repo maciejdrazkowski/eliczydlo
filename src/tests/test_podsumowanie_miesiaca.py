@@ -25,6 +25,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 import pytest
+from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from eliczydlo.__main__ import main as main_cli
 from eliczydlo.bledy import (
@@ -1789,19 +1790,20 @@ def test_produkcja_wiersz_sum_w_cli(repo: Path, capsys, monkeypatch):
 
 
 def test_produkcja_wiersz_sum_w_pdf(cfg_conn, monkeypatch):
-    """PDF składa akapity z `dane.tekst` (w venv nie ma parsera PDF), więc test
-    sprawdza tekst, który dostaje rysownik, oraz to, że plik i wpis dziennika
-    powstały."""
+    """PDF składa akapity z `dane.tekst`, więc test czyta akapity, które dostaje
+    `SimpleDocTemplate.build` (te same `Paragraph`, które rysuje reportlab), i sprawdza plik
+    oraz wpis dziennika. Bez pętli po akapitach zostałby sam tytuł i test pada."""
     cfg, conn = cfg_conn
     podmien_platnosci(monkeypatch, pozycje_z_produkcji())
-    rysowane: list[str] = []
-    rysuj = podsumowanie._buduj_pdf
+    akapity: list[list[str]] = []
+    oryginal = SimpleDocTemplate.build
 
-    def _przechwyc(dane: DanePodsumowania) -> bytes:
-        rysowane.append(dane.tekst)
-        return rysuj(dane)
+    def przechwyc(self, story, *args, **kwargs):
+        # reportlab opróżnia `story` w trakcie budowania, więc teksty akapitów czytam PRZED oryginalnym `build`.
+        akapity.append([p.getPlainText() for p in story if isinstance(p, Paragraph)])
+        return oryginal(self, story, *args, **kwargs)
 
-    monkeypatch.setattr(podsumowanie, "_buduj_pdf", _przechwyc)
+    monkeypatch.setattr(SimpleDocTemplate, "build", przechwyc)
 
     sciezka = podsumowanie.zapisz_pdf(
         cfg,
@@ -1812,8 +1814,8 @@ def test_produkcja_wiersz_sum_w_pdf(cfg_conn, monkeypatch):
     )
 
     assert sciezka.read_bytes().startswith(b"%PDF")
-    assert len(rysowane) == 1
-    assert PRODUKCJA_ZDANIE in rysowane[0].split("\n\n")
+    assert len(akapity) == 1
+    assert PRODUKCJA_ZDANIE in akapity[0]
     assert "podsumowanie_pdf_zapisane" in _operacje_dziennika(conn)
 
 
