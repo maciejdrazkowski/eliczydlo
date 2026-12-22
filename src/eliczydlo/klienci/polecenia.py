@@ -4312,6 +4312,7 @@ def zapisz_informacje_pit11(
     zaliczka_tekst: str,
     skladki_tekst: str,
     uwagi: str | None = None,
+    osobna_za_inny_okres: bool = False,
 ) -> int:
     """Zapisuje informację od płatnika przepisaną z dokumentu. Kwoty idą
     napisami, bo parsuje je usługa: każdy klient odmawia tym samym
@@ -4331,6 +4332,7 @@ def zapisz_informacje_pit11(
         zaliczka_tekst=zaliczka_tekst,
         skladki_tekst=skladki_tekst,
         uwagi=uwagi,
+        osobna_za_inny_okres=osobna_za_inny_okres,
     )
 
 

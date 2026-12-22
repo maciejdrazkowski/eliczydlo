@@ -232,9 +232,10 @@ def zapisz(
             raise NieprawidloweDaneError(
                 f"Za {rok} jest już informacja {rodzaj_informacji} od płatnika {nip} "
                 f"w źródle „{NAZWY_ZRODEL[zrodlo]}” (nr {duplikat[0]}). Drugi taki wpis "
-                "zsumowałby dochód dwa razy. Jeśli to korekta, usuń starą informację "
-                f"(`pit37 informacja-usun --id {duplikat[0]}`) i wpisz nową. Jeśli to osobna informacja "
-                "za inny okres (np. drugi PIT-11 po ponownym zatrudnieniu), dopisz `--osobna-za-inny-okres`.",
+                "zsumowałby dochód dwa razy. Jeśli to korekta, usuń starą informację (w oknie albo "
+                f"`pit37 informacja-usun --id {duplikat[0]}`) i wpisz nową. Jeśli to osobna informacja "
+                "za inny okres (np. drugi PIT-11 po ponownym zatrudnieniu), zaznacz potwierdzenie "
+                "„osobna informacja za inny okres” (w CLI `--osobna-za-inny-okres`).",
                 kod="podatki.pit37_informacja",
             )
         kursor = conn.execute(
