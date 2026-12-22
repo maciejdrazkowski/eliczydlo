@@ -703,6 +703,30 @@ def test_import_w_innym_miesiacu_nie_znosi_zwolnienia_zawieszonego(miesieczny):
     assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
 
 
+def test_zaplata_kasowa_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_5(miesieczny):
+    """Faktura z marca na metodzie kasowej (netto 10 000 zł, VAT 2 300 zł, brutto 12 300 zł, nabywca
+    niezarejestrowany), zawieszenie od 1.04 do 30.06.2027. Zapłata całości 20.05.2027 daje podatek należny
+    w maju (art. 21 ust. 1 ustawy o VAT), a wtedy okres nie jest zwolniony (art. 99 ust. 7b pkt 5), więc JPK
+    za maj się składa. Czerwiec bez zapłaty zostaje bez JPK."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-04-01", "2027-06-30")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_19, k_20, kasowa, nabywca_czynny) "
+        "VALUES ('2027-03', 7, 'BRAK', 'Osoba prywatna', 'FV/2027/7', '2027-03-15', '2027-03-15', "
+        "'10000.00', '2300.00', 1, 0)"
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (7, '2027-05-20', '12300.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2027-05") is True
+    assert dotyczy("2027-06") is False
+
+
 def test_jpk_v7k_kwartal_zawieszony_w_calosci_z_importem_w_kwartale_jest(kwartalny):
     """Przy metodzie kwartalnej okresem jest kwartał: import w listopadzie wystarcza
     dla całego IV kwartału, także dla wołającego, który podaje grudzień."""
