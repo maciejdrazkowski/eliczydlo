@@ -21,7 +21,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QLabel, QListWidget
 
 from eliczydlo.core import db
@@ -225,14 +225,16 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zaksieguj.isEnabled()
 
-    # Dialog parametrów zaksięgowania zaakceptowany z wyborem użytkownika: start
-    # jest na „— wybierz —”, więc test sam wybiera „pełne” (miesiąc z data_wystawienia,
-    # kolumna '15') — bez otwierania prawdziwego okna modalnego.
-    def _wybierz_pelne_i_zatwierdz(self):
-        self._combo_odliczenie.setCurrentIndex(self._combo_odliczenie.findData("pelne"))
+    # Dialog parametrów zaksięgowania zaakceptowany z wyborem użytkownika, bez otwierania prawdziwego
+    # okna modalnego. Odliczenie startuje na „— wybierz —”, więc test musi je wybrać.
+    def _wypelnij_zaksieguj(self):
+        # Wartości inne niż domyślne: miesiąc, kolumna 12 i brak prawa do odliczenia (koszt = netto + cały VAT).
+        self._pole_miesiac.setText("2026-09")
+        self._combo_kolumna.setCurrentIndex(self._combo_kolumna.findData("12"))
+        self._combo_odliczenie.setCurrentIndex(self._combo_odliczenie.findData("brak"))
         return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", _wybierz_pelne_i_zatwierdz)
+    monkeypatch.setattr(dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", _wypelnij_zaksieguj)
     monkeypatch.setattr(
         "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information", lambda *a, **k: None
     )
@@ -261,6 +263,24 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     faktura = _z_dysku(sciezka_bazy, _odczyt)
     assert faktura["status_ksiegowania"] == "zaksiegowana"
 
+    # Wiersz KPiR i rejestr VAT z kliknięcia. Ręcznie: netto 1000,00 zł + cały VAT 230,00 zł (brak odliczenia) = 1230,00 zł
+    # w kol. 12, miesiąc z dialogu; w rejestrze prawo „brak”, więc K_42 i K_43 puste.
+    kpir = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT miesiac, kol12_zakup_towarow, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = 1"
+        ).fetchone(),
+    )
+    assert kpir[0] == "2026-09" and Decimal(kpir[1]) == Decimal("1230.00") and Decimal(kpir[2]) == Decimal("0")
+    vat = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"
+        ).fetchone(),
+    )
+    assert vat == ("brak", None, None)
+
 def _wynik_pull_stub() -> WynikPull:
     return WynikPull(
         srodowisko="test",
@@ -270,6 +290,23 @@ def _wynik_pull_stub() -> WynikPull:
         kwarantanna=["KSEF-KWAR-1"],
         juz_znane_pominiete=2,
     )
+
+def _zapamietaj_pull(wynik: WynikPull, wywolania: list[dict]):
+    """Atrapa `polecenia.wykonaj_ksef_pull`: zapamiętuje środowisko i datę, z którymi ekran ją wołał."""
+
+    def atrapa(cfg, conn, **kw):
+        wywolania.append({"srodowisko": kw["srodowisko"], "od_daty": kw["od_daty"]})
+        return wynik
+
+    return atrapa
+
+
+def _wypelnij_pobranie_od_daty(self):
+    """Dialog pobrania z ręcznie ustawioną datą początkową 1.09.2026 (domyślnie checkbox jest wyłączony)."""
+    self._checkbox_od_daty.setChecked(True)
+    self._data_od.setDate(QDate(2026, 9, 1))
+    return QDialog.DialogCode.Accepted
+
 
 def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa pierwsza (rozdzielone z
@@ -298,10 +335,11 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
         ekran.odswiez()
 
     wynik_stub = _wynik_pull_stub()
-    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", lambda cfg, conn, **kw: wynik_stub)
-    monkeypatch.setattr(
-        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-    )
+    # Środowisko inne niż domyślne (`test`), tylko w pamięci okna: test nie czyta QSettings.
+    ekran._stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="prod", srodowisko_tylko_w_sesji=True)
+    wywolania_pull: list[dict] = []
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", _zapamietaj_pull(wynik_stub, wywolania_pull))
+    monkeypatch.setattr(dialogi_ksef_modul.PobierzZKSeFDialog, "exec", _wypelnij_pobranie_od_daty)
 
     dialogi_raportu: list[dialogi_ksef_modul.RaportPullDialog] = []
     _oryginalny_init = dialogi_ksef_modul.RaportPullDialog.__init__
@@ -327,6 +365,7 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
         ekran._przycisk_pobierz.click()
 
     assert len(dialogi_raportu) == 1
+    assert wywolania_pull == [{"srodowisko": "prod", "od_daty": date(2026, 9, 1)}]
     lista = dialogi_raportu[0].findChild(QListWidget, "pull_raport_lista")
     assert lista is not None
     assert lista.count() == 2
@@ -343,6 +382,23 @@ def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
 
     etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
+
+
+def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):
+    """Faktura z niezgodnym skrótem ma na raporcie własną etykietę i własną pozycję na liście,
+    z powodem, a nie wpada do kwarantanny XSD."""
+    wynik = _wynik_pull_stub()
+    wynik.skrot_niezgodny = [
+        "1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, następne pobranie spróbuje ponownie"
+    ]
+    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert "Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): 1" in etykiety
+    lista = dialog.findChild(QListWidget, "pull_raport_lista")
+    pozycje = [lista.item(i).text() for i in range(lista.count())]
+    assert any(p.startswith("SKRÓT") and "1111111111-A1" in p for p in pozycje)
 
 
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
@@ -382,10 +438,11 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
     assert len(wywolania_listy) == 1
 
     wynik_stub = _wynik_pull_stub()
-    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", lambda cfg, conn, **kw: wynik_stub)
-    monkeypatch.setattr(
-        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-    )
+    # Środowisko inne niż domyślne (`test`), tylko w pamięci okna: test nie czyta QSettings.
+    ekran._stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="prod", srodowisko_tylko_w_sesji=True)
+    wywolania_pull: list[dict] = []
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", _zapamietaj_pull(wynik_stub, wywolania_pull))
+    monkeypatch.setattr(dialogi_ksef_modul.PobierzZKSeFDialog, "exec", _wypelnij_pobranie_od_daty)
     monkeypatch.setattr(dialogi_ksef_modul.RaportPullDialog, "exec", lambda self: None)
 
     with qtbot.waitSignal(
@@ -396,6 +453,7 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
         ekran._przycisk_pobierz.click()
 
     assert len(wywolania_listy) == 2
+    assert wywolania_pull == [{"srodowisko": "prod", "od_daty": date(2026, 9, 1)}]
     assert ekran._przycisk_pobierz.isEnabled()
 
 # ---: stan 6 (usługa zewnętrzna niedostępna) i stan 3 (pusta ewidencja) ---

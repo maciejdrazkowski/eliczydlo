@@ -29,7 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import ROLA_PODMIOT3_GV, ROLA_PODMIOT3_JST, DaneFaktury
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -200,8 +200,18 @@ def _plan_z_danych(
     „podobna” kopiuje treść, nie daty. Państwo zwolnienia SME też przechodzi ze źródła:
     numer EX dopisuje wystawienie z planu, a bez państwa plan wystawiłby podstawę krajową.
     NIP i nazwa sprzedawcy nie są w planie wcale, bo formularz zawsze bierze je z configu
-    podmiotu przy wystawieniu."""
+    podmiotu przy wystawieniu. Odpowiedzi JST i GV z Podmiot3 też przechodzą ze źródła: bez nich wystawienie
+    z planu odmawia, a planu nie da się uzupełnić w formularzu."""
+    podmioty = {p.rola: p for p in dane.podmiot3}
+    jst = podmioty.get(ROLA_PODMIOT3_JST)
+    gv = podmioty.get(ROLA_PODMIOT3_GV)
     return {
+        "jst": dane.jst,
+        "jst_nip": None if jst is None else jst.nip,
+        "jst_nazwa": None if jst is None else jst.nazwa,
+        "gv": dane.gv,
+        "gv_nip": None if gv is None else gv.nip,
+        "gv_nazwa": None if gv is None else gv.nazwa,
         "data_wystawienia": data_wystawienia.isoformat(),
         "data_sprzedazy": data_sprzedazy.isoformat(),
         "miejsce_wystawienia": dane.miejsce_wystawienia,

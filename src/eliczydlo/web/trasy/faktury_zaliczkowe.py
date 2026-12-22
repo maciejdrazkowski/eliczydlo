@@ -120,6 +120,8 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
+    usluga_art19a_5pkt4: str = Form(""),
+    usluga_okresowa: str = Form(""),
     jst: str = Form(""),
     jst_nip: str = Form(""),
     jst_nazwa: str = Form(""),
@@ -151,6 +153,8 @@ def wystaw(
             "nabywca_adres_l2": nabywca_adres_l2,
             "tryb_vat": tryb_vat,
             "usluga_budowlana": usluga_budowlana == "tak",
+            "usluga_art19a_5pkt4": usluga_art19a_5pkt4 == "tak",
+            "usluga_okresowa": usluga_okresowa == "tak",
             "jst": jst.strip(),
             "jst_nip": jst_nip.strip(),
             "jst_nazwa": jst_nazwa.strip(),
@@ -192,8 +196,8 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
-            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            # Termin płatności idzie tylko z ROZ. Pusty nie idzie do zadania: spółka i ROZ z art. 19a
+            # odmawiają bez terminu same, a ROZ bez art. 19a wychodzi bez terminu w XML.
             if termin.strip():
                 parametry["termin"] = termin.strip()
         try:

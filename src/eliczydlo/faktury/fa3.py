@@ -19,7 +19,7 @@ struktury wierszy przy `_korekta` niżej) albo "ZAL" (faktura zaliczkowa,
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 from lxml import etree
@@ -187,15 +187,18 @@ def _podmiot3(root: etree._Element, podmiot: PodmiotTrzeci) -> None:
     _el(podmiot3, "Rola", str(podmiot.rola))
 
 
-def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> bytes:
+def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | date | None = None) -> bytes:
     """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją).
 
     `DataWytworzeniaFa` ma literę Z, więc jest w UTC. Czas bez strefy traktujemy jak UTC, czas ze strefą
     przeliczamy na UTC, a domyślny czas to bieżący UTC. `datetime.now()` dawało czas lokalny z literą Z,
-    czyli fakturę przesuniętą o godzinę zimą i o dwie latem.
+    czyli fakturę przesuniętą o godzinę zimą i o dwie latem. Sama data (`date`) to początek tego dnia w UTC,
+    tak jak wcześniej, gdy funkcja przyjmowała dowolny obiekt z `strftime`.
     """
     if data_wytworzenia is None:
         wytworzenie = datetime.now(UTC)
+    elif not isinstance(data_wytworzenia, datetime):
+        wytworzenie = datetime.combine(data_wytworzenia, time(), tzinfo=UTC)
     elif data_wytworzenia.tzinfo is None:
         wytworzenie = data_wytworzenia
     else:

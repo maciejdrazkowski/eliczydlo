@@ -1118,9 +1118,14 @@ def zaleglosci(
             # w ogóle, więc nie trafiają ani do pozycji, ani do
             # `nie_sprawdzono`.
             if int(okres[5:7]) % 3 == 0:
+                # P_51 kwartału czyta się w tym samym `try`: brak P_39 to pozycja „nie sprawdzono” z powodem,
+                # a nie wyjątek, który wywraca cały ekran zaległości.
                 try:
                     kwartal = jpk_dane.zbierz_kwartal(
-                        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                    )
+                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(
+                        conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty
                     )
                 except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
                     nie_sprawdzono.append(
@@ -1132,7 +1137,6 @@ def zaleglosci(
                         )
                     )
                     continue
-                nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
                 brakuje_vat = nalezny_vat - _wplacono(conn, wplaty.RODZAJ_VAT, okres)
                 if nalezny_vat > 0 and brakuje_vat > 0:
                     pozycje.append(
@@ -1165,7 +1169,7 @@ def zaleglosci(
                 conn,
                 okres,
                 jpk_dane.zbierz(
-                    conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
                 ).p_51_do_zaplaty,
             )
         except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej

@@ -42,8 +42,16 @@ def _sesja(web_db: Any, ustawienia: Any, zegar: Any, skrot: str = "s" * 16) -> m
 
 
 def test_domyslne_pochodzi_z_configu(web_db, ustawienia, zegar):
+    """R207#2. Config ma 'prod', więc stała 'test' w `srodowisko_ksef` daje wynik inny niż config i test pada.
+    Config piaskownicy ma 'test' i to nie wystarcza: stała i config dałyby ten sam napis."""
     sesja = _sesja(web_db, ustawienia, zegar)
-    assert srodowisko_ksef.srodowisko_ksef(sesja, ustawienia.cfg) == ustawienia.cfg.ksef_srodowisko_domyslne
+    ksef = ustawienia.cfg.dane_surowe["ksef"]
+    cfg_prod = dataclasses.replace(
+        ustawienia.cfg,
+        dane_surowe={**ustawienia.cfg.dane_surowe, "ksef": {**ksef, "srodowisko_domyslne": "prod"}},
+    )
+    assert cfg_prod.ksef_srodowisko_domyslne == "prod"
+    assert srodowisko_ksef.srodowisko_ksef(sesja, cfg_prod) == "prod"
 
 
 def test_wybor_zapisuje_sie_w_sesji_i_nie_gubi_innych_kluczy(web_db, ustawienia, zegar):

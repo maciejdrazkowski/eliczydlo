@@ -31,7 +31,7 @@ from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PodmiotTrzeci, PozycjaFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import (
     NIP_TESTOWY,
@@ -1977,6 +1977,33 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
 
     assert pola["nabywca_rozlicza_podatek"] is rozlicza
     assert pola["vat_ue_posrednik"] is posrednik
+
+
+def test_plan_podobnej_niesie_jst_i_gv_z_podmiot3_zrodla():
+    # Planu nie da się uzupełnić w formularzu, a bez odpowiedzi na JST i GV wystawienie z niego odmawia.
+    zrodlo = DaneFaktury(
+        jst=True, gv=False,
+        podmiot3=(PodmiotTrzeci(rola=8, nip="1234563218", nazwa="Szkoła Gminna"),),
+        numer="FV/2027/4",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(nip=NIP_NABYWCY, nazwa="Gmina", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("100.00"), stawka_vat="23"
+            ),
+        ),
+    )
+
+    pola = uslugi_kartoteka._plan_z_danych(
+        zrodlo, data_wystawienia=date(2027, 6, 1), data_sprzedazy=date(2027, 6, 1)
+    )
+
+    assert (pola["jst"], pola["jst_nip"], pola["jst_nazwa"]) == (True, "1234563218", "Szkoła Gminna")
+    assert (pola["gv"], pola["gv_nip"], pola["gv_nazwa"]) == (False, None, None)
 
 
 def test_cena_ujemna_pozycji_odmowa_bez_zmiany_kartoteki_i_dziennika(conn):

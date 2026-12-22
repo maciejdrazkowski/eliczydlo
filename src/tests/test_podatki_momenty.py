@@ -21,6 +21,7 @@ from eliczydlo.podatki.momenty import (
     dzien_w_polsce,
     obowiazek_wdt,
     okres_miesieczny,
+    termin_wystawienia_faktury,
 )
 
 #: Termin faktury za usługę budowlaną: 30 dni od wykonania usługi (art. 106i ust. 3 pkt 1 ustawy o VAT).
@@ -32,8 +33,9 @@ TERMIN_FAKTURY_BUDOWLANEJ = timedelta(days=30)
     [
         # Wystawienie przed 15. dniem następnego miesiąca: obowiązek z wystawienia.
         (date(2026, 10, 29), date(2026, 11, 4), date(2026, 11, 4)),
-        # Wystawienie po 15.: obowiązek ogranicza termin 15. dnia następnego miesiąca.
-        (date(2026, 10, 29), date(2026, 11, 20), date(2026, 11, 15)),
+        # Wystawienie po 15.: obowiązek ogranicza termin 15. dnia następnego miesiąca. 15.11.2026
+        # to niedziela, więc termin przechodzi na poniedziałek 16.11 (art. 12 § 5 Ordynacji podatkowej).
+        (date(2026, 10, 29), date(2026, 11, 20), date(2026, 11, 16)),
         # Przełom roku: dostawa w grudniu, termin 15 stycznia następnego roku.
         (date(2026, 12, 20), date(2027, 1, 20), date(2027, 1, 15)),
         # Dostawa w grudniu, wystawienie w styczniu przed 15.: obowiązek z wystawienia.
@@ -178,6 +180,23 @@ def test_zaplata_po_wykonaniu_nie_zmienia_niczego():
     assert data_obowiazku_vat(
         wykonanie, wystawienie, usluga_budowlana=True, data_zaplaty=zaplata
     ) == wystawienie
+
+
+def test_termin_faktury_przechodzi_na_dzien_roboczy_z_dnia_wolnego():
+    # Ręcznie: 15.11.2026 to niedziela, więc termin z art. 106i ust. 1 to poniedziałek 16.11.2026.
+    assert termin_wystawienia_faktury(date(2026, 10, 20), usluga_budowlana=False) == date(2026, 11, 16)
+    # Ręcznie: 15.10.2026 to czwartek, bez przesunięcia.
+    assert termin_wystawienia_faktury(date(2026, 9, 1), usluga_budowlana=False) == date(2026, 10, 15)
+    # Ręcznie: 10.09 + 30 dni = sobota 10.10.2026, termin przechodzi na poniedziałek 12.10.2026.
+    assert termin_wystawienia_faktury(date(2026, 9, 10), usluga_budowlana=True) == date(2026, 10, 12)
+
+
+def test_obowiazek_vat_budowlany_z_soboty_terminu_przechodzi_na_poniedzialek():
+    # Ręcznie: wykonanie 10.09.2026 + 30 dni = sobota 10.10.2026, termin 12.10.2026 (poniedziałek).
+    # Faktura spóźniona (15.12.2026), więc obowiązek wychodzi z terminu, nie z wystawienia.
+    wynik = data_obowiazku_vat(date(2026, 9, 10), date(2026, 12, 15), usluga_budowlana=True)
+    assert wynik == date(2026, 10, 12)
+    assert okres_miesieczny(wynik) == "2026-10"
 
 
 # C075#3: usługa z art. 19a ust. 5 pkt 4 (najem). Obowiązek z wystawienia faktury, a przy spóźnieniu

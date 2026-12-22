@@ -436,6 +436,50 @@ def test_swieza_proba_nie_zostaje_uznana_za_niedoszla(cfg, conn, monkeypatch):
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
     ).fetchone()
     assert proba["zakonczono_ts"] is None
+    # Powód musi być o karencji. Wyjątek z atrapy zapytania też dawałby „nierozstrzygniete”, więc
+    # sprawdzamy, że zapytanie przeszło i że nie wpadło w gałąź „nie odpowiedział”.
+    assert "nie minęło 30 minut" in wynik.powod
+    assert "nie odpowiedział" not in wynik.powod
+
+
+@pytest.mark.parametrize(
+    "przesuniecie, wynik_oczekiwany, fragment_powodu",
+    [
+        (timedelta(minutes=29, seconds=59), "nierozstrzygniete", "nie minęło 30 minut"),
+        (timedelta(minutes=30), "nie_doszla", "wysyłka nie doszła"),
+    ],
+)
+def test_karencja_rozstrzygania_ma_granice_30_minut(
+    cfg, conn, monkeypatch, przesuniecie, wynik_oczekiwany, fragment_powodu
+):
+    """C322#2. Karencja trwa 30 minut: 29 min 59 s to jeszcze „nie wiadomo” z powodem o karencji, 30 min to już
+    „nie doszła”. Czas idzie parametrem `teraz`, bo próba ma `rozpoczeto_ts` z zegara przy wysyłce. Zapytanie
+    o metadane idzie przed karencją, więc musi zostać wysłane (licznik) i nie może wpaść w „nie odpowiedział”."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    conn.row_factory = sqlite3.Row
+    rozpoczeto = datetime.fromisoformat(
+        conn.execute("SELECT rozpoczeto_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[
+            "rozpoczeto_ts"
+        ].replace("Z", "+00:00")
+    )
+    if rozpoczeto.tzinfo is None:
+        rozpoczeto = rozpoczeto.replace(tzinfo=timezone.utc)
+    zapytania: list[str] = []
+
+    def bez_faktur(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request.url.path)
+        return httpx.Response(200, json={"invoices": [], "hasMore": False})
+
+    with httpx.Client(transport=httpx.MockTransport(bez_faktur)) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(
+            cfg, conn, proba_id, http=klient, teraz=rozpoczeto + przesuniecie
+        )
+
+    assert len(zapytania) == 1 and zapytania[0].endswith("/invoices/query/metadata")
+    assert wynik.wynik == wynik_oczekiwany
+    assert fragment_powodu in wynik.powod
+    assert "nie odpowiedział" not in wynik.powod
+
 
 def test_cudza_faktura_o_tym_samym_numerze_nie_jest_naszym_dowodem(
     cfg, conn, monkeypatch
@@ -1095,3 +1139,153 @@ def test_reczne_rozstrzygniecie_odmawia_napisu_ktory_nie_jest_numerem_ksef():
     assert WZOR_NUMERU_KSEF.fullmatch("1111111111-20260701-0A1B2C-3D4E5F-01")
     assert not WZOR_NUMERU_KSEF.fullmatch("FV/2026/7")
     assert not WZOR_NUMERU_KSEF.fullmatch("1111111111-20261301-0A1B2C-3D4E5F-01")
+
+
+def test_automatyczny_wynik_nie_nadpisuje_recznie_zamknietej_proby(cfg, conn, monkeypatch):
+    """C322#4. Zapytanie automatyczne czeka na KSeF poza transakcją; w tym czasie człowiek zamyka
+    próbę ręcznie z numerem _KSEF_NUMBER. Wynik automatyczny (inny numer) nie może nadpisać ani
+    zamkniętej próby, ani numeru faktury: rozstrzygnięcie odmawia, a stan zostaje z zapisu ręcznego.
+    Liczby: próba cofnięta o 2 godziny, jeden wpis ręczny w dzienniku, zero automatycznych."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    _cofnij_probe(conn, proba_id, godzin=2)
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    numer_automatyczny = "1122003017-20260825-BBBBBB000000-22"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/invoices/query/metadata")
+        # Człowiek zamyka próbę w aplikacji, zanim KSeF odpowie na zapytanie automatyczne.
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba_id,
+            doszla=True,
+            nr_ksef=_KSEF_NUMBER,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF, faktura widoczna.",
+            potwierdzono=True,
+        )
+        return httpx.Response(
+            200,
+            json={
+                "invoices": [
+                    {
+                        "invoiceNumber": "FV/2026/1",
+                        "ksefNumber": numer_automatyczny,
+                        "seller": {"nip": _NASZ_NIP},
+                    }
+                ],
+                "hasMore": False,
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as klient:
+        with pytest.raises(KsefError, match="została zamknięta"):
+            ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert faktura["status"] == "przyjeta"
+    assert faktura["nr_ksef"] == _KSEF_NUMBER
+    proba = conn.execute(
+        "SELECT wynik, nr_ksef FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["wynik"] == "przyjeta"
+    assert proba["nr_ksef"] == _KSEF_NUMBER
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE operacja LIKE 'faktura_proba_rozstrzygnieta%'"
+    ).fetchall()
+    assert [w["operacja"] for w in wpisy] == ["faktura_proba_rozstrzygnieta_recznie"]
+
+
+def test_trafienie_bez_numeru_ksef_zostaje_nierozstrzygniete(cfg, conn, monkeypatch):
+    """C322#5. KSeF zna fakturę o naszym numerze i NIP-ie sprzedawcy, ale w metadanych nie ma numeru KSeF.
+    Strażnik `if not nr_ksef` musi zostawić próbę otwartą. Bez niego `str(None)` trafiłby do faktury jako
+    numer KSeF 'None' i status 'przyjeta'. Liczby: jedno zapytanie, zero zapisów w próbie i fakturze."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "seller": {"nip": _NASZ_NIP},
+            }
+        ]
+    ) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert "nie podał jej numeru KSeF" in wynik.powod
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts, nr_ksef FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+    assert proba["nr_ksef"] is None
+    faktura = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)
+    ).fetchone()
+    assert faktura["nr_ksef"] is None
+    assert faktura["status"] != "przyjeta"
+
+
+@pytest.mark.parametrize("sposob", ["automatycznie", "recznie"])
+def test_wpis_kpir_bez_kolumny_3_dostaje_numer_ksef(cfg, conn, monkeypatch, kontekst, sposob):
+    """C322#3. Faktura ma już wpis KPiR, a kolumna 3 jest pusta (księgowanie przed numerem KSeF). Rozstrzygnięcie
+    „doszla” ma wpisać numer do kolumny 3 i zgłosić to (`uzupelniono_teraz`). Test wcześniej sprawdzał tylko
+    brak wpisu, więc stały wynik `brak_wpisu_kpir=True` w bramie przechodził. Liczby: netto 500,00 zł, kolumna 11
+    wpisu = 500.00, przed rozstrzygnięciem kolumna 3 pusta, po nim numer KSeF."""
+    from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0])
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 25),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługa testowa",
+        kwota_netto=Decimal("500.00"),
+        nip_pracodawcow=[],
+        zrodlo_id=faktura_id,
+    )
+    kolumna_3 = (
+        "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    assert conn.execute(kolumna_3, (faktura_id,)).fetchone()[0] is None
+
+    if sposob == "automatycznie":
+        with _klient_metadanych(
+            [
+                {
+                    "invoiceNumber": "FV/2026/1",
+                    "ksefNumber": _KSEF_NUMBER,
+                    "seller": {"nip": _NASZ_NIP},
+                }
+            ]
+        ) as klient:
+            wynik = uslugi_ksef.rozstrzygnij_probe(
+                cfg, conn, proba_id, http=klient, kontekst=kontekst
+            )
+    else:
+        wynik = uslugi_ksef.rozstrzygnij_probe_recznie(
+            cfg,
+            conn,
+            proba_id,
+            kontekst=kontekst,
+            doszla=True,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            nr_ksef=_KSEF_NUMBER,
+            potwierdzono=True,
+        )
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.uzupelniono_teraz is True
+    assert conn.execute(kolumna_3, (faktura_id,)).fetchone()[0] == _KSEF_NUMBER

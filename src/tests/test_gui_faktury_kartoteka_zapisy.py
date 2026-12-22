@@ -275,6 +275,8 @@ _WARTOSCI_SZABLONU = {
     "gtu": "",
     "tp": "nie",
     "usluga_budowlana": "nie",
+    "usluga_art19a_5pkt4": "nie",
+    "usluga_okresowa": "nie",
     "jst": "nie",
     "jst_nip": "",
     "jst_nazwa": "",
@@ -465,6 +467,22 @@ def test_szablon_zapisuje_gtu_tp_i_usluge_budowlana_z_formularza(
     qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
     # Te pola trafiają do szablonu, a z szablonu do każdego planu i rejestru VAT.
     assert _zapytanie(sciezka_bazy, "SELECT gtu, tp, usluga_budowlana FROM szablon_cykliczny") == [oczekiwane]
+
+
+def test_szablon_zapisuje_znaczniki_art19a_i_okresowej_z_formularza(qtbot, przygotuj, monkeypatch):
+    """Znaczniki usługi z art. 19a ust. 5 pkt 4 i usługi okresowej z okna trafiają do szablonu (1 = tak)."""
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.SzablonyCykliczneDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+
+    _formularz_zaakceptowany(
+        monkeypatch, {**_WARTOSCI_SZABLONU, "usluga_art19a_5pkt4": "tak", "usluga_okresowa": "tak"}
+    )
+    dialog._dodaj()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    assert _zapytanie(sciezka_bazy, "SELECT usluga_art19a_5pkt4, usluga_okresowa FROM szablon_cykliczny") == [(1, 1)]
 
 
 def _otworz_ponownie(qtbot, klasa, cfg, watek) -> None:

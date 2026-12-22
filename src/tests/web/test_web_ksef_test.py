@@ -119,7 +119,15 @@ def test_faktura_z_kreatora_przechodzi_xsd_i_wraca_z_numerem_ksef_test(
     assert status == "przyjeta" and nr_ksef, (numer, status, nr_ksef)
     walidacja = WalidatorXSD(XSD_DIR / "schemat_FA(3)_v1-0E.xsd").waliduj(cfg_workera.katalog_glowny / sciezka_xml)
     assert walidacja.ok, walidacja.bledy
-    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") >= 1
+    # R196#1: remanent początkowy też jest wierszem kpir_wpis, więc samo liczenie wierszy nie dowodzi
+    # wpisu z faktury. Sprawdzamy wpis tej faktury: przychód 100,00 zł (1 x 100,00, zwolnienie).
+    faktura_id = wiersz(ustawienia, "SELECT id FROM faktura_sprzedazy")[0]
+    wpis = wiersz(
+        ustawienia,
+        "SELECT zrodlo_typ, zrodlo_id, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'",
+    )
+    assert wpis[:2] == ("faktura_sprzedazy", faktura_id), wpis
+    assert Decimal(str(wpis[2])) == Decimal("100.00")
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja LIKE 'faktura_%'") >= 1
 
     token = odp.text.split("/zadania/")[1].split('"')[0]

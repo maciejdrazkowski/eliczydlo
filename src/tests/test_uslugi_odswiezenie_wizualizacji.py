@@ -483,6 +483,47 @@ def test_rozstrzygniecie_nie_doszla_nie_odswieza_niczego(cfg, conn, monkeypatch,
     assert wywolania == []
 
 
+_NR_KSEF_RECZNY = "1122003017-20260825-0123AB-4567CD-EF"
+
+
+def test_reczne_rozstrzygniecie_doszla_odswieza_pdf_numerem_ksef(cfg, conn, monkeypatch, kontekst):
+    """Droga ręczna (`rozstrzygnij_probe_recznie`) ma własne wywołanie odświeżenia PDF, niezależne
+    od `rozstrzygnij_probe`. Bez tego wywołania PDF po ręcznym uznaniu za wysłaną nie dostaje numeru
+    KSeF. Test sprawdza numer przekazany do generacji i ścieżkę zapisaną w bazie."""
+    wywolania = _podmien_generuj_pdf_spy(monkeypatch)
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    conn.row_factory = sqlite3.Row
+    faktura_id = int(
+        conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()["faktura_id"]
+    )
+    assert conn.execute(
+        "SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()["sciezka_pdf"] is None
+
+    wynik = uslugi_ksef.rozstrzygnij_probe_recznie(
+        cfg,
+        conn,
+        proba_id,
+        kontekst=kontekst,
+        doszla=True,
+        uzasadnienie="Numer odczytany w aplikacji KSeF.",
+        nr_ksef=_NR_KSEF_RECZNY,
+        potwierdzono=True,
+    )
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.wizualizacja.zapisano is True
+    assert wynik.wizualizacja.powod_odmowy is None
+    assert wywolania[-1]["nr_ksef"] == _NR_KSEF_RECZNY
+
+    wiersz = conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    assert wiersz["sciezka_pdf"] == str(wynik.wizualizacja.sciezka)
+    assert wynik.wizualizacja.sciezka.is_file()
+    assert wynik.wizualizacja.sciezka.stat().st_size > 0
+
+
+
 # ---------------------------------------------------------------------------
 # 4. dokoncz_ksiegowanie dla faktury bez PDF-u (tryb awarii nr 2).
 # ---------------------------------------------------------------------------

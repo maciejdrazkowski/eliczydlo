@@ -282,3 +282,13 @@ def test_zapis_niepelny_po_wysylce_blokuje_ponowne_wyslanie(qtbot, watek_gotowy,
             "Rejestr VAT zapisany, PDF korekty nie powstał.",
         )
     ]
+
+
+def test_placeholder_terminu_mowi_kiedy_termin_jest_wymagany(qtbot, watek_gotowy):
+    """Termin korekty w oknie: w księgach spółki przy FV i ROZ, a przy art. 19a ust. 5 pkt 4 także w JDG
+    (ten sam warunek co w `_polecenie_faktury_koryguj` i w `ksiegi_dokumenty`)."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    assert ekran._termin.placeholderText() == (
+        "RRRR-MM-DD (FV i ROZ w księgach spółki; FV i ROZ z art. 19a także w JDG)"
+    )

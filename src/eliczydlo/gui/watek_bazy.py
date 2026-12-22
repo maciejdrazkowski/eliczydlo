@@ -47,8 +47,14 @@ _ZATRZYMAJ = object()
 Polecenie = Callable[..., Any]
 
 
+class ElementKolejki:
+    """Wspólna baza tego, co wątek wkłada do swojej kolejki: zlecenie `_Zadanie` i zlecenia wewnętrzne
+    wątku zdalnego (`gui.watek_zdalny`). Kolejka przyjmuje tylko te typy, żeby `_wloz` nie przyjmował
+    dowolnego obiektu."""
+
+
 @dataclass(frozen=True)
-class _Zadanie:
+class _Zadanie(ElementKolejki):
     id: object
     polecenie: Polecenie
     args: tuple
@@ -203,7 +209,7 @@ class WatekBazy(QThread):
         nie ma kopii, więc `None`; okno zdalne go nadpisuje."""
         return None
 
-    def _wloz(self, zadanie: _Zadanie) -> None:
+    def _wloz(self, zadanie: ElementKolejki) -> None:
         """Wkłada zadanie do kolejki i liczy je jako w toku, aż `run` skończy je obsłużyć."""
         with self._licznik:
             self._zadan_w_toku += 1

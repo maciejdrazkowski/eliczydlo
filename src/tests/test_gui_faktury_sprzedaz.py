@@ -436,6 +436,8 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     # Znacznik usługi budowlanej decyduje o miesiącu, w którym
     # faktura trafi do JPK_V7M. Zaznaczony tutaj, bo tylko ta ścieżka
     # przechodzi cały kreator — a bez niej wiedzielibyśmy jedynie, że
@@ -535,6 +537,8 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -604,6 +608,8 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -680,6 +686,8 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa dla pracodawcy", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
         dialog._przycisk_wystaw.click()
