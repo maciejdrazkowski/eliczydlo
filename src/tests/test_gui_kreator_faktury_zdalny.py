@@ -415,3 +415,74 @@ def test_faktura_w_ksef_z_niedokonczonym_ksiegowaniem_nie_pokazuje_sukcesu(qtbot
     assert dialog.komunikaty_testu == [], "bez ostrzeżenia o zapisie nie ma sukcesu"
     assert len(ostrzezenia) == 1
     assert "NIE WYSTAWIAJ" in ostrzezenia[0] and "Dokończ księgowanie" in ostrzezenia[0]
+
+
+def _szpieg_command_id(watek, monkeypatch) -> list:
+    """Zapisuje `command_id` każdego zapisu faktury, jaki kreator przekazuje do łącza."""
+    widziane: list = []
+    oryginal = watek.lacze.wykonaj
+
+    def szpieg(*args, **kwargs):
+        if args[1] == "wystaw_fakture_z_formularza":
+            widziane.append(kwargs.get("command_id"))
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(watek.lacze, "wykonaj", szpieg)
+    return widziane
+
+
+def test_ponowienie_po_brak_idzie_z_tym_samym_command_id(qtbot, kreator, pomost_zadan, monkeypatch):
+    """Serwer odpowiedział `brak` (faktury nie ma w dzienniku), więc ponowienie idzie z tym samym
+    `command_id`: gdyby pierwsza próba jednak dotarła, serwer odmówi drugiego wykonania zamiast zdublować fakturę."""
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    command_id = dialog._nierozstrzygniete.command_id
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+    assert dialog._ponow_command_id == command_id
+
+    widziane = _szpieg_command_id(watek, monkeypatch)
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+    # Ręcznie: jeden zapis po odpowiedzi `brak`, z id tej samej próby.
+    assert widziane == [command_id]
+
+
+def test_nieudane_ponowienie_po_brak_zachowuje_command_id(qtbot, kreator, pomost_zadan, zapadka_okien_bledu, monkeypatch):
+    """Ponowienie po `brak` odpada zwykłym błędem, zanim serwer cokolwiek wykona (przed zapisem). Kolejna
+    próba nadal idzie z tym samym `command_id`, a nie z nowym UUID. Przed poprawką id był zużyty przy
+    pierwszym ponowieniu i trzecia próba szła z nowym, co przy wykonanym poleceniu zdublowałoby fakturę."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    command_id = dialog._nierozstrzygniete.command_id
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    def odrzuc_raz_przed_zapisem():
+        watek.lacze.przed_zapisem = None
+        raise NieprawidloweDaneError("Test: serwer odrzuca ponowienie przed zapisem.")
+
+    watek.lacze.przed_zapisem = odrzuc_raz_przed_zapisem
+    widziane = _szpieg_command_id(watek, monkeypatch)
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    qtbot.waitUntil(lambda: dialog._przycisk_wystaw.isEnabled(), timeout=5000)
+    assert dialog._ponow_command_id == command_id
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+    # Ręcznie: pierwsza próba po `brak` odpadła przed zapisem, druga dostaje to samo id.
+    assert widziane == [command_id, command_id]

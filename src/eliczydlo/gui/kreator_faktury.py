@@ -538,6 +538,8 @@ class KreatorFakturyDialog(QDialog):
         #: potwierdzi, że polecenia nie wykonał.
         self._nierozstrzygniete: WynikNierozstrzygniety | None = None
         #: Identyfikator polecenia, które serwer na pewno nie wykonał (`brak`): ponowienie idzie z nim, nie z nowym UUID.
+        #: Zostaje przez kolejne próby, a znika dopiero, gdy polecenie zostało wykonane (odmowa KSeF) albo odmowa
+        #: 9a: wtedy kolejna wysyłka jest nowym zleceniem.
         self._ponow_command_id: str | None = None
 
         pasek_akcji = QHBoxLayout()
@@ -1002,15 +1004,15 @@ class KreatorFakturyDialog(QDialog):
                 return
             zlecenie = zlecenie_lokalne
         self._ostatnia_wysylka = zlecenie
-        command_id, self._ponow_command_id = self._ponow_command_id, None
-        self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a, command_id=command_id)
+        # Nie zużywamy id przy wysyłce: nieudana próba mogła mimo to dotrzeć do serwera, a nowy id zdubluje fakturę.
+        self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a, command_id=self._ponow_command_id)
 
     def _wyslij_ostatnia(self, *, potwierdzono_9a: bool, command_id: str | None = None) -> None:
         """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę.
-        `command_id` nie należy do zlecenia: niesie go tylko ponowienie po `brak`, a ponowienie
-        po modalu 9a dostaje nowy, bo poprzedni serwer już zużył na odmowę."""
+        `command_id` nie należy do zlecenia: niesie go ponowienie po `brak` (i kolejne próby tej wysyłki),
+        a ponowienie po modalu 9a dostaje nowy, bo poprzedni serwer już zużył na odmowę."""
         zlecenie = self._ostatnia_wysylka
         assert zlecenie is not None
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
@@ -1574,6 +1576,10 @@ class KreatorFakturyDialog(QDialog):
             self._ustaw_nierozstrzygniete(wyjatek)
             return
 
+        if isinstance(wyjatek, FakturaOdrzuconaError):
+            # KSeF odrzucił fakturę, a polecenie jest wykonane: poprawiona faktura to nowe zlecenie, więc nowy id.
+            self._ponow_command_id = None
+
         if isinstance(wyjatek, httpx.TransportError):
             self._ustaw_ksef_niedostepny(
                 "Połączenie z KSeF zerwane w trakcie wysyłki — NIE WIADOMO, czy "
@@ -1589,6 +1595,7 @@ class KreatorFakturyDialog(QDialog):
         if isinstance(wyjatek, PodatkiError) and wyjatek.kod == "podatki.ryzyko_utraty_liniowego":
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
+                self._ponow_command_id = None
                 self._wyslij_ostatnia(potwierdzono_9a=True)
             return
 
