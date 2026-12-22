@@ -568,19 +568,39 @@ def test_podsumowanie_dosylki_pokazuje_pominiete_faktury():
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu), a błąd da się poprawić,
-    dopóki faktura czeka na dosyłkę. Strona zapisuje 'prod' i wpis idzie do dziennika."""
+    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu). Zmiana na 'prod' wymaga potwierdzenia:
+    bez napisu strona odmawia 400 i pokazuje stare i nowe środowisko, nic nie zapisuje. Z napisem zapis idzie
+    i wpis idzie do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+
+    bez_napisu = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+    )
+    assert bez_napisu.status_code == 400
+    assert "stare test, nowe prod" in tekst_widoczny(bez_napisu.text)
+    assert f"ZMIEN ŚRODOWISKO {numer} Z test NA prod" in tekst_widoczny(bez_napisu.text)
+    assert wiersze(
+        baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("test",)]
 
     odp = klient.post(
         f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod",
+            "potwierdzenie": f"ZMIEN ŚRODOWISKO {numer} Z test NA prod",
+        },
     )
     assert odp.status_code == 200
     assert "zapisano środowisko prod" in tekst_widoczny(odp.text)
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("prod",)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'",
+    ) == [(1,)]
 
 
 def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_sesji, ustawienia, baza_ksiegowa):

@@ -20,6 +20,8 @@ odtworzyć bez najpierw zamykania pierwszej."""
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -33,6 +35,9 @@ from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 _KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-A1"
+#: XML zasianej faktury i jego skrót: KSeF w metadanych podaje ten sam skrót, więc rozstrzygnięcie uznaje fakturę.
+_XML_ZASIEWU = b"<Faktura>test rozstrzygania CLI</Faktura>"
+_SKROT_XML_ZASIEWU = base64.b64encode(hashlib.sha256(_XML_ZASIEWU).digest()).decode("ascii")
 
 
 class _SesjaMock:
@@ -109,6 +114,9 @@ def _zasiej_probe(
     )
     assert kursor2.lastrowid is not None
     proba_id = kursor2.lastrowid
+    sciezka_xml = repo / "dane" / f"faktura-{faktura_id}.xml"
+    sciezka_xml.write_bytes(_XML_ZASIEWU)
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka_xml), faktura_id))
     conn.commit()
     conn.close()
     return faktura_id, proba_id
@@ -191,6 +199,7 @@ def test_rozstrzygnij_doszla(repo, capsys, monkeypatch):
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": _KSEF_NUMBER,
                 "seller": {"nip": NIP_TESTOWY},
+                "invoiceHash": _SKROT_XML_ZASIEWU,
             }
         ],
     )
