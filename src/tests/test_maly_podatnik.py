@@ -25,6 +25,7 @@ from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import maly_podatnik as uslugi_maly
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _DZIEN_KURSU_2027 = date(2026, 10, 1)
 
@@ -319,11 +320,16 @@ def test_faktura_do_paragonu_nie_liczy_sie_w_limicie_drugi_raz(conn):
         "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '8000000.00', "
         "'6504065.04', '1495934.96', '6504065.04', '1495934.96')"
     )
+    # Rejestr sprzedaży wskazuje prawdziwą fakturę (klucz obcy NOT NULL), a FP to jej wiersz z typem FP.
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-05-20", pozycje=(("23", "406504.07", "93495.93"),)
+    )
     conn.execute(
         "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
         "dowod_sprzedazy, data_wystawienia, k_19, k_20, typ_dokumentu) "
-        "VALUES ('2026-05', 1, 'BRAK', 'Osoba prywatna', 'FP/2026/1', '2026-05-20', "
-        "'406504.07', '93495.93', 'FP')"
+        "VALUES ('2026-05', ?, 'BRAK', 'Osoba prywatna', 'FV/2026/1', '2026-05-20', "
+        "'406504.07', '93495.93', 'FP')",
+        (faktura_id,),
     )
     assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("8000000.00")
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
