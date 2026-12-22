@@ -242,6 +242,7 @@ MAPA: dict[str, Wpis] = {
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
+    "zapisz_remanent_miesieczny": Wpis("remanenty", "4"),
     "zapisz_zakonczenie_dzialalnosci": Wpis("remanenty", "4"),
     "zapisz_spis_zakonczenia": Wpis("remanenty", "4"),
     "zapisz_przeksztalcenia": Wpis("remanenty", "4"),

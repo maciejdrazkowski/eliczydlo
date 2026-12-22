@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
@@ -303,13 +304,15 @@ def dochod_podstawy_skladki(
         )
         skladki = zaplacone - zaplacone_poprzednio
         zaplacone_poprzednio = zaplacone
+        # Art. 81 ust. 2c pkt 5 ustawy o świadczeniach: do dochodu miesiąca wchodzi różnica remanentowa
+        # z art. 24 ust. 2 ustawy o PIT (remanent na koniec miesiąca albo roczny na 31.12).
         narastajaco += obliczenia.dochod(
             _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
             _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
             Decimal("0"),
             Decimal("0"),
             skladki,
-        )
+        ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, m)
         dochod = max(Decimal("0"), narastajaco - suma_dochodow)
         suma_dochodow += dochod
     return dochod
@@ -822,9 +825,11 @@ def wylicz_narastajaco(
             conn, rok=rok_efektywny, do_miesiaca=miesiac
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
+        # Art. 44 ust. 2 ustawy o PIT: w miesiącu zapisanego remanentu dochód to art. 24 ust. 2, czyli
+        # z różnicą remanentową. Miesiąc bez stanu daje zero i wynik jak przed tą korektą.
         dochod_miesiac = obliczenia.dochod(
             przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
-        )
+        ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, miesiac)
         # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
         # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
         # dwóch różnych kwot składki. Stawka zdrowotna zależy od formy

@@ -561,6 +561,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_okres",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
+    "zapisz_remanent_miesieczny",
     "zapisz_decyzje_podatku_lokalnego",
     "policz_zaliczki_wspolnikow",
     "cofnij_zaliczki_wspolnikow",

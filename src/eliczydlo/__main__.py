@@ -7850,6 +7850,49 @@ def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
+    """Zapis remanentu na koniec miesiąca albo, bez --miesiac, wypis zapisanych za rok.
+
+    Ta sama usługa co okno i strona (`uslugi.kpir.zapisz_remanent_miesieczny`). Odmowy idą z kodem
+    domeny, bez zgadywania."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.miesiac is None:
+            if args.wartosc is not None:
+                print("BŁĄD: --wartosc podaje się razem z --miesiac.")
+                return 1
+            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, args.rok):
+                print(f"  {miesiac}: {wartosc} zł")
+            return 0
+        if args.wartosc is None:
+            print("BŁĄD: podaj --wartosc (wartość spisu w zł).")
+            return 1
+        try:
+            wartosc = parsuj_kwote(args.wartosc)
+        except NieprawidloweDaneError as e:
+            print(f"BŁĄD: --wartosc: {e}")
+            return 1
+        try:
+            remanent_id = uslugi_kpir.zapisz_remanent_miesieczny(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "kpir remanent miesięczny"),
+                miesiac=args.miesiac,
+                wartosc=wartosc,
+            )
+        except KpirError as e:
+            print(f"BŁĄD: {e}")
+            return 1
+        print(f"Remanent na koniec {args.miesiac} zapisany (id {remanent_id}), {wartosc} zł.")
+        return 0
+    finally:
+        conn.close()
+
+
 def _polecenie_kpir_remanent_koncowy(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -16229,6 +16272,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kpir_parser = subparsers.add_parser("kpir", help="księga przychodów i rozchodów")
     kpir_sub = kpir_parser.add_subparsers(dest="kpir_polecenie")
 
+    remanent_miesieczny_parser = kpir_sub.add_parser(
+        "remanent-miesieczny",
+        help="zapisz remanent na koniec miesiąca (art. 44 ust. 2 PIT) albo wypisz zapisane za --rok",
+    )
+    remanent_miesieczny_parser.add_argument("--rok", type=int, required=True)
+    remanent_miesieczny_parser.add_argument(
+        "--miesiac", default=None, metavar="RRRR-MM", help="miesiąc, na którego koniec zapisujesz stan"
+    )
+    remanent_miesieczny_parser.add_argument(
+        "--wartosc", default=None, help="wartość spisu z natury na koniec miesiąca w zł (z --miesiac)"
+    )
     remanent_parser = kpir_sub.add_parser(
         "remanent", help="zapisz remanent początkowy jako pozycję 1 księgi"
     )
@@ -23263,6 +23317,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_kpir_status(args)
         if args.kpir_polecenie == "remanent-koncowy":
             return _polecenie_kpir_remanent_koncowy(args)
+        if args.kpir_polecenie == "remanent-miesieczny":
+            return _polecenie_kpir_remanent_miesieczny(args)
         if args.kpir_polecenie == "zamknij-rok":
             return _polecenie_kpir_zamknij_rok(args)
         if args.kpir_polecenie == "wydruk":

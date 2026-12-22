@@ -424,6 +424,40 @@ def zapisz(
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis), status=kod)
 
 
+@router.post("/remanenty/miesieczny")
+def zapisz_miesieczny(
+    request: Request,
+    rok: str = Form(""),
+    miesiac: str = Form(""),
+    wartosc: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Remanent na koniec miesiąca (art. 44 ust. 2 PIT): ta sama usługa co CLI i okno. Odmowy
+    domeny (zamknięty miesiąc, grudzień, brak początkowego, drugi zapis) wracają jako 400 z komunikatem."""
+    from eliczydlo.bledy import KpirError
+
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, "ZAPISZ REMANENT MIESIECZNY")
+        miesiac = miesiac.strip()
+        try:
+            polecenia.zapisz_remanent_miesieczny(
+                kon.cfg,
+                kon.conn,
+                miesiac,
+                wartosc,
+                kontekst=kon.kontekst(f"strona: remanent miesięczny {miesiac}"),
+            )
+        except (KpirError, NieprawidloweDaneError) as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        return _strona(
+            request,
+            kon,
+            "remanenty/strona.html",
+            _widok(kon, rok_i, wynik=f"Remanent na koniec {miesiac} zapisany."),
+        )
+
+
 @router.post("/remanenty/zakonczenie/data")
 def zakonczenie_data(
     request: Request,

@@ -1476,6 +1476,32 @@ def zapisz_remanent_koncowy_i_eksportuj(
         )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        return kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+
+
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+
+
 def sprawdz_ciaglosc_remanentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> kpir_model.CiaglaoscRemanentow:
