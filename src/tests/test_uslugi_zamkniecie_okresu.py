@@ -307,3 +307,85 @@ def test_zamkniecie_okresu_przed_jego_koncem_odmawia(spolka, monkeypatch):
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 1))
     _zamknij_okres_2026(spolka)
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+
+
+def _faktura_sprzedazy_bez_dekretu(conn: sqlite3.Connection) -> None:
+    """Wysłana faktura sprzedaży z 10.08.2026 (1000,00 zł netto), której żaden dekret nie zaksięgował."""
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES ('FV/2026/1', 2026, 1, '2026-08-10', '2026-08-10', ?, '1111111111',
+                  'Gmina Testowa', 'vat', '1000.00', '230.00', '1230.00', 'przyjeta', 'online',
+                  '20_BIEZACE/2026/sprzedaz/FV_2026_1.xml')
+        """,
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+
+
+def _srodek_ze_stawka_bilansowa(conn: sqlite3.Connection) -> int:
+    """Serwer 12 000,00 zł, przyjęty 15.01.2026, stawka 20% podatkowa i bilansowa.
+
+    Rata 12 000 x 20% / 12 = 200,00 zł za każdy miesiąc od lutego 2026 (60 rat w planie)."""
+    cur = conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
+        "stawka_amortyzacji_roczna, rodzaj_skladnika, metoda_amortyzacji) "
+        "VALUES ('Serwer', '491', '2026-01-15', '12000.00', '0.20', 'srodek_trwaly', 'liniowa')"
+    )
+    conn.commit()
+    srodek_id = int(cur.lastrowid or 0)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+    return srodek_id
+
+
+def test_zamkniecie_odmawia_gdy_faktura_okresu_nie_ma_dekretu(spolka, monkeypatch):
+    """Okres ma się zamknąć, a faktura sprzedaży z 2026 nie ma dekretu: program odmawia.
+
+    Bez tej odmowy przychód 1000,00 zł netto nie da się już zaksięgować w 2026 roku, a bilans i CIT
+    by go nie zobaczyły. Odmowa pada przed pieczęcią, więc okres zostaje otwarty."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 1))
+    _faktura_sprzedazy_bez_dekretu(spolka.conn)
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_niezaksiegowane"
+    assert "FV/2026/1" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_zamkniecie_odmawia_gdy_rata_bilansowa_nie_jest_zaksiegowana(spolka, monkeypatch):
+    """Brakująca rata bilansowa blokuje zamknięcie: po pieczęci nie da się jej już wpisać.
+
+    Liczba ręcznie: 12 000 x 20% / 12 = 200,00 zł miesięcznie, a od lutego do grudnia 2026 to 11 rat,
+    czyli 2 200,00 zł. Żadna nie jest zaksięgowana, więc okres się nie zamyka."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 1))
+    _srodek_ze_stawka_bilansowa(spolka.conn)
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_brak_raty_amortyzacji"
+    assert "2026-02" in str(blad.value)
+    assert "2026-12" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_zamkniecie_przechodzi_po_zaksiegowaniu_wszystkich_rat(spolka, monkeypatch):
+    """Ten sam składnik po zaksięgowaniu rat lutego-grudnia 2026 (11 x 200,00 zł) zamyka okres."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 1))
+    srodek_id = _srodek_ze_stawka_bilansowa(spolka.conn)
+    for numer in range(2, 13):
+        miesiac = f"2026-{numer:02d}"
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            spolka.conn,
+            kontekst=kontekst_testowy(f"odpis {miesiac}"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=miesiac,
+        )
+    _zamknij_okres_2026(spolka)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
