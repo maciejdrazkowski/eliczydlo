@@ -50,7 +50,8 @@ Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
 * ujemna suma kontrahenta (zmniejszenie idzie VAT-UEK za okres pierwotny);
 * korekta bez złożonej informacji za okres pierwotny;
 * odnotowanie złożenia skrótem, którego plik nie wyszedł z programu;
-* korekta, której korzeń nie ma wiersza w rejestrze.
+* korekta, której korzeń nie ma wiersza w rejestrze;
+* korekta VAT-UEK pozycji call-off (grupa 4): program jej nie robi, składa się ją poza programem.
 
 ## Termin
 
