@@ -120,7 +120,7 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
 def test_odmowa_domkniecia_bez_okresu_zwalnia_token_i_ten_sam_formularz_sie_domyka(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
 ):
-    # Społka bez otwartego okresu obrotowego: domknięcie odmawia przed zapisem i zwalnia token. Ten sam formularz
+    # Spółka bez otwartego okresu obrotowego: domknięcie odmawia przed zapisem i zwalnia token. Ten sam formularz
     # (ten sam miesiąc, ta sama fraza, ten sam token) ma się domknąć po otwarciu okresu, a nie oddać zapamiętaną odmowę.
     przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
 

@@ -224,8 +224,8 @@ def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zega
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     odp = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
     assert odp.status_code == 200, odp.text
-    # Komunikat z 4d5592f56: dokument dostaje datę roku, więc trafia na listę roku.
-    assert "wpisano do rejestru dokumentów z datą roku" in odp.text
+    # Komunikat podaje datę dokumentu z formularza, bo to ona wyznacza rok listy załączników.
+    assert f"wszedł do rejestru dokumentów z datą {ROK}-03-15" in odp.text
     pliki = _pliki(ustawienia)
     assert len(pliki) == 1 and pliki[0].name.endswith("-zestawienie 2026.pdf")
     assert pliki[0].read_bytes() == PDF  # bajt w bajt, nic nie zmieniono w drodze

@@ -1547,7 +1547,7 @@ def cofnij_wycene_zobowiazania(
 ) -> ksiegi_wycena.Wycena:
     """Cofa wycenę stornem (`ksiegi wycena cofnij`): kasuje wpisy ewidencji CIT obu dekretów, potem
     wiersz wyceny i storno dekretów, w jednej transakcji."""
-    with operacja(conn, kontekst):
+    with operacja(conn, kontekst), transakcja(conn):
         w = ksiegi_wycena.wycena_po_id(conn, wycena_id)
         for dekret_id in (w.dekret_wyceny_id, w.dekret_odwrocenia_id):
             if dekret_id is None:

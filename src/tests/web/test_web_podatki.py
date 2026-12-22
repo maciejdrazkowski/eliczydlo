@@ -365,32 +365,31 @@ def test_odmowa_wplaty_zwalnia_token_i_poprawiona_kwota_sie_zapisuje(klient, csr
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
 
 
-def test_usuniecie_nieistniejacej_wplaty_zwalnia_token_i_poprawka_usuwa_wplate(klient, csrf_sesji, baza_ksiegowa):
-    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
-    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
-    token = TOKEN + "u2"
-    brak = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": "99999"})
+def test_usuniecie_nieistniejacej_wplaty_zwalnia_token_i_to_samo_wyslanie_usuwa_wplate(klient, csrf_sesji, baza_ksiegowa):
+    """Numer wpłaty jest w kluczu operacji, więc oba wysłania mają ten sam numer i ten sam token: najpierw wpłaty nr 1
+    nie ma, potem jest. Bez zwolnienia tokenu drugie wysłanie oddałoby zapamiętaną odmowę."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "u2", "id_wplaty": "1"}
+    brak = klient.post("/podatki/wplata/usun", data=dane)
     assert "Usunięto wpłatę" not in brak.text
-    odp = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": str(id_wplaty)})
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT id FROM wplata") == [(1,)]
+    odp = klient.post("/podatki/wplata/usun", data=dane)
     assert "Usunięto wpłatę" in odp.text, odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
 
 
-def test_okres_nieistniejacej_wplaty_zwalnia_token_i_poprawka_dochodzi_do_uslugi(klient, csrf_sesji, baza_ksiegowa):
-    """Po odmowie poprawiony numer wpłaty z tym samym tokenem dochodzi do usługi. Usługa odmawia z innego powodu
-    (JDG ma zaliczkę PIT, a okres wskazuje się tylko dla CIT), a nie z blokady tokenu."""
-    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
-    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
-    token = TOKEN + "o2"
-    brak = klient.post(
-        "/podatki/wplata/okres",
-        data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": "99999", "okres_obrotowy": "1"},
-    )
+def test_okres_nieistniejacej_wplaty_zwalnia_token_i_to_samo_wyslanie_dochodzi_do_uslugi(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """Oba wysłania mają ten sam numer wpłaty i ten sam token: najpierw wpłaty nr 1 nie ma, potem jest. Drugie dochodzi
+    do usługi, która odmawia z innego powodu (JDG ma zaliczkę PIT, a okres wskazuje się tylko dla CIT). Bez zwolnienia
+    tokenu wróciłaby zapamiętana odmowa „Nie ma wpłaty”."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "o2", "id_wplaty": "1", "okres_obrotowy": "1"}
+    brak = klient.post("/podatki/wplata/okres", data=dane)
     assert "Nie ma wpłaty" in brak.text, brak.text
-    odp = klient.post(
-        "/podatki/wplata/okres",
-        data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": str(id_wplaty), "okres_obrotowy": "1"},
-    )
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT id FROM wplata") == [(1,)]
+    odp = klient.post("/podatki/wplata/okres", data=dane)
     assert "tylko przy zaliczce CIT" in odp.text, odp.text
     assert wiersze(baza_ksiegowa, "SELECT okres_obrotowy_id FROM wplata") == [(None,)]
 

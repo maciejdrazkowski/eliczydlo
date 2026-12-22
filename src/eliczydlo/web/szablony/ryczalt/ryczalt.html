@@ -6,7 +6,7 @@
 <section aria-labelledby="naglowek-przychod">
   <div class="karta-naglowek"><h2 id="naglowek-przychod">Dopisz przychód</h2></div>
   <p class="przytlumiony">Stawka zapisuje się przy wpisie, według rejestru reguł na dzień uzyskania przychodu. Punkt, którego program nie przyjmuje, zostaje odrzucony z przepisem.</p>
-  {% if wynik_przychodu %}{{ komunikat("blad" if wynik_przychodu.blad else "ok", wynik_przychodu.tekst) }}{% if wynik_przychodu.powtorka %}{{ nota_powtorki() }}{% endif %}{% endif %}
+  {% if wynik_przychodu %}{{ komunikat("blad" if wynik_przychodu.blad else "ok", wynik_przychodu.tekst) }}{% if wynik_przychodu.powtorka and not wynik_przychodu.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/przychod">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_przychod }}">
@@ -46,7 +46,7 @@
 <section aria-labelledby="naglowek-korekta">
   <div class="karta-naglowek"><h2 id="naglowek-korekta">Skoryguj wpis</h2></div>
   <p class="przytlumiony">Korekta to osobny wiersz z kwotą ujemną, wskazujący wpis z kolumny „Nr”. Wpis pierwotny nie zmienia się. Suma korekt nie może przekroczyć kwoty wpisu, a korekty korekty nie ma.</p>
-  {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% if wynik_korekty.powtorka %}{{ nota_powtorki() }}{% endif %}{% endif %}
+  {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% if wynik_korekty.powtorka and not wynik_korekty.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/korekta">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
@@ -67,7 +67,7 @@
 <section aria-labelledby="naglowek-najem">
   <div class="karta-naglowek"><h2 id="naglowek-najem">Cecha najmu wpisu punktu 4</h2></div>
   <p class="przytlumiony">Wpis punktu 4 sprzed migracji 0252 nie ma cechy najmu prywatnego, a bez niej program nie liczy zaliczki, składki zdrowotnej ani DRA. Podaj nr z kolumny „Nr” i odpowiedź: program nie zgaduje.</p>
-  {% if wynik_najem %}{{ komunikat("blad" if wynik_najem.blad else "ok", wynik_najem.tekst) }}{% if wynik_najem.powtorka %}{{ nota_powtorki() }}{% endif %}{% endif %}
+  {% if wynik_najem %}{{ komunikat("blad" if wynik_najem.blad else "ok", wynik_najem.tekst) }}{% if wynik_najem.powtorka and not wynik_najem.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/najem">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_najem }}">
@@ -86,7 +86,7 @@
 <section aria-labelledby="naglowek-kontrahent">
   <div class="karta-naglowek"><h2 id="naglowek-kontrahent">Dane kontrahenta wpisu (JPK_EWP, kolumny 5-7)</h2></div>
   <p class="przytlumiony">Wpis z 2026 r. bez tych danych nie wchodzi do JPK_EWP. Podaj kod kraju i identyfikator kontrahenta, numer KSeF tylko dla faktury w KSeF, albo zaznacz dowód bez kontrahenta: program nie zgaduje.</p>
-  {% if wynik_kontrahenta %}{{ komunikat("blad" if wynik_kontrahenta.blad else "ok", wynik_kontrahenta.tekst) }}{% if wynik_kontrahenta.powtorka %}{{ nota_powtorki() }}{% endif %}{% endif %}
+  {% if wynik_kontrahenta %}{{ komunikat("blad" if wynik_kontrahenta.blad else "ok", wynik_kontrahenta.tekst) }}{% if wynik_kontrahenta.powtorka and not wynik_kontrahenta.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/kontrahent">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kontrahent }}">
