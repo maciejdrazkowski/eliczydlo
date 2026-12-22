@@ -8,6 +8,8 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
@@ -190,6 +192,7 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
             "okres_do": "2026-11-10",
             "przyczyna": "brak",
             "czas_pracy": czas_pracy_tak("2026-11"),
+            "dni_u_innych": "0",
         },
     )
     assert "Dopisano nieobecność" in odp.text, odp.text
@@ -197,7 +200,7 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "place", "lista", "nieobecnosc", "--lista", str(lista_id), "--umowa", str(jan),
         "--rodzaj", "choroba", "--od", "2026-11-01", "--do", "2026-11-10", "--przyczyna", "brak",
-        "--czas-pracy", czas_pracy_tak("2026-11"),
+        "--czas-pracy", czas_pracy_tak("2026-11"), "--dni-u-innych", "0",
     )
     assert kod == 0, wyjscie
 
@@ -405,11 +408,39 @@ def test_zaksieguj_robocza_lista_to_odmowa_bez_dekretu_i_wpisu(klient, konto, cs
     )
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "jest robocza" in odp.text, odp.text
     assert wiersze(
         ustawienia,
         "SELECT dekret_id, kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
         (lista_id,),
     ) == [(None, None, None)]
+
+
+@pokrywa_mutacje("zaksieguj_liste_plac")
+def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto, csrf_sesji, ustawienia):
+    """Udane księgowanie ze strony w torze KPiR (`forma_prawna` = jdg). Pracownik 6000,00 z wypłatą 2026-12-10
+    mieści się w terminie, więc wpis idzie na miesiąc należności (art. 22 ust. 6ba u.p.d.o.f.), z datą
+    2026-11-30. Kol. 14 to brutto pozycji: 6000,00, bez liczenia. Zły argument adaptera nie zapisałby tego wiersza."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(
+        f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
+    )
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+
+    odp = klient.post(
+        f"{URL}/zaksieguj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zk", "lista_id": str(lista_id)},
+    )
+
+    assert "Zaksięgowano listę płac" in odp.text, odp.text
+    assert "komunikat-blad" not in odp.text
+    wpisy = wiersze(
+        ustawienia,
+        "SELECT k.data_zdarzenia, k.kol14_wynagrodzenia FROM lista_plac AS l "
+        "JOIN kpir_wpis AS k ON k.id = l.kpir_wpis_pracownikow_id WHERE l.id = ?",
+        (lista_id,),
+    )
+    assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
 
 
 def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
@@ -505,3 +536,63 @@ def test_pole_dni_przepracowane_idzie_do_uslugi(klient, konto, csrf_sesji, ustaw
                    brutto="2650,00", dni_przepracowane="16")
     assert "Dodano pozycję" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT dni_przepracowane FROM pozycja_listy_plac") == [(16,)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
+    """Odmowa usługi przed zapisem zwalnia token: poprawiony formularz z tym samym tokenem dodaje pozycję.
+    Bez tego ta sama wysyłka dostaje starą odmowę. Kwota jak w test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi:
+    6000,00 − 822,60 − 465,97 − 291,00 = 4420,43."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odmowa = _pozycja(klient, csrf_sesji, TOKEN + "q", lista_id, _id_umowy(ustawienia), godziny="90")
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(0,)]
+
+    poprawka = _pozycja(klient, csrf_sesji, TOKEN + "q", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in poprawka.text, poprawka.text
+    assert wiersze(ustawienia, "SELECT netto FROM pozycja_listy_plac") == [("4420.43",)]
+
+
+def test_udana_pozycja_przeladowuje_widok_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh): formularz dostaje nowy token,
+    a kolejne wysłanie z innymi danymi jest nowym zapisem, nie powtórką pierwszego."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "h", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+def test_pozycja_na_starszej_liscie_odsyla_do_niej_a_nie_do_najnowszej(klient, konto, csrf_sesji, ustawienia):
+    """Lista A jest starsza, B nowsza (inny miesiąc). Po pozycji na A link „Odśwież widok” wskazuje A.
+    Bez `?lista=` widok pokazałby B, a „Zatwierdź” zatwierdziłby niepełną B."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_a = _utworz(klient, csrf_sesji, TOKEN + "a", ustawienia)
+    utworz_b = klient.post(
+        f"{URL}/utworz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "b",
+            "miesiac": "2026-12",
+            "data_wyplaty": "2027-01-10",
+            "numer": "12/2026",
+            "nieobecnosci": "brak",
+        },
+    )
+    assert "Utworzono listę płac" in utworz_b.text, utworz_b.text
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "p", lista_a, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert f'href="{URL}?lista={lista_a}"' in odp.text
+    assert wiersze(ustawienia, "SELECT lista_plac_id FROM pozycja_listy_plac") == [(lista_a,)]
+
+
+def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert "Zatwierdź listę nr 11/2026 za 2026-11" in odp.text

@@ -232,7 +232,9 @@ class ProgSkali:
     decyzja właściciela, nie wyliczenie przepisu)."""
 
     miesiac: str
-    dochod_narastajaco: Decimal
+    #: Dochód narastająco po odliczeniu straty z lat ubiegłych: to z niego liczy się próg skali (art. 27
+    #: ust. 1 ustawy o PIT), a nie z dochodu sprzed straty.
+    dochod_po_stracie_narastajaco: Decimal
     #: Próg z rejestru reguł (`PIT_SKALA_PROG`) na `na_dzien` — nigdy
     #: literał.
     prog: Decimal
@@ -243,7 +245,7 @@ class ProgSkali:
     @property
     def pozostalo(self) -> Decimal:
         """Ile zostało do progu; zero po przekroczeniu."""
-        return max(self.prog - self.dochod_narastajaco, Decimal("0.00"))
+        return max(self.prog - self.dochod_po_stracie_narastajaco, Decimal("0.00"))
 
 
 #: Progi udziału dochodu w limicie są DECYZJĄ PROGRAMU (jak progi wiekowania
@@ -327,17 +329,17 @@ def prog_skali(
         return None
     prog = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_PROG, dzisiaj)
     miesiac_przekroczenia: str | None = None
-    if wynik.dochod_narastajaco > prog:
+    if wynik.dochod_po_stracie_narastajaco > prog:
         for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
             czesciowy = podatki_deklaracja.wylicz_narastajaco(
                 conn, miesiac_startowy, m, rok=dzisiaj.year, od_dzialalnosci=od_dzialalnosci
             )
-            if czesciowy.dochod_narastajaco > prog:
+            if czesciowy.dochod_po_stracie_narastajaco > prog:
                 miesiac_przekroczenia = m
                 break
     return ProgSkali(
         miesiac=miesiac_docelowy,
-        dochod_narastajaco=wynik.dochod_narastajaco,
+        dochod_po_stracie_narastajaco=wynik.dochod_po_stracie_narastajaco,
         prog=prog,
         miesiac_przekroczenia=miesiac_przekroczenia,
     )

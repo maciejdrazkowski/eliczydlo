@@ -1823,15 +1823,36 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
         )
 
 
+def _przychod_ppk_po_ustaniu_umowy(
+    umowa: UmowaPlacowa, pierwszy: date, *, brutto: Decimal, natura: Decimal, ppk_przychod: Decimal
+) -> bool:
+    """Pozycja niesie tylko przychód PPK z przekazania (brutto 0, bez natury), a umowa skończyła się przed
+    miesiącem należności. Nie ma wynagrodzenia, więc nie ma składek liczonych za cały miesiąc umowy."""
+    return (
+        brutto == 0
+        and natura == 0
+        and ppk_przychod > 0
+        and umowa.obowiazuje_do is not None
+        and umowa.obowiazuje_do < pierwszy
+    )
+
+
 def _sprawdz_dni_przepracowane(
-    umowa: UmowaPlacowa, dni: int | None, pierwszy: date, ostatni: date
+    umowa: UmowaPlacowa,
+    dni: int | None,
+    pierwszy: date,
+    ostatni: date,
+    *,
+    przychod_ppk_po_ustaniu: bool = False,
 ) -> None:
     """Pozycja za część miesiąca: umowa o pracę z liczbą dni przepracowanych (np. zatrudnienie
     od 15. dnia). Program nie zgaduje dat, więc dni nie mogą być więcej niż dni, w których umowa
-    obowiązuje w tym miesiącu. Bez dni umowa musi obejmować cały miesiąc, jak dotąd. Zlecenie
+    obowiązuje w tym miesiącu. Bez dni umowa musi obejmować cały miesiąc, chyba że pozycja niesie
+    tylko przychód PPK po ustaniu umowy (bez wynagrodzenia nie ma składek za miesiąc). Zlecenie
     i dzieło mają składki za cały miesiąc obowiązywania, więc dni dla nich są odmową."""
     if dni is None:
-        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+        if not przychod_ppk_po_ustaniu:
+            _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         return
     if umowa.rodzaj != "umowa_o_prace":
         raise NieprawidloweDaneError(
@@ -2195,7 +2216,12 @@ def _licz_pozycje(
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
         )
-    _sprawdz_dni_przepracowane(umowa, dni_przepracowane, pierwszy, ostatni)
+    przychod_ppk_po_ustaniu = samochod is None and _przychod_ppk_po_ustaniu_umowy(
+        umowa, pierwszy, brutto=brutto, natura=natura_kwota, ppk_przychod=ppk_przychod or Decimal(0)
+    )
+    _sprawdz_dni_przepracowane(
+        umowa, dni_przepracowane, pierwszy, ostatni, przychod_ppk_po_ustaniu=przychod_ppk_po_ustaniu
+    )
     _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
     _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy, zasilek_platnika=zasilek_platnika)
 
@@ -2507,6 +2533,15 @@ def _licz_pozycje(
             wynik = wylicz(pit2=False, bez_zaliczki=False)
 
     if wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
+        if brutto == 0 and umowa.obowiazuje_do is not None and umowa.obowiazuje_do < pierwszy:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa.id} skończyła się {umowa.obowiazuje_do.isoformat()}, przed miesiącem należności, "
+                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczki od tego przychodu "
+                "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje. Jeśli "
+                "uczestnik złożył wniosek z art. 31c PIT (niepobieranie zaliczek), zaznacz go w kartotece umowy: "
+                "przy dochodzie u tego płatnika w roku nie większym niż próg pozycja przejdzie bez zaliczki.",
+                kod="place.ppk",
+            )
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na zaliczkę od przychodu PPK z przekazania "
             f"({przychod_ppk} zł). Zaliczka idzie z wynagrodzenia w tym miesiącu, więc wpisz wynagrodzenie "
@@ -2730,6 +2765,8 @@ def dodaj_pozycje_listy_plac(
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
                 stan_zatwierdzonych=stan,
+                # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
+                rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -3237,7 +3274,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
         _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
-        _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
+        _sprawdz_limit_opieki(conn, umowa.ubezpieczony_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=okres_od)
     liczba_dni: int | None = None
@@ -3330,6 +3367,13 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             "zasiłku. Zasiłek z kwotą wpisuje się przed pozycją, bo jego kwota wchodzi do zaliczki PIT.",
             kod="place.nieobecnosci",
         )
+    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+    if okres_zlozony is not None:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
+            "Nowy zasiłek nie trafi do złożonej deklaracji, a program nie składa korekty sam. Odmowa, bez zapisu.",
+            kod="place.zasilek",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = place_zasilek_zus.wstaw(
             conn,
@@ -3389,6 +3433,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
+    # Plik DRA z tym miesiącem na dysku nie zawiera już pełnych sum: oznaczamy go tak jak przy usunięciu zasiłku.
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
 
 
@@ -3499,6 +3546,16 @@ def ustaw_znacznik_fep(
             "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
             kod="place.fep",
         )
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_pracownika_od(
+        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m")
+    )
+    if zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Zatwierdzona lista za {zatwierdzone[0]} ma pozycję tej osoby z umowy o pracę policzoną bez tego "
+            f"znacznika, a wpis od {od_dnia.isoformat()} nie zmienia zatwierdzonych list. Program ich nie koryguje: "
+            f"wpisz znacznik od miesiąca następnego po ostatniej zatwierdzonej liście (za {zatwierdzone[-1]}) albo popraw listę osobnym krokiem.",
+            kod="place.fep",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.ustaw(
             conn, ubezpieczony_id=umowa.ubezpieczony_id, od_dnia=od_dnia, podstawa=podstawa.strip()
@@ -3577,8 +3634,9 @@ def _fep_za_miesiac(
     są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Podstawę pozycji tworzą dni umowy w miesiącu, więc gdy
     znacznik obejmuje wszystkie te dni (zatrudnienie i FEP od 15. dnia), składka wchodzi w całości. Gdy obejmuje tylko
     ich część, przepisy nie mówią, jaką część podstawy przypisać do dni objętych FEP, więc program odmawia,
-    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić."""
-    if znacznik is None:
+    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić. Znacznik dotyczy tylko umowy o pracę tej osoby:
+    zlecenie i dzieło tej samej osoby nie mają tej składki (art. 36 ust. 1)."""
+    if znacznik is None or umowa.rodzaj != "umowa_o_prace":
         return False
     poczatek = max(pierwszy, umowa.obowiazuje_od)
     koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
@@ -3724,12 +3782,12 @@ def _sprawdz_okres_zasilkowy(
 
 
 def _sprawdz_limit_opieki(
-    conn: sqlite3.Connection, umowa_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
+    conn: sqlite3.Connection, ubezpieczony_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
 ) -> None:
-    """Art. 33: dni zasiłkowe 312 tej umowy w roku nowego zasiłku, z nim włącznie, nie przekraczają limitów.
-    Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
+    """Art. 33: dni zasiłkowe 312 tej osoby we wszystkich jej umowach w roku nowego zasiłku, z nim włącznie, nie
+    przekraczają limitów. Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
     dni: dict[str, int] = {}
-    for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
+    for istniejacy in place_zasilek_zus.dla_osoby_w_roku(conn, ubezpieczony_id, okres_od.year):
         if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
             dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
                 istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312", na_dzien=okres_od)
@@ -3760,16 +3818,24 @@ def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[s
     return okresy
 
 
+def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Okres DRA, która niesie zasiłki za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac)):
+        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
+            return okres
+    return None
+
+
 def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
     zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
-        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
-            return (
-                f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
-                f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
-            )
-    return ""
+    okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
+    if okres is None:
+        return ""
+    return (
+        f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+        f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+    )
 
 
 def _powod_usuniecia_nieobecnosci_listy(
@@ -4121,6 +4187,26 @@ def _dni_tekst(tekst: str, pole: str) -> int:
     return dni
 
 
+def _dni_u_innych_platnikow(tekst: str | None) -> int:
+    """Oświadczenie o dniach wynagrodzenia za czas choroby, które ta osoba wykorzystała u innych płatników w roku
+    (art. 92 § 1 pkt 1 Kodeksu pracy). Brak napisu to brak oświadczenia: program nie zakłada zera."""
+    if tekst is None or not tekst.strip():
+        raise NieprawidloweDaneError(
+            "Podaj, ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
+            "(0, gdy żadnych). Program tej liczby nie zakłada.",
+            kod="place.oswiadczenie",
+        )
+    try:
+        dni = int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            "Dni u innych płatników to liczba całkowita, np. 0 albo 12.", kod="place.oswiadczenie"
+        ) from blad
+    if dni < 0:
+        raise NieprawidloweDaneError("Dni u innych płatników nie mogą być ujemne.", kod="place.oswiadczenie")
+    return dni
+
+
 def dodaj_nieobecnosc_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4133,17 +4219,20 @@ def dodaj_nieobecnosc_listy_plac(
     okres_do_tekst: str,
     przyczyna: str | None,
     czas_pracy_tekst: str | None,
+    dni_u_innych_platnikow_tekst: str | None,
     podstawa_przejeta_tekst: str | None = None,
 ) -> WynikNieobecnosci:
     """Wpisuje wynagrodzenie za czas choroby pracownika na roboczej liście „wystepuja”, przed pozycją umowy.
 
     Kwotę liczy program (art. 92 § 1 i § 2 Kodeksu pracy): podstawa wymiaru z 12 zatwierdzonych list (jak przy
     zasiłku, `_podstawa_zasilku`) razy dni, stopa 80 % albo 100 % wg przyczyny. Płatnik dostaje tylko dni do limitu
-    roku: 33 dni, a 14 dni po roku ukończenia 50 lat (§ 1 pkt 1 i § 5). Dni ponad limit to zasiłek ZUS, którego
+    roku: 33 dni, a 14 dni po roku ukończenia 50 lat (§ 1 pkt 1 i § 5). Limit liczy się na osobę, więc do dni
+    na listach dolicza się oświadczenie o dniach u innych płatników w tym roku, które trzeba wpisać przy każdej
+    nieobecności (0, gdy żadnych). Ostatnia deklaracja zostaje zapisana. Dni ponad limit to zasiłek ZUS, którego
     program nie wpisuje na listę. Lista bez ewidencji czasu pracy tej umowy to odmowa (art. 149 § 1).
     Odmowy: lista z „brak” albo zatwierdzona, umowa spoza umowy o pracę, nieznany rodzaj, okres poza miesiącem
-    albo umową, nakładanie, brak ewidencji, brak przyczyny, brak odpowiedzi o czas pracy, limit wyczerpany, pozycja
-    tej umowy już policzona.
+    albo umową, nakładanie, brak ewidencji, brak przyczyny, brak odpowiedzi o czas pracy, brak oświadczenia o dniach
+    u innych płatników, limit wyczerpany, pozycja tej umowy już policzona.
     """
     lista = _lista_robocza(conn, lista_id)
     if lista.nieobecnosci != lista_plac.NIEOBECNOSCI_WYSTEPUJA:
@@ -4160,6 +4249,7 @@ def dodaj_nieobecnosc_listy_plac(
             f"{', '.join(sorted(RODZAJE_NIEOBECNOSCI))}.",
             kod="place.nieobecnosci",
         )
+    oswiadczone = _dni_u_innych_platnikow(dni_u_innych_platnikow_tekst)
     okres_od = _data(okres_od_tekst, "Początek nieobecności")
     okres_do = _data(okres_do_tekst, "Koniec nieobecności")
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
@@ -4220,13 +4310,15 @@ def dodaj_nieobecnosc_listy_plac(
         zwykly=int(rejestr_regul.wartosc(rejestr_regul.CHOROBOWE_LIMIT_DNI, okres_od)),
         po_50=int(rejestr_regul.wartosc(rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50, okres_od)),
     )
-    wykorzystane = lista_plac.dni_chorobowe_w_roku(conn, umowa_id, okres_od.year)
+    na_listach = lista_plac.dni_chorobowe_w_roku(conn, umowa_id, okres_od.year)
+    wykorzystane = na_listach + oswiadczone
     dni_okresu = (okres_do - okres_od).days + 1
     dni_platnika = min(dni_okresu, max(limit - wykorzystane, 0))
     if dni_platnika == 0:
         raise NieprawidloweDaneError(
             f"Limit {limit} dni wynagrodzenia za czas choroby w {okres_od.year} r. jest wyczerpany "
-            f"({wykorzystane} dni na listach). Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
+            f"({wykorzystane} dni: {na_listach} na listach płatnika i {oswiadczone} u innych). "
+            "Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
             kod="place.nieobecnosci",
         )
     podstawa = _podstawa_nieobecnosci(
@@ -4235,6 +4327,12 @@ def dodaj_nieobecnosc_listy_plac(
     kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa, na_dzien=okres_od)
     okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "INSERT INTO oswiadczenie_chorobowe_roku (ubezpieczony_id, rok, dni_u_innych_platnikow) "
+            "VALUES (?, ?, ?) ON CONFLICT (ubezpieczony_id, rok) DO UPDATE SET "
+            "dni_u_innych_platnikow = excluded.dni_u_innych_platnikow",
+            (umowa.ubezpieczony_id, okres_od.year, oswiadczone),
+        )
         id_nowy = lista_plac.wstaw_nieobecnosc(
             conn,
             lista_plac_id=lista_id,
@@ -4262,6 +4360,7 @@ def dodaj_nieobecnosc_listy_plac(
                 "przyczyna": przyczyna,
                 "podstawa": str(podstawa),
                 "kwota": str(kwota),
+                "dni_u_innych_platnikow": oswiadczone,
             },
         )
     return WynikNieobecnosci(
@@ -4750,7 +4849,9 @@ def zatwierdz_liste_plac(
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
                 kod="place.kod",
             )
-        if pozycja.dni_przepracowane is None:
+        if pozycja.dni_przepracowane is None and not _przychod_ppk_po_ustaniu_umowy(
+            umowa, pierwszy, brutto=pozycja.brutto, natura=pozycja.natura, ppk_przychod=pozycja.ppk_przychod
+        ):
             _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         po_osobie[umowa.ubezpieczony_id] = (
             po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_er
