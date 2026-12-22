@@ -26,10 +26,10 @@ import sqlite3
 from dataclasses import replace
 from datetime import date
 
-import httpx
 import pytest
 from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -327,7 +327,7 @@ def _sledz_pobierz_wysylki(monkeypatch) -> list[str]:
 def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Stan 6: bramka nie ODPOWIADA (błąd transportu httpx) — właściciel
+    """Stan 6: bramka nie ODPOWIADA (usługa oddaje `KOD_WYNIK_NIEZNANY`) — właściciel
     dostaje zdanie NAZYWAJĄCE usługę i widzi, że dane o dotychczasowych
     wysyłkach poniżej są nadal aktualne; nie dostaje modalnego okna z
     surową nazwą klasy wyjątku (`pokaz_blad_domenowy` NIE jest wołane dla
@@ -346,7 +346,10 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
         def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
-            raise httpx.ConnectError("Connection refused")
+            raise VatJpkError(
+                "Wynik wysyłki JPK za 2026-08 jest nieznany. NIE wysyłaj jej ponownie.",
+                kod=uslugi_jpk.KOD_WYNIK_NIEZNANY,
+            )
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _padnij_siecia)
 
@@ -356,6 +359,9 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         tekst = ekran._etykieta_usluga_niedostepna.text()
         assert "nie odpowiada" in tekst.lower()
         assert "ministerstwa finansów" in tekst.lower()
+        # Deklaracja mogła dojść do urzędu, więc zdanie nie może radzić ponownej wysyłki.
+        assert "NIE wysyłaj jej ponownie" in tekst
+        assert "spróbuj ponownie" not in tekst
         assert len(zapadka_okien_bledu) == 0
         # Dane lokalne (co wysłano, co nie) pozostają widoczne, nie puste.
         assert ekran._panel_jpk._podpis.text() != ""

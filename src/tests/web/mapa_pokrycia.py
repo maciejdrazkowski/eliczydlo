@@ -232,6 +232,7 @@ MAPA: dict[str, Wpis] = {
     # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
     "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "ustaw_date_zlecenia": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
@@ -430,6 +431,8 @@ MAPA: dict[str, Wpis] = {
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     # Wniosek o wyrównanie do 100 % za miesiąc bez nowego zasiłku: ten sam ekran, ta sama usługa co CLI i okno.
     "zloz_wniosek_wyrownania_macierzynskiego": Wpis("dra_rca_platnika", "5c"),
+    # Cofnięcie wniosku bez wpisu 311 z listy nieobecności DRA: ten sam ekran i ta sama usługa co `place zasilek-zus wniosek-wyrownania-usun`.
+    "usun_wniosek_wyrownania": Wpis("dra_rca_platnika", "5c"),
     "dodaj_roznice_cit": Wpis("cit", "5c"),
     "ustal_profil_cit": Wpis("cit", "5c"),
     "usun_roznice_cit": Wpis("cit", "5c"),

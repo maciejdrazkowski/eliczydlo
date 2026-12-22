@@ -44,7 +44,7 @@ from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWplatyPlatnika
+from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWnioskuWyrownania, WynikWplatyPlatnika
 from eliczydlo.uslugi.przelew_qr import KodPrzelewu
 from eliczydlo.uslugi.wynagrodzenie_platnika import WynikZlozeniaDra
 from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
@@ -543,16 +543,18 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._usuwany = wpis
         self._przycisk_usun_nieobecnosc.setEnabled(False)
         self._wynik_nieobecnosci.clear()
-        if wpis.zrodlo == "lista":
-            adapter = polecenia.usun_nieobecnosc_listy_plac
+        if wpis.zrodlo == "wniosek":
+            adapter, argument = polecenia.usun_wniosek_wyrownania, {"wniosek_id": wpis.id}
+        elif wpis.zrodlo == "lista":
+            adapter, argument = polecenia.usun_nieobecnosc_listy_plac, {"nieobecnosc_id": wpis.id}
         else:
-            adapter = polecenia.usun_nieobecnosc_zus_rsa
+            adapter, argument = polecenia.usun_nieobecnosc_zus_rsa, {"nieobecnosc_id": wpis.id}
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_USUN_NIEOBECNOSC),
             adapter,
             opis=f"Usunięcie nieobecności: {wpis.osoba}, {wpis.opis}",
-            nieobecnosc_id=wpis.id,
+            **argument,
         )
 
     def _zapisz_plik(self) -> None:
@@ -732,9 +734,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_USUN_NIEOBECNOSC:
             usuniety, self._usuwany = self._usuwany, None
             if usuniety is not None:
-                self._wynik_nieobecnosci.setText(
-                    f"Usunięto nieobecność: {usuniety.osoba}, {usuniety.opis}."
-                )
+                zdanie = "Cofnięto wniosek" if usuniety.zrodlo == "wniosek" else "Usunięto nieobecność"
+                self._wynik_nieobecnosci.setText(f"{zdanie}: {usuniety.osoba}, {usuniety.opis}.")
             self._odswiez_nieobecnosci()
         elif pole == _POL_UMOWY:
             assert isinstance(wynik, list)
@@ -743,9 +744,10 @@ class PanelDraRcaPlatnika(QGroupBox):
             for umowa in wynik:
                 self._zasilek_umowa.addItem(f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}", umowa.id)
         elif pole == _POL_WNIOSEK:
-            assert isinstance(wynik, int)
+            assert isinstance(wynik, WynikWnioskuWyrownania)
             self._przycisk_wniosku.setEnabled(True)
-            self._wynik_wniosku.setText(f"Złożono wniosek o wyrównanie nr {wynik}.")
+            self._wynik_wniosku.setText(wynik.komunikat)
+            self._odswiez_nieobecnosci()
         elif pole == _POL_ZASILEK:
             assert isinstance(wynik, int)
             self._przycisk_zasilku.setEnabled(True)

@@ -53,7 +53,7 @@ from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import sprawozdanie_xml as ksiegi_sprawozdanie_xml
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
-from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia, SaldoKapitalu
+from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, OkresObrotowy, RodzajKonta, TypDowodu, TypSalda
@@ -105,7 +105,6 @@ __all__ = [
     "RodzajRozrachunku",
     "Rozliczenie",
     "Rozrachunek",
-    "SaldoKapitalu",
     "Sprawozdanie",
     "WariantRzis",
     "Wiekowanie",
@@ -122,7 +121,6 @@ __all__ = [
     "eksportuj_sprawozdanie",
     "eksportuj_zestawienie",
     "historia_polityki",
-    "kapitaly",
     "konta",
     "konto_rozrachunkowe_kontrahenta",
     "ksiega_glowna",
@@ -948,13 +946,6 @@ def wprowadz_bilans_otwarcia(
         return ksiegi_bilans_otwarcia.wprowadz_bilans_otwarcia(
             conn, okres_id=okres_id, pozycje=pozycje, opis=opis
         )
-
-
-def kapitaly(conn: sqlite3.Connection, *, na_dzien: date) -> tuple[SaldoKapitalu, ...]:
-    """Salda kont kapitałów i wyniku (zespół 8) na dzień. Czysty odczyt —
-    kapitał zakładowy nie ma własnej tabeli i mieć nie będzie, jego kwota
-    JEST saldem konta 800."""
-    return ksiegi_bilans_otwarcia.kapitaly(conn, na_dzien=na_dzien)
 
 
 def ustal_stawke_amortyzacji_bilansowej(

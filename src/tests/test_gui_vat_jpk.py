@@ -177,6 +177,12 @@ def _zbuduj_watek_gotowy(
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    # Limit VAT roku 2026 wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    conn_setup.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn_setup.commit()
     if z_profilem:
         oznacz_profil_vat(conn_setup, czestotliwosc_jpk=czestotliwosc_jpk)
     conn_setup.close()
@@ -551,13 +557,25 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
 
 
 def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
-    """Symuluje bramkę NIEODPOWIADAJĄCĄ — nie odpowiedź 4xx/5xx (to byłby
-    `jpk.bramka`, stan 5, rozstrzygnięty), tylko zerwane połączenie
-    zanim jakakolwiek odpowiedź wróciła. `httpx.MockTransport` przepuszcza
-    wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport
-    podniósłby go przy realnym zerwaniu TCP."""
+    """Symuluje bramkę NIEODPOWIADAJĄCĄ już po FinishUpload: sesja jest domknięta, a wynik
+    nieznany (stan 6). Zerwanie na InitUpload albo Put Blob nie jest stanem nierozstrzygniętym,
+    bo deklaracja nie została zgłoszona, więc próba zamyka się sama (C033#4). `httpx.MockTransport`
+    przepuszcza wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport przy zerwaniu TCP."""
     if request.url.path == "/api/Storage/InitUploadSigned":
+        return httpx.Response(
+            200,
+            json={
+                "ReferenceNumber": "REF-ZERWANE",
+                "RequestToUploadFileList": [
+                    {"BlobName": "blob-1", "FileName": "JPK.xml", "Url": "https://magazyn.test/blob-1",
+                     "Method": "PUT", "HeaderList": []}
+                ],
+            },
+        )
+    if request.url.path == "/api/Storage/FinishUpload":
         raise httpx.ConnectError("Connection refused", request=request)
+    if request.method == "PUT":
+        return httpx.Response(201)
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
 
@@ -566,8 +584,8 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
 ):
     """Stan 6: bramka JPK
     nie odpowiada. `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia
-    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i re-raise'uje
-    `httpx.ConnectError` bez zmiany typu — dokładnie ta ścieżka, którą
+    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i oddaje
+    `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY` — dokładnie ta ścieżka, którą
     `EkranVatJpk._blad` musi odróżnić od zwykłego błędu domenowego.
 
     Sprawdzone: (1) żadne modalne okno błędu się NIE pokazuje — trwałe
@@ -667,7 +685,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
 
     # `watek.conn` bezpośrednio: to kliknięcie kończy się `_blad` (bramka
     # nie odpowiedziała), a `_blad` dla `_POL_WYSLIJ` w `screens/vat_jpk.py`
-    # (gałąź `httpx.RequestError`) tylko ustawia trwałe zdanie na ekranie —
+    # (gałąź `KOD_WYNIK_NIEZNANY`) tylko ustawia trwałe zdanie na ekranie —
     # nie zleca żadnego kolejnego zadania. Patrz komentarz przy
     # analogicznym odczycie wyżej w tym pliku.
     watek.conn.row_factory = sqlite3.Row
@@ -1455,7 +1473,7 @@ def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot,
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
     ekran._blad(
         vat_modul._POL_WYSLIJ,
-        httpx.ConnectError("zerwane połączenie", request=httpx.Request("POST", "https://bramka.test")),
+        VatJpkError("Wynik wysyłki JPK za 2026-10 jest nieznany.", kod=uslugi_jpk.KOD_WYNIK_NIEZNANY),
     )
 
     assert ekran._okres_stanu == "2026-10"

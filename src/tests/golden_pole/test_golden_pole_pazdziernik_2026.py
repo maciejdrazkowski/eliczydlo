@@ -131,6 +131,11 @@ def _zasil_rejestr(baza) -> None:
 
 def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
     _zasil_rejestr(baza)
+    # Firma czynna od 1.09.2026: deklaracji za wrzesień w programie nie ma, więc P_39 października
+    # to wpis z deklaracji złożonej poza programem (tu zero), a nie zgadnięta nadwyżka.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        baza, _OKRES, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=NIP_FIRMY)
+    )
     dane = jpk_dane.zbierz(baza, _OKRES)
     assert [w.dowod_sprzedazy for w in dane.sprzedaz] == [d[0] for d in _DOKUMENTY]
     assert [w.tp for w in dane.sprzedaz] == [True, True, True]

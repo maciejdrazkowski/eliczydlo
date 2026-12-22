@@ -274,6 +274,35 @@ def wyczysc_wyrownanie(
     )
 
 
+def odczytaj_wniosek(conn: sqlite3.Connection, wniosek_id: int) -> WniosekWyrownania | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego WHERE id = ?", (wniosek_id,)
+    ).fetchone()
+    return None if w is None else _z_wniosku(w)
+
+
+def wnioski_bez_wpisu_miesiaca(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[WniosekWyrownania, ...]:
+    """Wnioski za `miesiac_naleznosci` złożone bez wpisu 311: te nie mają wiersza w ZUSRSA, więc widok miesiąca
+    pokazuje je osobno."""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego "
+        "WHERE miesiac_naleznosci = ? AND zasilek_id IS NULL ORDER BY id",
+        (miesiac_naleznosci,),
+    ).fetchall()
+    return tuple(_z_wniosku(w) for w in wiersze)
+
+
+def kwota_wniosku(conn: sqlite3.Connection, wniosek: WniosekWyrownania) -> Decimal:
+    """Suma wyrównań, które wniosek wpisał na zasiłki 311 pierwszego roku (kwota idąca na jego listę)."""
+    wiersze = conn.execute(
+        "SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND wyrownanie_miesiac_naleznosci = ? AND kod_swiadczenia = '311' "
+        "AND data_porodu = ? AND wyrownanie_macierzynskiego IS NOT NULL",
+        (wniosek.umowa_id, wniosek.miesiac_naleznosci, wniosek.data_porodu.isoformat()),
+    ).fetchall()
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
 def usun_wniosek(conn: sqlite3.Connection, wniosek_id: int) -> None:
     conn.execute("DELETE FROM wniosek_wyrownania_macierzynskiego WHERE id = ?", (wniosek_id,))
 
