@@ -152,7 +152,13 @@ def test_wynik_raportu_spolki_idzie_dekretem_a_nie_do_kpir(spolka) -> None:
     cfg, conn = spolka
     wynik = _zapisz(cfg, conn)
 
-    assert "netto 1000.00 zł dekretem `ksiegi dekret ksieguj --pozycja KONTO:Wn:KWOTA" in wynik.opis
+    # Dekret bilansuje się: Wn brutto 1230,00 = Ma netto 1000,00 + Ma VAT 230,00.
+    assert "zaksięguj go dekretem `ksiegi dekret ksieguj --data-operacji 2026-12-10 --data-ksiegowania 2026-12-10" in wynik.opis
+    assert '--opis "Raport kasy RO/2026/0001" --numer-dowodu RO/2026/0001' in wynik.opis
+    assert (
+        "--pozycja <konto należności>:Wn:1230.00 --pozycja <konto przychodu>:Ma:1000.00 "
+        "--pozycja <konto VAT należnego>:Ma:230.00`"
+    ) in wynik.opis
     assert "kpir zaksieguj" not in wynik.opis
 
 
@@ -222,10 +228,27 @@ def test_zapis_raportu_do_zamknietego_miesiaca_odmawia_bez_wiersza(spolka) -> No
 
     assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
     assert (
-        "CO ZROBIĆ: dopisz tę sprzedaż korektą JPK_V7 za 2026-11 poza programem (art. 109 ust. 3e ustawy o VAT)."
+        "CO ZROBIĆ: JPK za 2026-11 nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, "
+        "bo zamknięty miesiąc nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
     ) in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_raportu_kasy'") == 0
+
+
+def test_zapis_do_zamknietego_miesiaca_z_przyjetym_jpk_mowi_o_korekcie(spolka) -> None:
+    cfg, conn = spolka
+    _zamknij_rok(conn)
+    _zloz_jpk_v7m(conn, "2026-11")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, data_raportu="2026-11-10")
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    assert (
+        "CO ZROBIĆ: JPK za 2026-11 jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
+        "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprzedaży"
+    ) in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
 
 
 def test_zapis_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(spolka) -> None:

@@ -366,11 +366,15 @@ FP w trybie `vat` tylko ze stawką 23, 8 albo 5 % (`STAWKI_RAPORTU_KASY`): inna 
 raport kasy jej nie niesie, a wiersz FP nie wchodzi do sum K_xx. W zwolnieniu (`zwolniony_113`) FP niesie `zw`;
 zwolniony nie składa JPK_V7M, a raport kasy `zw` nie przyjmuje.
 
-Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
-DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
-przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
-bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
-przysługuje. Suma liczy tylko to, co wpisano w programie.
+Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
+DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto
+sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno wlicza się do
+miesiąca raportu, którego dotyczy, a wiersz storna w JPK zostaje w miesiącu storna.
+`pozycje_limitu` podaje pozycje o progu: ostrzeżenie przy zapisie raportu i skrzynka pokazują
+tę samą treść. Podatnik, który zaczął działalność w roku, ma próg w proporcji do dni od
+`[dzialalnosc] data_rozpoczecia`; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
+grudniu daje jeden termin z § 5 i zdanie o bezpiecznej dacie 1 stycznia następnego roku.
+Suma liczy tylko to, co wpisano w programie.
 
 Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
 Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,

@@ -35,7 +35,6 @@ from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
@@ -163,17 +162,23 @@ class WynikRaportuKasy:
 
 
 def _ksiegowanie_raportu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, dowod: str, okres: str, netto: Decimal
+    cfg: Konfiguracja, conn: sqlite3.Connection, dowod: str, raport: raport_kasy.RaportKasy
 ) -> str:
-    """Zdanie o zaksięgowaniu netto raportu według toru podmiotu w dniu raportu. Raport zasila tylko rejestr VAT,
+    """Zdanie o zaksięgowaniu raportu według toru podmiotu w dniu raportu. Raport zasila tylko rejestr VAT,
     a przychód księguje się osobno, bo program nie wie, czy ta sprzedaż nie jest już ujęta fakturą do paragonu.
-    Spółka dekretuje (predykat jak przy zamknięciu miesiąca), ryczałt wpisuje ewidencję przychodów (profil jak przy
-    fakturze, `faktury._wymagaj_nie_ryczalt`), a JDG na KPiR. Punktu art. 12 ryczałtu program nie zgaduje."""
+    Spółka dekretuje brutto na konto należności, netto na przychód i VAT na VAT należny (dekret musi się bilansować).
+    Ryczałt wpisuje ewidencję przychodów (profil jak przy fakturze, `faktury._wymagaj_nie_ryczalt`), a JDG na KPiR.
+    Kont z planu kont program nie zgaduje: podaje je człowiek."""
+    dzien, okres, netto = raport.data_raportu, raport.okres, raport.netto
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return (
-            f"Przychód z raportu nie trafia do ksiąg sam: zaksięguj netto {netto} zł dekretem "
-            "`ksiegi dekret ksieguj --pozycja KONTO:Wn:KWOTA --pozycja KONTO:Ma:KWOTA`, konta z planu kont "
-            "podajesz sam, chyba że ta sprzedaż jest już zaksięgowana."
+            "Przychód z raportu nie trafia do ksiąg sam: zaksięguj go dekretem "
+            f"`ksiegi dekret ksieguj --data-operacji {dzien.isoformat()} --data-ksiegowania {dzien.isoformat()} "
+            f"--opis \"Raport kasy {dowod}\" --numer-dowodu {dowod} --typ-dowodu <wg art. 20 ust. 2 UoR> "
+            f"--pozycja <konto należności>:Wn:{raport.brutto} "
+            f"--pozycja <konto przychodu>:Ma:{netto} "
+            f"--pozycja <konto VAT należnego>:Ma:{raport.podatek}`, "
+            "konta z planu kont podajesz sam, chyba że ta sprzedaż jest już zaksięgowana."
         )
     profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
     if profil is not None and profil.forma_opodatkowania == "ryczalt":
@@ -204,8 +209,8 @@ def zapisz_raport_kasy(
 
     Jedna funkcja dla wiersza polecenia, okna i strony: wszystkie wejścia idą jako napisy
     z formularza. Pusta stawka i pusta kwota to odmowa, nie wartość domyślna (reguła 5).
-    Gdy sprzedaż konsumentów w roku poprzednim przekroczyła próg zwolnienia, wynik niesie
-    ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma. Gdy JPK za miesiąc raportu jest
+    Gdy pozycja progu zwolnienia z kas (`raport_kasy.pozycje_limitu`) dotyczy roku raportu, wynik niesie jej zdanie
+    (to samo co skrzynka), bo zwolnienia z obowiązku kas na ten rok może nie być. Gdy JPK za miesiąc raportu jest
     już złożony, wynik niesie zdanie o korekcie ewidencji (art. 109 ust. 3e ustawy o VAT).
 
     Raport z zamkniętego miesiąca to odmowa: zapis zmieniłby rozliczony rejestr VAT, a program nie
@@ -231,29 +236,25 @@ def zapisz_raport_kasy(
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
             if czy_miesiac_zamkniety(cfg, conn, raport.okres):
+                jpk_zamknietego = _jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
                     f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
                     "zamkniętego rejestru VAT. Nic nie zapisano: zapis zmieniłby rozliczony rejestr.\n"
-                    f"CO ZROBIĆ: dopisz tę sprzedaż korektą JPK_V7 za {raport.okres} poza programem "
-                    "(art. 109 ust. 3e ustawy o VAT). Program nie wysyła korekt JPK i nie wpisuje raportu do "
-                    "zamkniętego miesiąca.",
+                    f"CO ZROBIĆ: {_zdanie_zamknietego_miesiaca(raport.okres, jpk_zamknietego)}",
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             rejestr_id, dowod = raport_kasy.zapisz(
                 conn, raport, potwierdzona_druga_kasa=potwierdz_druga_kase
             )
-            przekroczenie = raport_kasy.sprzedaz_poza_zwolnieniem(conn, dzien.year)
+            pozycje_kas = [
+                p
+                for p in raport_kasy.pozycje_limitu(cfg, conn, dzien.year)
+                if p.identyfikator.endswith(f":{dzien.year}") and not p.identyfikator.startswith("kasy-limit-bez-daty")
+            ]
             jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
 
-    ksiegowanie = _ksiegowanie_raportu(cfg, conn, dzien, dowod, raport.okres, raport.netto)
-    uwagi = []
-    if przekroczenie is not None:
-        prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(dzien.year, 1, 1))
-        uwagi.append(
-            f"Zwolnienie z obowiązku prowadzenia ewidencji kasami nie przysługuje w {dzien.year} roku: "
-            f"sprzedaż konsumentów w {dzien.year - 1} roku wyniosła {przekroczenie} zł, powyżej "
-            f"{prog} zł (DU/2024/1902 § 3 ust. 1 pkt 1)."
-        )
+    ksiegowanie = _ksiegowanie_raportu(cfg, conn, dowod, raport)
+    uwagi: list[str] = [f"{p.tytul}: {p.zdanie}" for p in pozycje_kas]
     if jpk_zlozony:
         uwagi.append(_KOREKTA_JPK)
     return WynikRaportuKasy(
@@ -273,6 +274,21 @@ _KOREKTA_JPK = (
     "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
     " (art. 109 ust. 3e ustawy o VAT)."
 )
+
+
+def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
+    """Co zrobić ze sprzedażą z raportu kasy za zamknięty miesiąc. Program nie wpisuje jej do zamkniętego rejestru,
+    więc plik JPK z programu jej nie obejmie; korektę ewidencji wysyła się poza programem."""
+    if jpk_zlozony:
+        return (
+            f"JPK za {okres} jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
+            "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
+            "nie przyjmuje raportu: dopisz ją w korekcie poza programem."
+        )
+    return (
+        f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
+        "nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
+    )
 
 
 def _jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
