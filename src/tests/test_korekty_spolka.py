@@ -128,11 +128,12 @@ def _fv_spolki(numer: str) -> DaneFaktury:
 
 
 def test_korekta_typ_1_w_spolce_zostaje_w_okresie_faktury_pierwotnej(spolka, ksef) -> None:
-    """FV 1000,00 zł netto z 10.03.2027 (VAT 230,00), korekta TypKorekty=1 z 10.04.2027 na 900,00 zł netto.
+    """FV 1000,00 zł netto z 10.03.2027 (VAT 230,00), korekta TypKorekty=1 z 10.04.2027 na 1100,00 zł netto.
 
-    Ręcznie, 23 %: różnica netto 900 - 1000 = -100,00; VAT -23,00.
+    Ręcznie, 23 %: różnica netto 1100 - 1000 = +100,00; VAT +23,00.
     Typ 1 ujmuje skutek w okresie faktury pierwotnej, więc wiersz rejestru korekty ma okres 2027-03,
-    a nie 2027-04 (tak by było przy typie 2). Oba wiersze rejestru leżą w marcu, a księgi się bilansują.
+    a nie 2027-04 (tak by było przy typie 2). Podwyżka wymaga terminu płatności (jak w FV). Obniżenie z TypKorekty=1
+    program odmawia (art. 29a ust. 13), więc test go nie używa. Oba wiersze rejestru leżą w marcu, a księgi się bilansują.
     """
     cfg, conn = spolka
     fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
@@ -155,15 +156,16 @@ def test_korekta_typ_1_w_spolce_zostaje_w_okresie_faktury_pierwotnej(spolka, kse
         conn,
         kontekst=kontekst_testowy("korekta FV"),
         numer_korygowanej=fv.wystawienie.numer,
-        nowe_netto={1: Decimal("900.00")},
-        przyczyna="zmniejszenie zamówienia",
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
         typ_korekty=1,
         data_wystawienia=date(2027, 4, 10),
+        termin_platnosci=_TERMIN,
         dzisiaj=date(2027, 4, 10),
         http=ksef,
     )
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
-    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("-100.00"), Decimal("-23.00"))
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
     _sprawdz_bilans(conn)
 
 
