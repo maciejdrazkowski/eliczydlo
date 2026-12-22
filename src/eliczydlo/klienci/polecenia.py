@@ -13424,6 +13424,19 @@ def potwierdz_monitoring(
 # ---------------------------------------------------------------------
 
 
+def _rok_sprawozdania_xml(okres: OkresObrotowy) -> int:
+    """Rok, za który usługa sprawozdania XML i tekstów szuka okresu: ten, który kończy się 31 grudnia.
+    Okres kończący się innego dnia usługa nie obsługuje i nie przypisuje go do roku kalendarzowego, bo wtedy
+    sprawozdanie powstałoby za inny okres niż wybrany (np. za drugą połowę roku)."""
+    if okres.data_do.month != 12 or okres.data_do.day != 31:
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” kończy się {okres.data_do.isoformat()}. e-Sprawozdanie XML i teksty program "
+            "przygotowuje tylko za okres kończący się 31 grudnia. Wybierz taki okres w polu okresu obrotowego.",
+            kod="ksiegi.okres_nie_kalendarzowy",
+        )
+    return okres.data_do.year
+
+
 def zapisz_teksty_sprawozdania(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -13440,7 +13453,7 @@ def zapisz_teksty_sprawozdania(
     uslugi_ksiegi.zapisz_teksty_sprawozdania(
         conn,
         kontekst=kontekst,
-        rok=okres.data_do.year,
+        rok=_rok_sprawozdania_xml(okres),
         uproszczenia=uproszczenia,
         kontynuacja=kontynuacja,
         zagrozenie=zagrozenie,
@@ -13465,7 +13478,7 @@ def eksportuj_sprawozdanie_xml(
     okres = _okres_jawny(conn, okres_id)
     kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
     wynik = uslugi_ksiegi.sprawozdanie_xml(
-        cfg, conn, rok=okres.data_do.year, kurs_eur=kurs, kontekst=kontekst
+        cfg, conn, rok=_rok_sprawozdania_xml(okres), kurs_eur=kurs, kontekst=kontekst
     )
     return WynikXmlSprawozdania(
         sciezka=wynik.sciezka,
