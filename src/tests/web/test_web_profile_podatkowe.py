@@ -692,3 +692,18 @@ def test_popraw_zmienia_profil_w_miejscu_i_zapisuje_dziennik(klient, konto, csrf
     # Jeden wiersz, ten sam okres (od 2026-01-01, otwarty), zmieniona tylko forma.
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "skala")]
     assert liczba_dziennika(ustawienia, "profil_podatkowy_poprawiony") == 1
+
+
+def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, ustawienia):
+    """Data doręczenia, wszczęcia i zakończenia, początek zawieszenia i początek profilu startują puste.
+    Wstępnie wpisany dzisiejszy dzień liczyłby 14-dniowy termin korekty od dziś, a nie od doręczenia."""
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
+    )
+    strona = klient.get("/profile-podatkowe").text
+    daty = [tag for tag in re.findall(r'<input type="date"[^>]*>', strona) if 'name="do"' not in tag]
+    assert {re.search(r'name="(\w+)"', tag).group(1) for tag in daty} == {
+        "obowiazuje_od", "od", "data_wszczecia", "data_zakonczenia", "data_doreczenia",
+    }
+    assert all('value=""' in tag and " required" in tag for tag in daty)

@@ -12,7 +12,7 @@
 {% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% macro pola_profilu(prefiks, zmiana=False, korekta=False) %}
-  {% if not korekta %}{{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks=prefiks) }}{% endif %}
+  {% if not korekta %}{{ pole("obowiazuje_od", "Obowiązuje od", "", typ="date", prefiks=prefiks) }}{% endif %}
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
@@ -49,7 +49,7 @@
   {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
   {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
   {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}
-    {{ pole("od", "Zawieszenie od", dzisiaj, typ="date") }}
+    {{ pole("od", "Zawieszenie od", "", typ="date") }}
     {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
     {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
   {% endcall %}
@@ -79,19 +79,19 @@
     {{ wybor("podatek", "Podatek", podatki_postepowan, pusta="wybierz", radio_do=0) }}
     {{ pole("okres_od", "Okres od (RRRR-MM)") }}
     {{ pole("okres_do", "Okres do (RRRR-MM)") }}
-    {{ pole("data_wszczecia", "Data wszczęcia", dzisiaj, typ="date") }}
+    {{ pole("data_wszczecia", "Data wszczęcia", "", typ="date") }}
   {% endcall %}
   {% if opcje_postepowan %}
   {% call formularz("/profile-podatkowe/postepowanie/zakoncz", "wynik-zakoncz-postepowanie", token_zakoncz_postepowanie, "Zakończ wpis") %}
     {{ wybor("wpis_id", "Wpis", opcje_postepowan, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("data_zakonczenia", "Data zakończenia", dzisiaj, typ="date") }}
+    {{ pole("data_zakonczenia", "Data zakończenia", "", typ="date") }}
     {{ wybor("decyzja", "Czy postępowanie zakończyła decyzja określająca zobowiązanie", decyzje_postepowan, pusta="wybierz", radio_do=0) }}
   {% endcall %}
   {% endif %}
   {% if opcje_doreczenia %}
   {% call formularz("/profile-podatkowe/postepowanie/doreczenie", "wynik-doreczenie-postepowania", token_doreczenie_postepowania, "Wpisz doręczenie zawiadomienia") %}
     {{ wybor("wpis_id", "Wpis z art. 119g bez daty doręczenia", opcje_doreczenia, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("data_doreczenia", "Data doręczenia zawiadomienia z art. 200 § 3, RRRR-MM-DD", dzisiaj, typ="date") }}
+    {{ pole("data_doreczenia", "Data doręczenia zawiadomienia z art. 200 § 3, RRRR-MM-DD", "", typ="date") }}
   {% endcall %}
   {% endif %}
 </section>
