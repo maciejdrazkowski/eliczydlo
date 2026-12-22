@@ -358,12 +358,22 @@ def _konta(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
     }
 
 
+def _ma_ruch(wiersz: obroty_salda.WierszZestawienia) -> bool:
+    """Konto z BO, obrotem albo saldem w okresie. Zestawienie wymienia też konta z historii,
+    na których nic nie zostało w okresie (dawny zapis na syntetyce po wyzerowaniu salda)."""
+    return any((wiersz.bo_wn, wiersz.bo_ma, wiersz.obroty_wn, wiersz.obroty_ma, wiersz.saldo_wn, wiersz.saldo_ma))
+
+
 def _zois(
     conn: sqlite3.Connection, okres: OkresObrotowy, konta: dict[str, sqlite3.Row], dozwolone: frozenset[str]
 ) -> tuple[WierszZoisKr, ...]:
     zestawienie = obroty_salda.zestawienie(conn, okres=okres, syntetycznie=False)
     zestawienie.sprawdz()
-    numery = {w.konto_numer for w in zestawienie.wiersze}
+    # Konto bez ruchu w okresie nie dostaje wiersza ZOiS i nie jest kontem mieszanym, więc nie
+    # może blokować generatora ani wymagać znacznika. Inaczej dawny zapis na syntetyce
+    # blokowałby każdy późniejszy rok.
+    aktywne = [w for w in zestawienie.wiersze if _ma_ruch(w)]
+    numery = {w.konto_numer for w in aktywne}
 
     # Konto syntetyczne, które ma własne zapisy i jednocześnie analitykę z
     # zapisami, nie jest ani kontem ostatecznym, ani czystym nadrzędnym.
@@ -405,7 +415,7 @@ def _zois(
         )
 
     wiersze: list[WierszZoisKr] = []
-    for w in zestawienie.wiersze:
+    for w in aktywne:
         wiersz_konta = konta[w.konto_numer]
         nadrzedne = wiersz_konta["numer_nadrzedny"]
         wiersze.append(

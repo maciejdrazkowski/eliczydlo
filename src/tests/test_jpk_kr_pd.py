@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
-from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import obroty_salda, osoba
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -793,3 +793,41 @@ def test_struktura_pliku_zgadza_sie_z_kolejnoscia_sekwencji_xsd(spolka_jpk):
     # Dokument testowy nie ma kontrahentów z NIP, więc Kontrahent nie występuje.
     assert zwiezla == ["Naglowek", "Podmiot1", "ZOiS", "Dziennik", "Ctrl", "RPD"], zwiezla
     assert korzen.nsmap.get(None) == przestrzen
+
+
+def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
+    """C030#8: konto 201 ma dawny zapis, więc jest w zestawieniu, ale w tym okresie nie ma BO,
+    obrotów ani salda. Analityka 201.1 ma zakup 123,00 zł Wn, czyli 12300 groszy na Wn i w saldzie.
+    Konto 201 bez ruchu nie jest kontem mieszanym i nie wymaga znacznika, więc nie blokuje ZOiS."""
+    zero = Decimal("0")
+
+    class _Zestawienie:
+        wiersze = (
+            obroty_salda.WierszZestawienia(
+                konto_numer="201", konto_nazwa="Rozrachunki", bo_wn=zero, bo_ma=zero,
+                obroty_wn=zero, obroty_ma=zero, saldo_wn=zero, saldo_ma=zero,
+            ),
+            obroty_salda.WierszZestawienia(
+                konto_numer="201.1", konto_nazwa="Dostawca", bo_wn=zero, bo_ma=zero,
+                obroty_wn=Decimal("123.00"), obroty_ma=zero,
+                saldo_wn=Decimal("123.00"), saldo_ma=zero,
+            ),
+        )
+
+        def sprawdz(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
+    )
+    konta = {
+        "201": {"numer_nadrzedny": None, "znacznik_jpk_kr": None},
+        "201.1": {"numer_nadrzedny": "201", "znacznik_jpk_kr": "RPBVII"},
+    }
+
+    zois = kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+
+    assert [w.konto for w in zois] == ["201.1"]
+    assert zois[0].nadrzedne == "201"
+    assert zois[0].obroty_wn_grosze == 12300
+    assert zois[0].saldo_wn_grosze == 12300
