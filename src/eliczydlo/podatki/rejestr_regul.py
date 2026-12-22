@@ -4739,13 +4739,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_EST_STAWKA_MALY,
         wartosc=Decimal("0.10"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 28o ust. 1 pkt 1 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
             "10 % podstawy opodatkowania ryczałtem dla małego podatnika oraz podatnika rozpoczynającego "
-            "prowadzenie działalności. Data początku obowiązywania ustawiona na 1.01.2021; "
-            "zgodność z przepisem przejściowym do sprawdzenia przed rozliczeniem pierwszego roku"
+            "prowadzenie działalności. Zmiana ustawa z 2021 r. (Dz.U. 2021 poz. 2105, zmiana art. 28o ust. 1 "
+            "pkt 1) wchodzi w życie 1.01.2022 (art. 89 tej ustawy, punktu nie ma w wyjątkach); za 2021 r. "
+            "program odmawia."
         ),
         zakres=ZAKRES_CIT_ESTONSKI,
         podstawy=(
@@ -4755,13 +4756,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_EST_STAWKA_POZOSTALY,
         wartosc=Decimal("0.20"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 28o ust. 1 pkt 2 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
             "20 % podstawy opodatkowania ryczałtem dla podatnika innego niż mały i rozpoczynający. "
-            "Data początku obowiązywania ustawiona na 1.01.2021; zgodność z przepisem przejściowym "
-            "do sprawdzenia przed rozliczeniem pierwszego roku"
+            "Zmiana ustawą z 2021 r. (Dz.U. 2021 poz. 2105, zmiana art. 28o ust. 1 pkt 2) wchodzi w życie "
+            "1.01.2022 (art. 89); za 2021 r. program odmawia."
         ),
         zakres=ZAKRES_CIT_ESTONSKI,
         podstawy=(
@@ -4771,13 +4772,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=PIT_EST_POMNIEJSZENIE_MALY,
         wartosc=Decimal("0.90"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 30a ust. 19 pkt 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
             "90 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
             "stawką 10 % (art. 28o ust. 1 pkt 1 ustawy o CIT). Data początku obowiązywania ustawiona "
-            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_MALY"
+            "od 1.01.2022 (Dz.U. 2021 poz. 2105, art. 89), razem z CIT_EST_STAWKA_MALY"
         ),
         zakres=ZAKRES_WYPLATY,
         podstawy=(
@@ -4787,13 +4788,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=PIT_EST_POMNIEJSZENIE_POZOSTALY,
         wartosc=Decimal("0.70"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 30a ust. 19 pkt 2 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
             "70 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
             "stawką 20 % (art. 28o ust. 1 pkt 2 ustawy o CIT). Data początku obowiązywania ustawiona "
-            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_POZOSTALY"
+            "od 1.01.2022 (Dz.U. 2021 poz. 2105, art. 89), razem z CIT_EST_STAWKA_POZOSTALY"
         ),
         zakres=ZAKRES_WYPLATY,
         podstawy=(
