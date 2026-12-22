@@ -2570,9 +2570,9 @@ def test_popraw_oddanie_po_zmianie_to_odmowa_i_nic_nie_zapisuje(conn):
             conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
         )
     assert przed.value.kod == "korekty.zmiana_przed_oddaniem"
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
-    ).fetchone() == (2025, 3)
+    ).fetchone()) == (2025, 3)
 
 
 def test_popraw_oddanie_przy_srodku_w_ewidencji_zeruje_zapis_i_odmawia_innego_roku(conn):
@@ -2598,9 +2598,9 @@ def test_popraw_oddanie_przy_srodku_w_ewidencji_zeruje_zapis_i_odmawia_innego_ro
     korekty_vat.popraw_oddanie_korekty(
         conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
     )
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
-    ).fetchone() == (None, None)
+    ).fetchone()) == (None, None)
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("-2300.00")}
 
 
@@ -2633,9 +2633,9 @@ def test_popraw_oddanie_duzego_srodka_przed_zmiana_to_odmowa_i_nic_nie_zapisuje(
             conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=None, kontekst=kontekst_testowy()
         )
     assert przed.value.kod == "korekty.zmiana_przed_oddaniem"
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
-    ).fetchone() == (2025, None)
+    ).fetchone()) == (2025, None)
 
 
 def test_popraw_oddanie_duzego_srodka_zeruje_zapisany_miesiac(conn):
@@ -2653,9 +2653,9 @@ def test_popraw_oddanie_duzego_srodka_zeruje_zapisany_miesiac(conn):
     korekty_vat.popraw_oddanie_korekty(
         conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
     )
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
-    ).fetchone() == (2026, None)
+    ).fetchone()) == (2026, None)
 
 
 def test_popraw_oddanie_malego_srodka_bez_miesiaca_to_odmowa(conn):
@@ -2669,9 +2669,9 @@ def test_popraw_oddanie_malego_srodka_bez_miesiaca_to_odmowa(conn):
             conn, faktura_zakupu_id=faktura, rok_oddania=2025, miesiac_oddania=None, kontekst=kontekst_testowy()
         )
     assert bez_miesiaca.value.kod == "korekty.brak_miesiaca_oddania"
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
-    ).fetchone() == (2025, 3)
+    ).fetchone()) == (2025, 3)
 
 
 def test_zmiana_przed_oddaniem_odmawia_tylko_swojego_okresu_jpk(conn):
