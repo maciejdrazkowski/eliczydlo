@@ -71,7 +71,9 @@ def test_data_przyczyny_dociera_do_uslugi_i_odmawia_przed_numerem_i_wysylka(cfg,
         _zleca(cfg, conn, ksef)
 
     assert blad.value.kod == "faktury.korekta_niedozwolona"
+    # Odmowa niesie datę z formularza (nie prośbę o nią) i dotyczy przyczyny z datą, a nie braku wyboru „tak/nie”.
     assert "Podaj datę" not in str(blad.value)
+    assert "2026-10-15" in str(blad.value)
     assert _liczba_faktur(conn) == przed
     assert conn.execute(
         "SELECT count(*) FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL"
