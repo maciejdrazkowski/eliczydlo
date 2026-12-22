@@ -3,6 +3,7 @@ ewidencja osobna od remanentu."""
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -598,3 +599,29 @@ def test_storno_odpisu_za_przyszly_miesiac_zwalnia_plan_i_odblokowuje_zbycie(con
         przychod=Decimal("500"),
     )
     assert wynik.zbycie.wartosc_niezamortyzowana == Decimal("11800")
+
+
+def test_migracja_0351_zostawia_stare_wiersze_bez_potwierdzenia(tmp_path):
+    """0351 dodaje kolumnę bez wartości dla wierszy sprzed niej: środek przyjęty przed migracją zostaje
+    z pustym potwierdzeniem placówki (nie zgadujemy, czy podatnik je złożył), a CHECK odrzuca wartość inną niż 1."""
+    katalog = tmp_path / "przed0351"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0351_":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0351.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna) "
+        "VALUES ('Dom', '110', '2026-07-15', '500000', '0.025')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT nazwa, kst, stawka_amortyzacji_roczna, potwierdzenie_placowki FROM srodek_trwaly"
+    ).fetchall() == [("Dom", "110", "0.025", None)]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = 2")
+    conn.close()
