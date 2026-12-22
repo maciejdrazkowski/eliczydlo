@@ -184,8 +184,15 @@ def _okresy_dra_umowy(
     z jej pozycją: plik DRA za `RRRR-MM` niesie listy wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca
     poprzedniego, więc III.B p3 osoby leży w pliku miesiąca wypłaty. DRA z samą listą innej osoby się nie liczy, bo tej
     umowy nie wykazuje. Gdy żadna złożona DRA nie niesie pozycji tej umowy, wchodzą złożone DRA za miesiące umowy ze
-    znakiem False: osoba może w nich mieć blok bez listy, ale jego brak niczemu nie przeczy."""
+    znakiem False: osoba może w nich mieć blok bez listy, ale jego brak niczemu nie przeczy.
+    Okres z listą tej umowy liczy także złożenie odrzucone: wtedy złożonego pliku nie ma, więc `_wymiary_osoby_w_zlozonej_dra`
+    odmawia, zamiast przepuścić korektę na pliku, którego ZUS nie przyjął."""
     okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    okresy_zlozone = {
         z.okres
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
         if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
@@ -205,7 +212,7 @@ def _okresy_dra_umowy(
     if wynik:
         return sorted(wynik), True
     return sorted(
-        okres for okres in okresy_dra if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
+        okres for okres in okresy_zlozone if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
     ), False
 
 
