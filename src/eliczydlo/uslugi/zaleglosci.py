@@ -398,15 +398,18 @@ def _podatek_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, f
         return _PodatekZeznania(
             podatek=zlozony.podatek, zaliczki_nie_przez_podatnika=zlozony.zaliczki_nie_przez_podatnika, z_pliku=True
         )
-    dane_zeznania = pit36_dane.wczytaj(conn, rok)
     ulgi = pit36_ulgi.wczytaj(conn, rok)
-    skladnik = pit37.skladnik_skali(conn, rok)
     powody = []
-    if dane_zeznania.malzonek is not None or dane_zeznania.malzonek_osobno is not None:
+    if pit36_dane.jest_malzonek(conn, rok):
         powody.append("małżonek")
     if ulgi.dzieci or ulgi.ikze or ulgi.darowizny or ulgi.internet is not None:
         powody.append("ulgi")
-    if rodzaj == "PIT-36L" and (skladnik.podstawa != Decimal("0") or skladnik.zaliczki != Decimal("0")):
+    # PIT-36L czyta same wpisane informacje, bez `pit37.skladnik_skali`: odmowa za brak PIT-11 przy zbiegu tytułów
+    # dotyczy skali, bo dochód z etatu nie wchodzi do podstawy liniowej.
+    if rodzaj == "PIT-36L" and any(
+        informacja.dochod != informacja.skladki_spoleczne or informacja.zaliczka != Decimal("0")
+        for informacja in pit37.informacje_roku(conn, rok)
+    ):
         powody.append("PIT-11 (wyliczenie liniowe go nie obejmuje)")
     if powody:
         raise PodatkiError(

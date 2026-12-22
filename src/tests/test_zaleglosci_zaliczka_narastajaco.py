@@ -653,12 +653,13 @@ def test_remanent_koncowy_zmniejsza_dochod_roku_do_zera_bez_doplaty(tmp_path, co
     # remanent początkowy 10 000 zł, końcowy 0 zł: dochód roku 10 000 − 10 000 = 0 zł, podatek 0 zł. Zeznanie złożone
     # 28.04.2028 bez pliku, więc podatek liczy `pit36l_roczny`. Należność z zeznania to max(0 − wpłaty, 0) = 0, dopłaty nie ma.
     # Ostatnia asercja pilnuje, żeby wyliczenie za 2027 nie wpadło w „nie sprawdzono” (wtedy brak dopłaty byłby pusty).
+    # Scena bez VAT: u podatnika czynnego grudzień stałby w „nie sprawdzono” z braku nadwyżki z poprzedniej deklaracji.
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2027, 1, 1),
         obowiazuje_do=None,
         forma_opodatkowania="liniowy",
-        status_vat="czynny",
+        status_vat="niezarejestrowany",
         czestotliwosc_jpk="miesieczna",
         zaliczki_sposob=None,
         wczesniejsza_dzialalnosc=None,
@@ -926,7 +927,11 @@ def test_wyliczenie_bez_pliku_zeznania_mowi_ze_liczy_sie_bez_ulg_i_malzonka(tmp_
     # Uwaga 2. Liniowy, dochód 100 000 zł, zeznanie złożone bez pliku w rejestrze. Wyliczenie programu: 100 000 × 19 % =
     # 19 000 zł. Zaliczka 19 000 zł niezapłacona, więc dopłata z wyliczenia to 19 000 zł. Zdanie mówi, że to wyliczenie
     # bez ulg i małżonka, a nie kwota z zeznania. Bez ulg i małżonka w programie wyliczenie nie odmawia.
+    # Wyliczenie roczne wymaga zamkniętych miesięcy i remanentu końcowego (0 zł, jak początkowy).
     _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2027-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2027, data_spisu=date(2027, 12, 31), wartosc=Decimal("0"))
     _zeznanie_bez_pliku(conn)
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))

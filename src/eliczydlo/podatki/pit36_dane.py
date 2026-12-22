@@ -102,6 +102,17 @@ def _osobno_z_groszy(dochod: int | None, skladki: int | None) -> DochodMalzonkaO
     )
 
 
+def jest_malzonek(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy dane zeznania za `rok` wskazują małżonka: do wspólnego rozliczenia albo z dochodem osobno. Brak wiersza to brak
+    małżonka. Adres i reszta danych zeznania nie są do tej odpowiedzi potrzebne, więc ich brak nie jest odmową."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM zeznanie_pit36_dane WHERE rok = ? AND (malzonek_identyfikator IS NOT NULL "
+        "OR malzonek_osobno_dochod_grosze IS NOT NULL OR malzonek_osobno_skladki_grosze IS NOT NULL)",
+        (rok,),
+    ).fetchone()
+    return wiersz is not None
+
+
 def zapisany_sposob_malzonka(conn: sqlite3.Connection, rok: int) -> str | None:
     """Sposób zaliczek małżonka zapisany za `rok`; brak wiersza albo wpisu to `None`. Czysty odczyt:
     zapis danych bez tego pola zostawia wartość wpisaną wcześniej, a nie zgaduje nowej."""
