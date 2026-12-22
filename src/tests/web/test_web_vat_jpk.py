@@ -216,6 +216,24 @@ def test_uzgodnienie_to_raport_adaptera(klient, konto, zegar, ustawienia, baza_k
     assert html.escape(pierwsza_linia.strip()) in odp.text
 
 
+def test_uzgodnienie_z_odmowa_zbierz_pokazuje_tresc_zamiast_500(klient, konto, zegar, ustawienia, monkeypatch):
+    """Import usług bez wybranego prawa do odliczenia: `uzgodnij_kpir_jpk` odmawia (`NieprawidloweDaneError`).
+    Strona ma pokazać treść odmowy w komunikacie, a nie odpowiedzieć 500. Przed poprawką wyjątek przechodził do serwera."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    zaloguj(klient, zegar)
+
+    def odmowa(*_a, **_k):
+        raise NieprawidloweDaneError(
+            "Import usługi bez wybranego prawa do odliczenia: wybierz prawo do odliczenia.", kod="test.bez_prawa"
+        )
+
+    monkeypatch.setattr(polecenia, "uzgodnij_kpir_jpk", odmowa)
+    odp = klient.get(f"/vat-jpk?okres={OKRES}&uzgodnij=1")
+    assert odp.status_code == 200
+    assert "wybierz prawo do odliczenia" in odp.text
+
+
 @pytest.mark.parametrize("zly", ["2026-13", "2026", "wrzesien", "2026-9", "1999-01"])
 def test_zly_okres_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa, zly):
     csrf = zaloguj(klient, zegar)
