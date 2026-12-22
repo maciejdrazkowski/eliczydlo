@@ -129,7 +129,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             polecenia.zestawienie_ift1r(
                 kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
             )
-            if rok_ok and spolka
+            if rok_ok
             else ()
         )
         rezydencje_linie = polecenia.lista_rezydencji_odbiorcow(
@@ -651,6 +651,7 @@ def zapisz_dywidende(
             f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek {stawka} % {wynik.pit} zł, "
             f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            + (f" {wynik.okres_opis}" if wynik.okres_opis else "")
             + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         )
 

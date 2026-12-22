@@ -173,13 +173,28 @@ def test_korekta_roczna_po_uzupelnieniu_zrodla_policzona_recznie(conn):
     _sprzedaz_2026_proporcja_60(conn)
 
     # Bez źródła wiersz idzie do wyjaśnień, a nie do kwoty K_45.
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
 
     _uzupelnij(conn, faktura, "art90")
 
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("23.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("23.00")}
     _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
     assert [w.kwoty for w in zakup_styczen] == [{"k_45": Decimal("23.00")}]
+
+
+def test_uzupelnienie_art90_zdejmuje_nieznany_udzial_i_korekta_liczy_wiersz(conn):
+    oznacz_profil_vat(conn)
+    # Wiersz importu sprzed udziału pojazdu (migracja 0452): źródło art. 90 odpowiada, że to nie pojazd-50,
+    # więc liczy się jak wyżej: 115 − 92 = +23 zł.
+    faktura = _zakup_bez_zrodla(conn)
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = 'nieznany' WHERE faktura_zakupu_id = ?", (faktura,))
+    _sprzedaz_2026_proporcja_60(conn)
+
+    _uzupelnij(conn, faktura, "art90")
+
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+    assert wynik.zakup == {faktura: Decimal("23.00")}
+    assert wynik.nieznane == ()
 
 
 def test_zlozony_jpk_nie_blokuje_uzupelnienia_i_mowi_o_korekcie_poza_programem(conn):
@@ -197,7 +212,7 @@ def test_zlozony_jpk_nie_blokuje_uzupelnienia_i_mowi_o_korekcie_poza_programem(c
     zdanie = _uzupelnij(conn, faktura, "art90")
 
     assert _podstawa(conn, faktura) == "art90"
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("23.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("23.00")}
     assert "Za 2027-01 złożono już JPK" in zdanie
     assert "poza programem" in zdanie
 
@@ -232,7 +247,7 @@ def test_korekta_roczna_pojazdu_z_szacunku_policzona_recznie(conn):
     # Zakup: udział 50 % × 0,4 odliczenia → nieodliczone 230 × 0,6 = 138 zł.
     # Rok zakończony: udział 50 % × proporcja roku 0,6 = 0,3 → nieodliczone 230 × 0,7 = 161 zł.
     # Korekta art. 91 ust. 1: 138 − 161 = −23 zł (odliczono mniej, niż wynika z proporcji roku).
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("-23.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-23.00")}
 
 
 def test_szacunek_zly_poza_zakresem_to_odmowa_bez_zapisu(conn):

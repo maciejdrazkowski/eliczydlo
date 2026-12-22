@@ -4,6 +4,7 @@ Liczby policzone ręcznie: import usług, VAT 1 000 zł do samochodu. Połowa z 
 to 500 zł. Proporcja z art. 90 za rok wynosi 40 %, więc odliczenie to 1 000 × 0,5 × 0,4 = 200 zł,
 czyli udział 0,2. Bez poprawki udział wychodził 0,5 (500 zł), bo proporcja była ignorowana.
 Obrót i proporcję podstawiamy monkeypatchem `_obroty_roku` i `proporcja_roku`, bo ich liczenie ma własne testy.
+Udział pojazdu (połowa) przychodzi z rejestru stawek.
 """
 
 from decimal import Decimal
@@ -33,30 +34,33 @@ def test_pojazd_50_mnozy_polowe_przez_proporcje_art_90(monkeypatch):
         "czesciowe",
         Decimal("0.2"),
         "pojazd_86a",
+        Decimal("0.5"),
     )
 
 
-def test_pojazd_50_bez_proporcji_zostaje_sama_polowa(monkeypatch):
+def test_pojazd_50_bez_proporcji_odmawia_i_wskazuje_szacunek(monkeypatch):
     _proporcja(monkeypatch, None)
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == (
-        "czesciowe",
-        Decimal("0.5"),
-        "pojazd_86a",
-    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026)
+
+    assert blad.value.kod == "rejestr_vat.nabycie_proporcja"
+    assert "proporcję szacunkową" in str(blad.value)
 
 
 def test_pojazd_50_przy_proporcji_zero_to_brak_odliczenia(monkeypatch):
     _proporcja(monkeypatch, Decimal("0"))
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("brak", None, None)
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("brak", None, None, Decimal("0.5"))
 
 
 def test_proporcja_art90_bez_sprzedazy_zwolnionej_to_pelne_takze_ponizej_progu(monkeypatch):
-    """Rok poprzedni: 20 000 zł obrotu, całość z prawem. Art. 90 się nie stosuje, więc nie ma czego szacować."""
+    """Rok poprzedni i bieżący: 20 000 zł obrotu, całość z prawem. Proporcja 100 % wynika z danych, więc nie ma
+    czego szacować."""
     monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda conn, rok: (Decimal("20000"), Decimal("20000")))
+    monkeypatch.setattr(korekty_vat, "_vat_nieodliczony_roku", lambda conn, rok: Decimal("0"))
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("pelne", None, None)
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("pelne", None, None, None)
 
 
 # Proporcja szacunkowa (art. 90 ust. 8): podatnik bez obrotu roku poprzedniego podaje ją sam.
@@ -67,11 +71,11 @@ def test_proporcja_art90_bez_sprzedazy_zwolnionej_to_pelne_takze_ponizej_progu(m
 def test_proporcja_art90_bez_historii_bierze_szacunkowa_od_czlowieka(monkeypatch):
     _proporcja(monkeypatch, None)
 
-    prawo, proporcja, podstawa = prawo_odliczenia.prawo_do_odliczenia(
+    prawo, proporcja, podstawa, udzial = prawo_odliczenia.prawo_do_odliczenia(
         None, "proporcja-art90", 2026, proporcja_szacunkowa=Decimal("0.6")
     )
 
-    assert (prawo, proporcja, podstawa) == ("czesciowe", Decimal("0.6"), "szacunek_ust8")
+    assert (prawo, proporcja, podstawa, udzial) == ("czesciowe", Decimal("0.6"), "szacunek_ust8", None)
     assert rv.vat_nieodliczony(Decimal("1000.00"), prawo, proporcja) == Decimal("400.00")
 
 
@@ -92,7 +96,7 @@ def test_pojazd_50_bez_proporcji_przyjmuje_szacunek_i_mnozy_go_przez_polowe(monk
 
     assert prawo_odliczenia.prawo_do_odliczenia(
         None, "pojazd-50", 2026, proporcja_szacunkowa=Decimal("0.6")
-    ) == ("czesciowe", Decimal("0.3"), "pojazd_86a")
+    ) == ("czesciowe", Decimal("0.3"), "pojazd_86a", Decimal("0.5"))
 
 
 def test_proporcja_szacunkowa_przy_znanej_proporcji_odmawia(monkeypatch):
@@ -170,8 +174,8 @@ def test_np_bez_wskazania_odmowa_mowi_co_podac_bez_rady_np_ii_i_pelne(monkeypatc
 @pytest.mark.parametrize(
     ("wybor", "oczekiwane"),
     [
-        ("pojazd-50", ("czesciowe", Decimal("0.4"), "pojazd_86a")),
-        ("proporcja-art90", ("czesciowe", Decimal("0.8"), "szacunek_ust8")),
+        ("pojazd-50", ("czesciowe", Decimal("0.4"), "pojazd_86a", Decimal("0.5"))),
+        ("proporcja-art90", ("czesciowe", Decimal("0.8"), "szacunek_ust8", None)),
     ],
 )
 def test_np_bez_wskazania_przyjmuje_szacunek_podatnika(monkeypatch, wybor, oczekiwane):

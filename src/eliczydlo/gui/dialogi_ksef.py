@@ -788,6 +788,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     towar_art17: bool
     stawka_vat: str | None
     oswiadczenie_art17: bool | None
+    zaplata_calosc: bool | None
     potwierdzam_art_28b: bool
 
 
@@ -864,7 +865,7 @@ class DokumentWewnetrznyDialog(QDialog):
                 ("", "— wybierz —"),
                 ("tak", "Tak"),
                 ("nie", "Nie"),
-                ("czesciowe", "Częściowe (program tego nie liczy, odmowa)"),
+                ("czesciowe", "Częściowe (VAT od całej ceny, art. 7 ust. 2)"),
             ]
         )
         self._ewidencja = _lista_wyboru([("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")])
@@ -986,6 +987,86 @@ class PrzemieszczenieDialog(QDialog):
             "opis": self._opis.text().strip(),
             "ilosc": self._ilosc.text().strip(),
         }
+
+
+class PrzemieszczenieDowodDialog(QDialog):
+    """Dowód wywozu WDT z przemieszczenia PRZED wywołaniem `polecenia.zapisz_dowod_przemieszczenia`: ta sama funkcja
+    co CLI i strona (reguła 4). Żadne pole nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dowód wywozu przemieszczenia")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Przed terminem deklaracji daje "
+                "0 %, po terminie program wykazuje go korektą."
+            )
+        )
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer WEW/RRRR/NNNN z komunikatu przemieszczenia")
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD: dzień, w którym dowód przyszedł")
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("np. numer CMR, MRN, potwierdzenie wywozu")
+        formularz.addRow("Numer przemieszczenia", self._numer)
+        formularz.addRow("Dzień otrzymania dowodu", self._data)
+        formularz.addRow("Opis dowodu", self._dokument)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz dowód")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_dowod_przemieszczenia`."""
+        return {
+            "numer": self._numer.text().strip(),
+            "data_otrzymania": self._data.text().strip(),
+            "dokument": self._dokument.text(),
+        }
+
+
+class PrzemieszczenieStawkaDialog(QDialog):
+    """Stawka krajowa WDT z przemieszczenia bez dowodu PRZED wywołaniem `polecenia.zapisz_stawke_przemieszczenia`:
+    ta sama funkcja co CLI i strona (reguła 4). Stawki nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Stawka krajowa przemieszczenia")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Stawka krajowa dla WDT z przemieszczenia, gdy dowodu wywozu nie ma (art. 42 ust. 12 ustawy o VAT). "
+                "Stawkę wpisuje się przy dokumencie, program jej nie zgaduje."
+            )
+        )
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer WEW/RRRR/NNNN z komunikatu przemieszczenia")
+        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")])
+        formularz.addRow("Numer przemieszczenia", self._numer)
+        formularz.addRow("Stawka krajowa", self._stawka)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz stawkę")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_stawke_przemieszczenia`."""
+        return {"numer": self._numer.text().strip(), "stawka_vat": self._stawka.currentData()}
 
 
 class CallOffZdarzenieDialog(QDialog):
@@ -1293,6 +1374,9 @@ class ZakupZagranicznyDialog(QDialog):
             "bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest "
             "gazem, energią ani bonem"
         )
+        self._zaplata_calosc = QCheckBox(
+            "Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą"
+        )
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
@@ -1323,6 +1407,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._potwierdz_art_28b)
         formularz.addRow("", self._oswiadczenie)
+        formularz.addRow("", self._zaplata_calosc)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -1383,6 +1468,8 @@ class ZakupZagranicznyDialog(QDialog):
             "stawka_vat": self._stawka.currentData(),
             # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
             "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
+            # Potwierdzenie całości dotyczy tylko dostawy z zapłatą przed dniem dostawy (art. 19a ust. 8).
+            "zaplata_calosc": self._zaplata_calosc.isChecked() if self._towar_art17.isChecked() else None,
             "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 

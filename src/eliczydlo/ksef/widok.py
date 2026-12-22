@@ -10,9 +10,24 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.rejestr_vat import model as rv_model
+
+
+def data_operacji_zakupu(data_wystawienia: date, data_wykonania: date | None) -> date:
+    """Dzień operacji zakupu: wcześniejszy z dnia wykonania i dnia wystawienia.
+
+    Bez dnia wykonania operacja datuje się dniem wystawienia. Koszt należy do okresu wykonania
+    (art. 6 ust. 1 ustawy o rachunkowości), ale dekret nie wyprzedza dowodu, więc wykonanie po
+    wystawieniu nie przesuwa operacji. Dekret zakupu i obie kontrole zamknięcia (okresu i miesiąca)
+    biorą datę stąd, żeby żadna nie wybierała faktur według innej daty.
+    """
+    if data_wykonania is None:
+        return data_wystawienia
+    return min(data_wystawienia, data_wykonania)
+
 
 #: (status_walidacji_xsd, status_ksiegowania) -> opis dla użytkownika.
 #: Kwarantanna (błąd XSD) ma pierwszeństwo w opisie — faktura zapisana z
@@ -103,6 +118,17 @@ class WierszFakturyZakupu:
     ujeta_w_ksiegach: bool = False
     #: Faktura spoza KSeF bez adresu dostawcy (K_5B). Przycisk „Adres dostawcy” ekranu jest aktywny tylko wtedy.
     adres_dostawcy_brak: bool = False
+    #: Data wykonania z kolumny `data_wykonania` (ISO), `None` gdy brak. Z niej liczy się `data_operacji`.
+    data_wykonania: str | None = None
+
+    @property
+    def data_operacji(self) -> date:
+        """Dzień operacji zakupu, ta sama data, którą datuje dekret (`data_operacji_zakupu`)."""
+        wykonanie = self.data_wykonania
+        return data_operacji_zakupu(
+            date.fromisoformat(self.data_wystawienia[:10]),
+            date.fromisoformat(wykonanie[:10]) if wykonanie else None,
+        )
 
     @property
     def mozna_pominac(self) -> bool:
@@ -219,6 +245,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             potrzebuje_kursu=_potrzebuje_kursu(w),
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
+            data_wykonania=w["data_wykonania"],
         )
         for w in wiersze
     )

@@ -314,12 +314,18 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
         pasek_wspolnika.addWidget(self._przycisk_lista_pozyczek)
         pasek_wspolnika.addWidget(self._przycisk_usun_pozyczke)
-        pasek_wspolnika.addWidget(self._przycisk_rezydencja)
-        pasek_wspolnika.addWidget(self._przycisk_lista_rezydencji)
-        pasek_wspolnika.addWidget(self._przycisk_ift)
         pasek_wspolnika.addWidget(self._przycisk_wyplaty)
         pasek_wspolnika.addWidget(self._przycisk_usun_wyplate)
         pasek_wspolnika.addStretch()
+
+        # Rezydencja i IFT dotyczą też JDG: zleceniobiorca bez wspólników idzie tą samą usługą co wspólnik spółki.
+        pasek_rezydencji = QHBoxLayout()
+        pasek_rezydencji.addWidget(self._przycisk_rezydencja)
+        pasek_rezydencji.addWidget(self._przycisk_lista_rezydencji)
+        pasek_rezydencji.addWidget(self._przycisk_ift)
+        pasek_rezydencji.addStretch()
+        self._karta_rezydencji = Karta("Rezydencja odbiorcy i IFT")
+        self._karta_rezydencji.dodaj(_owin(pasek_rezydencji))
 
         # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
         self._karta_wspolnika = Karta("Spółka i wspólnik")
@@ -335,6 +341,7 @@ class EkranDeklaracjePlace(QWidget):
         uklad_tresci.addWidget(karta_pit4r)
         uklad_tresci.addWidget(karta_pit8ar)
         uklad_tresci.addWidget(karta_pit11)
+        uklad_tresci.addWidget(self._karta_rezydencji)
         uklad_tresci.addWidget(self._karta_wspolnika)
 
         # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
@@ -499,12 +506,13 @@ class EkranDeklaracjePlace(QWidget):
     def _pokaz_dywidende(self, wynik: WynikDywidendy) -> None:
         wpis = self._wpis_dywidendy
         assert wpis is not None, "wynik dywidendy bez wpisu"
+        okres = f" {wynik.okres_opis}" if wynik.okres_opis else ""
         ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         self._werdykt_wyniku.setText(
             f"Zapisano wypłatę ({wynik.rodzaj}) za rok obrotowy {wpis['rok_obrotowy']}: "
             f"podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
-            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{ostrzezenia}"
+            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{okres}{ostrzezenia}"
         )
 
     def _pokaz_odsetki(self, wynik: WynikOdsetek) -> None:
@@ -870,7 +878,7 @@ class EkranDeklaracjePlace(QWidget):
     def _dywidenda(self) -> None:
         # Rok obrotowy pyta samo okno: karta „Rok podatkowy” służy PIT-4R, PIT-8AR i PIT-11, a dywidendę wypłaca się w innym roku.
         pola = (
-            ("Rok obrotowy, za który zysk (RRRR):", "rok_obrotowy"),
+            ("Rok, w którym kończy się rok obrotowy (RRRR):", "rok_obrotowy"),
             ("Rodzaj (dywidenda albo zaliczka):", "rodzaj"),
             ("Wspólnik:", "wspolnik"),
             ("Dzień uchwały (RRRR-MM-DD):", "uchwala"),
@@ -888,7 +896,8 @@ class EkranDeklaracjePlace(QWidget):
         rok_obrotowy = wpisane["rok_obrotowy"].strip()
         if not (rok_obrotowy.isdigit() and len(rok_obrotowy) == 4):
             QMessageBox.warning(
-                self, "Dywidenda", "Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
+                self, "Dywidenda",
+                "Rok, w którym kończy się rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
             )
             return
         try:

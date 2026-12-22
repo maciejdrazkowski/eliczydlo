@@ -14,12 +14,13 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
@@ -194,12 +195,14 @@ def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.Pozycj
                 kod="zakonczenie.spis_zly_format",
             )
         nazwa, ilosc, jm, cena, stawka, zbior = (czesc.strip() for czesc in czesci)
+        # Ta sama funkcja co formularz remanentu (przecinek albo kropka, bez zgadywania).
         try:
-            ilosc_dec = Decimal(ilosc)
-            cena_dec = Decimal(cena)
-        except InvalidOperation as blad:
+            ilosc_dec = parsuj_kwote(ilosc)
+            cena_dec = parsuj_kwote(cena)
+        except NieprawidloweDaneError as blad:
             raise NieprawidloweDaneError(
-                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami.",
+                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami "
+                f"(przecinek albo kropka). {blad}",
                 kod="zakonczenie.spis_nieliczbowa",
             ) from blad
         try:

@@ -9,6 +9,8 @@ udział przychodzi jako napis `L/M`, daty jako napisy, a zaliczki pokazuje to, c
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
@@ -41,6 +43,11 @@ def _wybrany(lista: tuple[uslugi_spolka.Wspolnik, ...], wybrany: str) -> uslugi_
             if w.id == int(wybrany):
                 return w
     return lista[0]
+
+
+def _odswiez_miesiac(miesiac: str) -> str:
+    """Link po wyniku prowadzi na ekran z tym miesiącem, więc zaliczki za niego są widoczne po odświeżeniu."""
+    return f"{EKRAN.sciezka}?{urlencode({'miesiac': miesiac.strip()})}"
 
 
 @router.get(EKRAN.sciezka)
@@ -152,6 +159,8 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -186,6 +195,8 @@ def popraw(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -214,6 +225,8 @@ def zakoncz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -301,7 +314,9 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_miesiac(miesiac),
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-wspolnicy-policz",
     )
 
 
@@ -323,5 +338,7 @@ def cofnij(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_miesiac(miesiac),
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-wspolnicy-cofnij",
     )

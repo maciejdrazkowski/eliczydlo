@@ -93,7 +93,7 @@ def zapisz_wnt(
     with operacja(conn, kontekst):
         dostawa = _data("Data dostawy", data_dostawy)
         wystawienie = _data("Data wystawienia", data_wystawienia)
-        prawo, proporcja, _podstawa = prawo_do_odliczenia(
+        wybor = prawo_do_odliczenia(
             conn,
             odliczenie,
             obowiazek_wdt(dostawa, wystawienie).year,
@@ -110,8 +110,9 @@ def zapisz_wnt(
             waluta=waluta,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
-            prawo_do_odliczenia=prawo,
-            proporcja=proporcja,
+            prawo_do_odliczenia=wybor.prawo,
+            proporcja=wybor.proporcja,
+            udzial_pojazdu=wybor.udzial,
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
@@ -134,7 +135,7 @@ def zapisz_import(
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
-        prawo, proporcja, _podstawa = prawo_do_odliczenia(
+        wybor = prawo_do_odliczenia(
             conn,
             odliczenie,
             dopuszczenie.year,
@@ -147,8 +148,9 @@ def zapisz_import(
             data_dopuszczenia=dopuszczenie,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
-            prawo_do_odliczenia=prawo,
-            proporcja=proporcja,
+            prawo_do_odliczenia=wybor.prawo,
+            proporcja=wybor.proporcja,
+            udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
@@ -165,7 +167,7 @@ def ustaw_odliczenie(
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        prawo, proporcja, _podstawa = prawo_do_odliczenia(
+        wybor = prawo_do_odliczenia(
             conn,
             odliczenie,
             rv_nabycie.rok_obowiazku(conn, nabycie_id),
@@ -174,8 +176,9 @@ def ustaw_odliczenie(
         rv_nabycie.ustaw_odliczenie(
             conn,
             nabycie_id=nabycie_id,
-            prawo_do_odliczenia=prawo,
-            proporcja=proporcja,
+            prawo_do_odliczenia=wybor.prawo,
+            proporcja=wybor.proporcja,
+            udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
@@ -212,7 +215,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
 
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc, V7K za kwartał, w którym miesiąc leży."""
+    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc albo V7K z tym miesiącem pliku."""
     return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
 
 

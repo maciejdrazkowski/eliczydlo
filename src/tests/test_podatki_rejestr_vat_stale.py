@@ -130,6 +130,28 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie():
     assert po_terminie.wylaczenia == ((2026, 12, Decimal("8000")),)
 
 
+def test_zaw_nr_termin_przesuniety_z_dnia_wolnego_na_nastepny_roboczy():
+    """Zapłata 18.12.2026 (piątek). Siódmy dzień to 25.12 (święto), potem 26.12 (sobota, też święto) i 27.12
+    (niedziela). Art. 12 § 5 OP: koniec terminu to 28.12.2026 (poniedziałek), więc ZAW-NR z 28.12 jest w terminie
+    i wyłączenia 8000 zł nie ma. ZAW-NR z 29.12 jest po terminie, więc 8000 zł wyłączone."""
+    faktura = date(2026, 12, 1)
+    zaplata = date(2026, 12, 18)
+    w_terminie = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=faktura,
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 28))],
+    )
+    assert w_terminie.wylaczenia == ()
+    assert w_terminie.ostrzezenia == ()
+
+    po_terminie = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=faktura,
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 29))],
+    )
+    assert po_terminie.wylaczenia == ((2026, 12, Decimal("8000")),)
+
+
 def test_progu_15000_nie_przekracza_dokladnie_15000():
     """Art. 19 pkt 2 Prawa przedsiębiorców: wartość PRZEKRACZAJĄCA 15 000 zł. Dokładnie
     15 000 zł nie wywołuje żadnego wyłączenia ani ostrzeżenia."""
@@ -175,12 +197,7 @@ def test_numer_ksef_w_komunikacie_mpp_od_1_stycznia_2027():
 
 def test_udzial_pojazdu_i_proporcja_odmawiaja_przed_wejsciem_ustawy():
     with pytest.raises(PodatkiError):
-        rv_korekty.udzial_pojazdu_art86a(
-            przewoz_10_osob=False,
-            wylacznie_dzialalnosc=False,
-            ewidencja_przebiegu=False,
-            na_dzien=date(2004, 4, 30),
-        )
+        rr.wartosc(rr.VAT_UDZIAL_POJAZDU_MIESZANEGO, date(2004, 4, 30))
     with pytest.raises(PodatkiError):
         rv_korekty.korekta_proporcji_ust10(
             Decimal("0.99"), Decimal("100"), na_dzien=date(2004, 4, 30)

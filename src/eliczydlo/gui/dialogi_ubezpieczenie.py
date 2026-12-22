@@ -1,9 +1,10 @@
 """Dialogi kartoteki ubezpieczeń wspólne dla ekranów, które zapisują podstawę z etatu.
 
 `PodstawaEtatuDialog` zbiera tekst pól „Podstawa z etatu” dla jednej osoby: miesiące od–do
-i kwotę za miesiąc. Ten sam dialog otwiera ekran „Profile ubezpieczeniowe” (tor KPiR) i ekran
-„Osoby i umowy” (kartoteka płacowa, obie formy prawne). Dialog niczego nie waliduje poza
-obecnością pól; usługa `uslugi.podatki.zapisz_podstawe_etatu` odmawia resztą, tą samą drogą co CLI.
+i kwotę za miesiąc. `ZamknijPodstaweEtatuDialog` zbiera ostatni miesiąc okna i potwierdzenie korekty DRA.
+Te same dialogi otwiera ekran „Profile ubezpieczeniowe” (tor KPiR) i ekran „Osoby i umowy” (kartoteka płacowa,
+obie formy prawne). Dialogi niczego nie walidują poza obecnością pól; usługa `uslugi.podatki` odmawia resztą,
+tą samą drogą co CLI.
 """
 
 from __future__ import annotations
@@ -13,10 +14,18 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QVBoxLayout,
     QWidget,
+)
+
+
+#: Jedna treść pola potwierdzenia dla zmian, które mogą przeliczyć rozliczone miesiące (okno profilu i kartoteka płacowa).
+TEKST_POTWIERDZENIA_KOREKTY = (
+    "Potwierdzam korektę DRA za miesiące już rozliczone (wpłata albo złożona DRA), które ta zmiana przelicza. "
+    "Bez zaznaczenia taka zmiana odmawia i nic nie zapisuje."
 )
 
 
@@ -85,3 +94,41 @@ class PodstawaEtatuDialog(QDialog):
 
     def kwota(self) -> str:
         return self._kwota.text().strip()
+
+
+class ZamknijPodstaweEtatuDialog(QDialog):
+    """„Zamknij podstawę z etatu”: ostatni miesiąc okna, włącznie. Program nie zgaduje końca okna."""
+
+    def __init__(self, opis_osoby: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zamknij podstawę z etatu")
+        self._miesiac = QLineEdit()
+        self._miesiac.setPlaceholderText("RRRR-MM, ostatni miesiąc okna, włącznie")
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Osoba:", QLabel(opis_osoby))
+        uklad_formularza.addRow("Ostatni miesiąc:", self._miesiac)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._miesiac.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj ostatni miesiąc okna (RRRR-MM).")
+            return
+        self.accept()
+
+    def miesiac_tekst(self) -> str:
+        return self._miesiac.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
