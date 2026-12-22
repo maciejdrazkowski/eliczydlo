@@ -1717,7 +1717,7 @@ def test_podglad_miesiaca_nie_kieruje_pozycji_w_walucie_obcej_do_domkniecia(spol
     """Krok 2 podglądu (`stan_miesiaca`) dla pozycji wyciągu, którą bank dopasował do faktury sprzedaży, a rozrachunek
     jeszcze nie zdjął. Pozycja z rachunku w EUR (1230,00 EUR) dostaje polecenie ręcznego rozliczenia, bo domknięcie jej
     nie zamknie. Pozycja z rachunku w PLN (1230,00 zł) dalej dostaje polecenie domknięcia. Bez poprawki obie dostają
-    to samo polecenie domknięcia, a pozycja w EUR zostałaby pominięta po uruchomieniu."""
+    to samo polecenie domknięcia, a domknięcie zaksięguje pozycję w EUR jako złotówki."""
     cfg, conn = spolka
     faktura_eur = _wstaw_fakture_sprzedazy(conn, numer="FV/2026/1")
     faktura_pln = _wstaw_fakture_sprzedazy(conn, numer="FV/2026/2")
