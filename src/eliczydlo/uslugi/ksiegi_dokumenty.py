@@ -2033,6 +2033,20 @@ def domknij_rozrachunki_z_wyciagu(
 
             kwota = abs(pozycja.kwota)
             rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            # Rozrachunek rozliczony już ręcznie nie ma czego zdjąć. Bez tej odmowy `rozlicz` rzuca
+            # wyjątek przy kwocie `None`, a dekret wpłaty zdjąłby drugi raz tę samą należność.
+            if rozrachunek.pozostalo <= 0:
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Faktura {encja_typ} #{faktura_id} ma już rozliczony rozrachunek "
+                            "(pozostało 0,00 zł). Wpłata z wyciągu nie ma czego zdjąć; sprawdź, "
+                            "czy to nie druga zapłata tej samej należności."
+                        ),
+                    )
+                )
+                continue
             # Zobowiązanie w walucie obcej: dekret zapłaty zdejmuje kwotę z dnia powstania
             # (złote z dekretu zakupu), a różnica kursowa idzie osobnym dekretem na 755 albo
             # 750. Dekret zapłaty ma wtedy tyle złotych, ile zdjęło zobowiązanie, więc
@@ -2069,54 +2083,60 @@ def domknij_rozrachunki_z_wyciagu(
             # Blok obejmuje JEDNĄ pozycję, nie całą pętlę: pozycje
             # wyciągu są od siebie niezależne i awaria na dziesiątej nie
             # ma powodu wycofywać dziewięciu domkniętych wcześniej.
-            with transakcja(conn):
-                wplata = ksiegi_dekretacja.zadekretuj(
-                    conn,
-                    wzor=wzor,
-                    kwoty=KwotyDokumentu(
-                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu
-                    ),
-                    data_operacji=pozycja.data_waluty,
-                    data_zaksiegowania=pozycja.data_waluty,
-                    opis=f"Wyciąg: {pozycja.opis}".strip(),
-                    nip=nip,
-                    dokument_id=None,
-                    konta=konta,
-                )
-                if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
-                    # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza
-                    # rozrachunkowego zostawiłby sam dekret, czyli
-                    # dokładnie połowę operacji, której ten blok pilnuje.
-                    raise RuntimeError(
-                        f"Schemat {wzor.nazwa!r} nie dał zapisu "
-                        "rozrachunkowego, więc nie ma czym rozliczyć "
-                        f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
-                        f"pozycji wyciągu {pozycja.pozycja_id} został "
-                        "wycofany."
-                    )
-                if roznica_kursowa != 0:
-                    ksiegi_dekretacja.zadekretuj(
+            try:
+                with transakcja(conn):
+                    wplata = ksiegi_dekretacja.zadekretuj(
                         conn,
-                        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
+                        wzor=wzor,
                         kwoty=KwotyDokumentu(
-                            netto=Decimal("0"),
-                            vat=Decimal("0"),
-                            brutto=abs(roznica_kursowa),
+                            netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu
                         ),
                         data_operacji=pozycja.data_waluty,
                         data_zaksiegowania=pozycja.data_waluty,
-                        opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
+                        opis=f"Wyciąg: {pozycja.opis}".strip(),
                         nip=nip,
                         dokument_id=None,
                         konta=konta,
                     )
-                rozliczenie_id = ksiegi_rozrachunki.rozlicz(
-                    conn,
-                    rozrachunek_id=rozrachunek_id,
-                    zapis_id=wplata.zapis_rozrachunkowy_id,
-                    kwota=None,
-                    wyciag_pozycja_id=pozycja.pozycja_id,
-                )
+                    if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
+                        # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza
+                        # rozrachunkowego zostawiłby sam dekret, czyli
+                        # dokładnie połowę operacji, której ten blok pilnuje.
+                        raise RuntimeError(
+                            f"Schemat {wzor.nazwa!r} nie dał zapisu "
+                            "rozrachunkowego, więc nie ma czym rozliczyć "
+                            f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
+                            f"pozycji wyciągu {pozycja.pozycja_id} został "
+                            "wycofany."
+                        )
+                    if roznica_kursowa != 0:
+                        ksiegi_dekretacja.zadekretuj(
+                            conn,
+                            wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
+                            kwoty=KwotyDokumentu(
+                                netto=Decimal("0"),
+                                vat=Decimal("0"),
+                                brutto=abs(roznica_kursowa),
+                            ),
+                            data_operacji=pozycja.data_waluty,
+                            data_zaksiegowania=pozycja.data_waluty,
+                            opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
+                            nip=nip,
+                            dokument_id=None,
+                            konta=konta,
+                        )
+                    rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                        conn,
+                        rozrachunek_id=rozrachunek_id,
+                        zapis_id=wplata.zapis_rozrachunkowy_id,
+                        kwota=None,
+                        wyciag_pozycja_id=pozycja.pozycja_id,
+                    )
+            except KsiegiError as odmowa:
+                # Odmowa domenowa jednej pozycji (zamknięty okres, brak NIP-u, rozliczenie) nie
+                # przerywa pozostałych: pozycja idzie do pominiętych z powodem, a nie do wyjątku.
+                pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
+                continue
             domkniete.append(
                 DomkniecieRozrachunku(
                     pozycja_id=pozycja.pozycja_id,

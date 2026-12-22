@@ -1463,6 +1463,93 @@ def test_pozycja_faktury_niezadekretowanej_jest_pomijana_z_powodem(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+def test_rozrachunek_rozliczony_recznie_idzie_do_pominietych_a_reszta_sie_domyka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#11: pozycja wyciągu, której należność już zdjęto ręcznie, nie przerywa domknięcia.
+
+    Liczby: dwie faktury sprzedaży po 1230,00 zł brutto. Pierwsza ma ręczną wpłatę 1230,00 zł
+    (rozliczenie bez pozycji wyciągu), druga ma pozycję wyciągu 1230,00 zł. Oczekiwane: druga
+    domknięta, pierwsza w pominiętych z powodem, saldo rozrachunku pierwszej zero.
+    Bez poprawki `rozlicz` rzucał „Nie ma czego rozliczyć” przy pierwszej pozycji i całe domknięcie padało.
+    """
+    cfg, conn = spolka
+    f_pierwsza = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1")
+    pierwsza = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_pierwsza, termin=_TERMIN
+    )
+    f_druga = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_druga, termin=_TERMIN
+    )
+    wplata_reczna = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("0"), vat=Decimal("0"), brutto=Decimal("1230.00")
+        ),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata przyjęta ręcznie",
+        nip=_NIP_ODBIORCY,
+        dokument_id=None,
+    )
+    assert pierwsza.rozrachunek_id is not None
+    assert wplata_reczna.zapis_rozrachunkowy_id is not None
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=pierwsza.rozrachunek_id,
+        zapis_id=wplata_reczna.zapis_rozrachunkowy_id,
+        kwota=None,
+    )
+    pozycja_pierwszej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_pierwsza, kwota="1230.00")
+    pozycja_drugiej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_druga, kwota="1230.00")
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_drugiej]
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_pierwszej]
+    assert "rozliczony" in wynik.pominiete[0].powod
+    assert pierwsza.rozrachunek_id is not None
+    assert ksiegi_rozrachunki.rozrachunek(conn, pierwsza.rozrachunek_id).pozostalo == Decimal("0")
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_odmowa_domenowa_jednej_pozycji_nie_przerywa_domkniecia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#11: odmowa domenowa przy jednej pozycji (tu: wpłata bez NIP-u kontrahenta, konto analityczne
+    200.<NIP> nie ma jak powstać) idzie do pominiętych z powodem. Druga pozycja domyka się normalnie.
+    Bez poprawki `zadekretuj` rzucał KsiegiError i wyjątek wychodził z całego domknięcia.
+    """
+    cfg, conn = spolka
+    f_pierwsza = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_pierwsza, termin=_TERMIN
+    )
+    f_druga = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_druga, termin=_TERMIN
+    )
+    pozycja_pierwszej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_pierwsza, kwota="1230.00")
+    pozycja_drugiej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_druga, kwota="1230.00")
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_nip = '' WHERE id = ?", (f_pierwsza,))
+    conn.commit()
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_drugiej]
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_pierwszej]
+    assert "NIP-u nie podano" in wynik.pominiete[0].powod
+    # Dwie faktury (po jednym dekrecie) i jedna wpłata z drugiej pozycji; odmowa nie zostawia dekretu.
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 3
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
 def test_drugi_przebieg_domkniecia_niczego_nie_powtarza(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
