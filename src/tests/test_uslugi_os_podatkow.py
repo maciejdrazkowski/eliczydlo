@@ -1003,6 +1003,19 @@ def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(t
     assert skala.uzycie == Decimal("54635.13")
 
 
+def test_nieoplacona_skladka_nie_zmniejsza_dochodu_osi_skali(tmp_path, conn):
+    # Ta sama kartoteka co wyżej (1 788,29 zł za miesiąc), ale bez wpłaty za marzec (`pominiete_miesiace`).
+    # Odlicza się zapłacone: 2 × 1 788,29 = 3 576,58 zł. Dochód 3 × 20 000,00 − 3 576,58 = 56 423,42 zł.
+    # Przed poprawką odejmowała się składka należna za marzec: 54 635,13 zł (zaliczka PIT liczy tak samo).
+    _rok_skala(conn, przychod="20000.00")
+    _wyczysc_kartoteke(conn)
+    zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(3,))
+
+    skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
+
+    assert skala.uzycie == Decimal("56423.42")
+
+
 def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
     # Przedsiębiorca na składkach preferencyjnych (05 70, podstawa 1 441,80 zł) nie ma zbiegu 05 10,
     # więc bramka zbiegu nie może odmawiać mu pozycji dochodowych. Składka za miesiąc z kartoteki:
@@ -1011,6 +1024,14 @@ def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, con
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     _zasiej_skladki_preferencyjne(conn)
+    for numer in (1, 2, 3):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(ROK, numer, 20),
+            okres=f"{ROK}-{numer:02d}",
+            kwota=Decimal("456.17"),
+        )
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 

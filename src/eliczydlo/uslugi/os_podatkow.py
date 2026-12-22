@@ -1159,9 +1159,10 @@ def _dochod_z_ksiegi(
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Składki społeczne odejmuje się z kartoteki ubezpieczeń za każdy zamknięty miesiąc, ta sama kwota co
-    w zaliczce (`skladki_spoleczne.odliczenie_miesiaca`). Gdy za któryś miesiąc program jej nie zna (brak
-    kartoteki, zbieg bez podstawy z etatu, zakres składek, którego program nie liczy), zwraca powód zamiast
+    Odejmuje się składki społeczne ZAPŁACONE do końca ostatniego zamkniętego miesiąca, tak jak zaliczka PIT
+    (`skladki_spoleczne.odliczenie_zaplacone_do_miesiaca`, art. 26 ust. 1 pkt 2 lit. a ustawy o PIT). Składka
+    należna, a niezapłacona, nie zmniejsza dochodu. Gdy za któryś miesiąc program nie zna składki z kartoteki
+    (brak kartoteki, zbieg bez podstawy z etatu, zakres składek, którego program nie liczy), zwraca powód zamiast
     kwoty, tak jak przy braku modułu stawek: pozycje dochodowe dostają „nieznany”, reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
@@ -1182,16 +1183,24 @@ def _dochod_z_ksiegi(
         )
     przychod = Decimal("0")
     koszty = Decimal("0")
-    skladki = Decimal("0")
     for okres in zamkniete:
         try:
-            skladki_m = podatki_skladki_spoleczne.odliczenie_miesiaca(conn, okres).odliczenie_pit
+            # Odmowa za miesiąc zostaje (np. pierwszy niepełny bez ręcznej kwoty). Kwota z tej funkcji to składka
+            # należna, a odliczenie idzie z wpłat niżej: wywołanie sprawdza tylko, czy składkę da się ustalić.
+            podatki_skladki_spoleczne.odliczenie_miesiaca(conn, okres)
         except (PodatkiError, NieprawidloweDaneError) as blad:
             return None, str(blad)
         przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
         przychod += przychod_m
         koszty += koszty_m
-        skladki += skladki_m
+    try:
+        # Wpłaty do końca ostatniego zamkniętego miesiąca, ta sama reguła co w zaliczce (`deklaracja.wylicz_narastajaco`):
+        # suma przyrostów po miesiącach daje tę wartość narastająco.
+        skladki = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=rok, do_miesiaca=zamkniete[-1]
+        )
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        return None, str(blad)
     dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
     return dochod.quantize(_GROSZ), None
 
