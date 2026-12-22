@@ -95,7 +95,7 @@ def _roz(zaliczka_brutto: str) -> DaneFaktury:
 def test_zamowienie_z_zalacznika_15_przekracza_prog_ale_to_nie_jest_kwota_faktury():
     # Punkt odniesienia: brutto zamówienia 24600,00 przekracza 15000,00, więc tylko zaliczka
     # rozstrzyga, czy ZAL ma MPP.
-    assert podsumuj_pozycje(_zamowienie(), _DATA).brutto == Decimal("24600.00")
+    assert podsumuj_pozycje(_zamowienie(), _DATA, nabywca_podatnik=True).brutto == Decimal("24600.00")
 
 
 def test_zaliczka_powyzej_progu_z_zalacznikiem_15_ma_mpp():
