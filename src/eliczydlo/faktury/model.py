@@ -771,11 +771,13 @@ class DaneKorekty:
     rodzaj_korygowanej: RodzajKorygowanej = "VAT"
     #: KOR_ZAL: stan zaliczki PRZED korektą (`P_15ZK` i podatek z wzoru). Inne korekty: None.
     zaliczka_przed: DaneZaliczki | None = None
-    #: KOR_ROZ: kwota pozostała do zapłaty przed korektą, czyli brutto całej faktury rozliczeniowej (`P_15ZK`).
-    #: Korekta niesie tylko zmienione wiersze, więc kwotę bierze wołający z dokumentu korygowanego. Inne korekty: None.
+    #: Należność faktury korygowanej przed korektą (brutto całej faktury; KOR_ROZ: kwota pozostała do zapłaty).
+    #: Korekta niesie tylko zmienione wiersze, a próg MPP (P_18A) liczy się od należności CAŁEJ faktury po korekcie,
+    #: więc wołający podaje ją z dokumentu korygowanego. Dla KOR_ROZ to też `P_15ZK`; dla KOR (FV) `P_15ZK` nie ma.
+    #: Zaliczka (KOR_ZAL): None.
     kwota_przed: Decimal | None = None
-    #: KOR_ROZ: czy CAŁE zamówienie ma pozycję z załącznika nr 15 (art. 106e ust. 1 pkt 18a ustawy o VAT). Korekta
-    #: niesie tylko zmienione wiersze, więc bez tego P_18A liczyłoby się z części zamówienia. Inne korekty: False.
+    #: KOR i KOR_ROZ: czy CAŁE zamówienie (faktura korygowana) ma pozycję z załącznika nr 15 (art. 106e ust. 1 pkt 18a
+    #: ustawy o VAT). Korekta niesie tylko zmienione wiersze, więc bez tego P_18A liczyłoby się z części faktury. KOR_ZAL: False.
     zalacznik_15_zamowienia: bool = False
 
     def __post_init__(self) -> None:
@@ -789,9 +791,9 @@ class DaneKorekty:
             raise ValueError(
                 "Korekta zaliczki (KOR_ZAL) niesie stan zaliczki przed korektą, a inna korekta nie."
             )
-        if (self.rodzaj_korygowanej == "ROZ") != (self.kwota_przed is not None):
+        if (self.rodzaj_korygowanej == "ZAL") == (self.kwota_przed is not None):
             raise ValueError(
-                "Korekta rozliczenia (KOR_ROZ) niesie kwotę pozostałą przed korektą, a inna korekta nie."
+                "Korekta FV i KOR_ROZ niesie należność faktury przed korektą (próg MPP), a korekta zaliczki nie."
             )
 
 
@@ -1454,20 +1456,21 @@ class DaneFaktury:
                 nabywca_podatnik=podatnik,
                 kurs=kurs,
             )
+        if self.korekta is not None and self.korekta.rodzaj_korygowanej in ("VAT", "ROZ"):
+            # KOR (FV) i KOR_ROZ: sumy to różnica zmienionych wierszy (po minus przed, `stan_przed`). P_18A liczy się
+            # od należności CAŁEJ faktury po korekcie (kwota przed korektą plus różnica), bo o progu MPP decyduje
+            # należność, a nie jej część. Zaliczek te korekty nie przeliczają.
+            assert self.korekta.kwota_przed is not None
+            roznica = podsumuj_pozycje(self.pozycje, self.data_sprzedazy, nabywca_podatnik=podatnik, kurs=kurs)
+            mpp = _czy_mpp_obowiazkowy(
+                self.korekta.zalacznik_15_zamowienia,
+                self.korekta.kwota_przed + roznica.brutto,
+                self.data_sprzedazy,
+                nabywca_podatnik=podatnik,
+                kurs=kurs,
+            )
+            return replace(roznica, mpp_obowiazkowy=mpp, mpp_obowiazkowy_opis=_opis_mpp(mpp))
         if self.rozliczone_zaliczki:
-            if self.korekta is not None:
-                # KOR_ROZ: zaliczki są te same przed i po, więc ich różnica to zero. Sumy to różnica zmienionych
-                # wierszy (po minus przed, `stan_przed`), bez przeliczania zaliczek, które zmieniają tylko część wierszy.
-                # P_18A liczy się od kwoty pozostałej do zapłaty PO korekcie (`P_15ZK` plus różnica), jak przy ROZ.
-                assert self.korekta.kwota_przed is not None
-                roznica = podsumuj_pozycje(self.pozycje, self.data_sprzedazy, nabywca_podatnik=podatnik)
-                mpp = _czy_mpp_obowiazkowy(
-                    self.korekta.zalacznik_15_zamowienia,
-                    self.korekta.kwota_przed + roznica.brutto,
-                    self.data_sprzedazy,
-                    nabywca_podatnik=podatnik,
-                )
-                return replace(roznica, mpp_obowiazkowy=mpp, mpp_obowiazkowy_opis=_opis_mpp(mpp))
             return podsumuj_rozliczenie(
                 self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy, nabywca_podatnik=podatnik, kurs=kurs
             )

@@ -409,7 +409,8 @@ def przygotuj_korekte(
         okres_obowiazku=okres_obowiazku,
         typ_1_mozliwy=typ_1_mozliwy,
     )
-    kwota_przed = _sprawdz_rozliczenie_po_korekcie(korygowana, nowe_netto) if rodzaj == "ROZ" else None
+    # Należność faktury korygowanej przed korektą: brutto całej faktury (dla KOR_ROZ to kwota pozostała do zapłaty).
+    kwota_przed = _sprawdz_rozliczenie_po_korekcie(korygowana, nowe_netto) if rodzaj == "ROZ" else korygowana.brutto
     korekta = _dane_korekty(
         korygowana,
         nr_ksef_korygowanej=nr_ksef_korygowanej,
@@ -418,8 +419,8 @@ def przygotuj_korekte(
         rodzaj=rodzaj,
         zaliczka_przed=None,
         kwota_przed=kwota_przed,
-        # KOR_ROZ niesie tylko zmienione wiersze, a o MPP decyduje całe zamówienie.
-        zalacznik_15_zamowienia=rodzaj == "ROZ" and any(p.zalacznik_15 for p in korygowana.pozycje),
+        # KOR i KOR_ROZ niosą tylko zmienione wiersze, a o MPP decyduje cała faktura korygowana.
+        zalacznik_15_zamowienia=any(p.zalacznik_15 for p in korygowana.pozycje),
     )
 
     def zbuduj_dane(numer: str) -> DaneFaktury:

@@ -224,10 +224,12 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False, konsument_os
 _RODZAJ_KOREKTY_Z_XML: dict[str, RodzajKorygowanej] = {"KOR": "VAT", "KOR_ZAL": "ZAL", "KOR_ROZ": "ROZ"}
 
 
-def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
-    """Odwrotność `faktury.fa3._korekta`: `None` dla `RodzajFaktury=VAT`,
-    `DaneKorekty` dla `KOR`. Każdy inny rodzaj to plik, którego ten
-    program nie wystawia — odmowa, nie zgadywanie."""
+def _korekta_z_fa(
+    fa: etree._Element, *, naleznosc_korygowanej: Decimal | None, zalacznik_15_korygowanej: bool
+) -> DaneKorekty | None:
+    """Odwrotność `faktury.fa3._korekta`: `None` dla `RodzajFaktury=VAT`, `DaneKorekty` dla korekty. Należność
+    i załącznik nr 15 korekty KOR nie są w XML korekty, tylko w fakturze korygowanej: przychodzą argumentami.
+    Każdy inny rodzaj to plik, którego ten program nie wystawia — odmowa, nie zgadywanie."""
     rodzaj = _tekst(fa, "f:RodzajFaktury")
     if rodzaj in ("VAT", "ZAL", "ROZ"):
         return None
@@ -241,6 +243,21 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         raise ValueError(f"XML FA(3): nieznany TypKorekty={typ}.")
     typ_korekty: TypKorekty = 1 if typ == 1 else 2 if typ == 2 else 3
     dane_kor = _wymagany(fa.find("f:DaneFaKorygowanej", _NS), "DaneFaKorygowanej")
+    if rodzaj == "KOR":
+        if naleznosc_korygowanej is None:
+            raise ValueError(
+                "XML FA(3): korekta KOR nie niesie należności faktury korygowanej, a od niej zależy P_18A. "
+                "Odtwarza ją `odtworz_z_bazy` z faktury korygowanej."
+            )
+        kwota_przed = naleznosc_korygowanej
+        zalacznik_15 = zalacznik_15_korygowanej
+    elif rodzaj == "KOR_ROZ":
+        kwota_przed = Decimal(_tekst(fa, "f:P_15ZK"))
+        # P_18A = "1" tylko przy pozycji z załącznika nr 15 w zamówieniu; przy "2" wynik jest ten sam bez niej.
+        zalacznik_15 = _tekst(fa, "f:Adnotacje/f:P_18A") == "1"
+    else:
+        kwota_przed = None
+        zalacznik_15 = False
     return DaneKorekty(
         przyczyna=_tekst(fa, "f:PrzyczynaKorekty"),
         typ=typ_korekty,
@@ -251,9 +268,8 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         nr_ksef_korygowanej=_tekst(dane_kor, "f:NrKSeFFaKorygowanej"),
         rodzaj_korygowanej=_RODZAJ_KOREKTY_Z_XML[rodzaj],
         zaliczka_przed=_zaliczka_przed_z_fa(fa) if rodzaj == "KOR_ZAL" else None,
-        kwota_przed=Decimal(_tekst(fa, "f:P_15ZK")) if rodzaj == "KOR_ROZ" else None,
-        # P_18A = "1" tylko przy pozycji z załącznika nr 15 w zamówieniu; przy "2" wynik jest ten sam bez niej.
-        zalacznik_15_zamowienia=rodzaj == "KOR_ROZ" and _tekst(fa, "f:Adnotacje/f:P_18A") == "1",
+        kwota_przed=kwota_przed,
+        zalacznik_15_zamowienia=zalacznik_15,
     )
 
 
@@ -365,6 +381,8 @@ def dane_z_fa3(
     towar_zal15_wierszy: Sequence[bool | None] | None = None,
     oss_wierszy: Sequence[OssPozycja | None] | None = None,
     sumy_zapisane_z_xml: bool = False,
+    naleznosc_korygowanej: Decimal | None = None,
+    zalacznik_15_korygowanej: bool = False,
 ) -> DaneFaktury:
     """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
     `faktury.fa3.buduj_fa3` dla tej samej faktury.
@@ -496,7 +514,11 @@ def dane_z_fa3(
         potwierdzenie_wywozu=potwierdzenie_wywozu,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
-        korekta=_korekta_z_fa(fa),
+        korekta=_korekta_z_fa(
+            fa,
+            naleznosc_korygowanej=naleznosc_korygowanej,
+            zalacznik_15_korygowanej=zalacznik_15_korygowanej,
+        ),
         zaliczka=_zaliczka_z_fa(fa),
         faktura_do_paragonu=faktura_do_paragonu,
         rozliczone_zaliczki=rozliczone_zaliczki,
@@ -587,6 +609,27 @@ def _zaliczki_rozliczone(
     return tuple(wynik)
 
 
+def _naleznosc_korygowanej_kor(
+    conn: sqlite3.Connection, faktura_id: int, root: etree._Element
+) -> tuple[Decimal | None, bool]:
+    """Należność i załącznik nr 15 faktury korygowanej dla korekty FV (`RodzajFaktury=KOR`). Pusta para dla
+    pozostałych faktur. P_18A korekty liczy się od należności CAŁEJ faktury po korekcie, a korekta niesie tylko zmienione
+    wiersze, więc tę wartość bierze się z odtworzonej faktury korygowanej (`koryguje_fakture_id`), nie z XML korekty."""
+    fa = root.find("f:Fa", _NS)
+    if fa is None or _tekst(fa, "f:RodzajFaktury") != "KOR":
+        return None, False
+    wiersz = conn.execute(
+        "SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        raise ValueError(
+            f"Korekta #{faktura_id} nie wskazuje faktury korygowanej w bazie, więc nie wiadomo, "
+            "z jakiej należności liczy się P_18A."
+        )
+    korygowana = odtworz_z_bazy(conn, wiersz[0])
+    return korygowana.brutto, any(p.zalacznik_15 for p in korygowana.pozycje)
+
+
 def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     """Odtwarza `DaneFaktury` faktury `faktura_id`, czytając jej XML z
     `faktura_sprzedazy.sciezka_xml` i uzupełniając to, czego XML nie
@@ -636,6 +679,9 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): identyfikacja z ich XML, kwoty z bazy
     # (w stanie po korekcie KOR_ZAL, jeśli była, `zaliczka_do_rozliczenia`).
     zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id, etree.fromstring(xml_bytes))
+    naleznosc_korygowanej, zalacznik_15_korygowanej = _naleznosc_korygowanej_kor(
+        conn, faktura_id, etree.fromstring(xml_bytes)
+    )
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
@@ -652,6 +698,8 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         rozliczone_zaliczki=zaliczki_rozliczane,
         # `regula_sum = 1`: dokument wystawiony przed migracją 0433, jego sumy są w XML.
         sumy_zapisane_z_xml=naglowek["regula_sum"] == 1,
+        naleznosc_korygowanej=naleznosc_korygowanej,
+        zalacznik_15_korygowanej=zalacznik_15_korygowanej,
     )
 
 
