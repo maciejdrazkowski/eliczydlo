@@ -598,6 +598,17 @@ def _zamknij_probe_po_bledzie(
             )
 
 
+def _zapisz_numer_referencyjny_probie(
+    conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
+) -> None:
+    """Numer referencyjny z InitUpload trafia do wiersza próby od razu. Próba przerwana później
+    (błąd sieci, wyczerpany budżet odpytywania) zostaje z numerem, a nie z samą treścią błędu."""
+    with transakcja(conn):
+        conn.execute(
+            f"UPDATE {tabele.proba} SET numer_referencyjny = ? WHERE id = ?", (numer, proba_id)
+        )
+
+
 def wyslij_v7m_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -629,8 +640,9 @@ def wyslij_v7m_i_zapisz(
 
     Układ jest więc trzyczęściowy:
 
-    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowa nieznanego
-       środowiska, sprawdzenie nierozstrzygniętej próby i zapis wiersza
+    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowy przed sesją (środowisko,
+       kwota przychodu i dane autoryzujące bramki, `jpk_bramka.sprawdz_przed_sesja`),
+       sprawdzenie nierozstrzygniętej próby i zapis wiersza
        `proba_wysylki_jpk` (migracja 0015). Zatwierdzony ZANIM cokolwiek
        poleci do urzędu, więc proces zabity w locie zostawia wiersz bez
        `zakonczono_ts` — czyli jawne „wyszliśmy i nie wiemy".
@@ -733,6 +745,16 @@ def wyslij_v7m_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
+            # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
+            # uzupełnieniu configu nie może zostać ślad blokujący kolejne podejście.
+            jpk_bramka.sprawdz_przed_sesja(
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
+            )
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
                 "VALUES (?, ?, ?)",
@@ -752,6 +774,9 @@ def wyslij_v7m_i_zapisz(
                 # Bajty XML bierze bramka z `xml_bytes`; ścieżka niesie tylko nazwę w
                 # `FileName` i paczce, więc testowa wysyłka ma znacznik `-TEST-` bez kopii pliku.
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
+                na_numer_referencyjny=lambda numer: _zapisz_numer_referencyjny_probie(
+                    conn, _TABELE_V7M, proba_id, numer
+                ),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy transportu (zerwane połączenie, timeout) nie
@@ -932,6 +957,14 @@ def wyslij_v7k_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
+            jpk_bramka.sprawdz_przed_sesja(
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
+            )
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
                 "VALUES (?, ?, ?)",
@@ -948,6 +981,9 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 client=client,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
+                na_numer_referencyjny=lambda numer: _zapisz_numer_referencyjny_probie(
+                    conn, _TABELE_V7K, proba_id, numer
+                ),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
