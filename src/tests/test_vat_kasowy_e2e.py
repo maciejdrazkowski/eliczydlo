@@ -199,6 +199,17 @@ def _xml_faktury(repo: Path, faktura_id: int) -> etree._Element:
     return etree.parse(sciezka_xml).getroot()
 
 
+def _wiersz_rejestru_sprzedazy(repo: Path, faktura_id: int) -> tuple:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        return conn.execute(
+            "SELECT okres, kasowa, nabywca_czynny, k_21 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+            (faktura_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
 def _profil_kasowy_z_kpir(repo: Path, capsys) -> None:
     assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
     assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
@@ -218,12 +229,17 @@ def test_wdt_na_metodzie_kasowej_idzie_zwykla_droga_bez_p16(repo, capsys):
         "--nabywca-rodzaj-id", "vat_ue",
         "--nip", "123456789",
         "--pozycja", "Dostawa WDT:1:szt:10000.00:0 WDT",
+        "--tryb-vat", "vat",
         "--vat-ue-posrednik", "nie",
     ) == 0
 
     faktura = _xml_faktury(repo, 1)
     assert faktura.find(".//{*}P_16").text == "2"
     assert Decimal(faktura.find(".//{*}P_15").text) == Decimal("10000.00")
+
+    okres, kasowa, _, k_21 = _wiersz_rejestru_sprzedazy(repo, 1)
+    assert (okres, kasowa) == ("2027-03", 0)
+    assert Decimal(k_21) == Decimal("10000.00")
 
 
 def test_nabywca_spoza_polski_na_metodzie_kasowej_bez_pytania_o_wykaz(repo, capsys):
@@ -244,3 +260,6 @@ def test_nabywca_spoza_polski_na_metodzie_kasowej_bez_pytania_o_wykaz(repo, caps
     faktura = _xml_faktury(repo, 1)
     assert faktura.find(".//{*}P_16").text == "1"
     assert Decimal(faktura.find(".//{*}P_15").text) == Decimal("10000.00")
+
+    _, kasowa, nabywca_czynny, _ = _wiersz_rejestru_sprzedazy(repo, 1)
+    assert (kasowa, nabywca_czynny) == (1, 0)
