@@ -31,6 +31,7 @@ from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import odnowiony_token
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -428,6 +429,45 @@ def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_
     )
     assert koszt.tekst.splitlines()[0] in odp.text
     assert klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "999"}).status_code == 404
+
+
+@pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
+@DWA_TORY
+def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_i_nowy_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz dostaje nowy token,
+    # bo bez niego kolejny zapis z innym wyborem faktury wróciłby jako powtórka.
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert _KOMUNIKAT_ZAPLATY in odp.text
+    assert odnowiony_token(odp.text, "tok-zaplata-bez-rachunku") != TOKEN
+
+
+def test_komunikat_kosztu_bez_przeladowania_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "7"})
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    koszt = polecenia.komunikat_kosztu_faktury(
+        ustawienia.cfg, baza_ksiegowa, 7, kontekst=kontekst_testowy("komunikat kosztu bez przeładowania")
+    )
+    assert koszt.tekst.splitlines()[0] in odp.text
 
 
 def test_zapisy_zaplaty_poza_lista_albo_z_zlym_polem_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa, ustawienia):
