@@ -9,6 +9,7 @@ Spółka dostaje 404 przed zapisem, bo ekran Podatki jest tylko dla JDG.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import pytest
@@ -135,6 +136,34 @@ def test_plik_xml_pit36_przechodzi_xsd_i_pokazuje_wydruk(klient, csrf_sesji, ust
     tekst = tekst_strony(odp)
     assert "2026-pit36.xml" in tekst
     assert "Podatek należny (poz. 306)" in tekst
+
+
+def _formularz(html: str, akcja: str) -> dict[str, str]:
+    """Ukryte pola formularza o podanym `action`, tak jak przeglądarka je wysyła."""
+    poczatek = html.index(f'action="{akcja}"')
+    koniec = html.index("</form>", poczatek)
+    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html[poczatek:koniec]))
+
+
+def test_ekran_podatki_prowadzi_odsylaczem_do_pobrania_xml(klient, csrf_sesji, ustawienia, skala):
+    """Użytkownik idzie od ekranu Podatki do pobrania tylko przez odsyłacz i formularze ze stron,
+    bez wpisywania adresu. Bez odsyłacza na ekranie ten test nie dochodzi do pobrania."""
+    assert _dane(klient, csrf_sesji).status_code == 200
+
+    ekran = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
+    assert ekran.status_code == 200, ekran.text
+    odsylacz = re.search(r'href="(/podatki/pit36-xml\?rok=2026)"', ekran.text)
+    assert odsylacz is not None
+
+    strona = klient.get(odsylacz.group(1))
+    assert strona.status_code == 200, strona.text
+    zapis = klient.post("/podatki/pit36-xml", data=_formularz(strona.text, "/podatki/pit36-xml"))
+    assert zapis.status_code == 200, zapis.text
+    assert "Podatek należny (poz. 306)" in zapis.text
+
+    pobranie = klient.post("/podatki/pit36-xml/pobierz", data=_formularz(zapis.text, "/podatki/pit36-xml/pobierz"))
+    assert pobranie.status_code == 200, pobranie.text
+    assert "2026-pit36.xml" in pobranie.headers["content-disposition"]
 
 
 @pokrywa_mutacje("zapisz_wydruk_pit36")

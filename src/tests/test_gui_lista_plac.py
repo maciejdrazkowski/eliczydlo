@@ -152,6 +152,40 @@ def test_okno_pokazuje_pozycje_i_wydruk_jak_usluga(qtbot, watek_z_lista):
     assert ekran._wydruk.toPlainText() == wydruk
 
 
+def test_nowa_lista_zaznacza_nowo_utworzona_a_nie_poprzednia(qtbot, monkeypatch, watek_z_lista):
+    """Zaznaczona jest robocza lista za listopad 2026. „+ Nowa lista…” za grudzień 2026 ma zaznaczyć nowo
+    utworzoną (miesiąc należności 2026-12), a nie zostawić listopadową: pozycja dopisana potem trafiłaby
+    do złego miesiąca. Bez poprawki po przeładowaniu zaznaczona zostaje lista z 2026-11."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    class _DialogNowejListy:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def dane(self):
+            return {
+                "miesiac_tekst": "2026-12",
+                "data_wyplaty_tekst": "2027-01-10",
+                "numer_tekst": "12/2026",
+                "nieobecnosci": "brak",
+            }
+
+    monkeypatch.setattr(modul_ekranu, "_NowaListaDialog", _DialogNowejListy)
+    ekran._nowa_lista()
+    qtbot.waitUntil(lambda: not ekran._oczekiwane and len(ekran._listy) == 2, timeout=5000)
+
+    zaznaczona = ekran._zaznaczona_lista()
+    assert zaznaczona is not None
+    assert zaznaczona.miesiac_naleznosci == "2026-12"
+
+
 def test_zaksieguj_nieaktywny_dla_roboczej_a_pozycja_aktywna(qtbot, watek_z_lista):
     cfg, watek, _sciezka, lista_id = watek_z_lista
     ekran = EkranListaPlac(cfg, watek)
@@ -255,7 +289,13 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         monkeypatch.setattr(
             modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
         )
-        monkeypatch.setattr(_DodajPozycjeDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        tytuly: list[str] = []
+
+        def zatwierdz_zapamietujac_tytul(self: QDialog) -> QDialog.DialogCode:
+            tytuly.append(self.windowTitle())
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(_DodajPozycjeDialog, "exec", zatwierdz_zapamietujac_tytul)
         monkeypatch.setattr(
             _DodajPozycjeDialog,
             "dane",
@@ -264,6 +304,8 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         ekran._dodaj_pozycje()
         qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
 
+        # Tytuł dialogu nazywa listę, do której pozycja trafi: numer 11/2026 i miesiąc należności 2026-11 z zasiewu.
+        assert tytuly == ["Dodaj pozycję listy płac: lista nr 11/2026, miesiąc należności 2026-11"]
         assert ekran._tabela_pozycji.rowCount() == 1
         conn = db.polacz(sciezka_bazy)
         try:

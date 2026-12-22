@@ -473,3 +473,39 @@ def test_rozliczenie_odmawia_konta_spoza_820_i_801_bez_dekretu(spolka) -> None:
         )
     assert exc.value.kod == "ksiegi.konto_podzialu_wyniku"
     assert conn.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def test_okres_wczesniejszy_niz_bilans_otwarcia_odmawia(spolka) -> None:
+    """Fixture wpisał BO do okresu 2027. Okres 2026 otwarty PRZED nim dałby drugi BO na
+    starcie: przy kapitale _KAPITAL = 5000,00 zł saldą kapitał liczyłby się jako 10000,00 zł.
+    Odmowa przed INSERT-em: liczba okresów się nie zmienia."""
+    conn, _, _ = spolka
+    okresow_przed = conn.execute("SELECT count(*) FROM okres_obrotowy").fetchone()[0]
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy("okres 2026"),
+            nazwa="2026",
+            data_od=date(2026, 1, 1),
+            data_do=date(2026, 12, 31),
+        )
+    assert exc.value.kod == "ksiegi.okres_przed_bilansem_otwarcia"
+    assert conn.execute("SELECT count(*) FROM okres_obrotowy").fetchone()[0] == okresow_przed
+
+
+def test_okres_wczesniejszy_niz_zamkniety_odmawia(spolka) -> None:
+    """Zamknięty 2027 ma zapiecztowane salda. Okres 2026 otwarty przed nim pozwoliłby
+    wpisać dekret w zamknięty rok przez wcześniejszy okres, więc odmowa."""
+    conn, okres_1, _ = spolka
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy("okres 2026"),
+            nazwa="2026",
+            data_od=date(2026, 1, 1),
+            data_do=date(2026, 12, 31),
+        )
+    assert exc.value.kod == "ksiegi.okres_przed_zamknietym"
