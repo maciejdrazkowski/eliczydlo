@@ -93,15 +93,16 @@ def test_brak_id_zapisuje_brakid_w_xml_i_rejestrze_bez_nip(jdg, capsys):
     assert dane.find(f"{_FS}BrakID").text == "1"
 
 
-def test_fp_bez_nip_nabywcy_to_odmowa_bez_faktury_i_bez_wiersza_rejestru(jdg, capsys):
-    kod = _wystaw(jdg, "--fp")
-    komunikat = capsys.readouterr().out
+def test_fp_dla_konsumenta_niesie_oznaczenie_fp_w_rejestrze(jdg, capsys):
+    """Art. 109 ust. 3d ustawy o VAT: faktura do paragonu dla konsumenta też nie zwiększa sprzedaży z kasy,
+    więc rejestr musi mieć znacznik FP. Wymóg NIP z art. 106b ust. 5 dotyczy tylko podatników."""
+    assert _wystaw(jdg, "--fp") == 0, capsys.readouterr().out
 
-    assert kod == 1
-    assert "art. 106b ust. 5" in komunikat
     conn = _baza(jdg)
     try:
-        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+        assert tuple(
+            conn.execute("SELECT nabywca_rodzaj_id, faktura_do_paragonu FROM faktura_sprzedazy").fetchone()
+        ) == ("brak_id", 1)
+        assert [w[0] for w in conn.execute("SELECT typ_dokumentu FROM rejestr_vat_sprzedaz")] == ["FP"]
     finally:
         conn.close()

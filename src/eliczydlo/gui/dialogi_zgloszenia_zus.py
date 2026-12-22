@@ -57,7 +57,7 @@ class PanelZgloszeniaZus(QGroupBox):
 
         self._wybor_rodzaju = QComboBox()
         self._wybor_rodzaju.setObjectName("zgloszenie_zus_rodzaj")
-        self._wybor_rodzaju.addItem("ZUA (zgłoszenie do ubezpieczeń)", "ZUA")
+        self._wybor_rodzaju.addItem("ZUA (ubezpieczenia społeczne i zdrowotne)", "ZUA")
         self._wybor_rodzaju.addItem("ZZA (tylko ubezpieczenie zdrowotne)", "ZZA")
         self._wybor_rodzaju.addItem("ZWUA (wyrejestrowanie)", "ZWUA")
 

@@ -96,6 +96,7 @@ from eliczydlo.bledy import (
     RozliczenieError,
 )
 from eliczydlo.core import dziennik
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -1333,6 +1334,18 @@ def _stan_kroku_wyliczen_ksiegi(
     return "Zakończone", ""
 
 
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
+def _miesiac_trwa(okres: str) -> bool:
+    """`True`, gdy miesiąc `okres` ('RRRR-MM') się jeszcze nie skończył: bieżący albo przyszły.
+
+    Zamknięcie miesiąca pieczętuje księgę za cały miesiąc, więc miesiąca w toku nie wolno zamknąć ani
+    przez `stan_miesiaca` (przycisk), ani przez `waliduj_gotowosc_miesiaca` (CLI, okno, furtka)."""
+    return okres >= f"{_dzis():%Y-%m}"
+
+
 def stan_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> StanRozliczenia:
@@ -1455,7 +1468,9 @@ def stan_miesiaca(
         rodzaje_toru = wplaty.RODZAJE_TORU_RYCZALT
     else:
         rodzaje_toru = wplaty.RODZAJE_TORU_PIT
-    zaplacone = {w.rodzaj for w in wplaty.lista(conn, rok=rok) if w.okres == okres}
+    # Filtr po `okres`, a nie po roku daty wpłaty: grudniowa zaliczka zapłacona w styczniu
+    # jest zapłacona za ten grudzień (ta sama zasada co w `_pozycja_zaplacone_zaliczki`).
+    zaplacone = {w.rodzaj for w in wplaty.lista(conn) if w.okres == okres}
     status_6: Status = "Zakończone" if set(rodzaje_toru) <= zaplacone else "Oczekuje"
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
@@ -1481,6 +1496,12 @@ def stan_miesiaca(
         powod_odmowy = (
             f"Miesiąc poza zakresem prowadzonej księgi — rozliczenie zaczyna się od "
             f"{cfg.data_rozpoczecia.isoformat()}."
+        )
+    elif _miesiac_trwa(okres):
+        status_7 = "Oczekuje"
+        mozna_zamknac = False
+        powod_odmowy = (
+            f"Miesiąc {okres} jeszcze trwa — {czynnosc} można zrobić dopiero po jego końcu."
         )
     elif blokujace_zamkniecie:
         status_7 = "Zablokowane"
@@ -1578,6 +1599,13 @@ def waliduj_gotowosc_miesiaca(
     żadnego z nich. Gdyby pisała sama, byłaby operacją mutującą i ekran
     nie mógłby jej zawołać, żeby wyszarzyć przycisk."""
     kpir_model.wymagaj_format_miesiaca(okres)
+    if _miesiac_trwa(okres):
+        # Poza podziałem na blokady obchodzalne i nie: miesiąca w toku nie obchodzi `mimo_ostrzezen`.
+        raise RozliczenieError(
+            f"Miesiąc {okres} jeszcze trwa. Zamknięcie pieczętuje księgę za cały miesiąc, więc "
+            "możliwe jest dopiero po jego końcu. Tej odmowy nie obchodzi nawet `--mimo-ostrzezen`.",
+            kod="rozliczenie.miesiac_trwa",
+        )
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
     )
@@ -1802,6 +1830,16 @@ NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
     "PIT-36L — nie dotyczy spółki z o.o.: podatek dochodowy osoby prawnej "
     "liczy się jako CIT (karta „Zaliczka CIT” wyżej), a PIT-36L jest "
     "zeznaniem osoby fizycznej opodatkowanej liniowo.",
+)
+
+#: Zdania „nie dotyczy” dla spółki cywilnej. Dochód dzielą wspólnicy według udziałów (art. 8
+#: ust. 1 ustawy o PIT), więc PIT i składka to ich zobowiązania, nie spółki.
+NIE_DOTYCZY_SPOLKI_CYWILNEJ: tuple[str, ...] = (
+    "PIT-36L — nie dotyczy spółki cywilnej: dochód dzielą wspólnicy według udziałów, "
+    "a PIT liczy każdy wspólnik osobno (art. 8 ust. 1 ustawy o PIT).",
+    "Składka zdrowotna — nie dotyczy spółki cywilnej: art. 66 ust. 1 ustawy o świadczeniach "
+    "opieki zdrowotnej finansowanych ze środków publicznych wymienia OSOBY podlegające "
+    "ubezpieczeniu; spółka cywilna nie jest taką osobą, a składkę płaci wspólnik z udziału w dochodzie.",
 )
 
 #: Zastrzeżenie karty i zobowiązania CIT — bliźniacze do
@@ -2053,6 +2091,28 @@ def _wyliczenia_miesiaca_ksiegi(
     )
 
 
+def _wyliczenia_miesiaca_spolki_cywilnej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> WyliczeniaMiesiaca:
+    """Krok 4 spółki cywilnej: sam VAT i dwa zdania „nie dotyczy”. PIT i składka należą do
+    wspólników i nie są w tym podmiocie zobowiązaniami, więc karty ich nie pokazują.
+    Tor JDG tej gałęzi nie przechodzi: `dane_zaliczki` odmawia spółce przez `wymagaj_kpir`."""
+    kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
+    kwota_vat = kwoty_vat[0]
+    razem_tekst = (
+        _KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł"
+    )
+    return WyliczeniaMiesiaca(
+        okres=okres,
+        pozycje=(_vat_wyliczenie(kwoty_vat),),
+        nie_dotyczy=NIE_DOTYCZY_SPOLKI_CYWILNEJ,
+        razem_tekst=razem_tekst,
+        wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
+        policzono_ts="",
+        razem=kwota_vat,
+    )
+
+
 def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
     (ekran Wyliczenia).
@@ -2111,6 +2171,8 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
 
     Spółka dostaje więc dwie karty (zaliczka CIT i VAT) oraz zdania
     `nie_dotyczy` w miejsce dwóch kart, których nie ma."""
+    if uslugi_spolka.jest_spolka_cywilna(cfg):
+        return _wyliczenia_miesiaca_spolki_cywilnej(cfg, conn, okres)
     if _prowadzi_ksiegi(cfg):
         return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)

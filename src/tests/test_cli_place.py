@@ -561,7 +561,7 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
     assert _zapytaj(repo, "SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony")[0][:] == ("Testowa", "polskie")
     assert _zapytaj(
         repo, "SELECT kod_zawodu, kod_oddzialu_nfz, zameldowanie_kod FROM ubezpieczony"
-    )[0][:] == ("214301", "101", "00001")
+    )[0][:] == ("214301", "07R", "00001")
 
     assert _uruchom(
         repo, "place", "osoba", "dane",
@@ -573,6 +573,25 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
     wyjscie = capsys.readouterr().out
     assert "Brak: Kod wykonywanego zawodu" in wyjscie
     assert "place osoba dane" in wyjscie
+
+
+def test_kod_nfz_przez_cli_odmawia_kodu_spoza_listy_bez_zapisu(repo, monkeypatch, capsys):
+    """Kod oddziału NFZ to 01R–16R. Dawny kod trzycyfrowy (101) odmawia z nazwą pola, zanim powstanie wpis.
+    Poprawny kod w tym samym wywołaniu zapisuje się (argparse: ostatnia wartość opcji wygrywa)."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA), "--kod-oddzialu-nfz", "101") == 1
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "Kod oddziału NFZ '101'" in wyjscie
+    assert _zapytaj(repo, "SELECT kod_oddzialu_nfz FROM ubezpieczony")[0][0] is None
+
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA), "--kod-oddzialu-nfz", "16R") == 0
+    assert _zapytaj(repo, "SELECT kod_oddzialu_nfz FROM ubezpieczony")[0][0] == "16R"
 
 
 def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):
@@ -623,7 +642,8 @@ def test_zwolnienie_art21_152_154_przez_cli_zapisuje_i_kasuje(repo, monkeypatch,
         "--data", "2026-01-05", "--dzieci", "3",
     ) == 1
     assert "co najmniej 4" in capsys.readouterr().out
-    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 0
+    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 1
+    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id), "--skasuj") == 0
     assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_zwolnienie_art21")[0][0] == 0
 
 

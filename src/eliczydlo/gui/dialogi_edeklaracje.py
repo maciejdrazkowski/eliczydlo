@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 
 if TYPE_CHECKING:
     from eliczydlo.uslugi.edeklaracje import WynikWyslania
@@ -115,7 +116,7 @@ class WysylkaTestowaEDeklaracjiDialog(QDialog):
 
         self._pole_okres = QSpinBox()
         self._pole_okres.setObjectName("edeklaracje_okres")
-        self._pole_okres.setRange(2020, 2100)
+        self._pole_okres.setRange(dolna_granica_roku(rok_zeznania), 2100)
         self._pole_okres.setValue(rok_zeznania)
 
         formularz = QFormLayout()

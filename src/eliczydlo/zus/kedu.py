@@ -130,7 +130,9 @@ class RocznaSkladkaWlasciciela:
     def zwrot(self) -> Decimal:
         """p20 (p29): nadpłata z rocznego rozliczenia. Poradnik ZUS DRA (przypis 8) mówi, że ZUS sam
         zalicza ją z urzędu na poczet bieżących składek, chyba że płatnik złoży wniosek o zwrot, więc
-        program wykazuje ją w bloku rocznym i nie pomniejsza miesięcznych składek ani IX.02."""
+        program wykazuje ją w bloku rocznym i nie pomniejsza miesięcznych składek ani IX.02. Ten opis dotyczy
+        wniosku RZS-R za rozliczenia do 2026 r.; od rozliczenia za 2027 r. zwrot idzie z urzędu bez wniosku
+        (art. 81 ust. 2m ustawy o świadczeniach, Dz.U. 2026 poz. 1713)."""
         return max(self.suma_miesiecznych - self.skladka_roczna, _ZERO)
 
 

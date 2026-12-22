@@ -118,6 +118,7 @@ from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.zlozenia.model import (
@@ -410,9 +411,9 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
     a nie cała kwota dokumentu.
 
     Podatek i zaległość (art. 49 § 2 OP): niezapłacona rata po swoim terminie wygasa
-    w tej części, a jej termin wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
-    Bez daty doręczenia program nie zna tego terminu, więc pokazuje termin raty i nie
-    liczy odsetek. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata czyni wymagalną
+    w tej części, a jej termin staje się terminem z art. 47 § 1–3 OP. Podatki samoobliczane
+    (VAT, zaliczka PIT, dopłata z zeznania) mają termin z § 3, czyli ustawowy termin za okres
+    decyzji, niezależnie od doręczenia. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata czyni wymagalną
     resztę umowy, więc pozycja obejmuje wszystkie niezapłacone raty od tej."""
     nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
     niezaplacone = [r for r in decyzja.raty if r.pozostalo > 0]
@@ -446,20 +447,9 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
     for rata in niezaplacone:
         if rata.termin >= dzisiaj:
             continue
-        termin_zaleglosci = uslugi_decyzje.termin_po_doreczeniu(decyzja) or rata.termin
+        termin_zaleglosci = _termin_art_47_par_3(decyzja.zobowiazanie, decyzja.okres)
         if termin_zaleglosci >= dzisiaj:
             continue
-        dorecz = decyzja.doreczono is not None
-        if dorecz:
-            koncowe = (
-                f"Decyzja w tej części wygasła (art. 49 § 2 OP): termin raty to "
-                f"{termin_zaleglosci:%d.%m.%Y} (art. 47 § 1 OP)."
-            )
-        else:
-            koncowe = (
-                "Decyzja w tej części wygasła (art. 49 § 2 OP). Data doręczenia decyzji "
-                "nie jest w bazie, więc termin z art. 47 § 1 OP nieznany i odsetek nie liczę."
-            )
         pozycja = Zaleglosc(
             obowiazek=nazwa,
             czego_brak=f"wpłata raty {rata.nr} decyzji {decyzja.id}",
@@ -471,30 +461,94 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
             zdanie=(
                 f"{nazwa} za {decyzja.okres}: rata {rata.nr} z decyzji z "
                 f"{decyzja.data_decyzji:%d.%m.%Y} ({decyzja.podstawa}) nie zapłacona, termin "
-                f"{rata.termin:%d.%m.%Y} minął. {koncowe}"
+                f"{rata.termin:%d.%m.%Y} minął. Decyzja w tej części wygasła (art. 49 § 2 OP): "
+                f"termin to {termin_zaleglosci:%d.%m.%Y} (art. 47 § 3 OP)."
             ),
             naprawa=dodatek_naprawy.replace("{nr}", str(rata.nr)),
         )
-        if dorecz:
-            pozycje.append(_z_odsetkami(pozycja, dzisiaj))
-        else:
-            pozycje.append(
-                replace(pozycja, odsetki_odmowa="brak daty doręczenia decyzji (art. 47 § 1 OP)")
-            )
+        pozycje.append(_z_odsetkami(pozycja, dzisiaj))
     return pozycje
+
+
+def _termin_art_47_par_3(zobowiazanie: str, okres: str) -> date:
+    """Termin z art. 47 § 3 OP: ostatni dzień, w którym wpłata powinna nastąpić wg przepisów
+    podatkowych, po przesunięciu na dzień roboczy (art. 12 § 5 OP). Tak wraca termin niezapłaconej
+    raty zobowiązania samoobliczanego (art. 49 § 2 OP). Nie zależy od daty doręczenia decyzji.
+
+    VAT i zaliczka PIT płacone są w miesiącu następującym po okresie `RRRR-MM` (dzień z rejestru
+    na pierwszy dzień okresu). Dopłata z zeznania za rok `RRRR` do 30 kwietnia roku następnego
+    (art. 45 ust. 1 ustawy o PIT)."""
+    if zobowiazanie == "doplata-zeznania":
+        return terminarz_model.przesun_na_dzien_roboczy(date(int(okres) + 1, 4, 30))
+    regula = (
+        terminarz_model.REGULA_JPK_VAT
+        if zobowiazanie == "vat"
+        else terminarz_model.REGULA_ZALICZKA_PIT
+    )
+    pierwszy = date(int(okres[:4]), int(okres[5:7]), 1)
+    nastepny = date(pierwszy.year + pierwszy.month // 12, pierwszy.month % 12 + 1, 1)
+    ustawowa = date(nastepny.year, nastepny.month, terminarz_model.dzien_terminu(regula, pierwszy))
+    return terminarz_model.przesun_na_dzien_roboczy(ustawowa)
+
+
+def _okres_pasuje_do_decyzji(decyzja: uslugi_decyzje.DecyzjaOrganu, zaleglosc: Zaleglosc) -> bool:
+    """Zaliczka PIT jest jedną pozycją na rok, narastająco (art. 44 ust. 15 ustawy o PIT), więc
+    decyzja za jeden miesiąc obejmuje część kwoty tej pozycji. Dopasowuje się więc po roku, a kwota
+    decyzji schodzi z kwoty pozycji. Pozostałe zobowiązania dopasowują się po okresie."""
+    if decyzja.zobowiazanie == "zaliczka-pit":
+        return decyzja.okres[:4] == zaleglosc.okres[:4]
+    return decyzja.okres == zaleglosc.okres
+
+
+def _reszta_po_decyzjach(
+    zaleglosc: Zaleglosc,
+    reszta: Decimal,
+    objete: list[uslugi_decyzje.DecyzjaOrganu],
+    dzisiaj: date,
+) -> Zaleglosc:
+    """Część zobowiązania nieobjęta decyzją. Zostaje z terminem ustawowym pozycji, bo decyzja
+    przesunęła tylko kwotę, którą obejmuje. Odsetki liczone są od reszty, nie od całej kwoty."""
+    objeta = sum((d.kwota for d in objete), Decimal("0"))
+    dni = (dzisiaj - zaleglosc.termin).days
+    zdanie = (
+        f"{zaleglosc.obowiazek} za {zaleglosc.okres}: w ewidencji wpłat brakuje "
+        f"{formatuj_kwote(reszta)} zł, termin {zaleglosc.termin:%d.%m.%Y} minął "
+        f"{dni} dni temu. Decyzja organu obejmuje {formatuj_kwote(objeta)} zł "
+        "w ratach; reszta nie jest objęta decyzją, więc jej termin się nie przesuwa."
+    )
+    return _z_odsetkami(
+        replace(
+            zaleglosc,
+            brakuje=reszta,
+            dni_po_terminie=dni,
+            odsetki=None,
+            odsetki_odmowa=None,
+            zdanie=zdanie,
+        ),
+        dzisiaj,
+    )
 
 
 def _przez_decyzje_organu(
     conn: sqlite3.Connection, pozycje: list[Zaleglosc], dzisiaj: date
 ) -> list[Zaleglosc]:
-    """Decyzja obowiązująca na `dzisiaj` zastępuje pozycje wpłaty tego zobowiązania
-    i okresu pozycjami rat. Złożenie (np. DRA) to osobny obowiązek i zostaje."""
+    """Decyzja obowiązująca na `dzisiaj` obejmuje kwotę (sumę rat) z brakującej kwoty pozycji
+    tego zobowiązania i okresu. Reszta zostaje pozycją, a rata staje się pozycją rat. Złożenie
+    (np. DRA) to osobny obowiązek i zostaje."""
     aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
-    zostaw = [
-        z
-        for z in pozycje
-        if not any(d.okres == z.okres and _pasuje_do_decyzji(d.zobowiazanie, z) for d in aktywne)
-    ]
+    zostaw: list[Zaleglosc] = []
+    for z in pozycje:
+        objete = [
+            d
+            for d in aktywne
+            if _okres_pasuje_do_decyzji(d, z) and _pasuje_do_decyzji(d.zobowiazanie, z)
+        ]
+        if not objete:
+            zostaw.append(z)
+            continue
+        reszta = (z.brakuje or Decimal("0")) - sum((d.kwota for d in objete), Decimal("0"))
+        if reszta > 0:
+            zostaw.append(_reszta_po_decyzjach(z, reszta, objete, dzisiaj))
     for decyzja in aktywne:
         zostaw.extend(_pozycje_rat(decyzja, dzisiaj))
     return zostaw
@@ -585,6 +639,30 @@ def _zalegle_zaliczki_cit(
     return pozycje, nie_sprawdzono
 
 
+def _zalegle_dra_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, start: date, wczoraj: date, dzisiaj: date
+) -> list[Zaleglosc]:
+    """Złożenie DRA płatnika za miesiące, w których kartoteka płacowa ma kogoś do zgłoszenia.
+    Płatnik bez osób nie składa DRA (art. 4 pkt 2 u.s.u.s.), więc miesiąc bez nich nie ma pozycji."""
+    pozycje: list[Zaleglosc] = []
+    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        if not place_kartoteka.czy_platnik_skladek(conn, okres):
+            continue
+        if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
+            continue
+        pozycje.append(
+            _pozycja(
+                "ZUS DRA",
+                "złożenie",
+                okres,
+                termin,
+                dzisiaj,
+                _polecenie_zlozenia_dra(conn, okres),
+            )
+        )
+    return pozycje
+
+
 def zaleglosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
 ) -> Zaleglosci:
@@ -608,18 +686,26 @@ def zaleglosci(
     # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
     lata_bez_stawek: set[int] = set()
 
-    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+    sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
+    if sp_cywilna:
+        # Spółka cywilna: PIT i składkę zdrowotną płacą wspólnicy (art. 8 ust. 1 ustawy o PIT), więc
+        # tor JDG jej nie dotyczy. Zostaje złożenie DRA płatnika za miesiące z osobami zgłoszonymi.
+        pozycje.extend(_zalegle_dra_platnika(cfg, conn, start, wczoraj, dzisiaj))
+    elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
         terminy_zaliczki = {
             okres: termin
             for okres, termin in terminarz_model.wystapienia(
                 start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT
             )
-            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres)
+            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres, od_dzialalnosci=start)
         }
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
+            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
+                continue
             if not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
@@ -801,23 +887,7 @@ def zaleglosci(
         # składa, więc milczenie jest tu prawdą, a nie zgadywaniem. Wpłata
         # składek płatnika (IX.02) w tym samym torze: zapłata za okres
         # (`ZUS DRA` / `zapłata`) pod złożeniem, z tą samą regułą terminu.
-        for okres, termin in terminarz_model.wystapienia(
-            start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
-        ):
-            if not place_kartoteka.czy_platnik_skladek(conn, okres):
-                continue
-            if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
-                continue
-            pozycje.append(
-                _pozycja(
-                    "ZUS DRA",
-                    "złożenie",
-                    okres,
-                    termin,
-                    dzisiaj,
-                    _polecenie_zlozenia_dra(conn, okres),
-                )
-            )
+        pozycje.extend(_zalegle_dra_platnika(cfg, conn, start, wczoraj, dzisiaj))
 
         zalegle_cit, nieustalone_cit = _zalegle_zaliczki_cit(cfg, conn, dzisiaj)
         pozycje.extend(zalegle_cit)
@@ -826,6 +896,9 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+            # Zawieszenie w całości: ani płatnik, ani właściciel nie składa DRA ani nie płaci za ten miesiąc.
+            continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):
                 nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)

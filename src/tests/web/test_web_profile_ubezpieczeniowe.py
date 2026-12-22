@@ -144,11 +144,30 @@ def test_podstawa_z_etatu_zapisuje_okno_i_zamyka_poprzednie(klient, konto, csrf_
     assert "4950,00" in strona.text and "4806,00" in strona.text
 
 
+def test_podstawa_z_etatu_z_miesiacem_konca_i_bez_konca_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    """Miesiąc końca 2027-06 przy zaznaczonym „okno trwa” to odmowa bez wiersza. Wcześniej okno było
+    zapisane bez końca, a wpisany miesiąc znikał po cichu."""
+    _osoba(klient, csrf_sesji)
+    odp = _podstawa(
+        klient, csrf_sesji, _id_osoby(ustawienia), miesiac_od="2027-01", miesiac_do="2027-06", bez_konca="1"
+    )
+    assert "Odznacz jedno z dwóch" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+
+
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     _osoba(klient, csrf_sesji)
     odp = _podstawa(klient, csrf_sesji, _id_osoby(ustawienia), bez_konca="", miesiac_do="")
     assert "Podaj miesiąc końca" in odp.text
     assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+
+
+def test_data_konca_przy_bez_daty_konca_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    """Data końca 2026-06-30 przy zaznaczonym „bez daty końca” to odmowa bez wiersza okresu."""
+    _osoba(klient, csrf_sesji)
+    odp = _okres(klient, csrf_sesji, _id_osoby(ustawienia), bez_konca="1", obowiazuje_do="2026-06-30")
+    assert "Odznacz jedno z dwóch" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
 
 
 def test_pusta_data_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
