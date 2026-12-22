@@ -272,7 +272,7 @@ def dodaj_raport_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy")
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/usun")
@@ -299,7 +299,9 @@ def usun_raport_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Usunięcie raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-usun"
+    )
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/storno")
@@ -329,7 +331,9 @@ def storno_raportu_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Storno raportu kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Storno raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-storno"
+    )
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa")
@@ -358,7 +362,9 @@ def zaplata_kasowa(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Zapłata na metodzie kasowej", wynik, stan, odnow_token="tok-zaplata-kasowa"
+    )
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa/cofnij")
@@ -395,7 +401,9 @@ def cofnij_zaplate_kasowa(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty kasowej", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Cofnięcie zapłaty kasowej", wynik, stan, odnow_token=f"tok-cofnij-{rodzaj}-{nr}"
+    )
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -638,6 +646,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         ],
         "srodowisko": srodowisko.upper(),
         "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
+        "ostrzezenie_9a": podglad.ostrzezenie_9a or "",
         "status": plan.status,
         "token_wystaw": operacje.nowy_token(),
         "token_wznow": operacje.nowy_token(),
@@ -646,7 +655,6 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
 
 
 def _zalegle_na_stronie(kon: Any, do_dnia: date) -> tuple[list[dict[str, str]], str]:
-        "ostrzezenie_9a": podglad.ostrzezenie_9a or "",
     """Zaległe terminy szablonów do dnia: ostrzeżenie przed zapisem planów
     cyklicznych, ten sam adapter co okno. Odmowa adaptera (na spółce planów
     faktur nie ma) wraca jako tekst, nie jako błąd strony."""
@@ -1251,6 +1259,12 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "vat": kwota(podsumowanie.vat, waluta),
             "vat_panstwa": kwota(podsumowanie.vat_panstwa, waluta) if podsumowanie.vat_panstwa else "",
             "brutto": kwota(podsumowanie.brutto, waluta),
+            "rownowartosc_zl": (
+                f"netto {kwota(podsumowanie.netto_pln)}, VAT {kwota(podsumowanie.vat_pln)}, "
+                f"brutto {kwota(podsumowanie.brutto_pln)}"
+                if podsumowanie.brutto_pln is not None
+                else ""
+            ),
             "status_vat": ETYKIETY_TRYBOW.get(f.pola.get("tryb_vat", ""), ""),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
@@ -1260,12 +1274,6 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         }
         # Pola ukryte kroku 3: dokładnie to, co przyszło (strona nie zmienia ani znaku).
         ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin), ("tryb", f.tryb)]
-            "rownowartosc_zl": (
-                f"netto {kwota(podsumowanie.netto_pln)}, VAT {kwota(podsumowanie.vat_pln)}, "
-                f"brutto {kwota(podsumowanie.brutto_pln)}"
-                if podsumowanie.brutto_pln is not None
-                else ""
-            ),
         ukryte += [(k, v) for k, v in f.pola_widoku.items()]
         ukryte += [("tp", "tak" if f.tp else "nie")] + [("gtu", k) for k in f.gtu]
         for w in f.wiersze_widoku:
