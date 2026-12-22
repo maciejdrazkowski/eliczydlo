@@ -696,8 +696,8 @@ def test_okres_nie_w_formacie_rrrr_mm_odmawia_przed_zapytaniem(qtbot, watek_goto
 
 
 def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o rodzaj składki i jej kwotę i przekazuje je do usługi.
-    Przelew 200,00 zł na rachunek składkowy z rodzajem składki zdrowotnej daje wpłatę 200,00 zł."""
+    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o podział składek i przekazuje go do usługi.
+    Przelew 200,00 zł na rachunek składkowy z podziałem na składkę zdrowotną 200,00 zł daje wpłatę 200,00 zł."""
     from eliczydlo.gui.screens import bank as ekran_bank
     from eliczydlo.podatki import wplaty
 
@@ -717,8 +717,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
 
     def _wypelnij_i_zaakceptuj(self) -> QDialog.DialogCode:
         self._okres.setText("2026-11")
-        self._rodzaj.setCurrentText("skladka_zdrowotna")
-        self._kwota_zdrowotnej.setText("200,00")
+        self._pola_podzialu["skladka_zdrowotna"].setText("200,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(ekran_bank._DialogZatwierdzeniaPropozycji, "exec", _wypelnij_i_zaakceptuj)
@@ -786,7 +785,7 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
         qtbot.addWidget(ekran)
         _pokaz_i_czekaj(qtbot, ekran)
         qtbot.waitUntil(lambda: ekran._tabela_decyzji.rowCount() == 1, timeout=5000)
-        assert ekran._decyzje[0].wplata_utworzona is True
+        assert ekran._decyzje[0].wplaty[0].utworzona is True
         ekran._tabela_decyzji.selectRow(0)
         assert ekran._przycisk_cofnij.isEnabled()
         ekran._cofnij()

@@ -1,4 +1,4 @@
-"""`bank propozycje zatwierdz --kwota-zdrowotnej`, `bank propozycje cofnij` i
+"""`bank propozycje zatwierdz --skladka`, `bank propozycje cofnij` i
 `bank salda rozstrzygnij` z wiersza poleceń (uwagi 1 i 7 kontroli 2).
 
 Ten sam drut co u właściciela: przez `main(argv)`. Skutek sprawdzany w bazie
@@ -76,14 +76,14 @@ def _przygotuj_podatek(repo: Path) -> int:
         conn.close()
 
 
-def _przygotuj_zus(repo: Path) -> int:
+def _przygotuj_zus(repo: Path, kwota: str = "-200.00") -> int:
     _bootstrap(repo)
     conn = _polacz(repo)
     try:
         return _dodaj_pozycje(
             conn,
             rachunek_wlasny=_IBAN,
-            kwota=Decimal("-200.00"),
+            kwota=Decimal(kwota),
             opis="ZUS składki za 11.2026",
             kontrahent_rachunek=_NRS_CYFRY,
             data_waluty="2026-12-07",
@@ -92,10 +92,10 @@ def _przygotuj_zus(repo: Path) -> int:
         conn.close()
 
 
-def _skladki(repo: Path) -> list[tuple[int, Decimal]]:
+def _wplaty(repo: Path) -> list[tuple[str, Decimal]]:
     conn = _polacz(repo)
     try:
-        return [(w.id, w.kwota) for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)]
+        return [(w.rodzaj, w.kwota) for w in wplaty.lista(conn)]
     finally:
         conn.close()
 
@@ -108,21 +108,18 @@ def _nierozliczone(repo: Path, okres: str) -> list[int]:
         conn.close()
 
 
-def test_zatwierdz_zus_bez_kwoty_zdrowotnej_konczy_sie_bledem(repo, capsys):
+def test_zatwierdz_zus_bez_podzialu_konczy_sie_bledem(repo, capsys):
     pozycja_id = _przygotuj_zus(repo)
     capsys.readouterr()
-    kod = _uruchom(
-        repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--okres", "2026-11",
-        "--rodzaj", "skladka_zdrowotna",
-    )
+    kod = _uruchom(repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--okres", "2026-11")
     assert kod == 1
     wydruk = capsys.readouterr().out
-    assert "BŁĄD" in wydruk and "Podaj kwotę składki" in wydruk
-    assert _skladki(repo) == []
+    assert "BŁĄD" in wydruk and "Podaj, z jakich składek" in wydruk
+    assert _wplaty(repo) == []
 
 
-def test_zatwierdz_zus_z_kwota_zdrowotnej_zapisuje_wplate_na_te_kwote(repo, capsys):
-    pozycja_id = _przygotuj_zus(repo)
+def test_zatwierdz_zus_podzial_2000_na_1500_i_500_zapisuje_dwie_wplaty(repo, capsys):
+    pozycja_id = _przygotuj_zus(repo, "-2000.00")
     capsys.readouterr()
     kod = _uruchom(
         repo,
@@ -133,27 +130,56 @@ def test_zatwierdz_zus_z_kwota_zdrowotnej_zapisuje_wplate_na_te_kwote(repo, caps
         str(pozycja_id),
         "--okres",
         "2026-11",
-        "--rodzaj",
-        "skladka_zdrowotna",
-        "--kwota-zdrowotnej",
-        "200,00",
+        "--skladka",
+        "skladki_spoleczne_wlasciciela=1500,00",
+        "--skladka",
+        "skladka_zdrowotna=500,00",
     )
     assert kod == 0
-    assert "zatwierdzona" in capsys.readouterr().out
-    skladki = _skladki(repo)
-    assert [kwota for _, kwota in skladki] == [Decimal("200.00")]
+    wydruk = capsys.readouterr().out
+    assert wydruk.count("zatwierdzona") == 2
+    assert sorted(_wplaty(repo)) == [
+        ("skladka_zdrowotna", Decimal("500.00")),
+        ("skladki_spoleczne_wlasciciela", Decimal("1500.00")),
+    ]
+    assert _nierozliczone(repo, "2026-12") == []
 
 
-def test_zatwierdz_podatek_z_kwota_zdrowotnej_odmawia(repo, capsys):
+def test_zatwierdz_zus_podzial_1999_99_odmawia_bez_zapisu(repo, capsys):
+    pozycja_id = _przygotuj_zus(repo, "-2000.00")
+    capsys.readouterr()
+    kod = _uruchom(
+        repo,
+        "bank",
+        "propozycje",
+        "zatwierdz",
+        "--pozycja",
+        str(pozycja_id),
+        "--okres",
+        "2026-11",
+        "--skladka",
+        "skladki_spoleczne_wlasciciela=1500,00",
+        "--skladka",
+        "skladka_zdrowotna=499,99",
+    )
+    assert kod == 1
+    assert "1999,99 zł" in capsys.readouterr().out
+    assert _wplaty(repo) == []
+    assert _nierozliczone(repo, "2026-12") == [pozycja_id]
+
+
+def test_zatwierdz_podatek_z_podzialem_skladek_odmawia(repo, capsys):
     pozycja_id = _przygotuj_podatek(repo)
     capsys.readouterr()
-    kod = _uruchom(repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--kwota-zdrowotnej", "100,00")
+    kod = _uruchom(
+        repo, "bank", "propozycje", "zatwierdz", "--pozycja", str(pozycja_id), "--skladka", "skladka_zdrowotna=100,00"
+    )
     assert kod == 1
-    assert "wyłącznie przelewu na rachunek" in capsys.readouterr().out
+    assert "wyłącznie przelewu na rachunek składkowy ZUS" in capsys.readouterr().out
 
 
-def test_cofnij_zatwierdzenie_zus_usuwa_wplate_i_zwraca_pozycje(repo, capsys):
-    pozycja_id = _przygotuj_zus(repo)
+def test_cofnij_zatwierdzenie_podzialu_usuwa_cale_rozbicie_i_zwraca_pozycje(repo, capsys):
+    pozycja_id = _przygotuj_zus(repo, "-2000.00")
     assert (
         _uruchom(
             repo,
@@ -164,22 +190,22 @@ def test_cofnij_zatwierdzenie_zus_usuwa_wplate_i_zwraca_pozycje(repo, capsys):
             str(pozycja_id),
             "--okres",
             "2026-11",
-            "--rodzaj",
-            "skladka_zdrowotna",
-            "--kwota-zdrowotnej",
-            "200,00",
+            "--skladka",
+            "skladki_spoleczne_wlasciciela=1500,00",
+            "--skladka",
+            "skladka_zdrowotna=500,00",
         )
         == 0
     )
     capsys.readouterr()
     assert _uruchom(repo, "bank", "propozycje", "cofnij", "--pozycja", str(pozycja_id)) == 0
     assert "decyzja cofnięta" in capsys.readouterr().out
-    assert _skladki(repo) == []
+    assert _wplaty(repo) == []
     assert _nierozliczone(repo, "2026-12") == [pozycja_id]
 
 
-def test_decyzje_pokazuje_numer_pozycji_do_cofniecia_i_znika_po_cofnieciu(repo, capsys):
-    pozycja_id = _przygotuj_zus(repo)
+def test_decyzje_pokazuje_wszystkie_wplaty_podzialu_i_znika_po_cofnieciu(repo, capsys):
+    pozycja_id = _przygotuj_zus(repo, "-2000.00")
     capsys.readouterr()
     assert (
         _uruchom(
@@ -191,10 +217,10 @@ def test_decyzje_pokazuje_numer_pozycji_do_cofniecia_i_znika_po_cofnieciu(repo, 
             str(pozycja_id),
             "--okres",
             "2026-11",
-            "--rodzaj",
-            "skladka_zdrowotna",
-            "--kwota-zdrowotnej",
-            "200,00",
+            "--skladka",
+            "skladki_spoleczne_wlasciciela=1500,00",
+            "--skladka",
+            "skladka_zdrowotna=500,00",
         )
         == 0
     )
@@ -202,7 +228,9 @@ def test_decyzje_pokazuje_numer_pozycji_do_cofniecia_i_znika_po_cofnieciu(repo, 
     assert _uruchom(repo, "bank", "propozycje", "decyzje", "--okres", "2026-12") == 0
     wyjscie = capsys.readouterr().out
     assert f"pozycja #{pozycja_id} z 2026-12" in wyjscie
-    assert "zatwierdzona" in wyjscie and "utworzona" in wyjscie
+    assert "zatwierdzona" in wyjscie
+    assert "skladki_spoleczne_wlasciciela" in wyjscie and "skladka_zdrowotna" in wyjscie
+    assert "1500,00 zł" in wyjscie and "500,00 zł" in wyjscie
     assert _uruchom(repo, "bank", "propozycje", "cofnij", "--pozycja", str(pozycja_id)) == 0
     capsys.readouterr()
     assert _uruchom(repo, "bank", "propozycje", "decyzje", "--okres", "2026-12") == 0

@@ -76,7 +76,7 @@ import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, Literal, cast, get_args
 
@@ -7744,12 +7744,12 @@ def zatwierdz_propozycje_bankowa(
     okres: str | None = None,
     rodzaj_wplaty: str | None = None,
     data_wplaty: str | None = None,
-    kwota_zdrowotnej: str | None = None,
+    podzial: Mapping[str, str] | None = None,
 ) -> uslugi_bank.WynikZatwierdzeniaPropozycji:
     """Mutacja — `uslugi.bank.zatwierdz_propozycje`: dla podatku tworzy wpłatę
     (albo dowiązuje istniejącą ręczną) tą samą usługą co `podatki wplata
-    dodaj`; dla przelewu ZUS wymaga rodzaju składki i jej kwoty równej przelewowi. Okres, rodzaj
-    i kwota nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
+    dodaj`; dla przelewu ZUS wymaga podziału na rodzaje składek, którego suma jest równa przelewowi. Okres,
+    rodzaj i podział nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
     Odmowy przechodzą bez zmian przez `router_bledow`."""
     return uslugi_bank.zatwierdz_propozycje(
         cfg,
@@ -7759,7 +7759,7 @@ def zatwierdz_propozycje_bankowa(
         okres=okres,
         rodzaj_wplaty=rodzaj_wplaty,
         data_wplaty=data_wplaty,
-        kwota_zdrowotnej=kwota_zdrowotnej,
+        podzial=podzial,
     )
 
 

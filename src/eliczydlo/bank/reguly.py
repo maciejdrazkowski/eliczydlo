@@ -335,40 +335,49 @@ def decyzja_pozycji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row | 
     ).fetchone()
 
 
+def wplaty_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> tuple[sqlite3.Row, ...]:
+    """Wpłaty (`wplata_id`, `wplata_utworzona`) należące do decyzji o pozycji, w kolejności zapisu — czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    return tuple(
+        conn.execute(
+            "SELECT wplata_id, wplata_utworzona FROM bank_propozycja_wplata WHERE pozycja_id = ? ORDER BY id",
+            (pozycja_id,),
+        ).fetchall()
+    )
+
+
 def zapisz_decyzje(
     conn: sqlite3.Connection,
     pozycja_id: int,
     *,
     decyzja: str,
     rodzaj: str | None,
-    rodzaj_wplaty: str | None,
     okres: str | None,
     data_wplaty: str | None,
-    wplata_id: int | None,
-    wplata_utworzona: bool,
 ) -> None:
-    """Zapisuje JEDNĄ decyzję o propozycji pozycji (`bank_propozycja_
-    decyzja`, indeks unikalny na `pozycja_id` — jak 0030/0031: stan
-    bieżący w tabeli, historia w dzienniku). Druga decyzja o tej samej
-    pozycji jest odmową, nie nadpisaniem."""
+    """Zapisuje JEDNĄ decyzję o propozycji pozycji (`bank_propozycja_decyzja`, indeks unikalny na `pozycja_id` — jak 0030/0031: stan
+    bieżący w tabeli, historia w dzienniku). Wpłaty, na które decyzja się składa, zapisuje `zapisz_wplate_decyzji`.
+    Druga decyzja o tej samej pozycji jest odmową, nie nadpisaniem."""
     try:
         conn.execute(
-            """
-            INSERT INTO bank_propozycja_decyzja (
-                pozycja_id, decyzja, rodzaj, rodzaj_wplaty, okres, data_wplaty, wplata_id,
-                wplata_utworzona
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                pozycja_id, decyzja, rodzaj, rodzaj_wplaty, okres, data_wplaty, wplata_id,
-                int(wplata_utworzona),
-            ),
+            "INSERT INTO bank_propozycja_decyzja (pozycja_id, decyzja, rodzaj, okres, data_wplaty) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (pozycja_id, decyzja, rodzaj, okres, data_wplaty),
         )
     except sqlite3.IntegrityError as blad:
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję.",
             kod="bank.propozycja_rozstrzygnieta",
         ) from blad
+
+
+def zapisz_wplate_decyzji(conn: sqlite3.Connection, pozycja_id: int, *, wplata_id: int, utworzona: bool) -> None:
+    """Wiąże wpłatę z decyzją o propozycji pozycji (`bank_propozycja_wplata`, migracja 0422). Wpłata
+    należy do jednej decyzji: powtórne wiązanie tej samej wpłaty odmawia wstawienie (UNIQUE)."""
+    conn.execute(
+        "INSERT INTO bank_propozycja_wplata (pozycja_id, wplata_id, wplata_utworzona) VALUES (?, ?, ?)",
+        (pozycja_id, wplata_id, int(utworzona)),
+    )
 
 
 # --- rozpoznanie --------------------------------------------------------

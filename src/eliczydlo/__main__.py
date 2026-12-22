@@ -10410,7 +10410,29 @@ def _polecenie_bank_propozycje(args: argparse.Namespace) -> int:
     return 0
 
 
+def _podzial_z_argumentow(pary: list[str] | None) -> dict[str, str] | None:
+    """Pary `--skladka RODZAJ=KWOTA` w słownik rodzaj -> kwota (tekst), albo None, gdy flagi nie podano."""
+    if not pary:
+        return None
+    podzial: dict[str, str] = {}
+    for para in pary:
+        rodzaj, znak, kwota = para.partition("=")
+        rodzaj = rodzaj.strip()
+        if not znak or not rodzaj:
+            raise BankError(
+                f"Składkę podaj jako RODZAJ=KWOTĘ, a nie {para!r}.", kod="bank.propozycja_brak_podzialu"
+            )
+        if rodzaj in podzial:
+            raise BankError(
+                f"Rodzaj {rodzaj} podano dwa razy. Każdy rodzaj ma jedną kwotę w podziale przelewu.",
+                kod="bank.propozycja_brak_podzialu",
+            )
+        podzial[rodzaj] = kwota.strip()
+    return podzial
+
+
 def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -10424,19 +10446,20 @@ def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
             okres=args.okres,
             rodzaj_wplaty=args.rodzaj,
             data_wplaty=args.data,
-            kwota_zdrowotnej=args.kwota_zdrowotnej,
+            podzial=_podzial_z_argumentow(args.skladka),
         )
     except (BankError, NieprawidloweDaneError) as e:
-        print(f"BŁĄD: {e}")
+        print(f"BBŁĄD: {e}")
         conn.close()
         return 1
 
-    if wynik.wplata_id is not None:
-        print(
-            f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
-            f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} "
-            f"({wynik.rodzaj_wplaty}, okres {wynik.okres})."
-        )
+    if wynik.wplaty:
+        for w in wynik.wplaty:
+            print(
+                f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
+                f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
+                f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
+            )
     else:
         print(f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”.")
     conn.close()
@@ -10489,16 +10512,17 @@ def _polecenie_bank_propozycje_decyzje(args: argparse.Namespace) -> int:
         print("Brak rozstrzygniętych propozycji.")
     for d in decyzje:
         okres = d.okres if d.okres is not None else "nieznany"
-        rodzaj_wplaty = d.rodzaj_wplaty if d.rodzaj_wplaty is not None else "brak"
-        if d.wplata_id is None:
-            wplata = "bez wpłaty"
-        elif d.wplata_utworzona:
-            wplata = f"wpłata #{d.wplata_id} utworzona"
+        if d.wplaty:
+            wplaty = "; ".join(
+                f"wpłata #{w.wplata_id} {w.rodzaj} {formatuj_kwote(w.kwota)} zł, "
+                f"{'utworzona' if w.utworzona else 'dowiązana'}"
+                for w in d.wplaty
+            )
         else:
-            wplata = f"wpłata #{d.wplata_id} dowiązana"
+            wplaty = "bez wpłaty"
         print(
             f"pozycja #{d.pozycja_id} z {d.data} — {d.decyzja}, {formatuj_kwote(d.kwota)} zł, "
-            f"okres {okres}, rodzaj wpłaty: {rodzaj_wplaty}, {wplata}"
+            f"okres {okres}, {wplaty}"
         )
         print(f"  tytuł: {d.opis}")
     conn.close()
@@ -21185,10 +21209,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     bank_propozycje_zatwierdz_parser.add_argument(
-        "--kwota-zdrowotnej",
+        "--skladka",
+        action="append",
         default=None,
-        metavar="KWOTA",
-        help="wymagana przy przelewie na rachunek składkowy ZUS: składka zdrowotna z tego przelewu (bez wartości domyślnej)",
+        metavar="RODZAJ=KWOTA",
+        help=(
+            "przelew na rachunek składkowy ZUS: jeden raz na każdy rodzaj składki z przelewu, np. "
+            "--skladka skladka_zdrowotna=314,96 --skladka skladki_zus_platnika=1500,00 (suma musi równać się przelewowi; "
+            "bez wartości domyślnej)"
+        ),
     )
 
     bank_propozycje_odrzuc_parser = bank_propozycje_sub.add_parser(

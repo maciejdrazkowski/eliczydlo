@@ -335,9 +335,12 @@ python -m eliczydlo bank propozycje lista
     Wypisuje aktualne propozycje wpisów dla pozycji bez faktury
     (`uslugi.bank.propozycje_wpisow`, czysty odczyt).
 
-python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--kwota-zdrowotnej KWOTA]
-    Zatwierdza propozycję: wpłata (podatek albo składka ZUS) albo
-    klasyfikacja prowizji. Przelew ZUS wymaga `--rodzaj` i `--kwota-zdrowotnej` równej przelewowi. Wpłata
+python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--skladka RODZAJ=KWOTA]...
+    Zatwierdza propozycję: wpłata (podatek) albo klasyfikacja prowizji. Przelew na rachunek składkowy ZUS
+    wymaga podziału: `--skladka` raz na każdy rodzaj składki z przelewu (np. `--skladka skladki_spoleczne_wlasciciela=1500,00
+    --skladka skladka_zdrowotna=500,00`). Suma kwot musi równać się całemu przelewowi co do grosza, inaczej odmowa bez zapisu.
+    Każdy rodzaj daje osobną wpłatę w ewidencji, a wszystkie należą do jednej decyzji. Odmowa podaje podpowiedź
+    z DRA za okres, jeśli DRA za ten miesiąc jest złożona. Wpłata
     ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
     dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
     zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza
