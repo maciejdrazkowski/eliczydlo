@@ -10289,6 +10289,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             uzywany=args.uzywany,
             uprawnienie_jednorazowe=args.potwierdzam_uprawnienie_jednorazowe,
             rodzaj_wnip=args.rodzaj_wnip,
+            rodzaj_stawki=args.rodzaj_stawki,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -10965,6 +10966,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         help="podatnik potwierdza prawo do jednorazowego odpisu (art. 22k ust. 7)",
     )
 
+    srodek_przyjmij.add_argument(
+        "--rodzaj-stawki",
+        choices=list(kpir_srodki_trwale.RODZAJE_STAWKI),
+        default=None,
+        help=(
+            "obnizona: stawka niższa od Wykazu (art. 22i ust. 5), zmienialna na rok; "
+            "indywidualna: stawka art. 22j, bez zmiany na rok. Dotyczy stawki podanej wprost"
+        ),
+    )
     srodek_przyjmij.add_argument(
         "--rodzaj",
         choices=["srodek_trwaly", "wnip"],

@@ -1294,6 +1294,7 @@ def zmien_stawke_roku(
             stawka_wykazu=stawka_wykazu,
             stawka_skladnika=stawka_skladnika,
             grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+            rodzaj_stawki=srodek["rodzaj_stawki"],
         )
 
         if not w_ksiegach:
@@ -1572,6 +1573,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
+    rodzaj_stawki: str | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1637,6 +1639,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             uzywany=uzywany,
             uprawnienie_jednorazowe=uprawnienie_jednorazowe,
             rodzaj_wnip=rodzaj_wnip,
+            rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
