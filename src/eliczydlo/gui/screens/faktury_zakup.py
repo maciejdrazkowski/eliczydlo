@@ -64,7 +64,14 @@ from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, WynikRR, WynikZaplatyRR
+from eliczydlo.uslugi.vat_rr import (
+    WierszRolnika,
+    WierszRR,
+    WynikCofnieciaZaplatyRR,
+    WynikKorektyRR,
+    WynikRR,
+    WynikZaplatyRR,
+)
 
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
@@ -86,6 +93,8 @@ _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
 _POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
+_POL_RR_KOREKTA = "faktury_zakupu_rr_korekta"
+_POL_RR_COFNIJ_ZAPLATE = "faktury_zakupu_rr_cofnij_zaplate"
 _POL_RR_LISTA = "faktury_zakupu_rr_lista"
 _POL_RR_ROLNICY = "faktury_zakupu_rr_rolnicy"
 _POL_RR_PDF = "faktury_zakupu_rr_pdf"
@@ -256,6 +265,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_rr_zmien_rolnika = QPushButton("Zmień rolnika VAT RR")
         self._przycisk_rr_wystaw = QPushButton("Wystaw fakturę VAT RR")
         self._przycisk_rr_zaplac = QPushButton("Zapłać fakturę VAT RR")
+        self._przycisk_rr_korekta = QPushButton("Korekta faktury VAT RR")
+        self._przycisk_rr_cofnij_zaplate = QPushButton("Cofnij zapłatę VAT RR")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
         self._przycisk_zagraniczny.setVisible(not self._ksiegi_handlowe)
@@ -295,6 +306,8 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_rr_zmien_rolnika)
         pasek.addWidget(self._przycisk_rr_wystaw)
         pasek.addWidget(self._przycisk_rr_zaplac)
+        pasek.addWidget(self._przycisk_rr_korekta)
+        pasek.addWidget(self._przycisk_rr_cofnij_zaplate)
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
         pasek.addWidget(self._przycisk_cofnij_reprezentacje)
@@ -376,6 +389,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
         self._przycisk_rr_zaplac.clicked.connect(self._zaplac_rr)
+        self._przycisk_rr_korekta.clicked.connect(self._korekta_rr)
+        self._przycisk_rr_cofnij_zaplate.clicked.connect(self._cofnij_zaplate_rr)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
         self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
@@ -506,14 +521,15 @@ class EkranFakturyZakupu(QWidget):
         self._wiersze_rr = tuple(wiersze)
         self._tabela_rr.setRowCount(len(self._wiersze_rr))
         for wiersz, faktura in enumerate(self._wiersze_rr):
+            korekta = faktura.rodzaj == "korekta"
             kolumny = (
-                faktura.numer,
+                f"{faktura.numer} (KOREKTA)" if korekta else faktura.numer,
                 faktura.data_wystawienia,
                 faktura.rolnik_nazwa,
                 faktura.wartosc_netto,
                 faktura.kwota_zwrotu,
                 faktura.wartosc_brutto,
-                faktura.data_zaplaty or "nieopłacona",
+                f"korekta faktury {faktura.numer_korygowanej}" if korekta else (faktura.data_zaplaty or "nieopłacona"),
             )
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_rr.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
@@ -842,6 +858,18 @@ class EkranFakturyZakupu(QWidget):
             assert isinstance(wynik, WynikZaplatyRR)
             QMessageBox.information(self, "Faktura VAT RR zapłacona", f"Zapłacono fakturę VAT RR {wynik.numer}.")
             self.odswiez()
+        elif id_polecenia == _POL_RR_KOREKTA:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikKorektyRR)
+            QMessageBox.information(
+                self, "Faktura VAT RR KOREKTA", f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej."
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_RR_COFNIJ_ZAPLATE:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikCofnieciaZaplatyRR)
+            QMessageBox.information(self, "Zapłata cofnięta", f"Cofnięto zapłatę faktury VAT RR {wynik.numer}.")
+            self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
             self._ustaw_zajety(False)
             self._otworz_plik_rr(str(wynik))
@@ -1045,7 +1073,13 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
         faktura_rr = self._zaznaczony_rr()
         self._przycisk_rr_pdf.setEnabled(wolny and faktura_rr is not None)
-        self._przycisk_rr_zaplac.setEnabled(wolny and faktura_rr is not None and faktura_rr.data_zaplaty is None)
+        # Korekta nie ma zapłaty ani korekty: przyciski zapłaty, korekty i cofnięcia idą tylko z faktury pierwotnej.
+        rr_pierwotna = faktura_rr if faktura_rr is not None and faktura_rr.rodzaj == "faktura" else None
+        self._przycisk_rr_zaplac.setEnabled(wolny and rr_pierwotna is not None and rr_pierwotna.data_zaplaty is None)
+        self._przycisk_rr_korekta.setEnabled(wolny and rr_pierwotna is not None)
+        self._przycisk_rr_cofnij_zaplate.setEnabled(
+            wolny and rr_pierwotna is not None and rr_pierwotna.data_zaplaty is not None
+        )
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
         self._przycisk_propozycja_odrzuc.setEnabled(wolny and propozycja_wybrana)
@@ -1263,6 +1297,46 @@ class EkranFakturyZakupu(QWidget):
             _POL_RR_ZAPLAC,
             polecenia.zaplac_fakture_rr,
             opis="Zapłata faktury VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _korekta_rr(self) -> None:
+        """Faktura VAT RR KOREKTA do zaznaczonej faktury pierwotnej: dialog zbiera dzień, nową ilość i cenę oraz
+        wybór oczywistej omyłki, a `polecenia.skoryguj_fakture_rr` liczy różnicę (ta sama usługa co CLI `rr korekta`)."""
+        from eliczydlo.gui.dialogi_vat_rr import KorektaRRDialog
+
+        faktura = self._zaznaczony_rr()
+        if faktura is None or faktura.rodzaj != "faktura":
+            return
+        dialog = KorektaRRDialog(faktura, parent=self)
+        if dialog.exec() != KorektaRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_KOREKTA,
+            polecenia.skoryguj_fakture_rr,
+            opis="Korekta faktury VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _cofnij_zaplate_rr(self) -> None:
+        """Cofnięcie zapłaty zaznaczonej, opłaconej faktury VAT RR po potwierdzeniu dialogiem. Usługa zdejmuje
+        zapłatę, odliczenie i storno zwrotu w KPiR (ta sama usługa co CLI `rr cofnij-zaplate`)."""
+        from eliczydlo.gui.dialogi_vat_rr import CofnijZaplateRRDialog
+
+        faktura = self._zaznaczony_rr()
+        if faktura is None or faktura.rodzaj != "faktura" or faktura.data_zaplaty is None:
+            return
+        dialog = CofnijZaplateRRDialog(faktura, parent=self)
+        if dialog.exec() != CofnijZaplateRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_COFNIJ_ZAPLATE,
+            polecenia.cofnij_zaplate_rr,
+            opis="Cofnięcie zapłaty faktury VAT RR",
             **dialog.parametry(),
         )
 

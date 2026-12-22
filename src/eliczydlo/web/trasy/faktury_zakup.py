@@ -1089,7 +1089,11 @@ def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "ma_prawo_odliczenia": faktura.ma_prawo_odliczenia,
             "powod_odliczenia": faktura.powod_odliczenia,
             "tytul_przelewu_podpowiedz": faktura.tytul_przelewu_podpowiedz,
+            "rodzaj": faktura.rodzaj,
+            "numer_korygowanej": faktura.numer_korygowanej,
             "token_zaplac": operacje.nowy_token(),
+            "token_korekta": operacje.nowy_token(),
+            "token_cofnij": operacje.nowy_token(),
         }
         for faktura in faktury
     ]
@@ -1306,6 +1310,89 @@ def rr_zaplac(
             kon.ust, "rr_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Zapłata faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/korekta")
+def rr_korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_rr_id: str = Form(""),
+    data_korekty: str = Form(""),
+    ilosc: str = Form(""),
+    cena: str = Form(""),
+    oczywista_omylka: str = Form(""),
+    przyczyna: str = Form(""),
+    data_przeplywu: str = Form(""),
+) -> Response:
+    """Faktura VAT RR KOREKTA do faktury pierwotnej. Wybór oczywistej omyłki jest wymagany, bo od niego zależy miesiąc
+    w KPiR. Ta sama usługa co CLI `rr korekta`."""
+    try:
+        dzien = _data_formularza(data_korekty, "Dzień wystawienia korekty")
+        przeplyw = _data_formularza(data_przeplywu, "Dzień przepływu") if data_przeplywu.strip() else None
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Korekta faktury VAT RR", str(blad.detail))
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Korekta faktury VAT RR", "Podaj numer faktury VAT RR.")
+    omylka = {"tak": True, "nie": False}.get(oczywista_omylka)
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Korekta faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.skoryguj_fakture_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: korekta faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+                data_wystawienia_korekty=dzien,
+                ilosc=ilosc,
+                cena=cena,
+                oczywista_omylka=omylka,
+                przyczyna=przyczyna or None,
+                data_przeplywu=przeplyw,
+            )
+            return {
+                "wynik": (
+                    f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer}: netto {wynik.netto_przed} zł → {wynik.netto_po} zł, "
+                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Korekta faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/cofnij-zaplate")
+def rr_cofnij_zaplate(request: Request, token_operacji: str = Form(""), faktura_rr_id: str = Form("")) -> Response:
+    """Cofnięcie błędnie zapisanej zapłaty faktury VAT RR. Ta sama usługa co CLI `rr cofnij-zaplate`."""
+    try:
+        numer_rr = int(faktura_rr_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Cofnięcie zapłaty faktury VAT RR", "Podaj numer faktury VAT RR.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Cofnięcie zapłaty faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.cofnij_zaplate_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: cofnięcie zapłaty faktury VAT RR id {numer_rr}"),
+                faktura_rr_id=numer_rr,
+            )
+            storno = (
+                f"storno zwrotu w KPiR, wpis {wynik.storno_kpir_wpis_id}."
+                if wynik.storno_kpir_wpis_id is not None
+                else "zwrot nie był w koszcie KPiR."
+            )
+            return {"wynik": f"Cofnięto zapłatę faktury VAT RR {wynik.numer}: {storno}"}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_cofnij_zaplate", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty faktury VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/{faktura_id}/zadekretuj")

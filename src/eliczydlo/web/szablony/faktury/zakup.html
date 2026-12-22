@@ -299,9 +299,9 @@
     <tbody>
     {% for f in rr_faktury %}
       <tr>
-        <td>{{ f.numer }}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
+        <td>{{ f.numer }}{% if f.rodzaj == "korekta" %} (KOREKTA do {{ f.numer_korygowanej }}){% endif %}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
         <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
-        <td>{{ f.data_zaplaty or "nieopłacona" }}</td>
+        <td>{% if f.rodzaj == "korekta" %}korekta faktury {{ f.numer_korygowanej }}{% else %}{{ f.data_zaplaty or "nieopłacona" }}{% endif %}</td>
         <td>{% if f.ma_prawo_odliczenia is none %}—{% elif f.ma_prawo_odliczenia %}tak{% else %}nie: {{ f.powod_odliczenia }}{% endif %}</td>
         <td>
           <form method="post" action="/faktury-zakup/rr/pdf">
@@ -311,7 +311,7 @@
           </form>
         </td>
       </tr>
-      {% if not f.data_zaplaty %}
+      {% if f.rodzaj == "faktura" and not f.data_zaplaty %}
       <tr>
         <td colspan="9">
           <details class="sekcja">
@@ -341,10 +341,59 @@
         </td>
       </tr>
       {% endif %}
+      {% if f.rodzaj == "faktura" %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Korekta faktury {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/korekta" hx-post="/faktury-zakup/rr/korekta" hx-target="#wynik-rr-korekta">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_korekta }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <label for="kor-{{ f.id }}-dzien">Dzień wystawienia korekty</label>
+              <input type="date" id="kor-{{ f.id }}-dzien" name="data_korekty" required>
+              <label for="kor-{{ f.id }}-ilosc">Ilość po korekcie</label>
+              <input type="text" id="kor-{{ f.id }}-ilosc" name="ilosc" required>
+              <label for="kor-{{ f.id }}-cena">Cena jednostkowa netto po korekcie</label>
+              <input type="text" id="kor-{{ f.id }}-cena" name="cena" required>
+              <label for="kor-{{ f.id }}-omylka">Oczywista omyłka (wymagane)</label>
+              <select id="kor-{{ f.id }}-omylka" name="oczywista_omylka" required>
+                <option value="" selected>wybierz</option>
+                <option value="tak">tak: różnica w miesiącu pierwotnego kosztu</option>
+                <option value="nie">nie: różnica w miesiącu otrzymania korekty</option>
+              </select>
+              <label for="kor-{{ f.id }}-przyczyna">Przyczyna korekty (drukowana)</label>
+              <input type="text" id="kor-{{ f.id }}-przyczyna" name="przyczyna">
+              <label for="kor-{{ f.id }}-przeplyw">Dzień zwrotu albo dopłaty (tylko przy fakturze zapłaconej z odliczeniem)</label>
+              <input type="date" id="kor-{{ f.id }}-przeplyw" name="data_przeplywu">
+              <button type="submit">Wystaw korektę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "faktura" and f.data_zaplaty %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Cofnij zapłatę faktury {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/cofnij-zaplate" hx-post="/faktury-zakup/rr/cofnij-zaplate" hx-target="#wynik-rr-cofnij-zaplate">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_cofnij }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <p class="przytlumiony">Zapłata zniknie z faktury i rejestru VAT zakupu, a zwrot wpisany w KPiR zostanie stornowany w miesiącu wystawienia.</p>
+              <button type="submit">Cofnij zapłatę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
     {% endfor %}
     </tbody>
   </table>
   <div id="wynik-rr-zaplac" aria-live="polite"></div>
+  <div id="wynik-rr-korekta" aria-live="polite"></div>
+  <div id="wynik-rr-cofnij-zaplate" aria-live="polite"></div>
   {% else %}
   <p class="pusty-stan">Brak faktur VAT RR w tym roku.</p>
   {% endif %}
