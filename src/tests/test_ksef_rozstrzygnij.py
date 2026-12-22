@@ -1138,3 +1138,59 @@ def test_reczne_rozstrzygniecie_odmawia_napisu_ktory_nie_jest_numerem_ksef():
     assert WZOR_NUMERU_KSEF.fullmatch("1111111111-20260701-0A1B2C-3D4E5F-01")
     assert not WZOR_NUMERU_KSEF.fullmatch("FV/2026/7")
     assert not WZOR_NUMERU_KSEF.fullmatch("1111111111-20261301-0A1B2C-3D4E5F-01")
+
+
+def test_automatyczny_wynik_nie_nadpisuje_recznie_zamknietej_proby(cfg, conn, monkeypatch):
+    """C322#4. Zapytanie automatyczne czeka na KSeF poza transakcją; w tym czasie człowiek zamyka
+    próbę ręcznie z numerem _KSEF_NUMBER. Wynik automatyczny (inny numer) nie może nadpisać ani
+    zamkniętej próby, ani numeru faktury: rozstrzygnięcie odmawia, a stan zostaje z zapisu ręcznego.
+    Liczby: próba cofnięta o 2 godziny, jeden wpis ręczny w dzienniku, zero automatycznych."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    _cofnij_probe(conn, proba_id, godzin=2)
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    numer_automatyczny = "1122003017-20260825-BBBBBB000000-22"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/invoices/query/metadata")
+        # Człowiek zamyka próbę w aplikacji, zanim KSeF odpowie na zapytanie automatyczne.
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba_id,
+            doszla=True,
+            nr_ksef=_KSEF_NUMBER,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF, faktura widoczna.",
+            potwierdzono=True,
+        )
+        return httpx.Response(
+            200,
+            json={
+                "invoices": [
+                    {
+                        "invoiceNumber": "FV/2026/1",
+                        "ksefNumber": numer_automatyczny,
+                        "seller": {"nip": _NASZ_NIP},
+                    }
+                ],
+                "hasMore": False,
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as klient:
+        with pytest.raises(KsefError, match="została zamknięta"):
+            ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert faktura["status"] == "przyjeta"
+    assert faktura["nr_ksef"] == _KSEF_NUMBER
+    proba = conn.execute(
+        "SELECT wynik, nr_ksef FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["wynik"] == "przyjeta"
+    assert proba["nr_ksef"] == _KSEF_NUMBER
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE operacja LIKE 'faktura_proba_rozstrzygnieta%'"
+    ).fetchall()
+    assert [w["operacja"] for w in wpisy] == ["faktura_proba_rozstrzygnieta_recznie"]
