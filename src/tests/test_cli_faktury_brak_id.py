@@ -2,8 +2,9 @@
 
 1. Nabywca `brak_id` (bez NIP) dostaje w bazie rodzaj `brak_id` i pusty NIP, a w XML FA(3)
    element `BrakID` zamiast `NIP`. Wiersz rejestru VAT dostaje numer kontrahenta BRAK.
-2. Faktura do paragonu (FP) bez NIP nabywcy jest odmówiona przed rezerwacją numeru: ani faktury,
-   ani wiersza rejestru VAT (art. 106b ust. 5 ustawy o VAT).
+2. Faktura do paragonu (FP) dla konsumenta bez NIP przechodzi i zapisuje się w rejestrze VAT z oznaczeniem FP
+   (art. 106b ust. 5 ustawy o VAT dotyczy faktury na rzecz podatnika). FP dla nabywcy zagranicznego to odmowa
+   przed rezerwacją numeru: ani faktury, ani wiersza rejestru VAT.
 
 Faktura 1 000,00 zł netto, stawka 23 %: VAT 230,00 zł (1000 × 23 / 100). Wystawienie w trybie
 offline, żeby nic nie poszło do KSeF. Dowody czytane z bazy i z pliku XML, nie z komunikatu."""
@@ -91,6 +92,18 @@ def test_brak_id_zapisuje_brakid_w_xml_i_rejestrze_bez_nip(jdg, capsys):
     dane = drzewo.find(f"{_FS}Podmiot2/{_FS}DaneIdentyfikacyjne")
     assert dane.find(f"{_FS}NIP") is None
     assert dane.find(f"{_FS}BrakID").text == "1"
+
+    # R025#2: numer kontrahenta w rejestrze VAT to BRAK, a kwoty z faktury: 1000,00 netto + 230,00 VAT (23 %).
+    conn = _baza(jdg)
+    try:
+        rejestr = conn.execute(
+            "SELECT nr_kontrahenta, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = "
+            "(SELECT id FROM faktura_sprzedazy WHERE numer = ?)",
+            (numer,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in rejestr] == [("BRAK", "1000.00", "230.00")]
 
 
 def test_fp_dla_konsumenta_niesie_oznaczenie_fp_w_rejestrze(jdg, capsys):

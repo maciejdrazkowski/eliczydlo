@@ -58,6 +58,10 @@ _ZDANIE_PUSTE = (
     "jako XML wzoru z CRD, sprawdza go schematem XSD i pokazuje wydruk kontrolny."
 )
 
+_ZDANIE_NIEAKTUALNE = (
+    "Wpłaty się zmieniły: plik XML i wydruk są nieaktualne. Zapisz plik ponownie przed wysyłką."
+)
+
 #: Napis pola przed odpowiedzią usługi o próg. Kwota dochodzi, gdy usługa ją poda.
 _NAPIS_UZASADNIENIA_BEZ_PROGU = "Uzasadnienie korekty (przy nadpłacie ponad próg z art. 81 § 2b OP)"
 
@@ -167,6 +171,14 @@ class PanelXmlPit36l(QGroupBox):
         if id_polecenia != _POL_PROG_KOREKTY or not self._kontekst.przyjmij(id_polecenia):
             return
         self._uzasadnienie.setPlaceholderText(_napis_uzasadnienia(prog))
+
+    def uniewaznij(self) -> None:
+        """Zmiana ewidencji wpłat: ostatni plik i wydruk nie odpowiadają już kwotom. Znikają, a wysyłka
+        testowa wyłącza się przez `plik_uniewazniony`; przycisk zapisu pozostaje włączony."""
+        self.ostatni_plik = None
+        self.plik_uniewazniony.emit()
+        self._komunikat.setText(_ZDANIE_NIEAKTUALNE)
+        self._pokaz_wynik(False)
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu, żeby

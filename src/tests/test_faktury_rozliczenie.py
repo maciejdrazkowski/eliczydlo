@@ -26,7 +26,7 @@ import pytest
 from lxml import etree
 
 import eliczydlo
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, KsefError
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury import korekta as faktury_korekta
@@ -524,7 +524,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     assert roz.brutto == Decimal("307635.00")
 
 
-def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_path):
+def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_path, cfg):
     zal_id = _wystawiona_zaliczka(
         conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10", nr_ksef=_NR_KSEF_ZAL_KOR
     )
@@ -548,6 +548,36 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             data_wystawienia=date(2026, 4, 2),
             termin_platnosci=None,
         )
+
+
+def test_korekta_zaliczki_odmawia_gdy_rozliczenie_ma_nierozstrzygnieta_wysylke(conn, tmp_path, cfg):
+    """C202#5: ROZ po utraconej odpowiedzi KSeF stoi w `robocza` z otwartą próbą, a mogła zostać przyjęta. Korekta
+    zaliczki 1230,00 zł brutto do 615,00 zł zmieniłaby o -500,00 zł netto kwotę, którą ROZ już odjęło. Odmowa ma paść
+    przed numerem, z kodem nierozstrzygniętej wysyłki na ROZ."""
+    zal_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10", nr_ksef=_NR_KSEF_ZAL
+    )
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id)
+    )
+    conn.execute("INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) VALUES (?, 'test')", (roz.id,))
+
+    with pytest.raises(KsefError) as blad:
+        faktury_uslugi._przygotuj_korekte(
+            cfg,
+            conn,
+            numer_korygowanej="ZAL/2026/1",
+            nowe_netto=None,
+            nowa_kwota_zaplaty=Decimal("615.00"),
+            przyczyna="Zaniżona kwota zaliczki",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 4, 2),
+            termin_platnosci=None,
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert "ROZ/2026/1" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 0
 
 
 def test_odtworzenie_roz_bierze_identyfikacje_zaliczki_z_xml(conn, tmp_path):

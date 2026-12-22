@@ -48,6 +48,7 @@ _POL_ODLICZENIE = "cit8_odliczenie"
 _POL_USUNIECIE_ODLICZENIA = "cit8_usuniecie_odliczenia"
 _POL_USUNIECIE_STRATY = "cit8_usuniecie_straty"
 _POL_STRATY_ODCZYT = "cit8_straty_odczyt"
+_KOD_PLIK_ISTNIEJE = "podatki.cit8_plik_istnieje"
 
 _KOLUMNY_STRAT = ("Rok powstania", "Kwota", "Źródło", "Odliczenia")
 
@@ -238,7 +239,7 @@ class PanelCit8(QGroupBox):
             opis=f"Odczyt odpowiedzi CIT-8 za {rok}",
         )
 
-    def _zapisz_plik(self) -> None:
+    def _zapisz_plik(self, *_args: object, nadpisz: bool = False) -> None:
         rok = self._rok_zeznania()
         if rok is None:
             self._komunikat.setText("Najpierw wybierz rok zeznania.")
@@ -251,6 +252,7 @@ class PanelCit8(QGroupBox):
             polecenia.zapisz_xml_cit8,
             rok,
             opis=f"Plik XML CIT-8 za {rok}",
+            nadpisz=nadpisz,
         )
 
     def _zapisz_strate(self) -> None:
@@ -392,6 +394,16 @@ class PanelCit8(QGroupBox):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk_plik.setEnabled(True)
+        if id_polecenia == _POL_PLIK and getattr(wyjatek, "kod", None) == _KOD_PLIK_ISTNIEJE:
+            # Plik za rok już jest: zastąpienie to świadoma decyzja, nie domyślne zachowanie eksportu.
+            if potwierdz_nieodwracalne(
+                self,
+                f"Zastąpić plik CIT-8 za {self._rok_zeznania()}?",
+                "Plik zeznania za ten rok już istnieje. Zastąpienie zostanie zapisane w dzienniku zdarzeń.",
+                "Program zastąpi plik nową treścią.",
+            ):
+                self._zapisz_plik(nadpisz=True)
+            return
         self._komunikat.setText(str(wyjatek))
 
     def _tekst_odczytu(self, odpowiedzi: dict[str, str]) -> str:

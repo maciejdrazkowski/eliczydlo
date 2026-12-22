@@ -10,12 +10,17 @@ sprawdza wiersz w bazie, na dysku albo liczbę wpisów dziennika; odmowa domeny 
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import zasiej_pit11_bez_wyplat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_miesiaca import TOKEN
+from tests.web.pomocnicze_miesiaca import TOKEN, zasiej_przychod
 
 ROK = "2026"
 
@@ -168,11 +173,73 @@ def test_bez_danych_zeznania_odmawia_i_nie_zapisuje_pliku(klient, csrf_sesji, us
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
 
 
+DANE_ADRESOWE = {
+    "wojewodztwo": "mazowieckie",
+    "powiat": "Testowy",
+    "gmina": "Testowo",
+    "miejscowosc": "Testowo",
+    "kod_pocztowy": "00-001",
+    "ulica": "Testowa",
+    "nr_domu": "1",
+    "nr_lokalu": "",
+}
+
+
+def _formularz(html: str, akcja: str) -> dict[str, str]:
+    """Ukryte pola formularza o podanym `action`, tak jak przeglądarka je wysyła."""
+    poczatek = html.index(f'action="{akcja}"')
+    koniec = html.index("</form>", poczatek)
+    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html[poczatek:koniec]))
+
+
+@pytest.fixture
+def zeznanie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Profil skali od 2026, rok kompletny i dane adresowe zapisane przez stronę. Dzięki temu zapis
+    zeznania przechodzi i pobranie dochodzi do porównania SHA-256."""
+    with transakcja(baza_ksiegowa):
+        podatki_profil.zapisz(
+            baza_ksiegowa,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    zasiej_pit11_bez_wyplat(baza_ksiegowa, rok=2026)
+    odp = _post(klient, csrf_sesji, "/podatki/pit36-dane", token="pit36-pobierz-dane-0001", rok=ROK, **DANE_ADRESOWE)
+    assert odp.status_code == 200, odp.text
+
+
 @pokrywa_mutacje("zapisz_xml_pit36")
-def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    odp = _post(klient, csrf_sesji, "/podatki/pit36-xml/pobierz", rok=ROK, sha256="0" * 64)
+def test_pobranie_z_dobrym_skrotem_oddaje_zapisany_plik(klient, csrf_sesji, ustawienia, zeznanie):
+    zapis = _post(klient, csrf_sesji, "/podatki/pit36-xml", token="pit36-xml-pobranie-0001", rok=ROK)
+    assert zapis.status_code == 200, zapis.text
+    plik: Path = ustawienia.cfg.sciezka("biezace") / ROK / "deklaracje" / f"{ROK}-pit36.xml"
+
+    pobranie = klient.post("/podatki/pit36-xml/pobierz", data=_formularz(zapis.text, "/podatki/pit36-xml/pobierz"))
+
+    assert pobranie.status_code == 200, pobranie.text
+    assert pobranie.content == plik.read_bytes()
+    assert f"{ROK}-pit36.xml" in pobranie.headers["content-disposition"]
+
+
+@pokrywa_mutacje("zapisz_xml_pit36")
+def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, zeznanie):
+    # Dane są, więc zapis przechodzi i dopiero porównanie SHA-256 odmawia. Plik zostaje zapisany
+    # na nowo, ale nie leci do przeglądarki.
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/pobierz",
+        token="pit36-pobierz-zly-0001",
+        rok=ROK,
+        sha256="0" * 64,
+    )
 
     assert odp.status_code == 409, odp.text
-    plik: Path = ustawienia.cfg.sciezka("biezace") / ROK / "deklaracje" / f"{ROK}-pit36.xml"
-    assert not plik.exists()
-    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
+    assert "inny SHA-256" in odp.text
+    assert odp.headers.get("content-disposition") is None

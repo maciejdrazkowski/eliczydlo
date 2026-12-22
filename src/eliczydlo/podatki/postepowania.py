@@ -20,7 +20,7 @@ Bez daty doręczenia program nie zgaduje terminu i odmawia z kodem, który podaj
 uzupełnienia. Nie sprawdza, czy korekta uwzględnia ocenę prawną z zawiadomienia (§ 1b),
 ani jednokrotności korekty (§ 1a) i wyłączeń z § 1c, bo nie ma do nich danych.
 
-Obejmuje korekty, które program składa: JPK_V7M, JPK_V7K i PIT-36L. PIT-28 i CIT-8
+Obejmuje korekty, które program składa: JPK_V7M, JPK_V7K, PIT-36L i PIT-36. PIT-28 i CIT-8
 program składa wyłącznie jako pierwotne (CelZlozenia 1), więc nie ma tu czego blokować.
 """
 
@@ -52,6 +52,7 @@ PODATEK_DEKLARACJI: dict[str, str] = {
     "JPK_V7M": "VAT",
     "JPK_V7K": "VAT",
     "PIT-36L": "PIT",
+    "PIT-36": "PIT",
 }
 
 _KOLUMNY = (

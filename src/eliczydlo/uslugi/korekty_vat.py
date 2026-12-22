@@ -38,6 +38,12 @@ from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 _ZERO = Decimal("0")
 _JEDEN = Decimal("1")
+#: Podstawy pełnego odliczenia z pojazdu przy zmianie z 50 % (te same co przy wpisie, art. 86a ust. 3-5). Zapisują
+#: się w zmianie, bo ewidencja albo konstrukcja mogły powstać dopiero po wpisie pojazdu.
+PODSTAWY_POJAZDU_PELNE = ("ewidencja", "konstrukcja", "przewoz10", "odprzedaz")
+#: Rodzaj wiersza pojazdu: `nabycie` to zakup pojazdu, którego zmiana wykorzystania daje korektę z art. 90b (K_44);
+#: `wydatek` to koszt na pojazd, np. paliwo, odliczany z wejścia bez korekty z art. 90b.
+RODZAJE_WIERSZA_POJAZDU = ("nabycie", "wydatek")
 _GROSZ = Decimal("0.01")
 
 #: Wybór zwrotu nadwyżki z P_53 przy generowaniu JPK_V7M (art. 87 ustawy o VAT). `None` to
@@ -161,16 +167,21 @@ def wejscie_pojazdu(
     conn: sqlite3.Connection,
     *,
     faktura_zakupu_id: int,
+    numer_pojazdu: str,
     udzial_procent: int,
     ewidencja_przebiegu: bool,
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
+    rodzaj_wiersza: str,
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> None:
-    """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT.
+    """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT. `rodzaj_wiersza` mówi, czy wiersz to nabycie
+    pojazdu (korekta z art. 90b przy zmianie) czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie
+    zgaduje: bez jednego z dwóch rodzajów odmawia.
 
+    Udział mnoży się przez proporcję art. 90 roku odliczenia (`proporcja_roku`); bez proporcji program odmawia.
     Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
     z podstaw: przewozu co najmniej 10 osób (ust. 3 pkt 1 lit. b), wyłącznego użycia do działalności
     potwierdzonego ewidencją przebiegu (ust. 4 pkt 1), konstrukcji wykluczającej użycie prywatne
@@ -185,6 +196,21 @@ def wejscie_pojazdu(
         raise NieprawidloweDaneError(
             "Udział odliczenia z pojazdu to 50 albo 100 % (art. 86a ust. 1 i 3 ustawy o VAT).",
             kod="korekty.udzial_pojazdu",
+        )
+    # Numer identyfikuje pojazd: terminarz VAT-26 liczy jeden termin na numer. Bez niego program nie wie, czy
+    # dwie faktury dotyczą tego samego auta, więc odmawia zamiast zgadywać.
+    numer = "".join(numer_pojazdu.split()).upper()
+    if not numer or numer.startswith("BRAK:"):
+        raise NieprawidloweDaneError(
+            "Podaj numer rejestracyjny albo VIN pojazdu (bez spacji, nie zaczynaj od „brak:”). Bez numeru terminarz "
+            "VAT-26 nie odróżni dwóch faktur tego samego auta od dwóch aut (art. 86a ust. 12 ustawy o VAT).",
+            kod="korekty.pojazd_bez_numeru",
+        )
+    if rodzaj_wiersza not in RODZAJE_WIERSZA_POJAZDU:
+        raise NieprawidloweDaneError(
+            "Podaj, czy wiersz to nabycie pojazdu (wtedy zmiana wykorzystania daje korektę z art. 90b ustawy o VAT) "
+            "czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie zgaduje.",
+            kod="korekty.rodzaj_wiersza",
         )
     udzial = Decimal("0.5") if udzial_procent == 50 else _JEDEN
     # 100 % wymaga jednej z podstaw z ustawy. Bez żadnej program nie przyjmuje 100 %.
@@ -228,8 +254,8 @@ def wejscie_pojazdu(
             )
         conn.execute(
             "INSERT INTO rejestr_vat_pojazd (faktura_zakupu_id, przewoz_10_osob, "
-            "ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji, udzial) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji, udzial, "
+            "numer_pojazdu, rodzaj_wiersza) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 faktura_zakupu_id,
                 1 if przewoz_10_osob else 0,
@@ -237,14 +263,35 @@ def wejscie_pojazdu(
                 1 if konstrukcja_wyklucza_prywatne else 0,
                 1 if odprzedaz_najem_bez_ewidencji else 0,
                 str(udzial),
+                numer,
+                rodzaj_wiersza,
             ),
         )
-        prawo: Literal["pelne", "czesciowe"] = "pelne" if udzial == _JEDEN else "czesciowe"
+        # Odliczenie z pojazdu to udział 50 albo 100 % razy proporcja art. 90 roku odliczenia (art. 86a ust. 1 i 3
+        # w związku z art. 90). Bez proporcji nie wiadomo, ile VAT wolno odliczyć, więc program odmawia.
+        rok = int(rv.okres_odliczenia_zakupu(conn, faktura_zakupu_id)[:4])
+        proporcja_art90 = proporcja_roku(conn, rok).proporcja
+        if proporcja_art90 is None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
+                "nie ma, więc proporcję (prewspółczynnik szacunkowy z ust. 8) podaje podatnik. Program jej nie zgaduje: "
+                "pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
+                kod="korekty.proporcja_brak",
+            )
+        odliczany = udzial * proporcja_art90
+        prawo: Literal["pelne", "czesciowe", "brak"]
+        proporcja: Decimal | None = None
+        if odliczany == _JEDEN:
+            prawo = "pelne"
+        elif odliczany == _ZERO:
+            prawo = "brak"
+        else:
+            prawo, proporcja = "czesciowe", odliczany
         rv.zasilanie_zakup(
             conn,
             faktura_zakupu_id,
             prawo_do_odliczenia=prawo,
-            proporcja=None if udzial == _JEDEN else udzial,
+            proporcja=proporcja,
             srodek_trwaly=srodek_trwaly,
         )
 
@@ -296,26 +343,56 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
     wykorzystywany wyłącznie do działalności (udział 100 %) z ewidencją przebiegu i bez przewozu 10 osób
     (art. 86a ust. 3 pkt 1 lit. b i ust. 12 ustawy o VAT). Pojazd z 50 %, bez ewidencji albo z przewozem 10 osób
-    nie ma terminu."""
+    nie ma terminu.
+
+    Termin jest jeden na pojazd, czyli na `numer_pojazdu`: liczy się od pierwszego wydatku na ten numer, a kolejne
+    faktury tego auta go nie mnożą (art. 86a ust. 12 dotyczy pojazdu).
+
+    Pojazd przechodzący na pełne odliczenie z ewidencją przy zmianie (art. 86a ust. 14) ma termin od zmiany:
+    aktualizację informacji składa się najpóźniej do końca miesiąca zmiany. Gdy pojazd ma już termin z wydatku,
+    zostaje ten wcześniejszy."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT p.faktura_zakupu_id, r.data_zakupu, r.dowod_zakupu, r.okres "
+    zdarzenia: list[tuple[date, str, int, str, date]] = []
+    for w in conn.execute(
+        "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
-        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
-        "ORDER BY r.data_zakupu, p.faktura_zakupu_id"
-    ).fetchall()
-    wynik: list[TerminVat26] = []
-    for w in wiersze:
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0"
+    ).fetchall():
+        dzien = date.fromisoformat(w["data_zakupu"])
         wyslano = _data_wyslania_jpk(conn, w["okres"])
-        wynik.append(
-            TerminVat26(
-                faktura_zakupu_id=w["faktura_zakupu_id"],
-                dowod=w["dowod_zakupu"],
-                termin=rv_korekty.termin_vat26(
-                    date.fromisoformat(w["data_zakupu"]), data_wyslania_jpk=wyslano
-                ),
+        zdarzenia.append(
+            (
+                dzien,
+                w["numer_pojazdu"],
+                w["faktura_zakupu_id"],
+                w["dowod_zakupu"],
+                rv_korekty.termin_vat26(dzien, data_wyslania_jpk=wyslano),
             )
         )
+    for w in conn.execute(
+        "SELECT z.data_zmiany, z.faktura_zakupu_id, p.numer_pojazdu, r.dowod_zakupu "
+        "FROM rejestr_vat_zmiana_przeznaczenia z "
+        "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
+        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja'"
+    ).fetchall():
+        dzien = date.fromisoformat(w["data_zmiany"])
+        zdarzenia.append(
+            (
+                dzien,
+                w["numer_pojazdu"],
+                w["faktura_zakupu_id"],
+                w["dowod_zakupu"],
+                _koniec_miesiaca(_okres_dnia(dzien)),
+            )
+        )
+    wynik: list[TerminVat26] = []
+    pojazdy_z_terminem: set[str] = set()
+    for _, numer, faktura_id, dowod, termin in sorted(zdarzenia, key=lambda z: (z[0], z[2])):
+        if numer in pojazdy_z_terminem:
+            continue
+        pojazdy_z_terminem.add(numer)
+        wynik.append(TerminVat26(faktura_zakupu_id=faktura_id, dowod=dowod, termin=termin))
     return tuple(wynik)
 
 
@@ -455,10 +532,11 @@ def korekty_nabywcy_okresu(conn: sqlite3.Connection, okres: str) -> tuple[Wiersz
 
 
 def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
-    """Dzień, w którym JPK_V7 za `okres` został przyjęty przez urząd albo odnotowany jako
-    złożony. Brak takiego złożenia to None: termin wtedy zostaje 25. dniem."""
+    """Dzień, w którym JPK_V7M albo JPK_V7K za `okres` (miesiąc pliku) został przyjęty przez urząd albo
+    odnotowany jako złożony. Brak takiego złożenia to None: termin wtedy zostaje 25. dniem. Kwartalny podatnik
+    wysyła ten sam miesięczny plik w JPK_V7K, więc wcześniejsza wysyłka skraca termin tak samo."""
     wiersz = conn.execute(
-        f"SELECT zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
+        f"SELECT zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK} OR {WARUNEK_JPK_V7K}) "
         "AND okres = ? AND status = 'przyjete' ORDER BY zlozono LIMIT 1",
         (okres,),
     ).fetchone()
@@ -686,6 +764,28 @@ def _data_przyjecia_z_ewidencji(conn: sqlite3.Connection, faktura_zakupu_id: int
     return None if wiersz is None else date.fromisoformat(str(wiersz[0])[:10])
 
 
+def _odmowa_innej_wartosci_skladnika(conn: sqlite3.Connection, zakup: sqlite3.Row) -> None:
+    """Gdy faktura ma wpis środka w ewidencji, jej wartość początkowa z ewidencji musi być równa wartości całej
+    faktury (netto plus VAT nieodliczony). Różnica znaczy, że faktura ma więcej niż ten jeden składnik (np. kilka
+    laptopów na jednej fakturze). Wtedy próg 15 000 zł i K_44 liczyłyby się od całej faktury, a program nie dzieli
+    kwoty faktury między składniki, więc odmawia (art. 91 ust. 2 i 7a ustawy o VAT)."""
+    wiersz = conn.execute(
+        "SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+    ).fetchone()
+    if wiersz is None:
+        return
+    wartosc_skladnika = _zaokr(Decimal(str(wiersz[0])))
+    wartosc_faktury = _zaokr(_wartosc_poczatkowa(conn, zakup))
+    if wartosc_skladnika != wartosc_faktury:
+        raise NieprawidloweDaneError(
+            f"Wartość początkowa składnika w ewidencji ({wartosc_skladnika} zł) różni się od wartości całej faktury "
+            f"#{zakup['faktura_zakupu_id']} ({wartosc_faktury} zł netto i VAT nieodliczony). Faktura ma więcej niż jeden "
+            "składnik albo składnik nie jest całą fakturą. Program nie dzieli kwoty faktury między składniki, "
+            "więc korekty nie liczy.",
+            kod="korekty.wartosc_skladnika_nie_faktury",
+        )
+
+
 @dataclass(frozen=True)
 class DaneSrodkaKorekty:
     """Oddanie do użytkowania i rodzaj środka, od których liczy się korekta. Miesiąc potrzebny
@@ -772,6 +872,7 @@ def zmiana_przeznaczenia(
     rok_oddania: int | None,
     miesiac_oddania: int | None = None,
     nieruchomosc: bool | None,
+    podstawa_pelnego: str | None = None,
     kontekst: Kontekst,
 ) -> int:
     """Zapisuje zmianę prawa do odliczenia środka trwałego. Wartość początkowa powyżej 15 000 zł
@@ -784,7 +885,14 @@ def zmiana_przeznaczenia(
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
         if _jest_pojazdem(conn, faktura_zakupu_id):
-            return _zapisz_zmiane_pojazdu(conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja)
+            return _zapisz_zmiane_pojazdu(
+                conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego
+            )
+        if podstawa_pelnego is not None:
+            raise NieprawidloweDaneError(
+                "Podstawa pełnego odliczenia dotyczy pojazdu. Środek trwały jej nie wymaga.",
+                kod="korekty.podstawa_nie_pojazd",
+            )
         if not zakup["srodek_trwaly"]:
             raise NieprawidloweDaneError(
                 "Zmiana przeznaczenia z art. 91 ust. 7a dotyczy środków trwałych. Korekta "
@@ -801,6 +909,7 @@ def zmiana_przeznaczenia(
                 "Data zmiany nie może być wcześniejsza niż data zakupu.",
                 kod="korekty.data_zmiany_przed_zakupem",
             )
+        _odmowa_innej_wartosci_skladnika(conn, zakup)
         data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
         if rok_oddania is not None and not 2004 <= rok_oddania <= 2100:
             raise NieprawidloweDaneError(
@@ -923,7 +1032,7 @@ def zmiana_przeznaczenia(
                 raise NieprawidloweDaneError(
                     "Przy wartości do 15 000 zł korekta jednorazowa dotyczy zmiany wyłącznie na czynności "
                     "opodatkowane albo wyłącznie na czynności zwolnione lub niepodlegające (art. 91 ust. 7c). "
-                    "Częściowe odliczenie liczy się rocznie z ust. 1 i ust. 2 zdanie trzecie, a program tej "
+                    "Częściowe odliczenie środka liczy się rocznie z ust. 2 zdanie trzecie, a program tej "
                     "korekty nie liczy.",
                     kod="korekty.maly_czesciowe",
                 )
@@ -965,11 +1074,24 @@ def _zapisz_zmiane_pojazdu(
     data_zmiany: date,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None,
+    podstawa_pelnego: str | None,
 ) -> int:
-    """Zapisuje zmianę wykorzystania pojazdu (art. 90b ust. 1 pkt 1). Z pełnego odliczenia na 50 %
+    """Zapisuje zmianę wykorzystania pojazdu (art. 90b ust. 1 pkt 1). Zmiana na pełne wymaga podstawy
+    z `PODSTAWY_POJAZDU_PELNE` i zapisuje ją razem ze zmianą: bez podstawy program nie wie, czy pojazd jest
+    wyłącznie firmowy, więc odmawia (art. 86a ust. 4 pkt 1 i art. 86a ust. 13 ustawy o VAT). Z pełnego odliczenia na 50 %
     (użytek mieszany, art. 86a ust. 1) zmiana jest korektą w dół, którą liczy `_korekty_pojazdu`.
     Częściowe odliczenie inne niż 50 % wymagałoby proporcji z art. 90, której program dla pojazdu nie liczy,
-    więc odmawia. Zwraca id wiersza zmiany."""
+    więc odmawia. Zmiana dotyczy tylko nabycia pojazdu: wydatek (np. paliwo) nie ma korekty z art. 90b.
+    Zwraca id wiersza zmiany."""
+    rodzaj = conn.execute(
+        "SELECT rodzaj_wiersza FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+    ).fetchone()[0]
+    if rodzaj != "nabycie":
+        raise NieprawidloweDaneError(
+            "Zmiana wykorzystania dotyczy nabycia pojazdu (art. 90b ust. 1 ustawy o VAT). Ten wiersz to wydatek "
+            "na pojazd, np. paliwo: jego odliczenie idzie z wejścia i nie ma korekty z art. 90b.",
+            kod="korekty.zmiana_wydatku",
+        )
     if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
         raise NieprawidloweDaneError(
             "Data zmiany nie może być wcześniejsza niż data zakupu.",
@@ -998,16 +1120,51 @@ def _zapisz_zmiane_pojazdu(
             "korygować.",
             kod="korekty.zmiana_bez_zmiany",
         )
+    # Pojazd wpisany z proporcją art. 90 poniżej 100 % odlicza `baza * proporcja`. Zmiana na pełne albo częściowe
+    # wymagałaby proporcji roku zmiany, a program jej dla pojazdu nie liczy. Zmiana na brak odliczenia nie wymaga.
+    udzial_bazowy = Decimal(
+        conn.execute(
+            "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+        ).fetchone()[0]
+    )
+    proporcja_nabycia = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]) / udzial_bazowy
+    if proporcja_nabycia != _JEDEN and prawo_do_odliczenia != "brak":
+        raise NieprawidloweDaneError(
+            f"Pojazd wpisano z proporcją art. 90 {proporcja_nabycia * 100:.0f} %. Zmiana na pełne albo częściowe "
+            "odliczenie wymagałaby proporcji roku zmiany, której program dla pojazdu nie liczy. Możliwa jest zmiana na brak.",
+            kod="korekty.pojazd_proporcja_zmiana",
+        )
+    if prawo_do_odliczenia == "pelne":
+        if podstawa_pelnego is None:
+            raise NieprawidloweDaneError(
+                "Zmiana pojazdu na pełne odliczenie wymaga podstawy: ewidencja przebiegu (art. 86a ust. 4 pkt 1), "
+                "konstrukcja wykluczająca użytek prywatny (art. 86a ust. 4 pkt 2 i ust. 9), przewóz co najmniej 10 osób "
+                "(art. 86a ust. 3 pkt 1 lit. b) albo przeznaczenie wyłącznie do odprzedaży lub najmu bez ewidencji "
+                "(art. 86a ust. 5 pkt 1). Bez niej program nie zmienia odliczenia, bo nie wie, czy pojazd jest wyłącznie firmowy.",
+                kod="korekty.pojazd_pelne_bez_podstawy",
+            )
+        if podstawa_pelnego not in PODSTAWY_POJAZDU_PELNE:
+            raise NieprawidloweDaneError(
+                f"Podstawa {podstawa_pelnego!r} nie jest znana. Wybierz jedną z: "
+                f"{', '.join(PODSTAWY_POJAZDU_PELNE)}.",
+                kod="korekty.podstawa_zla",
+            )
+    elif podstawa_pelnego is not None:
+        raise NieprawidloweDaneError(
+            "Podstawa dotyczy tylko zmiany na pełne odliczenie. Przy innym prawie nie ma czego uzasadniać.",
+            kod="korekty.podstawa_zbedna",
+        )
     if prawo_do_odliczenia == "czesciowe":
         _wymagaj_zmiany_na_pol_na_pol(conn, zakup, data_zmiany, proporcja, obecny)
     cur = conn.execute(
         "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
-        "prawo_do_odliczenia, proporcja_odliczenia) VALUES (?, ?, ?, ?)",
+        "prawo_do_odliczenia, proporcja_odliczenia, podstawa_pelnego) VALUES (?, ?, ?, ?, ?)",
         (
             zakup["faktura_zakupu_id"],
             data_zmiany.isoformat(),
             prawo_do_odliczenia,
             str(proporcja) if proporcja is not None else None,
+            podstawa_pelnego,
         ),
     )
     return int(cur.lastrowid or 0)
@@ -1239,8 +1396,8 @@ def zastosuj_ulge_zle_dlugi(
     """Stosuje ulgę na złe długi do faktury sprzedaży i zwraca okres `RRRR-MM` JPK, w którym
     korekta podatku należnego wejdzie ze znakiem minus (art. 89a ust. 1 i 3).
 
-    Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura ma zapłatę w
-    dopasowaniach bankowych; nie ma terminu w dokumencie (program nie zgaduje kredytu);
+    Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura jest zapłacona w całości (zapłaty
+    z wyciągu i ręczne sumują się do brutto do dnia ulgi); nie ma terminu w dokumencie (program nie zgaduje kredytu);
     minęły 3 lata od końca roku wystawienia (ust. 2 pkt 5); nabywca nie jest VAT czynny
     według wykazu (ust. 2a wymaga orzeczenia albo rejestru długów, których program nie zna);
     faktura na metodzie kasowej (podatek należny nie był wykazany); faktura, która ma korektę
@@ -1250,7 +1407,7 @@ def zastosuj_ulge_zle_dlugi(
         conn.row_factory = sqlite3.Row
         faktura = conn.execute(
             "SELECT id, data_wystawienia, nabywca_nip, nabywca_rodzaj_id, weryfikacja_bialej_listy, "
-            "koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?",
+            "koryguje_fakture_id, brutto FROM faktura_sprzedazy WHERE id = ?",
             (faktura_sprzedazy_id,),
         ).fetchone()
         if faktura is None:
@@ -1306,12 +1463,16 @@ def zastosuj_ulge_zle_dlugi(
                 f"{(koniec_okna + timedelta(days=1)).isoformat()} (art. 89a ust. 1a).",
                 kod="korekty.za_wczesnie",
             )
-        if podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_sprzedazy_id):
+        # Zapłaty do dnia ulgi zmniejszają podstawę (art. 89a ust. 1): ulga idzie od części nieuregulowanej.
+        zaplacone_przed_ulga = _zaplacone_do(conn, faktura_sprzedazy_id, dzisiaj)
+        brutto_faktury = _dec(faktura["brutto"])
+        if zaplacone_przed_ulga >= brutto_faktury:
             raise NieprawidloweDaneError(
-                f"Faktura #{faktura_sprzedazy_id} ma już zapłatę (z wyciągu albo wpisaną ręcznie): "
-                "wierzytelność nie jest nieściągalna.",
+                f"Faktura #{faktura_sprzedazy_id} jest zapłacona w całości ({zaplacone_przed_ulga} zł z "
+                f"{brutto_faktury} zł): wierzytelność nie jest nieściągalna.",
                 kod="korekty.zaplacona",
             )
+        frac = (brutto_faktury - zaplacone_przed_ulga) / brutto_faktury
         rok_wystawienia = int(faktura["data_wystawienia"][:4])
         if dzisiaj > date(rok_wystawienia + 3, 12, 31):
             raise NieprawidloweDaneError(
@@ -1343,8 +1504,8 @@ def zastosuj_ulge_zle_dlugi(
                         faktura_sprzedazy_id,
                         stawka,
                         okres,
-                        str(_dec(netto)),
-                        str(_dec(vat)),
+                        str(_zaokr(_dec(netto) * frac)),
+                        str(_zaokr(_dec(vat) * frac)),
                         dzisiaj.isoformat(),
                     ),
                 )
@@ -1376,6 +1537,15 @@ def _okres_dnia(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
+def _zaplacone_do(conn: sqlite3.Connection, faktura_sprzedazy_id: int, dzien: date) -> Decimal:
+    """Suma zapłat brutto faktury sprzedaży z datą do `dzien` włącznie (wyciąg, gotówka, ręczne wpisy)."""
+    return sum(
+        (kwota for data_zaplaty, kwota in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_sprzedazy_id)
+         if data_zaplaty <= dzien),
+        _ZERO,
+    )
+
+
 def _sprzedaz_zle_dlugi(
     conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]
 ) -> list[WierszSprzedazy]:
@@ -1389,7 +1559,7 @@ def _sprzedaz_zle_dlugi(
     conn.row_factory = sqlite3.Row
     wiersze: list[WierszSprzedazy] = []
     ulgi = conn.execute(
-        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat "
+        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat, z.data_zastosowania "
         "FROM rejestr_vat_zle_dlugi z WHERE z.okres <= ? ORDER BY z.id",
         (okres,),
     ).fetchall()
@@ -1397,15 +1567,17 @@ def _sprzedaz_zle_dlugi(
         faktura_id = u["faktura_sprzedazy_id"]
         kol_netto, kol_vat = next((k, v) for s, k, v in _STAWKI_SPRZEDAZY if s == u["stawka"])
         ulga = {kol_netto: _dec(u["netto"]), kol_vat: _dec(u["vat"])}
-        brutto = _dec(
+        # Podstawa ulgi to brutto minus zapłaty do dnia ulgi, a zapłaty późniejsze dzielą ją proporcjonalnie.
+        data_ulgi = date.fromisoformat(u["data_zastosowania"])
+        baza = _dec(
             conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
-        )
-        zaplaty = podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id)
-        # Ponad brutto to odmowa tylko przy ulgi dotyczącej tego okresu albo zapłaty w tym okresie: stara nadpłata
-        # nie blokuje późniejszych JPK.
+        ) - _zaplacone_do(conn, faktura_id, data_ulgi)
+        zaplaty = [z for z in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id) if z[0] > data_ulgi]
+        # Ponad podstawę to odmowa tylko przy ulgi dotyczącej tego okresu albo zapłaty w tym okresie: stara
+        # nadpłata nie blokuje późniejszych JPK.
         if u["okres"] == okres or any(d.isoformat()[:7] == okres for d, _ in zaplaty):
-            _sprawdz_nie_ponad_brutto(zaplaty, brutto, f"za fakturę sprzedaży #{faktura_id}")
-        zdarzenia = podatki_vat_kasowy.rozloz_zakup(ulga, brutto, zaplaty)
+            _sprawdz_nie_ponad_brutto(zaplaty, baza, f"za fakturę sprzedaży #{faktura_id}")
+        zdarzenia = podatki_vat_kasowy.rozloz_zakup(ulga, baza, zaplaty)
         if u["okres"] != okres and not any(z.okres == okres for z in zdarzenia):
             continue
         przed_zlozeniem, po_zlozeniu = _przed_i_po_zlozeniu(
@@ -1841,11 +2013,81 @@ def wyjasnienia_okresu(conn: sqlite3.Connection, okres: str) -> tuple[Wyjasnieni
     return tuple(wyjasnienia)
 
 
+def _nieodliczony_przy_proporcji(vat: Decimal, proporcja: Decimal) -> Decimal:
+    """VAT nieodliczony przy proporcji z art. 90. Zero to brak prawa, 1 to pełne odliczenie (`vat_nieodliczony`
+    nie przyjmuje ich jako 'czesciowe')."""
+    if proporcja == _ZERO:
+        return rv.vat_nieodliczony(vat, "brak")
+    if proporcja == _JEDEN:
+        return rv.vat_nieodliczony(vat, "pelne")
+    return rv.vat_nieodliczony(vat, "czesciowe", proporcja)
+
+
+def korekty_roczne_zakupu(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
+    """Korekta roczna art. 91 ust. 1 ustawy o VAT za `rok`, z proporcji zakończonego roku (art. 90 ust. 2–6).
+
+    Obejmuje zakupy z częściowym odliczeniem, które nie są środkami trwałymi (korekta ust. 2) i nie są pojazdami
+    (udział 50 % z art. 86a, bez proporcji z art. 90). Wynik: id faktury zakupu → różnica odliczenia ze znakiem
+    (dodatnia: więcej odliczenia, ujemna: mniej). Zakup bez różnicy nie wchodzi. Brak obrotu w roku przy takim
+    zakupie to odmowa, bo proporcji nie da się policzyć. Program nie stosuje ust. 1a (pominięcie korekty przy
+    różnicy do 2 punktów): to wybór podatnika, a pełna korekta zawsze wystarcza."""
+    wiersze = conn.execute(
+        "SELECT r.faktura_zakupu_id, r.proporcja_odliczenia FROM rejestr_vat_zakup r "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
+        "AND r.srodek_trwaly = 0 AND r.proporcja_odliczenia IS NOT NULL "
+        "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
+        "ORDER BY r.faktura_zakupu_id",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    if not wiersze:
+        return {}
+    z_prawem, calkowity = _obroty_roku(conn, rok)
+    if calkowity <= _ZERO:
+        raise NieprawidloweDaneError(
+            f"Za {rok} rok nie ma obrotu ogółem, a zakupy z częściowym odliczeniem wymagają proporcji roku "
+            "do korekty rocznej (art. 91 ust. 1 ustawy o VAT). Program nie zgaduje proporcji.",
+            kod="korekty.brak_obrotu_roku",
+        )
+    proporcja_roku_zakonczonego = rv_korekty.proporcja_art90(z_prawem, calkowity)
+    wynik: dict[int, Decimal] = {}
+    for faktura_id, proporcja_zakupu in wiersze:
+        vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1]
+        roznica = _nieodliczony_przy_proporcji(vat, _dec(proporcja_zakupu)) - _nieodliczony_przy_proporcji(
+            vat, proporcja_roku_zakonczonego
+        )
+        if roznica != _ZERO:
+            wynik[int(faktura_id)] = roznica
+    return wynik
+
+
+def _korekty_roczne_okresu(conn: sqlite3.Connection, okres: str) -> dict[int, Decimal]:
+    """Korekty roczne (K_45) wchodzące w `okres`: pierwszy okres roku następnego (art. 91 ust. 3). Podatnik
+    miesięczny składa go w styczniu, kwartalny w deklaracji za pierwszy kwartał (marzec). Bez metody JPK z profilu
+    przy niezerowej korekcie odmowa, bo program nie wie, który okres wybrać."""
+    if okres[5:7] not in ("01", "03"):
+        return {}
+    rok = int(okres[:4]) - 1
+    kwoty = korekty_roczne_zakupu(conn, rok)
+    if not kwoty:
+        return {}
+    kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
+            "Od tego zależy, w którym okresie wchodzi korekta roczna art. 91 ust. 1 (K_45), więc uzupełnij profil "
+            "podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    pierwszy = "03" if kwartalny else "01"
+    return kwoty if okres[5:7] == pierwszy else {}
+
+
 def _korekty_okresu(
     conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[WierszSprzedazy, ...], tuple[WierszZakupu, ...], list[WyjasnienieKorekty]]:
     wyjasnienia: list[WyjasnienieKorekty] = []
     zakup: list[WierszZakupu] = _zakup_zle_dlugi(conn, okres, wyjasnienia)
+    conn.row_factory = sqlite3.Row
     for faktura_zakupu_id in _faktury_ze_zmianami(conn):
         for okres_k44, kwota in korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id).items():
             if okres_k44 == okres:
@@ -1854,6 +2096,11 @@ def _korekty_okresu(
                     (faktura_zakupu_id,),
                 ).fetchone()
                 zakup.append(_wiersz_zakupu(r, {"k_44": kwota}))
+    for faktura_zakupu_id, kwota in _korekty_roczne_okresu(conn, okres).items():
+        r = conn.execute(
+            "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        zakup.append(_wiersz_zakupu(r, {"k_45": kwota}))
     sprzedaz = _sprzedaz_zle_dlugi(conn, okres, wyjasnienia)
     return tuple(sprzedaz), tuple(zakup), wyjasnienia
 
