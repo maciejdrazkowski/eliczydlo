@@ -44,7 +44,7 @@
 {% macro formularz(akcja, cel, token, przycisk) %}
 <form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" id="tok-{{ cel }}" name="token_operacji" value="{{ token }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
   {{ caller() }}
   <button type="submit">{{ przycisk }}</button>
 </form>

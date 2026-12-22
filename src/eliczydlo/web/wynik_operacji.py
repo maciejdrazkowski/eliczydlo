@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.web.formaty import tekst
-from eliczydlo.web.operacje import StanOperacji, nowy_token
+from eliczydlo.web.operacje import StanOperacji
 from eliczydlo.web.strony import SZABLONY
 
 _MIESIAC = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
@@ -73,15 +73,12 @@ def odpowiedz_operacji(
     *,
     klucz_tekstu: str = "wynik",
     odswiez_widok: bool = False,
-    odnow_token: str = "",
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
     operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
     `odswiez_widok` (domyślnie wyłączone) przeładowuje widok przez `HX-Refresh` po udanym wykonaniu; trasa
-    włącza go tylko wtedy, gdy wynik jest samym potwierdzeniem. Bez przeładowania formularz dostaje nowy token
-    przez `odnow_token`, a ze starym tokenem wracałby wynik pierwszego wykonania. `odnow_token` (id ukrytego pola `token_operacji`
-    w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez `hx-swap-oob`,
-    więc także bez przeładowania (odmowa, powtórka) kolejny zapis z innymi danymi jest nowym zapisem."""
+    włącza go tylko wtedy, gdy wynik jest samym potwierdzeniem. Bez przeładowania formularz zostaje z tym samym
+    tokenem: inne dane z tym tokenem to nowy zapis, chyba że poprzednia próba zostawiła niepewny wynik (`operacje`)."""
     blad = "blad" in wynik
     if stan == "w_toku":
         status = 409
@@ -95,7 +92,6 @@ def odpowiedz_operacji(
             "tekst": tekst(wynik["blad"] if blad else wynik.get(klucz_tekstu, "")),
             "blad": blad,
             "powtorka": stan == "powtorka",
-            "odnow": {"id": odnow_token, "token": nowy_token()} if odnow_token and stan != "w_toku" else None,
         },
         status_code=status,
     )

@@ -150,7 +150,7 @@ def test_zapis_jeden_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
     pierwszy = _zapisz(klient, csrf, SPIS)
     drugi = _zapisz(klient, csrf, SPIS)
     assert pierwszy.status_code == drugi.status_code == 200
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent") == 1
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM pozycja_remanentu") == 2
     # Nowy token na już zapisany remanent: odmowa domeny, nic się nie dubluje.

@@ -2,7 +2,7 @@
 
 Każdy POST woła te same polecenia co okno i CLI. Test sprawdza skutek w bazie (wiersz `dekret`,
 zapisy `zapis` w groszach, wpis w dzienniku zdarzeń) i odmowę bez zapisu: dekret niezbilansowany,
-pusta data, storno bez danych, bilans bez okresu. Każde zgłoszenie dostaje nowy token.
+pusta data, storno bez danych, bilans bez okresu. Ten sam formularz z innymi danymi to nowy zapis (skrót danych).
 
 Ekran dziennika jest tylko dla spółki z o.o. (księgi handlowe), stąd `forma_prawna` = `sp_zoo`
 w każdym teście: dla JDG strona odpowiada 404, co pokrywa osobny test ekranu.

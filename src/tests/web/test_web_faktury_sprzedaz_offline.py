@@ -511,7 +511,7 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
             "zakonczono": "2026-08-25",
         },
     )
-    assert "nie została wykonana drugi raz" not in tekst_widoczny(poprawiony.text)
+    assert "nic nie zapisano drugi raz" not in tekst_widoczny(poprawiony.text)
     assert wiersze(
         baza_ksiegowa,
         "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",

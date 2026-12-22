@@ -109,7 +109,7 @@ def uruchom(
     odswiez: str = "",
     odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
-    odnow_token: str = "",
+    skrot_danych: bool = False,
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -117,13 +117,13 @@ def uruchom(
     `odswiez_sam` (domyślnie wyłączone) przeładowuje widok sam, przez `HX-Refresh`, zamiast linku, ale tylko
     po udanej zmianie, gdy trasa podaje też `odswiez`, a wynik nie niesie ostrzeżeń z zapisu (`Wynik.ostrzezenia`).
     Trasa włącza je wtedy, gdy wynik jest samym potwierdzeniem: z kwotą, plikiem, skrótem albo ostrzeżeniem
-    przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi. Taka trasa dostaje nowy token przez
-    `odnow_token`, a nie przez przeładowanie.
+    przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi. Bez przeładowania formularz zostaje z tym
+    samym tokenem, a inne dane z tym tokenem to nowy zapis (`skrot_danych`).
+    `skrot_danych` (trasa lokalna, bez skutku na zewnątrz) wiąże wynik z danymi formularza: ten sam formularz
+    z tymi samymi danymi to powtórka, a inne dane z tym tokenem to nowy zapis (`operacje.jednorazowo`).
     `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
-    a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu, np. `tok-<cel>`)
-    dostaje w odpowiedzi nowy token przez `hx-swap-oob` po każdej odpowiedzi poza `w_toku`: następne wysłanie
-    idzie nowym tokenem, a nie powtórką poprzedniego. Przy `w_toku` (operacja jeszcze trwa albo się przerwała)
+    a nie wraca stara odmowa. Przy `w_toku` (operacja jeszcze trwa albo się przerwała)
     formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację i nie wykonuje operacji
     drugi raz."""
     with otworz(request, ekran) as kon:
@@ -132,7 +132,12 @@ def uruchom(
             return _na_slownik(wykonaj(kon))
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, operacja, token, zrob, odmowa_zwalnia_token=odmowa_zwalnia_token
+            kon.ust,
+            operacja,
+            token,
+            zrob,
+            odmowa_zwalnia_token=odmowa_zwalnia_token,
+            skrot_danych=request.state.skrot_danych if skrot_danych else "",
         )
     odpowiedz = SZABLONY.TemplateResponse(
         request,
@@ -144,9 +149,6 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
-            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
-            if odnow_token and stan != "w_toku"
-            else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )
