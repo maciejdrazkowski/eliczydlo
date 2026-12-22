@@ -426,6 +426,7 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"nowe faktury: {len(wynik.nowe)}")
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
+    print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
 
@@ -434,6 +435,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  NOWA        {nr}")
         for nr in wynik.kwarantanna:
             print(f"  KWARANTANNA {nr}")
+        for opis in wynik.konflikty_rejestru:
+            print(f"  KONFLIKT    {opis}")
 
     return 0
 
