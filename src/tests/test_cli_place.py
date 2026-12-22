@@ -479,7 +479,9 @@ def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, cap
     ) == 0
     natura, autorskie = _zapytaj(repo, "SELECT natura, kup_autorski FROM pozycja_listy_plac")[0]
     assert natura == "383.33"
-    assert autorskie not in (None, "0", "0.00")
+    # Ręcznie: składki E + R + C od brutto 6000 = 6000 × (9,76 % + 1,5 % + 2,45 %) = 822,60. Część autorska 1000 niesie
+    # 822,60 × 1000 / 6000 = 137,10 składek, więc KUP twórcy 50 % z (1000 − 137,10) = 431,45. Od całego brutto byłoby 3000,00.
+    assert autorskie == "431.45"
 def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, monkeypatch, capsys):
     # 3000 zł / 100 godz. = 30,00 zł < 31,40 zł (minimalna stawka godzinowa 2026, art. 8a ust. 1).
     assert _dodaj_umowe(
