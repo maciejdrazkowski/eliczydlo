@@ -247,15 +247,20 @@ def test_okres_wspolnika_nie_koliduje_z_okresem_jdg(tmp_path, conn):
     assert len(podatki_wspolnik.okresy(conn)) == 1
 
 
-def test_miesiac_niepelny_odmawia_a_miesiac_bez_okresu_daje_brak(tmp_path, conn):
+def test_zdrowotna_wspolnika_za_miesiac_niepelny_to_pelna_skladka(tmp_path, conn, przecietne_iv_kw):
+    """Okres od 15.03.2027 do 20.03.2027 nachodzi na marzec, więc składka zdrowotna jest miesięczna i niepodzielna
+    (art. 79 ust. 2): marzec daje 810,00 zł (9 000,00 × 9 %), a nie proporcję 810,00 × 17/31 = 444,19 zł.
+    Luty bez okresu to brak składki."""
+    przecietne_iv_kw(2027, Decimal("9000"))
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 15), obowiazuje_do=None)
+    podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=date(2027, 3, 20))
     conn.commit()
 
     assert podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 2, 1)) is None
-    with pytest.raises(PodatkiError) as odmowa:
-        podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
-    assert odmowa.value.kod == "podatki.wspolnik_miesiac_niepelny"
+    wynik = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
+    assert wynik is not None
+    assert wynik.skladka == Decimal("810.00")
 
 
 def test_zamkniecie_bez_otwartego_okresu_odmawia(tmp_path, conn):

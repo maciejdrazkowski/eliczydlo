@@ -15,9 +15,10 @@ nakładających się okresów tej osoby, więc okres wspólnika ma własną tabe
 * Odmowa, gdy właściciel nie ma kartoteki JDG (kod `05 xx xx` w `okres_ubezpieczenia`): program
   prowadzi kartotekę osoby przez działalność, a wspólnik bez działalności nie ma tu miejsca.
 * Składka zdrowotna za miesiąc: 9 % podstawy, a podstawą jest 100 % przeciętnego wynagrodzenia
-  z IV kwartału roku poprzedniego (`podatki.ryczalt.przecietne_wynagrodzenie_iv_kw`). Miesiąc
-  liczy się tylko wtedy, gdy okres obejmuje go w całości. Okres kończący się albo zaczynający
-  w trakcie miesiąca daje odmowę, bo program nie ma reguły proporcji dla tej składki.
+  z IV kwartału roku poprzedniego (`podatki.ryczalt.przecietne_wynagrodzenie_iv_kw`). Składka jest
+  miesięczna i niepodzielna (art. 79 ust. 2), więc okres nachodzący na miesiąc choćby jednym dniem
+  daje pełną kwotę. Wspólnika nie wyłącza z tej zasady art. 81 ust. 2 ani 2e (podlega ust. 2za).
+  Składki społeczne wspólnika za niepełny miesiąc to nadal odmowa, bo program nie ma dla nich reguły proporcji.
 * Składki społeczne wspólnika i zbieg z JDG nie są tu liczone: należą do DRA, która czyta
   ten okres, a nie do tej składki.
 
@@ -279,8 +280,8 @@ def okres_obejmujacy_miesiac(conn: sqlite3.Connection, miesiac: date) -> OkresWs
             return okres
     raise PodatkiError(
         f"Okres wspólnika zaczyna się albo kończy w trakcie miesiąca {pierwszy.strftime('%Y-%m')}. "
-        "Składka zdrowotna wspólnika liczy się za pełny miesiąc, a program nie ma reguły proporcji "
-        "dla tej składki. Składka za ten miesiąc nie powstaje.",
+        "Składki społeczne wspólnika liczy się za pełny miesiąc, a program nie ma reguły proporcji dla nich "
+        "w tym miesiącu. Składki społeczne za ten miesiąc nie powstają.",
         kod=KOD_MIESIAC_NIEPELNY,
     )
 
@@ -289,8 +290,9 @@ def skladka_zdrowotna_za_miesiac(conn: sqlite3.Connection, miesiac: date) -> Skl
     """Składka zdrowotna wspólnika za miesiąc (art. 81 ust. 2za): 9 % z 100 % przeciętnego
     wynagrodzenia z IV kwartału roku poprzedniego, zaokrąglone do grosza. Składka jest odrębna
     od zdrowotnej JDG. Brak okresu w miesiącu to `None`; brak kwoty na rok to odmowa
-    `podatki.brak_reguly` z kluczem rejestru."""
-    if okres_obejmujacy_miesiac(conn, miesiac) is None:
+    `podatki.brak_reguly` z kluczem rejestru. Składka jest miesięczna i niepodzielna (art. 79 ust. 2 ustawy
+    o świadczeniach), więc okres nachodzący na miesiąc choćby jednym dniem daje pełną kwotę, bez proporcji."""
+    if okres_nachodzacy_na_miesiac(conn, miesiac) is None:
         return None
     pierwszy = miesiac.replace(day=1)
     przecietne = ryczalt.przecietne_wynagrodzenie_iv_kw(pierwszy.year)
