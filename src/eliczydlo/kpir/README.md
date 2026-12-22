@@ -175,6 +175,11 @@ Okno i strona zapisują wpis tą samą funkcją co CLI (`klienci.polecenia.zapis
 JDG sekcja jest na ekranie Remanenty, razem z wykazem i spisem; w bazie spółki na Skrzynce pracy, w sekcji
 „Przekształcenie w spółkę”. Druga data to odmowa w każdym kliencie.
 
+Błędną datę poprawia `python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"`.
+Ta sama usługa stoi za oknem (przycisk „Popraw datę wpisu…”) i stroną (formularz pod wpisem). Korekta sprawdza nową
+datę jak zapis (przyszłość, start działalności, wpisy KPiR) i odmawia, gdy na dotychczasowej dacie jest zapisany
+spis z natury, bo remanent końcowy się nie przesuwa. Poprzednia data zostaje w dzienniku zdarzeń razem z nową.
+
 - Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
   albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
 - Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027

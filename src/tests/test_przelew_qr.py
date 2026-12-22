@@ -611,6 +611,8 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
             cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
         )
         assert wynik.kwota == Decimal("150.00")
+        # Kod niesie resztę, nie należność: pole kwoty w łańcuchu to 15000 groszy (zera wiodące do 6 cyfr).
+        assert "|015000|" in wynik.lancuch and "|023000|" not in wynik.lancuch
     finally:
         conn.close()
 

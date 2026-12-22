@@ -8123,8 +8123,8 @@ def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
-    """`przeksztalcenie zapisz|stan|spis|wykaz`: te same funkcje co okno i strona
-    (`uslugi.przeksztalcenie`). Wpis działa w obu bazach; spis i wykaz tylko w bazie JDG."""
+    """`przeksztalcenie zapisz|korekta|stan|spis|wykaz`: te same funkcje co okno i strona
+    (`uslugi.przeksztalcenie`). Wpis i jego korekta działają w obu bazach; spis i wykaz tylko w bazie JDG."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
@@ -8142,6 +8142,28 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
                 cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie zapisz")
             )
             print(f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku (id={wynik.dziennik_id}).")
+            print("Z tej daty wynika:")
+            for zdanie in wynik.konsekwencje:
+                print(f"  - {zdanie}")
+            return 0
+        if polecenie == "korekta":
+            try:
+                data = date.fromisoformat(args.data)
+            except ValueError:
+                print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                return 1
+            if args.potwierdz != uslugi_przeksztalcenie.FRAZA_KOREKTY:
+                print(
+                    f"BŁĄD: korekta daty wpisu wymaga potwierdzenia: --potwierdz \"{uslugi_przeksztalcenie.FRAZA_KOREKTY}\"."
+                )
+                return 1
+            wynik = uslugi_przeksztalcenie.korekta(
+                cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie korekta")
+            )
+            print(
+                f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} na "
+                f"{wynik.data_wpisu.isoformat()} (id={wynik.dziennik_id}); w dzienniku są obie daty."
+            )
             print("Z tej daty wynika:")
             for zdanie in wynik.konsekwencje:
                 print(f"  - {zdanie}")
@@ -23327,6 +23349,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przeksztalcenie_zapisz_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wpisu spółki do KRS"
     )
+    przeksztalcenie_korekta_parser = przeksztalcenie_sub.add_parser(
+        "korekta", help="poprawia błędnie wpisaną datę wpisu do KRS (z potwierdzeniem, ślad w dzienniku)"
+    )
+    przeksztalcenie_korekta_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="poprawny dzień wpisu spółki do KRS"
+    )
+    przeksztalcenie_korekta_parser.add_argument(
+        "--potwierdz",
+        default="",
+        metavar="FRAZA",
+        help='wpisz dosłownie: "KORYGUJ WPIS PRZEKSZTAŁCENIA"',
+    )
     przeksztalcenie_spis_parser = przeksztalcenie_sub.add_parser(
         "spis",
         help="spis z natury na dzień wpisu (JDG), każda pozycja ze stawką VAT (art. 14 ust. 5 ustawy o VAT)",
@@ -24737,6 +24771,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "przeksztalcenie" and args.przeksztalcenie_polecenie is not None:
         if args.przeksztalcenie_polecenie == "zapisz":
+            return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "korekta":
             return _polecenie_przeksztalcenie(args)
         if args.przeksztalcenie_polecenie == "spis":
             return _polecenie_przeksztalcenie(args)
