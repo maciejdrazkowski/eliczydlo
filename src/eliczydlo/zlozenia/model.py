@@ -129,6 +129,21 @@ def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
         )
 
 
+def _sprawdz_okres_dra(kanal: str, rodzaj: str, okres: str | None) -> None:
+    """DRA składa się za miesiąc należności. Okres roczny przy DRA wpisałby złożenie, którego rozliczenie
+    z umowami nie umie wskazać miesiąca, więc rejestr odmawia go od razu."""
+    if (
+        kanal == "zus_dra"
+        and klucz_rodzaju(rodzaj) == "ZUSDRA"
+        and okres is not None
+        and not _OKRES_MIESIAC.fullmatch(okres)
+    ):
+        raise NieprawidloweDaneError(
+            f"ZUS DRA składa się za miesiąc (RRRR-MM), podano okres {okres!r}.\n"
+            "CO ZROBIĆ: wpisz miesiąc należności, np. '2026-08'.", kod="zlozenia.zle_dane"
+        )
+
+
 def _sprawdz_zlozono(zlozono: str) -> None:
     """Data albo znacznik czasu z potwierdzenia urzędu.
 
@@ -171,6 +186,7 @@ def zapisz(
     _sprawdz_ze_zbioru("zrodlo", zrodlo, ZRODLA)
     _sprawdz_okres(okres)
     _sprawdz_okres_roczny(rodzaj, okres)
+    _sprawdz_okres_dra(kanal, rodzaj, okres)
     _sprawdz_zlozono(zlozono)
     if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
         raise NieprawidloweDaneError(

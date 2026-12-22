@@ -85,6 +85,7 @@ KANAL_DRA = "zus_dra"
 #: warstwy obowiązków płatnika zacznie importować ten pakiet i import
 #: w drugą stronę zrobiłby pętlę.
 RODZAJ_DRA = "ZUS DRA"
+_OKRES_MIESIECZNY_DRA = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 #: Stan złożenia, po którym okres NIE jest rozliczony: ZUS odrzucił DRA.
 STAN_ODRZUCONE = "odrzucone"
@@ -132,21 +133,27 @@ def _nachodzi(od: date, do: date | None, pierwszy: date, ostatni: date) -> bool:
 
 
 def _okresy_dra_nachodzace(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
-    """Okresy rozliczone w DRA, które przedział nachodzi, od najwcześniejszego.
+    """Miesiące rozliczone w DRA, które przedział nachodzi, od najwcześniejszego.
 
-    Okres rozliczony to okres ze złożeniem DRA, którego stan nie jest `odrzucone`."""
-    okresy = sorted(
-        {
-            z.okres
-            for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
-            if z.okres and z.status != STAN_ODRZUCONE
-        }
-    )
+    DRA z okresem `RRRR-MM` niesie osoby i stopę z list wypłaconych w tym miesiącu, czyli zwykle z miesiąca
+    poprzedniego. Dotknięte są więc sam okres DRA i miesiące należności zatwierdzonych list wypłaconych w
+    okresach ze złożoną DRA. Złożenie to wpis z kanału `zus_dra` złożony i nieodrzucony."""
+    # Wpis z okresem spoza RRRR-MM (np. rok) nie ma miesiąca do granic, więc zostaje poza filtrem.
+    okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    dotkniete = set(okresy_dra)
+    if okresy_dra:
+        for lista in lista_plac.lista_list(conn):
+            if lista.status == STATUS_ZATWIERDZONA and lista.data_wyplaty.strftime("%Y-%m") in okresy_dra:
+                dotkniete.add(lista.miesiac_naleznosci)
     nachodzace: list[str] = []
-    for okres in okresy:
-        pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
+    for miesiac in sorted(dotkniete):
+        pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac)
         if _nachodzi(*przedzial, pierwszy, ostatni):
-            nachodzace.append(okres)
+            nachodzace.append(miesiac)
     return nachodzace
 
 
