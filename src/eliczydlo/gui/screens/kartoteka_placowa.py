@@ -76,6 +76,8 @@ _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
 _POL_ZNACZNIK = "kartoteka_placowa_znacznik"
+_POL_ZNACZNIK_ZAMKNIJ = "kartoteka_placowa_znacznik_zamknij"
+_POL_ZNACZNIK_USUN = "kartoteka_placowa_znacznik_usun"
 _POL_ZFSS_DOBROWOLNY = "kartoteka_placowa_zfss_dobrowolny"
 _POL_ZESTAWIENIE_PFRON = "kartoteka_placowa_zestawienie_pfron"
 _POL_ZESTAWIENIE_ZFSS = "kartoteka_placowa_zestawienie_zfss"
@@ -507,6 +509,52 @@ _STOPIEN_NIEPELNOSPRAWNOSCI: tuple[tuple[str, str], ...] = (
     ("3", "3 — znaczny"),
     ("4", "4 — orzeczenie do 16. roku życia"),
 )
+
+
+class _ZnacznikZmianaDialog(QDialog):
+    """Zamknięcie znacznika bez końca ostatnim dniem okna albo usunięcie błędnego wpisu. Numer znacznika to
+    numer z listy na stronie kartoteki albo z `place znacznik lista`; program nie zgaduje, który wpis jest właściwy."""
+
+    def __init__(self, tytul: str, *, z_data: bool, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        self._z_data = z_data
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("numer z listy znaczników")
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Numer znacznika:", self._numer)
+        if z_data:
+            uklad_formularza.addRow("Ostatni dzień okna:", self._do)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if not self._numer.text().strip().isdigit():
+            brakujace.append("numer znacznika (liczba)")
+        if self._z_data and not self._do.text().strip():
+            brakujace.append("ostatni dzień okna")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        dane: dict[str, object] = {"znacznik_id": int(self._numer.text().strip())}
+        if self._z_data:
+            dane["do_tekst"] = self._do.text().strip()
+        return dane
 
 
 class _ZnacznikDialog(QDialog):
@@ -1027,6 +1075,10 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dane_osoby.clicked.connect(self._dane_osoby)
         self._przycisk_znacznik = QPushButton("Znacznik niepełnosprawności…")
         self._przycisk_znacznik.clicked.connect(self._znacznik)
+        self._przycisk_znacznik_zamknij = QPushButton("Zamknij znacznik…")
+        self._przycisk_znacznik_zamknij.clicked.connect(self._zamknij_znacznik)
+        self._przycisk_znacznik_usun = QPushButton("Usuń znacznik…")
+        self._przycisk_znacznik_usun.clicked.connect(self._usun_znacznik)
         self._przycisk_zfss = QPushButton("ZFŚS na wniosek…")
         self._przycisk_zfss.clicked.connect(self._zfss_dobrowolny)
         self._przycisk_zestawienie_pfron = QPushButton("Wpłata PFRON za miesiąc…")
@@ -1056,6 +1108,8 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
+        pasek_umow.addWidget(self._przycisk_znacznik_zamknij)
+        pasek_umow.addWidget(self._przycisk_znacznik_usun)
         pasek_umow.addWidget(self._przycisk_zfss)
         pasek_umow.addWidget(self._przycisk_zestawienie_pfron)
         pasek_umow.addWidget(self._przycisk_zestawienie_zfss)
@@ -1124,6 +1178,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_ZNACZNIK,
+            _POL_ZNACZNIK_ZAMKNIJ,
+            _POL_ZNACZNIK_USUN,
             _POL_ZFSS_DOBROWOLNY,
             _POL_ZESTAWIENIE_PFRON,
             _POL_ZESTAWIENIE_ZFSS,
@@ -1333,6 +1389,8 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_status_osoby.setEnabled(not zajety)
         self._przycisk_dane_osoby.setEnabled(not zajety)
         self._przycisk_znacznik.setEnabled(not zajety)
+        self._przycisk_znacznik_zamknij.setEnabled(not zajety)
+        self._przycisk_znacznik_usun.setEnabled(not zajety)
         self._przycisk_zfss.setEnabled(not zajety)
         self._przycisk_zestawienie_pfron.setEnabled(not zajety)
         self._przycisk_zestawienie_zfss.setEnabled(not zajety)
@@ -1513,6 +1571,32 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZNACZNIK,
             polecenia.zapisz_znacznik_niepelnosprawnosci,
             opis="Zapis znacznika niepełnosprawności z podstawą.",
+            **dialog.dane(),
+        )
+
+    def _zamknij_znacznik(self) -> None:
+        dialog = _ZnacznikZmianaDialog("Zamknij znacznik niepełnosprawności", z_data=True, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZNACZNIK_ZAMKNIJ,
+            polecenia.zamknij_znacznik_niepelnosprawnosci,
+            opis="Zamknięcie znacznika niepełnosprawności ostatnim dniem okna.",
+            **dialog.dane(),
+        )
+
+    def _usun_znacznik(self) -> None:
+        dialog = _ZnacznikZmianaDialog("Usuń błędny znacznik niepełnosprawności", z_data=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZNACZNIK_USUN,
+            polecenia.usun_znacznik_niepelnosprawnosci,
+            opis="Usunięcie błędnego znacznika niepełnosprawności, ślad w dzienniku.",
             **dialog.dane(),
         )
 

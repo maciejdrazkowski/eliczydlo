@@ -214,6 +214,31 @@ def _formularz_korekty_stopy(s: StopaWypadkowa) -> dict[str, str]:
     }
 
 
+KOLUMNY_ZNACZNIKOW = (
+    Kolumna("id", "Nr"),
+    Kolumna("osoba", "Osoba"),
+    Kolumna("stopien", "Stopień"),
+    Kolumna("od", "Od"),
+    Kolumna("do", "Do"),
+    Kolumna("podstawa", "Podstawa"),
+)
+
+
+def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
+    """Znaczniki do tabeli z numerem, którym zamyka się albo usuwa wpis. PESEL na stronie nie występuje."""
+    return [
+        {
+            "id": str(z.id),
+            "osoba": f"{z.imie} {z.nazwisko}",
+            "stopien": z.stopien,
+            "od": z.od.isoformat(),
+            "do": z.do.isoformat() if z.do else "bez końca",
+            "podstawa": z.podstawa,
+        }
+        for z in znaczniki
+    ]
+
+
 @router.get(EKRAN.sciezka)
 def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str = "") -> Response:
     """Strona z kartoteką. `skoryguj` i `skoryguj_stope` (id z listy) wypełniają formularze korekty
@@ -347,6 +372,14 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_status_osoby": operacje.nowy_token(),
             "token_dane_osoby": operacje.nowy_token(),
             "token_znacznik": operacje.nowy_token(),
+            "token_znacznik_zamknij": operacje.nowy_token(),
+            "token_znacznik_usun": operacje.nowy_token(),
+            "kolumny_znacznikow": KOLUMNY_ZNACZNIKOW,
+            "wiersze_znacznikow": _wiersze_znacznikow(
+                polecenia.lista_znacznikow_niepelnosprawnosci(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
+                )
+            ),
             "token_zfss": operacje.nowy_token(),
             "token_zestawienie_pfron": operacje.nowy_token(),
             "token_zestawienie_zfss": operacje.nowy_token(),
@@ -902,6 +935,68 @@ def zapisz_znacznik_strona(
         operacja="znacznik_zapisz",
         odmowa_zwalnia_token=True,
         tytul="Znacznik niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik/zamknij")
+def zamknij_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    znacznik_id: int = Form(...),
+    do_dnia: str = Form("", alias="do"),
+) -> Response:
+    """Zamknięcie znacznika bez końca: ta sama funkcja co CLI `place znacznik zamknij`. Pusta data albo
+    data wcześniejsza niż początek to odmowa z komunikatem, bez zapisu."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"do kiedy": do_dnia})
+        polecenia.zamknij_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie znacznika nr {znacznik_id}"),
+            znacznik_id=znacznik_id,
+            do_tekst=do_dnia.strip(),
+        )
+        return f"Zamknięto znacznik nr {znacznik_id} ostatnim dniem {do_dnia.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_zamknij",
+        odmowa_zwalnia_token=True,
+        tytul="Zamknięcie znacznika niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik/usun")
+def usun_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    znacznik_id: int = Form(...),
+) -> Response:
+    """Usunięcie błędnego znacznika: ta sama funkcja co CLI `place znacznik usun`, ślad w dzienniku."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie znacznika nr {znacznik_id}"),
+            znacznik_id=znacznik_id,
+        )
+        return f"Usunięto znacznik nr {znacznik_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_usun",
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie błędnego znacznika niepełnosprawności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

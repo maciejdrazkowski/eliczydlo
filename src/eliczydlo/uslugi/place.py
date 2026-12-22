@@ -1540,6 +1540,11 @@ def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
     return kartoteka.lista_umow(conn)
 
 
+def lista_znacznikow_niepelnosprawnosci(conn: sqlite3.Connection) -> list[kartoteka.ZnacznikNiepelnosprawnosci]:
+    """Znaczniki wszystkich osób z numerem (`id`), którym zamyka się albo usuwa znacznik."""
+    return kartoteka.lista_znacznikow(conn)
+
+
 BRAK_DANYCH_INNE_ZRODLA = "brak danych, uzupełnij"
 
 

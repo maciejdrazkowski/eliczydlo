@@ -1062,3 +1062,58 @@ def test_literowka_w_pesel_zwalnia_token_i_poprawka_zapisuje_umowe(klient, konto
     assert "Zapisano umowę nr 1." in odp_druga.text, odp_druga.text
     assert "PESEL ma błędną" not in odp_druga.text
     assert wiersze(ustawienia, "SELECT id, ubezpieczony_id FROM umowa_placowa") == [(1, 1)]
+
+
+def _znacznik_na_stronie(klient, csrf, token=TOKEN + "znacznik"):
+    return klient.post(
+        f"{URL}/znacznik",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "pesel": PESEL,
+            "stopien": "umiarkowany",
+            "od": "2026-01-01",
+            "do": "",
+            "podstawa": "orzeczenie testowe",
+        },
+    )
+
+
+@pokrywa_mutacje("zamknij_znacznik_niepelnosprawnosci")
+def test_zamkniecie_znacznika_ze_strony_ustawia_koniec_i_odmawia_drugi_raz(klient, konto, csrf_sesji, ustawienia):
+    """Znacznik bez końca (nr 1, bo to pierwszy wpis w bazie) zamknięty ostatnim dniem okna: wiersz ma koniec
+    2026-06-30 i jeden wpis dziennika. Drugie zamknięcie tego samego znacznika odmawia i nic nie zmienia."""
+    _umowa(klient, csrf_sesji)
+    _znacznik_na_stronie(klient, csrf_sesji)
+    strona = klient.get(URL)
+    assert "Zamknij znacznik bez końca" in strona.text and PESEL not in strona.text
+
+    odp = klient.post(
+        f"{URL}/znacznik/zamknij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zamknij", "znacznik_id": "1", "do": "2026-06-30"},
+    )
+    assert "Zamknięto znacznik nr 1 ostatnim dniem 2026-06-30." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_zamkniety") == 1
+
+    odp_druga = klient.post(
+        f"{URL}/znacznik/zamknij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zamknij2", "znacznik_id": "1", "do": "2026-09-30"},
+    )
+    assert "ma już koniec (2026-06-30)" in odp_druga.text, odp_druga.text
+    assert wiersze(ustawienia, "SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_zamkniety") == 1
+
+
+@pokrywa_mutacje("usun_znacznik_niepelnosprawnosci")
+def test_usuniecie_blednego_znacznika_ze_strony_zostawia_slad(klient, konto, csrf_sesji, ustawienia):
+    """Usunięcie znacznika nr 1: w tabeli nie ma już wiersza, a dziennik ma jeden wpis usunięcia."""
+    _umowa(klient, csrf_sesji)
+    _znacznik_na_stronie(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/znacznik/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "usun", "znacznik_id": "1"},
+    )
+    assert "Usunięto znacznik nr 1." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_usuniety") == 1

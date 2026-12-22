@@ -15170,6 +15170,25 @@ def _polecenie_place_znacznik_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_znacznik_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        znaczniki = uslugi_place.lista_znacznikow_niepelnosprawnosci(conn)
+    finally:
+        conn.close()
+    if not znaczniki:
+        print("Brak znaczników niepełnosprawności.")
+        return 0
+    for z in znaczniki:
+        do = "bez końca" if z.do is None else z.do.isoformat()
+        print(
+            f"nr {z.id}  {z.imie} {z.nazwisko}  {z.stopien}  od {z.od.isoformat()}  do {do}  podstawa: {z.podstawa}"
+        )
+    return 0
+
+
 def _polecenie_place_zfss_dobrowolny(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -21835,12 +21854,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_znacznik_ustaw.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = orzeczenie bez terminu")
     place_znacznik_ustaw.add_argument("--podstawa", required=True, help="numer orzeczenia albo decyzji")
     place_znacznik_zamknij = place_znacznik_sub.add_parser(
-        "zamknij", help="zamknij znacznik bez końca ostatnim dniem okna (numer z komunikatu „ustaw”)"
+        "zamknij", help="zamknij znacznik bez końca ostatnim dniem okna (numer z `place znacznik lista`)"
     )
     place_znacznik_zamknij.add_argument("--id", type=int, required=True, metavar="NUMER")
     place_znacznik_zamknij.add_argument("--do", required=True, metavar="RRRR-MM-DD")
     place_znacznik_usun = place_znacznik_sub.add_parser("usun", help="usuń błędny znacznik (zostaje ślad w dzienniku)")
     place_znacznik_usun.add_argument("--id", type=int, required=True, metavar="NUMER")
+    place_znacznik_sub.add_parser("lista", help="pokaż znaczniki wszystkich osób z numerami do zamknięcia albo usunięcia")
     place_zfss_parser = place_sub.add_parser(
         "zfss",
         help="Zakładowy Fundusz Świadczeń Socjalnych: wybór na wniosek i odpis za rok (ustawa o ZFŚS)",
@@ -23818,6 +23838,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_znacznik_zamknij(args)
             if args.place_znacznik_polecenie == "usun":
                 return _polecenie_place_znacznik_usun(args)
+            if args.place_znacznik_polecenie == "lista":
+                return _polecenie_place_znacznik_lista(args)
         if args.place_polecenie == "zfss":
             if args.place_zfss_polecenie == "dobrowolny":
                 return _polecenie_place_zfss_dobrowolny(args)
