@@ -15,6 +15,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.test_gui_kontrahenci import (  # noqa: F401
     _odswiez_i_poczekaj,
@@ -31,7 +32,7 @@ def _kolumna(tabela, tytul: str) -> int:
 def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 

@@ -251,7 +251,10 @@ def dodaj_raport_kasy(
             )
             return {"wynik": wynik.opis}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy", token_operacji, wykonaj)
+        # Odmowa domeny przed zapisem zwalnia token: poprawiony formularz tym samym tokenem ma się wykonać.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
 
 
@@ -276,7 +279,9 @@ def usun_raport_kasy(
             )
             return {"wynik": f"Usunięto raport {usuniety}. Ślad zostaje w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
 
 
@@ -303,7 +308,9 @@ def zaplata_kasowa(
             )
             return {"wynik": "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
@@ -781,7 +788,9 @@ def zaplanuj_podobna_plan(
             )
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
 
-        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_podobna", token_operacji, wykonaj)
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "plany_podobna", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Plan z faktury podobnej", wynik, stan_operacji)
 
 
@@ -820,7 +829,9 @@ def uruchom_cykliczne(
             liczba = sum(len(w.plany) for w in wyniki)
             return {"wynik": f"Przygotowano {liczba} planów (stan: czeka). Nic nie wysłano, numery nie zostały zarezerwowane."}
 
-        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_cykliczne", token_operacji, wykonaj)
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "plany_cykliczne", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Faktury cykliczne: plany", wynik, stan_operacji)
 
 
@@ -904,7 +915,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "miejsce_wystawienia": "",
         "data_wystawienia": dzis,
         "data_sprzedazy": dzis,
-        "tryb_vat": TRYBY_VAT[0],
+        # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
+        "tryb_vat": "",
         "usluga_budowlana": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
@@ -943,6 +955,7 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_adres_l2"] = szkic.nabywca_adres_l2
             if szkic.tryb_vat:
                 pola["tryb_vat"] = szkic.tryb_vat
+            pola["data_wystawienia"] = szkic.data_wystawienia or pola["data_wystawienia"]
             pola["data_sprzedazy"] = szkic.data_sprzedazy or pola["data_sprzedazy"]
             pola["waluta"] = szkic.waluta or pola["waluta"]
             pola["nabywca_kod_kraju"] = szkic.nabywca_kod_kraju or pola["nabywca_kod_kraju"]
@@ -971,7 +984,7 @@ def kreator_formularz(request: Request) -> Response:
                 f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba wystawienia nie "
                 "została dokończona. Numer zostanie zachowany, gdy wystawisz fakturę teraz. Dane poniżej "
                 "wypełniono treścią przerwanego szkicu — sprawdź je przed wysyłką, w szczególności znaczniki "
-                "„Zał. 15”, które nigdy nie są domyślne."
+                "„Zał. 15”, które nigdy nie są domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
             )
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
         kontekst = _ctx_kreatora(
@@ -1508,7 +1521,9 @@ def wystaw_wezwanie(
             )
             return {"wynik": _opis_wezwania(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Wystawienie wezwania do zapłaty", wynik, stan)
 
 
@@ -1551,7 +1566,9 @@ def dokoncz_ksiegowanie(
             )
             return {"wynik": _opis_dokonczenia(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Dokończenie księgowania", wynik, stan)
 
 
@@ -1586,7 +1603,9 @@ def zadekretuj(
             )
             return {"wynik": f"Zadekretowano: dekret {wynik.dekret_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zadekretowanie faktury sprzedaży", wynik, stan)
 
 

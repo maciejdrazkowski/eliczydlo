@@ -24,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -266,6 +267,22 @@ def test_zaliczka_za_wczesniejszy_miesiac_po_pozniejszym_odmawia(conn, cfg):
     assert conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()[0][0] == "2027-03"
 
 
+def test_zaliczka_za_luty_po_marcu_odmawia_bez_drugiego_zapisu(conn, cfg):
+    """Kolejność z recenzji: najpierw marzec, potem luty. Zaliczka za marzec już obejmuje dochód od stycznia do marca,
+    więc zaliczka za luty policzona po niej opodatkowałaby ten sam dochód drugi raz. Odmowa idzie przed zapisem:
+    zostaje tylko zaliczka za marzec."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert blad.value.kod == "spolka.zaliczka_wczesniejszy_miesiac"
+    miesiace = [m for (m,) in conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()]
+    assert miesiace == ["2027-03"]
+
+
 def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
     """Styczeń i luty policzone. Stycznia nie da się cofnąć przed lutym, bo luty odjął jego zaliczkę. Po cofnięciu
     obu i dopisaniu 10 000 zł zaliczka za styczeń wynosi 19 % z 15 000 zł = 2 850 zł każdemu."""
@@ -283,3 +300,15 @@ def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
     _przychod(conn, "2027-01", "10000.00")
     wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
     assert [z.zaliczka for z in wynik] == [Decimal("2850.00"), Decimal("2850.00")]
+
+
+def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
+    """Spółka cywilna nie płaci PIT ani składki (art. 8 ust. 1 ustawy o PIT): krok 4 ma mieć kartę VAT
+    i dwa zdania „nie dotyczy”. Przed poprawką tor JDG rzucał `KonfiguracjaError` z `wymagaj_kpir`,
+    więc ekrany Wyliczenia i Zamknięcie oraz `rozliczenie status` nie działały."""
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2027-01")
+
+    assert [p.nazwa for p in wynik.pozycje] == ["VAT"]
+    assert len(wynik.nie_dotyczy) == 2
+    assert wynik.nie_dotyczy[0].startswith("PIT-36L")
+    assert wynik.nie_dotyczy[1].startswith("Składka zdrowotna")

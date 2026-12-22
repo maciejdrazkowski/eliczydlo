@@ -41,12 +41,14 @@
   </details>
   <details class="sekcja" id="korekty-pojazd">
     <summary>Pojazd z zakupu (art. 86a)</summary>
-    <p class="przytlumiony">Pełne odliczenie tylko przy przewozie co najmniej 10 osób albo wyłącznym użyciu z ewidencją przebiegu; inaczej połowa VAT. Wpisz przed zaksięgowaniem faktury.</p>
+    <p class="przytlumiony">Program przyjmuje 100 % VAT tylko z jedną z podstaw: przewozem co najmniej 10 osób albo wyłącznym użyciem z ewidencją przebiegu (art. 86a ust. 3 i 4 pkt 1), konstrukcją wykluczającą użycie prywatne (ust. 4 pkt 2 i ust. 9), albo przeznaczeniem wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu bez ewidencji (ust. 5 pkt 1). Bez żadnej przy pojeździe przyjmuje tylko 50 %. Podstawy wpisuje człowiek: konstrukcja wymaga zaświadczenia stacji kontroli (ust. 10). Wpisz przed zaksięgowaniem faktury.</p>
     {% call formularz("/vat-jpk/korekty/pojazd", "wynik-korekty-pojazd", token_pojazd, "Zapisz pojazd") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}
+      {{ zaznaczane("konstrukcja", "Konstrukcja (tylko przy 100 %)", [("1", "wyklucza użycie prywatne, ust. 9, z zaświadczeniem ust. 10")]) }}
+      {{ zaznaczane("odprzedaz", "Przeznaczenie (tylko przy 100 %)", [("1", "wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu, ust. 5 pkt 1")]) }}
       {{ zaznaczane("srodek", "Środek trwały", [("1", "zakup zaliczany do środków trwałych")]) }}
     {% endcall %}
     <div id="wynik-korekty-pojazd" aria-live="polite"></div>

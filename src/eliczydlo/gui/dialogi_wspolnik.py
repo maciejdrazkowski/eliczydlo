@@ -29,6 +29,7 @@ _POL_OKRES = "wspolnik_zapisz_okres"
 _POL_ZAMKNIJ = "wspolnik_zamknij_okres"
 _POL_SKLADKA = "wspolnik_skladka"
 _POL_TYTUL = "wspolnik_tytul_skladek"
+_POL_CHOROBOWA = "wspolnik_chorobowa"
 
 _ZDANIE_PUSTE = (
     "Wpis spółki do KRS zakłada okres wspólnika w kartotece właściciela. Wykreślenie zamyka okres, który trwa. "
@@ -63,6 +64,13 @@ class PanelWspolnika(QGroupBox):
         self._przycisk_tytulu = QPushButton("Zapisz tytuł składek")
         self._przycisk_tytulu.setObjectName("wspolnik_tytul_przycisk")
 
+        self._wybor_chorobowej = QComboBox()
+        self._wybor_chorobowej.setObjectName("wspolnik_chorobowa")
+        self._wybor_chorobowej.addItem("dobrowolna chorobowa nie zgłoszona", "nie")
+        self._wybor_chorobowej.addItem("dobrowolna chorobowa zgłoszona (2,45%)", "tak")
+        self._przycisk_chorobowej = QPushButton("Zapisz odpowiedź o chorobową")
+        self._przycisk_chorobowej.setObjectName("wspolnik_chorobowa_przycisk")
+
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
         self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
@@ -92,6 +100,12 @@ class PanelWspolnika(QGroupBox):
         uklad_tytulu.addWidget(self._przycisk_tytulu)
         uklad_tytulu.addStretch()
 
+        uklad_chorobowej = QHBoxLayout()
+        uklad_chorobowej.addWidget(QLabel("Dobrowolna chorobowa (art. 11 ust. 2):"))
+        uklad_chorobowej.addWidget(self._wybor_chorobowej)
+        uklad_chorobowej.addWidget(self._przycisk_chorobowej)
+        uklad_chorobowej.addStretch()
+
         uklad_skladka = QHBoxLayout()
         uklad_skladka.addWidget(QLabel("Składka za miesiąc:"))
         uklad_skladka.addWidget(self._pole_miesiac)
@@ -102,17 +116,20 @@ class PanelWspolnika(QGroupBox):
         uklad.addLayout(uklad_wpis)
         uklad.addLayout(uklad_wykreslenie)
         uklad.addLayout(uklad_tytulu)
+        uklad.addLayout(uklad_chorobowej)
         uklad.addLayout(uklad_skladka)
         uklad.addWidget(self._komunikat)
 
         self._przycisk_wpis.clicked.connect(self._zapisz_wpis)
         self._przycisk_wykreslenie.clicked.connect(self._zapisz_wykreslenie)
         self._przycisk_tytulu.clicked.connect(self._zapisz_tytul)
+        self._przycisk_chorobowej.clicked.connect(self._zapisz_chorobowa)
         self._przycisk_skladka.clicked.connect(self._pokaz_skladke)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_OKRES, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_TYTUL, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_CHOROBOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_SKLADKA, self._blad)
 
     def wyczysc(self) -> None:
@@ -150,6 +167,15 @@ class PanelWspolnika(QGroupBox):
             opis="Tytuł składek wspólnika",
         )
 
+    def _zapisz_chorobowa(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CHOROBOWA,
+            polecenia.ustaw_chorobowa_wspolnika,
+            chorobowa_tekst=str(self._wybor_chorobowej.currentData()),
+            opis="Dobrowolna chorobowa wspólnika",
+        )
+
     def _pokaz_skladke(self) -> None:
         self._kontekst.wyslij(
             self._watek,
@@ -160,7 +186,7 @@ class PanelWspolnika(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_OKRES, _POL_ZAMKNIJ, _POL_TYTUL, _POL_SKLADKA) or not self._kontekst.przyjmij(
+        if id_polecenia not in (_POL_OKRES, _POL_ZAMKNIJ, _POL_TYTUL, _POL_CHOROBOWA, _POL_SKLADKA) or not self._kontekst.przyjmij(
             id_polecenia
         ):
             return

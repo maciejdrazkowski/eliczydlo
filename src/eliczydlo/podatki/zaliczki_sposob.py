@@ -59,12 +59,15 @@ def sposob_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
     return profil.zaliczki_sposob or SPOSOB_MIESIECZNE
 
 
-def zaliczka_platna_za_okres(conn: sqlite3.Connection, okres: str) -> bool:
+def zaliczka_platna_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None = None) -> bool:
     """Czy za miesiąc `okres` (RRRR-MM) płatna jest zaliczka PIT.
 
     Przy zaliczkach kwartalnych płatna jest tylko za ostatni miesiąc kwartału, a miesięczne
-    i uproszczone płatne są co miesiąc. Terminarz i zaległości pytają o każdy okres z osobna."""
-    sposob = sposob_na_dzien(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    i uproszczone płatne są co miesiąc. Terminarz i zaległości pytają o każdy okres z osobna.
+    Profil rozstrzyga dzień z `podatki.profil.dzien_profilu_w_okresie`, tak jak forma, więc miesiąc startu
+    w środku miesiąca czyta swój profil, a nie pusty 1. dzień miesiąca."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    sposob = sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
     return sposob != SPOSOB_KWARTALNE or koniec_kwartalu(okres)
 
 

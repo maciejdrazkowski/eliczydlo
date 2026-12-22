@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
@@ -113,3 +114,56 @@ def test_raport_kasy_z_okna_zapisuje_ro_k19_k20_i_pokazuje_numer(
         ).fetchall(),
     )
     assert [(Decimal(a), Decimal(b)) for a, b in stan] == [(Decimal("1000.00"), Decimal("230.00"))]
+
+
+def test_raport_kasy_liczy_sie_w_zleceniach_w_locie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Zapis raportu idzie jak pozostałe zlecenia: licznik rośnie o jeden przy kliknięciu i wraca do zera
+    z wynikiem. Bez tego zaległa odpowiedź innego zlecenia zdjęłaby zajętość przed czasem."""
+    cfg, watek, _sciezka_bazy = watek_gotowy
+    ekran, otwarte = _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch)
+    assert ekran._zlecenia_w_locie == 0
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_RAPORT_KASY,
+    ):
+        ekran._przycisk_raport_kasy.click()
+        assert ekran._zlecenia_w_locie == 1
+        assert ekran._zajety is True
+
+    assert len(otwarte) == 1
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._zajety is False
+
+
+@pytest.mark.parametrize(
+    "id_polecenia",
+    [
+        ekran_modul._POL_RAPORT_KASY,
+        ekran_modul._POL_USUN_RAPORT_KASY,
+        ekran_modul._POL_SRODOWISKO,
+        ekran_modul._POL_ZAPLATA_KASOWA,
+    ],
+)
+def test_odmowa_uslugi_pokazuje_blad_i_odblokowuje_ekran(
+    qtbot, watek_gotowy, zapadka_okien_bledu, id_polecenia
+):
+    """Odmowa usługi dla zlecenia z ekranu trafia do tego ekranu (router), a nie do domyślnego odbiorcy.
+    Ekran schodzi z zajętości i przyciski wracają, zamiast zostać z zasłoną do restartu."""
+    cfg, watek, _sciezka_bazy = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ekran._zlecenia_w_locie = 1
+    ekran._ustaw_zajety(True)
+
+    watek.router_bledow.obsluz(id_polecenia, FakturyError("odmowa usługi testowa"))
+
+    assert len(zapadka_okien_bledu) == 1
+    assert "odmowa usługi testowa" in zapadka_okien_bledu[0].tekst
+    assert ekran._zajety is False
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._przycisk_raport_kasy.isEnabled()

@@ -141,6 +141,9 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    # Zbieg z JDG wymaga wybranego tytułu składek, a ten test sprawdza tylko plik i termin.
+    baza_ksiegowa.execute("UPDATE okres_wspolnika SET tytul_skladek = 'wspolnik'")
+    baza_ksiegowa.commit()
 
     odp = _post(
         klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token=TOKEN_2,
