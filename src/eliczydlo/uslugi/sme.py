@@ -73,6 +73,7 @@ __all__ = [
     "termin_nominalny_informacji",
     "termin_informacji_kwartalnej",
     "termin_przekroczenia",
+    "popraw_kurs_ebc",
     "zapisz_kurs_ebc",
     "zapisz_kurs_euro",
     "zapisz_wydruk_informacji",
@@ -599,6 +600,79 @@ def zapisz_kurs_ebc(
                     "zrodlo": zrodlo.strip(),
                 },
             )
+
+
+def popraw_kurs_ebc(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    waluta: str,
+    dzien_kursu: date,
+    kurs: Decimal,
+    zrodlo: str,
+    powod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Korekta błędnie wpisanego kursu EBC waluty roku `rok` (np. 112,345 zamiast 11,2345). Program nie zgaduje:
+    korekta wymaga powodu, a stary i nowy kurs idą do dziennika. Obrót liczy się od razu nowym kursem (`_eur`),
+    więc zwraca numery faktur tej waluty z roku: mogły dostać numer ze zwolnieniem przy starym kursie. Program ich
+    nie zmienia, tylko ostrzega."""
+    waluta = waluta.strip().upper()
+    if not _WALUTA.fullmatch(waluta):
+        raise NieprawidloweDaneError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO, np. SEK.", kod="sme.waluta")
+    if waluta in ("PLN", "EUR"):
+        raise NieprawidloweDaneError(
+            "PLN i EUR mają swój kurs (`sme kurs`), a ta korekta jest dla walut obcych.", kod="sme.waluta"
+        )
+    if kurs <= 0:
+        raise NieprawidloweDaneError("Kurs musi być dodatni.", kod="sme.kurs")
+    if dzien_kursu.year != rok or not _dzien_kursu_ebc_poprawny(dzien_kursu, rok):
+        raise NieprawidloweDaneError(
+            f"Kurs EBC z {dzien_kursu.strftime('%d.%m.%Y')} nie jest kursem z początku roku {rok}. Podaj dzień od 1 do "
+            f"{_OSTATNI_DZIEN_KURSU_EBC} stycznia {rok}: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował.",
+            kod="sme.kurs_dzien",
+        )
+    if not zrodlo.strip():
+        raise NieprawidloweDaneError("Podaj źródło kursu, np. „kurs EBC SEK z 2.01.2027”.", kod="sme.zrodlo")
+    if not powod.strip():
+        raise NieprawidloweDaneError(
+            "Podaj powód korekty, np. „literówka w kursie”: trafi do dziennika.", kod="sme.powod"
+        )
+    wpis = kurs_ebc_wpis(conn, rok, waluta)
+    if wpis is None:
+        raise NieprawidloweDaneError(
+            f"Kursu EBC {waluta} na rok {rok} nie ma, więc nie ma czego korygować. Wpisz go poleceniem `sme kurs-waluty`.",
+            kod="sme.brak_kursu_ebc_waluty",
+        )
+    stary = {"kurs": format(wpis[0], "f"), "dzien_kursu": wpis[1].isoformat(), "zrodlo": wpis[2]}
+    nowy = {"kurs": format(kurs, "f"), "dzien_kursu": dzien_kursu.isoformat(), "zrodlo": zrodlo.strip()}
+    if stary == nowy:
+        raise NieprawidloweDaneError("Kurs jest już taki, więc korekta nic nie zmienia.", kod="sme.korekta_bez_zmian")
+    faktury = tuple(
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT numer FROM faktura_sprzedazy "
+            "WHERE waluta = ? AND status NOT IN ('robocza', 'odrzucona') "
+            "AND COALESCE(data_sprzedazy, data_wystawienia) BETWEEN ? AND ? "
+            "ORDER BY COALESCE(data_sprzedazy, data_wystawienia), id",
+            (waluta, date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+        ).fetchall()
+    )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE kurs_ebc_waluty SET kurs = ?, dzien_kursu = ?, zrodlo = ? WHERE rok = ? AND waluta = ?",
+                (nowy["kurs"], nowy["dzien_kursu"], nowy["zrodlo"], rok, waluta),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="kurs_ebc_waluty_skorygowany",
+                encja="kurs_ebc_waluty",
+                encja_id=rok,
+                dane_przed=stary,
+                dane_po={**nowy, "rok": rok, "waluta": waluta, "powod": powod.strip()},
+            )
+    return faktury
 
 
 def informacja_zlozona(conn: sqlite3.Connection, *, rok: int, kwartal: int) -> date | None:

@@ -11509,6 +11509,27 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 f"Zapisano kurs EBC {args.waluta} {args.kurs} na rok {args.rok} (dzień kursu {args.dzien})."
             )
             return 0
+        if args.sme_polecenie == "kurs-waluty-popraw":
+            nieaktualne = polecenia.popraw_kurs_waluty_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                waluta=args.waluta,
+                dzien_kursu_tekst=args.dzien,
+                kurs_tekst=args.kurs,
+                zrodlo=args.zrodlo,
+                powod=args.powod,
+                kontekst=_kontekst(cfg, f"sme kurs-waluty-popraw {args.rok} {args.waluta}"),
+            )
+            print(f"Skorygowano kurs EBC {args.waluta} na rok {args.rok}: {args.kurs} (dzień kursu {args.dzien}).")
+            if nieaktualne:
+                print(
+                    "Uwaga: obrót roku liczy się już nowym kursem. Te faktury w tej walucie mogły dostać numer "
+                    "ze zwolnieniem przy starym kursie, sprawdź je:"
+                )
+                for numer in nieaktualne:
+                    print(f"  {numer}")
+            return 0
         if args.sme_polecenie == "zlozenie":
             polecenia.zapisz_zlozenie_informacji_sme(
                 cfg,
@@ -18373,6 +18394,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sme_kurs_parser.add_argument(
         "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC EUR/PLN z 4.01.2027”"
     )
+    sme_popraw_kurs_waluty_parser = sme_sub.add_parser(
+        "kurs-waluty-popraw",
+        help="korekta błędnie wpisanego kursu EBC waluty: powód oraz stary i nowy kurs idą do dziennika",
+    )
+    sme_popraw_kurs_waluty_parser.add_argument("--rok", required=True, type=int)
+    sme_popraw_kurs_waluty_parser.add_argument("--waluta", required=True, metavar="SEK")
+    sme_popraw_kurs_waluty_parser.add_argument(
+        "--kurs", required=True, metavar="KURS", help="jednostek waluty za 1 euro, np. 11,2345"
+    )
+    sme_popraw_kurs_waluty_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD",
+        help="dzień ogłoszenia kursu: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował",
+    )
+    sme_popraw_kurs_waluty_parser.add_argument(
+        "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC SEK z 2.01.2027”"
+    )
+    sme_popraw_kurs_waluty_parser.add_argument(
+        "--powod", required=True, metavar="TEKST", help="dlaczego korygujesz, np. „literówka w kursie”"
+    )
     sme_kurs_waluty_parser = sme_sub.add_parser(
         "kurs-waluty",
         help="kurs EBC waluty innej niż PLN i EUR do limitu SME, dla faktur w tej walucie (art. 113a ust. 8)",
@@ -23532,6 +23572,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "sme" and args.sme_polecenie == "ustaw":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "rezygnacja":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "kurs-waluty-popraw":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "kurs":
         return _polecenie_sme(args)

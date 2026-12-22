@@ -911,6 +911,29 @@ def test_kurs_ebc_waluty_spoza_pierwszego_tygodnia_stycznia_odrzucony(cfg, conn)
     assert uslugi_sme.kurs_ebc_wpis(conn, 2026, "SEK") is None
 
 
+def test_korekta_kursu_ebc_przelicza_obrot_nowym_kursem_i_zwraca_faktury(cfg, conn):
+    # Wpis SEK 112,3450 zamiast 11,2345 (kurs z 2.01.2026). Ręcznie przed korektą: 5000,00 : 112,3450 = 44,5084, czyli 44,51 euro.
+    # Po korekcie: 5000,00 : 11,2345 = 445,0576, czyli 445,06 euro. Faktura z marca idzie do ostrzeżenia.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="5000.00", kraj="DE", waluta="SEK")
+    _kurs_waluty(cfg, conn, "SEK", "112,3450", date(2026, 1, 2))
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("44.51")
+    with pytest.raises(NieprawidloweDaneError, match="Podaj powód korekty"):
+        uslugi_sme.popraw_kurs_ebc(
+            conn, rok=2026, waluta="SEK", dzien_kursu=date(2026, 1, 2), kurs=Decimal("11.2345"),
+            zrodlo="kurs EBC SEK z 2.01.2026", powod=" ", kontekst=kontekst_testowy("test"),
+        )
+    faktury = uslugi_sme.popraw_kurs_ebc(
+        conn, rok=2026, waluta="SEK", dzien_kursu=date(2026, 1, 2), kurs=Decimal("11.2345"),
+        zrodlo="kurs EBC SEK z 2.01.2026", powod="literówka w kursie", kontekst=kontekst_testowy("test"),
+    )
+    assert faktury == ("FV/2026/1",)
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("445.06")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_ebc_waluty_skorygowany'"
+    ).fetchone() == (1,)
+
+
 def test_faktura_sek_bez_kursu_ebc_nie_blokuje_reszty_obrotu(cfg, conn):
     # Ręcznie: 4250,00 zł przy kursie euro 4,2500 to 1000,00 euro. Faktura w SEK bez kursu EBC
     # SEK nie wchodzi do sumy, nie przerywa jej ani nie blokuje faktur w złotych. Obrót jest pokazany

@@ -11931,6 +11931,32 @@ def zapisz_kurs_waluty_sme(
     )
 
 
+def popraw_kurs_waluty_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    waluta: str,
+    dzien_kursu_tekst: str,
+    kurs_tekst: str,
+    zrodlo: str,
+    powod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Koryguje błędnie wpisany kurs EBC waluty roku `rok` z podanym powodem (trafia do dziennika). Zwraca numery
+    faktur tej waluty z roku, które mogły dostać numer ze zwolnieniem przy starym kursie: CLI ostrzega o nich."""
+    return uslugi_sme.popraw_kurs_ebc(
+        conn,
+        rok=rok,
+        waluta=waluta,
+        dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
+        kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
+        zrodlo=zrodlo,
+        powod=powod,
+        kontekst=kontekst,
+    )
+
+
 def wydruk_informacji_sme(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
