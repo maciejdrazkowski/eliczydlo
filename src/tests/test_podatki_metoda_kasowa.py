@@ -200,13 +200,30 @@ def test_faktura_odmowana_przy_miesiecznym_tak(conn):
         faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, _probe(date(2026, 6, 1)))
 
 
-@pytest.mark.parametrize("stawki", [("np I",), ("23", "np II"), ("0 WDT",), ("0 EX",)])
+@pytest.mark.parametrize("stawki", [("np I",), ("23", "np II"), ("0 EX",)])
 def test_faktura_z_stawka_spoza_metody_kasowej_odmawia_przed_numerem(conn, stawki):
     # Wzór: np I i np II trafiały na K_11/K_12, których metoda kasowa nie rozkłada; zapłaty idzieły mimo to.
     _profil(conn, czestotliwosc="kwartalna", metoda=True)
     with pytest.raises(FakturyError) as blad:
         faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, _probe(date(2026, 6, 1), stawki=stawki))
     assert blad.value.kod == "faktury.metoda_kasowa_stawka"
+
+
+def test_wdt_na_metodzie_kasowej_idzie_zwykla_droga_bez_odmowy(conn):
+    # Art. 21 ust. 6 pkt 2 lit. b ustawy o VAT: WDT nie idzie na metodzie kasowej, więc kasowy profil jej nie
+    # blokuje i faktura nie dostaje P_16. Rejestr VAT pyta o to samo (test_rejestr_vat_kasowa_zagranica.py).
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    probe = _probe(date(2026, 6, 1), rodzaj="vat_ue", stawki=("0 WDT",))
+    assert faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, probe) is False
+
+
+@pytest.mark.parametrize("rodzaj", ["vat_ue", "nr_id", "brak_id"])
+def test_nabywca_bez_nip_przechodzi_bez_pytania_wykazu(conn, rodzaj):
+    # Wykaz zna tylko polskie NIP, więc nabywca z UE, nr_id albo bez identyfikatora nie ma odpowiedzi wykazu
+    # do sprawdzenia i przechodzi z P_16 = 1 (art. 21 ust. 1 pkt 2 ustawy o VAT).
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    probe = _probe(date(2026, 6, 1), rodzaj=rodzaj, stawki=("23",))
+    assert faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, probe) is True
 
 
 def test_faktura_z_23_i_zw_na_metodzie_kasowej_przechodzi(conn):
@@ -328,7 +345,7 @@ def test_zmiana_adresu_w_tym_samym_kwartalnym_rezimie_nie_rodzi_drugiego_zawiado
     pętla emitowała drugi termin za 1.07.2027, czyli 25.08.2027.
 
     MUTACJA-DOWOD: usunięcie warunku na poprzedni profil w `_terminy_zawiadomienia_kwartalnego` daje dwa terminy."""
-    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 1, 1))
+    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 1, 1), do=date(2027, 6, 30))
     _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 7, 1))
     terminy = skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1))
     assert [t.data for t in terminy] == [date(2027, 2, 25)]

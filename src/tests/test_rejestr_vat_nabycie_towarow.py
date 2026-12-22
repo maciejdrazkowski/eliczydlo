@@ -28,6 +28,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -317,17 +318,43 @@ def test_skrzynka_dowod_wdt_po_terminie_wskazuje_vat_ue_nie_tylko_korekte(cfg_i_
     # WDT 50 000 zł z 15.01.2027, miesięcznie, dowód 10.05.2027. Zakładamy, że VAT-UE za styczeń nie została złożona:
     # bez dowodu WDT nie weszła do informacji. Skrzynka ma więc wskazać złożenie VAT-UE za styczeń, a nie tylko
     # korektę VAT-UEK, która wymaga złożonej informacji. Marzec dostaje tylko korektę JPK.
-    _cfg, conn = cfg_i_baza
+    cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
     nabycie.zapisz_dowod(
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027",
         dzisiaj=date(2027, 5, 10),
     )
-    naprawy = [p.naprawa for p in uslugi_skrzynka._pozycje_wywozu(conn, date(2027, 5, 10))]
-    assert naprawy == [
-        "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
-        "złóż korektę JPK za 2027-03",
-    ]
+    # Publiczna skrzynka, nie prywatna funkcja: sprawdza, czy źródło „Wywóz towarów UE” jest podpięte.
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 5, 10))
+    assert "Wywóz towarów UE" not in [nazwa for nazwa, _komunikat in skrzynka.bledy_zrodel]
+    naprawy = [p.naprawa for p in skrzynka.pozycje if p.identyfikator.startswith("wywoz:")]
+    assert sorted(naprawy) == sorted(
+        [
+            "złóż korektę JPK za 2027-01; złóż VAT-UE za 2027-01, a jeśli była już złożona, korektę VAT-UEK za 2027-01",
+            "złóż korektę JPK za 2027-03",
+        ]
+    )
+
+
+def test_wdt_bez_dowodu_i_stawki_ma_pozycje_brak_stawki_w_skrzynce(cfg_i_baza):
+    # WDT 1000 zł z 15.09.2026, bez dowodu i bez stawki krajowej: dostawa wykazana w listopadzie. Termin za
+    # listopad 2026 to 28.12.2026: 25.12 to święto (piątek), 26.12 sobota i święto, 27.12 niedziela (art. 12 § 5 OP).
+    # Pozycja brak_stawki ma ten termin i polecenie rejestr-vat stawka-krajowa. Usunięcie bloku `if bez_stawki:`
+    # w brakujace_wywozu musi ją zabić, zarówno w funkcji, jak i w publicznej skrzynce.
+    cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    dzisiaj = date(2026, 12, 1)
+
+    brak = [p for p in nabycie.brakujace_wywozu(conn, dzisiaj) if p.rodzaj_pozycji == "brak_stawki"]
+    assert len(brak) == 1
+    assert brak[0].termin == date(2026, 12, 28)
+    assert "rejestr-vat stawka-krajowa" in brak[0].naprawa
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    pozycje = [p for p in skrzynka.pozycje if p.identyfikator == f"wywoz:{faktura}:brak_stawki"]
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2026, 12, 28)
+    assert "rejestr-vat stawka-krajowa" in pozycje[0].naprawa
 
 
 def test_vat_ue_nie_odmawia_wierszem_bez_prawa_do_odliczenia(cfg_i_baza):
@@ -660,15 +687,16 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
     assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
 
 
-def _bez_migracji_od_0285(_katalog, nazwy):
-    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 285]
+def _bez_migracji_0285(_katalog, nazwy):
+    # Bez samej 0285: faktury zapisuje dzisiejszy kod, więc potrzebuje kolumn z późniejszych migracji (0340).
+    return [nazwa for nazwa in nazwy if nazwa.startswith("0285_")]
 
 
 def test_migracja_0285_flaga_potwierdzenia_tylko_dla_faktury_z_kilkoma_pozycjami(tmp_path):
-    # Baza sprzed 0285: stara stawka z 0146 jest jedna na fakturę. Faktura A ma dwie pozycje wywozu, więc obie
+    # Baza bez 0285: stara stawka z 0146 jest jedna na fakturę. Faktura A ma dwie pozycje wywozu, więc obie
     # dostają stawkę 23 z flagą do potwierdzenia. Faktura B ma jedną pozycję, więc dostaje stawkę 8 bez flagi.
     katalog = tmp_path / "migracje"
-    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_od_0285)
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_bez_migracji_0285)
     conn = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(conn, katalog)
@@ -816,6 +844,34 @@ def _wnt_pln(conn, *, odliczenie: str | None, proporcja: Decimal | None = None, 
     )
 
 
+def test_korekta_roczna_wnt_pojazd_50_70_na_100_daje_plus_3450(cfg_i_baza, monkeypatch):
+    # WNT 100 000 zł, VAT 23 000 zł, pojazd-50 z proporcją wstępną 70 %: odliczone 0,5 × 0,7 × 23 000 = 8 050 zł.
+    # Proporcja roku 100 %: odliczone 0,5 × 23 000 = 11 500 zł. Korekta roczna art. 91 ust. 1: +3 450 zł.
+    _cfg, conn = cfg_i_baza
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda _conn, _rok: (Decimal("100000"), Decimal("100000")))
+    wynik = nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-SAMOCHOD/2026/2",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 9, 10),
+        data_wystawienia=date(2026, 9, 10),
+        waluta="PLN",
+        kwota=Decimal("100000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.35"),
+        srodek_trwaly=False,
+        udzial_pojazdu=Decimal("0.5"),
+    )
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {wynik.id: Decimal("3450")}
+
+    # Wycofany wpis nie jest w JPK, więc nie ma też korekty rocznej.
+    nabycie.wycofaj_nabycie(conn, nabycie_id=wynik.id, uzasadnienie="pomyłka w fakturze")
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {}
+
+
 def test_wnt_pojazd_50_proc_srodek_daje_k41_polowe_vat(cfg_i_baza):
     # Samochód (środek trwały) z WNT do użytku mieszanego: 100 000 zł x 23 % = 23 000 zł VAT (K_24).
     # Połowa z art. 86a ust. 1 ustawy o VAT to 23 000 zł x 0,5 = 11 500 zł do odliczenia (K_41). Netto do K_40
@@ -870,8 +926,10 @@ def test_zapis_nabycia_bez_jednoznacznego_prawa_odmawia(cfg_i_baza, prawo, propo
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
 
 
-def test_usluga_wnt_pojazd_50_mapuje_na_polowe_vat(cfg_i_baza):
+def test_usluga_wnt_pojazd_50_mnozy_polowe_przez_proporcje(cfg_i_baza):
+    # Obrót 2025: 70 000 zł z prawem i 30 000 zł zwolnione, proporcja 70 %. Pojazd 50 %: 23 000 zł VAT × 0,5 × 0,7 = 8 050 zł.
     _cfg, conn = cfg_i_baza
+    _faktura(conn, 10, data="2025-06-15", kod="PL", pozycje=(("23", "70000.00"), ("zw", "30000.00")))
     wynik = uslugi_towary_ue.zapisz_wnt(
         conn,
         kontekst=kontekst_testowy(),
@@ -887,12 +945,37 @@ def test_usluga_wnt_pojazd_50_mapuje_na_polowe_vat(cfg_i_baza):
         srodek_trwaly="nie",
         odliczenie="pojazd-50",
     )
-    assert wynik.vat_do_odliczenia_pln == Decimal("11500.00")
-    assert wynik.opis_odliczenia == "do odliczenia 11500.00 zł (K_43)"
+    assert wynik.vat_do_odliczenia_pln == Decimal("8050.00")
+    assert wynik.opis_odliczenia == "do odliczenia 8050.00 zł (K_43)"
     wiersz = conn.execute(
         "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_nabycie_towarow"
     ).fetchone()
-    assert tuple(wiersz) == ("czesciowe", "0.5")
+    assert wiersz[0] == "czesciowe"
+    assert Decimal(wiersz[1]) == Decimal("0.35")
+
+
+def test_pojazd_50_przy_proporcji_80_proc_daje_92_zl(cfg_i_baza):
+    # Ręcznie: obrót 2025 z prawem 80 000 zł z 100 000 zł, proporcja 80 %. WNT 1000 zł × 23 % = 230,00 zł VAT.
+    # Pojazd 50 %: 230,00 × 0,5 × 0,8 = 92,00 zł do odliczenia. Samo 50 % dawałoby 115,00 zł.
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 10, data="2025-06-15", kod="PL", pozycje=(("23", "80000.00"), ("zw", "20000.00")))
+    wynik = uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-SAMOCHOD/2026/4",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="PLN",
+        kwota="1000",
+        stawka_vat="23",
+        srodek_trwaly="nie",
+        odliczenie="pojazd-50",
+    )
+    assert wynik.vat_do_odliczenia_pln == Decimal("92.00")
+    assert wynik.opis_odliczenia == "do odliczenia 92.00 zł (K_43)"
 
 
 def test_usluga_proporcja_art90_bez_obrotu_roku_poprzedniego_odmawia(cfg_i_baza):
@@ -1123,14 +1206,81 @@ def test_wnt_z_zlym_numerem_w_bazie_blokuje_vat_ue_z_id_i_daje_sie_usunac(cfg_i_
     uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
     assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
-    # Usunięcie zostaje w dzienniku z całym wierszem, bo po DELETE kwoty i numer dokumentu nie wracają.
-    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_usuniete")
-    assert len(wpisy) == 1
-    przed, po = wpisy[0]
-    assert po is None
-    assert przed["id"] == 1
-    assert przed["dowod"] == "DE-FV/2026/9"
-    assert przed["nr_kontrahenta"] == "123456789012345"
+
+
+def test_usuniecie_nabycia_zostawia_pelny_wiersz_w_dzienniku(cfg_i_baza):
+    # Usunięcie kasuje wiersz, a dziennik niesie jego całość (dane_przed), więc da się ustalić, co zniknęło.
+    # Dane fikcyjne: WNT 1000 EUR z 10.09.2026, dowód DE-FV/2026/9, dostawca Muster GmbH, kurs 4,30.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT encja_id, dane_przed FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_usuniete'"
+    ).fetchall()
+    assert len(wpisy) == 1 and wpisy[0][0] == 1
+    assert '"dowod": "DE-FV/2026/9"' in wpisy[0][1]
+    assert '"nazwa_kontrahenta": "Muster GmbH"' in wpisy[0][1]
+
+
+def _zloz_vat_ue(conn, okres: str) -> None:
+    zlozenie_id = conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'VAT-UE', ?, '2026-10-10', 'przyjete', 'recznie')",
+        (okres,),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256, zlozenie_id) "
+        "VALUES (?, 'VAT-UE', 'vat-ue.xml', ?, ?)",
+        (okres, "a" * 64, zlozenie_id),
+    )
+    conn.commit()
+
+
+def test_import_po_zlozonej_vat_ue_da_sie_usunac_a_wnt_nie(cfg_i_baza):
+    # VAT-UE obejmuje tylko WNT. Import 1000 zł (dowód PL-ZC/2026/9, dopuszczony 10.09.2026) nie wchodzi do
+    # informacji, więc złożona VAT-UE za wrzesień nie blokuje jego usunięcia. WNT z tego samego okresu zostaje.
+    _cfg, conn = cfg_i_baza
+    nabycie.zapisz_import(
+        conn,
+        dowod="PL-ZC/2026/9",
+        nazwa_dostawcy="Import Co",
+        data_dopuszczenia=date(2026, 9, 10),
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    _wnt(conn)
+    _zloz_vat_ue(conn, _OKRES)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=2)
+    assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
+
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
+def test_wnt_po_przyjetym_jpk_v7k_nie_znika_przy_usunieciu(cfg_i_baza):
+    # Kwartalny podatnik ma przyjęty JPK_V7K za wrzesień z wierszem WNT. Usunięcie wiersza zmieniłoby plik,
+    # który urząd już ma, więc usunięcie odmawia i wiersz zostaje. Dane fikcyjne: WNT 1000 EUR z 10.09.2026,
+    # kurs 4,30 (4300 zł), złożenie JPK_V7K za 2026-09 przyjęte. Przed poprawką blokada patrzyła tylko na V7M.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7K', '2026-09', '2026-10-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+
+    assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
 
 
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):
@@ -1527,7 +1677,7 @@ def test_wycofanie_dowodu_mowi_o_korekcie_takze_za_okres_z_23_procent(cfg_i_baza
 
 
 def test_wycofanie_dowodu_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
-    # WDT jak wyżej, dowód 20.10.2026: 0 % w 09/2026. JPK_V7K za III kwartał 2026 (zapisany na 07/2026) obejmuje
+    # WDT jak wyżej, dowód 20.10.2026: 0 % w 09/2026. JPK_V7K za wrzesień 2026 (miesiąc 3 kwartału) obejmuje
     # wrzesień, więc zmiana dotrze do pliku dopiero korektą i komunikat ma to powiedzieć.
     _cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
@@ -1536,7 +1686,7 @@ def test_wycofanie_dowodu_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
     )
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('jpk_v7k', 'JPKV7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+        "VALUES ('jpk_v7k', 'JPKV7K', '2026-09', '2026-10-25', 'przyjete', 'recznie')"
     )
     conn.commit()
 
@@ -1549,13 +1699,13 @@ def test_wycofanie_dowodu_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
 
 
 def test_wycofanie_nabycia_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
-    # WNT z 10.09.2026 (okres 09/2026) objęty JPK_V7K za III kwartał 2026: wycofanie zostawia wpis ze śladem,
+    # WNT z 10.09.2026 (okres 09/2026) objęty JPK_V7K za wrzesień 2026: wycofanie zostawia wpis ze śladem,
     # a zmiana w pliku idzie korektą, co komunikat ma powiedzieć.
     _cfg, conn = cfg_i_baza
     pierwszy = _wnt(conn)
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('jpk_v7k', 'JPKV7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+        "VALUES ('jpk_v7k', 'JPKV7K', '2026-09', '2026-10-25', 'przyjete', 'recznie')"
     )
     conn.commit()
 
@@ -1571,7 +1721,7 @@ def test_usuniecie_nabycia_odmawia_gdy_v7k_za_kwartal_zlozony(cfg_i_baza):
     pierwszy = _wnt(conn)
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('jpk_v7k', 'JPKV7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+        "VALUES ('jpk_v7k', 'JPKV7K', '2026-09', '2026-10-25', 'przyjete', 'recznie')"
     )
     conn.commit()
 

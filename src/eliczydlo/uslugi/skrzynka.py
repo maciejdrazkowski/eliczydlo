@@ -50,14 +50,14 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
-| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
+| ZUS ZUA albo ZZA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); rodzaj wynika z zakresu umowy (ZZA, gdy tylko zdrowotna); znika po odnotowaniu złożenia tego rodzaju tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Limit kas | `uslugi.skrzynka._pozycje_kasy_limitu` | sprzedaż konsumentów netto powyżej progu 20 000 zł (dla podatnika rozpoczętego w roku: w proporcji do dni): w roku następnym od 1 stycznia zwolnienie nie przysługuje; w roku narastająco powyżej progu zwolnienie traci moc po dwóch miesiącach od miesiąca przekroczenia (DU/2024/1902 § 3 ust. 1, § 5 ust. 1) |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
-| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
+| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego albo status małego podatnika lub rozpoczynającego nie jest potwierdzony na ten rok |
 | Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; spółka dostaje tylko klucze czytane przez listę płac (rozstrzyga usługa `monitoring`) |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
@@ -95,12 +95,13 @@ from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
     termin_dosylki_awarii,
@@ -274,10 +275,18 @@ class Skrzynka:
     #: (kategoria, liczba) w kolejności `KATEGORIE`, poprzedzone parą
     #: ('Wszystkie', suma) — pięć kafli licznikowych.
     liczniki: tuple[tuple[str, int], ...]
-    #: (nazwa źródła, komunikat) dla źródeł, które padły. Puste, gdy
-    #: wszystkie policzyły się do końca. Ekran MUSI to pokazać: bez tego
-    #: pusta skrzynka po awarii wygląda jak spokojny dzień.
+    #: (nazwa źródła, komunikat) dla źródeł, które padły albo których nie policzono
+    #: (certyfikat KSeF na kopii bez połączenia). Puste, gdy wszystkie policzyły się do końca.
+    #: Ekran MUSI to pokazać: bez tego pusta skrzynka po awarii wygląda jak spokojny dzień.
     bledy_zrodel: tuple[tuple[str, str], ...]
+
+
+#: Powód w pasie źródeł i w `bledy_zrodel`, gdy skrzynka liczy się z kopii ksiąg (okno bez połączenia, MCP).
+#: Ten sam tekst w obu klientach, więc musi być prawdziwy w obu: obaj czytają kopię.
+POWOD_CERTYFIKAT_NIESPRAWDZONY = (
+    "nie został sprawdzony, bo ten odczyt idzie z kopii ksiąg, a certyfikat KSeF leży w sekretach serwera. "
+    "Sprawdza go skrzynka czytana z serwera, czyli okno połączone z serwerem."
+)
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -316,6 +325,31 @@ def _miesiac_wstecz(okres: str, miesiace: int) -> str:
     """`RRRR-MM` cofnięty o `miesiace` miesięcy."""
     indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 - miesiace
     return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
+
+
+#: Nazwy zaliczki PIT i kwartalnego ryczałtu właściciela w zaległościach (`zaleglosci`); bez „Zaliczka PIT-4” płatnika.
+_NAZWY_ZALICZKI_WLASCICIELA: frozenset[str] = frozenset(
+    {
+        "Zaliczka PIT",
+        *(terminarz_model.opis_formy(f).zaliczka for f in ("liniowy", "skala")),
+        f"{terminarz_model.opis_formy('ryczalt').zaliczka} (kwartał)",
+    }
+)
+
+
+def _zaliczka_kwartalu_po_koncu(okres: str, obowiazek: str, koniec: date | None) -> bool:
+    """Czy pozycja zaległości to zaliczka PIT albo ryczałtu za kwartał, w którym działalność się skończyła: jej
+    okres to miesiąc 3 kwartału, więc bywa późniejszy niż `koniec`, a zobowiązanie istnieje (art. 44 ust. 3g-3h
+    ustawy o PIT, art. 21 ust. 1a ustawy o ryczałcie). Zaległości dają pozycję za taki miesiąc tylko przy
+    wpłatach kwartalnych."""
+    return (
+        koniec is not None
+        and okres == zaliczki_sposob.miesiac_3_kwartalu(koniec)
+        and (
+            obowiazek in _NAZWY_ZALICZKI_WLASCICIELA
+            or obowiazek in ("składka zdrowotna i zaliczka PIT", "zaliczka ryczałtu")
+        )
+    )
 
 
 def _okresy_do_konca(
@@ -1343,16 +1377,14 @@ def _terminy_pit8ar_roczne(conn: sqlite3.Connection, koniec: date | None) -> lis
     return terminarz_model.pit8ar_roczny(lata)
 
 
-def _terminy_pit_przy_zaprzestaniu(
-    conn: sqlite3.Connection, koniec: date
-) -> list[terminarz_model.TerminJednorazowy]:
+def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str, str]]:
     """PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
 
     Art. 38 ust. 1b ustawy o PIT (PIT-4R, a przez art. 42 ust. 1a także PIT-8AR) i art. 42g ust. 2 (PIT-11): gdy
     zaprzestanie wypada przed terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje
     tylko, gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim. Złożony
     dokument nie ma wpisu. Niezłożony zostaje także po dniu zaprzestania (`_terminy_zaprzestania_po_terminie`)."""
-    wynik: list[terminarz_model.TerminJednorazowy] = []
+    wynik: list[tuple[date, str, str]] = []
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         if _zaprzestanie_w_roku_pit4r(rok, koniec) and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             data, opis = terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec)
@@ -1599,15 +1631,15 @@ def _terminy_spolki(
             and _spolka_ryczalt(conn, o.data_do)
         }
     )
-    for rok in lata_ryczaltu:
-        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok)):
+    for rok_ryczaltu in lata_ryczaltu:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok_ryczaltu)):
             continue
-        termin, opis = terminarz_model.cit8e_roczny([rok])[0]
+        termin, opis = terminarz_model.cit8e_roczny([rok_ryczaltu])[0]
         polecenie = (
-            f"python -m eliczydlo estonski cit8e --rok {rok} --imie <imię> --nazwisko <nazwisko> "
+            f"python -m eliczydlo estonski cit8e --rok {rok_ryczaltu} --imie <imię> --nazwisko <nazwisko> "
             "--data-wypelnienia RRRR-MM-DD"
         )
-        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok))))
+        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok_ryczaltu))))
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -1899,7 +1931,7 @@ def _reguly_dra(
     )[0]
     pierwszy = termin.data_ustawowa.replace(day=1)
     okres = _okres_z_daty(pierwszy - timedelta(days=1))
-    dotyczy = place_kartoteka.czy_platnik_skladek(conn, okres)
+    dotyczy = place_kartoteka.czy_platnik_skladek(conn, okres, z_roboczymi=True)
     return () if dotyczy is False else (regula,)
 
 
@@ -2070,7 +2102,7 @@ def terminy_podmiotu(
     koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+    przesuwane, nieprzesuwane_roczne = terminarz_model.roczne_kpir(
         dzisiaj,
         jpk_za_rok=jpk_za_rok,
         forma_zeznania=_forma_zeznania(cfg, conn, dzisiaj),
@@ -2078,6 +2110,7 @@ def terminy_podmiotu(
         jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
         po_zakonczeniu=koniec,
     )
+    nieprzesuwane: list[terminarz_model.TerminJednorazowy] = [*nieprzesuwane_roczne]
     reguly_cykliczne: tuple[tuple[str, str], ...] = (
         terminarz_model.REGULA_DRA,
         *_reguly_jpk(cfg, conn, dzisiaj),
@@ -2160,7 +2193,10 @@ def _profil_okresu(
 
 
 def _wplata_za_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, profil: podatki_profil.ProfilPodatkowy
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    profil: podatki_profil.ProfilPodatkowy,
 ) -> tuple[str, str] | None:
     """`("miesieczna" albo "kwartalna", opis)` wpłaty zaliczki PIT albo ryczałtu płatnej w terminie za
     miesiąc `okres` (RRRR-MM); `None`, gdy za ten miesiąc wpłaty nie ma (kwartalne miesiące 1 i 2).
@@ -2207,19 +2243,31 @@ def _wplaty_pit_i_ryczaltu(
     profilu na pierwszy dzień swojego okresu. Zmiana formy albo sposobu wpłat od 1 stycznia zmienia
     więc terminy od tej daty, a wpłata za grudzień dalej należy się wg profilu grudnia.
 
+    Po końcu działalności zostaje jeszcze wpłata kwartalna za kwartał, w którym się skończyła: okres to
+    miesiąc 3 tego kwartału, termin jak za pełny kwartał, tak samo jak w widoku miesiąca i zaległościach.
+
     Zwraca terminy i dzień pierwszego okresu bez profilu, zanim obie wpłaty są znane (`None`, gdy
     wszystkie okresy mają profil). Taki okres to brak, nie wpłata z domyślną nazwą."""
-    koniec = cfg.data_zakonczenia
+    try:
+        koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError:
+        # Rozjazd daty końca pokazuje `_brak_konca_dzialalnosci`; bez końca nie wiadomo, które miesiące są płatne.
+        return [], None
+    # Bez końca oba progi leżą poza każdym miesiącem, więc żadnego nie odcinają.
+    koniec_m = "9999-12" if koniec is None else _okres_z_daty(koniec)
+    ostatni_m = "9999-12" if koniec is None else zaliczki_sposob.miesiac_3_kwartalu(koniec)
     od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
     wynik: dict[str, terminarz_model.Termin] = {}
     brak: date | None = None
     for okres, termin in terminarz_model.wystapienia(
         od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
     ):
+        if okres > ostatni_m:
+            break
+        if koniec_m < okres < ostatni_m:
+            continue
         if termin.data < dzisiaj:
             continue
-        if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
-            break
         # Miesiąc sprzed rozpoczęcia działalności nie ma wpłaty ani braku profilu. Bez tej odmowy profil
         # z dnia startu (przycięty `dni_okresu`) dokładałby zaliczkę za miesiąc, w którym firmy nie było.
         if okres < _okres_z_daty(cfg.data_rozpoczecia):
@@ -2234,6 +2282,8 @@ def _wplaty_pit_i_ryczaltu(
             brak = brak or blad.dzien
             continue
         if wplata is None or wplata[0] in wynik:
+            continue
+        if okres > koniec_m and wplata[0] != "kwartalna":
             continue
         rodzaj, opis = wplata
         wynik[rodzaj] = terminarz_model.Termin(
@@ -2582,31 +2632,27 @@ def _pozycje_ryczaltu_niezaplaconego(conn: sqlite3.Connection, dzisiaj: date) ->
 
 
 def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
-    do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R za każdy zamknięty okres obrotowy
-    spółki, do końca trzeciego miesiąca po jego końcu (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny,
-    więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
-    Po terminie pozycja zostaje z etykietą „Po terminie” (także pytania o rezydencję): program nie widzi złożenia
-    IFT, więc nie zdejmuje pozycji sam, bo milczenie nie znaczy, że nic nie zalega.
+    """IFT z wypłat wspólników i umów zlecenia albo dzieła za każdy rok z wypłatami i każdy zamknięty okres obrotowy
+    z wypłatami, dopóki nie ma złożenia w rejestrze złożeń. Nie tylko za poprzedni rok: niezłożona informacja nie może
+    zniknąć 1 stycznia drugiego roku po wypłacie. Nierezydent osoba fizyczna: IFT-1R za rok do końca lutego roku
+    następnego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R za każdy zamknięty okres obrotowy spółki,
+    do końca trzeciego miesiąca po jego końcu (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Rok bieżący nie ma pozycji IFT-1R,
+    bo jego wypłaty są jeszcze niepełne.
+    Po terminie pozycja zostaje z etykietą „Po terminie” (także pytania o rezydencję), bo milczenie nie znaczy, że nic
+    nie zalega. Złożenie IFT-1R zdejmuje pozycję nierezydenta za ten rok; złożenie IFT-2R zdejmuje pozycję okresu
+    z kluczem RRRR-MM (miesiąc końca okresu). Pytania o rezydencję i rozbieżności od złożenia nie zależą: znikają,
+    gdy wpis rezydencji albo poprawka listy usuwa przyczynę.
     Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
     tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
     pozycje: list[PozycjaSkrzynki] = []
-    # Każdy rok z wypłatą, który już się skończył, ma pozycje do chwili odnotowania złożenia (IFT-1R) albo wyjaśnienia
-    # pytania. Rok bieżący nie ma pozycji: jego wypłaty są jeszcze niepełne.
-    for rok in uslugi_ift.lata_wyplat(cfg, conn):
-        if rok >= dzisiaj.year:
-            continue
-        termin_1r = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 2, calendar.monthrange(rok + 1, 2)[1]))
+    for rok in _lata_wyplat_ift(cfg, conn):
         zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
-        if zestawienie.ift1r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_IFT1R, rok):
-            pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin_1r, dzisiaj))
-        if zestawienie.bez_rezydencji:
-            pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r, dzisiaj))
-        if zestawienie.rozbiezne:
-            pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin_1r, dzisiaj))
-        if zestawienie.bez_okresu:
-            pozycje.append(_pozycja_ift_bez_okresu(zestawienie.bez_okresu, rok))
-    pozycje.extend(_pozycje_ift2r(cfg, conn, dzisiaj))
+        if rok < dzisiaj.year:
+            pozycje.extend(_pozycje_ift1r_roku(conn, zestawienie, dzisiaj))
+            if zestawienie.bez_okresu:
+                pozycje.append(_pozycja_ift_bez_okresu(zestawienie.bez_okresu, rok))
+        pozycje.extend(_pozycje_ift2r_roku(conn, zestawienie, dzisiaj))
+    pozycje.extend(_pozycja_wpisow_zlego_okresu(conn))
     return tuple(pozycje)
 
 
@@ -2637,6 +2683,61 @@ def _pozycja_ift_bez_okresu(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ..
         cel_nawigacji="Wypłaty wspólników i z umów",
         naprawa="python -m eliczydlo ksiegi okres otworz",
     )
+
+
+def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata, które mogą mieć wypłatę wchodzącą do IFT: rok wypłaty (IFT-1R) i rok końca każdego okresu obrotowego,
+    który tę wypłatę obejmuje (IFT-2R). Liczą się wypłaty, które zestawienie może zaliczyć do IFT: dywidendy i odsetki
+    bez rezydencji PL (tylko spółka) oraz zatwierdzone listy z umów nierezydentów. Rok bez takiej wypłaty nie jest
+    przeliczany ani zestawiany."""
+    daty: list[str] = []
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        daty += [
+            str(w[0])
+            for w in conn.execute(
+                "SELECT data_wyplaty FROM dywidenda WHERE rezydencja_kraj IS NULL OR rezydencja_kraj <> 'PL' "
+                "UNION ALL "
+                "SELECT data_wyplaty FROM odsetki_wspolnika WHERE rezydencja_kraj IS NULL OR rezydencja_kraj <> 'PL'"
+            ).fetchall()
+        ]
+    rodzaje = place_lista.RODZAJE_RYCZALTU_NIEREZYDENTA
+    daty += [
+        str(w[0])
+        for w in conn.execute(
+            "SELECT l.data_wyplaty FROM pozycja_listy_plac p "
+            "JOIN lista_plac l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
+            f"WHERE l.status = 'zatwierdzona' AND l.data_wyplaty IS NOT NULL AND u.rodzaj IN ({', '.join('?' * len(rodzaje))})",
+            rodzaje,
+        ).fetchall()
+    ]
+    lata_wyplat = {int(data[:4]) for data in daty}
+    # Okres obrotowy obejmujący wypłatę może kończyć się później niż w roku następnym (pierwszy okres po zmianie roku może trwać dłużej niż dwanaście miesięcy),
+    # więc bierze się rok końca każdego okresu, który wypłatę obejmuje.
+    lata = set(lata_wyplat)
+    for okres in ksiegi_model.okresy(conn):
+        if any(okres.data_od.year <= rok <= okres.data_do.year for rok in lata_wyplat):
+            lata.add(okres.data_do.year)
+    return tuple(sorted(lata))
+
+
+def _pozycje_ift1r_roku(
+    conn: sqlite3.Connection, zestawienie: uslugi_ift.ZestawienieIft, dzisiaj: date
+) -> list[PozycjaSkrzynki]:
+    """Pozycje IFT-1R za rok `zestawienie.rok`. Termin to koniec lutego roku następnego, po przesunięciu na dzień roboczy.
+    Złożenie IFT-1R zdejmuje tylko pozycję nierezydenta. Pytania o wypłaty bez rezydencji i rozbieżności zostają, bo
+    jedno złożenie nie zamyka obowiązku za wszystkich odbiorców, a pytanie zdejmuje wpis rezydencji."""
+    rok = zestawienie.rok
+    termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 2, calendar.monthrange(rok + 1, 2)[1]))
+    pozycje: list[PozycjaSkrzynki] = []
+    ift1r_zlozony = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_IFT1R, str(rok))
+    if zestawienie.ift1r and not ift1r_zlozony:
+        pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin, dzisiaj))
+    if zestawienie.bez_rezydencji:
+        pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin, dzisiaj))
+    if zestawienie.rozbiezne:
+        pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin, dzisiaj))
+    return pozycje
 
 
 def _pozycje_wplat_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
@@ -2674,21 +2775,50 @@ def _pozycje_wplat_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisi
     return tuple(pozycje)
 
 
-def _pozycje_ift2r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[PozycjaSkrzynki]:
-    """IFT-2R za każdy zamknięty okres obrotowy spółki. Termin ustawowy (art. 26 ust. 3a CIT) po przesunięciu na dzień
-    roboczy; po nim pozycja zostaje z etykietą „Po terminie”, bo program nie widzi złożenia. Okres, który trwa albo
-    kończy się dziś, nie ma pozycji: jego wypłaty są jeszcze niepełne."""
+def _pozycje_ift2r_roku(
+    conn: sqlite3.Connection, zestawienie: uslugi_ift.ZestawienieIft, dzisiaj: date
+) -> list[PozycjaSkrzynki]:
+    """IFT-2R za każdy zamknięty okres obrotowy spółki z wypłatami, który jest w zestawieniu. Termin ustawowy (art. 26 ust. 3a
+    CIT) po przesunięciu na dzień roboczy; po nim pozycja zostaje z etykietą „Po terminie”, dopóki złożenia nie ma w rejestrze
+    złożeń za ten okres (klucz RRRR-MM, miesiąc końca). Okres, który trwa albo kończy się dziś, nie ma pozycji: jego wypłaty
+    są jeszcze niepełne."""
     pozycje: list[PozycjaSkrzynki] = []
-    zlozone = _okresy_zlozone(conn, zlozenia_model.WARUNEK_IFT2R)
-    for rok in sorted({o.data_do.year for o in ksiegi_model.okresy(conn)}):
-        if rok > dzisiaj.year:
+    for grupa in zestawienie.ift2r:
+        if grupa.okres.data_do >= dzisiaj or zlozenia_model.zlozono_warunkiem(
+            conn, zlozenia_model.WARUNEK_IFT2R, f"{grupa.okres.data_do:%Y-%m}"
+        ):
             continue
-        for grupa in uslugi_ift.zestawienie(cfg, conn, rok).ift2r:
-            if grupa.okres.data_do >= dzisiaj or grupa.okres.id in zlozone:
-                continue
-            termin = terminarz_model.przesun_na_dzien_roboczy(grupa.termin)
-            pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin, dzisiaj))
+        termin = terminarz_model.przesun_na_dzien_roboczy(grupa.termin)
+        pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin, dzisiaj))
     return pozycje
+
+
+def _pozycja_wpisow_zlego_okresu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wpisy IFT zapisane przed regułą okresu (IFT-2R z samym rokiem, IFT bez okresu) nie zamykają pozycji, bo predykaty ich
+    nie dopasowują. Program nie zgaduje, który okres obrotowy miały na myśli, więc pokazuje to jako sprawę do decyzji,
+    zamiast pominąć po cichu."""
+    liczba = zlozenia_model.wpisy_ift_zlego_okresu(conn)
+    if liczba == 0:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator="placowe:ift:wpisy-zlego-okresu",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="IFT w rejestrze złożeń ma okres w starym kształcie",
+            zdanie=(
+                f"W rejestrze złożeń wpisy IFT-1R albo IFT-2R z okresem w starym kształcie: {liczba}. "
+                "IFT-1R za rok (RRRR), IFT-2R za miesiąc końca okresu obrotowego (RRRR-MM). Program ich nie dopasowuje, "
+                "więc nie zamykają pozycji IFT. Odnotuj złożenie jeszcze raz z poprawnym okresem; starego wpisu nie "
+                "usuwa się, zostaje w rejestrze."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Podatki",
+            cel_nawigacji="Wypłaty wspólników i z umów",
+            naprawa="python -m eliczydlo zlozenia lista",
+        ),
+    )
 
 
 def _pozycja_ift_rozbiezne(
@@ -2750,14 +2880,16 @@ def _pozycja_ift1r_nierezydent(
     kwota, pit = _kwoty_wyplat(wyplaty)
     return PozycjaSkrzynki(
         identyfikator=f"placowe:ift1r:{rok}:nierezydent",
+        # Po terminie zostaje w „Terminach”, jak zaległości (`_pozycje_zaleglosci`): o opóźnieniu mówi `termin_tekst`.
         kategoria="Terminy",
         waga="Wysoki",
         tytul=f"IFT-1R za {rok}: wypłaty dla nierezydenta osoby fizycznej",
         zdanie=(
             f"W {rok} r. było {len(wyplaty)} wypłat dla nierezydentów (osoby fizyczne) na kwotę {kwota} zł, "
             f"podatek {pit} zł. Złóż IFT-1R (art. 42 ust. 2 pkt 2 PIT) i przepisz kwoty z zestawienia; program "
-            "nie wypełnia wzoru tej deklaracji." + _zdanie_certyfikatow(wyplaty, dzisiaj)
-            + f" Po złożeniu odnotuj go: `{_polecenie_zlozenia('IFT-1R', str(rok))}`; bez tego program nie wie, że złożono."
+            "nie wypełnia wzoru tej deklaracji. Złożenie odnotuj w rejestrze złożeń (`python -m eliczydlo zlozenia dodaj "
+            f"--kanal inny --rodzaj IFT-1R --okres {rok} --zlozono <data>`), wtedy pozycja znika."
+            + _zdanie_certyfikatow(wyplaty, dzisiaj)
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),
@@ -2790,8 +2922,9 @@ def _pozycja_ift2r_nierezydent(grupa: uslugi_ift.GrupaIft2r, termin: date, dzisi
         zdanie=(
             f"{kiedy} było {len(wyplaty)} wypłat dla nierezydentów (osoby prawne) na kwotę {kwota} zł, "
             f"podatek {pit} zł. Złóż IFT-2R (art. 26 ust. 3 pkt 2 i ust. 3a CIT) i przepisz kwoty z zestawienia; "
-            "program nie wypełnia wzoru tej deklaracji." + _zdanie_certyfikatow(wyplaty, dzisiaj)
-            + f" Po złożeniu odnotuj go: `{_polecenie_zlozenia('IFT-2R', str(okres.data_od.year))}`; bez tego program nie wie, że złożono."
+            "program nie wypełnia wzoru tej deklaracji. Złożenie odnotuj w rejestrze złożeń (`python -m eliczydlo "
+            f"zlozenia dodaj --kanal inny --rodzaj IFT-2R --okres {okres.data_do:%Y-%m} --zlozono <data>`), wtedy pozycja znika."
+            + _zdanie_certyfikatow(wyplaty, dzisiaj)
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),
@@ -2807,6 +2940,7 @@ def _pozycja_ift_bez_rezydencji(
     kwota, _pit = _kwoty_wyplat(wyplaty)
     # Pytanie obejmuje wypłaty z roku kalendarzowego i z okresu obrotowego kończącego się w tym roku, więc rok
     # kalendarzowy w zdaniu bywa nieprawdziwy. Zdanie podaje zakres dat wypłat, a nie rok.
+    odbiorcy = ", ".join(sorted({w.wspolnik for w in wyplaty}))
     wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
     z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
     czesci: list[str] = []
@@ -2829,8 +2963,11 @@ def _pozycja_ift_bez_rezydencji(
         tytul=f"IFT za {rok}: wypłaty bez wpisanej rezydencji odbiorcy",
         zdanie=(
             f"Wypłaty {_zakres_wyplat(wyplaty)} bez wpisanej rezydencji to {' i '.join(czesci)} na łączną kwotę {kwota} zł. "
+            f"Odbiorcy bez rezydencji: {odbiorcy}. "
             + " ".join(wskazowki)
-            + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje."
+            + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje. Informację składa się "
+            "dla wszystkich odbiorców z tej listy, a wpis w rejestrze złożeń robi się dopiero po złożeniu informacji dla "
+            "wszystkich, bo zamyka obowiązek za każdego z nich."
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),
@@ -3085,12 +3222,29 @@ def _pozycje_likwidacji_bez_terminu(
     return () if otwarta is None else _obowiazki_likwidacji_bez_terminu(otwarta)
 
 
+def _brak_konca_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> _BrakTerminu | None:
+    """Rozjazd daty końca JDG: config i wpis przekształcenia podają różne dni. Bez tej daty program nie
+    wie, które zaliczki są płatne, więc pozycja podaje obie daty i to, co poprawić, zamiast wywracać Skrzynkę."""
+    try:
+        kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError as blad:
+        return _BrakTerminu(
+            identyfikator="termin:koniec-dzialalnosci",
+            tytul="Koniec działalności: config i wpis przekształcenia nie zgadzają się",
+            zdanie=str(blad),
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa="python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD",
+        )
+    return None
+
+
 def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
     """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak statusu VAT dla JPK_V7,
-    brak profilu na
-    zeznanie roczne i brak profilu na wpłatę zaliczki albo ryczałtu."""
+    brak profilu na zeznanie roczne, brak profilu na wpłatę zaliczki albo ryczałtu i rozjazd daty końca
+    działalności."""
     brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
     braki = [
+        _brak_konca_dzialalnosci(cfg, conn),
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
         _brak_jpk_vat(cfg, conn, dzisiaj, cfg.data_zakonczenia),
         _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
@@ -3217,7 +3371,7 @@ def _pozycje_zaleglosci(
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje
-        if not _okres_po_koncu(z.okres, koniec)
+        if not _okres_po_koncu(z.okres, koniec) or _zaliczka_kwartalu_po_koncu(z.okres, z.obowiazek, koniec)
     ]
     pozycje.extend(
         PozycjaSkrzynki(
@@ -3235,7 +3389,7 @@ def _pozycje_zaleglosci(
             naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
         )
         for n in wynik.nie_sprawdzono
-        if not _okres_po_koncu(n.okres, koniec)
+        if not _okres_po_koncu(n.okres, koniec) or _zaliczka_kwartalu_po_koncu(n.okres, n.obowiazek, koniec)
     )
     return tuple(pozycje)
 
@@ -3279,6 +3433,13 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
     pozycje: list[PozycjaSkrzynki] = []
     for nadplata in uslugi_nadplaty.pozycje(conn):
         if nadplata.termin is None:
+            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak deklaracji po korekcie — jej złożeniem.
+            naprawa = (
+                "Usuń nieaktualne obniżenie (podatki rachunek-vat obnizenie-usun --id z obnizenie-lista) i wpisz je "
+                "ponownie z bieżącą kwotą."
+                if nadplata.obnizenie_nieaktualne
+                else "Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę."
+            )
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"nadplata-nieustalona:{nadplata.okres}",
@@ -3290,7 +3451,7 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
                     termin_tekst="",
                     zrodlo="Terminarz",
                     cel_nawigacji="Podatki i deklaracje",
-                    naprawa="Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę.",
+                    naprawa=naprawa,
                 )
             )
             continue
@@ -3750,6 +3911,19 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
             "JOIN pozycja_faktury_sprzedazy AS p ON p.faktura_id = f.id "
             "WHERE p.zalacznik_15 = 1 AND f.status != 'odrzucona' ORDER BY f.id"
         ).fetchall()
+        if uslugi_rachunek_vat.wlasny_rachunek_bez_waluty(conn):
+            # Rachunek jest w kartotece, tylko bez waluty: program nie zgaduje, że to złotówkowy, więc prosi o walutę.
+            zdanie = (
+                "Aktywny rachunek własny w kartotece nie ma waluty, a art. 108e ustawy o VAT wymaga rachunku "
+                "rozliczeniowego w walucie polskiej: uzupełnij walutę rachunku."
+            )
+            naprawa = "Uzupełnij walutę rachunku w kartotece rachunków bankowych."
+        else:
+            zdanie = (
+                "Podmiot nie ma aktywnego rachunku własnego w kartotece rachunków, a art. 108e ustawy "
+                "o VAT wymaga rachunku rozliczeniowego przy towarach z załącznika nr 15."
+            )
+            naprawa = "Dodaj rachunek własny w kartotece rachunków bankowych albo zmień pozycję faktury."
         for faktura_id, numer in faktury:
             pozycje.append(
                 PozycjaSkrzynki(
@@ -3757,15 +3931,12 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                     kategoria="Do decyzji",
                     waga="Wysoki",
                     tytul=f"Faktura {numer} z pozycją z załącznika nr 15 bez rachunku rozliczeniowego",
-                    zdanie=(
-                        "Podmiot nie ma aktywnego rachunku własnego w kartotece rachunków, a art. 108e ustawy "
-                        "o VAT wymaga rachunku rozliczeniowego przy towarach z załącznika nr 15."
-                    ),
+                    zdanie=zdanie,
                     termin=None,
                     termin_tekst="",
                     zrodlo="VAT",
                     cel_nawigacji="Rachunki bankowe",
-                    naprawa="Dodaj rachunek własny w kartotece rachunków bankowych albo zmień pozycję faktury.",
+                    naprawa=naprawa,
                 )
             )
     return tuple(pozycje)
@@ -4616,8 +4787,28 @@ def _pozycja_utraty_w_roku(
 def _pozycja_nieustalona(
     rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
 ) -> PozycjaSkrzynki:
-    """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
-    przekroczenia firma była zwolniona, i nie zgaduje tego."""
+    """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
+    program nie wie, czy zwolnienie działało, i nie zgaduje tego."""
+    if nieustalona.powod is not None:
+        return PozycjaSkrzynki(
+            identyfikator=f"vat-limit:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=(
+                "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
+                f"w {rok} r."
+            ),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Ustal, ile z wartości faktury z kilkoma pozycjami to sama sprzedaż składnika majątkowego, "
+                "i sprawdź, czy suma bez tej kwoty przekracza limit. Program kwoty składnika nie zna "
+                "i nie wyłącza jej z sumy, więc sam tego nie rozstrzygnie."
+            ),
+        )
     dzien = nieustalona.przekroczenie.data.isoformat()
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",
@@ -5394,6 +5585,32 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
     )
 
 
+def _pozycje_wynagrodzenia_platnika_nieujetego(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wynagrodzenie płatnika od zasiłków (V.02) za DRA, które nie weszło do ksiąg, bo miesiąc był zamknięty
+    albo działalność się skończyła (`przyczyna_braku`), a nikt go jeszcze nie oznaczył jako ujęte ręcznie.
+    Pozycja zamyka się ujęciem w księgach (`kpir_wpis_id` albo `dekret_id`) albo oznaczeniem
+    `zus dra-rca-kedu-ujeto-recznie`. Bez tego wiersz zostaje w bazie, a Skrzynka go nie pokazuje."""
+    wiersze = conn.execute(
+        "SELECT okres, kwota, przyczyna_braku FROM wynagrodzenie_platnika_dra "
+        "WHERE kpir_wpis_id IS NULL AND dekret_id IS NULL AND ujete_recznie_ts IS NULL ORDER BY okres"
+    ).fetchall()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:wynagrodzenie-platnika:{okres}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł nie jest w księgach",
+            zdanie=f"{przyczyna}. Ujmij je ręcznie w księdze, a potem oznacz tę pozycję jako ujętą ręcznie.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Wynagrodzenie płatnika",
+            cel_nawigacji="DRA i RCA płatnika",
+            naprawa=f"python -m eliczydlo zus dra-rca-kedu-ujeto-recznie --okres {okres}",
+        )
+        for okres, kwota, przyczyna in wiersze
+    )
+
+
 def _pozycje_polityki_rowna_podatkowej(
     conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -5756,7 +5973,11 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
     """
     return tuple(
         PozycjaSkrzynki(
-            identyfikator=f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}",
+            identyfikator=(
+                f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
+                if b.numer_przemieszczenia is None
+                else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
+            ),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -5767,7 +5988,10 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             cel_nawigacji="VAT i JPK",
             naprawa=b.naprawa,
         )
-        for b in rv_nabycie.brakujace_wywozu(conn, dzisiaj)
+        for b in (
+            *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
+            *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
+        )
     )
 
 
@@ -6166,6 +6390,23 @@ def _pozycja_oswiadczenia_ryczaltu(
     )
 
 
+def _naprawa_profilu_cit(conn: sqlite3.Connection, dzien: date) -> str:
+    """Polecenie zdjęcia pozycji: kartoteka od początku roku podatkowego, w którym leży pierwszy brakujący dzień.
+    Dzień poza okresami nie ma roku, więc najpierw trzeba założyć okres (program nie zgaduje jego granic)."""
+    rok_podatkowy = podatki_cit.rok_podatkowy_dla_dnia(conn, dzien)
+    if rok_podatkowy is None:
+        return (
+            f"najpierw załóż okres obrotowy obejmujący {dzien.isoformat()} "
+            "(`python -m eliczydlo ksiegi okres otworz`), potem kartotekę CIT"
+        )
+    od, _ = rok_podatkowy
+    return (
+        f"python -m eliczydlo cit profil ustal --od {od.isoformat()} "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
+        "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    )
+
+
 def _pozycje_profilu_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -6175,15 +6416,17 @@ def _pozycje_profilu_cit(
     przyjmuje go od człowieka, bo próg z art. 4a pkt 10 ustawy o CIT
     jest w euro i przeliczany kursem NBP z października, którego program
     nie pobiera (ta sama decyzja, co brak limitu w rejestrze reguł).
-    Kontrola pyta więc tylko o kompletność kartoteki na rok następny."""
+    Kontrola pyta o kompletność kartoteki na rok następny i o potwierdzenie statusu na ten rok:
+    status z poprzedniego roku nie wystarcza (`uslugi.kontrole.profil_cit_pokrywa_rok`)."""
     if dzisiaj.month != 12:
         return ()
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     rok = dzisiaj.year + 1
-    pokrywa, powod = uslugi_kontrole.profil_cit_pokrywa_rok(conn, rok=rok)
-    if pokrywa or powod is None:
+    brak = uslugi_kontrole.pierwszy_brak_profilu_cit(conn, rok=rok)
+    if brak is None:
         return ()
+    dzien, powod = brak
     return (
         PozycjaSkrzynki(
             identyfikator=f"kontrola:profil-cit:{rok}",
@@ -6204,11 +6447,7 @@ def _pozycje_profilu_cit(
             termin_tekst="",
             zrodlo="CIT na nowy rok",
             cel_nawigacji="",
-            naprawa=(
-                f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
-                "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
-            ),
+            naprawa=_naprawa_profilu_cit(conn, dzien),
         ),
     )
 
@@ -6486,10 +6725,31 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
     for m in podatki_ordynacja.lista_mdr(conn):
         if m.przekazano is not None or m.uniewazniono is not None:
             continue
-        po_terminie = dzisiaj > m.termin
         rodzaj = "informację o schemacie (MDR-1, art. 86b i 86c)" if m.rodzaj == "schemat" else (
             "informację o stosowaniu schematu (MDR-3, art. 86j)"
         )
+        if m.termin is None:
+            # Korzystający poinformowany po terminie bez daty otrzymania (art. 86c § 5): termin liczy się
+            # od tej daty, której program nie zna. Pozycja prosi o nią, zamiast zgadywać termin.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:mdr:{m.id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Informacja MDR: podaj datę otrzymania informacji o obowiązku",
+                    zdanie=(
+                        f"Do przekazania jest {rodzaj}. Termin 14 dni (art. 86c § 5 Ordynacji) biegnie od daty, "
+                        "w której otrzymano informację o obowiązku, a jej nie wpisano."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa="Wpisz datę otrzymania (`... mdr otrzymano --id N --data RRRR-MM-DD`).",
+                )
+            )
+            continue
+        po_terminie = dzisiaj > m.termin
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"korespondencja:mdr:{m.id}",
@@ -6637,6 +6897,7 @@ def skrzynka_pracy(
     dzisiaj: date | None = None,
     okres: str | None = None,
     rok: int | None = None,
+    certyfikat_sprawdzony: bool = True,
 ) -> Skrzynka:
     """Wszystko, co czeka na — jedno wywołanie.
 
@@ -6649,6 +6910,10 @@ def skrzynka_pracy(
     umieć pokazać miesiąc inny niż
     bieżący, nie ruszając zegara systemowego.
 
+    `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
+    leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
+    `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
+
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
     dzisiaj = dzisiaj or _dzis()
@@ -6659,6 +6924,11 @@ def skrzynka_pracy(
 
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
+    zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
+    if certyfikat_sprawdzony:
+        zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+    else:
+        bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
@@ -6671,7 +6941,7 @@ def skrzynka_pracy(
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
-        ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
+        *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
@@ -6689,6 +6959,7 @@ def skrzynka_pracy(
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
+        ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),

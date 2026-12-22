@@ -1335,6 +1335,66 @@ def test_czynny_od_lat_nad_limitem_nie_daje_utraty_w_roku(conn, tmp_path: Path):
     assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 3, 10)) is None
 
 
+def _czynny_do_konca_roku(conn: sqlite3.Connection, *, od: date, do: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def test_korekta_w_tym_samym_roku_ponizej_limitu_nie_odbiera_zwolnienia_od_stycznia(conn, tmp_path: Path):
+    # Ręcznie: 250 000,00 zł w czerwcu i −20 000,00 zł we wrześniu 2026 r. dają za rok 230 000,00 zł, czyli mniej niż
+    # limit 240 000,00 zł. W ciągu roku suma była wyższa od limitu, ale o roku 2027 decyduje wartość całego roku.
+    _czynny_do_konca_roku(conn, od=date(2020, 1, 1), do=date(2026, 12, 31))
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-06-10")
+    _sprzedaz(conn, "23", "-20000.00", numer="FV/2026/2", data="2026-09-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027) is None
+
+
+def test_sprzedaz_ponad_limit_w_2026_odbiera_zwolnienie_od_2027_mimo_czynnosci_w_2026(conn, tmp_path: Path):
+    # Ręcznie: sprzedaż 2026 r. 900 000,00 zł netto (K_19) > limit 2026 z rejestru 240 000,00 zł. Firma czynna
+    # do 31.12.2026, od 1.01.2027 zwolniona. Zwolnienia w 2027 r. nie ma: art. 113 ust. 1 wymaga, by sprzedaż
+    # roku poprzedniego nie przekroczyła limitu, niezależnie od tego, czy firma była wtedy czynna.
+    _czynny_do_konca_roku(conn, od=date(2020, 1, 1), do=date(2026, 12, 31))
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "900000.00", numer="FV/2026/1", data="2026-06-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+
+    utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027)
+
+    assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
+    assert utrata.suma == Decimal("900000.00")
+    assert utrata.limit == Decimal("240000.00")
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2027, 1, 5)) == "utrata"
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
+        cfg, conn, _faktura_do_ostrzezenia(date(2027, 1, 5), "1000.00")
+    )
+    assert odmowa is not None
+    assert "nie przysługuje w 2027 r." in odmowa
+
+
+def test_firma_czynna_w_obu_latach_nie_dostaje_utraty(conn, tmp_path: Path):
+    # Ręcznie: sprzedaż 2026 r. 900 000,00 zł netto, ale firma czynna przez cały 2026 i 2027 r. Zwolnienia nie
+    # było, więc nie ma czego utracić: ani pozycji, ani statusu `utrata`, ani odmowy zw.
+    _profil_czynny_od(conn, date(2020, 1, 1))
+    _sprzedaz(conn, "23", "900000.00", numer="FV/2026/1", data="2026-06-10")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1), status_vat="czynny")
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2027) is None
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2027, 1, 5)) == "czynny"
+    assert zwolnienie_vat.licznik(cfg, conn, rok=2027, dzisiaj=date(2027, 1, 5)) is None
+
+
 def test_pusty_status_w_configu_bez_profilu_to_nieustalony_nie_zgadniety(conn, tmp_path: Path):
     # Start firmy zostawia `[dzialalnosc] status_vat = ""` (uslugi/inicjacja.py), a profilu jeszcze nie ma.
     # Status na dzień nie jest ani czynny, ani zwolniony, ani niezarejestrowany: program go nie zgaduje.

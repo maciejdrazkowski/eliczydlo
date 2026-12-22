@@ -81,7 +81,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
-from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, RODZAJE_WPLAT_ZUS, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -155,13 +155,16 @@ def _etykieta_propozycji(p: PropozycjaWpisu) -> str:
 def _etykieta_decyzji(d: DecyzjaPropozycji) -> str:
     if d.decyzja == "odrzucona":
         return "odrzucona"
-    return f"zatwierdzona: {d.rodzaj_wplaty or 'bez rodzaju'}, okres {d.okres or 'nieznany'}"
+    rodzaje = ", ".join(w.rodzaj for w in d.wplaty) or "bez wpłaty"
+    return f"zatwierdzona: {rodzaje}, okres {d.okres or 'nieznany'}"
 
 
 def _etykieta_wplaty_decyzji(d: DecyzjaPropozycji) -> str:
-    if d.wplata_id is None:
+    if not d.wplaty:
         return "brak wpłaty"
-    return f"wpłata {d.wplata_id} ({'utworzona' if d.wplata_utworzona else 'dowiązana'})"
+    return "; ".join(
+        f"wpłata {w.wplata_id} {w.rodzaj} ({'utworzona' if w.utworzona else 'dowiązana'})" for w in d.wplaty
+    )
 
 
 class _DialogZatwierdzeniaPropozycji(QDialog):
@@ -203,16 +206,20 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         for korekta in (etykieta_rodzaj, self._rodzaj, etykieta_okres, self._okres, etykieta_data, self._data):
             korekta.setVisible(not self._prowizja)
 
-        # Przelew ZUS: składka zdrowotna z tego przelewu, bez wartości domyślnej.
+        # Przelew ZUS: kwota każdego rodzaju składki z przelewu. Suma musi równać się przelewowi, bez wartości domyślnej.
         zus = propozycja.rodzaj == "zus"
         etykieta_kwota = QLabel(
-            "Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi):"
+            "Podział przelewu na składki (wymagany; suma kwot musi równać się całemu przelewowi, "
+            "puste pole znaczy, że tej składki nie ma w przelewie):"
         )
         etykieta_kwota.setWordWrap(True)
-        self._kwota_zdrowotnej = QLineEdit("")
-        self._kwota_zdrowotnej.setPlaceholderText("np. 314,96")
         etykieta_kwota.setVisible(zus)
-        self._kwota_zdrowotnej.setVisible(zus)
+        self._pola_podzialu: dict[str, QLineEdit] = {}
+        for rodzaj in RODZAJE_WPLAT_ZUS:
+            pole = QLineEdit("")
+            pole.setPlaceholderText("np. 314,96")
+            pole.setVisible(zus)
+            self._pola_podzialu[rodzaj] = pole
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -230,8 +237,15 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         uklad.addWidget(etykieta_data)
         uklad.addWidget(self._data)
         uklad.addWidget(etykieta_prowizja)
+        # Przelew ZUS podaje rodzaj w podziale składek, nie w polu rodzaju.
+        for rodzajowe in (etykieta_rodzaj, self._rodzaj):
+            rodzajowe.setVisible(propozycja.rodzaj == "podatek")
         uklad.addWidget(etykieta_kwota)
-        uklad.addWidget(self._kwota_zdrowotnej)
+        for rodzaj, pole in self._pola_podzialu.items():
+            etykieta_pola = QLabel(f"{rodzaj}:")
+            etykieta_pola.setVisible(zus)
+            uklad.addWidget(etykieta_pola)
+            uklad.addWidget(pole)
         uklad.addWidget(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
@@ -245,15 +259,15 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
             return
         self.accept()
 
-    def korekty(self) -> dict[str, str | None]:
+    def korekty(self) -> dict[str, str | dict[str, str] | None]:
         if self._prowizja:
-            return {"rodzaj_wplaty": None, "okres": None, "data_wplaty": None, "kwota_zdrowotnej": None}
+            return {"rodzaj_wplaty": None, "okres": None, "data_wplaty": None, "podzial": None}
         rodzaj = self._rodzaj.currentText()
         return {
             "rodzaj_wplaty": None if rodzaj == "z propozycji" else rodzaj,
             "okres": self._okres.text().strip() or None,
             "data_wplaty": self._data.text().strip() or None,
-            "kwota_zdrowotnej": self._kwota_zdrowotnej.text().strip() or None,
+            "podzial": {rodzaj: pole.text().strip() for rodzaj, pole in self._pola_podzialu.items()},
         }
 
 
@@ -952,6 +966,7 @@ class EkranBank(QWidget):
         self._tabela_decyzji.setRowCount(0)
         self._tabela_regul.setRowCount(0)
         self._tabela_sald.setRowCount(0)
+        self._panel_wyciagow.wyczysc()
         self._werdykt.setText("")
         self._etykieta_sald.setText("Salda zgodne — albo wyciągi bez sald (CSV).")
         self._etykieta_nierozliczone.setText("")
@@ -1393,7 +1408,7 @@ class EkranBank(QWidget):
             okres=korekty["okres"],
             rodzaj_wplaty=korekty["rodzaj_wplaty"],
             data_wplaty=korekty["data_wplaty"],
-            kwota_zdrowotnej=korekty["kwota_zdrowotnej"],
+            podzial=korekty["podzial"],
         )
 
     def _odrzucz(self) -> None:
@@ -1454,14 +1469,15 @@ class EkranBank(QWidget):
 
     def _po_decyzji_propozycji(self, wynik: WynikZatwierdzeniaPropozycji | None) -> None:
         if wynik is not None:
-            tekst = (
-                f"pozycja #{wynik.pozycja_id}: "
-                + (
-                    f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} ({wynik.rodzaj_wplaty}, okres {wynik.okres})."
-                    if wynik.wplata_id is not None
-                    else f"zapisano klasyfikację „{wynik.rodzaj}”."
+            if wynik.wplaty:
+                tekst = "\n".join(
+                    f"pozycja #{wynik.pozycja_id}: "
+                    f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
+                    f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
+                    for w in wynik.wplaty
                 )
-            )
+            else:
+                tekst = f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”."
             QMessageBox.information(self, "Zatwierdzenie propozycji", tekst)
         else:
             QMessageBox.information(

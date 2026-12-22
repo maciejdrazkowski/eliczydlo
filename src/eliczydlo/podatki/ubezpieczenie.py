@@ -245,10 +245,22 @@ def zapisz_ubezpieczonego(
             if _PODPIS_PESEL not in str(kolizja):
                 raise
             raise PodatkiError(
-                f"Osoba o numerze PESEL {maskuj_pesel(pesel_oczyszczony)} jest już "
-                "w kartotece — sprawdź, czy to nie duplikat.", kod="podatki.zdublowany_pesel"
+                _komunikat_zdublowanego_pesel(conn, pesel_oczyszczony), kod="podatki.zdublowany_pesel"
             ) from kolizja
         return wymagany_lastrowid(kursor)
+
+
+def _komunikat_zdublowanego_pesel(conn: sqlite3.Connection, pesel: str) -> str:
+    """Odmowa przy zdublowanym PESEL. Nieaktywna osoba o tym numerze to droga do przywrócenia, a nie drugi profil."""
+    wiersz = conn.execute("SELECT id, aktywny FROM ubezpieczony WHERE pesel = ?", (pesel,)).fetchone()
+    if wiersz is not None and not wiersz[1]:
+        return (
+            f"Osoba o numerze PESEL {maskuj_pesel(pesel)} jest już w kartotece jako nieaktywna (nr {wiersz[0]}). "
+            f"Nie dodawaj jej drugi raz: przywróć ją poleceniem `podatki osoba-przywroc --ubezpieczony {wiersz[0]}`."
+        )
+    return (
+        f"Osoba o numerze PESEL {maskuj_pesel(pesel)} jest już w kartotece — sprawdź, czy to nie duplikat."
+    )
 
 
 def lista_ubezpieczonych(
@@ -437,6 +449,136 @@ def zamknij_okres(
     return przed, okres_o_id(conn, okres_id)
 
 
+def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int, dzis: date) -> Ubezpieczony:
+    """Ustawia `aktywny = 0` i zwraca osobę sprzed zmiany. Zmienia wskazanie „aktywny”; dla właściciela znaczy
+    też, że zaliczka PIT, DRA, składki i wspólnik nie wybierają jej (`lista_ubezpieczonych(tylko_aktywni=True)`).
+    Odmawia, gdy cokolwiek w kartotece jeszcze trwa albo ma rozliczone miesiące. „Trwa” to brak daty końca albo
+    koniec w `dzis` lub później, a dla okna z etatu ostatni miesiąc bieżący lub późniejszy:
+    - okres ubezpieczenia, okres wspólnika i umowa płacowa: najpierw zamknij, bo program nie zgaduje daty końca;
+    - podstawa z etatu: najpierw zamknij okno;
+    - miesiąc rozliczony (wpłata składek albo złożona DRA): dezaktywacja nie cofa rozliczenia, a zmiana za taki
+      miesiąc to korekta DRA, której program nie składa. Rozliczone miesiące liczy `miesiace_rozliczone`, jak zamknięcie okresu."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma osoby nr {ubezpieczony_id}.", kod="podatki.ubezpieczony")
+    przed = _z_wiersza_ubezpieczonego(wiersz)
+    if not przed.aktywny:
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} jest już nieaktywna.", kod="podatki.ubezpieczony"
+        )
+    dzis_iso = dzis.isoformat()
+    okres = conn.execute(
+        "SELECT id, obowiazuje_do FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? "
+        "AND (obowiazuje_do IS NULL OR obowiazuje_do >= ?) ORDER BY obowiazuje_od LIMIT 1",
+        (ubezpieczony_id, dzis_iso),
+    ).fetchone()
+    if okres is not None:
+        if okres["obowiazuje_do"] is None:
+            tresc = (
+                f"Okres ubezpieczenia nr {okres['id']} tej osoby nie ma daty końca. Najpierw go zamknij "
+                "(`podatki okres-zamknij --okres ID --do RRRR-MM-DD`), bo program nie zgaduje daty końca."
+            )
+        else:
+            tresc = (
+                f"Okres ubezpieczenia nr {okres['id']} tej osoby kończy się {okres['obowiazuje_do']}, a trwa do "
+                "końca tego dnia. Osobę można dezaktywować dopiero po nim."
+            )
+        raise NieprawidloweDaneError(tresc, kod="podatki.ubezpieczony_okres_trwa")
+    etat = conn.execute(
+        "SELECT id, miesiac_do FROM podstawa_etatu WHERE ubezpieczony_id = ? "
+        "AND (miesiac_do IS NULL OR miesiac_do >= ?) ORDER BY miesiac_od LIMIT 1",
+        (ubezpieczony_id, dzis.strftime("%Y-%m")),
+    ).fetchone()
+    if etat is not None:
+        if etat["miesiac_do"] is None:
+            tresc = (
+                f"Podstawa z etatu nr {etat['id']} tej osoby nie ma ostatniego miesiąca. Najpierw zamknij okno "
+                "(`podatki podstawa-etatu-zamknij --ubezpieczony ID --do RRRR-MM`), bo program nie zgaduje końca."
+            )
+        else:
+            tresc = (
+                f"Podstawa z etatu nr {etat['id']} tej osoby kończy się w miesiącu {etat['miesiac_do']}, a trwa "
+                "do końca tego miesiąca. Osobę można dezaktywować dopiero po nim."
+            )
+        raise NieprawidloweDaneError(tresc, kod="podatki.ubezpieczony_etat_trwa")
+    wspolnik = conn.execute(
+        "SELECT id, obowiazuje_od, obowiazuje_do FROM okres_wspolnika WHERE ubezpieczony_id = ? "
+        "AND (obowiazuje_do IS NULL OR obowiazuje_do >= ?) ORDER BY obowiazuje_od LIMIT 1",
+        (ubezpieczony_id, dzis_iso),
+    ).fetchone()
+    if wspolnik is not None:
+        raise NieprawidloweDaneError(
+            f"Okres wspólnika nr {wspolnik['id']} tej osoby trwa (od {wspolnik['obowiazuje_od']}, do "
+            f"{wspolnik['obowiazuje_do'] or 'bez końca'}). Otwarty okres zamyka się poleceniem `podatki "
+            "wspolnik-zamknij --do RRRR-MM-DD`; okres z datą końca przestaje trwać po tym dniu.",
+            kod="podatki.ubezpieczony_wspolnik_trwa",
+        )
+    umowa = conn.execute(
+        "SELECT id, obowiazuje_od, obowiazuje_do FROM umowa_placowa WHERE ubezpieczony_id = ? "
+        "AND (obowiazuje_do IS NULL OR obowiazuje_do >= ?) ORDER BY obowiazuje_od LIMIT 1",
+        (ubezpieczony_id, dzis_iso),
+    ).fetchone()
+    if umowa is not None:
+        if umowa["obowiazuje_do"] is None:
+            tresc = (
+                f"Umowa płacowa nr {umowa['id']} tej osoby trwa (od {umowa['obowiazuje_od']}). Listy płac i DRA "
+                "liczą tę osobę dalej, więc dezaktywacja odmawia. Najpierw zakończ umowę: "
+                "`place umowa zakoncz --id ID --do RRRR-MM-DD`."
+            )
+        else:
+            # `place umowa zakoncz` odmawia umowy, która ma już datę końca, więc komunikat mówi tylko, do kiedy trwa.
+            tresc = (
+                f"Umowa płacowa nr {umowa['id']} tej osoby kończy się {umowa['obowiazuje_do']}, a trwa do "
+                "końca tego dnia. Osobę można dezaktywować dopiero po nim."
+            )
+        raise NieprawidloweDaneError(tresc, kod="podatki.ubezpieczony_umowa_trwa")
+    for (okres_id,) in conn.execute(
+        "SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? ORDER BY obowiazuje_od", (ubezpieczony_id,)
+    ).fetchall():
+        rozliczone = miesiace_rozliczone(conn, okres=okres_o_id(conn, okres_id))
+        if rozliczone:
+            raise NieprawidloweDaneError(
+                f"Okres ubezpieczenia nr {okres_id} ma miesiąc rozliczony {rozliczone[0]} (wpłacona składka albo "
+                "złożona DRA). Osoby z rozliczonymi miesiącami nie dezaktywuje się: zmiana za te miesiące to korekta "
+                "DRA, której program nie składa.",
+                kod="podatki.ubezpieczony_rozliczony",
+            )
+    with transakcja(conn):
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (ubezpieczony_id,))
+    return przed
+
+
+def przywroc_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> Ubezpieczony:
+    """Ustawia `aktywny = 1` osobie dezaktywowanej i zwraca ją sprzed zmiany. Okresy, umowy i rozliczenia zostają,
+    więc przywrócenie niczego nie przelicza. Odmawia, gdy osoba jest już aktywna, a dla właściciela także wtedy,
+    gdy inna osoba w tej roli jest aktywna: program nie wybiera między dwoma właścicielami."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma osoby nr {ubezpieczony_id}.", kod="podatki.ubezpieczony")
+    przed = _z_wiersza_ubezpieczonego(wiersz)
+    if przed.aktywny:
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} jest już aktywna, więc nie ma czego przywracać.",
+            kod="podatki.ubezpieczony_aktywny",
+        )
+    if przed.rola == "wlasciciel":
+        inny = conn.execute(
+            "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1 AND id <> ? ORDER BY id LIMIT 1",
+            (ubezpieczony_id,),
+        ).fetchone()
+        if inny is not None:
+            raise NieprawidloweDaneError(
+                f"Kartoteka ma już aktywnego właściciela nr {inny[0]}. Program nie wybiera między dwoma "
+                "właścicielami: najpierw dezaktywuj tamtego.",
+                kod="podatki.ubezpieczony_wlasciciel_dwoch",
+            )
+    with transakcja(conn):
+        conn.execute("UPDATE ubezpieczony SET aktywny = 1 WHERE id = ?", (ubezpieczony_id,))
+    return przed
+
+
 #: Wpłaty za miesiąc okresu: składka społeczna właściciela, zdrowotna i składki płatnika z DRA (właściciel
 #: JDG wchodzi do tych sum jako osoba za siebie). Każda z nich oznacza rozliczony miesiąc.
 _RODZAJE_WPLAT_SKLADEK: tuple[str, ...] = (
@@ -463,6 +605,12 @@ def _rozliczone_w_zakresie(conn: sqlite3.Connection, *, od: str, do: str | None)
         conn, zlozenia_model.WARUNEK_DRA, od=od, do=do
     )
     return tuple(sorted(zaplacone | zlozone))
+
+
+def _miesiac_nastepny(miesiac: str) -> str:
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    rok, mies = (rok, mies + 1) if mies < 12 else (rok + 1, 1)
+    return f"{rok:04d}-{mies:02d}"
 
 
 def _pierwszy_dzien(miesiac: str) -> date:
@@ -1333,6 +1481,43 @@ def zapisz_podstawe_etatu(
     return ZapisPodstawyEtatu(
         id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id)
     )
+
+
+def miesiace_do_korekty_zamkniecia_etatu(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac_do: str
+) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata składek albo złożona DRA) po ostatnim miesiącu okna `miesiac_do`. Zamknięcie okna
+    z tym końcem wycofuje je z podstawy, więc zmiana za nie to korekta DRA. Tylko czyta: odmowę wydaje zamknięcie."""
+    do = _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    return _rozliczone_osoby(conn, ubezpieczony_id=ubezpieczony_id, od=_miesiac_nastepny(do), do=None)
+
+
+def zamknij_podstawe_etatu(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac_do: str, potwierdzam_korekte_dra: bool = False
+) -> tuple[PodstawaEtatu, str]:
+    """Zamyka otwarte okno podstawy z etatu osoby: `miesiac_do` to ostatni miesiąc okna, włącznie.
+    Zwraca (okno przed zamknięciem, miesiąc końca). Brak otwartego okna to odmowa, bo nie ma czego zamknąć.
+    Miesiąc rozliczony po końcu okna (wpłata składek albo złożona DRA) zmienia się tylko z `potwierdzam_korekte_dra`:
+    bez niego odmawia i nic nie zapisuje, a zmiana za ten miesiąc to korekta DRA, której program nie składa."""
+    do = _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    otwarte = [w for w in lista_podstaw_etatu(conn, ubezpieczony_id) if w.miesiac_do is None]
+    if not otwarte:
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} nie ma otwartej podstawy z etatu, więc nie ma czego zamknąć.",
+            kod="podatki.podstawa_etatu",
+        )
+    okno = otwarte[0]
+    if do < okno.miesiac_od:
+        raise NieprawidloweDaneError(
+            f"Miesiąc końca {do} jest wcześniejszy niż początek okna podstawy z etatu od {okno.miesiac_od}.",
+            kod="podatki.podstawa_etatu",
+        )
+    do_korekty = miesiace_do_korekty_zamkniecia_etatu(conn, ubezpieczony_id=ubezpieczony_id, miesiac_do=do)
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(do_korekty, f"Zamknięcie okna podstawy z etatu na {do} zmienia")
+    with transakcja(conn):
+        conn.execute("UPDATE podstawa_etatu SET miesiac_do = ? WHERE id = ?", (do, okno.id))
+    return okno, do
 
 
 def ulgi_okresu(

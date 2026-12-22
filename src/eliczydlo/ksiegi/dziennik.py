@@ -433,6 +433,32 @@ def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _zwolnij_ruch_zaliczki_z_wyciagu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu zwrotu albo dopłaty zdejmuje jego wiersz z `zaliczka_ruch_wyciagu`, w tej samej transakcji.
+
+    Pozycja wyciągu wiąże się z zaliczką tylko tym wierszem. Bez zdjęcia zostałaby „już zaksięgowana” na
+    zawsze, a nadpłata liczyłaby ruch, który storno już zdjęło z kont. Ślad zostaje w dzienniku zdarzeń.
+    """
+    wiersze = conn.execute(
+        "SELECT pozycja_id, faktura_id, rodzaj, kwota_grosze FROM zaliczka_ruch_wyciagu WHERE dekret_id = ?",
+        (dekret_id,),
+    ).fetchall()
+    for pozycja_id, faktura_id, rodzaj, kwota_grosze in wiersze:
+        conn.execute("DELETE FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?", (pozycja_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="zaliczka_ruch_wyciagu_storno",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "dekret_id": dekret_id,
+                "faktura_id": faktura_id,
+                "rodzaj": rodzaj,
+                "kwota": str((Decimal(kwota_grosze) / 100).quantize(Decimal("0.01"))),
+            },
+        )
+
+
 def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
     """Storno dekretu odpisu zdejmuje nkup z limitu samochodu, który ten dekret wywołał.
 
@@ -681,6 +707,7 @@ def stornuj_czerwonym(
         _zwolnij_miesiac_odpisu(conn, dekret_id)
         _zwolnij_nkup_z_limitu(conn, dekret_id)
         _odepnij_liste_plac(conn, dekret_id)
+        _zwolnij_ruch_zaliczki_z_wyciagu(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",
@@ -693,7 +720,11 @@ def stornuj_czerwonym(
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
+    """Dekrety okresu w kolejności dziennika. `nr_w_dzienniku` to ciągła liczba z dziennika (NULL dla roboczego
+    i bilansu otwarcia), a `numer` zostaje zapisanym numerem dekretu."""
     _ustaw_row_factory(conn)
     return conn.execute(
-        "SELECT * FROM dekret WHERE okres_id = ? ORDER BY numer", (okres_id,)
+        f"SELECT d.*, {model.nr_w_dzienniku_sql('d')} AS nr_w_dzienniku FROM dekret AS d "
+        "WHERE d.okres_id = ? ORDER BY d.data_zaksiegowania, d.numer",
+        (okres_id,),
     ).fetchall()

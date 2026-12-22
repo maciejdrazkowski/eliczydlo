@@ -85,7 +85,6 @@ _FRAZA_SPISU_ZAKONCZENIA = "ZAPISZ SPIS ZAKOŃCZENIA"
 _FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 _FRAZA_SPISU_PRZEKSZTALCENIA = "ZAPISZ SPIS PRZEKSZTAŁCENIA"
 _FRAZA_KOREKTY_PRZEKSZTALCENIA = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
-_WIERSZE_DOMYSLNIE = 10
 _WIERSZE_MAKS = 50
 
 
@@ -93,12 +92,11 @@ def _puste_wiersze(ile: int) -> list[dict[str, str]]:
     return [{"nazwa": "", "ilosc": "", "jm": "", "cena": "", "arkusz": ""} for _ in range(ile)]
 
 
-def _liczba_wierszy(napis: str | None) -> int:
-    if napis is None or not napis.strip():
-        return _WIERSZE_DOMYSLNIE
-    if not napis.strip().isdigit() or not (_WIERSZE_DOMYSLNIE <= int(napis) <= _WIERSZE_MAKS):
-        raise HTTPException(status_code=400, detail=f"Liczba wierszy spisu: {_WIERSZE_DOMYSLNIE}–{_WIERSZE_MAKS}.")
-    return int(napis)
+def _wiersze_formularza(wpisane: list[dict[str, str]] | None) -> list[dict[str, str]]:
+    """Formularz spisu ma zawsze `_WIERSZE_MAKS` wierszy: wpisane zostają, reszta to puste. Bez odsyłacza
+    „Więcej wierszy”, który przeładowywał stronę i gubił wpisane dane."""
+    wpisane = wpisane or []
+    return wpisane + _puste_wiersze(_WIERSZE_MAKS - len(wpisane))
 
 
 def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
@@ -177,8 +175,8 @@ def _widok(
     rok: int,
     *,
     remanent_id: str | None = None,
-    wiersze_formularza: dict[str, list[dict[str, str]]] | None = None,
-    liczba_wierszy: int = _WIERSZE_DOMYSLNIE,
+    wpisane_formularze: dict[str, dict[str, Any]] | None = None,
+    wpisane_spisy: dict[str, dict[str, Any]] | None = None,
     wynik: dict[str, str] | None = None,
     blad_formularza: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -202,7 +200,8 @@ def _widok(
             }
             for p in polecenia.pobierz_pozycje_remanentu(kon.cfg, kon.conn, int(remanent_id), kontekst=kontekst)
         ]
-    formularze = wiersze_formularza or {}
+    wpisane = wpisane_formularze or {}
+    spisy = wpisane_spisy or {}
     return {
         "rok": str(rok),
         "lata": [str(r) for r in range(kon.rok_biezacy - 5, kon.rok_biezacy + 1)],
@@ -238,19 +237,24 @@ def _widok(
                 "rodzaj": rodzaj,
                 "naglowek": f"Nowy remanent {opis}",
                 "blokada": blokada,
-                "data_spisu": f"{rok}-01-01" if rodzaj == "poczatkowy" else "",
-                "wiersze": formularze.get(rodzaj) or _puste_wiersze(liczba_wierszy),
+                "data_spisu": wpisane.get(rodzaj, {}).get(
+                    "data_spisu", f"{rok}-01-01" if rodzaj == "poczatkowy" else ""
+                ),
+                "spis_pusty": wpisane.get(rodzaj, {}).get("spis_pusty", False),
+                "wiersze": _wiersze_formularza(wpisane.get(rodzaj, {}).get("wiersze")),
             }
             for rodzaj, opis, blokada in (
                 ("poczatkowy", _RODZAJE["poczatkowy"], dane.blokada_poczatkowy or dane.brak_eksportu),
                 ("koncowy", _RODZAJE["koncowy"], dane.blokada_koncowy or dane.brak_eksportu),
             )
         ],
-        "liczba_wierszy": liczba_wierszy,
-        "wiecej_wierszy": liczba_wierszy < _WIERSZE_MAKS,
         "wiersze_maks": _WIERSZE_MAKS,
         "zakonczenie": _widok_zakonczenia(kon, kontekst),
         "przeksztalcenie": _widok_przeksztalcenia(kon, kontekst),
+        "spisy": {
+            "zakonczenie": spisy.get("zakonczenie", {"pozycje": "", "spis_pusty": False}),
+            "przeksztalcenie": spisy.get("przeksztalcenie", {"pozycje": "", "spis_pusty": False}),
+        },
     }
 
 
@@ -266,7 +270,6 @@ def remanenty(request: Request) -> Response:
             kon,
             rok,
             remanent_id=request.query_params.get("remanent"),
-            liczba_wierszy=_liczba_wierszy(request.query_params.get("wiersze")),
         )
         return _strona(request, kon, "remanenty/strona.html", widok)
 
@@ -349,8 +352,9 @@ def podglad(
             widok = _widok(
                 kon,
                 rok_i,
-                wiersze_formularza={rodzaj: wiersze},
-                liczba_wierszy=max(len(wiersze), _WIERSZE_DOMYSLNIE),
+                wpisane_formularze={
+                    rodzaj: {"wiersze": wiersze, "data_spisu": data.isoformat(), "spis_pusty": bool(spis_pusty)}
+                },
                 blad_formularza={"rodzaj": rodzaj, "tekst": str(blad)},
             )
             return _strona(request, kon, "remanenty/strona.html", widok, status=400)
@@ -430,7 +434,15 @@ def zapisz(
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"remanent_{rodzaj}", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Remanent {_RODZAJE[rodzaj]} {rok_i}")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis), status=kod)
+        # Po odmowie formularz wraca z wpisanymi wierszami, tak jak w podglądzie, a nie pusty.
+        wpisany = (
+            {rodzaj: {"wiersze": wiersze, "data_spisu": data.isoformat(), "spis_pusty": bool(spis_pusty)}}
+            if kod != 200 else None
+        )
+        return _strona(
+            request, kon, "remanenty/strona.html",
+            _widok(kon, rok_i, wynik=opis, wpisane_formularze=wpisany), status=kod,
+        )
 
 
 @router.post("/remanenty/miesieczny")
@@ -609,7 +621,10 @@ def przeksztalcenie_spis(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "spis_przeksztalcenia", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień przekształcenia")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+        wpisany = {"przeksztalcenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
+        return _strona(
+            request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis, wpisane_spisy=wpisany), status=kod
+        )
 
 
 @router.post("/remanenty/zakonczenie/spis")
@@ -637,4 +652,7 @@ def zakonczenie_spis(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "spis_zakonczenia", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień zakończenia")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+        wpisany = {"zakonczenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
+        return _strona(
+            request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis, wpisane_spisy=wpisany), status=kod
+        )

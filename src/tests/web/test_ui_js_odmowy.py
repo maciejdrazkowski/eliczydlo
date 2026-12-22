@@ -54,6 +54,8 @@ def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
         (409, html_typ, "<p>W toku</p>", True),
         (403, html_typ, "<!doctype html><html><body></body></html>", True),
         (500, "text/plain", "Internal Server Error", True),
+        # Odmowa operacji z formularza (400 z fragmentem HTML) do celu bez aria-live też wchodzi do celu.
+        (400, html_typ, "<p>Brak daty w raporcie</p>", False),
         ["brak", True],
         ["brak", False],
     ]
@@ -70,8 +72,9 @@ def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
     assert wyniki[3] == [True, None, None]
     assert wyniki[4][0] is False and "403" in wyniki[4][1]
     assert wyniki[5][0] is False and "sprawdź, czy operacja została zapisana" in wyniki[5][1]
+    assert wyniki[6] == [True, None, None]
     # Brak połączenia z serwerem (htmx:sendError) zostawia ślad tak samo jak odmowa: w celu z aria-live albo pod
     # formularzem. Bez nasłuchu sendError w ui.js atrapa rzuca wyjątek, więc test jest wtedy czerwony.
     brak = "Brak połączenia z serwerem. Odśwież stronę i sprawdź, czy operacja została zapisana, zanim ją powtórzysz."
-    assert wyniki[6] == [brak, None]
-    assert wyniki[7] == [None, brak]
+    assert wyniki[7] == [brak, None]
+    assert wyniki[8] == [None, brak]

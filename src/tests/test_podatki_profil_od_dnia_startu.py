@@ -90,6 +90,7 @@ def test_wydruk_zaliczki_za_start_bez_odmowy(conn: sqlite3.Connection):
 
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-07",
         nip_firmy="1122003017",
