@@ -111,6 +111,7 @@ _POL_NIEROZLICZONE = "bank_nierozliczone"
 _POL_DOPASUJ = "bank_dopasuj"
 _POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
+_POL_ZALICZKA = "bank_zaliczka_z_wyciagu"
 _POL_PROPOZYCJE = "bank_propozycje"
 _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
@@ -575,6 +576,9 @@ class EkranBank(QWidget):
         self._przycisk_domknij = QPushButton("Domknij rozrachunki")
         self._przycisk_domknij.clicked.connect(self._domknij_rozrachunki)
         self._przycisk_domknij.setVisible(self._ksiegi_handlowe)
+        self._przycisk_zaliczka = QPushButton("Zwrot lub dopłata zaliczki…")
+        self._przycisk_zaliczka.clicked.connect(self._zaliczka_z_wyciagu)
+        self._przycisk_zaliczka.setVisible(self._ksiegi_handlowe)
         self._przycisk_import_csv = QPushButton("Importuj wyciąg CSV…")
         self._przycisk_import_csv.clicked.connect(self._importuj_csv)
         self._przycisk_import_mt940 = QPushButton("Importuj wyciąg MT940…")
@@ -588,6 +592,7 @@ class EkranBank(QWidget):
         pasek_nierozliczone = QHBoxLayout()
         pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
         pasek_nierozliczone.addWidget(self._przycisk_domknij)
+        pasek_nierozliczone.addWidget(self._przycisk_zaliczka)
         pasek_nierozliczone.addWidget(self._przycisk_import_csv)
         pasek_nierozliczone.addWidget(self._przycisk_import_mt940)
         pasek_nierozliczone.addStretch()
@@ -778,6 +783,7 @@ class EkranBank(QWidget):
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
             _POL_DOMKNIJ,
+            _POL_ZALICZKA,
             _POL_PROPOZYCJE,
             _POL_ZATWIERDZ,
             _POL_ODRZUC,
@@ -919,6 +925,10 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
+            self._pokaz()
+        elif id_polecenia == _POL_ZALICZKA:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_zaliczki(wynik)
             self._pokaz()
         elif id_polecenia == _POL_PROPOZYCJE:
             self._ustaw_zajety(False)
@@ -1155,7 +1165,7 @@ class EkranBank(QWidget):
         for w, r in enumerate(rozjazdy):
             self._tabela_sald.setItem(w, 0, QTableWidgetItem(f"#{r.wyciag_id}"))
             self._tabela_sald.setItem(w, 1, QTableWidgetItem(r.rachunek_wlasny))
-            self._tabela_sald.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(r.roznica)} zł"))
+            self._tabela_sald.setItem(w, 2, QTableWidgetItem(r.roznica_tekst))
         if rozjazdy:
             self._etykieta_sald.setText("\n\n".join(r.opis for r in rozjazdy))
         else:
@@ -1353,6 +1363,7 @@ class EkranBank(QWidget):
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
+        self._przycisk_zaliczka.setEnabled(not zajety)
         self._przycisk_import_csv.setEnabled(not zajety)
         self._przycisk_import_mt940.setEnabled(not zajety)
         self._przycisk_dodaj_regule.setEnabled(not zajety)
@@ -1487,6 +1498,39 @@ class EkranBank(QWidget):
             _POL_DOMKNIJ,
             polecenia.domknij_rozrachunki_z_wyciagu,
             opis="Domknięcie rozrachunków po dopasowaniu bankowym.",
+        )
+
+    def _zaliczka_z_wyciagu(self) -> None:
+        """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu: ta sama usługa co
+        `ksiegi rozrachunki zaliczka-z-wyciagu` i strona. Pozycja zwrotu nie ma dopasowania
+        bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost."""
+        pozycja, ok = QInputDialog.getInt(
+            self, "Zwrot albo dopłata zaliczki", "Id pozycji wyciągu (kwota ujemna to zwrot):", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        faktura, ok = QInputDialog.getInt(
+            self, "Zwrot albo dopłata zaliczki", "Id faktury zaliczkowej ZAL albo jej korekty:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZALICZKA,
+            polecenia.ksieguj_ruch_zaliczki_z_wyciagu,
+            opis=f"Zwrot albo dopłata zaliczki: pozycja wyciągu #{pozycja}, faktura #{faktura}.",
+            pozycja_id=pozycja,
+            faktura_id=faktura,
+        )
+
+    def _pokaz_wynik_zaliczki(self, wynik) -> None:
+        rodzaj = "zwrot nadpłaty" if wynik.rodzaj == "zwrot" else "dopłata"
+        QMessageBox.information(
+            self,
+            "Zwrot albo dopłata zaliczki",
+            f"Pozycja #{wynik.pozycja_id}: {rodzaj} {wynik.kwota} zł na zaliczkę #{wynik.faktura_id}, "
+            f"dekret {wynik.dekret_id}.",
         )
 
     def _pokaz_wynik_domkniecia(self, wynik: WynikDomkniecia) -> None:

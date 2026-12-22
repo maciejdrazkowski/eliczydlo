@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.podatki.momenty import (
     data_obowiazku_vat,
     data_przychodu_pit,
+    dzien_przychodu_faktury,
     dzien_w_polsce,
     obowiazek_wdt,
     okres_miesieczny,
@@ -196,3 +197,73 @@ def test_obowiazek_vat_budowlany_z_soboty_terminu_przechodzi_na_poniedzialek():
     wynik = data_obowiazku_vat(date(2026, 9, 10), date(2026, 12, 15), usluga_budowlana=True)
     assert wynik == date(2026, 10, 12)
     assert okres_miesieczny(wynik) == "2026-10"
+
+
+# C075#3: usługa z art. 19a ust. 5 pkt 4 (najem). Obowiązek z wystawienia faktury, a przy spóźnieniu
+# z upływem terminu płatności (ust. 7); zaliczka go nie rodzi (ust. 8 pkt 2).
+
+
+def test_najem_wystawiony_przed_sprzedaza_daje_obowiazek_z_wystawienia():
+    """Najem: sprzedaż 31.10.2026, wystawiona 28.09.2026, termin płatności 30.10.2026. Obowiązek
+    wypada z wystawieniem, czyli 28.09 (wrzesień), a nie z datą sprzedaży 31.10. Bez poprawki
+    funkcja nie zna argumentu i wynik to 31.10."""
+    wynik = data_obowiazku_vat(
+        date(2026, 10, 31),
+        date(2026, 9, 28),
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=True,
+        termin_platnosci=date(2026, 10, 30),
+    )
+    assert wynik == date(2026, 9, 28)
+
+
+def test_najem_spozniony_daje_obowiazek_z_terminem_platnosci():
+    """Najem wystawiony 05.11.2026 po terminie płatności 30.10.2026: ust. 7 przesuwa obowiązek
+    na 30.10 (październik), a nie na 05.11."""
+    wynik = data_obowiazku_vat(
+        date(2026, 10, 31),
+        date(2026, 11, 5),
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=True,
+        termin_platnosci=date(2026, 10, 30),
+    )
+    assert wynik == date(2026, 10, 30)
+
+
+def test_zaliczka_nie_rodzi_obowiazku_dla_najmu():
+    """Zapłata 01.09.2026 przed wykonaniem 31.10.2026 nie wyznacza obowiązku przy usłudze z pkt 4
+    (ust. 8 pkt 2). Obowiązek zostaje z wystawienia 28.09, a nie z zaliczki 01.09."""
+    wynik = data_obowiazku_vat(
+        date(2026, 10, 31),
+        date(2026, 9, 28),
+        usluga_budowlana=False,
+        data_zaplaty=date(2026, 9, 1),
+        usluga_art19a_5pkt4=True,
+        termin_platnosci=date(2026, 10, 30),
+    )
+    assert wynik == date(2026, 9, 28)
+
+
+def test_najem_bez_terminu_platnosci_jest_odmowa():
+    """Bez terminu płatności nie ma daty z ust. 7, więc funkcja odmawia zamiast zgadywać."""
+    with pytest.raises(ValueError):
+        data_obowiazku_vat(
+            date(2026, 10, 31), date(2026, 9, 28), usluga_budowlana=False, usluga_art19a_5pkt4=True
+        )
+
+
+# C075#4: usługa okresowa (art. 14 ust. 1e PIT). Przychód na ostatni dzień okresu, czyli data sprzedaży.
+
+
+def test_czynsz_okresowy_wystawiony_wczesniej_jest_przychodem_w_koncu_okresu():
+    """Czynsz za październik: faktura 28.09.2026, data sprzedaży 31.10.2026 (koniec okresu). Przychód
+    to 31.10 (październik), a nie 28.09 (wrzesień). Bez poprawki wynik to 28.09."""
+    wynik = data_przychodu_pit(date(2026, 10, 31), date(2026, 9, 28), okresowa=True)
+    assert wynik == date(2026, 10, 31)
+    assert okres_miesieczny(wynik) == "2026-10"
+
+
+def test_okresowa_bez_daty_sprzedazy_nie_zgaduje_dnia():
+    """Bez daty sprzedaży nie ma końca okresu; funkcja odmawia zamiast brać datę wystawienia."""
+    with pytest.raises(ValueError):
+        dzien_przychodu_faktury(None, date(2026, 9, 28), okresowa=True)

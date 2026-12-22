@@ -995,6 +995,7 @@ def test_zbycie_z_faktury_wybranej_z_listy_wylacza_przychod_i_koszt_z_podstawy(c
     # Podstawa = 20 000,00 + 50 000,00 − 50 000,00 − (40 000,00 − 40 000,00) = 20 000,00, czyli
     # 4,9 % = 980,00 zł. Bez wskazania faktury przychód 0 zostawiał podstawę 70 000,00.
     _przychod(conn, "2026-09", date(2026, 9, 10), "20000", "Usługi wrześniowe")
+    _faktura(conn, 7, data_wystawienia="2026-09-20", data_sprzedazy="2026-09-20")
     faktura = _sprzedaz_z_faktury(conn, date(2026, 9, 20), "50000", 7)
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
@@ -1063,6 +1064,9 @@ def test_odplatne_zbycie_bez_kwoty_i_bez_faktury_odmawia(conn: sqlite3.Connectio
 def test_lista_wpisow_zbycia_pomija_wylaczone_i_pokazuje_przychody_reczne(conn: sqlite3.Connection):
     # Ręczny przychód (bez faktury z programu) jest na liście, bo sprzedaż zaksięgowaną ręcznie
     # też trzeba wskazać, żeby nie zapisać jej drugi raz. Pełnie wyłączona faktura znika.
+    # Faktury sprzedaży z rejestru programu, na które wskazują wpisy KPiR (`zrodlo_id`).
+    _faktura(conn, 8, data_wystawienia="2026-09-02", data_sprzedazy="2026-09-02")
+    _faktura(conn, 9, data_wystawienia="2026-08-03", data_sprzedazy="2026-08-03")
     pelny = _sprzedaz_z_faktury(conn, date(2026, 9, 2), "20000", 8)
     czesc = _sprzedaz_z_faktury(conn, date(2026, 8, 3), "30000", 9)
     reczny = _przychod(conn, "2026-09", date(2026, 9, 5), "1000", "Sprzedaż prasy na umowę")

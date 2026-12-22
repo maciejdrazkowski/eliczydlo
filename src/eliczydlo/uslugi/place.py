@@ -33,6 +33,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona
 from eliczydlo.place import fep as place_fep
@@ -75,6 +76,7 @@ from eliczydlo.zus import kedu_platnika
 from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place.pfron import WplataPfron as WplataPfron
 from eliczydlo.place import zfss as place_zfss
+from eliczydlo.place import ekwiwalent as place_ekwiwalent
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
@@ -84,6 +86,7 @@ KANAL_DRA = "zus_dra"
 #: warstwy obowiązków płatnika zacznie importować ten pakiet i import
 #: w drugą stronę zrobiłby pętlę.
 RODZAJ_DRA = "ZUS DRA"
+_OKRES_MIESIECZNY_DRA = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 #: Stan złożenia, po którym okres NIE jest rozliczony: ZUS odrzucił DRA.
 STAN_ODRZUCONE = "odrzucone"
@@ -131,21 +134,27 @@ def _nachodzi(od: date, do: date | None, pierwszy: date, ostatni: date) -> bool:
 
 
 def _okresy_dra_nachodzace(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
-    """Okresy rozliczone w DRA, które przedział nachodzi, od najwcześniejszego.
+    """Miesiące rozliczone w DRA, które przedział nachodzi, od najwcześniejszego.
 
-    Okres rozliczony to okres ze złożeniem DRA, którego stan nie jest `odrzucone`."""
-    okresy = sorted(
-        {
-            z.okres
-            for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
-            if z.okres and z.status != STAN_ODRZUCONE
-        }
-    )
+    DRA z okresem `RRRR-MM` niesie osoby i stopę z list wypłaconych w tym miesiącu, czyli zwykle z miesiąca
+    poprzedniego. Dotknięte są więc sam okres DRA i miesiące należności zatwierdzonych list wypłaconych w
+    okresach ze złożoną DRA. Złożenie to wpis z kanału `zus_dra` złożony i nieodrzucony."""
+    # Wpis z okresem spoza RRRR-MM (np. rok) nie ma miesiąca do granic, więc zostaje poza filtrem.
+    okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    dotkniete = set(okresy_dra)
+    if okresy_dra:
+        for lista in lista_plac.lista_list(conn):
+            if lista.status == STATUS_ZATWIERDZONA and lista.data_wyplaty.strftime("%Y-%m") in okresy_dra:
+                dotkniete.add(lista.miesiac_naleznosci)
     nachodzace: list[str] = []
-    for okres in okresy:
-        pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
+    for miesiac in sorted(dotkniete):
+        pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac)
         if _nachodzi(*przedzial, pierwszy, ostatni):
-            nachodzace.append(okres)
+            nachodzace.append(miesiac)
     return nachodzace
 
 
@@ -1883,11 +1892,19 @@ def _sprawdz_zbieg(umowa: UmowaPlacowa, podstawa_etatu: Decimal | None, pierwszy
 
 
 def _sprawdz_stawke_godzinowa(
-    umowa: UmowaPlacowa, brutto: Decimal, godziny: Decimal | None, pierwszy: date
+    umowa: UmowaPlacowa,
+    brutto: Decimal,
+    godziny: Decimal | None,
+    pierwszy: date,
+    *,
+    zasilek_platnika: Decimal,
 ) -> None:
     """Art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu za pracę: wynagrodzenie za każdą godzinę
     zlecenia nie może być niższe od minimalnej stawki godzinowej. Program porównuje brutto z
-    liczbą godzin wpisaną do pozycji, bo bez godzin nie ma czego porównać."""
+    liczbą godzin wpisaną do pozycji, bo bez godzin nie ma czego porównywać. Pozycja z samym zasiłkiem
+    płatnika (brutto 0) nie ma wynagrodzenia za pracę, więc stawki nie ma czego sprawdzać i godziny nie są potrzebne."""
+    if brutto == 0 and zasilek_platnika > 0 and umowa.rodzaj == "umowa_zlecenia":
+        return
     if umowa.rodzaj != "umowa_zlecenia":
         if godziny is not None:
             raise NieprawidloweDaneError(
@@ -1988,6 +2005,39 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
+def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> bool:
+    """Czy ta lista niesie wpłaty PPK za umowę. Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia
+    roku cyklu (art. 23 ust. 6 ustawy o PPK), chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat
+    (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat w tym oknie wymaga wniosku złożonego do końca lutego
+    (ust. 9), a program wniosku nie zapisuje, więc nie zgaduje i odmawia."""
+    if umowa.ppk == "uczestniczy":
+        return True
+    if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
+        return False
+    wznowienie = kartoteka.wznowienie_wplat_ppk(umowa.ppk_rezygnacja)
+    if data_wyplaty < wznowienie:
+        return False
+    koniec_okna = wznowienie - timedelta(days=1)
+
+    def ukonczyl_w_oknie(lata: int) -> bool:
+        return obliczenia.wiek_na_dzien(urodzenie, koniec_okna) >= lata > obliczenia.wiek_na_dzien(
+            urodzenie, umowa.ppk_rezygnacja
+        )
+
+    if ukonczyl_w_oknie(70):
+        return False
+    if ukonczyl_w_oknie(55):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id}: uczestnik PPK ukończył 55 lat po rezygnacji z {umowa.ppk_rezygnacja:%d.%m.%Y}, "
+            f"a wpłaty wracają od {wznowienie:%d.%m.%Y}. Przy takim wieku wpłaty idą tylko na wniosek złożony "
+            "do końca lutego (art. 23 ust. 9 ustawy o PPK), a program nie zapisuje wniosku. Gdy wniosek jest, "
+            "zmień umowę na uczestnictwo PPK (skoryguj, ppk uczestniczy, bez daty rezygnacji). Gdy wniosku nie "
+            "ma, nie dopisuj tej umowy do listy z wypłatą od tego miesiąca.",
+            kod="place.ppk",
+        )
+    return True
+
+
 def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
     """Minimum za okres razy wymiar etatu umowy o pracę (art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu).
     Brak wymiaru to odmowa z prośbą o uzupełnienie: program nie zakłada pełnego etatu."""
@@ -2046,14 +2096,15 @@ def _licz_pozycje(
         )
     _sprawdz_dni_przepracowane(umowa, dni_przepracowane, pierwszy, ostatni)
     _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
-    _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy)
+    _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy, zasilek_platnika=zasilek_platnika)
 
     stopa: Decimal | None = None
     if "wypadkowe" in umowa.zakres:
-        # Stopa na cały miesiąc należności: do dziewięciu ubezpieczonych z rozporządzenia, od
-        # dziesięciu z kartoteki (art. 28 ust. 1 i 2 ustawy wypadkowej). Brak stopy to odmowa.
+        # Stopa za miesiąc wypłaty, czyli okres DRA, w którym składki idą (tak jak stopa właściciela JDG):
+        # do dziewięciu ubezpieczonych z rozporządzenia, od dziesięciu z kartoteki (art. 28 ust. 1 i 2 ustawy
+        # wypadkowej). Brak stopy to odmowa.
         stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
-            conn, pierwszy, dolicz_wlasciciela=dolicz_wlasciciela
+            conn, data_wyplaty.replace(day=1), dolicz_wlasciciela=dolicz_wlasciciela
         )
 
     if wynagrodzenie_chorobowe > brutto:
@@ -2064,10 +2115,19 @@ def _licz_pozycje(
             kod="place.nieobecnosci",
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
-    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do dni przepracowanych;
-    # za pełny miesiąc to całe minimum. Podstawę FP porównuje się z tym samym progiem.
+    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do godzin wymiaru z dat zatrudnienia
+    # (§ 12 ust. 2 rozporządzenia z 29.05.1996), a nie do dni kalendarzowych; za pełny miesiąc to całe minimum.
+    # Podstawę FP porównuje się z tym samym progiem.
+    godziny_okresu = None
+    if dni_przepracowane is not None:
+        godziny_okresu = place_ekwiwalent.godziny_wymiaru_w_okresie(
+            max(pierwszy, umowa.obowiazuje_od),
+            ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do),
+        )
     minimum = obliczenia.minimalne_za_okres(
-        stawki.minimalne_wynagrodzenie, dni_przepracowane, ostatni.day
+        stawki.minimalne_wynagrodzenie,
+        godziny_okresu=godziny_okresu,
+        godziny_miesiaca=place_ekwiwalent.godziny_wymiaru_w_okresie(pierwszy, ostatni),
     )
     # Próg FP porównuje podstawę „w przeliczeniu na okres miesiąca” (art. 259 ust. 1 ustawy o rynku pracy
     # i służbach zatrudnienia). Za każdy dzień choroby wynagrodzenie miesięczne maleje o 1/30, więc próg też:
@@ -2135,6 +2195,7 @@ def _licz_pozycje(
     podstawa_zatw, dochod_zatw = _narastajaco(conn, umowa, rok_wyplaty=data_wyplaty.year)
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    ppk_uczestniczy = _ppk_uczestniczy_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
@@ -2173,7 +2234,7 @@ def _licz_pozycje(
             brutto=przychod,
             wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
             zakres=umowa.zakres,
-            ppk_uczestniczy=umowa.ppk == "uczestniczy",
+            ppk_uczestniczy=ppk_uczestniczy,
         )
     )
     if (ryczalt or nierezydent) and przychod_ppk:
@@ -2306,7 +2367,7 @@ def _licz_pozycje(
             zwolniony_zasilek_152_154=zasilek_zw_152,
             ryczalt=ryczalt,
             ryczalt_nierezydent=nierezydent,
-            ppk_uczestniczy=umowa.ppk == "uczestniczy",
+            ppk_uczestniczy=ppk_uczestniczy,
             ppk_przychod=przychod_ppk,
             natura=natura,
             autorskie=autorskie,
@@ -4456,6 +4517,36 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
         )
 
 
+def _sprawdz_dwie_umowy_przez_prog(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy], prog_skali: Decimal
+) -> None:
+    """Dwie umowy jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
+    list, więc druga umowa nie widzi dochodu pierwszej. Gdy dopiero suma obu pozycji przekracza próg, obie mają
+    złą zaliczkę, a zatwierdzenie jej nie przelicza. Gdy próg już był przekroczony albo nie jest przekroczony, błędu nie ma.
+    Odmowa z drogą wyjścia: druga umowa idzie na następną listę po zatwierdzeniu pierwszej."""
+    umowy: dict[int, set[int]] = {}
+    podstawy: dict[int, Decimal] = {}
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        umowy.setdefault(umowa.ubezpieczony_id, set()).add(umowa.id)
+        podstawy[umowa.ubezpieczony_id] = podstawy.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_pit
+    for ubezpieczony_id, zbior in umowy.items():
+        if len(zbior) < 2:
+            continue
+        zatwierdzony = lista_plac.dochod_pit_narastajaco_osoby(conn, ubezpieczony_id, rok=lista.data_wyplaty.year)
+        if zatwierdzony < prog_skali < zatwierdzony + podstawy[ubezpieczony_id]:
+            raise NieprawidloweDaneError(
+                f"Osoba ma na tej liście pozycje z {len(zbior)} umów. Próg skali (art. 27 ust. 1 ustawy o PIT) "
+                f"przekracza się dopiero łącznie: zatwierdzony dochód {zatwierdzony} zł, pozycje tej listy "
+                f"{podstawy[ubezpieczony_id]} zł, próg {prog_skali} zł. Każda pozycja liczyła zaliczkę bez drugiej, "
+                "więc lista się nie zatwierdzi. Zatwierdź najpierw listę z jedną z umów, a drugą dopisz na nowej "
+                "liście po tym zatwierdzeniu: pozycji dodanej wcześniej program nie przelicza.",
+                kod="place.prog",
+            )
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4592,6 +4683,7 @@ def zatwierdz_liste_plac(
                 "wcześniejszą listę, a potem dodaj pozycje tej listy ponownie.",
                 kod="place.zwolnienie",
             )
+    _sprawdz_dwie_umowy_przez_prog(conn, lista, pozycje, stawki.prog_skali)
 
     with operacja(conn, kontekst), transakcja(conn):
         for pozycja in pozycje:
@@ -4806,12 +4898,17 @@ def _zaksieguj_wpis_kpir(
     )
 
 
-def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
+def _pozycje_dekretu(
+    pozycje: list[PozycjaListy], konto_emerytalne: str | None = None
+) -> list[PozycjaDekretu]:
     """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
     Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
-    platnik = _suma(pozycje, lambda p: p.emerytalne_platnika + p.rentowe_platnika)
+    # Składka emerytalna płatnika idzie na analitykę z polityki (wiersz „w tym: emerytalne”); bez niej
+    # na 405, a sprawozdanie odmawia, gdy ma tam kwotę bez analityki.
+    emerytalne = _suma(pozycje, lambda p: p.emerytalne_platnika)
+    platnik = emerytalne + _suma(pozycje, lambda p: p.rentowe_platnika)
     platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp + p.fep)
     spoleczne = _suma(
         pozycje,
@@ -4822,7 +4919,8 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
     ppk_razem = ppk_pracodawcy + _suma(pozycje, lambda p: p.ppk_uczestnika)
     kwoty: list[tuple[str, Strona, Decimal, str]] = [
         (KONTO_WYNAGRODZENIA, "Wn", _suma(pozycje, lambda p: p.brutto), "wynagrodzenia brutto"),
-        (KONTO_SKLADKI_PLATNIKA, "Wn", platnik, "składki płatnika"),
+        (konto_emerytalne or KONTO_SKLADKI_PLATNIKA, "Wn", emerytalne, "składka emerytalna płatnika"),
+        (KONTO_SKLADKI_PLATNIKA, "Wn", platnik - emerytalne, "składki płatnika bez emerytalnej"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", ppk_pracodawcy, "wpłaty PPK pracodawcy"),
         (KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI, "Ma", _suma(pozycje, lambda p: p.netto), "netto do wypłaty"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Ma", zus, "składki ZUS i zdrowotna"),
@@ -4943,7 +5041,11 @@ def zaksieguj_liste_plac(
 
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         _odmow_gdy_zamkniety(cfg, conn, lista.miesiac_naleznosci, lista_id)
-        dekret = _pozycje_dekretu(pozycje)
+        # Bez polityki na ten dzień lista księguje się jak dotychczas (składka na 405); odmowę da sprawozdanie.
+        polityka_dnia = ksiegi_polityka.obowiazujaca_lub_brak(conn, ostatni)
+        dekret = _pozycje_dekretu(
+            pozycje, konto_emerytalne=None if polityka_dnia is None else polityka_dnia.konto_emerytalne
+        )
         with operacja(conn, kontekst), transakcja(conn):
             dekret_id = ksiegi_dziennik.zaksieguj(
                 conn,
@@ -6297,13 +6399,18 @@ def zapisz_wniosek_pit11(
     rok: int,
     pesel: str,
     data_wniosku: date,
+    dzisiaj: date | None = None,
 ) -> date:
     """Wpis wniosku pracownika o PIT-11 za `rok` (art. 39 ust. 2 ustawy o PIT). Zwraca termin:
     14 dni od daty wniosku, dzień w dzień (`terminarz.model.pit11_na_wniosek`).
 
     Odmowa, gdy osoby nie ma w kartotece, nie ma jej zatwierdzonej wypłaty w `rok` (nie ma
     czego wykazać), informacja za ten rok już wyszła albo wniosek za ten rok jest. Program
-    nie sprawdza, czy pobór zaliczek rzeczywiście ustal w ciągu roku: to ocenia płatnik."""
+    nie sprawdza, czy pobór zaliczek rzeczywiście ustał w ciągu roku: to ocenia płatnik.
+
+    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś) albo po końcu `rok`:
+    art. 39 ust. 2 dotyczy ustania poboru w ciągu roku, a informację za rok po jego końcu wydaje się
+    w terminach z art. 42g ust. 1."""
     osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
     if osoba is None:
         raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
@@ -6323,6 +6430,20 @@ def zapisz_wniosek_pit11(
         raise NieprawidloweDaneError(
             f"Wniosek o PIT-11 za {rok} r. dla tej osoby już jest (z {wczesniej.strftime('%d.%m.%Y')}).",
             kod="place.pit11",
+        )
+    dzisiaj_wniosku = dzisiaj or date.today()
+    if data_wniosku > dzisiaj_wniosku:
+        raise NieprawidloweDaneError(
+            f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} jest z przyszłości. Wpisz datę, w której podatnik go złożył.",
+            kod="place.pit11_data",
+        )
+    if data_wniosku.year > rok:
+        raise NieprawidloweDaneError(
+            f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} przychodzi po końcu {rok} r. Termin 14 dni z art. 39 ust. 2 "
+            "ustawy o PIT dotyczy ustania poboru zaliczek w ciągu roku, więc nie wyznacza terminu za ten rok. "
+            f"Informację za {rok} r. wydaje się w terminach z art. 42g ust. 1: urzędowi do końca stycznia "
+            f"{rok + 1} r., podatnikowi do końca lutego {rok + 1} r.",
+            kod="place.pit11_po_roku",
         )
     with operacja(conn, kontekst), transakcja(conn):
         place_pit11.zapisz_wniosek(conn, rok, ubezpieczony_id, data_wniosku)
@@ -6928,31 +7049,40 @@ class ZestawienieZfss:
     #: `None`, gdy żaden miesiąc roku jeszcze się nie zaczął: przeciętnej nie ma z czego policzyć.
     etaty_przecietne: Decimal | None
     odpis: place_zfss.Odpis
+    #: Rok jeszcze trwa: miesiące od bieżącego liczą się z planu (stan etatów na dzień obliczeń), a kwotę trzeba
+    #: skorygować do faktycznej przeciętnej w końcu roku (§ 1 i § 3 ust. 1 rozporządzenia MPiPS z 9.03.2009).
+    planowana: bool = False
 
 
 def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> ZestawienieZfss:
-    """Odpis na ZFŚS za `rok`: obowiązek z etatów na 1 stycznia, przeciętna liczba etatów z miesięcy,
-    które już się zaczęły (średnia z etatów na pierwszy dzień każdego miesiąca), kwoty rat.
-    Brak obwieszczenia GUS dla roku poprzedniego to wyjątek z rejestru, nie zero."""
+    """Odpis na ZFŚS za `rok`: obowiązek z etatów na 1 stycznia, przeciętna liczba etatów i kwoty rat.
+
+    Przeciętna to suma przeciętnych liczb etatów z 12 miesięcy podzielona przez 12 (§ 3 ust. 1 rozporządzenia
+    MPiPS z 9.03.2009, Dz.U. 2009 nr 43 poz. 349). Miesiąc zakończony wchodzi z faktycznym stanem dni tego miesiąca,
+    bieżący i przyszłe z planu: stanu etatów na dzień obliczeń. Brak obwieszczenia GUS dla roku poprzedniego to
+    wyjątek z rejestru, nie zero."""
     styczen = date(rok, 1, 1)
     etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
     obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
     dobrowolny = kartoteka.zfss_dobrowolny(conn)
-    miesiace = [date(rok, m, 1) for m in range(1, 13) if date(rok, m, 1) <= dzisiaj]
-    przecietne: Decimal | None = None
-    if miesiace:
-        suma = sum(
-            (kartoteka.etaty_w_okresie(conn, d, d) for d in miesiace), Decimal("0")
-        )
-        przecietne = suma / len(miesiace)
-    if przecietne is None:
+    if styczen > dzisiaj:
         odpis = place_zfss.bez_odpisu(
             rok,
             Decimal("0"),
             f"rok {rok} jeszcze się nie zaczął, przeciętna liczba etatów nie ma z czego powstać",
         )
         return ZestawienieZfss(rok, etaty_1, None, odpis)
+    plan = kartoteka.etaty_w_okresie(conn, dzisiaj, dzisiaj)
+    suma = Decimal("0")
+    for miesiac in range(1, 13):
+        pierwszy, ostatni = kartoteka.granice_miesiaca(f"{rok:04d}-{miesiac:02d}")
+        if ostatni < dzisiaj:
+            suma += kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
+        else:
+            suma += plan
+    przecietne = suma / 12
+    planowana = date(rok, 12, 31) >= dzisiaj
     odpis = place_zfss.odpis(
         rok=rok, etaty_przecietne=przecietne, obowiazkowy=obowiazkowy, dobrowolny=dobrowolny
     )
-    return ZestawienieZfss(rok, etaty_1, przecietne, odpis)
+    return ZestawienieZfss(rok, etaty_1, przecietne, odpis, planowana=planowana)

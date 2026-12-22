@@ -23,7 +23,15 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil, wplaty
+from eliczydlo.podatki import (
+    pit36_dane,
+    pit36_ulgi,
+    pit36_xml,
+    pit36l_xml,
+    profil as podatki_profil,
+    wplaty,
+    zaliczki_sposob,
+)
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
@@ -151,9 +159,15 @@ def _malzonek(
 _BEZ_ULG = pit36_ulgi.UlgiZeznania(dzieci=(), ikze=(), darowizny=(), internet=None)
 
 
-def _xml(conn: sqlite3.Connection, malzonek: pit36_xml.DaneMalzonkaP36 | None) -> bytes:
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=_BEZ_ULG)
+def _xml(
+    conn: sqlite3.Connection,
+    malzonek: pit36_xml.DaneMalzonkaP36 | None,
+    od_dzialalnosci: date | None = None,
+) -> bytes:
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK, od_dzialalnosci=od_dzialalnosci)
+    obl = pit36_xml.wylicz(
+        conn, ROK, zaliczki, malzonek=malzonek, ulgi=_BEZ_ULG, od_dzialalnosci=od_dzialalnosci
+    )
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -225,7 +239,7 @@ def test_zwrot_z_ulgi_na_dzieci_wykazuje_p_414_i_p_416(conn: sqlite3.Connection)
     _wplac_zdrowotna(conn, ROK, "100.00")
     ulgi = pit36_ulgi.UlgiZeznania(dzieci=(_dziecko(),), ikze=(), darowizny=(), internet=None)
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi, stan_cywilny=pit36_xml.STAN_INNY)
     xml = pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert _pozycja(xml, "P_414") == "1200.00"
@@ -417,8 +431,11 @@ def _xml_z_ulgami(
     malzonek: pit36_xml.DaneMalzonkaP36 | None,
     ulgi: pit36_ulgi.UlgiZeznania,
 ) -> bytes:
+    # Stan cywilny do progu ulgi program nie zgaduje, więc test podaje go wprost: ze wpisanym małżonkiem
+    # `malzenstwo_caly_rok`, bez niego `inny`. Te same warunki sprawdza `wylicz`.
+    stan = pit36_xml.STAN_MALZENSTWO if malzonek is not None else pit36_xml.STAN_INNY
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi, stan_cywilny=stan)
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -1100,8 +1117,9 @@ def test_kwartalne_zaliczki_podatnika_daja_p_52(conn: sqlite3.Connection):
     # Art. 44 ust. 3g: podatnik wybrał kwartalny sposób. Przed poprawką zeznanie nie mówiło o tym nic.
     # Dochód 50 000 zł bez małżonka: P_52 = 1, a P_54 (uproszczony) nie występuje.
     _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="kwartalne")
+    # Pierwszy rok działalności: kwartalne przysługują bez progu małego podatnika (art. 44 ust. 3h).
 
-    xml = _xml(conn, None)
+    xml = _xml(conn, None, od_dzialalnosci=date(ROK, 1, 1))
 
     assert _pozycja(xml, "P_52") == "1"
     _brak_pozycji(xml, "P_54")
@@ -1110,8 +1128,11 @@ def test_kwartalne_zaliczki_podatnika_daja_p_52(conn: sqlite3.Connection):
 def test_uproszczone_zaliczki_podatnika_daja_p_54(conn: sqlite3.Connection):
     # Art. 44 ust. 6b: wpłacanie w formie uproszczonej to P_54, a P_52 wtedy nie występuje.
     _rok_z_przychodem(conn, "50000.00", zaliczki_sposob="uproszczone")
+    # Działalność od 2020: uproszczone nie przysługują temu, kto zaczął w roku poprzednim albo w tym (art. 44 ust. 6e).
+    # Podstawa to dochód z zeznania za poprzedni rok: 50 000 zł ponad próg 30 000 zł (art. 44 ust. 6b pkt 1).
+    zaliczki_sposob.zapisz_podstawe(conn, rok=ROK, dochod_r1=Decimal("50000"), dochod_r2=None)
 
-    xml = _xml(conn, None)
+    xml = _xml(conn, None, od_dzialalnosci=date(2020, 1, 1))
 
     assert _pozycja(xml, "P_54") == "1"
     _brak_pozycji(xml, "P_52")

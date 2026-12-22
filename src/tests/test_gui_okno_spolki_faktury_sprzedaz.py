@@ -73,7 +73,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 ROK = 2027
 _START = date(ROK, 1, 1)
@@ -102,6 +102,9 @@ def spolka(tmp_path: Path, _rejestr_podmiotow_pod_tmp) -> Path:
         forma_prawna="sp_zoo",
     )
     plik = wynik.plik_config
+    # Podmiot ze szablonu ma puste pola do uzupełnienia (m.in. status VAT); okno odmawia ich odczytu, więc
+    # test zaczyna od podmiotu gotowego do pracy, jak pozostałe testy okien.
+    uzupelnij_braki_konfiguracji(plik, koniec_roku_obrotowego=_KONIEC.isoformat())
     assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
                  "--nazwa", str(ROK), "--od", _START.isoformat(),
                  "--do", _KONIEC.isoformat()]) == 0

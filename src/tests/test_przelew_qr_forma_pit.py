@@ -24,7 +24,7 @@ from tests.test_przelew_qr import DZISIAJ, MIKRORACHUNEK, OKRES, _config
 TYTUL_ZA_SIERPIEN = "{symbol} 26M08 / NIP " + NIP_TESTOWY
 
 
-def _zasiej_forme(conn, forma: str) -> None:
+def _zasiej_forme(conn, forma: str, **nadpisz) -> None:
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 7, 14),
@@ -34,6 +34,7 @@ def _zasiej_forme(conn, forma: str) -> None:
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        **nadpisz,
     )
 
 
@@ -139,6 +140,26 @@ def test_pozycja_platnosci_ma_ten_sam_tytul_co_kod_qr(tmp_path, monkeypatch, for
         pit = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES, dzisiaj=DZISIAJ).pozycje[0]
         assert pit.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
         assert pit.tytul_przelewu == TYTUL_ZA_SIERPIEN.format(symbol=symbol)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(("forma", "symbol"), [("liniowy", "PPL"), ("skala", "PIT")])
+def test_kwartalna_zaliczka_pit_niesie_tytul_za_kwartal_w_kroku_6_i_w_kodzie(tmp_path, monkeypatch, forma, symbol):
+    """Zaliczka kwartalna jest płatna za wrzesień (koniec III kwartału), więc tytuł ma okres `26K03`, a nie
+    miesięczny `26M09`. Krok 6 i kod QR biorą tytuł z jednej funkcji (`uslugi.podatki.tytul_zaliczki_pit`)."""
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, forma, zaliczki_sposob="kwartalne")
+        _podmien_wynik_zaliczki(monkeypatch)
+        pit = next(
+            p
+            for p in uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)).pozycje
+            if p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+        )
+        oczekiwany = f"{symbol} 26K03 / NIP " + NIP_TESTOWY
+        assert pit.tytul_przelewu == oczekiwany
+        assert uslugi_przelew_qr._tytul_kodu(cfg, conn, "2026-09", wplaty.RODZAJ_ZALICZKA_PIT, symbol) == oczekiwany
     finally:
         conn.close()
 
