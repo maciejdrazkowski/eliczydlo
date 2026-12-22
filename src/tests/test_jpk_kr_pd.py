@@ -9,6 +9,7 @@ czyta z niego te same liczby, które go zbudowały.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -852,6 +853,90 @@ def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkey
 
     assert rpd["K_2"] == 50000 and rpd["K_8"] == 12300
     assert [o.split(" ")[0] for o in ostrzezenia] == ["K_2", "K_8"]
+
+
+_KOLUMNY_DEKRETU: dict[str, object] = {
+    "dekret_id": 1, "numer": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
+    "dekret_opis": "Zapłata od odbiorcy", "dokument_id": None, "typ_dowodu": None,
+    "dok_rodzaj": None, "numer_dokumentu": None, "data_dokumentu": None, "nr_ksef": None,
+    "kontrahent_nip": None, "zrodlo": None, "wyciag_id": None, "wyciagi_n": 0,
+    "wyciag_nr_ref": None, "wyciag_data": None,
+    "fs_kod_kraju": None, "fs_rodzaj_id": None, "fs_status": None, "fs_offline_przypadek": None,
+    "lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "zapis_opis": None,
+}
+
+
+def _wiersze_dekretu(*zapisy: dict[str, object], **wspolne: object) -> list[sqlite3.Row]:
+    """Wiersze zapytania `_dzienniki` z literałów (`SELECT ? AS kolumna`), bez bazy społki.
+    `_dekret_kr` czyta wiersze po nazwach kolumn, więc test podaje dokładnie to, co zwróciłoby zapytanie."""
+    polaczenie = sqlite3.connect(":memory:")
+    polaczenie.row_factory = sqlite3.Row
+    try:
+        wiersze: list[sqlite3.Row] = []
+        for zapis in zapisy:
+            kolumny = {**_KOLUMNY_DEKRETU, **wspolne, **zapis}
+            nazwy = ", ".join(f"? AS {nazwa}" for nazwa in kolumny)
+            wiersze.append(polaczenie.execute(f"SELECT {nazwy}", tuple(kolumny.values())).fetchone())
+        return wiersze
+    finally:
+        polaczenie.close()
+
+
+def _dekret(wiersze: list[sqlite3.Row]) -> kr_pd.DekretKr:
+    return kr_pd._dekret_kr(wiersze[0], wiersze, int(wiersze[0]["numer"]), date(2026, 3, 12))
+
+
+def _zaplata_z_wyciagu(**pozycja: object) -> list[sqlite3.Row]:
+    """Zapłata 123,00 zł = 12300 gr: Wn 130 (bank) i Ma 200 (rozrachunek). Z zapisem Ma wiąże się
+    pozycja wyciągu nr 7 z numerem referencyjnym REF-0042 i datą waluty 13.03.2026, a operacja jest 12.03.2026."""
+    return _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300},
+        {
+            "lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+            "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "REF-0042", "wyciag_data": "2026-03-13",
+            **pozycja,
+        },
+    )
+
+
+def test_zaplata_z_wyciagu_ma_numer_referencyjny_banku_a_nie_dw():
+    # C030#2: dowód zapłaty z wyciągu to wyciąg, nie „DW-17”. D_7 idzie z daty waluty pozycji (13.03).
+    dekret = _dekret(_zaplata_z_wyciagu())
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("REF-0042", "Wyciąg bankowy", date(2026, 3, 13))
+    assert dekret.d_6 == date(2026, 3, 12)
+    assert dekret.d_11_grosze == 12300
+
+
+def test_zaplata_z_wyciagu_bez_numeru_referencyjnego_odmawia():
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref=None))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+
+
+def test_zaplata_wiazaca_wiele_pozycji_wyciagu_odmawia():
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciagi_n=2))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_wyciagow_wiele"
+
+
+def test_dekret_z_zewnetrznym_typem_dowodu_bez_numeru_odmawia_zamiast_dw():
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "typ_dowodu": "zewnetrzny_obcy"},
+        {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "typ_dowodu": "zewnetrzny_obcy"},
+    )
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(wiersze)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_dowod_bez_numeru"
+
+
+def test_dekret_bez_dokumentu_i_bez_wyciagu_zostaje_dowodem_wewnetrznym():
+    # Amortyzacja, zamknięcie i różnica kursowa nie mają dokumentu ani pozycji wyciągu: DW jak dotad.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "400", "strona": "Wn", "kwota_grosze": 12300},
+        {"lp": 2, "konto_numer": "100", "strona": "Ma", "kwota_grosze": 12300},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("DW-17", "Dowód wewnętrzny", date(2026, 3, 12))
 
 
 def test_opisy_pol_rpd_sa_zgodne_z_xsd():

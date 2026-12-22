@@ -44,9 +44,10 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   z bazy idzie do D_10 jako „nr <numer>: <opis>”.
 * D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
 * D_3 i Kontrahent (T_1..T_3) to NIP kontrahenta z dokumentu źródłowego.
-* D_4, D_5, D_7 dla dekretu bez dokumentu: numer wewnętrzny „DW-<numer>”,
-  rodzaj „Dowód wewnętrzny” i data operacji (dekrety wewnętrzne bez
-  dokumentu źródłowego). Dekret z dokumentem wymaga numeru i daty dokumentu.
+* D_4, D_5, D_7 dla dekretu bez dokumentu: zapłata z wyciągu dostaje numer referencyjny banku,
+  rodzaj „Wyciąg bankowy” i datę waluty pozycji; pozostałe dekrety wewnętrzne numer „DW-<numer>”,
+  rodzaj „Dowód wewnętrzny” i datę operacji (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga
+  numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
   `wystawienie`, odmowa, gdy go brak. Dla `import` i `recznie` pomijany.
 * RPD: K_2 z przychodu niepodatkowego, K_4 z kosztu niestanowiącego
@@ -456,10 +457,20 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     wiersze = conn.execute(
         f"""
         SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
-               d.opis AS dekret_opis, d.dokument_id,
+               d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
-               z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis
+               z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis,
+               (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.zapis_id = z.id) AS wyciag_id,
+               (SELECT COUNT(DISTINCT rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.zapis_id = z.id) AS wyciagi_n,
+               (SELECT wp.nr_referencyjny_banku FROM wyciag_pozycja AS wp
+                 WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                                 WHERE rr.zapis_id = z.id)) AS wyciag_nr_ref,
+               (SELECT wp.data_waluty FROM wyciag_pozycja AS wp
+                 WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                                 WHERE rr.zapis_id = z.id)) AS wyciag_data
           FROM dekret AS d
           JOIN zapis AS z ON z.dekret_id = d.id
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
@@ -496,6 +507,43 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     return tuple(dzienniki)
 
 
+def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int) -> tuple[str, str, date]:
+    """D_4, D_5, D_7 dekretu bez dokumentu w kartotece.
+
+    Zapłata z wyciągu (dekret rozlicza rozrachunek przez pozycję wyciągu) ma dowód w wyciągu: numer
+    referencyjny banku, rodzaj „Wyciąg bankowy”, data waluty pozycji. Dowód wewnętrzny „DW-<numer>”
+    wpisujemy tylko dla dekretu bez wyciągu i bez zewnętrznego typu dowodu (amortyzacja, zamknięcie,
+    różnica kursowa). Dekret z zewnętrznym typem dowodu bez numeru odmawia, bo DW byłby wypełniaczem.
+    """
+    pozycje = {int(w["wyciag_id"]) for w in grupa if w["wyciag_id"] is not None}
+    if len(pozycje) > 1 or any(int(w["wyciagi_n"] or 0) > 1 for w in grupa):
+        raise _odmow(
+            f"Dekret nr {numer} rozlicza więcej niż jedną pozycję wyciągu, a dowód (D_4) jest jeden.",
+            "wyciagow_wiele",
+        )
+    if pozycje:
+        pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
+        nr_referencyjny = pozycja["wyciag_nr_ref"]
+        if not nr_referencyjny or not str(nr_referencyjny).strip():
+            raise _odmow(
+                f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
+                "referencyjnego banku, a ten numer jest dowodem (D_4).",
+                "brak_numeru_wyciagu",
+            )
+        return (
+            str(nr_referencyjny).strip(),
+            "Wyciąg bankowy",
+            date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
+        )
+    typ_dowodu = glowny["typ_dowodu"]
+    if typ_dowodu is not None and typ_dowodu != "wewnetrzny":
+        raise _odmow(
+            f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma dokumentu z numerem (D_4).",
+            "dowod_bez_numeru",
+        )
+    return f"DW-{numer}", "Dowód wewnętrzny", date.fromisoformat(str(glowny["data_operacji"]))
+
+
 def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksiegowano: date) -> DekretKr:
     opis_dekretu = str(glowny["dekret_opis"] or "").strip()
     if len(opis_dekretu) > _MAX_OPIS_DEKRETU:
@@ -512,9 +560,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         )
 
     if glowny["dokument_id"] is None:
-        d_4 = f"DW-{numer}"
-        d_5 = "Dowód wewnętrzny"
-        d_7 = date.fromisoformat(str(glowny["data_operacji"]))
+        d_4, d_5, d_7 = _dowod_bez_dokumentu(glowny, grupa, numer)
         kontrahent = None
         ksef = None
     else:
