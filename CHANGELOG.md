@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Księgi spółki: rozliczoną zaliczkę dostawcy można cofnąć. Storno dekretu faktury końcowej cofa rozliczenie zaliczki w tej samej transakcji (dekrety rozliczeń stornowane, zaliczka wraca do otwartych), a storno zaliczki albo jej rozliczenia odmawia i wskazuje tę czynność. Fakturę końcową można zadekretować ponownie.
 - Księgi spółki: różnica kursowa przy zapłacie zobowiązania w walucie jest powiązana z dekretem zapłaty i stornowana razem z nim, w jednej transakcji. Ponowne domknięcie wyciągu nie księguje jej drugi raz. Osobne storno różnicy odmawia i wskazuje dekret zapłaty. Zapłaty zaksięgowane przed tą zmianą nie mają powiązania: ich storno mówi, że dekret różnicy trzeba stornować osobno.
 - Księgi spółki: storno dekretu listy płac wypłaconej po terminie zdejmuje też jej różnice CIT (nkup w miesiącu należności i koszt spoza ksiąg w dniu wypłaty), więc ponowne zaksięgowanie listy nie dopisuje ich drugi raz. Gdy różnica leży w zamkniętym okresie, storno odmawia przed zapisem i podaje drogę wyjścia.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.

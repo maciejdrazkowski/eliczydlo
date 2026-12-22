@@ -405,37 +405,77 @@ def stornuj_dekret(
     `ksiegi.dziennik`.
 
     Storno zdejmuje też to, co wisi na dekrecie (domknięcie otwartych rozrachunków,
-    zdjęcie rozliczeń, których zapisem jest ten dekret, odpięcie listy płac), tą samą
+    zdjęcie rozliczeń, których zapisem jest ten dekret, odpięcie listy płac, cofnięcie rozliczenia zaliczek
+    przy stornie faktury końcowej), tą samą
     drogą co storno dokumentu (`ksiegi.dekretacja.stornuj_dekret`), więc CLI, okno
     i strona dają ten sam stan ksiąg. Rozrachunek z tego dekretu zdjęty choćby
     częściowo wpłatą albo zapłatą to odmowa przed zapisem."""
-    # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
-    # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
-    powiazany = conn.execute(
-        """
-        SELECT 1 FROM zaliczka_zakupu
-         WHERE dekret_faktury_koncowej_id = ?
-            OR dekret_rozliczenia_id = ?
-            OR (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL)
-         LIMIT 1
-        """,
-        (dekret_id, dekret_id, dekret_id),
-    ).fetchone()
-    if powiazany is not None:
-        raise KsiegiError(
-            f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Storno zdjęłoby ten dekret, ale "
-            "nie cofnęłoby rozliczenia zaliczki ani rozrachunków z nim związanych. Dekret NIE został stornowany.",
-            kod="ksiegi.zaliczka_storno_odmowa",
-        )
+    # Rozliczenie zaliczki cofa storno dekretu faktury końcowej w tej samej transakcji (`_cofnij_rozliczenia_zaliczek`).
+    # Storno dekretu zaliczki albo jej rozliczenia zdjąłoby dekret bez cofnięcia rozliczenia, więc odmowa wskazuje
+    # tę czynność.
+    _odmow_gdy_zaliczka_wiaze_dekret(conn, dekret_id)
     opis_storna = opis
     if _zaplata_waluty_bez_roznicy(conn, dekret_id):
         opis_storna = f"{opis}. {_OSTRZEZENIE_ZAPLATY_BEZ_ROZNICY}"
-    with operacja(conn, kontekst):
+    with operacja(conn, kontekst), transakcja(conn):
+        _cofnij_rozliczenia_zaliczek(
+            conn, koncowa_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
+        )
         return ksiegi_dekretacja.stornuj_dekret(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
             opis=opis_storna,
+        )
+
+
+def _odmow_gdy_zaliczka_wiaze_dekret(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Dekret zaliczki już rozliczonej albo dekret rozliczenia zaliczki stornuje się tylko przez storno faktury końcowej.
+
+    Odmowa przed zapisem wskazuje fakturę końcową, bo jej storno cofa rozliczenie zaliczki w tej samej transakcji.
+    """
+    wiersz = conn.execute(
+        "SELECT dekret_faktury_koncowej_id FROM zaliczka_zakupu "
+        "WHERE (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL) OR dekret_rozliczenia_id = ? LIMIT 1",
+        (dekret_id, dekret_id),
+    ).fetchone()
+    if wiersz is None:
+        return
+    koncowa_id = int(wiersz[0])
+    raise KsiegiError(
+        f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Stornuj dekret faktury końcowej "
+        f"{koncowa_id} (`ksiegi dekret storno --dekret {koncowa_id} --data-ksiegowania RRRR-MM-DD`): storno tej faktury "
+        "cofa rozliczenie zaliczki i dekrety rozliczeń w tej samej transakcji, a potem zaliczkę można stornować "
+        "i zadekretować ponownie. Dekret NIE został stornowany.",
+        kod="ksiegi.zaliczka_storno_odmowa",
+    )
+
+
+def _cofnij_rozliczenia_zaliczek(
+    conn: sqlite3.Connection, *, koncowa_id: int, data_zaksiegowania: date, opis: str
+) -> None:
+    """Storno dekretu faktury końcowej cofa rozliczenie zaliczek, które ta faktura niesie.
+
+    Każda zaliczka dostaje storno swojego dekretu rozliczenia i wraca do otwartych, a trzy kolumny
+    `zaliczka_zakupu` zerowane są w tej samej transakcji co storno faktury. Dekret zaliczki i jej rozrachunek
+    dostawcy zostają nietknięte, więc zaliczkę można stornować i zadekretować zwykłą drogą.
+    """
+    rozliczenia = conn.execute(
+        "SELECT faktura_zakupu_id, dekret_rozliczenia_id FROM zaliczka_zakupu "
+        "WHERE dekret_faktury_koncowej_id = ? ORDER BY faktura_zakupu_id",
+        (koncowa_id,),
+    ).fetchall()
+    for zaliczka_id, rozliczenie_id in rozliczenia:
+        ksiegi_dekretacja.stornuj_dekret(
+            conn,
+            dekret_id=int(rozliczenie_id),
+            data_zaksiegowania=data_zaksiegowania,
+            opis=f"Cofnięcie rozliczenia zaliczki: {opis}",
+        )
+        conn.execute(
+            "UPDATE zaliczka_zakupu SET rozliczona_przez_faktura_id = NULL, "
+            "dekret_faktury_koncowej_id = NULL, dekret_rozliczenia_id = NULL WHERE faktura_zakupu_id = ?",
+            (zaliczka_id,),
         )
 
 
