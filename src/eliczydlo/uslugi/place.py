@@ -605,7 +605,7 @@ def _slownik_umowy(
         "zarzad_inny_platnik": zarzad_inny_platnik,
         "dzielo_na_rzecz_pracodawcy": dzielo_na_rzecz_pracodawcy,
         "wymiar_etatu": wymiar_etatu,
-        "zakres": list(zakres),
+        "zakres": sorted(zakres),
         "pit2_platnikow": pit2_platnikow,
         "wniosek_31c": wniosek_31c,
     }
