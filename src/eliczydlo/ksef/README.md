@@ -276,9 +276,20 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   Teraz" z `pobieranie-faktur/hwm.md` (CIRFMF/ksef-api) — duplikaty odfiltrowane po `nr_ksef`.
 - **Idempotencja**: `nr_ksef` jest kluczem naturalnym (`UNIQUE` w `faktura_zakupu`); faktura już
   obecna w bazie nigdy nie jest pobierana ponownie.
-- **Kwarantanna**: faktura niezgodna z XSD FA(3) albo z własnym skrótem SHA-256 z nagłówka KSeF
-  (`x-ms-meta-hash`) jest mimo to zapisana (oryginał = dowód) i oznaczona
+- **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i oznaczona
   `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
+- **Niezgodny skrót**: faktura, której bajty nie zgadzają się z własnym skrótem SHA-256 z nagłówka KSeF
+  (`x-ms-meta-hash`), NIE trafia do `faktura_zakupu` ani do kwarantanny XSD. Bajty zostają na dysku jako
+  dowód w `20_BIEZACE/{rok}/koszty/skrot-niezgodny/{nr_ksef}-{skrót bajtów}.xml` (nazwa niesie skrót,
+  więc ponowna próba z innymi bajtami nie nadpisuje dowodu). Pull zwraca ją w `skrot_niezgodny`
+  z powodem; CLI, okno i strona pokazują ją osobno od błędów XSD. Punkt ciągłości nie przesuwa się za
+  nią (jak przy konflikcie z rejestrem), więc następny pull pobiera ją ponownie, a pozostałe faktury z tego
+  pobrania wchodzą normalnie.
+- **Naprawa wiersza**: wiersz już w bazie z `hash_sha256_zgodny = 0` pull pobiera ponownie po numerze KSeF.
+  Gdy KSeF podaje zgodne bajty, a faktura nie jest zaksięgowana (ani w KPiR, ani w dzienniku, ani w rejestrze
+  VAT, ani jako środek trwały), bajty w `koszty/` zastępują się nowymi, poprzednie idą do dowodu,
+  a skrót wiersza i dokumentu w rejestrze dostaje wartość z nowych bajtów (`naprawione`). Zaksięgowany wiersz
+  zostaje bez zmian i jest zgłoszony na liście `skrot_niezgodny`. Naprawa nie wymaga migracji.
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki
@@ -289,7 +300,7 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
 - **Wyjście**: XML w `20_BIEZACE/{rok}/koszty/{nr_ksef}.xml`, rekord w `faktura_zakupu`, indeks w
   `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u), wpisy w
   `dziennik_zdarzen` (`ksef_pull_start`, `ksef_pull_faktura`/`ksef_pull_kwarantanna`,
-  `ksef_pull_koniec`).
+  `ksef_pull_skrot_niezgodny` (dowód), `ksef_pull_naprawa_skrotu`, `ksef_pull_koniec`).
 
 ### Harmonogram Windows
 

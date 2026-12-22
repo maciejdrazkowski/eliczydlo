@@ -419,6 +419,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
+    print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
+    print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for blad in wynik.zbiorcze_bledy:
@@ -431,6 +433,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  KWARANTANNA {nr}")
         for opis in wynik.konflikty_rejestru:
             print(f"  KONFLIKT    {opis}")
+        for nr in wynik.naprawione:
+            print(f"  NAPRAWIONA  {nr}")
+        for opis in wynik.skrot_niezgodny:
+            print(f"  SKRÓT       {opis}")
 
     return 0
 

@@ -15,6 +15,7 @@ import pytest
 
 from eliczydlo.bledy import KsefError
 from eliczydlo.core import config, db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -494,12 +495,25 @@ def test_pull_niezgodna_ze_schema_trafia_do_kwarantanny_nie_przerywa(cfg):
     assert sciezka.read_bytes() == XML_ZLAMANY
 
 
-def test_pull_niezgodny_skrot_naglowka_trafia_do_kwarantanny_z_oryginalem(cfg):
-    """R105#5: XML przechodzi XSD, ale jego SHA-256 nie zgadza się z `x-ms-meta-hash` z KSeF. Faktura nie wchodzi
-    jako `ok` ani do `nowe`; oryginał zostaje na dysku, a `hash_sha256_zgodny` = 0."""
-    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
-    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
-    skrot_innego_pliku = base64.b64encode(hashlib.sha256(b"inny plik").digest()).decode()
+SKROT_OBCY = base64.b64encode(hashlib.sha256(b"inny plik").digest()).decode()
+HWM_PIERWSZY = "2026-08-10T00:00:00+00:00"
+
+
+def _skrot_naglowka(xml: bytes) -> str:
+    return base64.b64encode(hashlib.sha256(xml).digest()).decode()
+
+
+def _dowod_skrotu(cfg, nr_ksef: str, bajty: bytes) -> Path:
+    """Miejsce dowodu bajtów o niezgodnym skrócie: nazwa niesie skrót tych bajtów."""
+    skrot = hashlib.sha256(bajty).hexdigest()[:16]
+    return cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / "skrot-niezgodny" / f"{nr_ksef}-{skrot}.xml"
+
+
+def _klient_faktur(
+    faktury: list[dict], hwm: str, pobrania: dict[str, tuple[bytes, str]], pobrane: list[str]
+) -> httpx.Client:
+    """Metadane `faktury` i GET XML per numer KSeF z `pobrania` (bajty, nagłówek `x-ms-meta-hash`).
+    Wpis w `pobrania` można podmienić między pullami; `pobrane` zbiera numery, których XML pobrano."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         odp = _auth_handlers(request)
@@ -508,32 +522,219 @@ def test_pull_niezgodny_skrot_naglowka_trafia_do_kwarantanny_z_oryginalem(cfg):
         if request.url.path.endswith("/invoices/query/metadata"):
             return httpx.Response(
                 200,
-                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00", "invoices": [meta]},
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": hwm, "invoices": faktury},
             )
-        if request.url.path.endswith(f"/invoices/ksef/{KSEF_ZAKUPU}"):
-            return httpx.Response(
-                200, content=xml_bytes, headers={"content-type": "application/xml", "x-ms-meta-hash": skrot_innego_pliku}
-            )
+        for nr_ksef, (xml, naglowek) in pobrania.items():
+            if request.url.path.endswith(f"/invoices/ksef/{nr_ksef}"):
+                pobrane.append(nr_ksef)
+                return httpx.Response(
+                    200, content=xml, headers={"content-type": "application/xml", "x-ms-meta-hash": naglowek}
+                )
         raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
-    wynik = _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _zasiej_wiersz_ze_zlym_skrotem(cfg, meta: dict, xml_na_dysku: bytes, xml_z_naglowkiem: bytes) -> Path:
+    """Wiersz w stanie sprzed poprawki: bajty `xml_na_dysku` pod `koszty/`, nagłówek KSeF odpowiada
+    `xml_z_naglowkiem`, więc `hash_sha256_zgodny = 0` i kwarantanna."""
+    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{meta['ksefNumber']}.xml"
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(xml_na_dysku)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        with transakcja(conn):
+            ksef_pull._wstaw_fakture(
+                conn, meta, cfg.firma_nip, sciezka, xml_na_dysku, _skrot_naglowka(xml_z_naglowkiem),
+                "blad", ["skrót SHA-256 pobranego XML nie zgadza się z nagłówkiem KSeF"], None, None, None,
+            )
+    finally:
+        conn.close()
+    return sciezka
+
+
+def test_pull_niezgodny_skrot_nie_wstawia_faktury_zostawia_dowod_i_stoi_punkt(cfg):
+    """Niezgodny skrót z nagłówkiem KSeF: faktura nie trafia do bazy ani do kwarantanny XSD. Bajty zostają
+    na dysku jako dowód obok `koszty/`, faktura jest na liście `skrot_niezgodny` z powodem, a punkt ciągłości
+    stoi przed datą trwałego zapisu (HWM 2026-08-10 by go przesunął)."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_bytes, SKROT_OBCY)}, pobrane)
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
 
     assert wynik.nowe == []
-    assert wynik.kwarantanna == [KSEF_ZAKUPU]
+    assert wynik.kwarantanna == []
+    assert len(wynik.skrot_niezgodny) == 1
+    opis = wynik.skrot_niezgodny[0]
+    assert KSEF_ZAKUPU in opis
+    assert "skrót nie zgadza się z KSeF" in opis
+    assert "następne pobranie spróbuje ponownie" in opis
+    assert not wynik.bez_zmian
+    assert _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_bytes).read_bytes() == xml_bytes
+    assert not (cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{KSEF_ZAKUPU}.xml").exists()
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_skrot_niezgodny'"
+        ).fetchone()[0] == 1
+        punkt = conn.execute(
+            "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = 'test'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert punkt == "2026-08-02T00:00:00+00:00"
+
+
+def test_pull_ponowne_pobranie_ze_zgodnym_skrotem_wstawia_fakture_jako_ok(cfg):
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    pobrania = {KSEF_ZAKUPU: (xml_bytes, SKROT_OBCY)}
+    pobrane: list[str] = []
+    _pull(cfg, srodowisko="test", client=_klient_faktur([meta], HWM_PIERWSZY, pobrania, pobrane))
+    pobrania[KSEF_ZAKUPU] = (xml_bytes, _skrot_naglowka(xml_bytes))
+
+    wynik = _pull(cfg, srodowisko="test", client=_klient_faktur([meta], HWM_PIERWSZY, pobrania, pobrane))
+
+    assert wynik.nowe == [KSEF_ZAKUPU]
+    assert wynik.kwarantanna == []
+    assert wynik.skrot_niezgodny == []
+    assert pobrane == [KSEF_ZAKUPU, KSEF_ZAKUPU]
+    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{KSEF_ZAKUPU}.xml"
+    assert sciezka.read_bytes() == xml_bytes
+    assert _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_bytes).read_bytes() == xml_bytes
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT status_walidacji_xsd, hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchall()
+        ile_dokumentow = conn.execute(
+            "SELECT count(*) FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+        punkt = conn.execute(
+            "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = 'test'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("ok", 1)]
+    assert ile_dokumentow == 1
+    assert punkt == HWM_PIERWSZY
+
+
+def test_pull_druga_zgodna_faktura_z_tego_pobrania_wchodzi_raz(cfg):
+    xml_a = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta_a = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    nr_b = "2222222222-20260801-010080615740-B2"
+    xml_b = _fa3_xml("2222222222", "FV/2/08/2026")
+    meta_b = _meta(nr_b, "FV/2/08/2026", "2222222222", "2026-08-03T00:00:00+00:00")
+    faktury = [meta_a, meta_b]
+    pobrania = {KSEF_ZAKUPU: (xml_a, SKROT_OBCY), nr_b: (xml_b, _skrot_naglowka(xml_b))}
+    pobrane: list[str] = []
+
+    wynik1 = _pull(cfg, srodowisko="test", client=_klient_faktur(faktury, HWM_PIERWSZY, pobrania, pobrane))
+    assert wynik1.nowe == [nr_b]
+    assert [opis.split(":")[0] for opis in wynik1.skrot_niezgodny] == [KSEF_ZAKUPU]
+
+    pobrania[KSEF_ZAKUPU] = (xml_a, _skrot_naglowka(xml_a))
+    wynik2 = _pull(cfg, srodowisko="test", client=_klient_faktur(faktury, HWM_PIERWSZY, pobrania, pobrane))
+
+    assert wynik2.nowe == [KSEF_ZAKUPU]
+    assert wynik2.juz_znane_pominiete == 1
+    assert pobrane.count(nr_b) == 1
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (nr_b,)).fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM dokument WHERE nr_ksef = ?", (nr_b,)).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_pull_naprawia_wiersz_z_niezgodnym_skrotem_gdy_zgodne_bajty_przyjda(cfg):
+    """Wiersz wpisany przed poprawką (`hash_sha256_zgodny = 0`) naprawia się przy pobraniu: KSeF podaje
+    zgodny skrót, więc bajty w `koszty/` zastępują się nowymi, a poprzednie zostają jako dowód.
+    Wiersz i dokument w rejestrze dostają skrót nowych bajtów."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, pobrane)
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.naprawione == [KSEF_ZAKUPU]
+    assert wynik.nowe == []
+    assert wynik.kwarantanna == []
+    assert wynik.skrot_niezgodny == []
+    assert pobrane == [KSEF_ZAKUPU]
+    assert sciezka.read_bytes() == xml_zgodny
+    assert _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_stary).read_bytes() == xml_stary
+
     conn = db.polacz(cfg.sciezka("baza_danych"))
     conn.row_factory = sqlite3.Row
     try:
         wiersz = conn.execute(
-            "SELECT status_walidacji_xsd, bledy_walidacji_xsd, hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?",
+            "SELECT status_walidacji_xsd, hash_sha256_ksef, hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?",
             (KSEF_ZAKUPU,),
         ).fetchone()
+        dokument = conn.execute(
+            "SELECT hash_sha256, rozmiar_bajtow FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()
+        ile_naprawien = conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_naprawa_skrotu'"
+        ).fetchone()[0]
     finally:
         conn.close()
-    assert wiersz["status_walidacji_xsd"] == "blad"
-    assert "SHA-256" in wiersz["bledy_walidacji_xsd"]
-    assert wiersz["hash_sha256_zgodny"] == 0
-    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{KSEF_ZAKUPU}.xml"
-    assert sciezka.read_bytes() == xml_bytes
+    assert (wiersz["status_walidacji_xsd"], wiersz["hash_sha256_ksef"], wiersz["hash_sha256_zgodny"]) == (
+        "ok", _skrot_naglowka(xml_zgodny), 1,
+    )
+    assert (dokument["hash_sha256"], dokument["rozmiar_bajtow"]) == (_skrot_naglowka(xml_zgodny), len(xml_zgodny))
+    assert ile_naprawien == 1
+
+
+def test_pull_zaksiegowany_wiersz_z_niezgodnym_skrotem_zostaje_bez_zmian(cfg):
+    """Zaksięgowana faktura nie dostaje podmienionych bajtów, nawet gdy KSeF podaje zgodny skrót: bajty nie
+    są pobierane ponownie, a wiersz i dokument zostają jak były."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE nr_ksef = ?", (KSEF_ZAKUPU,))
+        conn.commit()
+    finally:
+        conn.close()
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, pobrane)
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.naprawione == []
+    assert len(wynik.skrot_niezgodny) == 1
+    assert "zaksięgowana" in wynik.skrot_niezgodny[0]
+    assert pobrane == []
+    assert sciezka.read_bytes() == xml_stary
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        zgodny = conn.execute(
+            "SELECT hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+        hash_dokumentu = conn.execute(
+            "SELECT hash_sha256 FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert zgodny == 0
+    assert hash_dokumentu == _skrot_naglowka(xml_stary)
 
 
 def test_punkt_ciaglosci_nie_idzie_gdy_pobranie_w_oknie_padnie(cfg):
