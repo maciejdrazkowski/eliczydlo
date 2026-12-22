@@ -25,7 +25,7 @@ Po dniu `data_zakonczenia` z `[dzialalnosc]` terminy przestają wynikać z dzia�
 
 - zaliczka PIT za miesiąc zakończenia, płatna do 20. dnia następnego miesiąca;
 - ZWUA do 7 dni od ostatniego dnia tytułu ubezpieczeń (`zus/kedu.py`, `termin_wyrejestrowania`);
-- ZUA do 7 dni od powstania obowiązku umowy z kodem tytułu, bez przesunięcia (`uslugi/zus.py`, `terminy_zgloszen_zus`);
+- ZUA albo ZZA (ZZA, gdy umowa niesie tylko zdrowotną) do 7 dni od powstania obowiązku umowy z kodem tytułu, z przesunięciem na dzień roboczy (`uslugi/zus.py`, `terminy_zgloszen_zus`);
 - wycena spisu z natury do 14 dni od jego zakończenia (`dni_na_wycene_spisu`, § 22 ust. 7 rozporządzenia, DU/2025/1299);
 - zeznanie roczne (PIT-36L, PIT-36 albo PIT-28, wg formy z profilu) i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
 

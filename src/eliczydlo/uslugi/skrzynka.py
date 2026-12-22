@@ -50,7 +50,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
-| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy |
+| ZUS ZUA albo ZZA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); rodzaj wynika z zakresu umowy (ZZA, gdy tylko zdrowotna); znika po odnotowaniu złożonego pliku tego rodzaju tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
@@ -906,10 +906,10 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
     )
 
 
-#: Początki opisów terminów zgłoszeń ZUS: ZUA z umowy (`uslugi.zus.terminy_zgloszen_zus`) i ZWUA właściciela
+#: Początki opisów terminów zgłoszeń ZUS: ZUA albo ZZA z umowy (`uslugi.zus.terminy_zgloszen_zus`) i ZWUA właściciela
 #: (`_terminy_zakonczenia`). Zgłoszenie składa się z kartoteki płacowej, więc Skrzynka wiąże je z „Osoby i umowy”,
 #: a nie z deklaracjami podatkowymi.
-_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZWUA ")
+_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZZA, umowa nr ", "ZUS ZWUA ")
 
 
 def _polecenie_zlozenia(rodzaj: str, rok: str) -> str:

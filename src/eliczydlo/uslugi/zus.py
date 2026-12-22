@@ -2384,28 +2384,40 @@ def _plik_zgloszenia(
     )
 
 
+#: Składki społeczne w zakresie osoby: z nimi zgłasza się ZUA, sama zdrowotna to ZZA. To ta sama reguła co
+#: `kedu._sprawdz_rodzaj_do_zakresu`, która odmawia ZUA bez nich; terminarz i zgłoszenie muszą wybrać to samo.
+_SKLADKI_SPOLECZNE_ZAKRESU = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+
+
+def rodzaj_zgloszenia_umowy(zakres: tuple[str, ...]) -> str:
+    """ZUA, gdy zakres umowy niesie składki społeczne, a ZZA, gdy tylko zdrowotną (zbieg z etatem, ulga na start)."""
+    return "ZUA" if any(s in _SKLADKI_SPOLECZNE_ZAKRESU for s in zakres) else "ZZA"
+
+
 def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
-    """Terminy ZUA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe_nieprzesuwane`.
+    """Terminy ZUA albo ZZA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe_nieprzesuwane`.
+    Rodzaj wynika z zakresu umowy, tak jak w `zgloszenie_do_ubezpieczen`, więc ZZA dla samej zdrowotnej nie zostaje
+    na liście jako ZUA, którego program nie przyjmie.
 
     Termin to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.), przesunięty z soboty
-    albo dnia wolnego na dzień roboczy (`kedu.termin_zgloszenia`). Pozycja znika, gdy plik ZUA tej umowy jest odnotowany jako złożony. Umowa bez kodu tytułu (nieodpłatne
-    powołanie, umowa o dzieło) nie ma ZUA. ZUA właściciela JDG nie wchodzi: jego zgłoszenie idzie przez wpis do CEIDG.
+    albo dnia wolnego na dzień roboczy (`kedu.termin_zgloszenia`). Pozycja znika, gdy plik tego rodzaju tej umowy jest odnotowany jako złożony. Umowa bez kodu tytułu (nieodpłatne
+    powołanie, umowa o dzieło) nie ma ZUA ani ZZA. ZUA właściciela JDG nie wchodzi: jego zgłoszenie idzie przez wpis do CEIDG.
     Terminy minione odpada `najblizsze`, więc stare umowy nie wracają na listę."""
     wynik: list[tuple[date, str]] = []
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
             continue
-        if zgloszenie_zlozone(
-            cfg, conn, rodzaj="ZUA", klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
-        ):
+        rodzaj = rodzaj_zgloszenia_umowy(umowa.zakres)
+        if zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od):
             continue
+        co_zglasza = "zgłoszenie do ubezpieczeń" if rodzaj == "ZUA" else "zgłoszenie do ubezpieczenia zdrowotnego"
         wynik.append(
             kedu.termin_zgloszenia(
                 umowa.obowiazuje_od,
-                f"ZUS ZUA, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
+                f"ZUS {rodzaj}, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): {co_zglasza} "
                 "w 7 dni od powstania obowiązku\n"
-                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; po złożeniu odnotuj "
-                "plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; po złożeniu odnotuj "
+                f"plik poleceniem `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --zlozono <data> --plik-zlozony <ścieżka>`.",
             )
         )
     return tuple(wynik)
