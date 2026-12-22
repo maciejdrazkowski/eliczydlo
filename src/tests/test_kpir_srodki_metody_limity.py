@@ -43,6 +43,31 @@ def test_wykaz_ma_wiersze_z_podstawa_i_bez_zdublowanych_pozycji():
     assert all(w.podstawa.jednostka == "zał. 1" for w in wiersze)
 
 
+# C055#3: stawki spisane z tekstu załącznika nr 1 (DU/1991/350, t.j. Dz.U. 2026 poz. 592) dla symboli, których
+# przyporządkowanie do stawki w tekście jest jednoznaczne (np. "14 41 Obrabiarki do metali", "20 8 Narzędzia").
+# Każdy symbol ma w tabeli jeden wiersz, więc zmiana jego stawki w kodzie wywala test. Reszta tabeli nie jest tu
+# sprawdzona: w wyciągu tekstowym załącznika stawki scalone dla wielu symboli nie dają się przypisać bez PDF.
+_STAWKI_Z_ZALACZNIKA = {
+    "2": Decimal("0.045"),
+    "3": Decimal("0.07"),
+    "4": Decimal("0.10"),
+    "6": Decimal("0.10"),
+    "8": Decimal("0.20"),
+    "10": Decimal("0.025"),
+    "41": Decimal("0.14"),
+    "200": Decimal("0.20"),
+    "202": Decimal("0.14"),
+    "487": Decimal("0.30"),
+    "741": Decimal("0.20"),
+}
+
+
+@pytest.mark.parametrize("symbol, stawka", sorted(_STAWKI_Z_ZALACZNIKA.items()))
+def test_stawka_wiersza_zgodna_z_zalacznikiem(symbol, stawka):
+    wiersze = [w for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH if w.symbol_kst == symbol]
+    assert [w.stawka for w in wiersze] == [stawka]
+
+
 def test_komputer_kst_491_dostaje_30_procent_po_przekodowaniu():
     # 491 w ewidencji to zespoły komputerowe, w Wykazie 2026 pod symbolem 487: 30 %.
     assert kst_slownik.stawka_z_wykazu("491", DZIEN) == Decimal("0.30")
