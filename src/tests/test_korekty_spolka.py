@@ -45,11 +45,13 @@ from tests.test_zaliczki_spolka import (
 _NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
 
 #: Numery KSeF kolejnych wysyłek. Każdy test zaczyna od indeksu 0 (fixture `ksef` jest nowa dla testu):
-#: test korekty ZAL: ZAL=0, korekta=1; test korekty ROZ: ZAL=0, ROZ=1, korekta=2.
+#: test korekty ZAL: ZAL=0, korekta=1; test korekty ROZ: ZAL=0, ROZ=1, korekta=2; korekta ROZ po zerowej
+#: zaliczce: ZAL=0, korekta ZAL=1, ROZ=2, korekta ROZ=3.
 _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
     "1122003017-20270405-1A2B3C400003-13",
+    "1122003017-20270410-1A2B3C400004-14",
 ]
 #: Data korekty, wspólna dla obu testów (po dacie faktur, typ 2).
 _DATA_KOREKTY = date(2027, 4, 10)
@@ -573,3 +575,177 @@ def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> 
     assert blad.value.kod == "ksiegi.zaliczka_doplata_ponad_niedoplate"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     assert _saldo(conn, "130") == Decimal("1230.00")
+
+
+def test_korekta_zal_do_zera_zwraca_cala_zaliczke_bez_nowego_dekretu(spolka, ksef) -> None:
+    """ZAL 1230,00 zł brutto (netto 1000,00, K_P 230,00), korekta KOR_ZAL do 0,00 zł (TypKorekty=2, 10.04.2027).
+
+    Ręcznie: wpłata Wn 130 1230 / Ma 201 1230 zostaje, bo pieniądze są na rachunku. Storno faktury zaliczkowej
+      Ma 201 230 / Wn 221 230 zdejmuje ją w całości. Nowego dekretu nie ma: zaliczka 0,00 nie niesie zapisów.
+    Salda po korekcie: 130 = +1230; 201 = −1230 (cała wpłata to zobowiązanie wobec nabywcy do zwrotu z wyciągu);
+      221 = 0; 700 = 0.
+    Rejestr VAT: korekta niesie różnicę 0 − 1230: netto −1000,00, VAT −230,00, okres 2027-04.
+    XML: P_15ZK = 1230,00 (kwota przed korektą), P_15 = −1230,00 (różnica brutto).
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+
+    assert korekta.wystawienie.numer.startswith("FK/2027/")
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert korekta.dekret_id is None
+    assert korekta.rozrachunek_id is None
+    assert korekta.dekrety_dodatkowe == ()
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1230.00")
+    assert _saldo(conn, "221") == Decimal("0")
+    assert _saldo(conn, "700") == Decimal("0")
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-1000.00"), Decimal("-230.00"),
+    )
+    _sprawdz_bilans(conn)
+
+    xml = korekta.wystawienie.sciezka_xml.read_bytes()
+    assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ZAL"
+    assert etree.fromstring(xml).findtext(".//f:P_15ZK", namespaces=_NS) == "1230.00"
+    assert etree.fromstring(xml).findtext(".//f:P_15", namespaces=_NS) == "-1230.00"
+
+
+def test_roz_po_zerowej_zaliczce_bez_dekretu_rozliczenia(spolka, ksef) -> None:
+    """ZAL 1230,00 zł skorygowana do 0,00 zł, potem ROZ na 1000,00 zł netto z terminem 20.04.2027.
+
+    Ręcznie: zamówienie 1000 netto, VAT 230, brutto 1230. Zaliczka 0,00 nie ma netto do odjęcia, więc ROZ
+      ma do zapłaty 1230,00 zł. Dekret sprzedaży Wn 200.NIP 1230 / Ma 700 1000 / Ma 221 230. Dekretu rozliczenia
+      zaliczki nie ma, bo zero nie niesie zapisów, a rozrachunek 1230 zostaje otwarty.
+    Salda po ROZ: 130 = +1230 (wpłata zostaje); 201 = −1230 (zobowiązanie wobec nabywcy); 221 = −230;
+      700 = −1000; 200.NIP = +1230. Razem zero.
+    Rejestr VAT ROZ: netto 1000,00, VAT 230,00, okres 2027-04 (data wystawienia ROZ 05.04.2027).
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal_id = zal.wystawienie.faktura_id
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+
+    assert roz.wystawienie.nr_ksef == _KSEF_NUMERY[2]
+    assert roz.dekret_id is not None
+    assert roz.rozrachunek_id is not None
+    assert roz.dekrety_dodatkowe == ()
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1230.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+    assert _saldo(conn, "700") == Decimal("-1000.00")
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).pozostalo == Decimal("1230.00")
+    assert _wiersz_rejestru_vat(conn, roz.wystawienie.faktura_id) == (
+        "2027-04", Decimal("1000.00"), Decimal("230.00"),
+    )
+    _sprawdz_bilans(conn)
+
+
+def test_korekta_roz_po_zerowej_zaliczce_bez_dekretu_pomocniczego(spolka, ksef) -> None:
+    """ZAL 1230,00 zł skorygowana do 0,00 zł, ROZ na 1000,00 zł netto (termin 20.04.2027), potem korekta ROZ
+    na 900,00 zł netto (TypKorekty=2, 10.04.2027).
+
+    Ręcznie: korekta ROZ bez zaliczki do odjęcia. Zamówienie 900 netto, VAT 207, brutto 1107.
+      Storno odwraca dekret ROZ w całości (Ma 700 1000, Ma 221 230, Wn 200.NIP 1230). Nowy dekret:
+      Wn 200.NIP 1107 / Ma 700 900 / Ma 221 207. Dekretu rozliczenia nie było przed ani nie ma po korekcie.
+    Salda po korekcie: 130 = +1230; 201 = −1230; 221 = −207; 700 = −900; 200.NIP = +1107. Razem zero.
+    Rejestr VAT korekty: netto 900 − 1000 = −100,00; VAT 207 − 230 = −23,00; okres 2027-04.
+    Brak dekretu pomocniczego przy zerowej zaliczce to prawidłowy stan, nie zgubiony dekret.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal_id = zal.wystawienie.faktura_id
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ROZ"),
+        numer_korygowanej=roz.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        http=ksef,
+    )
+
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[3]
+    assert korekta.dekret_id is not None
+    assert korekta.dekret_id != roz.dekret_id
+    assert korekta.rozrachunek_id is not None
+    assert korekta.dekrety_dodatkowe == ()
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).rozliczony
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1230.00")
+    assert _saldo(conn, "221") == Decimal("-207.00")
+    assert _saldo(conn, "700") == Decimal("-900.00")
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1107.00")
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-100.00"), Decimal("-23.00"),
+    )
+    _sprawdz_bilans(conn)

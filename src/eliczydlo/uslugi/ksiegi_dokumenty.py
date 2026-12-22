@@ -1551,7 +1551,7 @@ def _zadekretuj_fakture(
     termin: date | None,
     konta: Mapping[str, str] | None,
     data_zdarzenia: date | None = None,
-) -> tuple[ksiegi_dekretacja.WynikDekretacji, tuple[int, ...]]:
+) -> tuple[ksiegi_dekretacja.WynikDekretacji | None, tuple[int, ...]]:
     """Dekret faktury spółki i jego dekrety pomocnicze, wszystko w tej samej transakcji.
 
     FV: sprzedaż krajowa (netto, VAT, brutto z faktury).
@@ -1597,6 +1597,11 @@ def _zadekretuj_fakture(
                 f"Faktura ZAL {numer} nie niesie kwoty zaliczki, więc nie ma czego zadekretować.",
                 kod="ksiegi.dokument_niespojny",
             )
+        if zaliczka.kwota_zaplaty == 0:
+            # Korekta do 0,00 zwraca całą zaliczkę: samo storno jest ruchem, a nowy dekret byłby pusty (zero nie ma
+            # zapisów, a dziennik odmawia dekretu bez zapisów). Wpłata zostaje zobowiązaniem wobec nabywcy aż do
+            # zwrotu z wyciągu, a rejestr VAT niesie różnicę. Stąd `None`: brak dekretu, nie błąd.
+            return None, ()
         data_zaplaty = zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
         # Korekta (`data_zdarzenia`) nie zapisuje wpłaty: ta zostaje tak, jak ją zaksięgowano przy wystawieniu.
@@ -1653,6 +1658,9 @@ def _zadekretuj_fakture(
         termin=termin,
         konta=konta,
     )
+    if netto_zaliczek == 0:
+        # Zaliczka do 0,00 nie ma czego rozliczyć: dekret rozliczenia byłby pusty, a rozrachunku nie ma do zdjęcia.
+        return dekret, ()
     rozliczenie = ksiegi_dekretacja.zadekretuj(
         conn,
         wzor=ksiegi_dekretacja.schemat("rozliczenie_zaliczki"),
@@ -1950,6 +1958,8 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                     termin=termin,
                     konta=konta,
                 )
+                # Nowa ZAL z kwotą 0 odmawia `DaneFaktury`, więc przy wystawieniu dekret zawsze powstaje.
+                assert dekret is not None
                 _zapisz_pomocnicze(
                     conn,
                     seria=seria,
@@ -2157,7 +2167,10 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         pomocniczy_id = ksiegi_dekretacja.pomocniczy_czynny(
             conn, faktura_id=plan.korygowana_id, rola=rola
         )
-        if pomocniczy_id is None:
+        # Dekret rozliczenia powstaje tylko dla zaliczek z netto (patrz `_zadekretuj_fakture`), więc przy zerowych
+        # zaliczkach ROZ brak dekretu pomocniczego jest prawidłowy, a nie zgubiony dekret.
+        rozliczono_netto = sum((z.zaliczka.netto for z in plan.korygowana.rozliczone_zaliczki), Decimal("0.00"))
+        if pomocniczy_id is None and rozliczono_netto != 0:
             raise KsiegiError(
                 f"Faktura {numer_korygowanej} nie ma czynnego dekretu pomocniczego (rola "
                 f"{rola!r}), a bez niego nie wiadomo, co stornować. Dekrety sprzed "
@@ -2290,7 +2303,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                     "roznica_brutto": str(dane.brutto),
                     "storno_dekretu": storno_glownego,
                     "storno_dekretu_pomocniczego": storno_pomocniczego,
-                    "dekret_id": dekret.dekret_id,
+                    "dekret_id": None if dekret is None else dekret.dekret_id,
                     "dekrety_dodatkowe": list(dekrety_dodatkowe),
                     "rejestr_vat_id": rejestr_vat_id,
                 },
@@ -2313,9 +2326,9 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             wystawienie=wynik,
             dane=dane,
             sciezka_pdf=sciezka_pdf,
-            dekret_id=dekret.dekret_id,
-            rozrachunek_id=dekret.rozrachunek_id,
-            konto_rozrachunkowe=dekret.konto_rozrachunkowe,
+            dekret_id=None if dekret is None else dekret.dekret_id,
+            rozrachunek_id=None if dekret is None else dekret.rozrachunek_id,
+            konto_rozrachunkowe=None if dekret is None else dekret.konto_rozrachunkowe,
             rejestr_vat_id=rejestr_vat_id,
             dekrety_dodatkowe=dekrety_dodatkowe,
         )
