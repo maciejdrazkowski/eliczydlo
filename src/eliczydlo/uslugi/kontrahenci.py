@@ -1192,7 +1192,12 @@ def _zaw_nr_dla_rachunku(conn: sqlite3.Connection, nip: str, rachunek: str) -> d
 
 
 def _koszt_w_kpir(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, netto: Decimal, vat: Decimal
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    netto: Decimal,
+    vat: Decimal,
+    waluta: str,
+    kurs_nbp: str | None,
 ) -> Decimal | None:
     """Koszt faktury w jej walucie, który wchodzi do KPiR: netto plus VAT, którego program nie odlicza (ta sama
     reguła co rejestr VAT, `vat_nieodliczony`). Bez VAT na fakturze koszt to netto. Z VAT-em bez wpisu w rejestrze VAT
@@ -1205,12 +1210,25 @@ def _koszt_w_kpir(
     ).fetchone()
     if wiersz is not None and wiersz["srodek_trwaly"]:
         return None
+    # Zaksięgowana faktura ma w KPiR kwotę, którą wpisała księga: reprezentacja, limit kosztu samochodu i korekty
+    # już w niej są. Liczenie od netto dałoby kwotę, której w KPiR nie ma, i fałszywe polecenie zmniejszenia kosztów.
+    zaksiegowane = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    if zaksiegowane:
+        return sum(
+            (sum((Decimal(k[i]) for i in range(4)), Decimal(0)) for k in zaksiegowane), Decimal(0)
+        )
     if vat == 0:
-        return netto
-    if wiersz is None:
+        koszt = netto
+    elif wiersz is None:
         return None
-    proporcja = None if wiersz["proporcja_odliczenia"] is None else Decimal(wiersz["proporcja_odliczenia"])
-    return netto + rv_model.vat_nieodliczony(vat, wiersz["prawo_do_odliczenia"], proporcja)
+    else:
+        proporcja = None if wiersz["proporcja_odliczenia"] is None else Decimal(wiersz["proporcja_odliczenia"])
+        koszt = netto + rv_model.vat_nieodliczony(vat, wiersz["prawo_do_odliczenia"], proporcja)
+    return _brutto_pln(koszt, waluta, kurs_nbp)
 
 
 def komunikat_kosztu_faktury(
@@ -1243,14 +1261,18 @@ def komunikat_kosztu_faktury(
                 kod="zaplata.brak_faktury",
             )
         nip = faktura["sprzedawca_nip"]
-        koszt_orig = _koszt_w_kpir(
-            conn, faktura_zakupu_id, Decimal(str(faktura["netto"])), Decimal(str(faktura["vat"]))
+        koszt_pln = _koszt_w_kpir(
+            conn,
+            faktura_zakupu_id,
+            Decimal(str(faktura["netto"])),
+            Decimal(str(faktura["vat"])),
+            faktura["waluta"],
+            faktura["kurs_nbp"],
         )
         srodek = conn.execute(
             "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()
         srodek_trwaly = srodek is not None and bool(srodek["srodek_trwaly"])
-        koszt_pln = None if koszt_orig is None else _brutto_pln(koszt_orig, faktura["waluta"], faktura["kurs_nbp"])
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         # Rachunek, na który choć jedna zapłata tego dostawcy nie ma dnia zlecenia, jest nierozstrzygalny: bez tego
