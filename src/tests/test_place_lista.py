@@ -901,7 +901,7 @@ def test_odmowa_nieobecnosci_inne_niz_brak(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone()[0] == 0
 
 
-def test_zlecenie_do_200_zl_ryczalt_12_procent(tmp_path, conn, kontekst):
+def test_zlecenie_do_200_zl_idzie_ryczaltem_12_procent(tmp_path, conn, kontekst):
     # Należność zlecenia do 200 zł od osoby niebędącej pracownikiem płatnika: zaliczka
     # 12% przychodu (art. 30 ust. 1 pkt 5a ustawy o PIT), bez KUP i bez pomniejszenia.
     # Ręcznie: 200 zł × 12% = 24 zł; 150 zł × 12% = 18 zł; podstawa PIT to całe 200 zł.

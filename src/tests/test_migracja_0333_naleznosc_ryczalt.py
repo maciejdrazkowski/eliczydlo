@@ -1,8 +1,9 @@
-"""Migracja 0333: kwota należności w umowie i zapis ryczałtu 12 % na pozycji listy.
+"""Migracja 0333: kwota należności w umowie albo odpowiedź „nieokreślona”. Zapis ryczałtu 12 % na pozycji listy
+wypełnia dla starych wierszy migracja 0404.
 
-Stan sprzed 0333 odtwarza się tak: dane zapisuje usługa na pełnym schemacie, potem znikają kolumny
-tej migracji, kasuje się jej wpis w `schema_migrations` i migracja biegnie jeszcze raz. Schemat i wpis
-są wtedy takie jak przed nią, a wiersze mają wartości, które program zapisał przed gałęzią.
+Stan sprzed obu migracji odtwarza się tak: dane zapisuje usługa na pełnym schemacie, potem znikają kolumny
+tych migracji, kasują się ich wpisy w `schema_migrations` i migracje biegną jeszcze raz w kolejności numerów.
+Schemat i wpisy są wtedy takie jak przed nimi, a umowy nie mają kwoty należności.
 
 Dane fikcyjne: PESEL-e mają poprawną sumę kontrolną, nazwiska wymyślone.
 """
@@ -26,6 +27,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 NOWA = "0333_naleznosc_umowy_ryczalt"
+ZAPIS_RYCZALTU = "0404_pozycja_ryczalt_zlecenia"
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:
@@ -56,13 +58,26 @@ def _baza(tmp_path: Path):
     return conn
 
 
-def _cofnij_0333(conn) -> None:
-    """Schemat i wpis jak przed 0333: kolumny tej migracji znikają, a migracja czeka na ponowne zastosowanie."""
-    conn.execute("ALTER TABLE pozycja_listy_plac DROP COLUMN ryczalt_12")
+def _cofnij_0333_i_0404(conn) -> None:
+    """Schemat i wpisy jak przed 0333 i 0404: kolumny tych migracji znikają, a migracje czekają na ponowne
+    zastosowanie."""
+    conn.execute("ALTER TABLE pozycja_listy_plac DROP COLUMN ryczalt_zlecenia")
     conn.execute("ALTER TABLE umowa_placowa DROP COLUMN naleznosc_nieokreslona")
     conn.execute("ALTER TABLE umowa_placowa DROP COLUMN naleznosc_umowy")
-    conn.execute("DELETE FROM schema_migrations WHERE wersja = ?", (NOWA,))
+    conn.execute("DELETE FROM schema_migrations WHERE wersja IN (?, ?)", (NOWA, ZAPIS_RYCZALTU))
     conn.commit()
+
+
+def _odpowiedzi_umow(conn) -> list[tuple]:
+    return [tuple(w) for w in conn.execute(
+        "SELECT naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa ORDER BY id"
+    )]
+
+
+def _zapisy_ryczaltu(conn) -> list[tuple]:
+    return [tuple(w) for w in conn.execute(
+        "SELECT umowa_placowa_id, ryczalt_zlecenia FROM pozycja_listy_plac ORDER BY id"
+    )]
 
 
 def _zlecenie(cfg, conn, kontekst, nr: int, naleznosc: str | None) -> int:
@@ -119,7 +134,7 @@ def _zatwierdzona_lista_z_dra(cfg, conn, kontekst) -> tuple[int, int]:
     return umowa_150, umowa_3000
 
 
-def test_migracja_0333_zestawienia_daja_kwoty_sprzed_migracji_i_kwote_umowy_da_sie_dopisac(tmp_path, kontekst):
+def test_migracja_0333_zestawienia_daja_kwoty_sprzed_migracji_i_odpowiedz_umowy_da_sie_dopisac(tmp_path, kontekst):
     cfg = _cfg(tmp_path)
     conn = _baza(tmp_path)
     umowa_150, umowa_3000 = _zatwierdzona_lista_z_dra(cfg, conn, kontekst)
@@ -127,21 +142,19 @@ def test_migracja_0333_zestawienia_daja_kwoty_sprzed_migracji_i_kwote_umowy_da_s
     # Ręcznie: ryczałt 12 % z 150 zł to 18 zł.
     assert przed[umowa_150] == Decimal("18")
 
-    _cofnij_0333(conn)
-    assert NOWA in db.migruj(conn)
+    _cofnij_0333_i_0404(conn)
+    assert {NOWA, ZAPIS_RYCZALTU} <= set(db.migruj(conn))
 
-    # Zapis ryczałtu z reguły sprzed gałęzi: brutto 150 zł, bez umowy o pracę, do progu 200 zł.
-    assert [tuple(w) for w in conn.execute(
-        "SELECT umowa_placowa_id, ryczalt_12 FROM pozycja_listy_plac ORDER BY id"
-    )] == [(umowa_150, 1), (umowa_3000, 0)]
+    # Umowy sprzed migracji nie mają ani kwoty, ani odpowiedzi „nieokreślona”.
+    assert _odpowiedzi_umow(conn) == [(None, 0), (None, 0)]
+    # Zapis ryczałtu z 0404: brutto 150 zł, bez umowy o pracę, do progu 200 zł; 3000 zł idzie skalą.
+    assert _zapisy_ryczaltu(conn) == [(umowa_150, 1), (umowa_3000, 0)]
     # Zestawienia czytają zapis i nie rzucają `place.naleznosc`, choć umowy nie mają kwoty.
     assert lista_plac.ryczalt_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("150")}
     assert lista_plac.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("18")}
     assert lista_plac.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {"2027-01": przed[umowa_3000]}
     assert [p.umowa_id for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2027)] == [umowa_3000]
-    assert [(p.umowa_id, p.ryczalt_12) for p in place_pit8ar.pozycje_zatwierdzone_roku(conn, 2027)] == [
-        (umowa_150, True), (umowa_3000, False),
-    ]
+    assert [p.umowa_id for p in place_pit8ar.pozycje_ryczaltu_zlecen_roku(conn, 2027)] == [umowa_150]
 
     # Kwotę umowy da się dopisać po migracji, także przy złożonej DRA: kwota nie wchodzi do DRA.
     uslugi_place.skoryguj_umowe_placowa(
@@ -152,6 +165,18 @@ def test_migracja_0333_zestawienia_daja_kwoty_sprzed_migracji_i_kwote_umowy_da_s
         naleznosc_umowy_tekst="150,00",
     )
     assert place_kartoteka.pobierz_umowe(conn, umowa_150).naleznosc_umowy == Decimal("150")
+    assert lista_plac.ryczalt_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("150")}
+
+    # Odpowiedź „nieokreślona” zastępuje kwotę w umowie, a zapis na zatwierdzonej pozycji zostaje.
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_150, rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+        kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False,
+        naleznosc_nieokreslona=True,
+    )
+    assert _odpowiedzi_umow(conn) == [(None, 1), (None, 0)]
+    assert _zapisy_ryczaltu(conn) == [(umowa_150, 1), (umowa_3000, 0)]
     assert lista_plac.ryczalt_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("150")}
 
 
@@ -171,9 +196,7 @@ def test_zmiana_kwoty_w_umowie_po_zatwierdzeniu_nie_przenosi_pozycji(tmp_path, k
         naleznosc_umowy_tekst="600,00",
     )
 
-    assert [(p.umowa_id, p.ryczalt_12) for p in place_pit8ar.pozycje_zatwierdzone_roku(conn, 2027)] == [
-        (umowa_150, True), (umowa_3000, False),
-    ]
+    assert [p.umowa_id for p in place_pit8ar.pozycje_ryczaltu_zlecen_roku(conn, 2027)] == [umowa_150]
     assert lista_plac.ryczalt_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("150")}
     assert lista_plac.zaliczki_pit4_po_miesiacu_wyplaty(conn) == przed_pit4
     assert [p.umowa_id for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2027)] == [umowa_3000]
@@ -203,17 +226,18 @@ def test_zatwierdzenie_odmawia_gdy_zapis_ryczaltu_nie_zgadza_sie_z_kwota_umowy(t
 
 
 def test_pozycja_sprzed_migracji_bez_kwoty_zatwierdza_sie_wedlug_zapisu(tmp_path, kontekst):
-    """Robocza lista z zleceniem 150 zł dodanym przed 0333, umowa bez kwoty. Migracja wypełnia zapis regułą
-    sprzed gałęzi, a zatwierdzenie bez kwoty do porównania uznaje zapis: lista przechodzi."""
+    """Robocza lista z zleceniem 150 zł dodanym przed 0333 i 0404, umowa bez kwoty. Migracja 0404 wypełnia zapis,
+    a zatwierdzenie bez kwoty do porównania go uznaje: lista przechodzi."""
     cfg = _cfg(tmp_path)
     conn = _baza(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _zlecenie(cfg, conn, kontekst, 1, "150,00")
     lista = _lista(cfg, conn, kontekst)
     _pozycja(cfg, conn, kontekst, lista_id=lista, umowa_id=umowa, brutto="150", godziny="4")
-    _cofnij_0333(conn)
+    _cofnij_0333_i_0404(conn)
     db.migruj(conn)
-    assert place_kartoteka.pobierz_umowe(conn, umowa).naleznosc_umowy is None
+    assert _odpowiedzi_umow(conn) == [(None, 0)]
+    assert _zapisy_ryczaltu(conn) == [(umowa, 1)]
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
