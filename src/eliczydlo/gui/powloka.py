@@ -96,6 +96,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import ikony, styl, zasoby
+from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
 
 #: Cztery stany `StatusSynchronizacji`. Nazwy są jednocześnie wartościami
@@ -132,9 +133,9 @@ STATUS_BEZCZYNNY = "Gotowy do pracy"
 #: każdym ekranie, bo mówi o mechanizmie, nie o operacji. Jest tu stałą, a
 #: nie argumentem, dokładnie z tego powodu: dwadzieścia ekranów napisałoby
 #: dwadzieścia wariantów tego zapewnienia, a to jest zapewnienie o
-#: PIENIĄDZACH („czy to już się zapisało?") i ma brzmieć identycznie
-#: wszędzie.
-ZASLONA_UWAGA = "Kontrolki są chwilowo zablokowane. Dane nie zostały jeszcze zmienione."
+#: operacjach zapisu i wysyłki, więc zdanie nie może orzekać o stanie
+#: danych: wątek roboczy mógł już zatwierdzić zapis, a program tego nie wie.
+ZASLONA_UWAGA = "Kontrolki są chwilowo zablokowane. Poczekaj na wynik."
 
 #: `Konfiguracja.forma_prawna` -> napis dla człowieka. Klucze są dokładnie
 #: wartościami `core.config.FORMY_PRAWNE`; wartości są tym, co program ma
@@ -1111,10 +1112,9 @@ class NakladkaZajetosci(QWidget):
     „Odśwież" drugi raz, a potem trzeci, i każde z tych kliknięć trafia
     do kolejki wątku bazy.
 
-    Zdanie „Dane nie zostały jeszcze zmienione" jest
-    najważniejszą częścią tego komponentu: w programie księgowym pytanie
-    „czy to już się zapisało?" przy zablokowanym ekranie jest pytaniem o
-    pieniądze, nie o wygodę.
+    Zasłona mówi, że kontrolki są zablokowane, i nic więcej o stanie
+    danych: przy zapisie i wysyłce wątek roboczy mógł już zatwierdzić
+    operację, a program tego w tym momencie nie wie.
 
     ## Dlaczego pasek postępu, a nie wirujące kółko
 
@@ -1177,6 +1177,7 @@ class NakladkaZajetosci(QWidget):
         uklad.addLayout(srodek)
         uklad.addStretch(1)
 
+        self._wylaczone: list[QWidget] | None = None
         rodzic.installEventFilter(self)
         self.hide()
 
@@ -1188,13 +1189,39 @@ class NakladkaZajetosci(QWidget):
         rodzic = self.parentWidget()
         if rodzic is not None:
             self.setGeometry(rodzic.rect())
+            self._zablokuj_rodzenstwo(rodzic)
         # `raise_` po `show`: dziecko dodane wcześniej niż inne
         # widżety ekranu leżałoby POD nimi i zasłaniałoby tylko tło.
         self.show()
         self.raise_()
 
     def ukryj(self) -> None:
+        self._odblokuj_rodzenstwo()
         self.hide()
+
+    def _zablokuj_rodzenstwo(self, rodzic: QWidget) -> None:
+        """Wyłącza bezpośrednie dzieci ekranu pod zasłoną.
+
+        Sama zasłona blokuje tylko mysz: fokus zostaje na przycisku pod nią, a
+        spacja wysyła to samo zlecenie drugi raz (C089#2). Wyłączenie dziecka
+        zabiera mu fokus. Kontrolki w środku dziecka zostają nietknięte, więc po
+        zdjęciu zasłony wracają do stanu, który ustawił ekran.
+        Wyłączamy tylko to, co było włączone, żeby nie przywrócić czegoś, co ekran
+        wyłączył przed zasłoną."""
+        if self._wylaczone is not None:
+            return
+        self._wylaczone = [
+            w for w in rodzic.children() if isinstance(w, QWidget) and w is not self and w.isEnabled()
+        ]
+        for w in self._wylaczone:
+            w.setEnabled(False)
+
+    def _odblokuj_rodzenstwo(self) -> None:
+        if self._wylaczone is None:
+            return
+        for w in self._wylaczone:
+            w.setEnabled(True)
+        self._wylaczone = None
 
     def eventFilter(self, obiekt: QObject, zdarzenie: QEvent) -> bool:  # noqa: N802
         if obiekt is self.parentWidget() and zdarzenie.type() == QEvent.Type.Resize:
@@ -2188,12 +2215,13 @@ class NaglowekAplikacji(QWidget):
         # niezależnie od tego, czy rysuje przyciski. Znika cel do
         # KLIKNIĘCIA, nie sposób zmiany wartości.
         self.wybor_roku.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        # Ten sam zakres, co `EkranUstawienia._selektor_roku` — nie
-        # dlatego, że 2020-2100 jest ładne, tylko dlatego, że dwa
-        # selektory tej samej wartości z różnymi zakresami to pierwszy
-        # krok do roku, który da się ustawić w jednym miejscu, a w drugim
-        # już nie.
-        self.wybor_roku.setRange(2020, 2100)
+        # Dolna granica zależy od roku, który pasek ma pokazać: firma zaczęta
+        # przed 2020 musi móc wybrać własny rok (C090#1). Ten sam wzór ma
+        # `EkranUstawienia._selektor_roku` — dwa selektory tej samej wartości
+        # z różnymi zakresami to pierwszy krok do roku, który da się ustawić
+        # w jednym miejscu, a w drugim już nie.
+        rok_poczatkowy = rok if rok is not None else 2026
+        self.wybor_roku.setRange(dolna_granica_roku(rok_poczatkowy), 2100)
         # Przedrostek „Rok " ZDJĘTY — mierzony koszt 52 px, a
         # niesiona informacja zerowa: tuż obok, sklejona z tym polem przez
         # `_para`, stoi ikona kalendarza, która mówi dokładnie to samo.
@@ -2205,7 +2233,7 @@ class NaglowekAplikacji(QWidget):
         # dostępnościowej i podpowiedzi. Ubywa napisu, nie znaczenia.
         self.wybor_roku.setAccessibleName("Rok obrachunkowy")
         self.wybor_roku.setToolTip("Rok obrachunkowy")
-        self.wybor_roku.setValue(rok if rok is not None else 2026)
+        self.wybor_roku.setValue(rok_poczatkowy)
         self.wybor_roku.valueChanged.connect(self.rok_zmieniony)
 
         self._ikona_okresu = QLabel()

@@ -44,7 +44,7 @@
   {% if opcje_interpretacji %}
   {% call formularz("/korespondencja-urzedu/interpretacja/doreczenie", "wynik-doreczenie-interpretacji", token_doreczenie_interpretacji, "Wpisz doręczenie interpretacji") %}
     {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
-    {{ pole("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", "", typ="date") }}
+    {{ pole("data_doreczenia", "Data doręczenia (e-doręczenie: dzień odebrania, a bez odebrania dzień po 14 dniach od wpłynięcia)", "", typ="date") }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/interpretacja/wydanie", "wynik-wydanie-interpretacji", token_wydanie, "Wpisz wydanie interpretacji") %}
     {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}

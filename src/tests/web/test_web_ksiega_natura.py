@@ -6,6 +6,7 @@ tak jak przeglądarka: tekstem z przecinkiem. Odmowę sprawdzamy na skutku w baz
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -14,6 +15,18 @@ from tests.web import dane_testowe
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "token-natury-0123456789abcdef"
+
+_FORMULARZ_NATURY = re.compile(r'<form method="post" action="/ksiega/natura"[^>]*>(.*?)</form>', re.S)
+_POLE_UKRYTE = re.compile(r'<input type="hidden" name="([^"]+)" value="([^"]*)">')
+
+
+def _pola_formularza_natury(html: str) -> dict[str, str]:
+    """Pola ukryte formularza z wyrenderowanej strony, dokładnie tak jak wysyła je przeglądarka.
+
+    Brak pola `csrf` w szablonie zostaje tu widoczny: POST bez niego dostaje 403."""
+    formularz = _FORMULARZ_NATURY.search(html)
+    assert formularz is not None, "na stronie KPiR nie ma formularza wynagrodzenia w naturze"
+    return dict(_POLE_UKRYTE.findall(formularz.group(1)))
 
 
 def _wynagrodzenie(baza_ksiegowa) -> int:
@@ -40,7 +53,8 @@ def test_ksiega_natura_zapisuje_kwote_i_odmawia_ponad_kol14(
     assert strona.status_code == 200
     assert "Wynagrodzenie w naturze z kol. 14" in strona.text
 
-    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "wpis_id": str(wpis), "kwota": "4826,00"}
+    dane = {**_pola_formularza_natury(strona.text), "kwota": "4826,00"}
+    assert dane["wpis_id"] == str(wpis)
     odp = klient.post("/ksiega/natura", data=dane)
     assert odp.status_code == 200, odp.text
     kwota = baza_ksiegowa.execute(

@@ -78,9 +78,10 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Historia": "historia",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
+    "Podatki lokalne": "podatki_lokalne",
+    "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
-    "Rozliczenie miesiąca": "zamkniecie_krok7",
     "Księgi rachunkowe": "zamkniecia",
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
@@ -96,6 +97,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "ksiegi_dziennik",
     "Księgi": "ksiegi_obroty_salda",
     "Podatek CIT": "cit",
+    "Podatki lokalne": None,
 }
 
 

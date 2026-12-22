@@ -154,3 +154,31 @@ def test_wydruk_dziennika_pokazuje_typ_dowodu_w_wierszu(conn, okres):
     wiersze = [linia for linia in tekst.splitlines() if linia.startswith("1 | ")]
     assert len(wiersze) == 2
     assert all(" | Anna Testowa | zbiorczy | " in linia for linia in wiersze)
+    assert all("| FV 1/03/2027; FV 2/03/2027 |" in linia for linia in wiersze)
+
+
+def test_wydruk_dziennika_pokazuje_numer_i_date_dowodu_z_kartoteki(conn, okres):
+    """Opis wpisany przez człowieka nie wystarcza jako dowód (UoR art. 23 ust. 2 pkt 2).
+
+    Ręcznie: dekret z dokumentem FV/2027/7 z 2027-03-01 ma dwa zapisy, czyli dwa wiersze
+    z prefiksem `1 | `. Każdy niesie numer i datę dowodu z kartoteki w swoich kolumnach."""
+    dokument_id = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, data_dokumentu, sciezka, zrodlo) "
+        "VALUES ('faktura_sprzedazy', 'FV/2027/7', '2027-03-01', '20_BIEZACE/FV_2027_7.xml', 'wystawienie')"
+    ).lastrowid
+    conn.commit()
+    dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="FV 7/2027", pozycje=_sprzedaz(), dokument_id=dokument_id,
+    )
+    wydruk = eksport.przygotuj_wydruk_dziennika(
+        eksport.wiersze_dziennika(conn, okres),
+        okres=okres,
+        nazwa_jednostki="Testowa sp. z o.o.",
+        nazwa_programu="eLiczydło test",
+        data_sporzadzenia=date(2028, 1, 10),
+    )
+    tekst = eksport.tekst_wydruku_dziennika(wydruk)
+    wiersze = [linia for linia in tekst.splitlines() if linia.startswith("1 | ")]
+    assert len(wiersze) == 2
+    assert all(" | FV/2027/7 | 2027-03-01 | " in linia for linia in wiersze)

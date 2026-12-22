@@ -83,8 +83,9 @@ _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 class WierszZestawienia:
     """Jedno konto w zestawieniu.
 
-    Kolumny Wn/Ma sald są ROZŁĄCZNE: konto ma saldo po jednej stronie
-    albo po żadnej, więc druga jest zerem. Rozbicie na dwie kolumny
+    Konto analityczne ma saldo po jednej stronie albo po żadnej, więc
+    druga kolumna jest zerem. Konto syntetyczne zwinięte z analityki może
+    mieć saldo po obu stronach (persaldo dwustronne). Rozbicie na dwie kolumny
     istnieje po to, żeby dało się zsumować pionowo i porównać sumy —
     czyli wyłącznie po to, po co robi się zestawienie obrotów i sald."""
 
@@ -265,7 +266,10 @@ def zestawienie(
     }
 
     # Grosze, nie `Decimal` — sumowanie analityki musi być dokładne, a
-    # `int` nie ma sposobu, żeby nie było.
+    # `int` nie ma sposobu, żeby nie było. Salda i BO liczy się per konto
+    # analityczne, a dopiero potem sumuje po stronach: saldo Wn jednego
+    # kontrahenta nie kompensuje salda Ma drugiego (UoR art. 7 ust. 3).
+    # Zwinięte konto syntetyczne może więc mieć saldo po obu stronach.
     zebrane: dict[str, list[int]] = {}
     for w in surowe:
         klucz = (
@@ -273,25 +277,31 @@ def zestawienie(
             if syntetycznie
             else str(w["konto_numer"])
         )
-        biezace = zebrane.setdefault(klucz, [0, 0, 0])
-        biezace[0] += int(w["bo_g"])
-        biezace[1] += int(w["obroty_wn_g"])
-        biezace[2] += int(w["obroty_ma_g"])
+        bo_g = int(w["bo_g"])
+        obroty_wn_g = int(w["obroty_wn_g"])
+        obroty_ma_g = int(w["obroty_ma_g"])
+        saldo_g = bo_g + obroty_wn_g - obroty_ma_g
+        biezace = zebrane.setdefault(klucz, [0, 0, 0, 0, 0, 0])
+        biezace[0] += max(bo_g, 0)
+        biezace[1] += max(-bo_g, 0)
+        biezace[2] += obroty_wn_g
+        biezace[3] += obroty_ma_g
+        biezace[4] += max(saldo_g, 0)
+        biezace[5] += max(-saldo_g, 0)
 
     wiersze: list[WierszZestawienia] = []
     for numer in sorted(zebrane):
-        bo_g, obroty_wn_g, obroty_ma_g = zebrane[numer]
-        saldo_g = bo_g + obroty_wn_g - obroty_ma_g
+        bo_wn_g, bo_ma_g, obroty_wn_g, obroty_ma_g, saldo_wn_g, saldo_ma_g = zebrane[numer]
         wiersze.append(
             WierszZestawienia(
                 konto_numer=numer,
                 konto_nazwa=nazwy.get(numer, ""),
-                bo_wn=z_groszy(max(bo_g, 0)),
-                bo_ma=z_groszy(max(-bo_g, 0)),
+                bo_wn=z_groszy(bo_wn_g),
+                bo_ma=z_groszy(bo_ma_g),
                 obroty_wn=z_groszy(obroty_wn_g),
                 obroty_ma=z_groszy(obroty_ma_g),
-                saldo_wn=z_groszy(max(saldo_g, 0)),
-                saldo_ma=z_groszy(max(-saldo_g, 0)),
+                saldo_wn=z_groszy(saldo_wn_g),
+                saldo_ma=z_groszy(saldo_ma_g),
             )
         )
 

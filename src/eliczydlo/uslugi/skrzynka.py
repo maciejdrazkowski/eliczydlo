@@ -93,8 +93,8 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
-from eliczydlo.bank.przelew_mpp import obowiazek_mpp
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
+from eliczydlo.bledy import BankError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -1852,7 +1852,8 @@ def _wplata_za_okres(
         if profil_kwartalu.wplaty_ryczaltu != "kwartalna":
             return None
         return "kwartalna", f"{zaliczka} za {terminarz_model.opis_kwartalu(okres)}"
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    # Sposob z tego samego profilu co forma (`profil` z `_profil_okresu`), nie z 1. dnia miesiąca.
+    sposob = profil.zaliczki_sposob or zaliczki_sposob.SPOSOB_MIESIECZNE
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
@@ -2196,9 +2197,8 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
     do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R do końca marca roku następnego
     (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny, więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
-    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji."""
-    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return ()
+    Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
+    tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
     rok = dzisiaj.year - 1
     koniec_lutego = date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
     termin_1r = najblizsze(
@@ -2913,7 +2913,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
     wiersze = conn.execute(
-        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, f.vat, "
+        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
         "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
@@ -2921,13 +2921,34 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     ).fetchall()
     for wiersz in wiersze:
         platnosc = date.fromisoformat(wiersz["data_waluty"])
-        if obowiazek_mpp(Decimal(wiersz["brutto"]), wiersz["sciezka_xml"], platnosc) is not True:
-            continue
         numer = wiersz["numer_faktury"] or f"id {wiersz['id']}"
-        vat = Decimal(wiersz["vat"])
+        try:
+            podlega = obowiazek_mpp(conn, wiersz["faktura_id"], platnosc)
+        except BankError as blad:
+            if blad.kod != "bank.mpp_brak_kursu":
+                raise
+            # Bez kursu program nie zna kwoty sankcji, więc pozycja mówi, co uzupełnić, zamiast milczeć.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"zaplata-poza-mpp-kurs:{wiersz['id']}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: nie wiadomo, czy jest sankcja",
+                    zdanie=str(blad),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Bank",
+                    cel_nawigacji="Bank",
+                    naprawa="Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych.",
+                )
+            )
+            continue
+        if podlega is not True:
+            continue
+        vat_pln, _brutto_pln = kwoty_pln_zakupu(conn, wiersz["faktura_id"])
         zaplata = abs(Decimal(wiersz["kwota"]))
         if rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc):
-            sankcja = (vat * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
+            sankcja = (vat_pln * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
                 Decimal("0.01")
             )
             pozycje.append(
@@ -5160,6 +5181,7 @@ def _pozycje_progu_skali(
             conn,
             dzisiaj=dzisiaj,
             miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":

@@ -147,7 +147,7 @@ class EkranJpkKrPd(QWidget):
             self,
             "Potwierdzenie zakresu",
             "Potwierdzasz, że spółka nie jest w zakresie, którego program nie wykrywa: "
-            "CIT estoński albo jednostka z Załącznika nr 3 (PPP). Zapis trafi do dziennika zdarzeń.\n"
+            "jednostka z Załącznika nr 3 (PPP). Zapis trafi do dziennika zdarzeń.\n"
             "Bez tego potwierdzenia plik nie powstanie. Kontynuować?",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
