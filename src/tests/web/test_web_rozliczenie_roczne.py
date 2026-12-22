@@ -419,8 +419,9 @@ def test_odmowa_usuniecia_odliczenia_zwalnia_token_i_poprawka_usuwa(klient, kont
             strata=str(strata_id), kwota="50000,00", jednorazowe="")
     odliczenie_id = baza_ksiegowa.execute("SELECT id FROM strata_odliczenie").fetchone()[0]
     token = "token-straty-zwolnij-usunod-0123456789abcdef"
-    zle = _straty(klient, csrf, "odliczenie-usun", token, odliczenie_id=str(odliczenie_id), potwierdzenie="usuń")
-    assert zle.status_code == 400
+    # Nieistniejące odliczenie to odmowa domeny po potwierdzeniu, więc token ma się zwolnić.
+    _straty(klient, csrf, "odliczenie-usun", token, odliczenie_id="99999", potwierdzenie="USUŃ ODLICZENIE 99999")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 1
     odp = _straty(klient, csrf, "odliczenie-usun", token, odliczenie_id=str(odliczenie_id),
                   potwierdzenie=f"USUŃ ODLICZENIE {odliczenie_id}")
     assert odp.status_code == 200, odp.text

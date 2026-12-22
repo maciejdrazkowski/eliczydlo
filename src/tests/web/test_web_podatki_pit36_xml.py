@@ -176,6 +176,36 @@ def test_powtorka_tokenu_nie_dopisuje_drugiej_wplaty_ikze(klient, csrf_sesji, ba
 
 
 @pokrywa_mutacje("usun_ulge_pit36")
+def test_odmowa_usuniecia_zwalnia_token_i_poprawne_usuniecie_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa):
+    _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        rodzaj="darowizna",
+        rok=ROK,
+        rodzaj_darowizny="pozytku",
+        nazwa="Fundacja Testowa",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota="100,00",
+    )
+    (numer,) = baza_ksiegowa.execute(
+        "SELECT id FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()
+    token = "ulga-usun-zwolnienie-0001"
+    _post(klient, csrf_sesji, "/podatki/pit36-xml/ulga/usun", token=token, rok=ROK, rodzaj="darowizna", id_wpisu="99999")
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0] == 1
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36-xml/ulga/usun", token=token, rok=ROK, rodzaj="darowizna", id_wpisu=str(numer))
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0] == 0
+
+
+@pokrywa_mutacje("usun_ulge_pit36")
 def test_usuniecie_darowizny_kasuje_wiersz(klient, csrf_sesji, baza_ksiegowa):
     _post(
         klient,

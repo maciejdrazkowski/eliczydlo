@@ -119,6 +119,23 @@ def test_usuniecie_nieistniejacego_okresu_zwalnia_token_i_poprawka_usuwa_okres(k
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
 
 
+def test_skrot_danych_tytulu_inny_wybor_to_zmiana_a_ten_sam_to_powtorka(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    pierwszy = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="wspolnik")
+    assert "Zapisano tytuł składek" in tekst_strony(pierwszy)
+
+    zmiana = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="jdg")
+    assert "Zapisano tytuł składek" in tekst_strony(zmiana)
+    najnowszy = (
+        "SELECT tytul_skladek FROM wspolnik_tytul_skladek ORDER BY od_miesiaca DESC LIMIT 1"
+    )
+    assert baza_ksiegowa.execute(najnowszy).fetchone() == ("jdg",)
+
+    powtorka = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="jdg")
+    assert "nic nie zapisano drugi raz" in tekst_strony(powtorka)
+
+
 def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, csrf_sesji):
     odp = klient.get("/podatki?karta=skladka")
 
