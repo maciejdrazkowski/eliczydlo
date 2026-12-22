@@ -18,6 +18,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import oznacz_podmiot
 from tests.test_place_lista import BRUTTO_PODSTAWA_6000, _cfg, _historia_12, _stopa, _umowa
@@ -126,9 +127,13 @@ def test_okres_zasilkowy_od_2027_liczy_niezdolnosci_z_poprzedniej_umowy(tmp_path
     ).fetchone()[0] == 4
 
 
-def test_podstawa_nowej_umowy_bez_przerwy_przejmuje_podstawe_poprzedniej(tmp_path, conn, kontekst):
+def test_podstawa_nowej_umowy_bez_przerwy_przejmuje_podstawe_poprzedniej(tmp_path, conn, kontekst, monkeypatch):
     # Art. 43: bez przerwy podstawy nie ustala się na nowo, więc styczeń 2027 na nowej umowie ma podstawę
     # grudnia 2026 z poprzedniej (kwota z zapisanego wpisu, nie z 12 miesięcy nowej umowy, których nie ma).
+    # Podstawa zapisuje się tylko przy zasiłku wypłacanym przez płatnika (art. 61 ust. 1: powyżej 20 ubezpieczonych).
+    # Scena ma jedną osobę, więc bez wymuszenia ZUS wypłaca, podstawy nie ma i nie ma czego przejąć. Wymuszamy płatnika
+    # tak jak test_place_zwolnienie_mlodych.py.
+    monkeypatch.setattr(place_zasilki, "platnik_wyplaca_zasilki", lambda liczba, **kwargs: True)
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     poprzednia = _umowa(cfg, conn, kontekst, od="2025-01-01", do="2026-12-31")
