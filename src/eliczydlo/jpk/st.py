@@ -72,7 +72,8 @@ Migracja 0024 dołożyła do `srodek_trwaly` kolumny `data_zbycia`,
 `kpir.srodki_trwale.zbadz_skladnik`. Generator wypełnia nimi G_18 (data),
 G_19 (przyczyna — kod `TWykreslenie`: S/X/K/D/N/I, TE SAME kody co w
 kolumnie `przyczyna_zbycia`, bez tłumaczenia) i G_20 (numer dokumentu)
-dla środków, które mają wypełnione `data_zbycia`. Dla pozostałych ta
+dla środków, których `data_zbycia` przypada do 31 grudnia roku pliku
+(zbycie w następnym roku wykazuje dopiero plik tego roku). Dla pozostałych ta
 trójka jest w XML-u NIEOBECNA (opcjonalna sekwencja), nie pusta.
 
 * **G_21 (numer KSeF dokumentu zbycia) NIE jest wypełniany.**
@@ -92,10 +93,10 @@ trójka jest w XML-u NIEOBECNA (opcjonalna sekwencja), nie pusta.
 * **G_22 (reklasyfikacja) zawsze `2` — NIE.** To jest wartość domyślna
   schemy i jedyna, którą program potrafi uzasadnić: reklasyfikacji
   środka trwałego nie prowadzi.
-* **Nie zna metody amortyzacji innej niż liniowa.** Tabela
-  `srodek_trwaly` ma `CHECK (metoda_amortyzacji = 'liniowa')`, więc G_9
-  jest zawsze `L`. Gdyby w bazie pojawiła się inna wartość, generator
-  odmawia zamiast zgadywać kod ze słownika `TMetodaAmortyzacji`.
+* **Nie zgaduje metody amortyzacji spoza trzech, które program przyjmuje.**
+  Liniowa, degresywna i jednorazowa (CHECK z migracji 0124) trafiają do G_9
+  jako `L`, `D` i `J`. Inna wartość w bazie kończy się odmową zamiast
+  zgadywania kodu ze słownika `TMetodaAmortyzacji`.
 """
 
 from __future__ import annotations
@@ -132,8 +133,10 @@ _GROSZ = Decimal("0.01")
 ZNACZNIK_PKPIR = "2"
 
 #: `srodek_trwaly.metoda_amortyzacji` -> `TMetodaAmortyzacji` (G_9).
-#: Tabela dopuszcza dziś wyłącznie 'liniowa' (CHECK w migracji 0003).
-_METODY_AMORTYZACJI = {"liniowa": "L"}
+#: Klucze to wartości CHECK z migracji 0124, wartości to kody słownika
+#: `TMetodaAmortyzacji` w `JPK_ST(1)_v1-2.xsd`: D degresywna, L liniowa,
+#: J jednorazowa.
+_METODY_AMORTYZACJI = {"liniowa": "L", "degresywna": "D", "jednorazowa": "J"}
 
 #: `srodek_trwaly.rodzaj_skladnika` -> nazwa elementu z `xsd:choice`.
 _ELEMENT_DATY_NABYCIA = {"srodek_trwaly": "G_2", "wnip": "G_3"}
@@ -141,7 +144,7 @@ _ELEMENT_DATY_NABYCIA = {"srodek_trwaly": "G_2", "wnip": "G_3"}
 #: `TWykreslenie` (G_19) — te same kody, co w CHECK migracji 0024 na
 #: `srodek_trwaly.przyczyna_zbycia`; sprawdzane tu ponownie defensywnie,
 #: na wypadek gdyby CHECK obszedł ktoś tak jak w
-#: `test_nieznana_metoda_amortyzacji_konczy_sie_odmowa`.
+#: `test_metoda_spoza_przyjmowanych_konczy_sie_odmowa`.
 _KODY_WYKRESLENIA = frozenset({"S", "X", "K", "D", "N", "I"})
 
 
@@ -256,8 +259,8 @@ def _metoda(w: sqlite3.Row) -> str:
             f"amortyzacji {w['metoda_amortyzacji']!r}, której program nie "
             "umie przełożyć na słownik TMetodaAmortyzacji ze schemy "
             "JPK_ST(1) (D degresywna, L liniowa, J jednorazowa, I inna, "
-            "X brak amortyzacji). Program obsługuje wyłącznie amortyzację "
-            "liniową i nie zgaduje kodu.", kod="jpk.brak_danych_srodka_trwalego"
+            "X brak amortyzacji). Program przekłada liniową, degresywną i "
+            "jednorazową i nie zgaduje kodu dla pozostałych.", kod="jpk.brak_danych_srodka_trwalego"
         )
     return metoda
 
@@ -270,23 +273,29 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
     ewidencji, więc nie ma go w ewidencji za ten rok. Dolnej granicy nie
     ma: ewidencja jest narastająca — zbyty środek zostaje w pliku dalej,
     tylko z wypełnionym G_18/G_19/G_20 (patrz „G_18–G_20" w docstringu
-    modułu).
+    modułu). Wykreślenie z datą po 31 grudnia `rok` do tego pliku nie
+    wchodzi: plik za 2026 r. nie może deklarować zbycia z 2027 r.
 
     `ORDER BY data_przyjecia, id` — ta sama kolejność, co w
     `kpir.srodki_trwale.wszystkie_srodki_trwale`, więc numeracja G_1 w
     pliku zgadza się z kolejnością na ekranie ewidencji."""
     conn.row_factory = sqlite3.Row
 
+    koniec_roku = f"{rok}-12-31"
     srodki = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE data_przyjecia <= ? "
         "ORDER BY data_przyjecia, id",
-        (f"{rok}-12-31",),
+        (koniec_roku,),
     ).fetchall()
 
     wiersze: list[WierszST] = []
     for lp, s in enumerate(srodki, start=1):
         _wymagaj_dane(s)
-        _wymagaj_zbycie_kompletne(s)
+        # Wykreślenie po 31 grudnia roku pliku należy do pliku za rok, w którym
+        # nastąpiło: tu środek jest zwykłym składnikiem bez G_18/G_19/G_20.
+        zbyty = bool(s["data_zbycia"]) and s["data_zbycia"] <= koniec_roku
+        if zbyty:
+            _wymagaj_zbycie_kompletne(s)
 
         odpisy = conn.execute(
             "SELECT miesiac, kwota FROM odpis_amortyzacyjny "
@@ -324,9 +333,9 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
                 wartosc_poczatkowa=_dec(s["wartosc_poczatkowa"]),
                 odpisy_za_rok=za_rok,
                 odpisy_narastajaco=narastajaco,
-                data_zbycia=s["data_zbycia"],
-                przyczyna_zbycia=s["przyczyna_zbycia"],
-                dokument_zbycia=s["dokument_zbycia"],
+                data_zbycia=s["data_zbycia"] if zbyty else None,
+                przyczyna_zbycia=s["przyczyna_zbycia"] if zbyty else None,
+                dokument_zbycia=s["dokument_zbycia"] if zbyty else None,
             )
         )
 
