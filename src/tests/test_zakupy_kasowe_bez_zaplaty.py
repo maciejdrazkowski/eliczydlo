@@ -353,10 +353,11 @@ def _import_towarow(conn, **zmiany):
 
 def _dziennik_odliczenia_nabycia(conn) -> list[tuple[str | None, str | None]]:
     """`data_zaplaty` przed i po zmianie prawa do odliczenia nabycia, z dziennika zdarzeń."""
-    return conn.execute(
+    wiersze = conn.execute(
         "SELECT json_extract(dane_przed, '$.data_zaplaty'), json_extract(dane_po, '$.data_zaplaty') "
         "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_odliczenie' ORDER BY id"
     ).fetchall()
+    return [tuple(w) for w in wiersze]
 
 
 def test_wnt_zaplacony_w_kwartale_wpisuje_sie_z_data(cfg, conn):
@@ -369,7 +370,7 @@ def test_wnt_zaplacony_w_kwartale_wpisuje_sie_z_data(cfg, conn):
     assert wynik.netto_pln == Decimal("1000.00")
     assert wynik.podatek_pln == Decimal("230.00")
     assert wynik.vat_do_odliczenia_pln == Decimal("230.00")
-    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [("2027-03-20",)]
+    assert [tuple(w) for w in conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall()] == [("2027-03-20",)]
     dane = jpk_dane.zbierz(conn, "2027-02")
     assert (dane.k_23, dane.k_24) == (Decimal("1000.00"), Decimal("230.00"))
     assert (dane.k_42, dane.k_43) == (Decimal("1000.00"), Decimal("230.00"))
@@ -396,7 +397,7 @@ def test_import_towarow_zaplacony_w_kwartale_przechodzi(cfg, conn):
 
     assert wynik.okres == "2027-02"
     assert wynik.vat_do_odliczenia_pln == Decimal("230.00")
-    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [("2027-03-20",)]
+    assert [tuple(w) for w in conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall()] == [("2027-03-20",)]
     dane = jpk_dane.zbierz(conn, "2027-02")
     assert (dane.k_25, dane.k_26) == (Decimal("1000.00"), Decimal("230.00"))
     assert (dane.k_42, dane.k_43) == (Decimal("1000.00"), Decimal("230.00"))
@@ -425,7 +426,7 @@ def test_zmiana_brak_na_pelne_wnt_z_data_w_kwartale_przechodzi_i_zapisuje_date(c
     )
 
     assert okresy == ("2027-02",)
-    assert conn.execute("SELECT prawo_do_odliczenia, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT prawo_do_odliczenia, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall()] == [
         ("pelne", "2027-03-20")
     ]
     assert _kwoty(conn, "SELECT podatek_pln, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [

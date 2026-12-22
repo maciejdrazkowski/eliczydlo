@@ -1117,7 +1117,7 @@ def test_druga_stawka_bez_daty_bierze_date_zapisana_na_dokumencie(cfg_i_baza):
     _wnt(conn, data_zaplaty=date(2026, 9, 20))
     _wnt(conn, stawka="8", kwota="500")
 
-    assert conn.execute("SELECT stawka_vat, data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT stawka_vat, data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall()] == [
         ("23", "2026-09-20"),
         ("8", "2026-09-20"),
     ]
@@ -1145,14 +1145,14 @@ def test_zmiana_prawa_zapisuje_date_na_wszystkich_stawkach_dokumentu(cfg_i_baza)
         conn, nabycie_id=pierwsza.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2026, 9, 20)
     )
 
-    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall()] == [
         ("2026-09-20",),
         ("2026-09-20",),
     ]
-    assert conn.execute(
+    assert [tuple(w) for w in conn.execute(
         "SELECT json_extract(dane_przed, '$.data_zaplaty'), json_extract(dane_po, '$.data_zaplaty') "
         "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_odliczenie'"
-    ).fetchall() == [(None, "2026-09-20")]
+    ).fetchall()] == [(None, "2026-09-20")]
 
 
 def test_wnt_zapisany_drugi_raz_odmawia(cfg_i_baza):

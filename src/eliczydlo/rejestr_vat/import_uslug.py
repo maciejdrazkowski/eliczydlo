@@ -615,8 +615,8 @@ def opcja_daty_zakupu_importu(*, art17: bool, zmiana: bool) -> str:
             "zmiana prawa jej nie przyjmuje"
         )
     return (
-        f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie} (--niezaplacona, gdy faktura nie "
-        "jest zapłacona), albo pole daty zapłaty w oknie i na stronie"
+        f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}, "
+        "albo pole daty zapłaty w oknie i na stronie"
     )
 
 

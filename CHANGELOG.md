@@ -4,10 +4,6 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
-### Zmienione
-
-- Metoda kasowa VAT: WNT i import towarów z prawem do odliczenia zapłacone w kwartale dnia obowiązku wpisują się z datą zapłaty (`--data-zaplaty`, pole „Data zapłaty (przy metodzie kasowej)” w oknie i na stronie); bez daty program odmawia jak dotychczas. Import usług, dostawa z art. 17, WNT i import towarów mają tę samą regułę kwartału. Zmiana prawa zmniejszająca odliczenie przechodzi bez daty, a zwiększająca wymaga daty zapłaty. Ostrzeżenie JPK_V7K nie wymienia nabyć zapłaconych w kwartale.
-
 ## 0.2.0 (2026-12-XX)
 
 ### Najważniejsze zmiany
@@ -241,7 +237,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktura sprzedaży offline, której KSeF nadał numer przy dosyłce, idzie do JPK z numerem KSeF.
 - Termin VAT-26 nie obejmuje pojazdu dla 10 osób, a kreator faktury w oknie ma GTU i TP i odmawia nieznanego kodu.
 - Dowody bez numeru KSeF (RO, WEW, import towarów, faktury offline) dostają w JPK oznaczenia zgodne ze schematem (DI, BFK, OFF).
-- Na metodzie kasowej zakup z prawem do odliczenia bez zapłaty w kwartale dnia obowiązku (import usług, dostawa z art. 17, WNT, import towarów) jest odmawiany przed zapisem, bo VAT przypada dopiero w rozliczeniu za okres zapłaty (art. 86 ust. 10e); odmowa nie zmienia rejestru, a JPK_V7K ostrzega o starszych zakupach tego rodzaju.
+- Na metodzie kasowej zakup z prawem do odliczenia bez zapłaty w kwartale dnia obowiązku (import usług, dostawa z art. 17, WNT, import towarów) jest odmawiany przed zapisem, bo VAT przypada dopiero w rozliczeniu za okres zapłaty (art. 86 ust. 10e); odmowa nie zmienia rejestru, a JPK_V7K ostrzega o starszych zakupach tego rodzaju. WNT i import towarów mają nową, nieobowiązkową datę zapłaty (`--data-zaplaty`, pole w oknie i na stronie): zapłacone w kwartale dnia obowiązku wpisują się jak dotąd. Zmiana prawa, która zmniejsza odliczenie, przechodzi bez daty.
 - Stawki 23 % i 8 % sprzed 2024 r. są w rejestrze reguł, więc starsze faktury i import usług nie zatrzymują się na braku stawki.
 - „Zapisz nadwyżkę” w oknie JPK zapisuje P_39 za okres z pola okresu.
 - Zakup w walucie obcej liczy VAT i netto po właściwych kursach (art. 31a). Bez kursu VAT program odmawia, a brakujący kurs możesz dopisać w oknie i na stronie.

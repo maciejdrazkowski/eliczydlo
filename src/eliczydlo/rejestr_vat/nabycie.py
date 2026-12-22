@@ -164,7 +164,7 @@ def _vat_do_odliczenia(
     return podatek - rv.vat_nieodliczony(podatek, prawo, proporcja)
 
 
-def _odliczenie_lub_zero(prawo: str | None, proporcja: Decimal | None, podatek: Decimal) -> Decimal:
+def _odliczenie_lub_zero(prawo: rv.PrawoDoOdliczenia | None, proporcja: Decimal | None, podatek: Decimal) -> Decimal:
     """VAT do odliczenia z tej samej funkcji co zapis, a brak prawa i `brak` to zero. Służy do porównania zmiany."""
     if prawo is None or prawo == "brak":
         return Decimal("0")
