@@ -296,6 +296,8 @@ def _seed_lista(conn: sqlite3.Connection, ubezpieczony: int) -> None:
     )
     umowa = conn.execute("SELECT MAX(id) FROM umowa_placowa").fetchone()[0]
     listy: list[int] = []
+    # 0227 jest już w 2a640eb5b, więc tam pozycja listy nie ma `podstawa_etatu`.
+    z_podstawa_etatu = _kolumna(conn, "pozycja_listy_plac", "podstawa_etatu")
     for numer, miesiac, dzien, podstawa in (
         ("LP/2026/02", f"{ROK}-02", f"{ROK}-02-28", "3000.00"),
         ("LP/2026/03", f"{ROK}-03", f"{ROK}-03-31", "3100.00"),
@@ -312,11 +314,15 @@ def _seed_lista(conn: sqlite3.Connection, ubezpieczony: int) -> None:
             "INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, brutto, podstawa_spoeczna, "
             "emerytalne_ubezpieczonego, rentowe_ubezpieczonego, chorobowe_ubezpieczonego, podstawa_zdrowotnej, "
             "zdrowotna, kup, podstawa_pit, zaliczka, netto, emerytalne_platnika, rentowe_platnika, "
-            "wypadkowe_platnika, fp_fs, fgsp, koszt_pracodawcy, podstawa_etatu) "
+            "wypadkowe_platnika, fp_fs, fgsp, koszt_pracodawcy) "
             "VALUES (?, ?, '5000.00', '5000.00', '0.00', '0.00', '0.00', '5000.00', '0.00', '0.00', '4000.00', "
-            "'0.00', '4000.00', '0.00', '0.00', '0.00', '0.00', '0.00', '5000.00', ?)",
-            (lista, umowa, podstawa),
+            "'0.00', '4000.00', '0.00', '0.00', '0.00', '0.00', '0.00', '5000.00')",
+            (lista, umowa),
         )
+        if z_podstawa_etatu:
+            conn.execute(
+                "UPDATE pozycja_listy_plac SET podstawa_etatu = ? WHERE lista_plac_id = ?", (podstawa, lista)
+            )
     if _tabela(conn, "ekwiwalent_urlopu_listy"):
         conn.execute(
             "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, "
@@ -454,6 +460,8 @@ def _brak_danych_zrodlowych(baza: Path) -> list[str]:
         for p in przeniesienia.PRZENIESIENIA:
             if not _tabela(conn, p.tabela):
                 continue
+            if p.kolumna is not None and not _kolumna(conn, p.tabela, p.kolumna):
+                continue  # tej kolumny w tej wersji jeszcze nie ma albo już ją przeniosła
             n = conn.execute(p.zrodlo_sql).fetchone()[0]
             if n < 1:
                 brak.append(f"{p.nazwa} (migracja {p.migracja}): zasiew graniczny zostawił źródło puste")

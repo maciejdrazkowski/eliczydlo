@@ -329,6 +329,9 @@ def _sprawdz_przeniesienia(
         if p.tabela not in przed["tabele"]:
             info.append(f"INFO przeniesienie {p.nazwa} (migracja {p.migracja}): tabeli nie ma w tej wersji")
             continue
+        if p.kolumna is not None and p.kolumna not in przed["tabele"][p.tabela]["kolumny"]:
+            info.append(f"INFO przeniesienie {p.nazwa} (migracja {p.migracja}): kolumny nie ma w tej wersji")
+            continue
         grupy.setdefault(p.funkcja, []).append(p)
     for funkcja, wpisy in grupy.items():
         nazwy = ", ".join(p.nazwa for p in wpisy)
