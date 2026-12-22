@@ -536,6 +536,13 @@ def rozlicz(
     with transakcja(conn):
         docelowy = rozrachunek(conn, rozrachunek_id)
         wiersz_zapisu = _zapis(conn, zapis_id)
+        if str(wiersz_zapisu["status_dekretu"]) == "stornowany":
+            # Storno wycofało wpłatę: jej dekret został stornowany, a zapis nie zdejmuje już długu.
+            raise KsiegiError(
+                f"Zapis {zapis_id} należy do dekretu stornowanego: wpłata została wycofana stornem "
+                f"i nie zdejmuje już długu z rozrachunku {rozrachunek_id}. Wybierz zapis z dekretu "
+                "zatwierdzonego z listy zapisów do rozliczenia.", kod="ksiegi.zapis_stornowany"
+            )
         if str(wiersz_zapisu["status_dekretu"]) not in STATUSY_W_KSIEGACH:
             raise KsiegiError(
                 f"Zapis {zapis_id} należy do dekretu o statusie "
@@ -712,21 +719,21 @@ class ZapisDoRozliczenia:
 def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
     """Zapisy zatwierdzonych dekretów na kontach analitycznych zespołu 2, których nie otwierają
     rozrachunku i z których coś jeszcze zostało. To jest wybór wpłaty dla `rozlicz`: program
-    nie zgaduje, który zapis zapłacił fakturę, tylko pokazuje kandydatów."""
+    nie zgaduje, który zapis zapłacił fakturę, tylko pokazuje kandydatów. Dekret stornowany
+    (wpłata wycofana stornem) nie wchodzi na listę: jego zapis już niczego nie zdejmuje."""
     _ustaw_row_factory(conn)
     kandydaci = conn.execute(
-        f"""
+        """
         SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.data_operacji
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
          WHERE instr(z.konto_numer, '.') > 0
-           AND d.status IN ({_STATUSY_SQL})
+           AND d.status = 'zatwierdzony'
            AND NOT EXISTS (
                 SELECT 1 FROM rozrachunek AS r WHERE r.zapis_id = z.id
            )
          ORDER BY d.data_operacji, z.id
-        """,
-        tuple(STATUSY_W_KSIEGACH),
+        """
     ).fetchall()
     wynik: list[ZapisDoRozliczenia] = []
     for wiersz in kandydaci:
