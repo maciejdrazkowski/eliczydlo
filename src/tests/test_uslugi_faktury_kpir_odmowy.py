@@ -16,9 +16,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from eliczydlo.bledy import FakturyError, KpirError, KsefError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
@@ -1373,6 +1375,10 @@ def test_wznow_planu_faktury_offline_mowi_o_dosylce_a_nie_o_numerze_ksef(conn, c
     def wybuch(*a, **k):
         raise OSError("symulacja: PDF nie działa")
 
+    # Bez certyfikatu KOD II PDF offline nie jest w ogóle próbowany (`pdf_bez_kodu_ii`), więc niepełny zapis
+    # nie powstaje. Certyfikat jest, a `generuj_pdf` pada: to jest niepełny zapis, który test ma wznowić.
+    certyfikat = CertyfikatOffline(klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3")
+    monkeypatch.setattr(uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda cfg, srodowisko: certyfikat)
     monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
