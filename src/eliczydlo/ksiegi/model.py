@@ -168,6 +168,21 @@ def poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
     return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
 
 
+def nr_w_dzienniku_sql(alias: str) -> str:
+    """Wyrażenie SQL: ciągła liczba porządkowa dekretu w dzienniku jego okresu, 1, 2, ...
+
+    Numeruje tylko dekrety w księgach (`STATUSY_W_KSIEGACH`) po numerze dekretu w tym samym okresie. Po podziale
+    okresu przez likwidację dekrety przenoszone zachowują swój `numer` (zatwierdzonego zapisu się nie zmienia),
+    a dziennik każdego okresu ma numery od 1 bez luk (UoR art. 14 ust. 2). Dekret roboczy daje NULL: nie ma jeszcze
+    miejsca w dzienniku. Ten jeden wzór czyta dziennik, eksport księgi, księgę główną i rozrachunki."""
+    statusy = ", ".join(f"'{status}'" for status in STATUSY_W_KSIEGACH)
+    return (
+        f"CASE WHEN {alias}.status IN ({statusy}) THEN ("
+        f"SELECT COUNT(*) FROM dekret AS nr_k WHERE nr_k.okres_id = {alias}.okres_id "
+        f"AND nr_k.status IN ({statusy}) AND nr_k.numer <= {alias}.numer) END"
+    )
+
+
 @dataclass(frozen=True)
 class OkresObrotowy:
     id: int

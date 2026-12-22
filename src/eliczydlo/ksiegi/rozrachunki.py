@@ -64,7 +64,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import plan_kont
 from eliczydlo.ksiegi.ksiega_glowna import saldo_konta
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, nr_w_dzienniku_sql, z_groszy
 
 # Konta rozrachunkowe seeda wzorcowego. Stałe są tu po to,
 #: żeby wołający nie wklejał numeru w każdym miejscu osobno — a NIE po
@@ -343,7 +343,7 @@ _SQL_ROZRACHUNKI = f"""
         z.kwota_grosze      AS kwota_grosze,
         z.opis              AS opis_zapisu,
         d.id                AS dekret_id,
-        d.numer             AS numer_dekretu,
+        {nr_w_dzienniku_sql('d')} AS numer_dekretu,
         d.data_operacji     AS data_operacji,
         d.opis              AS opis_dekretu,
         COALESCE((

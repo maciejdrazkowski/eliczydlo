@@ -664,7 +664,11 @@ def stornuj_czerwonym(
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
+    """Dekrety okresu w kolejności numeru. `nr_w_dzienniku` to ciągła liczba z dziennika (NULL dla roboczego),
+    a `numer` zostaje zapisanym numerem dekretu."""
     _ustaw_row_factory(conn)
     return conn.execute(
-        "SELECT * FROM dekret WHERE okres_id = ? ORDER BY numer", (okres_id,)
+        f"SELECT d.*, {model.nr_w_dzienniku_sql('d')} AS nr_w_dzienniku FROM dekret AS d "
+        "WHERE d.okres_id = ? ORDER BY d.numer",
+        (okres_id,),
     ).fetchall()

@@ -43,7 +43,7 @@ from pathlib import Path
 
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, nr_w_dzienniku_sql, z_groszy
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.sprawozdanie import Sprawozdanie
 
@@ -406,7 +406,7 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
     statusy = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
     rzedy = conn.execute(
         f"""
-        SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
+        SELECT {nr_w_dzienniku_sql('d')} AS numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
                d.osoba_odpowiedzialna, dd.typ_dowodu, d.wykaz_dowodow,
                d.opis AS opis_dekretu,
                COALESCE(dk.numer_dokumentu, dd.numer_dowodu) AS numer_dowodu,

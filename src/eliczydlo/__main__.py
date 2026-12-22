@@ -1350,8 +1350,9 @@ def _polecenie_ksiegi_dekret_lista(args: argparse.Namespace) -> int:
     if not dekrety:
         print(f"W okresie {args.okres} nie ma ani jednego dekretu.")
     for wiersz in dekrety:
+        nr_w_dzienniku = "-" if wiersz["nr_w_dzienniku"] is None else wiersz["nr_w_dzienniku"]
         print(
-            f"{wiersz['id']:>5}  nr {wiersz['numer']:<5} "
+            f"{wiersz['id']:>5}  nr {nr_w_dzienniku:<5} "
             f"{wiersz['data_operacji']}  {wiersz['status']:<13} {wiersz['opis']}"
         )
     conn.close()

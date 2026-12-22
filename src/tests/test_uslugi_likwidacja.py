@@ -851,3 +851,36 @@ def test_koniec_roku_sprzeczny_z_zapisami_odmawia_bez_zapisu(zaloz_spolke):
     assert blad.value.kod == "likwidacja.koniec_roku_sprzeczny"
     assert _okresy(conn) == okresy_przed
     assert uslugi_likwidacja.stan(conn) is None
+
+
+def test_numeracja_dziennika_po_podziale_okresu_jest_ciagla_w_obu_okresach(spolka):
+    """Dekrety A (nr 1, 10.09), B (nr 2, 5.10, po otwarciu) i C (nr 3, 20.09, zaksięgowany później). Otwarcie
+    30.09 przenosi B do likwidacji. Zapisane numery zostają (1, 2, 3), ale numer w dzienniku liczy się od 1 w każdym
+    okresie: 2027 ma A=1, C=2 (bez luki po B), likwidacja ma B=1. Ręcznie: w każdym okresie kolejne dekrety po numerze."""
+    cfg, conn = spolka
+    with operacja(conn, _kontekst()):
+        for dzien, opis in ((date(2027, 9, 10), "A"), (date(2027, 10, 5), "B"), (date(2027, 9, 20), "C")):
+            ksiegi_dziennik.zaksieguj(
+                conn,
+                data_operacji=dzien,
+                data_zaksiegowania=dzien,
+                opis=opis,
+                pozycje=[
+                    PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("100"), opis=None),
+                    PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100"), opis=None),
+                ],
+                typ_dowodu="wewnetrzny",
+            )
+
+    wynik = _otworz(cfg, conn)
+
+    stary = {
+        w["opis"]: (w["numer"], w["nr_w_dzienniku"])
+        for w in ksiegi_dziennik.dekrety_okresu(conn, wynik.okres_przed_id)
+    }
+    nowy = {
+        w["opis"]: (w["numer"], w["nr_w_dzienniku"])
+        for w in ksiegi_dziennik.dekrety_okresu(conn, uslugi_likwidacja.stan(conn).okres_id)
+    }
+    assert stary == {"A": (1, 1), "C": (3, 2)}
+    assert nowy == {"B": (2, 1)}

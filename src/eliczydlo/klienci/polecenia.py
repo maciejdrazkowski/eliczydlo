@@ -9760,7 +9760,7 @@ def pobierz_dziennik(
     wiersze = tuple(
         WierszDziennika(
             id=int(wiersz["id"]),
-            numer=str(wiersz["numer"]),
+            numer="-" if wiersz["nr_w_dzienniku"] is None else str(wiersz["nr_w_dzienniku"]),
             data_operacji=str(wiersz["data_operacji"]),
             data_zaksiegowania=str(wiersz["data_zaksiegowania"]),
             opis=str(wiersz["opis"]),
