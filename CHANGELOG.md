@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Potwierdzenie zakresu JPK_KR_PD pokazuje polską nazwę zakresu (Załącznik nr 3 do KPiR), a nie kod z domeny. Kod zapisany w dzienniku bez zmian.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
 - Kurs VAT dla dostawy towaru z art. 17 da się pobrać bez daty zapłaty: dzień obowiązku to dzień dostawy. Wcześniej okno i strona odmawiały, dopóki nie podano zapłaty.
