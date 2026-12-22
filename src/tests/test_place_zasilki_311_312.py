@@ -704,7 +704,7 @@ def test_migracja_0267_wpisuje_podzial_zasilku_tam_gdzie_wynika_z_kwot(
         ).lastrowid
         umowa_id = polaczenie.execute(
             "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
-            "VALUES (?, 'umowa_zlecenia', '2026-01-01', '011000', 'procent20', 0, 'nie_uczestniczy')",
+            "VALUES (?, 'umowa_zlecenia', '2026-01-01', '041100', 'procent20', 0, 'nie_uczestniczy')",
             (osoba_id,),
         ).lastrowid
         lista_id = polaczenie.execute(
@@ -764,12 +764,21 @@ def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
     polaczenie = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(polaczenie, katalog)
-        polaczenie.execute("PRAGMA foreign_keys = OFF")
+        # Wiersz ma prawdziwą umowę: późniejsze migracje przebudowują tabele z włączonymi kluczami obcymi.
+        polaczenie.execute(
+            "INSERT INTO ubezpieczony (id, imie, nazwisko, pesel, rola) "
+            "VALUES (1, 'Anna', 'Testowa', '90010112332', 'pracownik')"
+        )
+        polaczenie.execute(
+            "INSERT INTO umowa_placowa (id, ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
+            "VALUES (1, 1, 'umowa_zlecenia', '2026-01-01', '041100', 'procent20', 0, 'nie_uczestniczy')"
+        )
         polaczenie.execute(
             "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
             "okres_od, okres_do, rodzaj_opieki) "
             "VALUES (1, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')"
         )
+        polaczenie.commit()
         db.migruj(polaczenie)
         assert polaczenie.execute("SELECT rodzaj_opieki FROM nieobecnosc_zus_rsa").fetchone() == (
             "dziecko_niepelnosprawne_2b",
