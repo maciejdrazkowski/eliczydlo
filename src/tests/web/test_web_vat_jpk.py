@@ -771,7 +771,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     assert zapisany[0] == "rozliczeniowy-25"
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
@@ -785,7 +785,7 @@ def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == przed
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
@@ -802,7 +802,7 @@ def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar,
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk") == 0
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Nierozstrzygnięta próba JPK_V7K ma na stronie własny formularz zamknięcia. Jego POST zamyka
     wiersz w `proba_wysylki_jpk_v7k` (tabela V7K), a nie w V7M. Bez formularza nie ma drogi wyjścia."""

@@ -627,6 +627,12 @@ class EkranListaPlac(QWidget):
         # Dopiero TERAZ, po `connect`/rejestracji routera — jak w pozostałych ekranach.
         self._pokaz()
 
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802 — nazwa Qt
+        super().showEvent(zdarzenie)
+        # Umowy i listy czytane przy KAŻDYM pokazaniu: umowa dopisana w kartotece płacowej ma być w
+        # „+ Dodaj pozycję” bez restartu. Odczyt z `__init__` zostaje, bo ekran bywa budowany ukryty.
+        self._pokaz()
+
     # --- pobieranie danych ---
 
     def _pokaz(self) -> None:

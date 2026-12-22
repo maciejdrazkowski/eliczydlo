@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -388,7 +389,7 @@ class EkranVatJpk(QWidget):
         self._etykieta_stan_wysylki.setVisible(False)
         # Zamknięcie próby jako odrzuconej: dostępne tylko przy nierozstrzygniętej wysyłce, po
         # sprawdzeniu w e-Urzędzie (patrz `_zamknij_probe`).
-        self._przycisk_zamknij_probe = QPushButton("Zamknij próbę jako odrzuconą…")
+        self._przycisk_zamknij_probe = QPushButton("Zamknij próbę wysyłki…")
         self._przycisk_zamknij_probe.setObjectName("vat_jpk_zamknij_probe_przycisk")
         self._przycisk_zamknij_probe.setVisible(False)
         self._przycisk_zamknij_probe.clicked.connect(self._zamknij_probe)
@@ -1267,7 +1268,7 @@ class EkranVatJpk(QWidget):
         elif id_polecenia == _POL_ZAMKNIJ_PROBE:
             self._przycisk_zamknij_probe.setEnabled(True)
             self._wyczysc_stan_wysylki()
-            QMessageBox.information(self, "Zamknięto", f"Próba wysyłki zamknięta jako odrzucona (id {wynik}).")
+            QMessageBox.information(self, "Zamknięto", f"Próba wysyłki zamknięta (id {wynik}).")
         elif id_polecenia == _POL_WYSLIJ:
             self._przycisk_wyslij.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -1427,15 +1428,35 @@ class EkranVatJpk(QWidget):
         )
 
     def _zamknij_probe(self) -> None:
-        """Zamknięcie próby odrzuconej za okres ostatniej wysyłki. Dialog pyta o to, co
-        właściciel sprawdził w e-Urzędzie; dopiero potwierdzenie zleca wywołanie."""
+        """Zamknięcie nierozstrzygniętej próby za pokazany okres (albo okres ostatniej wysyłki). Numer referencyjny
+        z e-US znaczy, że urząd deklarację przyjął; pusty znaczy, że deklaracji nie ma w urzędzie. Dopiero
+        potwierdzenie zleca wywołanie, to samo co CLI i strona."""
         okres = self._okres_stanu or self._ostatni_okres_wysylki()
+        numer, ok = QInputDialog.getText(
+            self,
+            "Zamknąć próbę wysyłki",
+            f"Sprawdź w e-Urzędzie Skarbowym deklarację za {okres}.\n"
+            "Wpisz numer referencyjny, jeśli urząd ją przyjął.\n"
+            "Zostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.",
+        )
+        if not ok:
+            return
+        numer = numer.strip()
+        if numer:
+            tekst = (
+                f"Zamykasz próbę wysyłki za {okres} jako przyjętą pod numerem {numer}. Zrób to tylko wtedy, "
+                "gdy e-Urząd potwierdza przyjęcie tej deklaracji."
+            )
+        else:
+            tekst = (
+                f"Zamykasz próbę wysyłki za {okres} jako odrzuconą. Zrób to tylko wtedy, gdy w e-Urządzie "
+                "Skarbowym sprawdziłeś, że deklaracja za ten okres NIE jest zarejestrowana. Od tej chwili "
+                "kolejna wysyłka za ten okres jest możliwa i może dać drugą deklarację w urzędzie."
+            )
         odpowiedz = QMessageBox.question(
             self,
-            "Zamknąć próbę jako odrzuconą?",
-            f"Zamykasz próbę wysyłki za {okres} jako odrzuconą. Zrób to tylko wtedy, gdy w e-Urzędzie "
-            "Skarbowym sprawdziłeś, że deklaracja za ten okres NIE jest zarejestrowana. Od tej chwili "
-            "kolejna wysyłka za ten okres jest możliwa i może dać drugą deklarację w urzędzie.",
+            "Zamknąć próbę wysyłki?",
+            tekst,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1445,10 +1466,11 @@ class EkranVatJpk(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_PROBE,
-            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_probe_jpk_odrzucona),
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_probe_jpk),
             okres=okres,
             srodowisko=srodowisko_wysylki_jpk(self._cfg),
-            opis=f"Zamknięcie próby wysyłki JPK za {okres} jako odrzuconej",
+            numer_referencyjny=numer,
+            opis=f"Zamknięcie próby wysyłki JPK za {okres} ({'przyjętej' if numer else 'odrzuconej'})",
         )
 
     def _blad_zamkniecia_probe(self, id_polecenia: object, wyjatek: BaseException) -> None:

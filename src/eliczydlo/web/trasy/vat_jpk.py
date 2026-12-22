@@ -721,6 +721,43 @@ def ustal_kartoteke_spolki(
     )
 
 
+@router.post("/vat-jpk/spolka/popraw")
+def popraw_kartoteke_spolki(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    status_vat: str = Form(""),
+    podstawa: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    """Poprawa wpisu kartoteki statusu VAT spółki. Ta sama usługa co CLI `vat-spolki popraw`."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        numer = polecenia.popraw_kartoteke_vat_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawa wpisu kartoteki statusu VAT spółki od {obowiazuje_od.strip()}"),
+            obowiazuje_od_tekst=obowiazuje_od,
+            status_vat=status_vat,
+            podstawa=podstawa,
+            powod=powod,
+        )
+        return [
+            f"Poprawiono wpis kartoteki statusu VAT spółki nr {numer} od {obowiazuje_od.strip()}: "
+            f"{status_vat}. Zmiana jest w dzienniku."
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_spolki_popraw",
+        tytul="Poprawa wpisu kartoteki statusu VAT spółki",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 @router.post("/vat-jpk/zwiazek-zakupu")
 def zwiazek_zakupu(
     request: Request,
@@ -867,21 +904,24 @@ def zamknij_probe(
     token_operacji: str = Form(""),
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
+    numer_referencyjny: str = Form(""),
 ) -> Response:
-    """Zamknięcie nierozstrzygniętej próby wysyłki JPK_V7M za okres jako odrzuconej: ta sama
-    funkcja co CLI `jpk zamknij-probe`. Odmowa bez pisemnego potwierdzenia frazą
-    `ZAMKNIJ PROBE JPK RRRR-MM` i bez otwartej próby (409 z powodem)."""
+    """Zamknięcie nierozstrzygniętej próby wysyłki JPK_V7M za okres: ta sama funkcja co CLI
+    `jpk zamknij-probe`. Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji
+    nie ma w urzędzie. Odmowa bez pisemnego potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez
+    otwartej próby (409 z powodem)."""
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ PROBE JPK {napis}")
         try:
-            polecenia.zamknij_probe_jpk_odrzucona(
+            polecenia.zamknij_probe_jpk(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: zamknięcie próby JPK za {napis}"),
                 okres=napis,
                 srodowisko=srodowisko_wysylki_jpk(kon.cfg),
+                numer_referencyjny=numer_referencyjny,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)

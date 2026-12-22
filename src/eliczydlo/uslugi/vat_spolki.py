@@ -15,9 +15,11 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
@@ -51,6 +53,41 @@ def ustal(
             obowiazuje_od=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+        )
+
+
+def popraw(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od: date,
+    status_vat: str,
+    podstawa: str,
+    powod: str,
+) -> int:
+    """Poprawia status i podstawę wpisu kartoteki, którego okres zaczyna się `obowiazuje_od`.
+    Odmawia okresu rozliczonego: tak samo jak wiersz rejestru VAT, okres, który niesie złożony
+    JPK za swój miesiąc albo późniejszy, zmienia się tylko poza programem. Odmowa jest przed zapisem."""
+    wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst):
+        for okres in podatki_status_vat.kartoteka_spolki(conn):
+            if okres.obowiazuje_od != obowiazuje_od:
+                continue
+            miesiac = f"{okres.obowiazuje_od.year:04d}-{okres.obowiazuje_od.month:02d}"
+            if rv.jpk_zlozony_od(conn, miesiac):
+                raise PodatkiError(
+                    f"Okres statusu VAT spółki od {obowiazuje_od.isoformat()} jest już rozliczony: "
+                    f"za {miesiac} albo za późniejszy miesiąc złożono JPK, który go niesie. "
+                    "Program nie zmienia okresu w złożonym pliku. Korektę składa się poza programem.",
+                    kod="podatki.status_vat_spolki_rozliczony",
+                )
+        return podatki_status_vat.popraw_spolki(
+            conn,
+            obowiazuje_od=obowiazuje_od,
+            status_vat=status_vat,
+            podstawa=podstawa,
+            powod=powod,
         )
 
 

@@ -877,7 +877,8 @@ def test_jdg_kol15_dzieli_sie_na_miesiace_naleznosci_i_zlecenie_w_miesiacu_wplat
     assert pracownica == {"2026-11": Decimal("1228.80")}
     assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=False) == {"2027-01": Decimal("1228.80")}
 
-    conn.execute("UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia', wymiar_etatu = NULL")
+    # Zlecenie niesie kod tytułu 041100 (CHECK w migracji umowy), więc zmiana rodzaju zmienia go razem z nim.
+    conn.execute("UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia', wymiar_etatu = NULL, kod_tytulu = '041100'")
     conn.commit()
     assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=True) == {"2027-01": Decimal("1228.80")}
 
