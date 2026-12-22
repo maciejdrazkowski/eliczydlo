@@ -172,9 +172,17 @@ def _skladki_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
     return wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK
 
 
+def wakacje_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` właściciel JDG ma wakacje składkowe z budżetem (art. 17a). Wtedy DRA niesie dwa raporty RCA
+    właściciela (z budżetem i za siebie), więc idzie przez `dra_rca_kedu_platnika`, a nie przez deklarację właściciela."""
+    if cfg.forma_prawna != "jdg":
+        return False
+    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).budzet_suma != 0
+
+
 def dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, korekta: bool = False
-) -> PlikDraKedu:
+) -> PlikDraKedu | PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA nr 01 za `okres` ('RRRR-MM'),
     zwalidowany XSD przed zapisem (AGENTS.md, reguła twarda 8). W styczniu albo
     w pierwszym miesiącu Małego ZUS Plus w roku ten sam plik niesie blok ZUSDRA2
@@ -203,7 +211,8 @@ def dra_kedu(
     płatnika w tym miesiącu (`zus.dra_kedu_osoby` — deklaracja
     właściciela nie opisuje obowiązków wobec nich; DRA z osobami, także
     właściciela JDG z pracownikami, robi `dra_rca_kedu_platnika`), wakacje składkowe z budżetem
-    (`zus.dra_wakacje_rca`: dwa raporty RCA idzie poza programem), niezgodność
+    (art. 17a) idą przez `dra_rca_kedu_platnika` z dwoma raportami RCA; korekta takiej DRA to odmowa
+    `zus.dra_wakacje_korekta`), niezgodność
     z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
@@ -252,6 +261,14 @@ def dra_kedu(
                 "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
+        if wakacje_wlasciciela(cfg, conn, okres):
+            if korekta:
+                raise NieprawidloweDaneError(
+                    f"Za {okres} są wakacje składkowe: DRA z dwoma raportami RCA idzie przez deklarację z osobami, "
+                    "a korekty takiej deklaracji program nie numeruje. Plik nie powstał.",
+                    kod="zus.dra_wakacje_korekta",
+                )
+            return dra_rca_kedu_platnika(cfg, conn, okres, dzis=dzis)
         return _dra_kedu_zapisz(
             cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, ostatnia=ostatnia, korekta=korekta
         )
@@ -546,13 +563,13 @@ def _zbuduj_dra(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     if tryb.budzet_suma != 0:
         # Wakacje składkowe: obok DRA są dwa imienne raporty RCA (z budżetu i ubezpieczonego, art. 47 ust. 2fa
-        # ustawy o systemie ubezpieczeń społecznych). Program ich dla właściciela nie buduje, więc DRA z samą deklaracją
-        # byłaby uznana za wykonany obowiązek, a nim nie jest.
+        # ustawy o systemie ubezpieczeń społecznych). Tej funkcji nie wolno zbudować pliku bez nich, więc `dra_kedu`
+        # kieruje takie miesiące do `dra_rca_kedu_platnika`, a ta odmowa zostaje na wypadek innego wywołania.
         raise NieprawidloweDaneError(
             f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). Obok DRA składa się dwa "
             "imienne raporty miesięczne RCA: z informacją o składkach finansowanych przez budżet państwa "
-            "i z informacją o składkach właściciela. Program ich nie buduje, więc DRA za ten miesiąc nie powstaje. "
-            "Złóż DRA i oba raporty RCA w PUE ZUS poza programem.",
+            "i z informacją o składkach właściciela. Ta deklaracja ich nie niesie, więc plik nie powstał. "
+            "Za ten miesiąc robi go `dra_rca_kedu_platnika`.",
             kod="zus.dra_wakacje_rca",
         )
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
@@ -701,8 +718,10 @@ def _wiersz_dochodu(dochod_podstawy: Decimal) -> str:
     return tekst
 
 
-def opis_wyniku(wynik: PlikDraKedu) -> str:
+def opis_wyniku(wynik: PlikDraKedu | PlikDraRcaKedu) -> str:
     """Tekst po zapisie — ten sam dla konsoli, okna i strony."""
+    if isinstance(wynik, PlikDraRcaKedu):
+        return opis_wyniku_platnika(wynik)
     return "\n".join(
         (
             f"ZUS DRA {wynik.numer:02d} za {wynik.okres} (KEDU 5.7){', korekta' if wynik.numer > 1 else ''}, "
@@ -814,12 +833,21 @@ class WymogDraRca:
     zdanie: str
 
 
-def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
+def wymog_dra_rca(conn: sqlite3.Connection, okres: str, *, wakacje: bool = False) -> WymogDraRca:
     """Wymagana DRA z osobami zgłoszonymi, gdy umowa z kodem tytułu nachodzi na
     `okres` (`place_kartoteka.czy_platnik_skladek`, ta sama reguła, którą `dra_kedu`
     odmawia przy osobach). Bez takiej umowy nie ma kogo zgłaszać: nieodpłatne
     powołanie i właściciel JDG bez pracowników nie liczą się w RCA."""
     kedu.sprawdz_format_okresu(okres)
+    if wakacje:
+        return WymogDraRca(
+            okres=okres,
+            wymagana=True,
+            zdanie=(
+                f"DRA i RCA płatnika za {okres} jest wymagana: w tym miesiącu właściciel ma wakacje składkowe, "
+                "a DRA niesie dwa raporty RCA (z budżetem i za siebie)."
+            ),
+        )
     if place_kartoteka.czy_platnik_skladek(conn, okres):
         return WymogDraRca(
             okres=okres,
@@ -926,6 +954,8 @@ class _ZbiorOsoby:
     budzet_podstawa_chorobowa: Decimal = _ZERO
     budzet_podstawa_wypadkowa: Decimal = _ZERO
     kod_budzetowy: str = ""
+    #: Wakacje: E i R obcięte rocznym limitem 30-krotności, więc raport z budżetem niesie III.B p2 (art. 19 ust. 3 u.s.u.s.).
+    budzet_przekroczenie_limitu: bool = False
 
 
 def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
@@ -1085,13 +1115,6 @@ def _platnik_jdg(
                 "raportów nie zbuduje. Plik nie powstał.",
                 kod="zus.dra_wakacje_rca",
             )
-        if tryb.podstawa != tryb.podstawa_chorobowej:
-            raise NieprawidloweDaneError(
-                f"Za {okres} są wakacje składkowe, a podstawa emerytalna i rentowa różni się od podstawy chorobowej "
-                "(przekroczenie rocznego limitu 30-krotności). Program nie wpisuje tu III.B p2 ani podstawy "
-                "wypadkowej osobno, więc raportów nie zbuduje. Plik nie powstał.",
-                kod="zus.dra_wakacje_limit",
-            )
         kod_wakacyjny = _KOD_WAKACYJNY[tryb.kod_tytulu]
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
@@ -1102,7 +1125,8 @@ def _platnik_jdg(
         pesel=platnik.pesel,
         kod=tryb.kod_tytulu,
         wymiar=None,
-        podstawa_er=tryb.podstawa,
+        podstawa_er=tryb.podstawa_er,
+        przekroczenie_limitu=tryb.przekroczenie_limitu and not kod_wakacyjny,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
         emerytalne_ub=tryb.emerytalne - tryb.budzet_emerytalne,
@@ -1122,12 +1146,13 @@ def _platnik_jdg(
         wlasciciel.budzet_rentowe = tryb.budzet_rentowe
         wlasciciel.budzet_chorobowe = tryb.budzet_chorobowe
         wlasciciel.budzet_wypadkowe = tryb.budzet_wypadkowe
-        wlasciciel.budzet_podstawa_er = tryb.podstawa if tryb.budzet_emerytalne or tryb.budzet_rentowe else _ZERO
+        wlasciciel.budzet_podstawa_er = tryb.podstawa_er if tryb.budzet_emerytalne or tryb.budzet_rentowe else _ZERO
         wlasciciel.budzet_podstawa_chorobowa = tryb.podstawa_chorobowej if tryb.budzet_chorobowe else _ZERO
         wlasciciel.budzet_podstawa_wypadkowa = tryb.podstawa if tryb.budzet_wypadkowe else _ZERO
         wlasciciel.kod_budzetowy = kod_wakacyjny
+        wlasciciel.budzet_przekroczenie_limitu = tryb.przekroczenie_limitu
         wlasciciel.podstawa_er = (
-            tryb.podstawa if (tryb.emerytalne - tryb.budzet_emerytalne) or (tryb.rentowe - tryb.budzet_rentowe) else _ZERO
+            tryb.podstawa_er if (tryb.emerytalne - tryb.budzet_emerytalne) or (tryb.rentowe - tryb.budzet_rentowe) else _ZERO
         )
         wlasciciel.podstawa_chorobowa = (
             tryb.podstawa_chorobowej if tryb.chorobowe - tryb.budzet_chorobowe else _ZERO
@@ -1533,6 +1558,7 @@ def _dane_platnika(
                 budzet_chorobowe=wlasciciel.budzet_chorobowe,
                 budzet_wypadkowe=wlasciciel.budzet_wypadkowe,
                 ma_zdrowotna=False,
+                przekroczenie_limitu=wlasciciel.budzet_przekroczenie_limitu,
             ),
         )
     fep_suma, fep_liczba = _fep_zatwierdzonych(conn, okres)
@@ -1633,7 +1659,7 @@ def dra_rca_kedu_platnika(
     try:
         # Przed listami: spółka albo JDG bez osób zgłoszonych nie ma czego składać,
         # a odmowa ma powód z predykatu, nie „brak listy”.
-        wymog = wymog_dra_rca(conn, okres)
+        wymog = wymog_dra_rca(conn, okres, wakacje=wakacje_wlasciciela(cfg, conn, okres))
         if not wymog.wymagana:
             raise NieprawidloweDaneError(wymog.zdanie, kod="zus.dra_rca_brak_osob")
         # Złożony plik niesie datę wypełnienia (XIII p1): porównanie skrótu idzie z tą datą, nie z `dzis`.

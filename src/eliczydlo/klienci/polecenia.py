@@ -10954,7 +10954,7 @@ ZDANIE_IMPORT_DRA_KEDU = uslugi_zus.ZDANIE_IMPORT_EPLATNIKA
 
 def zapisz_dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, korekta: bool = False
-) -> uslugi_zus.PlikDraKedu:
+) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
     strony: ta sama funkcja co `eliczydlo.__main__._polecenie_zus_dra_kedu`
     (CLI `zus dra-kedu --okres`). Zapisuje plik w `20_BIEZACE/<rok>/zus/`,
@@ -10965,7 +10965,7 @@ def zapisz_dra_kedu(
     return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today(), korekta=korekta)
 
 
-def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu) -> str:
+def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu) -> str:
     """Wydruk kontrolny pliku z `zapisz_dra_kedu` (kod tytułu, dochód,
     podstawa, składka, ścieżka, SHA-256) — ten sam tekst, który wypisuje CLI.
     Bez PESEL-u i nazwiska: idzie na ekran, do okna i na stronę."""
@@ -11207,7 +11207,7 @@ def wymog_dra_rca_platnika(
 ) -> uslugi_zus.WymogDraRca:
     """Czy za `okres` płatnik składa DRA i RCA. `zdanie` (tekst z usługi) idzie na
     okno i stronę bez przeróbki; przy braku osób zgłoszonych podaje powód. Odczyt."""
-    return uslugi_zus.wymog_dra_rca(conn, okres)
+    return uslugi_zus.wymog_dra_rca(conn, okres, wakacje=uslugi_zus.wakacje_wlasciciela(cfg, conn, okres))
 
 
 def zapisz_dra_rca_kedu(

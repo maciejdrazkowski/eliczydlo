@@ -594,11 +594,10 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     # ZUSRCA tylko gdy są osoby z pozycją na liście: XSD wymaga w RCA co najmniej jednego
     # bloku III, więc pusty RCA nie przejdzie. Numer dokumentu idzie po kolei, bez dziury.
     nastepny_id = 2
-    # Raport wakacyjny (składki z budżetu) idzie przed raportem właściciela; każdy to osobny ZUSRCA
-    # (art. 47 ust. 2fa u.s.u.s.). Pusty pomijany.
-    for osoby_raportu in (dane.osoby_budzetowe, dane.osoby):
-        if not osoby_raportu:
-            continue
+    # Jeden ZUSRCA na parę (osoba, kod tytułu), jak w przykładach 4 i 7 instrukcji wakacyjnej: raport za pracownika,
+    # raport za siebie i raport z budżetem (art. 47 ust. 2fa u.s.u.s.) to osobne dokumenty. Raport wakacyjny właściciela
+    # idzie przed jego raportem zwykłym.
+    for osoby_raportu in tuple((osoba,) for osoba in (*dane.osoby_budzetowe, *dane.osoby)):
         rca = el(root, "ZUSRCA", id_dokumentu=str(nastepny_id))
         nastepny_id += 1
         blok_rca_i = el(rca, "I")
@@ -668,7 +667,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
 
         # ZUSRCA2 (RCA cz. II) zaraz za RCA: ten sam typ co ZUSDRA2, II to dane właściciela jak w RCA.
-        if dane.cz2 is not None and osoby_raportu is dane.osoby:
+        if dane.cz2 is not None and osoby_raportu[0] in dane.osoby and osoby_raportu[0].pesel == dane.platnik_osoba.pesel:
             rca2 = etree.SubElement(root, f"{{{ns}}}ZUSRCA2", id_dokumentu=str(nastepny_id))
             nastepny_id += 1
             zapisz_blok_cz2(

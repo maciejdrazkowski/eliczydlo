@@ -1031,7 +1031,7 @@ def test_nieobecnosc_chorobowa_w_zusrsa_i_sumy_dra(tmp_path, conn, kontekst):
     )
     assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:II/k:p6") == NAZWA
     assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:XI/k:p1") == _pole(
-        xml, "/k:KEDU/k:ZUSRCA/k:IV/k:p1"
+        xml, "/k:KEDU/k:ZUSRCA[1]/k:IV/k:p1"
     )
     bloki = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
     assert len(bloki) == 1
@@ -2179,7 +2179,9 @@ def test_jdg_mzp_w_styczniu_niesie_zusrca2_z_danymi_wlasciciela(tmp_path, conn, 
     xml = etree.fromstring(wynik.xml)
     assert xml.xpath("/k:KEDU/k:ZUSDRA2", namespaces=NS) == []
     rca2 = xml.xpath("/k:KEDU/k:ZUSRCA2", namespaces=NS)
-    assert len(rca2) == 1 and rca2[0].get("id_dokumentu") == "3"
+    # Pracownica (Testowa) sortuje się przed właścicielem (Testowy): ZUSRCA 2 to jej raport, ZUSRCA 3 właściciela,
+    # a ZUSRCA2 idzie zaraz za raportem właściciela, czyli z numerem 4.
+    assert len(rca2) == 1 and rca2[0].get("id_dokumentu") == "4"
     assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:I/k:p1") == "01"
     assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:I/k:p2") == "2026"
     assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:II/k:p3") == PESEL_WLASCICIEL
@@ -2586,3 +2588,113 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
 
     assert ponowny.sha256 == wynik.sha256
     assert ponowny.sciezka.read_bytes() == wynik.xml
+
+
+def _ustaw_tryb_wakacji(monkeypatch, tryb: skladki_spoleczne.SkladkiSpoleczne) -> None:
+    monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac: tryb)
+
+
+def _pracownik_rca(pesel: str) -> kedu_platnika.OsobaRca:
+    """Pracownik na płacy 4300 zł, kod 01 10 00 (przykład 4 instrukcji wakacyjnej). Ręcznie: E ubezpieczonego 9,76 % =
+    419,68 zł, R 1,5 % = 64,50 zł, chorobowe 2,45 % = 105,35 zł; E płatnika 419,68 zł, R płatnika 6,5 % = 279,50 zł,
+    wypadkowe płatnika 1,67 % = 71,81 zł. Razem 1360,52 zł. Zdrowotna z 3710,47 zł (4300 minus E, R i chorobowe
+    ubezpieczonego) × 9 % = 333,94 zł."""
+    return kedu_platnika.OsobaRca(
+        nazwisko="NOWAK", imie="ANNA", pesel=pesel, kod_tytulu="011000", wymiar=(1, 1),
+        podstawa_emerytalna=Decimal("4300.00"), podstawa_chorobowa=Decimal("4300.00"),
+        podstawa_wypadkowa=Decimal("4300.00"), emerytalne_ub=Decimal("419.68"),
+        rentowe_ub=Decimal("64.50"), chorobowe_ub=Decimal("105.35"),
+        emerytalne_pl=Decimal("419.68"), rentowe_pl=Decimal("279.50"), wypadkowe_pl=Decimal("71.81"),
+        podstawa_zdrowotna=Decimal("3710.47"), zdrowotna=Decimal("333.94"),
+    )
+
+
+def test_kazdy_raport_rca_osobny_zusrca_z_jednym_blokiem_iii():
+    # Przykład 4 instrukcji wakacyjnej: raport z budżetem, raport właściciela i raport pracownika to trzy osobne
+    # ZUSRCA. Wcześniej pracownik szedł do ZUSRCA właściciela jako drugi blok III, a przykłady tak nie wpisują.
+    budzet = kedu_platnika.OsobaRca(
+        nazwisko="Testowy", imie="Jan", pesel=PESEL_WLASCICIEL, kod_tytulu="051400", wymiar=None,
+        podstawa_emerytalna=Decimal("5652.00"), podstawa_chorobowa=Decimal("0.00"),
+        podstawa_wypadkowa=Decimal("5652.00"), emerytalne_ub=Decimal("0.00"), rentowe_ub=Decimal("0.00"),
+        chorobowe_ub=Decimal("0.00"), emerytalne_pl=Decimal("0.00"), rentowe_pl=Decimal("0.00"),
+        wypadkowe_pl=Decimal("0.00"), podstawa_zdrowotna=Decimal("0.00"), zdrowotna=Decimal("0.00"),
+        budzet_emerytalne=Decimal("1103.27"), budzet_rentowe=Decimal("452.16"),
+        budzet_wypadkowe=Decimal("94.39"), ma_zdrowotna=False,
+    )
+    dane = _dane_wakacje_wlasciciela(
+        osoby=(_wlasciciel_za_siebie(), _pracownik_rca(_pesel_pracownika(2))), osoby_budzetowe=(budzet,)
+    )
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    rca = xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)
+    assert len(rca) == 3
+    assert all(len(raport.xpath("k:III", namespaces=NS)) == 1 for raport in rca)
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p1/k:p1") == "0514"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p1/k:p1") == "0510"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:A/k:p4") == _pesel_pracownika(2)
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:B/k:p1/k:p1") == "0110"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:B/k:p29") == "1360.52"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:C/k:p4") == "333.94"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1360.52"
+
+
+def test_wakacje_limit_30_krotnosci_przy_osiagnieciu_w_miesiacu_p2_i_podstawa_er(tmp_path, conn, monkeypatch):
+    # Przykład 6 instrukcji wakacyjnej: limit rocznej podstawy E i R osiągnięty w grudniu, zostaje 2 720,00 zł.
+    # Ręcznie: E 2 720 × 19,52 % = 530,94 zł, R 2 720 × 8 % = 217,60 zł, chorobowe 4 694,40 × 2,45 % = 115,01 zł,
+    # wypadkowe 4 694,40 × 1,67 % = 78,40 zł; razem 941,95 zł, z budżetu. Raport z budżetem niesie p2 = 2 i podstawę
+    # E/R po limicie (p4); raport właściciela za siebie p2 nie niesie. IV.37 = 0,00, IX.02 = zdrowotna 432,54 zł.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("530.94"), rentowe=Decimal("217.60"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"), budzet_emerytalne=Decimal("530.94"), budzet_rentowe=Decimal("217.60"),
+        budzet_chorobowe=Decimal("115.01"), budzet_wypadkowe=Decimal("78.40"),
+        er_po_limicie=Decimal("2720.00"),
+    ))
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p2") == "2"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p4") == "2720.00"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p5") == "4694.40"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p6") == "4694.40"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p15") == "530.94"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p16") == "217.60"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p17") == "115.01"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p18") == "78.40"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "941.95"
+    assert len(etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2", namespaces=NS)) == 1
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "748.54"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "193.41"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
+def test_wakacje_limit_30_krotnosci_w_poprzednim_miesiacu_zero_er_i_p2(tmp_path, conn, monkeypatch):
+    # Przykład 5 instrukcji wakacyjnej: limit osiągnięty w październiku, więc w grudniu E i R są zerowe. Ręcznie:
+    # chorobowe 4 694,40 × 2,45 % = 115,01 zł, wypadkowe 4 694,40 × 1,67 % = 78,40 zł, razem 193,41 zł z budżetu.
+    # Raport z budżetem ma p2 = 2 i nie ma p4, p15 ani p16.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("0.00"), rentowe=Decimal("0.00"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"), budzet_chorobowe=Decimal("115.01"), budzet_wypadkowe=Decimal("78.40"),
+        er_po_limicie=Decimal("0.00"),
+    ))
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p2") == "2"
+    assert len(etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2", namespaces=NS)) == 1
+    for pole in ("p4", "p15", "p16"):
+        assert not etree.fromstring(wynik.xml).xpath(f"/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:{pole}", namespaces=NS)
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "193.41"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p21") == "193.41"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p3") == "0.00"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"

@@ -319,20 +319,43 @@ def test_xii_bez_rozliczenia_w_kwietniu_buduje_dra_bez_bloku():
     assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
 
 
-def test_dra_wakacje_skladkowe_odmawia_bez_rca(tmp_path, monkeypatch):
-    """Wakacje składkowe w miesiącu DRA właściciela: obok DRA są dwa raporty RCA, a program ich nie buduje,
-    więc DRA nie powstaje (`zus.dra_wakacje_rca`) i nie zostaje plik. Budżet 1 103,27 zł (emerytalna) wpisany w teście."""
+def test_dra_wakacje_skladkowe_bez_pracownikow_daje_plik_z_dwoma_rca(tmp_path, monkeypatch):
+    """Wakacje składkowe właściciela JDG bez pracowników (grudzień 2026): `dra_kedu` nie odmawia, tylko idzie przez
+    `dra_rca_kedu_platnika`, czyli jeden plik KEDU z dwoma raportami RCA (z budżetem i za siebie) i DRA. Ręcznie od
+    podstawy 5652,00 zł: E 19,52 % = 1103,27 zł, R 8 % = 452,16 zł, chorobowe 2,45 % = 138,47 zł, wypadkowe 1,67 % = 94,39 zł,
+    wszystko z budżetu. IV.10–12 = 1103,27 / 452,16 / 1555,43, IV.28–30 = 138,47 / 94,39 / 232,86, IV.37 = 0,00."""
     _plik_config, cfg, conn = _baza(tmp_path)
-    prawdziwy = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu
-    monkeypatch.setattr(
-        podatki_skladki_spoleczne,
-        "tryb_skladek_w_miesiacu",
-        lambda conn_, miesiac: replace(prawdziwy(conn_, miesiac), budzet_emerytalne=Decimal("1103.27")),
+    budzet = podatki_skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000",
+        podstawa=Decimal("5652.00"),
+        podstawa_chorobowej=Decimal("5652.00"),
+        emerytalne=Decimal("1103.27"),
+        rentowe=Decimal("452.16"),
+        chorobowe=Decimal("138.47"),
+        wypadkowe=Decimal("94.39"),
+        budzet_emerytalne=Decimal("1103.27"),
+        budzet_rentowe=Decimal("452.16"),
+        budzet_chorobowe=Decimal("138.47"),
+        budzet_wypadkowe=Decimal("94.39"),
     )
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
-    assert blad.value.kod == "zus.dra_wakacje_rca"
-    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12", 1).exists()
+    monkeypatch.setattr(podatki_skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac: budzet)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    xml = etree.fromstring(wynik.xml)
+    rca = xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)
+    assert len(rca) == 2
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p1/k:p1") == "0514"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "1788.29"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p1/k:p1") == "0510"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "1"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p11") == "452.16"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p28") == "138.47"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "232.86"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:X", namespaces=NS) == []
     conn.close()
 
 
