@@ -431,11 +431,17 @@ def zgloszenie_ioss(conn: sqlite3.Connection) -> ZgloszenieIoss | None:
     )
 
 
+def pierwszy_dzien_kursu_progu_ioss(rok: int) -> date:
+    """Dzień kursu EBC, z którego liczy się próg IOSS na `rok`: pierwszy dzień roboczy października roku
+    poprzedniego. Ta sama data pokazuje się w komunikacie o braku kursu i w `prog_ioss`."""
+    return dzien_roboczy_numer(date(rok - 1, 9, 30), 1)
+
+
 def prog_ioss(conn: sqlite3.Connection, rok: int) -> Decimal:
     """Próg IOSS w złotych dla sprzedaży w `rok`: kurs EBC z pierwszego dnia roboczego października
     roku poprzedniego (art. 31a ust. 5 ustawy o VAT). Ten dzień nie ma zapasowego: brak kursu to
     odmowa, bo wartość progu zależy od niego, a program nie zgaduje."""
-    pierwszy = dzien_roboczy_numer(date(rok - 1, 9, 30), 1)
+    pierwszy = pierwszy_dzien_kursu_progu_ioss(rok)
     kurs = _kurs_ebc_z_dnia(conn, pierwszy)
     if kurs is None:
         raise OssError(

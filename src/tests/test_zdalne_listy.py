@@ -18,6 +18,7 @@ w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 from __future__ import annotations
 
 import ast
+import inspect
 from pathlib import Path
 
 import pytest
@@ -72,6 +73,7 @@ ZAPISY_OKNA = frozenset(
         "odlicz_strate",
         "odnotuj_zlozenie",
         "odnotuj_zlozenie_dra_kedu",
+        "odepnij_zastepowana_od_szkicu",
         "zmien_status_zlozenia",
         "oznacz_bez_dopasowania",
         "oznacz_dokument_duplikatem",
@@ -165,6 +167,14 @@ ZAPISY_OKNA = frozenset(
         "usun_nieobecnosc_listy_plac",
         "usun_nieobecnosc_zus_rsa",
         "wylicz_strate_z_ksiag",
+        "rozlicz_korekte_rr",
+        "dodaj_rolnika_rr",
+        "zmien_rolnika_rr",
+        "pdf_faktury_rr",
+        "wystaw_fakture_rr",
+        "zaplac_fakture_rr",
+        "cofnij_zaplate_rr",
+        "skoryguj_fakture_rr",
         "potwierdz_zerowa_sprzedaz_vat",
         "cofnij_zerowa_sprzedaz_vat",
         "uzupelnij_dowod_dekretu",
@@ -248,6 +258,59 @@ def test_listy_nie_wskazuja_nieistniejacych_funkcji():
     publiczne = set(_funkcje_adaptera())
     assert not sorted(NA_LISTACH - publiczne)
     assert not sorted(set(ZASTEPOWANE_ZDALNIE) - publiczne)
+
+
+def _wyslane_przez_okno() -> frozenset[str]:
+    """Adaptery, które gui podaje do `wyslij(watek, identyfikator, adapter, ...)`, także owinięte w
+    `potwierdzone_w_dialogu(...)`. Wątek bazy i wątek zdalny wołają je jako `f(cfg, conn, ..., kontekst=...)`."""
+    nazwy: set[str] = set()
+    for plik in sorted((PACKAGE_ROOT / "gui").rglob("*.py")):
+        for wezel in ast.walk(_parsuj(plik)):
+            if isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Attribute) and wezel.func.attr == "wyslij":
+                for argument in wezel.args:
+                    for ww in ast.walk(argument):
+                        if (
+                            isinstance(ww, ast.Attribute)
+                            and isinstance(ww.value, ast.Name)
+                            and ww.value.id == "polecenia"
+                        ):
+                            nazwy.add(ww.attr)
+    return frozenset(nazwy)
+
+
+def test_adaptery_z_baza_na_listach_maja_cfg_conn_i_kontekst():
+    """Wykonawca serwera dokłada `cfg` i `conn` tylko wtedy, gdy adapter je przyjmuje, a wątek bazy okna
+    woła każdy adapter jako `f(cfg, conn, ..., kontekst=...)`. Adapter z bazą bez `cfg` i `conn` na dwóch
+    pierwszych miejscach albo bez `kontekst` to TypeError dopiero w oknie. Czysta funkcja bez `conn` jest
+    poza tą regułą."""
+    from eliczydlo.klienci import polecenia
+
+    zle: list[str] = []
+    for nazwa in sorted(NA_LISTACH):
+        parametry = inspect.signature(getattr(polecenia, nazwa)).parameters
+        if "conn" not in parametry:
+            continue
+        if list(parametry)[:2] != ["cfg", "conn"] or "kontekst" not in parametry:
+            zle.append(nazwa)
+    assert not zle, f"adaptery z listy bez cfg, conn i kontekst: {zle}"
+
+
+def test_adaptery_wysylane_przez_okno_maja_cfg_conn_i_kontekst():
+    """Każdy adapter, który okno wysyła przez `wyslij`, dostaje od wątku `cfg`, `conn` i `kontekst`.
+    Brak któregokolwiek to TypeError w wątku, a okno pokazuje tylko błąd."""
+    from eliczydlo.klienci import polecenia
+
+    wyslane = _wyslane_przez_okno()
+    assert len(wyslane) > 20
+    zle: list[str] = []
+    for nazwa in sorted(wyslane):
+        funkcja = getattr(polecenia, nazwa, None)
+        if not inspect.isfunction(funkcja):
+            continue  # stałe i słowniki w argumencie `wyslij` (np. wybory), nie adaptery
+        parametry = inspect.signature(funkcja).parameters
+        if list(parametry)[:2] != ["cfg", "conn"] or "kontekst" not in parametry:
+            zle.append(nazwa)
+    assert not zle, f"adaptery wysyłane przez okno bez cfg, conn i kontekst: {zle}"
 
 
 def test_odczyty_serwera_to_znany_zbior():
@@ -343,7 +406,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 117
+    assert len(ZAPISY_OKNA) == 126
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

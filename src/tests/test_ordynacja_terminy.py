@@ -174,8 +174,9 @@ def test_mdr_schemat_art_86b_30_dni_od_zdarzenia_z_przesunieciem():
 def test_mdr_schemat_po_informacji_14_dni_od_otrzymania_art_86c_par_5():
     # Otrzymanie 10.05.2027 (pon) + 14 dni, dzień otrzymania się nie wlicza: 24.05.2027 (pon, nie święto).
     assert r.termin_mdr_schemat_po_informacji(date(2027, 5, 10)) == date(2027, 5, 24)
-    # Otrzymanie 13.03.2027 (sob) + 14 dni: 27.03.2027 (sob), więc 29.03.2027 (pon), art. 12 § 5.
-    assert r.termin_mdr_schemat_po_informacji(date(2027, 3, 13)) == date(2027, 3, 29)
+    # Otrzymanie 13.03.2027 (sob) + 14 dni: 27.03.2027 (sob). Wielkanoc 2027 to 28.03 (niedziela), więc 29.03 (pon)
+    # to Poniedziałek Wielkanocny, dzień ustawowo wolny. Termin przypada na 30.03.2027 (wt), art. 12 § 5.
+    assert r.termin_mdr_schemat_po_informacji(date(2027, 3, 13)) == date(2027, 3, 30)
 
 
 @pytest.mark.parametrize(

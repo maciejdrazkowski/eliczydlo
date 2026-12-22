@@ -81,6 +81,11 @@ def koniec_kwartalu(miesiac: str) -> bool:
     return int(miesiac[5:7]) % 3 == 0
 
 
+def miesiac_3_kwartalu(dzien: date) -> str:
+    """Ostatni miesiąc (RRRR-MM) kwartału, w którym leży `dzien`."""
+    return f"{dzien.year:04d}-{(dzien.month - 1) // 3 * 3 + 3:02d}"
+
+
 def kwartalne_dopuszczone(
     conn: sqlite3.Connection,
     *,

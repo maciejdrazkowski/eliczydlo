@@ -45,7 +45,11 @@ def strona(request: Request) -> Response:
         kpir = dostepny(TOR_KPIR, kon.cfg)
         widok: dict[str, Any] = {
             "tor_kpir": kpir,
-            "zaliczki_bez_przychodu": polecenia.lista_zaliczek_bez_przychodu(kon.conn) if kpir else [],
+            "zaliczki_bez_przychodu": polecenia.lista_zaliczek_bez_przychodu(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury zaliczkowe, zaliczki do przychodu")
+            )
+            if kpir
+            else [],
             "token_wykonania": operacje.nowy_token(),
             "rok": kon.rok_biezacy,
             "token_wystawu": operacje.nowy_token(),
@@ -89,7 +93,9 @@ def wykonanie(
                 f"{wynik.netto} zł netto."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
 
 
@@ -192,12 +198,11 @@ def wystaw(
             }
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
-            parametry["zaliczki"] = zaliczki
-            # Termin płatności idzie tylko z ROZ: do XML i do rozrachunku spółki. Pusty nie idzie do zadania:
-            # spółka i ROZ z art. 19a odmawiają bez niego już w sprawdzeniu przed kolejką, a ROZ bez art. 19a
-            # u JDG wychodzi bez terminu w XML.
-            if termin.strip():
-                parametry["termin"] = termin.strip()
+            # Puste pole opcjonalne nie trafia do zadania: kolejka odrzuca pusty napis w polu `str?`. Termin płatności
+            # idzie tylko z ROZ: do XML i do rozrachunku spółki. Spółka i ROZ z art. 19a odmawiają bez niego już
+            # w sprawdzeniu przed kolejką, a ROZ bez art. 19a u JDG wychodzi bez terminu w XML.
+            pola_rozliczenia = {"zaliczki": zaliczki, "termin": termin.strip()}
+            parametry.update({nazwa: wartosc for nazwa, wartosc in pola_rozliczenia.items() if wartosc.strip()})
         # Dane formularza sprawdza się przed kolejką: odmowa nie zużywa tokenu, więc poprawiony formularz wysyła się
         # tym samym tokenem. Gdy token ma już zadanie, `zlec` sam zwraca je albo konflikt; wtedy nie sprawdzamy
         # ponownie, bo po wykonaniu zaliczka bywa już rozliczona, a to nie błąd danych.

@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import deklaracja, pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import deklaracja, pit36l_roczny, pit36l_xml, pit37, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.test_podatki_pit36_roczny import _wynagrodzenie_w_naturze_wpis
 
@@ -522,3 +522,94 @@ def test_wydruk_nadplaty_pokazuje_zwrot_z_reczna_kwota(conn: sqlite3.Connection)
 
     assert _wiersz_wydruku(wydruk, "NADPŁATA (zwrot)") == Decimal("60")
     assert _wiersz_wydruku(wydruk, "Podatek należny roczny") == Decimal("190")
+
+
+def _zakoncz_dzialalnosc(conn: sqlite3.Connection, rok: int, dzien_zakonczenia: date) -> None:
+    """Miesiące do miesiąca zakończenia zamknięte, spis zakończenia na ten dzień z pustą listą pozycji."""
+    for m in range(1, dzien_zakonczenia.month + 1):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=rok,
+        data_spisu=dzien_zakonczenia,
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({dzien_zakonczenia}),
+        ze_spisu_zakonczenia=True,
+    )
+
+
+def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_odlicza_sie_przy_koncu_30_06(conn: sqlite3.Connection):
+    """Uwaga 2 (recenzja W44): przebieg kończy się miesiącem remanentu (30.06), ale składka zdrowotna
+    liczy się KASOWO do 31.12 (art. 30c ust. 2 ustawy o PIT: „składki [...] zapłacone w roku podatkowym”).
+    Ręcznie: przychód 50 000 zł bez kosztów i korekty; zdrowotna za czerwiec 1 000 zł zapłacona 20.07.2026,
+    odliczenie 1 000 zł, podstawa 49 000 zł, podatek 19 % = 9 310 zł, do dopłaty 9 310 zł.
+    Przed poprawką wpłata z lipca wypadała: odliczenie 0, podatek 9 500 zł."""
+    rok = 2026
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1))
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _zakoncz_dzialalnosc(conn, rok, date(rok, 6, 30))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 7, 20),
+        okres="2026-06",
+        kwota=Decimal("1000"),
+    )
+
+    dane = pit36l_roczny.wylicz(conn, rok)
+
+    assert dane.skladka_zdrowotna_zaplacona_w_roku == Decimal("1000")
+    assert dane.odliczenie_skladki_zdrowotnej == Decimal("1000")
+    assert dane.podatek_nalezny_roczny == Decimal("9310")
+    assert dane.kwota_do_doplaty == Decimal("9310")
+
+
+def test_kwartalna_zaliczka_za_niepelny_kwartal_i_wplata_za_drugi_kwartal_w_lipcu(conn: sqlite3.Connection):
+    """Uwaga 2 (recenzja W44): zaliczki kwartalne (art. 44 ust. 3g), koniec działalności 31.05 w środku II kwartału.
+    Przychód: 10 000 zł w stycznia, 5 000 zł w kwietniu. Zaliczka za I kwartał: 19 % × 10 000 = 1 900 zł (okres 2026-03,
+    wpłacona 20.04). Narastająco do 31.05: 19 % × 15 000 = 2 850 zł; zaliczka za niepełny II kwartał (kwiecień–maj)
+    2 850 − 1 900 = 950 zł (okres 2026-06, wpłacona 20.07). Razem należne 2 850 zł, zapłacone 2 850 zł, do dopłaty 0 zł.
+    Przed poprawką należne 1 900 zł (zaliczka niepełnego kwartału nie wchodziła), a wpłata za okres 2026-06 była
+    odcięta: zapłacone 1 900, do dopłaty 950 zł."""
+    rok = 2026
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        zaliczki_sposob="kwartalne",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "10000.00", 1)
+    _zaksieguj_przychod(conn, f"{rok}-04", "5000.00", 2)
+    _zakoncz_dzialalnosc(conn, rok, date(rok, 5, 31))
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1900")
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 7, 20), okres="2026-06", kwota=Decimal("950")
+    )
+    od = date(rok, 1, 1)
+
+    dane = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od)
+
+    assert dane.zaliczki_nalezne_rocznie == Decimal("2850")
+    assert dane.zaliczki_zaplacone_rocznie == Decimal("2850")
+    assert dane.podatek_nalezny_roczny == Decimal("2850")
+    assert dane.kwota_do_doplaty == Decimal("0")
+    # Wiersze XML: należna 950 za maj (zamknięty kwartał), zapłacona 950 w czerwcu (okres 2026-06).
+    wiersze = {z.miesiac: z for z in pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=od)}
+    assert wiersze[3].nalezna == Decimal("1900")
+    assert wiersze[3].zaplacona == Decimal("1900")
+    assert wiersze[5].nalezna == Decimal("950")
+    assert wiersze[6].nalezna == Decimal("0")
+    assert wiersze[6].zaplacona == Decimal("950")
+    assert sum(z.nalezna for z in wiersze.values()) == dane.zaliczki_nalezne_rocznie
+    assert sum(z.zaplacona for z in wiersze.values()) == dane.zaliczki_zaplacone_rocznie

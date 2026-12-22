@@ -487,10 +487,9 @@ def test_po_zakonczonej_wysylce_formularz_dostaje_nowy_token(
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan") == [(2,)]
 
 
-def test_wgranie_pliku_odnawia_token_i_drugi_plik_sie_zapisuje(klient, csrf_sesji, ustawienia):
-    """C231#5: wgranie to operacja lokalna z jednorazowym tokenem. Bez nowego tokenu drugi plik z tym
-    formularzem dostaje powtórkę wyniku pierwszego i nie zostaje zapisany. Odpowiedź niesie `tok-wgranie`
-    z nowym tokenem, więc drugi plik ma w katalogu deklaracji 2026 swoją nazwę."""
+def test_wgranie_drugi_plik_tym_samym_tokenem_to_nowy_zapis(klient, csrf_sesji, ustawienia):
+    """Wgranie to operacja lokalna z jednorazowym tokenem. Inny plik to inne dane formularza, więc skrót danych
+    daje nowy klucz: drugi plik zapisuje się w katalogu deklaracji 2026 pod swoją nazwą, bez nowego tokenu."""
 
     def wgraj(nazwa: str, token: str):
         return klient.post(
@@ -501,8 +500,7 @@ def test_wgranie_pliku_odnawia_token_i_drugi_plik_sie_zapisuje(klient, csrf_sesj
 
     odp = wgraj("Pierwszy-2026.xml", TOKEN)
     assert odp.status_code == 200
-    nowy = odp.text.split('id="tok-wgranie" name="token_operacji" value="')[1].split('"')[0]
-    assert nowy != TOKEN
-    assert wgraj("Drugi-2026.xml", nowy).status_code == 200
+    assert 'name="token_operacji"' not in odp.text
+    assert wgraj("Drugi-2026.xml", TOKEN).status_code == 200
     katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje"
     assert (katalog / "Drugi-2026.xml").read_bytes() == _XML

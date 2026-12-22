@@ -78,6 +78,9 @@ class WynikGus:
     adres: str | None = None
     regon: str | None = None
     blad: str | None = None
+    #: Data zakończenia działalności z rejestru (RRRR-MM-DD). Podmiot zostaje `znaleziony`,
+    #: ale z taką datą nie idzie do cache kontrahentów: adres i nazwa są już historyczne.
+    zakonczona_dnia: str | None = None
 
 
 def znormalizuj_nip(nip: str) -> str:
@@ -288,18 +291,22 @@ def sprawdz(
         nazwa=dane.get("Nazwa") or None,
         adres=_adres_z_danych(dane),
         regon=dane.get("Regon") or None,
+        zakonczona_dnia=dane.get("DataZakonczeniaDzialalnosci") or None,
     )
 
 
 def _czytaj_dane(raport: str) -> dict[str, str] | None:
-    """Pierwszy wiersz `<dane>` z raportu wyszukiwania. Pusta treść
-    (`DaneSzukajPodmiotyResult` bez `<root>`) znaczy „nie ma podmiotu".
+    """Wiersz `<dane>` z raportu wyszukiwania. Pusta treść
+    (`DaneSzukajPodmiotyResult` bez `<root>`) znaczy „nie ma podmiotu”.
     Rejestr potrafi zwrócić kilka wpisów na NIP (silosy: CEIDG, rolnicy,
-    pozostałe); wszystkie mówią o tym samym podmiocie, wybór pierwszego
-    jest wyborem zapisu, nie zgadywaniem treści."""
+    pozostałe). Wybieramy pierwszy wpis z działalnością czynną (bez daty
+    zakończenia), a gdy wszystkie mają datę zakończenia, pierwszy z nich: wynik
+    niesie wtedy `DataZakonczeniaDzialalnosci`, więc nie trafia do cache."""
     if not raport.strip():
         return None
     korzen = ET.fromstring(raport)
-    for wiersz in korzen.iter("dane"):
-        return {element.tag: (element.text or "").strip() for element in wiersz}
-    return None
+    wiersze = [{element.tag: (element.text or "").strip() for element in wiersz} for wiersz in korzen.iter("dane")]
+    if not wiersze:
+        return None
+    czynne = [wiersz for wiersz in wiersze if not wiersz.get("DataZakonczeniaDzialalnosci")]
+    return (czynne or wiersze)[0]

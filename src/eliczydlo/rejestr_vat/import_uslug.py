@@ -185,10 +185,18 @@ def _data_wykonania(tekst: str) -> date:
     return _data("Data wykonania usługi", tekst)
 
 
+def _data_zaplaty(tekst: str) -> date | None:
+    """Pusta data zapłaty to faktura jeszcze niezapłacona: wtedy obowiązek przypada z wykonaniem usługi
+    (art. 19a ust. 1), a nie z datą faktury. Wpisanie daty wystawienia w to pole dałoby zły dzień."""
+    if not (tekst or "").strip():
+        return None
+    return _data("Data zapłaty", tekst)
+
+
 def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
     """Dzień powstania obowiązku podatkowego importu usług: wcześniejsza z dat
-    wykonania i zapłaty (art. 19a ust. 1 i 8). Kurs VAT bierze się z ostatniego
-    dnia roboczego przed tym dniem.
+    wykonania i zapłaty (art. 19a ust. 1 i 8). Pusta zapłata znaczy brak zapłaty: wtedy liczy się
+    sama data wykonania. Kurs VAT bierze się z ostatniego dnia roboczego przed tym dniem.
 
     Reguła zakłada, że importu nie dotyczy usługa budowlana: art. 19a ust. 5 pkt 3
     lit. a (obowiązek z chwilą wystawienia faktury) wymagałby osobnego znacznika,
@@ -197,7 +205,7 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
         _data_wykonania(data_wykonania),
         _data("Data wystawienia", data_wystawienia),
         usluga_budowlana=False,
-        data_zaplaty=_data("Data zapłaty", data_zaplaty),
+        data_zaplaty=_data_zaplaty(data_zaplaty),
     )
 
 
@@ -209,7 +217,8 @@ class ZakupPozaKSeF:
     nazwa_dostawcy: str
     dostawca: Dostawca
     data_wystawienia: date
-    data_zaplaty: date
+    #: None, gdy faktura jeszcze nie jest zapłacona; obowiązek wtedy przypada z datą wykonania.
+    data_zaplaty: date | None
     data_wykonania: date
     #: Dzień obowiązku podatkowego VAT: wcześniejsza z dat wykonania i zapłaty.
     data_obowiazku: date
@@ -323,7 +332,7 @@ def przygotuj(
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_wykon = _data_wykonania(data_wykonania)
-    d_zapl = _data("Data zapłaty", data_zaplaty)
+    d_zapl = _data_zaplaty(data_zaplaty)
     d_obow = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
     waluta_n = (waluta or "").strip().upper()
@@ -337,8 +346,8 @@ def przygotuj(
     if d_obow >= DATA_ZWOLNIENIA_ART_17_1K and usluga_zwolniona is None:
         raise NieprawidloweDaneError(
             f"Obowiązek podatkowy powstaje {d_obow.isoformat()}, czyli po 1.01.2027. Podaj, czy "
-            "usługa jest zwolniona u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1 ustawy "
-            "o VAT). Tak wyłącza import usług (art. 17 ust. 1k), więc wpływa na JPK_V7M.",
+            "usługa jest zwolniona u usługodawcy (art. 43 ust. 1, art. 113a ust. 1 albo przepisy wydane na podstawie "
+            "art. 82 ust. 3 ustawy o VAT). Tak wyłącza import usług (art. 17 ust. 1k), więc wpływa na JPK_V7M.",
             kod="rejestr_vat.zakup_poza_ksef",
         )
     if d_obow < DATA_ZWOLNIENIA_ART_17_1K and usluga_zwolniona is not None:
@@ -560,7 +569,7 @@ def zapisz_fakture(
                 zakup.dostawca.nr_vat,
                 str(zakup.kurs) if zakup.kurs is not None else None,
                 zakup.tabela_nbp,
-                zakup.data_zaplaty.isoformat(),
+                None if zakup.data_zaplaty is None else zakup.data_zaplaty.isoformat(),
                 str(zakup.netto_pln),
                 str(zakup.vat_obcy_pln),
                 None if zakup.vat_obcy_do_kosztow is None else int(zakup.vat_obcy_do_kosztow),
@@ -727,6 +736,23 @@ def _stan_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sq
     ).fetchone()
 
 
+def _srodek_zaksiegowany(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy faktura weszła do KPiR jako środek trwały: flaga z dziennika księgowania. Wiersz rejestru jeszcze
+    nie istnieje, gdy import zapisano przy nieczynnym podatniku, więc flagi nie ma skd wziąć inaczej."""
+    wiersz = conn.execute(
+        "SELECT json_extract(dane_po, '$.srodek_trwaly') FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksiegowanie_faktury_zakupu' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Brak zapisu księgowania faktury zakupu id={faktura_zakupu_id}, więc nie wiadomo, czy to środek trwały.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+    return bool(wiersz[0])
+
+
 def ustaw_odliczenie(
     conn: sqlite3.Connection,
     *,
@@ -762,10 +788,21 @@ def ustaw_odliczenie(
         rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
-            raise NieprawidloweDaneError(
-                f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza zakupu w rejestrze VAT.",
-                kod="rejestr_vat.import_uslug_odliczenie",
+            # Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru. Skoro status na dzień obowiązku jest
+            # już czynny, wiersze powstają tym samym zasileniem co przy zapisie. Prawo idzie na fakturę przed zasileniem,
+            # bo zasilanie czyta je z faktury.
+            conn.execute(
+                "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = ?, proporcja_odliczenia_importu = ? WHERE id = ?",
+                (prawo_do_odliczenia, None if proporcja is None else str(proporcja), faktura_zakupu_id),
             )
+            zasilanie_import_uslug(
+                conn,
+                faktura_zakupu_id,
+                srodek_trwaly=_srodek_zaksiegowany(conn, faktura_zakupu_id),
+                podstawa_czesciowego=podstawa_czesciowego,
+                udzial_pojazdu=udzial_pojazdu,
+            )
+            return
         przed = {
             **{k: zakup[k] for k in _KOLUMNY_DZIENNIKA_ZAKUPU},
             "prawo_do_odliczenia_importu": f["prawo_do_odliczenia_importu"],

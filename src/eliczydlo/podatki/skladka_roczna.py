@@ -290,8 +290,9 @@ def skladki_miesieczne(
     pomijane — przed rozpoczęciem działalności nie było tytułu do
     ubezpieczenia, więc nie ma za nie składki (a nie: jest zerowa).
 
-    Miesiące po miesiącu zakończenia działalności (`data_zakonczenia` z configu) są pomijane z tego
-    samego powodu: tytuł ustał, więc składki za nie nie ma.
+    Miesiące po końcu działalności (wpis przekształcenia albo `data_zakonczenia` z configu, patrz
+    `kpir.zamkniecie_roku.koniec_dzialalnosci`) są pomijane z tego samego powodu: tytuł ustał, więc składki za
+    nie nie ma.
 
     `do_miesiaca` ogranicza wynik do miesięcy do tego włącznie. Miesiące późniejsze nie są liczone
     wcale, więc odmowa za przyszły miesiąc (brak tytułu jeszcze wpisanego) nie blokuje miesięcy
@@ -300,7 +301,9 @@ def skladki_miesieczne(
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
-    objete = _miesiace_objete(rok_skladkowy, data_rozpoczecia, data_zakonczenia)
+    objete = _miesiace_objete(
+        rok_skladkowy, data_rozpoczecia, zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
+    )
     if do_miesiaca is not None:
         objete = [m for m in objete if m <= do_miesiaca]
     if not objete:
@@ -596,6 +599,42 @@ def _sumy_zbycia_majatku_roku(
     )
 
 
+def _zgodnosc_konca_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: date | None) -> None:
+    """Koniec działalności w roku dochodu jest jeden. Źródła: remanent końcowy (PIT, odliczenie składek społecznych,
+    a z wpisem przekształcenia dzień wpisu minus 1), wpis przekształcenia i `data_zakonczenia` z configu. Gdy się
+    różnią, rozliczenie liczy składki do innego miesiąca niż odliczenie, więc program odmawia i podaje obie daty.
+    Bez wpisu i bez configu koniec to 31.12; remanent przed 31.12 bez daty końca to odmowa, a nie zgadywanie.
+    Koniec w późniejszym roku nie skraca roku dochodu, więc dla niego też liczy się grudzień. Porównuje się
+    miesiące, bo miesiącami liczą się składki i odliczenie."""
+    try:
+        koniec_remanentu = zamkniecie_roku.ostatni_dzien_jdg(conn, rok)
+        koniec_zrodla = zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
+    except KpirError as blad:
+        raise PodatkiError(str(blad), kod="podatki.rozliczenie_niemozliwe") from blad
+    if koniec_zrodla is None:
+        if koniec_remanentu == date(rok, 12, 31):
+            return
+        raise PodatkiError(
+            f"Remanent końcowy za {rok} jest na {koniec_remanentu.isoformat()}, a data zakończenia działalności "
+            "w configu brak. Odliczenie składek społecznych i PIT liczą do miesiąca remanentu, miesiące "
+            "podlegania i składki zdrowotne do daty z configu, więc wynik byłby z dwóch różnych końców roku. "
+            "Popraw jedno z nich: spis z natury na dzień zakończenia albo [dzialalnosc] data_zakonczenia "
+            "w config.toml.",
+            kod="podatki.rozliczenie_niemozliwe",
+        )
+    if min(koniec_zrodla, date(rok, 12, 31)).strftime("%Y-%m") == koniec_remanentu.strftime("%Y-%m"):
+        return
+    zrodlo = "w configu" if data_zakonczenia is not None else "z wpisu przekształcenia"
+    raise PodatkiError(
+        f"Remanent końcowy za {rok} jest na {koniec_remanentu.isoformat()}, a koniec działalności {zrodlo} "
+        f"to {koniec_zrodla.isoformat()}. Odliczenie składek społecznych i PIT liczą do miesiąca remanentu, "
+        "a miesiące podlegania i składki zdrowotne do końca z configu albo wpisu, więc wynik byłby z dwóch "
+        "różnych końców roku. Popraw jedno z nich: spis z natury na dzień zakończenia (wpisu) albo "
+        "[dzialalnosc] data_zakonczenia w config.toml.",
+        kod="podatki.rozliczenie_niemozliwe",
+    )
+
+
 def wylicz(
     conn: sqlite3.Connection,
     *,
@@ -623,13 +662,16 @@ def wylicz(
             "miesięcznych jest dostępny osobno.", kod="podatki.rozliczenie_niemozliwe"
         )
 
-    miesiace = skladki_miesieczne(
-        conn,
-        rok_skladkowy=rok_skladkowy,
-        data_rozpoczecia=data_rozpoczecia,
-        dzis=dzis,
-        data_zakonczenia=data_zakonczenia,
-    )
+    try:
+        miesiace = skladki_miesieczne(
+            conn,
+            rok_skladkowy=rok_skladkowy,
+            data_rozpoczecia=data_rozpoczecia,
+            dzis=dzis,
+            data_zakonczenia=data_zakonczenia,
+        )
+    except KpirError as blad:
+        raise PodatkiError(str(blad), kod="podatki.rozliczenie_niemozliwe") from blad
     if not miesiace:
         raise PodatkiError(
             f"Działalność zaczyna się {data_rozpoczecia.isoformat()}, czyli po końcu "
@@ -676,6 +718,7 @@ def wylicz(
             f"Rok {rok_dochodu} nie jest domknięty, a roczna podstawa wymiaru "
             f"bierze się z jego dochodu: {blad}", kod="podatki.rozliczenie_niemozliwe"
         ) from blad
+    _zgodnosc_konca_roku(conn, rok_dochodu, data_zakonczenia)
     # Przychody i koszty z dni zawieszenia wychodzą z podstawy rocznej (art. 81 ust. 2zd
     # pkt 1 ustawy o zdrowotnej). Odejmuje się je tu, nie w `dochod_roczny`, bo ten liczy
     # dochod podatkowy, w którym te kwoty zostają.
@@ -692,17 +735,20 @@ def wylicz(
         roczna_podstawa = roczna_podstawa - przychod_zbycia + koszt_zbycia
     # Składki społeczne opłacone w roku dochodu pomniejszają roczną podstawę
     # (art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej), kasowo.
+    # Ten sam koniec roku co w PIT (remanent końcowy, `waliduj_kompletnosc_roku` wyżej już go wymaga).
+    # Bez `miesiac_koncowy` zakres sięgał grudnia i odmawiał za miesiące po zakończeniu działalności.
     skladki_spoleczne_odliczone = skladki_spoleczne.odliczenie_zaplacone_w_roku(
         conn,
         rok=rok_dochodu,
         miesiac_startowy=zamkniecie_roku.miesiac_startowy_roku(conn, rok_dochodu),
+        miesiac_koncowy=zamkniecie_roku.miesiac_koncowy_roku(conn, rok_dochodu),
         data_zakonczenia=data_zakonczenia,
     )
     roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
 
     miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(
-        conn, rok_dochodu, data_zakonczenia=data_zakonczenia
+        conn, rok_dochodu, data_zakonczenia=zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     )
     podstawa_minimalna_miesieczna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, okres_od
@@ -725,7 +771,9 @@ def wylicz(
     # Miesiące objęte zawieszeniem w całości nie podlegają ubezpieczeniu (art. 36a ust. 2), więc
     # nie wchodzą do minimum ani w wariancie ZUS roku składkowego.
     # Styczeń na ryczałcie wypada z sumy, ale nadal jest miesiącem podlegania roku składkowego (wariant z art. 79a).
-    objete_roku = _miesiace_objete(rok_skladkowy, data_rozpoczecia, data_zakonczenia)
+    objete_roku = _miesiace_objete(
+        rok_skladkowy, data_rozpoczecia, zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
+    )
     styczen_ryczaltowy = _styczen_na_ryczalcie(conn, rok_skladkowy, data_rozpoczecia, objete_roku)
     liczba_miesiecy_podlegania = sum(
         1 for m in objete_roku if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m)

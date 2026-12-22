@@ -292,10 +292,11 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
         uklad_formularza.addRow("NIP urzędu:", self._nip_urzedu)
         uklad_formularza.addRow("Wyłączenia z art. 113 ust. 13:", self._wylaczenia_art113)
-        # Wyczyszczenie NIP i odpowiedzi o wyłączenia to jawny wybór: pusty tekst zostawia zapisane.
+        # Wyczyszczenie NIP i odpowiedzi o wyłączenia to jawny wybór: pusty tekst zostawia zapisane
+        # (w zmianie przejmuje je z zastępowanego profilu).
         self._wyczysc_nip: QCheckBox | None = None
         self._wyczysc_wylaczenia_art113: QCheckBox | None = None
-        if korekta is not None:
+        if zmiana:
             self._wyczysc_nip = QCheckBox("Wyczyść NIP urzędu")
             self._wyczysc_wylaczenia_art113 = QCheckBox("Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13")
             uklad_formularza.addRow(self._wyczysc_nip)
@@ -1245,7 +1246,9 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
+            wyczysc_wylaczenia_art113=dialog.wyczysc_wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),

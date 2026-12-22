@@ -123,6 +123,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 _POL_SZKIC = "kreator_szkic"
 _POL_SPRAWDZ_NIP = "kreator_sprawdz_nip"
 _POL_WYSTAW = "kreator_wystaw"
+_POL_ODEPNIJ = "kreator_odepnij_zastepowana"
 _POL_KURS_VAT = "kreator_kurs_vat"
 _POL_KURS_PIT = "kreator_kurs_pit"
 _POL_STAN_POLECENIA = "kreator_stan_polecenia"
@@ -537,6 +538,10 @@ class KreatorFakturyDialog(QDialog):
         self._przycisk_wystaw.setDefault(True)
         self._przycisk_wystaw.setProperty("rola", "glowny")
         self._przycisk_anuluj = QPushButton("Anuluj")
+        # Widoczny tylko, gdy szkic zastępuje fakturę odrzuconą (patrz `_pokaz_wznowienie`): zdejmuje to wskazanie.
+        self._przycisk_odepnij = QPushButton("Odepnij od zastępowanej faktury")
+        self._przycisk_odepnij.setObjectName("kreator_odepnij_zastepowana")
+        self._przycisk_odepnij.setVisible(False)
         # Okno zdalne: po `WynikNierozstrzygniety` (zapis poszedł, odpowiedzi
         # brak) jedyną drogą dalej jest pytanie serwera o stan tego polecenia.
         self._przycisk_sprawdz_stan = QPushButton("Sprawdź stan polecenia")
@@ -554,6 +559,7 @@ class KreatorFakturyDialog(QDialog):
         pasek_akcji.addWidget(self._etykieta_status)
         pasek_akcji.addStretch()
         pasek_akcji.addWidget(self._przycisk_sprawdz_stan)
+        pasek_akcji.addWidget(self._przycisk_odepnij)
         pasek_akcji.addWidget(self._przycisk_anuluj)
         pasek_akcji.addWidget(self._przycisk_wystaw)
 
@@ -594,6 +600,7 @@ class KreatorFakturyDialog(QDialog):
         self._przycisk_dodaj_pozycje.clicked.connect(self._dodaj_pozycje)
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
         self._przycisk_wystaw.clicked.connect(self._wystaw)
+        self._przycisk_odepnij.clicked.connect(self._odepnij_zastepowana)
         self._przycisk_anuluj.clicked.connect(self.reject)
         self._przycisk_sprawdz_stan.clicked.connect(self._sprawdz_stan_polecenia)
 
@@ -603,6 +610,7 @@ class KreatorFakturyDialog(QDialog):
             self._watek.stan_polecenia_blad.connect(self._stan_polecenia_blad)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_SZKIC, self._blad)
+        router.zarejestruj(_POL_ODEPNIJ, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_NIP, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
         router.zarejestruj(_POL_WPIS_WYSTAWIENIA, self._blad_odczytu_wystawienia)
@@ -834,13 +842,36 @@ class KreatorFakturyDialog(QDialog):
                 zwolnienie_sme_kraj=self._pole_zwolnienie_sme.text().strip(),
             ),
             pozycje,
-            rok_rozpoczecia_dzialalnosci=self._cfg.data_rozpoczecia.year,
+            rok_rozpoczecia_dzialalnosci=lambda: self._cfg.data_rozpoczecia.year,
         )
+
+    # --- odpięcie wskazania zastępowania ---
+
+    def _odepnij_zastepowana(self) -> None:
+        self._ustaw_zajety(True, "Odpinanie szkicu od zastępowanej faktury…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODEPNIJ,
+            polecenia.odepnij_zastepowana_od_szkicu,
+            rok=self._rok,
+            seria="FV",
+        )
+
+    def _pokaz_odpiecie(self, wynik) -> None:
+        self._ustaw_zajety(False)
+        QMessageBox.information(
+            self,
+            "Odpięto od szkicu",
+            f"Szkic {wynik.szkic_numer} nie zastępuje już faktury {wynik.odpieta_od_numeru}. "
+            "Numer zostaje. Wystaw fakturę teraz, a program dokończy szkic.",
+        )
+        self._kontekst.wyslij(self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok)
 
     # --- wznowienie szkicu ---
 
     def _pokaz_wznowienie(self, szkic) -> None:
         if szkic is None:
+            self._przycisk_odepnij.setVisible(False)
             return
         self._numer_wznawiany = szkic.numer
         self._banner_wznowienie.setText(
@@ -855,9 +886,17 @@ class KreatorFakturyDialog(QDialog):
                 if szkic.miejsce_wystawienia is None
                 else ""
             )
+            + (
+                f" Szkic zastępuje fakturę {szkic.zastepuje_numer} (nabywca "
+                f"{szkic.zastepuje_nabywca_nazwa or 'bez nazwy'}). Wystaw dla tego samego nabywcy, a dla innego "
+                "odepnij szkic od tej faktury przyciskiem „Odepnij od zastępowanej faktury”."
+                if szkic.zastepuje_numer is not None
+                else ""
+            )
             + " GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
         self._banner_wznowienie.setVisible(True)
+        self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None)
 
         if szkic.nabywca_nip:
             self._pole_nip.setText(szkic.nabywca_nip)
@@ -1451,6 +1490,8 @@ class KreatorFakturyDialog(QDialog):
             self._pokaz_wznowienie(wynik)
         elif id_polecenia in (_POL_KURS_VAT, _POL_KURS_PIT):
             self._pokaz_kurs(id_polecenia, wynik)
+        elif id_polecenia == _POL_ODEPNIJ:
+            self._pokaz_odpiecie(wynik)
         elif id_polecenia == _POL_SPRAWDZ_NIP:
             self._ustaw_zajety(False)
             self._pokaz_wynik_weryfikacji(wynik)
@@ -1663,6 +1704,7 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_SZKIC)
         router.wyrejestruj(_POL_SPRAWDZ_NIP)
         router.wyrejestruj(_POL_WYSTAW)
+        router.wyrejestruj(_POL_ODEPNIJ)
         router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
         router.wyrejestruj(_POL_WPIS_ODRZUCENIA)
 

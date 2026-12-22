@@ -82,6 +82,7 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
         "pobierz_skrzynke_pracy_z_kopii",
@@ -133,6 +134,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pozycje_wywozu_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
+        # Przejęcia i powroty z numerami do anulowania: okno pokazuje je przed anulowaniem zdarzenia call-off.
+        "zdarzenia_call_off",
         # Lista wyłączeń bez powrotu i ustania tylko czyta rejestr.
         "otwarte_wylaczenia",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
@@ -224,6 +227,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_potwierdzenie_stawki_cit",
         "pobierz_profil_cit",
         "pobierz_propozycje_bankowe",
+        "pobierz_pominiete_propozycje_bankowe",
         "pobierz_propozycje_regul_zakupu",
         "pobierz_reguly_bankowe",
         "pobierz_regule_obowiazujaca",
@@ -329,6 +333,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zerowa_sprzedaz_vat",
     "dodaj_konto",
     "ustaw_konto_sprawozdania",
+    "ustaw_status_roku_poprzedniego",
     "ustaw_znacznik_jpk_kr",
     "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
@@ -385,9 +390,13 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_zakup_zagraniczny",
     "uzupelnij_adres_dostawcy_zakupu",
     "dodaj_rolnika_rr",
+    "zmien_rolnika_rr",
     "pdf_faktury_rr",
     "wystaw_fakture_rr",
     "zaplac_fakture_rr",
+    "cofnij_zaplate_rr",
+    "skoryguj_fakture_rr",
+    "rozlicz_korekte_rr",
     "odlicz_strate_cit8",
     "usun_odliczenie_straty_cit8",
     "usun_strate_cit8",
@@ -529,6 +538,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_szablon_cykliczny",
     "zatrzymaj_szablon_cykliczny",
     "wznow_szablon_cykliczny",
+    "odepnij_zastepowana_od_szkicu",
     "dodaj_wyposazenie",
     "dodaj_umowe",
     "dodaj_umowe_z_bajtow",
@@ -605,6 +615,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "otworz_okres_obrotowy",
     "rozlicz_wynik_finansowy",
     "zamknij_okres",
+    "wycen_zobowiazania_walutowe",
+    "cofnij_wycene_zobowiazania",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
     "zapisz_remanent_miesieczny",
@@ -672,7 +684,10 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zakonczenie_dzialalnosci",
     "zapisz_zmiane_danych_podmiotu",
     "rezygnuj_zwolnienie_sme",
+    "popraw_kurs_euro_sme",
     "popraw_kurs_waluty_sme",
+    "dezaktywuj_numer_ex_sme",
+    "ustaw_uprzednie_powiadomienie_sme",
     "wydruk_informacji_sme",
     "zapisz_kurs_euro_sme",
     "zapisz_kurs_waluty_sme",
@@ -698,6 +713,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "pobierz_kurs_nbp": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "uzupelnij_kurs_zakupu": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "uzupelnij_kurs_sprzedazy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Kurs euro małego podatnika z NBP: sieć po stronie serwera, okno przesyła tylko rok.
     "potwierdz_kurs_malego_podatnika": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
@@ -817,6 +833,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "wycen_zobowiazania_walutowe",
+        "cofnij_wycene_zobowiazania",
         "rozstrzygnij_probe_ksef_recznie",
         "zamknij_probe_jpk",
         "wyslij_fakture_email",

@@ -413,7 +413,7 @@ class _DodajEkwiwalentDialog(QDialog):
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText("np. 6000,00")
         self._podpowiedz = QLabel(
-            "Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do urlopu, plus średnia "
+            "Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy), plus średnia "
             "miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za "
             "okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i "
             "wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia."

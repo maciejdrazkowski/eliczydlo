@@ -223,6 +223,7 @@ def test_generuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
     )
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-08",
         nip_firmy="1122003017",
@@ -249,6 +250,7 @@ def test_wydruk_nie_nazywa_skladki_zaplacona_i_ostrzega_o_odliczeniu(
     )
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-08",
         nip_firmy="1122003017",
@@ -291,6 +293,7 @@ def test_wydruk_nie_nazywa_zaliczek_zaplaconymi(conn: sqlite3.Connection):
     )
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-08",
         nip_firmy="1122003017",
@@ -425,6 +428,7 @@ def test_wydruk_nazywa_miesiac_podstawy_skladki(conn: sqlite3.Connection):
 
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-10",
         nip_firmy="1122003017",
@@ -473,6 +477,7 @@ def test_wydruk_bierze_minimum_z_miesiaca_a_nie_ze_stalej_roku(conn: sqlite3.Con
 
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-01",
         miesiac_docelowy="2026-01",
         nip_firmy="1122003017",
@@ -495,6 +500,7 @@ def test_wydruk_nie_udaje_ze_miesiac_przed_startem_mial_zerowy_dochod(
 
     tresc = deklaracja.generuj_wydruk(
         conn,
+        koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-07",
         nip_firmy="1122003017",

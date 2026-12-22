@@ -44,8 +44,11 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.place import lista as place_lista
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -193,12 +196,13 @@ def _lista_zatwierdzona(
     *,
     data_wyplaty: str,
     rachunki: dict[int, str] | None = None,
+    miesiac: str = _MIESIAC,
 ) -> int:
     lista_id = uslugi_place.utworz_liste_plac(
         cfg,
         conn,
         kontekst=kontekst_testowy("lista"),
-        miesiac_tekst=_MIESIAC,
+        miesiac_tekst=miesiac,
         data_wyplaty_tekst=data_wyplaty,
         numer_tekst="11/2026",
     )
@@ -843,6 +847,96 @@ def test_spolka_storno_dekretu_listy_odpina_liste_i_pozwala_zaksiegowac_ponownie
     ).fetchone()[0] is not None
 
 
+def _roznice_wyplaty_po_terminie(conn) -> list[tuple]:
+    """Wiersze `roznica_podatkowa` z podstawą wypłaty po terminie, po dacie ujęcia."""
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT rodzaj, kwota_grosze, data_ujecia, rok_ujecia_w_ksiegach FROM roznica_podatkowa "
+            "WHERE podstawa_prawna = ? ORDER BY data_ujecia, rodzaj",
+            (ksiegi_model.PODSTAWA_POZNEJ_WYPLATY,),
+        ).fetchall()
+    ]
+
+
+def test_spolka_storno_listy_po_terminie_zdejmuje_roznice_i_ponowne_ksiegowanie_daje_je_raz(spolka):
+    """Lista za grudzień 2026 wypłacona 15.01.2027, czyli po terminie. Liczby: nkup 6000,00 zł w okresie 2026
+    (dzień 30.12.2026) i koszt spoza ksiąg 6000,00 zł w okresie 2027 (dzień 15.01.2027) z rokiem ujęcia 2026,
+    bo koszt lat ubiegłych. Storno zdejmuje obie różnice, a ponowne zaksięgowanie daje je raz. Bez poprawki
+    storno zostawia je w `roznica_podatkowa`, więc po ponownym zaksięgowaniu są dwa nkup i dwa koszty: test czerwony."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00")], data_wyplaty="2027-01-15", miesiac="2026-12"
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres 2027"), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    _zaksieguj(cfg, conn, lista_id)
+    oczekiwane = [
+        ("nkup", 600000, "2026-12-31", None),
+        ("koszt_podatkowy_spoza_ksiag", 600000, "2027-01-15", 2026),
+    ]
+    assert _roznice_wyplaty_po_terminie(conn) == oczekiwane
+    dekret_id = conn.execute("SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno listy"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 31),
+        opis="Storno listy za grudzień",
+    )
+    assert _roznice_wyplaty_po_terminie(conn) == []
+
+    _zaksieguj(cfg, conn, lista_id)
+    assert _roznice_wyplaty_po_terminie(conn) == oczekiwane
+
+
+def test_spolka_storno_listy_z_roznica_w_zamknietym_okresie_odmawia_bez_zapisu(spolka):
+    """Ta sama lista. Okresy 2026 i 2027 są zamknięte (2027 można zamknąć dopiero po 2026). Storno odmawia
+    kodem `ksiegi.roznica_zamknietego_okresu` przed każdym zapisem: dekret zostaje zatwierdzony, lista zostaje zaksięgowana,
+    a różnice nie znikają. Bez odmowy przed zapisem storno trafiałoby w wyzwalacz w środku transakcji."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00")], data_wyplaty="2027-01-15", miesiac="2026-12"
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres 2027"), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    _zaksieguj(cfg, conn, lista_id)
+    dekret_id = conn.execute("SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
+    okres_2026, okres_2027 = (
+        conn.execute("SELECT id FROM okres_obrotowy WHERE data_od = ?", (data,)).fetchone()[0]
+        for data in ("2026-01-01", "2027-01-01")
+    )
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_2026)
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_2027)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("storno listy"),
+            dekret_id=dekret_id,
+            data_zaksiegowania=date(2026, 12, 31),
+            opis="Storno listy za grudzień",
+        )
+    assert blad.value.kod == "ksiegi.roznica_zamknietego_okresu"
+    assert _roznice_wyplaty_po_terminie(conn) == [
+        ("nkup", 600000, "2026-12-31", None),
+        ("koszt_podatkowy_spoza_ksiag", 600000, "2027-01-15", 2026),
+    ]
+    assert conn.execute("SELECT status FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0] == "zatwierdzony"
+    assert conn.execute("SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == dekret_id
+
+
 def test_spolka_zamkniety_okres_to_odmowa_bez_dekretu(spolka):
     cfg, conn = spolka
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
@@ -868,7 +962,31 @@ def test_spolka_lista_bez_kwot_do_dekretu_nie_ma_czego_ksiegowac(spolka):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     _stopa(cfg, conn)
-    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "0")], data_wyplaty="2026-12-10")
+    # Lista sprzed reguły z 50460d01f: zerowa pozycja zapisana wprost, bo usługa dziś odmawia zera w pozycji.
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    place_lista.wstaw_pozycje(
+        conn,
+        lista_plac_id=lista_id,
+        umowa_id=pracownik,
+        kwoty={nazwa: Decimal("0") for nazwa in (*place_lista.KWOTY_POZYCJI, *place_lista.KWOTY_MIESIECZNE)},
+        data_rachunku=None,
+        godziny=None,
+        dni_przepracowane=None,
+        podstawa_zaliczki=place_lista.PODSTAWA_REZYDENT,
+        stan_zatwierdzonych="",
+        rodzaj_152_154=None,
+        ryczalt_zlecenia=False,
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=_DZIS
+    )
 
     stany = {lista.id: stan for lista, stan in uslugi_place.listy_ze_stanem_ksiegowania(cfg, conn)}
     assert stany == {lista_id: "nie ma czego księgować"}

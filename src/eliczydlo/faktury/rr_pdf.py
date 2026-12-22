@@ -55,6 +55,10 @@ class DaneRR:
     wartosc_brutto_slownie: str
     #: Opis zapłaty (dzień, forma, rachunek), a `None`, gdy zapłaty jeszcze nie ma.
     zaplata: str | None
+    #: Tytuł wydruku: „Faktura VAT RR” albo „Faktura VAT RR KOREKTA” (art. 116 ust. 5d ustawy o VAT).
+    tytul: str = "Faktura VAT RR"
+    #: Korekta (art. 116 ust. 5e): faktura pierwotna, wartości przed i po, różnice i przyczyna. `None` dla faktury.
+    korekta: str | None = None
 
 
 def _czcionki() -> None:
@@ -121,7 +125,7 @@ def zbuduj_pdf(dane: DaneRR, sciezka: Path) -> Path:
         "tytul": _styl("rr-tytul", _POGRUBIONA, TA_CENTER, 14),
     }
     tresc = [
-        Paragraph(escape(f"Faktura VAT RR nr {dane.numer}"), style["tytul"]),
+        Paragraph(escape(f"{dane.tytul} nr {dane.numer}"), style["tytul"]),
         Spacer(1, 4 * mm),
         Paragraph(escape(f"Data nabycia: {dane.data_nabycia}   Data wystawienia: {dane.data_wystawienia}"), style["akapit"]),
         Spacer(1, 4 * mm),
@@ -147,6 +151,7 @@ def zbuduj_pdf(dane: DaneRR, sciezka: Path) -> Path:
             escape(dane.zaplata or "Zapłata: jeszcze nie dokonano. Zwrot podatku wpływa do podatku naliczonego dopiero po zapłacie."),
             style["akapit"],
         ),
+        *([Spacer(1, 4 * mm), Paragraph(escape(dane.korekta), style["akapit"])] if dane.korekta else []),
         Spacer(1, 12 * mm),
         Table(
             [
@@ -173,7 +178,7 @@ def zbuduj_pdf(dane: DaneRR, sciezka: Path) -> Path:
         rightMargin=20 * mm,
         topMargin=20 * mm,
         bottomMargin=20 * mm,
-        title=f"Faktura VAT RR {dane.numer}",
+        title=f"{dane.tytul} {dane.numer}",
     )
     dokument.build(tresc)
     os.replace(tymczasowy, sciezka)

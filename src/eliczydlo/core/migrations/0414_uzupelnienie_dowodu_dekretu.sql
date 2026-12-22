@@ -21,6 +21,7 @@ CREATE TABLE dekret_uzupelnienie_dowodu (
         'zbiorczy', 'zastepczy', 'rozliczeniowy', 'korygujacy'
     )),
     dziennik_zdarzen_id INTEGER NOT NULL REFERENCES dziennik_zdarzen(id),
+    entity_id TEXT NOT NULL DEFAULT '',
     CHECK (numer_dowodu IS NOT NULL OR data_dowodu IS NOT NULL OR typ_dowodu IS NOT NULL)
 );
 
@@ -43,10 +44,30 @@ BEGIN
     SELECT RAISE(ABORT, 'Uzupełnienie dowodu wypełnia tylko puste pola zatwierdzonego dekretu bez dokumentu w kartotece.');
 END;
 
+-- Wyjątek jest wąski, jak w 0211 i 0372: wolno wpisać tylko pusty znacznik podmiotu, reszta wiersza zostaje bez zmian.
 CREATE TRIGGER trg_uzupelnienie_dowodu_bez_zmian
 BEFORE UPDATE ON dekret_uzupelnienie_dowodu
+WHEN NOT (
+    OLD.entity_id = ''
+    AND NEW.entity_id <> ''
+    AND NEW.id IS OLD.id
+    AND NEW.dekret_id IS OLD.dekret_id
+    AND NEW.numer_dowodu IS OLD.numer_dowodu
+    AND NEW.data_dowodu IS OLD.data_dowodu
+    AND NEW.typ_dowodu IS OLD.typ_dowodu
+    AND NEW.dziennik_zdarzen_id IS OLD.dziennik_zdarzen_id
+)
 BEGIN
     SELECT RAISE(ABORT, 'Uzupełnienia dowodu nie zmienia się: zostaje jako ślad tego, co uzupełniono i kiedy.');
+END;
+
+CREATE TRIGGER trg_dekret_uzupelnienie_dowodu_entity_id
+AFTER INSERT ON dekret_uzupelnienie_dowodu
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE dekret_uzupelnienie_dowodu
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
 END;
 
 CREATE TRIGGER trg_uzupelnienie_dowodu_bez_usuwania

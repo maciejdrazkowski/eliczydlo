@@ -160,6 +160,7 @@ def test_korekta_zaliczki_nie_trafia_na_liste_niezaksiegowanych(conn, cfg, konte
             przyczyna="Zwiekszenie zaliczki",
             typ_korekty=typ_korekty,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -226,6 +227,7 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
             przyczyna="Zmniejszenie sprzedaży",
             typ_korekty=2,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -280,6 +282,7 @@ def test_fp_ze_stawka_0_zapisana_przed_regula_odtwarza_sie_i_daje_sie_skorygowac
             przyczyna="Zmniejszenie sprzedaży",
             typ_korekty=2,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -318,6 +321,7 @@ def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kont
                 przyczyna="Zmniejszenie sprzedazy",
                 typ_korekty=2,
                 data_wystawienia=date(2027, 1, 2),
+                dzisiaj=date(2027, 1, 2),
                 srodowisko="test",
                 http=client,
             )
@@ -376,6 +380,7 @@ def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys
         return SimpleNamespace(
             faktura=SimpleNamespace(numer="FV/2026/7"),
             odmowa_kpir=None,
+            nie_dokonczono=None,
             kpir_wpis_id=3,
             rejestr_vat_id=4,
             wizualizacja=None,
@@ -842,6 +847,7 @@ def test_wykonanie_zaliczki_odmawia_gdy_korekta_zaliczki_ma_otwarta_probe(conn, 
                 przyczyna="Zwiekszenie zaliczki",
                 typ_korekty=2,
                 data_wystawienia=date(2026, 8, 25),
+                dzisiaj=date(2026, 8, 25),
                 srodowisko="test",
                 http=client,
             )
@@ -1356,6 +1362,85 @@ def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch,
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
     sciezka_pdf = conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
     assert Path(sciezka_pdf).is_file()
+
+
+def test_wznow_planu_faktury_offline_mowi_o_dosylce_a_nie_o_numerze_ksef(conn, cfg, monkeypatch, kontekst):
+    """Faktura offline nie ma numeru KSeF, dopóki nie pojdzie dosyłką. Gdy zapis po zatwierdzeniu nie jest pełny,
+    komunikat `faktury plan wznow` ma mówić, że faktura czeka na dosyłkę, a nie `w KSeF (numer None)`."""
+    from eliczydlo.faktury import kartoteka as fak_kartoteka
+    from eliczydlo.klienci import polecenia
+
+    def wybuch(*a, **k):
+        raise OSError("symulacja: PDF nie działa")
+
+    monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            srodowisko="prod",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    numer = wynik.wystawienie.numer
+
+    plan_id = fak_kartoteka.wstaw_plan(
+        conn,
+        zrodlo="podobna",
+        szablon_id=None,
+        numer_zrodlowy=numer,
+        termin=None,
+        nabywca_nip="1111111111",
+        pola={
+            "data_wystawienia": "2026-08-10",
+            "data_sprzedazy": "2026-08-10",
+            "miejsce_wystawienia": "Warszawa",
+            "sprzedawca_adres_l1": "ul. Testowa 1",
+            "sprzedawca_adres_l2": "00-001 Warszawa",
+            "nabywca_nazwa": "Nabywca",
+            "nabywca_adres_l1": "ul. Kupiecka 2",
+            "nabywca_adres_l2": "00-002 Warszawa",
+            "tryb_vat": "vat",
+            "usluga_budowlana": False,
+            "waluta": "PLN",
+            "nabywca_kod_kraju": "PL",
+            "nabywca_rodzaj_id": "nip",
+        },
+        pozycje=[
+            {
+                "nazwa": "Usługa",
+                "ilosc": "1",
+                "jm": "szt",
+                "cena_netto": "1000.00",
+                "stawka_vat": "23",
+                "zalacznik_15": False,
+            }
+        ],
+        termin_platnosci_dni=14,
+        gtu="",
+        tp=False,
+        usluga_budowlana=False,
+    )
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, numer = ?, "
+        "zaktualizowano_ts = '2026-12-08T07:00:00Z' WHERE id = ?",
+        (faktura_id, numer, plan_id),
+    )
+    conn.commit()
+
+    # PDF nadal nie powstaje (patch zostaje), więc zapis po zatwierdzeniu jest niepełny.
+    wynik_wznowienia = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst)
+
+    assert wynik_wznowienia.stan == "wystawiana"
+    assert "wystawiona offline, ale zapis nie jest pełny" in wynik_wznowienia.opis
+    assert "ksef dosylka" in wynik_wznowienia.opis
+    assert "numer None" not in wynik_wznowienia.opis
+    assert "w KSeF (numer" not in wynik_wznowienia.opis
 
 
 def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn, cfg, kontekst):

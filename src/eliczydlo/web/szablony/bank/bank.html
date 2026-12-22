@@ -82,7 +82,7 @@
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
-              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite"></div>
             </td>
           </tr>
         </tbody>
@@ -125,7 +125,7 @@
                 </div>
                 <button type="submit">Ustaw datę zlecenia</button>
               </form>
-              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite"></div>
             </td>
           </tr>
         {% endfor %}
@@ -146,6 +146,7 @@
   </div>
   <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
   {% if odmowy.propozycje %}{{ komunikat("blad", "Nie udało się odczytać propozycji wpisów: " ~ odmowy.propozycje) }}{% endif %}
+  {% if odmowy.pominiete %}{{ komunikat("blad", "Nie udało się odczytać pominiętych propozycji: " ~ odmowy.pominiete) }}{% endif %}
   {% if propozycje %}
     <div class="tabela-przewijana">
       <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
@@ -211,7 +212,7 @@
                   <button type="submit">Potwierdź odrzucenie</button>
                 </form>
               </details>
-              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite"></div>
             </td>
           </tr>
         </tbody>
@@ -222,6 +223,14 @@
     <p class="pusty-stan">Nie udało się odczytać propozycji wpisów, więc nie wiadomo, czy jakieś są.</p>
   {% else %}
     <p class="pusty-stan">Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku podatkowego, rachunku składkowego ani żadnej reguły tytułu.</p>
+  {% endif %}
+  {% if pominiete %}
+    <h3>Pominięte, bo rachunek własny nie daje złotych ({{ pominiete|length }})</h3>
+    <ul id="pominiete-propozycje">
+      {% for m in pominiete %}
+      <li>pozycja #{{ m.id }} z {{ m.data }}, kwota {{ m.kwota }}: {{ m.opis }}. Powód: {{ m.powod }}</li>
+      {% endfor %}
+    </ul>
   {% endif %}
 </section>
 
@@ -254,7 +263,7 @@
                   <p class="przypis">{{ d.skutek }}</p>
                   <button type="submit">Potwierdź cofnięcie</button>
                 </form>
-                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite" data-pokaz-odmowe></div>
+                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite"></div>
               </details>
             </td>
           </tr>
@@ -322,7 +331,7 @@
     </div>
     <button type="submit">Dodaj regułę</button>
   </form>
-  <div id="wynik-regul" aria-live="polite" data-pokaz-odmowe></div>
+  <div id="wynik-regul" aria-live="polite"></div>
 </section>
 
 <section aria-labelledby="naglowek-sald">
@@ -356,7 +365,7 @@
                 </div>
                 <button type="submit">Rozstrzygnij rozjazd</button>
               </form>
-              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite"></div>
             </td>
           </tr>
         {% endfor %}
@@ -402,7 +411,7 @@
                 </div>
                 <button type="submit">Popraw kwotę</button>
               </form>
-              <div id="wynik-roznica-{{ w.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-roznica-{{ w.id }}" aria-live="polite"></div>
             </td>
           </tr>
           {% else %}

@@ -17,18 +17,24 @@ from __future__ import annotations
 import json
 from datetime import date
 
+import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 
+from eliczydlo.bledy import KpirError
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.rozstrzygnij import WynikRozstrzygniecia
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web import dane_testowe
+from tests.web.test_web_faktury_sprzedaz_offline import _NABYWCA_NIP, _biala_lista, _zbuduj_dane
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tekst_widoczny
@@ -183,12 +189,45 @@ def test_faktura_bez_pdf_to_404(klient, csrf_sesji, ustawienia, baza_ksiegowa):
 # --- dokończ księgowanie ------------------------------------------------
 
 
+_CERTYFIKAT_KOD_II = CertyfikatOffline(klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3")
+
+
+def _faktura_offline_bez_wpisu_kpir(cfg, baza, monkeypatch) -> int:
+    """Faktura offline wystawiona z odmową KPiR po wystawieniu: XML jest zapisany, wpisu KPiR nie ma. Dokończenie
+    dopisuje wpis i PDF. PDF offline bez numeru KSeF wymaga certyfikatu KOD II, który scena wczytuje dopiero przed
+    dokończeniem, więc domknięcie kończy się PDF-em, a nie odmową."""
+
+    def odmowa_kpir(*_argumenty, **_nadpisania):
+        raise KpirError("test: zaksięgowanie przychodu padło po wystawieniu")
+
+    wstaw_rachunek_wlasny_domyslny(baza)
+    with pytest.MonkeyPatch.context() as tylko_wystawienie:
+        tylko_wystawienie.setattr(uslugi_faktury, "zaksieguj_przychod_z_faktury", odmowa_kpir)
+        with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+            wynik = uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                baza,
+                _zbuduj_dane,
+                kontekst=kontekst_testowy(),
+                rok=2026,
+                nabywca_nip=_NABYWCA_NIP,
+                tryb="offline",
+                http=klient_bl,
+            )
+    assert wynik.odmowa_kpir is not None
+    monkeypatch.setattr(
+        uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda _cfg, _srodowisko: _CERTYFIKAT_KOD_II
+    )
+    return int(wynik.wystawienie.faktura_id)
+
+
 @pokrywa_mutacje("dokoncz_ksiegowanie")
 @JDG
 def test_dokonczenie_ksiegowania_w_kpir_dopisuje_wpis_i_zamyka_braki_jeden_raz_na_token(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
 ):
-    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    przyjeta = _faktura_offline_bez_wpisu_kpir(ustawienia.cfg, baza_ksiegowa, monkeypatch)
     przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
 
     pierwszy = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data=_podstawa(csrf_sesji))
@@ -202,7 +241,7 @@ def test_dokonczenie_ksiegowania_w_kpir_dopisuje_wpis_i_zamyka_braki_jeden_raz_n
         if w.id == przyjeta
     ]
     assert zostaly == [""]
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")
@@ -240,7 +279,7 @@ def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_k
 
     assert "nie ma niedokończonego księgowania" in pierwsza.text
     assert "nie ma niedokończonego księgowania" in druga.text
-    assert "nie została wykonana drugi raz" not in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == kpir_przed
 
 
@@ -265,7 +304,7 @@ def test_dekretacja_sprzedazy_zostawia_dekret_jeden_raz_na_token(
     assert liczba(ustawienia, "SELECT count(*) FROM zapis WHERE konto_numer = '700'") == 0
     assert wiersze(ustawienia, "SELECT termin FROM rozrachunek") == [("2026-09-04",)]
     assert "Zadekretowano: dekret" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @SPOLKA
@@ -307,7 +346,7 @@ def test_odmowa_dekretacji_zwalnia_token_i_poprawiony_termin_wykonuje_sie_tym_sa
     poprawiony = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
     odp = klient.post(adres, data=poprawiony)
     assert "Zadekretowano: dekret" in odp.text
-    assert "nie została wykonana drugi raz" not in odp.text
+    assert "nic nie zapisano drugi raz" not in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
 
 
@@ -421,7 +460,7 @@ def test_zapis_reczny_zamyka_probe_i_zostawia_slad_w_dzienniku_jeden_raz_na_toke
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_proba_rozstrzygnieta_recznie'") == 1
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
 
 
 @DWA_TORY
@@ -637,26 +676,22 @@ def test_usuniecie_raportu_kasy_bez_zgodnego_potwierdzenia_to_odmowa(
 
 
 @JDG
-def test_raport_kasy_po_zapisie_daje_nowy_token_i_drugi_raport_sie_zapisuje(
+def test_raport_kasy_drugi_raport_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """C231#2: po zapisie raportu formularz dostaje nowy token (hx-swap-oob), więc drugi raport z innymi danymi
+    """Ten sam formularz z tym samym tokenem: drugi raport z innymi danymi
     jest nowym zapisem, a nie wynikiem pierwszego. Ręcznie: 1230,00 zł brutto przy 23 % to 1000,00 netto i 230,00 VAT;
-    615,00 zł brutto przy 23 % to 500,00 netto i 115,00 VAT. Bez poprawki drugi raport dostaje powtórkę."""
+    615,00 zł brutto przy 23 % to 500,00 netto i 115,00 VAT. Bez skrótu danych drugi raport dostałby powtórkę pierwszego."""
     pierwszy = klient.post(
         "/faktury-sprzedaz/raport-kasy",
         data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},
     )
     assert pierwszy.status_code == 200, pierwszy.text
-    znacznik = 'id="tok-raport-kasy" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
-    assert nowy_token != TOKEN
 
     drugi = klient.post(
         "/faktury-sprzedaz/raport-kasy",
         data={
-            **_podstawa(csrf_sesji, nowy_token),
+            **_podstawa(csrf_sesji),
             "data_raportu": "2026-12-11",
             "brutto": "615,00",
             "stawka": "23",
@@ -664,7 +699,7 @@ def test_raport_kasy_po_zapisie_daje_nowy_token_i_drugi_raport_sie_zapisuje(
     )
     assert drugi.status_code == 200, drugi.text
     assert "RO/2026/0002" in drugi.text
-    assert "nie została wykonana drugi raz" not in drugi.text
+    assert "nic nie zapisano drugi raz" not in drugi.text
     assert wiersze(
         ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy ORDER BY CAST(k_19 AS REAL)"
     ) == [("500.00", "115.00"), ("1000.00", "230.00")]
