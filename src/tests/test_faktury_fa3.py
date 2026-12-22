@@ -79,6 +79,13 @@ def test_faktura_zwolniona_113_waliduje_sie_i_ma_poprawne_sumy(walidator):
     assert dane.vat == Decimal("0.00")
     assert dane.brutto == Decimal("1500.00")
 
+    # Sprzedaż zwolniona musi trafić do P_13_7 (suma sprzedaży zwolnionej), a nie do P_13_8 (poza terytorium kraju).
+    # Sama walidacja XSD tego nie łapie, bo oba pola mają minOccurs=0.
+    fa = etree.fromstring(xml).find("{*}Fa")
+    assert Decimal(fa.find("{*}P_13_7").text) == Decimal("1500.00")
+    assert fa.find("{*}P_13_8") is None
+    assert Decimal(fa.find("{*}P_15").text) == Decimal("1500.00")
+
     # Escapowanie XML: znaki specjalne z nazwy pozycji muszą przejść przez
     # lxml jako encje, nie jako surowy XML wstrzyknięty do dokumentu —
     # `&` i `<`/`>` MUSZĄ być zescapowane w treści elementu (inaczej XML
@@ -374,6 +381,19 @@ def test_faktura_wielostawkowa_ma_grupy_p13_w_kolejnosci_xsd(walidator, stawki, 
     assert _grupy_stawek_w_xml(xml) == oczekiwane
 
 
+def test_faktura_wielostawkowa_niesie_kwoty_p13_i_p14_w_xml(walidator):
+    # Ręcznie: 8 % od 100,00 zł = 8,00 zł i 23 % od 100,00 zł = 23,00 zł; P_15 = 100 + 8 + 100 + 23 = 231,00 zł.
+    xml = buduj_fa3(_dane_ze_stawkami("8", "23"), data_wytworzenia=datetime(2026, 10, 1, 9, 0, 0))
+
+    assert walidator.waliduj(xml).ok is True
+    fa = etree.fromstring(xml).find("{*}Fa")
+    assert Decimal(fa.find("{*}P_13_1").text) == Decimal("100.00")
+    assert Decimal(fa.find("{*}P_14_1").text) == Decimal("23.00")
+    assert Decimal(fa.find("{*}P_13_2").text) == Decimal("100.00")
+    assert Decimal(fa.find("{*}P_14_2").text) == Decimal("8.00")
+    assert Decimal(fa.find("{*}P_15").text) == Decimal("231.00")
+
+
 def test_kolejnosc_grup_stawek_zgodna_z_sekwencja_xsd():
     """`_GRUPA_STAWKI` ustala kolejność grup w XML — musi iść w porządku
     elementów P_13_x schemy, także dla "zw" (P_13_7), którego nie da się
@@ -388,7 +408,9 @@ def test_kolejnosc_grup_stawek_zgodna_z_sekwencja_xsd():
     ]
     pozycje = [nazwy_xsd.index(f"P_13_{grupa}") for grupa, _ma_p14 in _GRUPA_STAWKI.values()]
 
+    # Każda grupa P_13_x ma swoje miejsce w sekwencji: powtórzony indeks to dwie grupy pod jedną pozycją.
     assert pozycje == sorted(pozycje)
+    assert len(set(pozycje)) == len(pozycje)
     assert set(_GRUPA_STAWKI) == set(STAWKI_DOPUSZCZONE)
 
 
