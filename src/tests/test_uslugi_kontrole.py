@@ -389,7 +389,10 @@ def test_rozrachunki_po_terminie_puste_w_torze_kpir(cfg_jdg: Konfiguracja, conn_
     assert [r.id for r in kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 10))] == [rid]
 
     wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn_ksiegi, dzisiaj=date(2026, 6, 10))
-    assert not any(i.startswith("kontrola:dluznik-90:") for i in _identyfikatory(wynik))
+    # Ulga CIT (dluznik-90) i korekta VAT z tego samego rozrachunku (vat-dluznik-90) to dwie pozycje; obie odcina tor.
+    assert not any(
+        i.startswith(("kontrola:dluznik-90:", "kontrola:vat-dluznik-90:")) for i in _identyfikatory(wynik)
+    )
 
 
 # --- kontrola 14: próg skali --------------------------------------------------
