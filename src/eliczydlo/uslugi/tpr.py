@@ -3,15 +3,15 @@
 Tor JDG/PIT: w roku R istnieje co najmniej jeden wiersz `rejestr_vat_sprzedaz`
 ze znacznikiem `tp = 1` (nabywca powiązany) → pozycja z terminem 30.11.R+1.
 Brak takiego wiersza → pozycji nie ma. Podstawa prawna i zastrzeżenia:
-komentarz przy `terminarz.model.tpr_jdg`. Rok bierze się z daty sprzedaży (a bez niej
-wystawienia), nie z `okres` wiersza: okres VAT przesuwa się na wystawienie, a przychód PIT
-powstaje w dacie wykonania (art. 14 ust. 1c), więc faktura wykonana w grudniu i wystawiona
-w styczniu należy do roku wykonania.
+komentarz przy `terminarz.model.tpr_jdg`. Rok bierze się z wcześniejszej z dwóch dat: sprzedaży (wykonania usługi, wydania rzeczy) i wystawienia faktury,
+nie z `okres` wiersza: okres VAT przesuwa się na wystawienie. Przychód PIT powstaje najpóźniej w dniu wystawienia
+faktury (art. 14 ust. 1c PIT, art. 12 ust. 3a CIT), więc faktura wystawiona 30.12, a wykonana 4.01 należy do roku
+wystawienia (2026).
 
 Tor spółki (księgi handlowe, CIT): okres obrotowy, w którym jest sprzedaż
 z `tp = 1`, daje pozycję z terminem koniec jedenastego miesiąca po `data_do`
-okresu (`terminarz.model.tpr_spolka`). Okres przypisuje się po dacie sprzedaży
-(a bez niej wystawienia), tak jak dekret przypisuje się do okresu po dacie
+okresu (`terminarz.model.tpr_spolka`). Okres przypisuje się po dacie przychodu
+(wcześniejszej z dat sprzedaży i wystawienia), tak jak dekret przypisuje się do okresu po dacie
 operacji. Sprzedaż z `tp = 1` spoza każdego okresu nie ma terminu, więc
 `terminy_tpr_spolki` zwraca ją osobno jako brak.
 
@@ -40,11 +40,16 @@ __all__ = [
 ]
 
 
+#: Data przychodu wiersza: wcześniejsza z daty sprzedaży i wystawienia (art. 14 ust. 1c PIT, art. 12 ust. 3a CIT).
+#: `COALESCE(MIN(a, b), a, b)` działa też, gdy jedna z dat jest pusta (MIN z NULL-em daje NULL).
+_DATA_PRZYCHODU = "COALESCE(MIN(r.data_sprzedazy, r.data_wystawienia), r.data_sprzedazy, r.data_wystawienia)"
+
+
 def lata_ze_znacznikiem_tp(conn: sqlite3.Connection) -> list[int]:
     """Lata (rosnąco), w których sprzedaż ma choć jeden wiersz z `tp = 1`
     faktury innej niż korygująca. Rok z tej samej daty co `daty_sprzedazy_tp`."""
     wiersze = conn.execute(
-        "SELECT DISTINCT substr(COALESCE(r.data_sprzedazy, r.data_wystawienia), 1, 4) "
+        f"SELECT DISTINCT substr({_DATA_PRZYCHODU}, 1, 4) "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.tp = 1 AND f.koryguje_fakture_id IS NULL ORDER BY 1"
@@ -53,10 +58,10 @@ def lata_ze_znacznikiem_tp(conn: sqlite3.Connection) -> list[int]:
 
 
 def daty_sprzedazy_tp(conn: sqlite3.Connection) -> list[date]:
-    """Rosnąco, bez powtórzeń: dzień sprzedaży (a bez niego wystawienia) każdej
+    """Rosnąco, bez powtórzeń: data przychodu (wcześniejsza z daty sprzedaży i wystawienia) każdej
     faktury z `tp = 1`, z pominięciem korekt."""
     wiersze = conn.execute(
-        "SELECT DISTINCT COALESCE(r.data_sprzedazy, r.data_wystawienia) "
+        f"SELECT DISTINCT {_DATA_PRZYCHODU} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.tp = 1 AND f.koryguje_fakture_id IS NULL ORDER BY 1"

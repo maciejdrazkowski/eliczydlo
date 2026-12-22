@@ -217,6 +217,21 @@ def test_rok_tp_z_daty_sprzedazy_a_nie_z_okresu_vat(conn):
     assert date(2027, 11, 30).weekday() == 1
 
 
+def test_rok_tp_wczesniejsza_z_dat_faktura_wystawiona_w_grudniu_wykonana_w_styczniu(conn):
+    # Faktura wystawiona 30.12.2026, usługa wykonana 4.01.2027. Przychód PIT powstaje najpóźniej w dniu wystawienia
+    # faktury (art. 14 ust. 1c PIT, art. 12 ust. 3a CIT), więc rok TPR to 2026 i pozycja to 30.11.2027 (wtorek).
+    # Przed poprawką rok brał datę sprzedaży, terminu za 2026 nie było i nic nie przypominało o TPR.
+    fid = _wstaw(conn, "2026-12", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2026-12-30', "
+        "data_sprzedazy = '2027-01-04' WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2026]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2027, 11, 30)]
+
+
 def test_termin_przypadajacy_w_weekend_jest_przesuwany():
     # Rok 2029: 30.11.2030 to sobota -> poniedziałek 2.12.2030.
     assert date(2030, 11, 30).weekday() == 5
