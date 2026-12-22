@@ -75,6 +75,8 @@ class Pelnomocnictwo:
     data_do: date | None
     data_odwolania: date | None
     numer_crpo: str | None
+    uniewazniono: date | None
+    powod_uniewazniania: str | None
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,8 @@ class Interpretacja:
     oplata_do: date
     #: Koniec okresu ochrony po zmianie (art. 14m § 2), `None` bez zmiany interpretacji.
     ochrona_do: date | None
+    uniewazniono: date | None
+    powod_uniewazniania: str | None
 
 
 @dataclass(frozen=True)
@@ -142,6 +146,8 @@ class Mdr:
     przekazano: date | None
     #: Koniec terminu przekazania informacji (art. 86b, 86c, 86j Ordynacji).
     termin: date
+    uniewazniono: date | None
+    powod_uniewazniania: str | None
 
 
 def _d(tekst: str | None) -> date | None:
@@ -150,13 +156,14 @@ def _d(tekst: str | None) -> date | None:
 
 def lista_pelnomocnictw(conn: sqlite3.Connection) -> list[Pelnomocnictwo]:
     wiersze = conn.execute(
-        "SELECT id, rodzaj, pelnomocnik, zakres, data_od, data_do, data_odwolania, numer_crpo "
-        "FROM pelnomocnictwo ORDER BY data_od, id"
+        "SELECT id, rodzaj, pelnomocnik, zakres, data_od, data_do, data_odwolania, numer_crpo, "
+        "uniewazniono, powod_uniewazniania FROM pelnomocnictwo ORDER BY data_od, id"
     ).fetchall()
     return [
         Pelnomocnictwo(
             id=w[0], rodzaj=w[1], pelnomocnik=w[2], zakres=w[3], data_od=date.fromisoformat(w[4]),
             data_do=_d(w[5]), data_odwolania=_d(w[6]), numer_crpo=w[7],
+            uniewazniono=_d(w[8]), powod_uniewazniania=w[9],
         )
         for w in wiersze
     ]
@@ -165,7 +172,8 @@ def lista_pelnomocnictw(conn: sqlite3.Connection) -> list[Pelnomocnictwo]:
 def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
     wiersze = conn.execute(
         "SELECT id, znak, zakres, data_zlozenia, dni_wylaczone, data_wydania, data_doreczenia, data_zmiany, "
-        "rozliczenie, zamkniecie, data_zamkniecia FROM interpretacja_indywidualna ORDER BY data_zlozenia, id"
+        "rozliczenie, zamkniecie, data_zamkniecia, uniewazniono, powod_uniewazniania "
+        "FROM interpretacja_indywidualna ORDER BY data_zlozenia, id"
     ).fetchall()
     wyniki: list[Interpretacja] = []
     for w in wiersze:
@@ -173,6 +181,8 @@ def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
         termin = reguly.termin_wydania_interpretacji(zlozenie, w[4])
         stan = reguly.stan_wydania_interpretacji(termin, _d(w[5]), _d(w[6]))
         zmiana = _d(w[7])
+        # Wpis unieważniony nie wywołuje skutków: ani milczenia, ani ochrony po zmianie.
+        unieważniony = w[11] is not None
         wyniki.append(
             Interpretacja(
                 id=w[0], znak=w[1], zakres=w[2], data_zlozenia=zlozenie, dni_wylaczone=w[4],
@@ -180,16 +190,36 @@ def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
                 zamkniecie=w[9], data_zamkniecia=_d(w[10]),
                 termin_wydania=termin,
                 stan_wydania=stan,
-                milczaca_od=reguly.interpretacja_milczaca_od(stan, termin, w[9]),
+                milczaca_od=None if unieważniony else reguly.interpretacja_milczaca_od(stan, termin, w[9]),
                 oplata_do=reguly.oplata_interpretacji_do(zlozenie),
-                ochrona_do=reguly.koniec_ochrony_interpretacji(zmiana, w[8]) if zmiana else None,
+                ochrona_do=(
+                    None if unieważniony or zmiana is None else reguly.koniec_ochrony_interpretacji(zmiana, w[8])
+                ),
+                uniewazniono=_d(w[11]),
+                powod_uniewazniania=w[12],
             )
         )
     return wyniki
 
 
+def opis_uniewaznienia(uniewazniono: date | None, powod: str | None) -> str:
+    """Kolumna „unieważnienie”: „—”, gdy wpis jest ważny. Wpis unieważniony zostaje na liście z data i powodem."""
+    if uniewazniono is None:
+        return "—"
+    return f"unieważniono {uniewazniono.isoformat()}: {powod or ''}"
+
+
+def pelnomocnictwo_dziala(p: Pelnomocnictwo, dzisiaj: date) -> bool:
+    """Czy pełnomocnictwo działa dziś: nie unieważnione, nie odwołane i nie po końcu."""
+    return p.uniewazniono is None and reguly.pelnomocnictwo_aktywne(
+        p.data_od, p.data_do, p.data_odwolania, dzisiaj
+    )
+
+
 def opis_stanu_interpretacji(i: Interpretacja) -> str:
-    """Stan wniosku do pokazania w tabeli: zamknięcie, gdy jest, inaczej stan wydania wobec terminu."""
+    """Stan wniosku do pokazania w tabeli: unieważnienie, zamknięcie, gdy jest, inaczej stan wydania."""
+    if i.uniewazniono is not None:
+        return f"unieważniony {i.uniewazniono.isoformat()}"
     if i.zamkniecie is not None:
         data = f" z dnia {i.data_zamkniecia.isoformat()}" if i.data_zamkniecia else ""
         return f"zamknięty: {ZAMKNIECIA_OPIS[i.zamkniecie]}{data}"
@@ -198,7 +228,10 @@ def opis_stanu_interpretacji(i: Interpretacja) -> str:
 
 def milczenie_nieustalone(i: Interpretacja) -> bool:
     """Brak wydania albo doręczenia po terminie i brak zamknięcia: program nie wie, czy milczenie obowiązuje."""
-    return i.milczaca_od is None and i.zamkniecie is None and i.stan_wydania in (reguly.BRAK_WYDANIA, reguly.NIEZNANE)
+    return (
+        i.milczaca_od is None and i.zamkniecie is None and i.uniewazniono is None
+        and i.stan_wydania in (reguly.BRAK_WYDANIA, reguly.NIEZNANE)
+    )
 
 
 def opis_milczenia(i: Interpretacja) -> str:
@@ -278,8 +311,8 @@ def doreczenie_pisma_od_organu(sposob: str, zdarzenie: date, odebranie: date | N
 
 def lista_mdr(conn: sqlite3.Connection) -> list[Mdr]:
     wiersze = conn.execute(
-        "SELECT id, rodzaj, rola, podstawa, data_zdarzenia, rok, koniec_okresu, nsp, korzysc, przekazano "
-        "FROM mdr_informacja ORDER BY id"
+        "SELECT id, rodzaj, rola, podstawa, data_zdarzenia, rok, koniec_okresu, nsp, korzysc, przekazano, "
+        "uniewazniono, powod_uniewazniania FROM mdr_informacja ORDER BY id"
     ).fetchall()
     wyniki: list[Mdr] = []
     for w in wiersze:
@@ -291,6 +324,7 @@ def lista_mdr(conn: sqlite3.Connection) -> list[Mdr]:
             Mdr(
                 id=w[0], rodzaj=w[1], rola=w[2], podstawa=w[3], data_zdarzenia=_d(w[4]), rok=w[5],
                 koniec_okresu=_d(w[6]), nsp=w[7], korzysc=w[8], przekazano=_d(w[9]), termin=termin,
+                uniewazniono=_d(w[10]), powod_uniewazniania=w[11],
             )
         )
     return wyniki

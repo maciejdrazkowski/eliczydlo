@@ -4543,7 +4543,7 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
     (art. 14o) i informacja MDR do przekazania. Wpisy liczy `podatki.ordynacja` z dat w bazie."""
     pozycje: list[PozycjaSkrzynki] = []
     for p in podatki_ordynacja.lista_pelnomocnictw(conn):
-        if p.data_do is None or p.data_odwolania is not None or p.data_do < dzisiaj:
+        if p.data_do is None or p.data_odwolania is not None or p.uniewazniono is not None or p.data_do < dzisiaj:
             continue
         if (p.data_do - dzisiaj).days > podatki_ordynacja_terminy.DNI_PRZED_KONCEM_PELNOMOCNICTWA:
             continue
@@ -4568,7 +4568,7 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
             )
         )
     for i in podatki_ordynacja.lista_interpretacji(conn):
-        if i.zamkniecie is not None:
+        if i.uniewazniono is not None or i.zamkniecie is not None:
             continue
         if i.stan_wydania == podatki_ordynacja_terminy.NIEZNANE:
             pozycje.append(
@@ -4736,7 +4736,7 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
             )
         )
     for m in podatki_ordynacja.lista_mdr(conn):
-        if m.przekazano is not None:
+        if m.przekazano is not None or m.uniewazniono is not None:
             continue
         po_terminie = dzisiaj > m.termin
         rodzaj = "informację o schemacie (MDR-1, art. 86b i 86c)" if m.rodzaj == "schemat" else (

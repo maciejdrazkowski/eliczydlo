@@ -290,7 +290,7 @@ MAPA: dict[str, Wpis] = {
     "zmien_dni_wylaczone": Wpis("korespondencja_urzedu", "5"),
     "zamknij_wniosek": Wpis("korespondencja_urzedu", "5"),
     "dopisz_dowod_otrzymania": Wpis("korespondencja_urzedu", "5"),
-    "uniewaznij_pismo": Wpis("korespondencja_urzedu", "5"),
+    "uniewaznij_wpis": Wpis("korespondencja_urzedu", "5"),
     "zalatw_pismo": Wpis("korespondencja_urzedu", "5"),
     "zapisz_pismo_organu": Wpis("korespondencja_urzedu", "5"),
     "zapisz_odbior_pisma": Wpis("korespondencja_urzedu", "5"),

@@ -10796,18 +10796,19 @@ def dopisz_dowod_otrzymania(
     uslugi_ordynacja.dopisz_dowod_otrzymania(conn, kontekst, wpis_id=wpis_id, data_dowodu=data_dowodu)
 
 
-def uniewaznij_pismo(
+def uniewaznij_wpis(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
+    rejestr: str,
     wpis_id: int,
     data_uniewaznienia: str,
     powod: str,
 ) -> None:
-    """„Unieważnij wpis” (ekran, strona, CLI `ordynacja pismo uniewaznij`)."""
-    uslugi_ordynacja.uniewaznij_pismo(
-        conn, kontekst, wpis_id=wpis_id, data_uniewaznienia=data_uniewaznienia, powod=powod
+    """„Unieważnij wpis” (ekran, strona, CLI `ordynacja <rejestr> uniewaznij`)."""
+    uslugi_ordynacja.uniewaznij_wpis(
+        conn, kontekst, rejestr=rejestr, wpis_id=wpis_id, data_uniewaznienia=data_uniewaznienia, powod=powod
     )
 
 

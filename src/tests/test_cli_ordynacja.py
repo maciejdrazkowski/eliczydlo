@@ -368,3 +368,48 @@ def test_dowod_dopisany_do_odpowiedzi_e_doreczenie_zachowuje_termin(repo, capsys
     capsys.readouterr()
     _uruchom(repo, "ordynacja", "pismo", "lista")
     assert "na wezwanie 1, zachowany" in capsys.readouterr().out
+
+
+def test_uniewaznienie_pelnomocnictwa_zostaje_na_liscie_i_blokuje_odwolanie(repo, capsys):  # noqa: F811
+    _uruchom(
+        repo, "ordynacja", "pelnomocnictwo", "dodaj", "--rodzaj", "ogolne", "--pelnomocnik", "Jan",
+        "--zakres", "wszystko", "--od", "2027-01-01",
+    )
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "ordynacja", "pelnomocnictwo", "uniewaznij", "--id", "1", "--data", "2027-02-10",
+        "--powod", "literówka w zakresie",
+    ) == 0
+    assert "Unieważniono pełnomocnictwo nr 1 z dnia 2027-02-10: literówka w zakresie." in capsys.readouterr().out
+    assert _wiersze(repo, "SELECT uniewazniono, powod_uniewazniania FROM pelnomocnictwo") == [
+        ("2027-02-10", "literówka w zakresie")
+    ]
+    assert _wiersze(
+        repo, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pelnomocnictwo_uniewazniono'"
+    ) == [(1,)]
+    _uruchom(repo, "ordynacja", "pelnomocnictwo", "lista")
+    assert "unieważnienie: unieważniono 2027-02-10: literówka w zakresie" in capsys.readouterr().out
+    # Wpis unieważniony zostaje w bazie bez zmian: odwołanie po unieważnieniu odmawia.
+    assert _uruchom(repo, "ordynacja", "pelnomocnictwo", "odwolaj", "--id", "1", "--data", "2027-03-01") == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wiersze(repo, "SELECT data_odwolania FROM pelnomocnictwo") == [(None,)]
+
+
+def test_lista_interpretacji_podaje_date_wydania_i_nie_pisze_o_braku_doreczenia(repo, capsys):  # noqa: F811
+    # Wniosek 15.01.2027, termin 15.04.2027. Doręczony 20.04.2027 po terminie, bez daty wydania: stan nieznany.
+    # Data doręczenia już jest, więc komunikat mówi tylko, że milczenia nie ustalono.
+    _uruchom(
+        repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-3", "--zakres", "x", "--zlozenie", "2027-01-15",
+    )
+    _uruchom(repo, "ordynacja", "interpretacja", "doreczenie", "--id", "1", "--data", "2027-04-20")
+    # Wniosek 15.01.2027 z wydaniem 10.04.2027 w terminie: data wydania ma być w liście.
+    _uruchom(
+        repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-4", "--zakres", "x", "--zlozenie", "2027-01-15",
+    )
+    _uruchom(repo, "ordynacja", "interpretacja", "wydanie", "--id", "2", "--data", "2027-04-10")
+    capsys.readouterr()
+    assert _uruchom(repo, "ordynacja", "interpretacja", "lista") == 0
+    wyjscie = capsys.readouterr().out
+    assert "wydana: brak, doręczona: 2027-04-20, milczenie nie ustalono," in wyjscie
+    assert "brak daty wydania i doręczenia" not in wyjscie
+    assert "wydana: 2027-04-10, doręczona: brak, bez milczenia," in wyjscie

@@ -208,3 +208,33 @@ def test_mdr_schemat_po_terminie_jest_do_decyzji(cfg, conn):
     pozycja = _pozycje(cfg, conn, dzisiaj=date(2026, 11, 3))["korespondencja:mdr:1"]
     assert pozycja.termin == date(2026, 11, 2)
     assert pozycja.kategoria == "Do decyzji"
+
+
+def test_unieważnione_wezwanie_nie_wraca_do_skrzynki_po_terminie(cfg, conn):
+    # Wezwanie 10.03.2027, 7 dni: termin 17.03.2027. Pomyłkowy wpis unieważniony 11.03: po terminie nie ma pozycji.
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
+                                         znak="WSO.1", sposob="bezposrednio", data_zdarzenia="2027-03-10",
+                                         termin_rodzaj="dni", termin_liczba=7)
+    assert "korespondencja:pismo:1:odpowiedz" in _pozycje(cfg, conn, dzisiaj=date(2027, 3, 18))
+    uslugi_ordynacja.uniewaznij_wpis(conn, kontekst_testowy(), rejestr="pismo", wpis_id=1,
+                                     data_uniewaznienia="2027-03-11", powod="literówka w dacie")
+    assert "korespondencja:pismo:1:odpowiedz" not in _pozycje(cfg, conn, dzisiaj=date(2027, 3, 18))
+
+
+def test_unieważniony_wniosek_nie_pyta_o_wydanie_po_terminie(cfg, conn):
+    # Wniosek 15.01.2027 z błędną datą złożenia. Po terminie 15.04.2027 program nie pyta o wydanie dla wpisu pomyłkowego.
+    uslugi_ordynacja.zapisz_interpretacje(conn, kontekst_testowy(), znak="DKIS-1", zakres="x",
+                                          data_zlozenia="2027-01-15")
+    assert "korespondencja:interpretacja:1:wydanie-brak" in _pozycje(cfg, conn, dzisiaj=date(2027, 4, 20))
+    uslugi_ordynacja.uniewaznij_wpis(conn, kontekst_testowy(), rejestr="interpretacja", wpis_id=1,
+                                     data_uniewaznienia="2027-04-16", powod="zła data złożenia")
+    assert not [k for k in _pozycje(cfg, conn, dzisiaj=date(2027, 4, 20)) if k.startswith("korespondencja:interpretacja:1:")]
+
+
+def test_unieważnione_pelnomocnictwo_nie_konczy_sie_w_skrzynce(cfg, conn):
+    uslugi_ordynacja.zapisz_pelnomocnictwo(conn, kontekst_testowy(), rodzaj="ogolne", pelnomocnik="Anna",
+                                           zakres="wszystko", data_od="2027-01-01", data_do="2027-03-20")
+    assert "korespondencja:pelnomocnictwo:1:koniec" in _pozycje(cfg, conn, dzisiaj=DZISIAJ)
+    uslugi_ordynacja.uniewaznij_wpis(conn, kontekst_testowy(), rejestr="pelnomocnictwo", wpis_id=1,
+                                     data_uniewaznienia="2027-03-02", powod="pomyłka w pełnomocniku")
+    assert "korespondencja:pelnomocnictwo:1:koniec" not in _pozycje(cfg, conn, dzisiaj=DZISIAJ)

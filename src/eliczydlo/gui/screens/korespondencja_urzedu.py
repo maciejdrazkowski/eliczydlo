@@ -32,7 +32,6 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
-from eliczydlo.podatki import ordynacja_terminy
 
 _POL_PELNOMOCNICTWA = "korespondencja_pelnomocnictwa"
 _POL_INTERPRETACJE = "korespondencja_interpretacje"
@@ -187,19 +186,25 @@ class EkranKorespondencjiUrzedu(QWidget):
         ))
 
         self._tab_pelnomocnictw = _tabela(
-            ("Nr", "Rodzaj", "Pełnomocnik", "Zakres", "Od", "Do albo odwołanie", "Numer CRPO", "Działa dziś")
+            ("Nr", "Rodzaj", "Pełnomocnik", "Zakres", "Od", "Do albo odwołanie", "Numer CRPO", "Działa dziś",
+             "Unieważnienie")
         )
         self._tab_interpretacji = _tabela(
-            ("Nr", "Znak", "Złożony", "Termin wydania", "Doręczona", "Stan", "Milcząca od (art. 14o)", "Ochrona do (art. 14m)")
+            ("Nr", "Znak", "Złożony", "Termin wydania", "Wydana", "Doręczona", "Stan", "Milcząca od (art. 14o)",
+             "Ochrona do (art. 14m)", "Unieważnienie")
         )
         self._tab_pism = _tabela(
             ("Nr", "Kierunek", "Organ", "Znak", "Sposób", "Zdarzenie", "Doręczenie", "Termin", "Termin zachowany", "Stan")
         )
-        self._tab_mdr = _tabela(("Nr", "Rodzaj", "Rola albo rok", "NSP", "Termin", "Przekazano"))
+        self._tab_mdr = _tabela(("Nr", "Rodzaj", "Rola albo rok", "NSP", "Termin", "Przekazano", "Unieważnienie"))
 
         glowny.addWidget(self._sekcja(
             "Pełnomocnictwa (art. 138a-138e Ordynacji)", self._tab_pelnomocnictw,
-            [("+ Pełnomocnictwo", self._dodaj_pelnomocnictwo), ("Odwołaj…", self._odwolaj_pelnomocnictwo)],
+            [
+                ("+ Pełnomocnictwo", self._dodaj_pelnomocnictwo),
+                ("Odwołaj…", self._odwolaj_pelnomocnictwo),
+                ("Unieważnij…", self._uniewaznij_pelnomocnictwo),
+            ],
         ))
         glowny.addWidget(self._sekcja(
             "Interpretacje indywidualne (art. 14b-14o Ordynacji)", self._tab_interpretacji,
@@ -210,6 +215,7 @@ class EkranKorespondencjiUrzedu(QWidget):
                 ("Wpisz zmianę…", self._zmiana_interpretacji),
                 ("Dni wyłączone…", self._dni_wylaczone_interpretacji),
                 ("Zamknij wniosek…", self._zamknij_wniosek),
+                ("Unieważnij…", self._uniewaznij_interpretacje),
             ],
         ))
         glowny.addWidget(self._sekcja(
@@ -229,6 +235,7 @@ class EkranKorespondencjiUrzedu(QWidget):
                 ("+ Schemat (MDR-1)", self._dodaj_schemat),
                 ("+ Stosowanie (MDR-3)", self._dodaj_stosowanie),
                 ("Wpisz przekazanie…", self._przekaz_mdr),
+                ("Unieważnij…", self._uniewaznij_mdr),
             ],
         ))
 
@@ -297,20 +304,22 @@ class EkranKorespondencjiUrzedu(QWidget):
             f"odwołane {p.data_odwolania.isoformat()}" if p.data_odwolania
             else f"do {p.data_do.isoformat()}" if p.data_do else "bez końca"
         )
-        aktywne = ordynacja_terminy.pelnomocnictwo_aktywne(p.data_od, p.data_do, p.data_odwolania, date.today())
         return [
             str(p.id), dict(_RODZAJE)[p.rodzaj], p.pelnomocnik, p.zakres, p.data_od.isoformat(), koniec,
-            p.numer_crpo or "brak", "tak" if aktywne else "nie",
+            p.numer_crpo or "brak", "tak" if podatki_ordynacja.pelnomocnictwo_dziala(p, date.today()) else "nie",
+            podatki_ordynacja.opis_uniewaznienia(p.uniewazniono, p.powod_uniewazniania),
         ]
 
     @staticmethod
     def _wiersz_interpretacji(i: podatki_ordynacja.Interpretacja) -> list[str]:
         return [
             str(i.id), i.znak, i.data_zlozenia.isoformat(), i.termin_wydania.isoformat(),
+            i.data_wydania.isoformat() if i.data_wydania else "brak",
             i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
             podatki_ordynacja.opis_stanu_interpretacji(i),
             podatki_ordynacja.opis_milczenia(i),
             i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
+            podatki_ordynacja.opis_uniewaznienia(i.uniewazniono, i.powod_uniewazniania),
         ]
 
     @staticmethod
@@ -330,6 +339,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             str(m.id), "schemat (MDR-1)" if m.rodzaj == "schemat" else "stosowanie (MDR-3)",
             dict(_ROLE)[m.rola] if m.rola else f"rok {m.rok}", m.nsp or "—", m.termin.isoformat(),
             m.przekazano.isoformat() if m.przekazano else "nie",
+            podatki_ordynacja.opis_uniewaznienia(m.uniewazniono, m.powod_uniewazniania),
         ]
 
     # --- zapisy: każdy dialog zbiera pola, a potem woła funkcję z `klienci.polecenia` ---
@@ -501,21 +511,46 @@ class EkranKorespondencjiUrzedu(QWidget):
             wpis_id=int(w["wpis_id"]), data_dowodu=w["data_dowodu"],
         )
 
+    def _uniewaznij_pelnomocnictwo(self) -> None:
+        self._uniewaznij_wpis(
+            "pelnomocnictwo", [(p.id, f"{p.id}: {p.pelnomocnik}") for p in self._pelnomocnictwa if p.uniewazniono is None],
+            "Pełnomocnictwo",
+        )
+
+    def _uniewaznij_interpretacje(self) -> None:
+        self._uniewaznij_wpis(
+            "interpretacja", [(i.id, f"{i.id}: {i.znak}") for i in self._interpretacje if i.uniewazniono is None],
+            "Wniosek",
+        )
+
     def _uniewaznij_pismo(self) -> None:
-        opcje = _opcje([(p.id, f"{p.id}: {p.znak}") for p in self._pisma if p.uniewazniono is None])
+        self._uniewaznij_wpis(
+            "pismo", [(p.id, f"{p.id}: {p.znak}") for p in self._pisma if p.uniewazniono is None], "Pismo",
+        )
+
+    def _uniewaznij_mdr(self) -> None:
+        self._uniewaznij_wpis(
+            "mdr",
+            [(m.id, f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}") for m in self._mdr if m.uniewazniono is None],
+            "Informacja",
+        )
+
+    def _uniewaznij_wpis(self, rejestr: str, opcje_wpisow: list[tuple[int, str]], etykieta: str) -> None:
+        """Jedno okno i jedna funkcja usługi (`polecenia.uniewaznij_wpis`) dla wszystkich rejestrów."""
+        opcje = _opcje(opcje_wpisow)
         if not opcje:
             self._brak("Nie ma wpisów do unieważnienia.")
             return
         w = self._potwierdz(_FormularzDialog("Unieważnienie wpisu", [
-            ("wpis_id", "Pismo", opcje, ""),
+            ("wpis_id", etykieta, opcje, ""),
             ("data_uniewaznienia", "Data unieważnienia (RRRR-MM-DD)", None, ""),
-            ("powod", "Powód, np. literówka w dacie awiza albo dwukrotny wpis", None, ""),
+            ("powod", "Powód, np. literówka w dacie albo dwukrotny wpis", None, ""),
         ], self))
         if w is None:
             return
         self._wyslij(
-            _POL_UNIEWAZNIJ, polecenia.uniewaznij_pismo, "Unieważnienie wpisu.",
-            wpis_id=int(w["wpis_id"]), data_uniewaznienia=w["data_uniewaznienia"], powod=w["powod"],
+            _POL_UNIEWAZNIJ, polecenia.uniewaznij_wpis, "Unieważnienie wpisu.",
+            rejestr=rejestr, wpis_id=int(w["wpis_id"]), data_uniewaznienia=w["data_uniewaznienia"], powod=w["powod"],
         )
 
     def _zalatw_pismo(self) -> None:

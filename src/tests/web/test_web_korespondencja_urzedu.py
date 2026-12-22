@@ -377,7 +377,10 @@ def test_wydanie_w_terminie_zdejmuje_milczenie_ze_strony(klient, konto, csrf_ses
     )
     assert odp.status_code == 200 and "Zapisano wydanie interpretacji nr 1." in odp.text
     assert wiersze(ustawienia, "SELECT data_wydania FROM interpretacja_indywidualna") == [("2027-04-10",)]
-    assert "2027-04-16" not in klient.get(EKRAN).text
+    strona = klient.get(EKRAN).text
+    assert "2027-04-16" not in strona
+    # Data wydania jest w kolumnie „Wydana”, nie tylko w zdaniu o terminie.
+    assert "Wydana" in strona and "2027-04-10" in strona
 
 
 @pokrywa_mutacje("zapisz_zmiane_interpretacji")
@@ -433,7 +436,7 @@ def test_dowod_otrzymania_dopisany_po_wyslaniu_zostaje_w_wierszu(klient, konto, 
     assert wiersze(ustawienia, "SELECT dowod_otrzymania FROM pismo_organu WHERE id = 2") == [("2027-03-13",)]
 
 
-@pokrywa_mutacje("uniewaznij_pismo")
+@pokrywa_mutacje("uniewaznij_wpis")
 def test_uniewaznienie_zostawia_wpis_z_powodem_i_odmawia_drugi_raz(klient, konto, csrf_sesji, ustawienia):
     _wezwanie_z_terminem(klient, csrf_sesji)
     odp = klient.post(
@@ -483,3 +486,90 @@ def test_zalatwienie_bez_odpowiedzi_zapisuje_powod_i_odmawia_drugi_raz(klient, k
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT zalatwione FROM pismo_organu") == [("2027-03-12",)]
+
+
+@pokrywa_mutacje("uniewaznij_wpis")
+def test_uniewaznienie_pelnomocnictwa_zostaje_na_liscie_z_oznaczeniem(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/pelnomocnictwo",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rodzaj": "ksef",
+            "pelnomocnik": "Anna Testowa", "zakres": "KSeF", "data_od": "2027-01-01", "data_do": "",
+            "numer_crpo": "",
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/pelnomocnictwo/uniewaznij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_uniewaznienia": "2027-02-01", "powod": "zły pełnomocnik",
+        },
+    )
+    assert odp.status_code == 200 and "Unieważniono wpis nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT uniewazniono, powod_uniewazniania FROM pelnomocnictwo") == [
+        ("2027-02-01", "zły pelnomocnik")
+    ]
+    assert liczba_dziennika(ustawienia, "pelnomocnictwo_uniewazniono") == 1
+    # Wpis zostaje na liście z oznaczeniem i nie działa już dziś.
+    strona = klient.get(EKRAN).text
+    assert "Anna Testowa" in strona and "unieważniono 2027-02-01: zły pełnomocnik" in strona
+    odp = klient.post(
+        f"{EKRAN}/pelnomocnictwo/uniewaznij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_uniewaznienia": "2027-02-02", "powod": "ponownie",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT uniewazniono FROM pelnomocnictwo") == [("2027-02-01",)]
+
+
+@pokrywa_mutacje("uniewaznij_wpis")
+def test_uniewaznienie_wniosku_blokuje_dalsze_wpisy(klient, konto, csrf_sesji, ustawienia):
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/uniewaznij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_uniewaznienia": "2027-02-02", "powod": "literówka w znaku",
+        },
+    )
+    assert odp.status_code == 200 and "Unieważniono wpis nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT uniewazniono, powod_uniewazniania FROM interpretacja_indywidualna") == [
+        ("2027-02-02", "literówka w znaku")
+    ]
+    assert "unieważniony 2027-02-02" in klient.get(EKRAN).text
+    # Unieważniony wniosek nie przyjmuje wydania: wpis zostaje w bazie bez zmian.
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/wydanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_wydania": "2027-04-10",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT data_wydania FROM interpretacja_indywidualna") == [(None,)]
+
+
+@pokrywa_mutacje("uniewaznij_wpis")
+def test_uniewaznienie_informacji_mdr_zostaje_w_bazie(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{EKRAN}/mdr/stosowanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "koniec_okresu": "2026-12-31",
+            "nsp": "NSP-123", "korzysc": "",
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/mdr/uniewaznij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_uniewaznienia": "2027-03-01", "powod": "zły NSP",
+        },
+    )
+    assert odp.status_code == 200 and "Unieważniono wpis nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT uniewazniono, powod_uniewazniania FROM mdr_informacja") == [
+        ("2027-03-01", "zły NSP")
+    ]
+    assert liczba_dziennika(ustawienia, "mdr_uniewazniono") == 1
+    assert "unieważniono 2027-03-01: zły NSP" in klient.get(EKRAN).text

@@ -2973,6 +2973,16 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     data_odwolania=args.data,
                 )
                 print(f"Odwołano pełnomocnictwo nr {args.id} z dnia {args.data}.")
+            elif args.pelnomocnictwo_polecenie == "uniewaznij":
+                uslugi_ordynacja.uniewaznij_wpis(
+                    conn,
+                    _kontekst(cfg, f"ordynacja pelnomocnictwo uniewaznij {args.id}"),
+                    rejestr="pelnomocnictwo",
+                    wpis_id=args.id,
+                    data_uniewaznienia=args.data,
+                    powod=args.powod,
+                )
+                print(f"Unieważniono pełnomocnictwo nr {args.id} z dnia {args.data}: {args.powod}.")
             elif args.pelnomocnictwo_polecenie == "lista":
                 for p in podatki_ordynacja.lista_pelnomocnictw(conn):
                     koniec = (
@@ -2981,7 +2991,8 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     )
                     print(
                         f"{p.id}: {p.rodzaj}, pełnomocnik {p.pelnomocnik}, zakres {p.zakres}, "
-                        f"od {p.data_od.isoformat()}, {koniec}, numer CRPO: {p.numer_crpo or 'brak'}"
+                        f"od {p.data_od.isoformat()}, {koniec}, numer CRPO: {p.numer_crpo or 'brak'}, "
+                        f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(p.uniewazniono, p.powod_uniewazniania)}"
                     )
         elif args.ordynacja_polecenie == "interpretacja":
             if args.interpretacja_polecenie == "dodaj":
@@ -3036,22 +3047,34 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     data_zamkniecia=args.data,
                 )
                 print(f"Zamknięto wniosek nr {args.id}: {args.zamkniecie} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "uniewaznij":
+                uslugi_ordynacja.uniewaznij_wpis(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja uniewaznij {args.id}"),
+                    rejestr="interpretacja",
+                    wpis_id=args.id,
+                    data_uniewaznienia=args.data,
+                    powod=args.powod,
+                )
+                print(f"Unieważniono wniosek nr {args.id} z dnia {args.data}: {args.powod}.")
             elif args.interpretacja_polecenie == "lista":
                 for i in podatki_ordynacja.lista_interpretacji(conn):
                     doreczona = i.data_doreczenia.isoformat() if i.data_doreczenia else "brak"
+                    wydana = i.data_wydania.isoformat() if i.data_wydania else "brak"
                     ochrona = f", ochrona do {i.ochrona_do.isoformat()}" if i.ochrona_do else ""
                     if i.milczaca_od is not None:
                         milczenie = f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o)"
                     elif podatki_ordynacja.milczenie_nieustalone(i):
-                        milczenie = "milczenie nie ustalono, brak daty wydania i doręczenia"
+                        milczenie = "milczenie nie ustalono"
                     else:
                         milczenie = "bez milczenia"
                     print(
                         f"{i.id}: znak {i.znak}, złożony {i.data_zlozenia.isoformat()}, "
                         f"termin wydania {i.termin_wydania.isoformat()} "
                         f"(wyłączenia art. 139 § 4: {i.dni_wylaczone} dni), stan: {podatki_ordynacja.opis_stanu_interpretacji(i)}, "
-                        f"doręczona: {doreczona}, {milczenie}, "
-                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}"
+                        f"wydana: {wydana}, doręczona: {doreczona}, {milczenie}, "
+                        f"opłata 40 zł do {i.oplata_do.isoformat()}{ochrona}, "
+                        f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(i.uniewazniono, i.powod_uniewazniania)}"
                     )
         elif args.ordynacja_polecenie == "pismo":
             if args.pismo_polecenie == "dodaj":
@@ -3099,9 +3122,10 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                 )
                 print(f"Zapisano dowód otrzymania odpowiedzi nr {args.id} z dnia {args.data}.")
             elif args.pismo_polecenie == "uniewaznij":
-                uslugi_ordynacja.uniewaznij_pismo(
+                uslugi_ordynacja.uniewaznij_wpis(
                     conn,
                     _kontekst(cfg, f"ordynacja pismo uniewaznij {args.id}"),
+                    rejestr="pismo",
                     wpis_id=args.id,
                     data_uniewaznienia=args.data,
                     powod=args.powod,
@@ -3126,13 +3150,15 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                         )
                         print(
                             f"{w.id}: od organu {w.organ}, znak {w.znak}, {w.sposob}, zdarzenie "
-                            f"{w.data_zdarzenia.isoformat()}, doręczone {w.doreczenie.isoformat()}, {termin}"
+                            f"{w.data_zdarzenia.isoformat()}, doręczone {w.doreczenie.isoformat()}, {termin}, "
+                            f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}"
                         )
                     else:
                         zachowany = {True: "zachowany", False: "nie zachowany", None: "bez terminu"}[w.zachowany]
                         print(
                             f"{w.id}: do organu {w.organ}, znak {w.znak}, {w.sposob}, nadane "
-                            f"{w.data_zdarzenia.isoformat()}, na wezwanie {w.odpowiedz_na}, {zachowany}"
+                            f"{w.data_zdarzenia.isoformat()}, na wezwanie {w.odpowiedz_na}, {zachowany}, "
+                            f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}"
                         )
         elif args.ordynacja_polecenie == "mdr":
             if args.mdr_polecenie == "schemat":
@@ -3161,21 +3187,32 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     data_przekazania=args.data,
                 )
                 print(f"Zapisano przekazanie informacji MDR nr {args.id} z dnia {args.data}.")
+            elif args.mdr_polecenie == "uniewaznij":
+                uslugi_ordynacja.uniewaznij_wpis(
+                    conn,
+                    _kontekst(cfg, f"ordynacja mdr uniewaznij {args.id}"),
+                    rejestr="mdr",
+                    wpis_id=args.id,
+                    data_uniewaznienia=args.data,
+                    powod=args.powod,
+                )
+                print(f"Unieważniono informację MDR nr {args.id} z dnia {args.data}: {args.powod}.")
             elif args.mdr_polecenie == "lista":
                 for m in podatki_ordynacja.lista_mdr(conn):
+                    uniewaznienie = podatki_ordynacja.opis_uniewaznienia(m.uniewazniono, m.powod_uniewazniania)
                     if m.rodzaj == "schemat":
                         # CHECK w migracji 0242: schemat zawsze ma datę zdarzenia.
                         assert m.data_zdarzenia is not None
                         print(
                             f"{m.id}: schemat, rola {m.rola}, zdarzenie {m.data_zdarzenia.isoformat()}, "
                             f"termin {m.termin.isoformat()}, przekazano: "
-                            f"{m.przekazano.isoformat() if m.przekazano else 'nie'}"
+                            f"{m.przekazano.isoformat() if m.przekazano else 'nie'}, unieważnienie: {uniewaznienie}"
                         )
                     else:
                         print(
                             f"{m.id}: stosowanie za {m.rok}, NSP {m.nsp}, korzyść {m.korzysc or 'brak'}, "
                             f"termin {m.termin.isoformat()}, przekazano: "
-                            f"{m.przekazano.isoformat() if m.przekazano else 'nie'}"
+                            f"{m.przekazano.isoformat() if m.przekazano else 'nie'}, unieważnienie: {uniewaznienie}"
                         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -15695,6 +15732,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_pel_odwolaj = ord_pel_sub.add_parser("odwolaj", help="wpisz odwołanie pełnomocnictwa")
     ord_pel_odwolaj.add_argument("--id", required=True, type=int)
     ord_pel_odwolaj.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pel_uniewaznij = ord_pel_sub.add_parser(
+        "uniewaznij", help="unieważnij pełnomocnictwo z powodem (zostaje w dzienniku i na liście)"
+    )
+    ord_pel_uniewaznij.add_argument("--id", required=True, type=int)
+    ord_pel_uniewaznij.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_pel_uniewaznij.add_argument("--powod", required=True, help="dlaczego wpis jest błędny")
     ord_pel_sub.add_parser("lista", help="pokaż pełnomocnictwa")
     ord_int = ordynacja_sub.add_parser("interpretacja", help="rejestr interpretacji indywidualnych (art. 14b-14o)")
     ord_int_sub = ord_int.add_subparsers(dest="interpretacja_polecenie")
@@ -15740,6 +15783,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (art. 14m § 2)",
     )
     ord_int_zmiana.add_argument("--rozliczenie", required=True, choices=["roczne", "kwartalne", "miesieczne"])
+    ord_int_uniewaznij = ord_int_sub.add_parser(
+        "uniewaznij", help="unieważnij wniosek z powodem (np. błędna data złożenia; zostaje na liście)"
+    )
+    ord_int_uniewaznij.add_argument("--id", required=True, type=int)
+    ord_int_uniewaznij.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_int_uniewaznij.add_argument("--powod", required=True, help="dlaczego wpis jest błędny")
     ord_int_sub.add_parser("lista", help="pokaż interpretacje i ich terminy")
     ord_pis = ordynacja_sub.add_parser("pismo", help="pisma od organu i do organu z terminem (art. 12, 150, 144a)")
     ord_pis_sub = ord_pis.add_subparsers(dest="pismo_polecenie")
@@ -15801,6 +15850,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_mdr_przekaz = ord_mdr_sub.add_parser("przekaz", help="wpisz datę przekazania informacji")
     ord_mdr_przekaz.add_argument("--id", required=True, type=int)
     ord_mdr_przekaz.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_mdr_uniewaznij = ord_mdr_sub.add_parser(
+        "uniewaznij", help="unieważnij informację MDR z powodem (zostaje w dzienniku i na liście)"
+    )
+    ord_mdr_uniewaznij.add_argument("--id", required=True, type=int)
+    ord_mdr_uniewaznij.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    ord_mdr_uniewaznij.add_argument("--powod", required=True, help="dlaczego wpis jest błędny")
     ord_mdr_sub.add_parser("lista", help="pokaż informacje MDR i ich terminy")
     podatki_parser = subparsers.add_parser("podatki", help="wyliczenia PIT-36L i dane do DRA")
     podatki_sub = podatki_parser.add_subparsers(dest="podatki_polecenie")

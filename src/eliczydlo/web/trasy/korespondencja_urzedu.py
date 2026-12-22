@@ -7,7 +7,6 @@ z `klienci/polecenia.py`, którą woła też CLI i okno. Walidację i daty robi 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
@@ -15,7 +14,6 @@ from fastapi.responses import Response
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
-from eliczydlo.podatki import ordynacja_terminy
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -32,16 +30,19 @@ KOLUMNY_PELNOMOCNICTW = (
     Kolumna("koniec", "Do albo odwołanie"),
     Kolumna("crpo", "Numer CRPO"),
     Kolumna("aktywne", "Działa dziś"),
+    Kolumna("uniewaznienie", "Unieważnienie"),
 )
 KOLUMNY_INTERPRETACJI = (
     Kolumna("id", "Nr"),
     Kolumna("znak", "Znak"),
     Kolumna("zlozenie", "Złożony"),
     Kolumna("termin", "Termin wydania"),
+    Kolumna("wydana", "Wydana"),
     Kolumna("doreczona", "Doręczona"),
     Kolumna("stan", "Stan"),
     Kolumna("milczaca", "Milcząca od (art. 14o)"),
     Kolumna("ochrona", "Ochrona do (art. 14m)"),
+    Kolumna("uniewaznienie", "Unieważnienie"),
 )
 KOLUMNY_PISM = (
     Kolumna("id", "Nr"),
@@ -62,6 +63,7 @@ KOLUMNY_MDR = (
     Kolumna("nsp", "NSP"),
     Kolumna("termin", "Termin"),
     Kolumna("przekazano", "Przekazano"),
+    Kolumna("uniewaznienie", "Unieważnienie"),
 )
 
 RODZAJE_PELNOMOCNICTW = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
@@ -97,10 +99,6 @@ def _stan_pisma(w: podatki_ordynacja.Pismo) -> str:
     return "otwarte"
 
 
-def _aktywne(p: podatki_ordynacja.Pelnomocnictwo, dzisiaj: date) -> bool:
-    return ordynacja_terminy.pelnomocnictwo_aktywne(p.data_od, p.data_do, p.data_odwolania, dzisiaj)
-
-
 @router.get(EKRAN.sciezka)
 def korespondencja_urzedu(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -128,7 +126,8 @@ def korespondencja_urzedu(request: Request) -> Response:
                     else f"do {p.data_do.isoformat()}" if p.data_do else "bez końca"
                 ),
                 "crpo": p.numer_crpo or "brak",
-                "aktywne": "tak" if _aktywne(p, dzisiaj) else "nie",
+                "aktywne": "tak" if podatki_ordynacja.pelnomocnictwo_dziala(p, dzisiaj) else "nie",
+                "uniewaznienie": podatki_ordynacja.opis_uniewaznienia(p.uniewazniono, p.powod_uniewazniania),
             }
             for p in pelnomocnictwa
         ]
@@ -138,10 +137,12 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "znak": i.znak,
                 "zlozenie": i.data_zlozenia.isoformat(),
                 "termin": i.termin_wydania.isoformat(),
+                "wydana": i.data_wydania.isoformat() if i.data_wydania else "brak",
                 "doreczona": i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
                 "stan": podatki_ordynacja.opis_stanu_interpretacji(i),
                 "milczaca": podatki_ordynacja.opis_milczenia(i),
                 "ochrona": i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
+                "uniewaznienie": podatki_ordynacja.opis_uniewaznienia(i.uniewazniono, i.powod_uniewazniania),
             }
             for i in interpretacje
         ]
@@ -168,6 +169,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "nsp": m.nsp or "—",
                 "termin": m.termin.isoformat(),
                 "przekazano": m.przekazano.isoformat() if m.przekazano else "nie",
+                "uniewaznienie": podatki_ordynacja.opis_uniewaznienia(m.uniewazniono, m.powod_uniewazniania),
             }
             for m in mdr
         ]
@@ -187,6 +189,16 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "rodzaje_pelnomocnictw": RODZAJE_PELNOMOCNICTW,
                 "opcje_pelnomocnictw": _opcje([(p.id, f"{p.id}: {p.pelnomocnik}") for p in pelnomocnictwa]),
                 "opcje_interpretacji": _opcje([(i.id, f"{i.id}: {i.znak}") for i in interpretacje]),
+                "opcje_uniewaznienia_pelnomocnictw": _opcje([
+                    (p.id, f"{p.id}: {p.pelnomocnik}") for p in pelnomocnictwa if p.uniewazniono is None
+                ]),
+                "opcje_uniewaznienia_interpretacji": _opcje([
+                    (i.id, f"{i.id}: {i.znak}") for i in interpretacje if i.uniewazniono is None
+                ]),
+                "opcje_uniewaznienia_mdr": _opcje([
+                    (m.id, f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}")
+                    for m in mdr if m.uniewazniono is None
+                ]),
                 "opcje_wezwan": _opcje(
                     [
                         (w.id, f"{w.id}: {w.znak}, termin {w.termin_koniec.isoformat()}")
@@ -213,7 +225,10 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "token_wydanie": operacje.nowy_token(),
                 "token_zamkniecie": operacje.nowy_token(),
                 "token_dowod": operacje.nowy_token(),
-                "token_uniewaznienie": operacje.nowy_token(),
+                "token_uniewaznienie_pelnomocnictwa": operacje.nowy_token(),
+                "token_uniewaznienie_interpretacji": operacje.nowy_token(),
+                "token_uniewaznienie_pisma": operacje.nowy_token(),
+                "token_uniewaznienie_mdr": operacje.nowy_token(),
                 "token_zalatwienie": operacje.nowy_token(),
                 "opcje_dowod": _opcje([
                     (w.id, f"{w.id}: {w.znak}, wysłano {w.data_zdarzenia.isoformat()}")
@@ -221,7 +236,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                     if w.kierunek == "do_organu" and w.sposob == "e_doreczenie"
                     and w.dowod_otrzymania is None and w.uniewazniono is None
                 ]),
-                "opcje_uniewaznienia": _opcje([(w.id, f"{w.id}: {w.znak}") for w in pisma if w.uniewazniono is None]),
+                "opcje_uniewaznienia_pisma": _opcje([(w.id, f"{w.id}: {w.znak}") for w in pisma if w.uniewazniono is None]),
                 "opcje_zalatwienia": _opcje([
                     (w.id, f"{w.id}: {w.znak}")
                     for w in pisma if w.uniewazniono is None and w.zalatwione is None
@@ -420,6 +435,42 @@ def dopisz_dowod(
     return _uruchom_zapis(request, token_operacji, "pismo_dowod", "Dowód otrzymania", wykonaj)
 
 
+def _uniewaznij(
+    request: Request, token: str, rejestr: str, wpis_id: int, data_uniewaznienia: str, powod: str, opis: str
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data unieważnienia": data_uniewaznienia, "powód": powod})
+        polecenia.uniewaznij_wpis(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: unieważnienie: {opis} {wpis_id}"),
+            rejestr=rejestr, wpis_id=wpis_id, data_uniewaznienia=data_uniewaznienia, powod=powod,
+        )
+        return f"Unieważniono wpis nr {wpis_id}."
+
+    return _uruchom_zapis(request, token, f"{rejestr}_uniewaznij", "Unieważnienie wpisu", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/pelnomocnictwo/uniewaznij")
+def uniewaznij_pelnomocnictwo(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_uniewaznienia: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    return _uniewaznij(request, token_operacji, "pelnomocnictwo", wpis_id, data_uniewaznienia, powod, "pełnomocnictwo")
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja/uniewaznij")
+def uniewaznij_interpretacje(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_uniewaznienia: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    return _uniewaznij(request, token_operacji, "interpretacja", wpis_id, data_uniewaznienia, powod, "wniosek")
+
+
 @router.post(f"{EKRAN.sciezka}/pismo/uniewaznij")
 def uniewaznij_pismo(
     request: Request,
@@ -428,15 +479,18 @@ def uniewaznij_pismo(
     data_uniewaznienia: str = Form(""),
     powod: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"data unieważnienia": data_uniewaznienia, "powód": powod})
-        polecenia.uniewaznij_pismo(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: unieważnienie pisma {wpis_id}"),
-            wpis_id=wpis_id, data_uniewaznienia=data_uniewaznienia, powod=powod,
-        )
-        return f"Unieważniono wpis nr {wpis_id}."
+    return _uniewaznij(request, token_operacji, "pismo", wpis_id, data_uniewaznienia, powod, "pismo")
 
-    return _uruchom_zapis(request, token_operacji, "pismo_uniewaznij", "Unieważnienie wpisu", wykonaj)
+
+@router.post(f"{EKRAN.sciezka}/mdr/uniewaznij")
+def uniewaznij_mdr(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_uniewaznienia: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    return _uniewaznij(request, token_operacji, "mdr", wpis_id, data_uniewaznienia, powod, "MDR")
 
 
 @router.post(f"{EKRAN.sciezka}/pismo/zalatw")

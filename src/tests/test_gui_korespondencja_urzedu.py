@@ -60,7 +60,10 @@ def _zatwierdz_dialog(monkeypatch: pytest.MonkeyPatch, wartosci: dict[str, str])
         for nazwa, wartosc in wartosci.items():
             pole = self._pola[nazwa]
             if isinstance(pole, QComboBox):
-                pole.setCurrentIndex(pole.findData(wartosc))
+                # Pozycji bez danych nie wolno pominąć po cichu: indeks -1 przeszedłby przez accept jako brak wyboru.
+                indeks = pole.findData(wartosc)
+                assert indeks > 0, f"{nazwa}: w liście nie ma pozycji {wartosc!r}"
+                pole.setCurrentIndex(indeks)
             else:
                 pole.setText(wartosc)
         self.accept()
@@ -261,10 +264,13 @@ def test_wiersz_interpretacji_w_oknie_pokazuje_zamkniecie_a_nie_milczenie(watek_
         interpretacja = podatki_ordynacja.lista_interpretacji(conn)[0]
     finally:
         conn.close()
-    # Kolumny: Nr, Znak, Złożony, Termin wydania, Doręczona, Stan, Milcząca od, Ochrona do.
+    # Kolumny: Nr, Znak, Złożony, Termin wydania, Wydana, Doręczona, Stan, Milcząca od, Ochrona do,
+    # Unieważnienie.
     wiersz = EkranKorespondencjiUrzedu._wiersz_interpretacji(interpretacja)
-    assert wiersz[5] == "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01"
-    assert wiersz[6] == "nie dotyczy"
+    assert wiersz[4] == "brak"
+    assert wiersz[6] == "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01"
+    assert wiersz[7] == "nie dotyczy"
+    assert wiersz[9] == "—"
 
 
 def test_rodzaj_szczegolne_w_oknie_opisuje_ppd1_jako_osobny_wzor(qtbot):
@@ -277,3 +283,32 @@ def test_rodzaj_szczegolne_w_oknie_opisuje_ppd1_jako_osobny_wzor(qtbot):
     opis = combo.itemText(combo.findData("szczegolne"))
     assert opis.startswith("pełnomocnictwo szczególne (PPS-1, DU/2026/1275)")
     assert "do doręczeń osobny wzór PPD-1" in opis
+
+
+def test_uniewaznienie_pelnomocnictwa_z_oknem_zapisuje_powod(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ordynacja.zapisz_pelnomocnictwo(
+            conn, kontekst_testowy(), rodzaj="ogolne", pelnomocnik="Anna", zakres="wszystko", data_od="2027-01-01"
+        )
+    finally:
+        conn.close()
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: len(ekran._pelnomocnictwa) == 1, timeout=5000)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_UNIEWAZNIJ,
+    ):
+        _zatwierdz_dialog(monkeypatch, {"wpis_id": "1", "data_uniewaznienia": "2027-02-01", "powod": "zły zakres"})
+        ekran._uniewaznij_pelnomocnictwo()
+
+    assert len(zapadka_okien_bledu) == 0
+    assert _z_dysku(sciezka_bazy, "SELECT uniewazniono, powod_uniewazniania FROM pelnomocnictwo") == [
+        ("2027-02-01", "zły zakres")
+    ]

@@ -120,6 +120,18 @@ def _uniewazniony_lub_zalatwiony(wpis_id: int, uniewazniono: str | None, zalatwi
         )
 
 
+def _nie_uniewazniony(conn: sqlite3.Connection, tabela: str, wpis_id: int, nazwa: str) -> None:
+    """Wpis unieważniony zostaje w bazie jako ślad po pomyłce, więc żadna późniejsza operacja go nie zmienia."""
+    wiersz: tuple[str | None] | None = conn.execute(
+        f"SELECT uniewazniono FROM {tabela} WHERE id = ?", (wpis_id,)
+    ).fetchone()
+    if wiersz is not None and wiersz[0] is not None:
+        raise NieprawidloweDaneError(
+            f"Wpis nr {wpis_id} ({nazwa}) jest unieważniony od {wiersz[0]}, nie zmienia się go.",
+            kod="ordynacja.wpis_uniewazniony",
+        )
+
+
 # --- pełnomocnictwa (art. 138a-138e Ordynacji; PPO-1 i PPS-1 od 1.10.2026) ---
 
 
@@ -169,6 +181,7 @@ def zapisz_pelnomocnictwo(
 def odwolaj_pelnomocnictwo(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_odwolania: str) -> None:
     """Zapisuje odwołanie pełnomocnictwa (art. 138d § 3 i 138e § 3). Odwołanie tylko raz, przed końcem."""
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "pelnomocnictwo", wpis_id, "Pełnomocnictwo")
         od_s, do_s, odwolane_s = _wiersz(
             conn, "pelnomocnictwo", wpis_id, "data_od, data_do, data_odwolania", "pełnomocnictwa"
         )[0:3]
@@ -238,6 +251,7 @@ def zmien_dni_wylaczone(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id
     powstają po złożeniu wniosku (wezwanie o uzupełnienie), więc nie czekają na wpis przy dodawaniu."""
     _dni_wylaczone(dni_wylaczone)
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
         dni_przed, zamkniecie_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id, "dni_wylaczone, zamkniecie", "interpretacji indywidualnej"
         )[0:2]
@@ -263,6 +277,7 @@ def zapisz_wydanie_interpretacji(conn: sqlite3.Connection, kontekst: Kontekst, *
     """Wpisuje datę wydania interpretacji (art. 14d § 1). Od niej zależy, czy milczenie z art. 14o w ogóle
     działa. Dla doręczenia elektronicznego to dowód wysłania (art. 14d § 2)."""
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
         zlozenie_s, wydanie_s, dor_s, zamkniecie_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id,
             "data_zlozenia, data_wydania, data_doreczenia, zamkniecie", "interpretacji indywidualnej",
@@ -307,6 +322,7 @@ def zapisz_doreczenie_interpretacji(
     """Wpisuje doręczenie interpretacji (dla doręczenia elektronicznego: dowód wysłania, art. 14d § 2).
     Data zapisuje się raz, bo od niej liczy się ochrona z art. 14k i 14m."""
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
         zlozenie_s, wydanie_s, dor_s, zamkniecie_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id,
             "data_zlozenia, data_wydania, data_doreczenia, zamkniecie", "interpretacji indywidualnej",
@@ -358,6 +374,7 @@ def zamknij_wniosek(
             kod="ordynacja.zle_zamkniecie",
         )
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
         zlozenie_s, wydanie_s, dor_s, zamkniecie_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id,
             "data_zlozenia, data_wydania, data_doreczenia, zamkniecie", "interpretacji indywidualnej",
@@ -420,6 +437,7 @@ def zapisz_zmiane_interpretacji(
             kod="ordynacja.zle_rozliczenie",
         )
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
         zlozenie_s, wydanie_s, dor_s, zmiana_s, zamkniecie_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id,
             "data_zlozenia, data_wydania, data_doreczenia, data_zmiany, zamkniecie",
@@ -652,6 +670,7 @@ def dopisz_dowod_otrzymania(conn: sqlite3.Connection, kontekst: Kontekst, *, wpi
     """Dopisuje dowód otrzymania do odpowiedzi wysłanej e-doręczeniem (art. 12 § 6 pkt 1). Bez niego
     termin nie jest zachowany, a dowód przychodzi zwykle po wysłaniu, więc da się go dopisać później."""
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "pismo_organu", wpis_id, "Pismo")
         kierunek_s, sposob_s, nadanie_s, dowod_s = _wiersz(
             conn, "pismo_organu", wpis_id, "kierunek, sposob, data_zdarzenia, dowod_otrzymania", "pisma"
         )
@@ -681,30 +700,53 @@ def dopisz_dowod_otrzymania(conn: sqlite3.Connection, kontekst: Kontekst, *, wpi
         )
 
 
-def uniewaznij_pismo(
-    conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_uniewaznienia: str, powod: str
+#: Rejestry, w których wpis można unieważnić: tabela, encja dziennika i nazwa w komunikatach.
+REJESTRY_UNIEWAZNIANIA: dict[str, tuple[str, str, str]] = {
+    "pelnomocnictwo": ("pelnomocnictwo", ENCJA_PELNOMOCNICTWO, "pełnomocnictwa"),
+    "interpretacja": ("interpretacja_indywidualna", ENCJA_INTERPRETACJA, "interpretacji indywidualnej"),
+    "pismo": ("pismo_organu", ENCJA_PISMO, "pisma"),
+    "mdr": ("mdr_informacja", ENCJA_MDR, "informacji MDR"),
+}
+
+
+def uniewaznij_wpis(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    rejestr: str,
+    wpis_id: int,
+    data_uniewaznienia: str,
+    powod: str,
 ) -> None:
-    """Unieważnia wpis z powodem (np. literówka w dacie awiza, dwukrotne wpisanie tego samego pisma).
-    Wpis zostaje w bazie i w dzienniku, a Skrzynka go pomija. Nie usuwa się wpisów."""
+    """Unieważnia wpis z powodem: pełnomocnictwo, wniosek o interpretację, pismo albo informację MDR
+    (np. literówka w dacie awiza, dwukrotne wpisanie tego samego). Jedna funkcja dla CLI, okna i strony.
+    Wpis zostaje w bazie i w dzienniku z oznaczeniem, a Skrzynka i terminy go pomijają. Nie usuwa się wpisów."""
+    if rejestr not in REJESTRY_UNIEWAZNIANIA:
+        raise NieprawidloweDaneError(
+            f"Nieznany rejestr „{rejestr}”. Dozwolone: {', '.join(REJESTRY_UNIEWAZNIANIA)}.",
+            kod="ordynacja.zly_rejestr",
+        )
+    tabela, encja, nazwa = REJESTRY_UNIEWAZNIANIA[rejestr]
     powod_s = _tekst(powod, "Powód unieważnienia")
     with operacja(conn, kontekst), transakcja(conn):
-        uniewazniono_s, zalatwione_s = _wiersz(conn, "pismo_organu", wpis_id, "uniewazniono, zalatwione", "pisma")
+        uniewazniono_s = _wiersz(conn, tabela, wpis_id, "uniewazniono", nazwa)[0]
         if uniewazniono_s is not None:
             raise NieprawidloweDaneError(
-                f"Pismo nr {wpis_id} jest już unieważnione ({uniewazniono_s}).", kod="ordynacja.juz_uniewazniono"
+                f"Wpis nr {wpis_id} ({nazwa}) jest już unieważniony ({uniewazniono_s}).",
+                kod="ordynacja.juz_uniewazniono",
             )
         data_u = _data(data_uniewaznienia, "Data unieważnienia")
         conn.execute(
-            "UPDATE pismo_organu SET uniewazniono = ?, powod_uniewazniania = ? WHERE id = ?",
+            f"UPDATE {tabela} SET uniewazniono = ?, powod_uniewazniania = ? WHERE id = ?",
             (data_u.isoformat(), powod_s, wpis_id),
         )
         dziennik.zapisz(
             conn,
-            operacja="pismo_uniewazniono",
-            encja=ENCJA_PISMO,
+            operacja=f"{rejestr}_uniewazniono",
+            encja=encja,
             encja_id=wpis_id,
             dane_przed={"uniewazniono": None},
-            dane_po={"uniewazniono": data_u.isoformat(), "powod": powod_s, "zalatwione_wczesniej": zalatwione_s},
+            dane_po={"uniewazniono": data_u.isoformat(), "powod": powod_s},
         )
 
 
@@ -823,6 +865,7 @@ def zapisz_przekazanie_mdr(
 ) -> None:
     """Wpisuje datę przekazania informacji do Szefa KAS. Termin spełniony, gdy data nie jest po terminie."""
     with operacja(conn, kontekst), transakcja(conn):
+        _nie_uniewazniony(conn, "mdr_informacja", wpis_id, "Informacja MDR")
         rodzaj_s, zdarzenie_s, przekazano_s = _wiersz(
             conn, "mdr_informacja", wpis_id, "rodzaj, data_zdarzenia, przekazano", "informacji MDR"
         )

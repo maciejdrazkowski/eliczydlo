@@ -449,7 +449,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_pismo_organu",
     "zapisz_odbior_pisma",
     "dopisz_dowod_otrzymania",
-    "uniewaznij_pismo",
+    "uniewaznij_wpis",
     "zalatw_pismo",
     "zapisz_mdr_schemat",
     "zapisz_mdr_stosowanie",
