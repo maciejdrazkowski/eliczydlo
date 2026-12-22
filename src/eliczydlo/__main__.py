@@ -855,6 +855,26 @@ def _polecenie_kpir_adres_dostawcy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _data_zaplaty_zakupu(args: argparse.Namespace) -> str:
+    """Data zapłaty zakupu zagranicznego z jawnego wyboru: data albo `--niezaplacona`, nie pusty ciąg.
+
+    Program nie zgaduje: brak obu to odmowa, bo pominięta data zmieniłaby dzień obowiązku VAT bez wiedzy
+    użytkownika. Obie naraz to odmowa."""
+    if args.niezaplacona and args.data_zaplaty:
+        raise NieprawidloweDaneError(
+            "Podaj albo --data-zaplaty, albo --niezaplacona, nie oba naraz.", kod="rejestr_vat.zakup_poza_ksef"
+        )
+    if args.niezaplacona:
+        return ""
+    if not args.data_zaplaty:
+        raise NieprawidloweDaneError(
+            "Podaj --data-zaplaty RRRR-MM-DD, a gdy faktura jeszcze nie jest zapłacona, --niezaplacona. "
+            "Dzień obowiązku VAT zależy od tej decyzji (art. 19a ust. 1 i 8 ustawy o VAT).",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+    return args.data_zaplaty
+
+
 def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int:
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -872,7 +892,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             nr_vat_dostawcy=args.nr_vat,
             data_wystawienia=args.data_wystawienia,
             data_wykonania=args.data_wykonania,
-            data_zaplaty=args.data_zaplaty,
+            data_zaplaty=_data_zaplaty_zakupu(args),
             waluta=args.waluta,
             kwota_netto=args.netto,
             kwota_vat=args.vat,
@@ -16244,8 +16264,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="YYYY-MM-DD",
         help=(
             "data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT. Przy dostawie towaru "
-            "(--towar-art17) można ją pominąć, gdy faktura jeszcze nie jest zapłacona; import usług ją wymaga"
+            "(--towar-art17) i przy imporcie usług pustej daty nie wolno pominąć po cichu: gdy faktura jest niezapłacona, podaj --niezaplacona"
         ),
+    )
+    zagraniczny_parser.add_argument(
+        "--niezaplacona",
+        action="store_true",
+        help="faktura jeszcze niezapłacona: bez daty zapłaty, obowiązek VAT przypada z wykonaniem (art. 19a ust. 1); "
+        "nie łączy się z --data-zaplaty",
     )
     zagraniczny_parser.add_argument(
         "--data-wykonania",

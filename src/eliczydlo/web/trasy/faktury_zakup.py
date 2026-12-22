@@ -421,6 +421,7 @@ def dodaj_zagraniczna(
     data_wystawienia: str = Form(""),
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
+    niezaplacona: str = Form(""),
     waluta: str = Form(""),
     kwota_netto: str = Form(""),
     kwota_vat: str = Form(""),
@@ -453,7 +454,14 @@ def dodaj_zagraniczna(
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
     wykonana = data_iso(data_wykonania, "data wykonania usługi")
-    # Pusta zapłata to zakup jeszcze niezapłacony: dostawa towaru art. 17 może jej nie mieć, a import usług odmawia w usłudze.
+    # Pusta data zapłaty to odmowa, chyba że faktura jest jawnie „niezapłacona” (checkbox): dzień obowiązku VAT z tego zależy.
+    if data_zaplaty.strip() and niezaplacona.strip():
+        raise HTTPException(status_code=400, detail="Podaj albo datę zapłaty, albo „niezapłacona”, nie oba naraz.")
+    if not data_zaplaty.strip() and not niezaplacona.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona (obowiązek VAT zależy od tej decyzji).",
+        )
     zaplacona = data_iso(data_zaplaty, "data zapłaty") if data_zaplaty.strip() else ""
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):

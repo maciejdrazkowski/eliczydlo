@@ -173,10 +173,18 @@ def _data_wykonania(tekst: str) -> date:
     return _data("Data wykonania usługi", tekst)
 
 
+def _data_zaplaty(tekst: str) -> date | None:
+    """Pusta data zapłaty to faktura jeszcze niezapłacona: wtedy obowiązek przypada z wykonaniem usługi
+    (art. 19a ust. 1), a nie z datą faktury. Wpisanie daty wystawienia w to pole dałoby zły dzień."""
+    if not (tekst or "").strip():
+        return None
+    return _data("Data zapłaty", tekst)
+
+
 def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
     """Dzień powstania obowiązku podatkowego importu usług: wcześniejsza z dat
-    wykonania i zapłaty (art. 19a ust. 1 i 8). Kurs VAT bierze się z ostatniego
-    dnia roboczego przed tym dniem.
+    wykonania i zapłaty (art. 19a ust. 1 i 8). Pusta zapłata znaczy brak zapłaty: wtedy liczy się
+    sama data wykonania. Kurs VAT bierze się z ostatniego dnia roboczego przed tym dniem.
 
     Reguła zakłada, że importu nie dotyczy usługa budowlana: art. 19a ust. 5 pkt 3
     lit. a (obowiązek z chwilą wystawienia faktury) wymagałby osobnego znacznika,
@@ -185,7 +193,7 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
         _data_wykonania(data_wykonania),
         _data("Data wystawienia", data_wystawienia),
         usluga_budowlana=False,
-        data_zaplaty=_data("Data zapłaty", data_zaplaty),
+        data_zaplaty=_data_zaplaty(data_zaplaty),
     )
 
 
@@ -197,7 +205,8 @@ class ZakupPozaKSeF:
     nazwa_dostawcy: str
     dostawca: Dostawca
     data_wystawienia: date
-    data_zaplaty: date
+    #: None, gdy faktura jeszcze nie jest zapłacona; obowiązek wtedy przypada z datą wykonania.
+    data_zaplaty: date | None
     data_wykonania: date
     #: Dzień obowiązku podatkowego VAT: wcześniejsza z dat wykonania i zapłaty.
     data_obowiazku: date
@@ -311,7 +320,7 @@ def przygotuj(
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_wykon = _data_wykonania(data_wykonania)
-    d_zapl = _data("Data zapłaty", data_zaplaty)
+    d_zapl = _data_zaplaty(data_zaplaty)
     d_obow = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
     waluta_n = (waluta or "").strip().upper()
@@ -548,7 +557,7 @@ def zapisz_fakture(
                 zakup.dostawca.nr_vat,
                 str(zakup.kurs) if zakup.kurs is not None else None,
                 zakup.tabela_nbp,
-                zakup.data_zaplaty.isoformat(),
+                None if zakup.data_zaplaty is None else zakup.data_zaplaty.isoformat(),
                 str(zakup.netto_pln),
                 str(zakup.vat_obcy_pln),
                 None if zakup.vat_obcy_do_kosztow is None else int(zakup.vat_obcy_do_kosztow),
