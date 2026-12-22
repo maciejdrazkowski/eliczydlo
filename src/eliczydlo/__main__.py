@@ -5628,7 +5628,12 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 okres_od=args.okres_od,
                 okres_do=args.okres_do,
                 termin_platnosci=termin,
-                **_znaczniki_podmiotu(args),
+                jst=args.jst,
+                jst_nip=args.jst_nip,
+                jst_nazwa=args.jst_nazwa,
+                gv=args.gv,
+                gv_nip=args.gv_nip,
+                gv_nazwa=args.gv_nazwa,
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -10100,6 +10105,29 @@ def _polecenie_zus_dra_rca_kedu_ujeto_recznie(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(zdanie)
+    return 0
+
+
+def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
+    """`zus potwierdz-brak-wyplat --okres RRRR-MM`: płatnik potwierdza, że za miesiąc nie było wypłat.
+    DRA płatnika z umową w tym miesiącu niesie wtedy zerowy blok osoby bez wypłaty (JDG także blok właściciela). Ta sama funkcja co w oknie i na stronie
+    (`uslugi.zus.potwierdz_brak_wyplat`); zapis trafia do dziennika zdarzeń."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zus.potwierdz_brak_wyplat(
+            cfg, conn, args.okres, kontekst=_kontekst(cfg, f"zus potwierdz-brak-wyplat {args.okres}")
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Za {args.okres} zapisano w dzienniku, że nie było wypłat. Teraz `zus dra-rca-kedu --okres {args.okres}` "
+        "złoży DRA."
+    )
     return 0
 
 
@@ -25674,6 +25702,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "działalności) jako ujęte ręcznie; pozycja znika ze Skrzynki",
     )
     zus_dra_rca_ujeto_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    zus_potwierdz_brak_wyplat_parser = zus_sub.add_parser(
+        "potwierdz-brak-wyplat",
+        help="potwierdzenie, że za miesiąc nie było wypłat: DRA płatnika z umową w tym "
+        "miesiącu niesie wtedy zerowy blok takiej osoby; zapis trafia do dziennika zdarzeń",
+    )
+    zus_potwierdz_brak_wyplat_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(
         "lista", help="wpisy rejestru ręcznego"
@@ -28471,6 +28505,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zus_dra_rca_kedu_zlozenie(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-ujeto-recznie":
             return _polecenie_zus_dra_rca_kedu_ujeto_recznie(args)
+        if getattr(args, "zus_polecenie", None) == "potwierdz-brak-wyplat":
+            return _polecenie_zus_potwierdz_brak_wyplat(args)
 
     if args.polecenie == "wyposazenie":
         # Ewidencja wyposażenia towarzyszy KPiR (kolumna 15 księgi); tor
