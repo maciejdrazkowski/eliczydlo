@@ -298,7 +298,8 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
 
     kod = main(
         ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
-         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--przyczyna-korekty", "pozostale"]
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "pelne",
+         "--przyczyna-korekty", "pozostale"]
     )
 
     assert kod == 1
@@ -545,14 +546,17 @@ def test_cli_korekta_wymaga_przyczyny_i_zna_flage(tmp_path, capsys):
     conn.close()
     config = str(tmp_path / "config.toml")
 
-    kod = main(["--config", config, "kpir", "zaksieguj", "zakup", "--faktura-id", str(korekta), "--miesiac", "2026-12"])
+    kod = main(
+        ["--config", config, "kpir", "zaksieguj", "zakup", "--faktura-id", str(korekta), "--miesiac", "2026-12",
+         "--kolumna", "15", "--odliczenie", "pelne"]
+    )
 
     assert kod == 1
     assert "wymaga przyczyny korekty" in capsys.readouterr().out
 
     kod = main(
         ["--config", config, "kpir", "zaksieguj", "zakup", "--faktura-id", str(korekta), "--miesiac", "2026-12",
-         "--przyczyna-korekty", "blad_rachunkowy"]
+         "--kolumna", "15", "--odliczenie", "pelne", "--przyczyna-korekty", "blad_rachunkowy"]
     )
 
     assert kod == 1

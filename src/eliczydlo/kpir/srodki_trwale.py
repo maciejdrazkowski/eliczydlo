@@ -41,6 +41,14 @@ RODZAJE_WNIP = {
     "pozostale": rejestr_regul.WNIP_OKRES_POZOSTALE,
 }
 
+#: Opisy rodzajów WNiP dla okna i strony (jeden tekst, nie dwa).
+OPISY_RODZAJOW_WNIP = {
+    "licencja_program": "licencja na program komputerowy",
+    "licencja_film_emisja": "licencja na film albo emisję",
+    "prace_rozwojowe": "prace rozwojowe",
+    "pozostale": "pozostałe WNiP",
+}
+
 #: Kategorie samochodu osobowego z art. 23 ust. 1 pkt 4 lit. a–c, z kluczem limitu w rejestrze.
 #: Odpowiedź „to nie jest samochód osobowy” przy KŚT 745. W ewidencji zostaje jako brak kategorii.
 SAMOCHOD_NIEOSOBOWY = "nie_osobowy"
@@ -170,6 +178,56 @@ def _sprawdz_zgodnosc_z_korekta_vat(conn: sqlite3.Connection, faktura_zakupu_id:
     )
 
 
+def _sprawdz_stawke_wykazu(
+    kst: str,
+    data_przyjecia: date,
+    podana: Decimal | None,
+    stawka: Decimal,
+    metoda: str,
+    uzywany: bool,
+    rodzaj_skladnika: str | None,
+) -> None:
+    """Stawka podana wprost przy nowym środku z symbolem w Wykazie nie może być wyższa od Wykazu:
+    podwyższenie z art. 22i ust. 2 wymaga przypadku, którego przy przyjęciu program nie wybiera za
+    podatnika. Degresywna idzie od stawki z Wykazu (art. 22k ust. 1). Używany środek (art. 22j)
+    i WNiP (art. 22m) mają stawkę indywidualną, więc tej reguły nie dotyczą."""
+    if podana is None or uzywany or rodzaj_skladnika == "wnip" or metoda == "jednorazowa":
+        return
+    wiersze = kst_slownik.wiersze_wykazu(kst, data_przyjecia)
+    if not wiersze:
+        return
+    dopuszczalne = {w.stawka for w in wiersze}
+    if stawka > max(dopuszczalne):
+        raise KpirError(
+            f"Stawka {_procent_tekst(stawka)} jest wyższa niż stawka z Wykazu dla KŚT {kst!r} "
+            f"({_procent_tekst(max(dopuszczalne))}). Podwyższenie wymaga przypadku z art. 22i ust. 2 "
+            "ustawy o PIT, którego program nie wybiera za podatnika. Przyjmij według Wykazu, a stawkę "
+            "podwyższ zmianą na rok (art. 22i ust. 9).",
+            kod="kpir.stawka_wyzsza_niz_wykaz",
+        )
+    if metoda == "degresywna" and stawka not in dopuszczalne:
+        raise KpirError(
+            f"Odpis degresywny liczy się od stawki z Wykazu dla KŚT {kst!r} (art. 22k ust. 1 ustawy o PIT), "
+            f"a podana stawka {_procent_tekst(stawka)} do niej nie należy. Podaj stawkę z Wykazu albo metodę "
+            "liniową.",
+            kod="kpir.degresywna_nie_z_wykazu",
+        )
+
+
+def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool) -> None:
+    """Grupa 1 KŚT to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne,
+    a symbol KŚT tego nie mówi (Wykaz zna budynki i lokale niemieszkalne, pozycje 10 i 121). Program
+    nie zgaduje, więc bez potwierdzenia odmawia."""
+    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1":
+        return
+    raise KpirError(
+        "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
+        "Symbol KŚT tego nie mówi: potwierdź, że składnik nie jest budynkiem ani lokalem mieszkalnym "
+        "(--potwierdzam-niemieszkalny).",
+        kod="kpir.budynek_bez_potwierdzenia",
+    )
+
+
 def przyjmij_srodek_trwaly(
     conn: sqlite3.Connection,
     nazwa: str,
@@ -190,8 +248,12 @@ def przyjmij_srodek_trwaly(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
+    potwierdzam_niemieszkalny: bool = False,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
+
+    `potwierdzam_niemieszkalny`: składnik z grupy 1 KŚT (budynki i lokale) przyjmuje się tylko,
+    gdy podatnik potwierdzi, że nie jest to budynek ani lokal mieszkalny (art. 22c pkt 2).
 
     `kurs_euro`: średni kurs euro z art. 22k ust. 12 (dzień roboczy października roku
     poprzedzającego przyjęcie). Wymagany przy metodzie jednorazowej, bo od niego zależy
@@ -276,15 +338,23 @@ def przyjmij_srodek_trwaly(
         stawka = stawka_amortyzacji_roczna
     if not (Decimal("0") < stawka <= Decimal("1")):
         raise ValueError("Stawka amortyzacji roczna musi być w przedziale (0, 1].")
-    if metoda == "jednorazowa" and rodzaj_skladnika == "wnip":
-        # Art. 22k ust. 7 dotyczy wyłącznie środków trwałych. Odpis jednorazowy WNiP do 10 000 zł
-        # wynika z art. 22f ust. 3, poza tą ewidencją, więc program go nie księguje.
+    if rodzaj_skladnika == "wnip" and metoda != "liniowa":
+        # Art. 22k ust. 1 i 7 dotyczą maszyn, urządzeń i środków transportu, a odpis jednorazowy WNiP
+        # do 10 000 zł wynika z art. 22f ust. 3, poza tą ewidencją. Dla WNiP zostaje metoda liniowa.
         raise KpirError(
-            "Jednorazowy odpis dotyczy środków trwałych (art. 22k ust. 7 ustawy o PIT), nie WNiP. "
-            "Dla WNiP wybierz metodę liniową.",
+            f"Metoda {metoda!r} dotyczy maszyn, urządzeń i środków transportu (art. 22k ust. 1 i 7 ustawy "
+            "o PIT), nie WNiP. Dla WNiP wybierz metodę liniową.",
             kod="kpir.metoda_niedozwolona",
         )
+    if kst_slownik.grunt_bez_wykazu(kst):
+        raise KpirError(
+            "Grunty nie podlegają amortyzacji (art. 22c pkt 1 ustawy o PIT), więc składnik z tym symbolem KŚT "
+            "nie przyjmuje się z odpisami. Amortyzowane są tylko pozycje Wykazu, np. plantacje.",
+            kod="kpir.grunt_nieamortyzowany",
+        )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
+    _sprawdz_stawke_wykazu(kst, data_przyjecia, stawka_amortyzacji_roczna, stawka, metoda, uzywany, rodzaj_skladnika)
+    _sprawdz_potwierdzenie_niemieszkalny(kst, rodzaj_skladnika, potwierdzam_niemieszkalny)
     if metoda == "degresywna":
         _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
@@ -669,21 +739,33 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    wydatki_nabycia: Decimal | None = None,
 ) -> None:
-    """Uzupełnia dane wymagane przez `JPK_ST(1)` dla środka już
-    przyjętego — środki przyjęte przed migracją 0022 mają je puste, bo
-    ewidencja ich wtedy nie zbierała.
+    """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
+    `JPK_ST(1)` (środki przyjęte przed migracją 0022 mają je puste, bo ewidencja ich
+    wtedy nie zbierała) i wydatki na nabycie (migracja 0309), których wykaz wymaga.
 
-    Zmienia WYŁĄCZNIE te pola, które podano; `None` znaczy „nie ruszaj",
-    nie „wyczyść". Nie da się tym poleceniem zmienić wartości
+    Zmienia WYŁĄCZNIE te pola, które podano; `None` znaczy „nie ruszaj”,
+    nie „wyczyść”. Nie da się tym poleceniem zmienić wartości
     początkowej, stawki ani daty przyjęcia — to są dane, na których
     stoją już zaksięgowane odpisy, a ich cicha zmiana rozjechałaby
-    księgę z ewidencją.
+    księgę z ewidencją. Wydatki na nabycie nie są wartścią początkową: `0`
+    znaczy „nic nie wydano” (darowizna), a brak wpisu wykaz odmawia.
 
     Każda zmiana idzie do dziennika ze stanem PRZED i PO: uzupełnienie
     danych deklaracji po fakcie musi zostawiać ślad, kto i kiedy je
     wpisał."""
     _waliduj_dane_jpk_st(rodzaj_skladnika, sposob_nabycia)
+    if rodzaj_skladnika == "wnip":
+        # WNiP ma okres z art. 22m i stawkę podaną wprost, a te sprawdza tylko przyjęcie. Uzupełnienie
+        # ustawiłoby rodzaj bez tej kontroli, więc program go nie przyjmuje.
+        raise KpirError(
+            "WNiP podaje się przy przyjęciu środka, z rodzajem, okresem i stawką (art. 22m ustawy o PIT). "
+            "Uzupełnienie go nie sprawdza okresu ani metody, więc program tego nie przyjmuje.",
+            kod="kpir.wnip_tylko_przy_przyjeciu",
+        )
+    if wydatki_nabycia is not None and wydatki_nabycia < 0:
+        raise ValueError("Wydatki na nabycie nie mogą być ujemne.")
 
     zmiany: dict[str, str | None] = {}
     if rodzaj_skladnika is not None:
@@ -694,18 +776,26 @@ def uzupelnij_dane_jpk_st(
         zmiany["sposob_nabycia"] = sposob_nabycia
     if dokument_przyjecia is not None:
         zmiany["dokument_przyjecia"] = dokument_przyjecia
+    if wydatki_nabycia is not None:
+        zmiany["wydatki_nabycia"] = str(wydatki_nabycia)
     if not zmiany:
         raise ValueError("Nie podano żadnej danej do uzupełnienia.")
 
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
-            "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia "
+            "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia, wydatki_nabycia "
             "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if rodzaj_skladnika is not None and przed["rodzaj_skladnika"] not in (None, rodzaj_skladnika):
+            # Od rodzaju zależy okres i zasady odpisów, a odpisy mogły już wejść do księgi.
+            raise KpirError(
+                f"Rodzaju składnika nie zmienia się po przyjęciu: jest ustawiony „{przed['rodzaj_skladnika']}”.",
+                kod="kpir.rodzaj_skladnika_ustalony",
+            )
 
         ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in zmiany)
         conn.execute(
@@ -849,6 +939,86 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
                 "srodek_trwaly_id": srodek_trwaly_id,
                 "miesiac": miesiac,
                 "kwota": str(kwota),
+            },
+        )
+    return wpis_id
+
+
+def stornuj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> int:
+    """Storno odpisu KPiR za `miesiac`: wpis ujemny w kol. 15 i 16 za ten sam miesiąc, na kwotę wpisu
+    pierwotnego, oraz usunięcie wiersza `odpis_amortyzacyjny`. Wpis pierwotny zostaje w dzienniku, bo KPiR
+    się nie kasuje; storno go równoważy, więc suma kosztów wobec odpisu niezaksięgowanego się nie zmienia.
+    Usunięcie wiersza zwalnia miesiąc w planie i zdejmuje blokadę zbycia (`zbadz_skladnik`).
+    Wymaga remanentu i otwartego miesiąca, tak jak zapis odpisu."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        odpis = conn.execute(
+            "SELECT id, kwota, kpir_wpis_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = ?",
+            (srodek_trwaly_id, miesiac),
+        ).fetchone()
+        if odpis is None or odpis["kpir_wpis_id"] is None:
+            raise KpirError(
+                f"Za {miesiac} nie ma odpisu KPiR dla środka id={srodek_trwaly_id}, więc nie ma czego stornować.",
+                kod="kpir.odpis_brak_do_storna",
+            )
+        pierwotny = conn.execute(
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (odpis["kpir_wpis_id"],)
+        ).fetchone()
+        srodek = conn.execute("SELECT nazwa FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+        rok = int(miesiac[:4])
+        kpir_model.wymagaj_remanent(conn, rok)
+        kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
+        koszt = Decimal(pierwotny["kol15_pozostale_wydatki"])
+        lp = kpir_model._nastepny_lp(conn, rok)
+        zero = str(Decimal("0"))
+        minus_koszt = str(-koszt)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'odpis_amortyzacyjny', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                date.fromisoformat(f"{miesiac}-01").isoformat(),
+                f"Storno odpisu amortyzacyjnego — {srodek['nazwa']}",
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                minus_koszt,
+                minus_koszt,
+                zero,
+                srodek_trwaly_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        conn.execute("DELETE FROM odpis_amortyzacyjny WHERE id = ?", (odpis["id"],))
+        dziennik.zapisz(
+            conn,
+            operacja="odpis_amortyzacyjny_storno",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed={
+                "kpir_wpis_id": odpis["kpir_wpis_id"],
+                "srodek_trwaly_id": srodek_trwaly_id,
+                "miesiac": miesiac,
+                "kwota": str(odpis["kwota"]),
+            },
+            dane_po={
+                "kpir_wpis_id": wpis_id,
+                "srodek_trwaly_id": srodek_trwaly_id,
+                "miesiac": miesiac,
+                "kwota": minus_koszt,
             },
         )
     return wpis_id
@@ -1012,6 +1182,23 @@ def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbyci
                 )
             )
     return tuple(wynik)
+
+
+def opis_zapisu_zbycia(zbycie: WynikZbycia) -> str:
+    """Zdania o zapisie zbycia dla okna i strony, ten sam skutek co wypis CLI. Bez nowego wpisu KPiR
+    nie pisze się `id=None`, a koszt pominięty przy przyczynie innej niż odpłatne zbycie idzie jako
+    ostrzeżenie: wartość niezamortyzowana wtedy nie trafia do księgi i użytkownik sam decyduje."""
+    if zbycie.kpir_wpis_id is None:
+        zdania = ["Zbycie zapisane bez nowego wpisu w KPiR."]
+    else:
+        zdania = [f"Zbycie zapisane (kpir_wpis id={zbycie.kpir_wpis_id})."]
+    if zbycie.wylaczenie_id is not None:
+        zdania.append(
+            "Przychód i koszt WYŁĄCZONE z podstawy składki zdrowotnej (art. 81 ust. 2zd pkt 3 u.ś.o.z.)."
+        )
+    if zbycie.koszt_pominiety_powod:
+        zdania.append(f"UWAGA: {zbycie.koszt_pominiety_powod}")
+    return " ".join(zdania)
 
 
 def zbadz_skladnik(
@@ -1403,17 +1590,10 @@ class WierszSrodkaTrwalego:
     przyczyna_zbycia: str | None = None
 
 
-def _odpis_miesieczny_wiersza(
-    conn: sqlite3.Connection,
-    srodek_trwaly_id: int,
-    metoda: str,
-    wartosc: Decimal,
-    stawka: Decimal,
-) -> Decimal:
-    """Odpis miesięczny pokazywany w ewidencji. Przy liniowej to rata z art. 22i; przy
-    degresywnej i jednorazowej pierwszy odpis planu, bo rata liniowa byłaby tam nieprawdą."""
-    if metoda == "liniowa":
-        return odpis_miesieczny(wartosc, stawka)
+def _odpis_miesieczny_wiersza(conn: sqlite3.Connection, srodek_trwaly_id: int) -> Decimal:
+    """Odpis miesięczny pokazywany w ewidencji: pierwszy odpis planu, dla każdej metody. Przy metodzie
+    liniowej plan niesie zmiany stawki na rok (art. 22i ust. 9), więc rata z samej stawki bazowej
+    byłaby w ewidencji inna niż ta, którą księguje się w danym roku."""
     plan = plan_odpisow(conn, srodek_trwaly_id)
     return plan[0].kwota if plan else Decimal("0")
 
@@ -1450,9 +1630,7 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 wartosc_poczatkowa=wartosc,
                 metoda_amortyzacji=w["metoda_amortyzacji"],
                 stawka_amortyzacji_roczna=stawka,
-                odpis_miesieczny=_odpis_miesieczny_wiersza(
-                    conn, w["id"], w["metoda_amortyzacji"], wartosc, stawka
-                ),
+                odpis_miesieczny=_odpis_miesieczny_wiersza(conn, w["id"]),
                 dotychczasowe_odpisy=dotychczasowe,
                 wartosc_netto=wartosc - dotychczasowe,
                 data_zbycia=w["data_zbycia"],
@@ -1623,7 +1801,7 @@ class WierszWykazu:
     lp: int
     nazwa: str
     data_nabycia: date
-    #: Wydatki na nabycie: program nie zapisuje ich osobno od wartości początkowej.
+    #: Wydatki na nabycie z kartoteki (migracja 0309), nie wartość początkowa: darowizna ma 0.
     wydatki: Decimal
     #: Część wydatków, która jest już w kosztach podatkowych: kwoty z wpisów KPiR (przy drogim samochodzie
     #: osobowym mniejsza niż suma odpisów), a dla wyposażenia cała cena.
@@ -1642,7 +1820,8 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
     przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost.
 
-    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`)."""
+    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`),
+    a bez wydatków na nabycie (`kpir.wykaz_brak_wydatkow_nabycia`), bo wartość początkowa nie jest wydatkiem."""
     odpisy: dict[int, Decimal] = {}
     koszty: dict[int, Decimal] = {}
     for srodek_id, kwota, koszt in conn.execute(
@@ -1653,22 +1832,28 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
         koszty[srodek_id] = koszty.get(srodek_id, Decimal("0")) + Decimal(koszt)
     # (data nabycia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie nabycia.
-    pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal]] = []
+    pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal, Decimal]] = []
     # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik bez niej (np. sprzed migracji
     # 0022) nie wchodzi do wykazu: data przyjęcia to nie data nabycia, więc program nie zgaduje.
     bez_daty: list[str] = []
-    for srodek_id, nazwa, data_nabycia, wartosc, metoda in conn.execute(
-        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji "
+    # Wydatki na nabycie to osobna dana (migracja 0309), nie wartość początkowa: darowizna ma 0.
+    # Brak wpisu odmawia, a nie podstawia wartości początkowej.
+    bez_wydatkow: list[str] = []
+    for srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki in conn.execute(
+        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji, wydatki_nabycia "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
         if data_nabycia is None:
             bez_daty.append(nazwa)
             continue
+        if wydatki is None:
+            bez_wydatkow.append(nazwa)
+            continue
         pozycje.append(
             (
                 data_nabycia, nazwa, Decimal(wartosc), metoda,
-                odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")),
+                odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")), Decimal(wydatki),
             )
         )
     if bez_daty:
@@ -1678,25 +1863,34 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
             "(art. 24 ust. 3a ustawy o PIT wymaga daty nabycia, a nie daty przyjęcia do ewidencji).",
             kod="kpir.wykaz_brak_daty_nabycia",
         )
+    if bez_wydatkow:
+        raise KpirError(
+            "Wykaz nie może podać wydatków na nabycie dla składników: "
+            f"{', '.join(repr(n) for n in bez_wydatkow)}. Podaj je poleceniem `srodki-trwale uzupelnij "
+            "--wydatki-nabycia` (kwota 0 dla darowizny), bo wartość początkowa nie jest wydatkiem.",
+            kod="kpir.wykaz_brak_wydatkow_nabycia",
+        )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "
         "WHERE data_przyjecia <= ? AND (data_likwidacji IS NULL OR data_likwidacji > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
-        pozycje.append((data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0"), Decimal(cena)))
+        pozycje.append(
+            (data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0"), Decimal(cena), Decimal(cena))
+        )
     pozycje.sort(key=lambda pozycja: pozycja[0])
     return tuple(
         WierszWykazu(
             lp=lp,
             nazwa=nazwa,
             data_nabycia=date.fromisoformat(data_przyjecia),
-            wydatki=wartosc,
+            wydatki=wydatki,
             zaliczone_do_kosztow=koszt,
             wartosc_poczatkowa=wartosc,
             metoda_amortyzacji=metoda,
             suma_odpisow=suma,
         )
-        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma, koszt) in enumerate(pozycje, start=1)
+        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma, koszt, wydatki) in enumerate(pozycje, start=1)
     )
 
 
@@ -1782,7 +1976,6 @@ def karta_skladnika(
     if srodek is None:
         raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
 
-    wartosc = Decimal(srodek["wartosc_poczatkowa"])
     stawka = Decimal(srodek["stawka_amortyzacji_roczna"])
     plan = plan_odpisow(conn, srodek_trwaly_id)
 
@@ -1804,14 +1997,8 @@ def karta_skladnika(
         stawka_amortyzacji_roczna_tekst=_procent_tekst(stawka),
         kst=srodek["kst"],
         kst_nazwa_grupy=kst_slownik.nazwa_grupy(srodek["kst"]),
-        okres_amortyzacji_rat=(
-            liczba_rat(wartosc, stawka) if srodek["metoda_amortyzacji"] == "liniowa" else len(plan)
-        ),
-        odpis_miesieczny_tekst=str(
-            _odpis_miesieczny_wiersza(
-                conn, srodek_trwaly_id, srodek["metoda_amortyzacji"], wartosc, stawka
-            )
-        ),
+        okres_amortyzacji_rat=len(plan),
+        odpis_miesieczny_tekst=str(_odpis_miesieczny_wiersza(conn, srodek_trwaly_id)),
         miesiac_pierwszego_odpisu=(
             plan[0].miesiac
             if srodek["metoda_amortyzacji"] == "jednorazowa" and plan

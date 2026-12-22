@@ -109,6 +109,12 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "termin_30a_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, kon.teraz.date()),
         "stopa_chorobowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_CHOROBOWY_STOPA, kon.teraz.date()),
         "stopa_wypadkowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_WYPADKOWY_STOPA, kon.teraz.date()),
+        "stopa_100_chorobowa": rejestr_regul.procent_tekst(
+            rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100, kon.teraz.date()
+        ),
+        "stopa_100_macierzynska": rejestr_regul.procent_tekst(
+            rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, kon.teraz.date()
+        ),
         "miesiecy_podstawy": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, kon.teraz.date()),
     }
 
@@ -396,7 +402,10 @@ def zasilek_zus_platnika(
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_zasilek", token_operacji, wykonaj)
+        # Odmowa przed zapisem zwalnia token, więc poprawione pole wysłane tym samym tokenem się wykonuje.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_zasilek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
 
 

@@ -10,6 +10,7 @@ sam adapter co okno (`polecenia.zatwierdz_import_faktur`).
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 from pathlib import Path
 
 from eliczydlo.uslugi.import_historii import FRAZA_POTWIERDZENIA, zatwierdz_faktury_fa3
@@ -79,19 +80,30 @@ def test_strona_pokazuje_rejestr_formularze_i_wiersz_podmiotu(klient, csrf_sesji
 
 
 def test_strona_zakladki_roku_wskazuja_wiersz_i_wszystkie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Dwie faktury z różnych lat: zakładka zawęża rejestr, a nie tylko podświetla siebie.
     zatwierdz_faktury_fa3(
         ustawienia.cfg,
         baza_ksiegowa,
-        [("a.xml", faktura_xml("FV/2024/12"))],
+        [
+            ("a.xml", faktura_xml("FV/2024/12", data_wystawienia=date(2024, 12, 20))),
+            ("b.xml", faktura_xml("FV/2025/1", data_wystawienia=date(2025, 3, 14))),
+        ],
         kontekst=kontekst_testowy(),
     )
 
     wszystko = klient.get("/import-historii")
     assert 'aria-current="page" class="aktywna">wszystkie</a>' in wszystko.text
+    assert "FV/2024/12" in wszystko.text and "FV/2025/1" in wszystko.text
     zawezony = klient.get("/import-historii", params={"rok": "2024"})
     assert zawezony.status_code == 200
     assert 'aria-current="page" class="aktywna">2024</a>' in zawezony.text
     assert 'aria-current="page" class="aktywna">wszystkie</a>' not in zawezony.text
+    assert "FV/2024/12" in zawezony.text
+    assert "FV/2025/1" not in zawezony.text
+    zawezony_2025 = klient.get("/import-historii", params={"rok": "2025"})
+    assert zawezony_2025.status_code == 200
+    assert "FV/2025/1" in zawezony_2025.text
+    assert "FV/2024/12" not in zawezony_2025.text
     zly_rok = klient.get("/import-historii", params={"rok": "20x5"})
     assert zly_rok.status_code == 400
 

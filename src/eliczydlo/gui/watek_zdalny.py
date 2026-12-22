@@ -49,7 +49,7 @@ from eliczydlo.bledy import KodekZdalnyError, OknoError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui.stan_kopii import StanKopii
-from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy, _Zadanie
+from eliczydlo.gui.watek_bazy import ElementKolejki, Polecenie, WatekBazy, _Zadanie
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.zdalny_klient import KlientZdalny, OdmowaSerweraError
@@ -207,12 +207,12 @@ def _bez_argumentow_serwera(wywolanie: _Wywolanie) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class _OdswiezKopie:
+class _OdswiezKopie(ElementKolejki):
     """Zlecenie wewnętrzne w kolejce wątku: pobierz kopię od nowa."""
 
 
 @dataclass(frozen=True)
-class _PobierzPlik:
+class _PobierzPlik(ElementKolejki):
     """Zlecenie wewnętrzne w kolejce wątku: pobierz plik serwera do katalogu
     podręcznego okna. `token` wraca w sygnale z wynikiem."""
 
@@ -221,7 +221,7 @@ class _PobierzPlik:
 
 
 @dataclass(frozen=True)
-class _SprawdzStanPolecenia:
+class _SprawdzStanPolecenia(ElementKolejki):
     """Zlecenie wewnętrzne w kolejce wątku: zapytaj serwer o stan polecenia
     (po `WynikNierozstrzygniety`). `token` wraca w sygnale z wynikiem."""
 
@@ -302,6 +302,13 @@ class WatekZdalny(WatekBazy):
     @property
     def aktualny_stan_kopii(self) -> StanKopii:
         return self._stan_kopii
+
+    def _wersja_kopii_zlecenia(self) -> str | None:
+        """Znacznik kopii, na której ekran widzi dane w chwili zlecenia (wołane z
+        wątku UI w `wykonaj`). Zapis idzie z tym znacznikiem, a nie z kopii z chwili
+        wykonania: między kliknięciem a wykonaniem kopia może się odświeżyć, a
+        użytkownik nie widział tej nowej."""
+        return str(self._kopia.metadane.znacznik_swiezosci) if self._kopia is not None else None
 
     def odswiez_kopie(self) -> None:
         """Wołane z wątku UI: wkłada do kolejki pobranie kopii od nowa."""
@@ -547,10 +554,15 @@ class WatekZdalny(WatekBazy):
                 "zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i użyj „Odśwież kopię”.", kod="okno.tylko_do_odczytu"
             )
         wywolanie = self._wgraj_pliki_z_laptopa(wywolanie, zadanie)
-        kopia = self._kopia_lub_blad()
-        znacznik = kopia.metadane.znacznik_swiezosci
+        self._kopia_lub_blad()
+        if zadanie.wersja_kopii is None:
+            raise OknoError(
+                "Okno nie miało kopii księg w chwili zlecenia, więc nie wie, na czym użytkownik zdecydował. "
+                "Nic nie zostało wysłane.\nCO ZROBIĆ: użyj „Odśwież kopię” i powtórz operację.",
+                kod="okno.brak_kopii",
+            )
         try:
-            wynik = self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=str(znacznik))
+            wynik = self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=zadanie.wersja_kopii)
         except OknoError:
             # Serwer nie odpowiedział (stan kopii ustawia `_wykonaj_na_serwerze`), więc jego dziennik się nie zmienił.
             raise
@@ -657,11 +669,13 @@ class WatekZdalny(WatekBazy):
 
     def _odswiez_po_zapisie(self) -> None:
         """Nowa kopia PRZED oddaniem wyniku ekranowi. Porażka odświeżenia nie
-        może zgubić wyniku udanego zapisu: zostaje w pigułce."""
+        może zgubić wyniku udanego zapisu: zostaje w pigułce. Udana zmiana
+        kopii idzie sygnałem `kopia_odswiezona`, bo ekrany z danymi sprzed zapisu
+        nie mogą być podstawą kolejnego zapisu."""
         try:
             self._przeladuj_kopie()
         except Exception as blad:  # noqa: BLE001 — zapis się udał, wynik ma dojść do ekranu
-            log.warning("zdalny: zapis wykonany, kopii nie odświeżono: %s", blad)
+            log.warning("zdalny: zapis wykonany, kopii nie odswieżono: %s", blad)
             self._ustaw_stan(
                 replace(
                     self._stan_kopii,
@@ -669,6 +683,8 @@ class WatekZdalny(WatekBazy):
                     przyczyna=f"Zapis się udał, ale kopii nie udało się odświeżyć: {_pierwsze_zdanie(str(blad))}",
                 )
             )
+        else:
+            self.kopia_odswiezona.emit()
 
     def _odswiez_po_odmowie(self) -> None:
         """Serwer ma nowsze dane niż kopia, na której użytkownik zdecydował:

@@ -684,6 +684,7 @@ def test_wnt_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_2(miesieczny):
         prawo_do_odliczenia="pelne",
         kurs=Decimal("4.30"),
         tabela_nbp="173/A/NBP/2026",
+        srodek_trwaly=False,
     )
 
     assert dotyczy("2026-08") is True
@@ -933,6 +934,7 @@ def test_import_towarow_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_5(miesiecz
         kwota=Decimal("1000"),
         stawka_vat="23",
         prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
     )
 
     wiersze = conn.execute("SELECT rodzaj, okres, podatek_pln FROM rejestr_vat_nabycie_towarow").fetchall()

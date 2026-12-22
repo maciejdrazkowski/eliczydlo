@@ -67,6 +67,7 @@ from eliczydlo.podatki import (
     skladki_spoleczne,
     stawki,
     wplaty,
+    zaliczki_sposob,
     zeznanie_plik,
 )
 from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
@@ -1929,7 +1930,7 @@ def dane_platnosci(
                 conn,
                 okres,
                 jpk_dane.zbierz_kwartal(
-                    conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                 ).kwartal_dane.p_51_do_zaplaty,
             )
             symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
@@ -1944,7 +1945,7 @@ def dane_platnosci(
             conn,
             okres,
             jpk_dane.zbierz(
-                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
             ).p_51_do_zaplaty,
         )
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
@@ -3173,10 +3174,10 @@ def wylicz_podstawe_mzp(
     karcie podatkowej program nie prowadzi księgi, więc TYLKO od
     użytkownika; roczny dochód — z zapisu zamknięcia roku (kwota
     zapieczętowana sumą kontrolną), tylko skala/liniowy; liczba dni —
-    z kartoteki okresów ubezpieczenia. Składki zaliczone w KUP (ust. 4a) dodaje się do dochodu
-    tylko wtedy, gdy są podane: KPiR nie ma pozycji na składki, a składki właściciela idą pod
-    odliczenie od dochodu (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT), więc bez kwoty przyjmuje
-    się 0 zł i wynik to mówi. Rok KPiR nie zamknięty i brak
+    z kartoteki okresów ubezpieczenia. Składki zaliczone w KUP (ust. 4a) dodaje się do dochodu,
+    a program nie zna ich kwoty z KPiR (składki właściciela idą pod odliczenie od dochodu, art. 26 ust. 1
+    pkt 2 lit. a ustawy o PIT), więc przy skali i liniowym kwota jest wymagana, także 0 zł; bez niej odmowa.
+    Rok KPiR nie zamknięty i brak
     kwoty od użytkownika to odmowa (`podatki.zakres_skladek_nieobslugiwany`),
     nie szacowanie. Wynik jest kwotą DO ZATWIERDZENIA: zapisu dokonuje
     właściciel (`podatki okres-ubezpieczenia --podstawa-deklarowana`),
@@ -3187,6 +3188,13 @@ def wylicz_podstawe_mzp(
         forma_opodatkowania = podatki_profil.obowiazujacy(
             conn, date(rok_poprzedni, 12, 31)
         ).forma_opodatkowania
+    if forma_opodatkowania not in ("ryczalt", "karta") and skladki_w_kup is None:
+        raise PodatkiError(
+            "Przy skali i podatku liniowym podaj składki zaliczone w KUP za rok poprzedni, także 0 zł "
+            "(`--skladki-w-kup`): art. 18c ust. 4a dodaje je do dochodu, a program nie wie, ile ich "
+            "zaliczono w KUP, więc nie zgaduje.",
+            kod="podatki.skladki_w_kup_brak",
+        )
     if forma_opodatkowania in ("ryczalt", "karta"):
         if przychod_roczny is None:
             raise PodatkiError(
@@ -4455,6 +4463,8 @@ def _zeznanie_pit36_xml_zapisz(
         malzonek=dane_zeznania.malzonek,
         ulgi=ulgi,
         od_dzialalnosci=cfg.data_rozpoczecia,
+        stan_cywilny=dane_zeznania.stan_cywilny,
+        malzonek_osobno=dane_zeznania.malzonek_osobno,
     )
     # Zobowiązanie zeznania to podatek należny (poz. P_306). Nadpłata z korekty liczy się od
     # zobowiązania złożonego pliku, tak jak w PIT-36L i JPK.
@@ -4701,18 +4711,91 @@ def _sprawdz_dane_pit36(adres: pit36_xml.AdresPolski, malzonek: pit36_xml.DaneMa
             continue
         if kwota < 0:
             raise NieprawidloweDaneError(
-                f"Kwota {nazwa} małżośnka nie może być ujemna.", kod="podatki.pit36_malzonek_kwota"
+                f"Kwota {nazwa} małżonka nie może być ujemna.", kod="podatki.pit36_malzonek_kwota"
             )
         if kwota != kwota.quantize(Decimal("0.01")):
             raise NieprawidloweDaneError(
-                f"Kwota {nazwa} małżonśnka ma więcej niż dwa miejsca po przecinku.",
+                f"Kwota {nazwa} małżonka ma więcej niż dwa miejsca po przecinku.",
                 kod="podatki.pit36_malzonek_kwota",
             )
     if malzonek.koszty > malzonek.przychod:
         raise NieprawidloweDaneError(
-            "Koszty uzyskania małżośnka nie mogą być większe niż jego przychód ze stosunku pracy.",
+            "Koszty uzyskania małżonka nie mogą być większe niż jego przychód ze stosunku pracy.",
             kod="podatki.pit36_malzonek_koszty",
         )
+
+
+def _sprawdz_sposob_malzonka(sposob: str) -> None:
+    """Sposób zaliczek małżonka to jedna z form z `zaliczki_sposob`: kwartalne idzie do P_53, uproszczone do
+    P_55, miesięczne nie ma pozycji. Inną wartość odmawia tu, przed zapisem, a nie baza przy wstawieniu."""
+    if sposob not in zaliczki_sposob.SPOSOBY:
+        raise NieprawidloweDaneError(
+            "Sposób wpłacania zaliczek małżonka: miesieczne, kwartalne albo uproszczone.",
+            kod="podatki.pit36_malzonek_sposob",
+        )
+
+
+def _sprawdz_malzonka_osobno(osobno: pit36_xml.DochodMalzonkaOsobnoP36) -> None:
+    """Kwoty małżonka rozliczającego się osobno: nieujemne, z najwyżej dwoma miejscami po przecinku. Strata
+    małżonka (składki ponad dochód) to odmowa przy wyliczeniu zeznania, tak jak dla wspólnego rozliczenia."""
+    kwoty = (
+        ("dochodu", osobno.dochod),
+        ("składek na ubezpieczenia społeczne", osobno.skladki_spoleczne),
+    )
+    for nazwa, kwota in kwoty:
+        if kwota < 0:
+            raise NieprawidloweDaneError(
+                f"Kwota {nazwa} małżonka rozliczającego się osobno nie może być ujemna.",
+                kod="podatki.pit36_malzonek_osobno_kwota",
+            )
+        if kwota != kwota.quantize(Decimal("0.01")):
+            raise NieprawidloweDaneError(
+                f"Kwota {nazwa} małżonka rozliczającego się osobno ma więcej niż dwa miejsca po przecinku.",
+                kod="podatki.pit36_malzonek_osobno_kwota",
+            )
+
+
+def _rozliczenie_z_napisow(
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    stan_cywilny: str,
+    malzonek_osobno_dochod: str,
+    malzonek_osobno_skladki_spoleczne: str,
+    usun_malzonka_osobno: str,
+) -> tuple[str | None, pit36_xml.DochodMalzonkaOsobnoP36 | None]:
+    """Stan cywilny i dochód małżonka osobno z napisów formularza. Pusty napis zostawia wartość zapisaną
+    za rok (tak jak sposób zaliczek małżonka), a niepusty `usun_malzonka_osobno` kasuje dochód osobno."""
+    zapisany_stan, zapisany_osobno = pit36_dane.zapisany_rozliczenie(conn, rok)
+    stan_tekst = stan_cywilny.strip()
+    if stan_tekst and stan_tekst not in pit36_xml.STANY_CYWILNE:
+        raise NieprawidloweDaneError(
+            "Stan cywilny: malzenstwo_caly_rok albo inny.",
+            kod="podatki.pit36_stan_cywilny",
+        )
+    stan = stan_tekst or zapisany_stan
+    dochod_tekst = malzonek_osobno_dochod.strip()
+    skladki_tekst = malzonek_osobno_skladki_spoleczne.strip()
+    if usun_malzonka_osobno.strip():
+        if dochod_tekst or skladki_tekst:
+            raise NieprawidloweDaneError(
+                "Dochód małżonka osobno wpisano razem z jego usunięciem. Zostaw jedno.",
+                kod="podatki.pit36_malzonek_osobno_niepelny",
+            )
+        return stan, None
+    if not dochod_tekst and not skladki_tekst:
+        return stan, zapisany_osobno
+    if not (dochod_tekst and skladki_tekst):
+        raise NieprawidloweDaneError(
+            "Dochód i składki małżonka rozliczającego się osobno wpisz razem: oba pola są potrzebne.",
+            kod="podatki.pit36_malzonek_osobno_niepelny",
+        )
+    osobno = pit36_xml.DochodMalzonkaOsobnoP36(
+        dochod=parsuj_kwote(dochod_tekst),
+        skladki_spoleczne=parsuj_kwote(skladki_tekst),
+    )
+    _sprawdz_malzonka_osobno(osobno)
+    return stan, osobno
 
 
 def zapisz_dane_pit36(
@@ -4735,6 +4818,8 @@ def zapisz_dane_pit36(
             "a pozycja zeznania jest w pełnych złotych. Wpisz kwotę z PIT-11 w pełnych złotach.",
             kod="podatki.zeznanie_nieobslugiwane",
         )
+    if malzonek is not None and malzonek.sposob_zaliczek is not None:
+        _sprawdz_sposob_malzonka(malzonek.sposob_zaliczek)
     with transakcja(conn):
         pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
 
@@ -4760,13 +4845,19 @@ def zapisz_dane_pit36_z_napisow(
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
     malzonek_skladki_spoleczne: str = "",
+    malzonek_sposob_zaliczek: str = "",
+    stan_cywilny: str = "",
+    malzonek_osobno_dochod: str = "",
+    malzonek_osobno_skladki_spoleczne: str = "",
+    usun_malzonka_osobno: str = "",
 ) -> None:
     """Dane zeznania PIT-36 z napisów formularza: okno, strona i CLI
     `podatki pit36-dane ustaw` wołają tę samą funkcję.
 
     Adres: pola poza ulicą i numerem lokalu są wymagane, pusty to odmowa z ich
     nazwami. Małżonek: albo wszystkie osiem pól, albo żadne (rozliczenie
-    indywidualne). Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
+    indywidualne). Sposób zaliczek małżonka jest dziewiąty i opcjonalny: pusty zostawia wartość zapisaną
+    za rok, a bez danych małżonka podany sposób to odmowa. Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
     mają wtedy pełnych danych. Kwoty przechodzą przez `parsuj_kwote`; grosze
     w zaliczce odrzuca `zapisz_dane_pit36`."""
     adres_wymagany = {
@@ -4809,6 +4900,12 @@ def zapisz_dane_pit36_z_napisow(
                 "Data urodzenia małżonka: wpisz datę w formacie RRRR-MM-DD.",
                 kod="podatki.pit36_malzonek_data",
             ) from None
+        sposob: str | None = malzonek_sposob_zaliczek.strip()
+        if sposob:
+            _sprawdz_sposob_malzonka(sposob)
+        else:
+            # Brak wpisu w formularzu nie zmienia zapisanej formy. Gdy żadnej nie ma, zeznanie odmówi przy XML.
+            sposob = pit36_dane.zapisany_sposob_malzonka(conn, rok)
         identyfikator, rodzaj_identyfikatora = _identyfikator_malzonka(malzonek_nip.strip())
         malzonek = pit36_xml.DaneMalzonkaP36(
             identyfikator=identyfikator,
@@ -4820,6 +4917,12 @@ def zapisz_dane_pit36_z_napisow(
             koszty=parsuj_kwote(malzonek_koszty),
             zaliczka_pobrana=parsuj_kwote(malzonek_zaliczka),
             skladki_spoleczne=parsuj_kwote(malzonek_skladki_spoleczne),
+            sposob_zaliczek=sposob,
+        )
+    elif malzonek_sposob_zaliczek.strip():
+        raise NieprawidloweDaneError(
+            "Sposób wpłacania zaliczek małżonka podano bez danych małżonka. Wpisz dane małżonka albo zostaw pole puste.",
+            kod="podatki.pit36_malzonek_niepelny",
         )
     adres = pit36_xml.AdresPolski(
         wojewodztwo=wojewodztwo.strip(),
@@ -4831,7 +4934,18 @@ def zapisz_dane_pit36_z_napisow(
         ulica=ulica.strip() or None,
         nr_lokalu=nr_lokalu.strip() or None,
     )
-    zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
+    uslugi_kpir.wymagaj_kpir(cfg)
+    stan, osobno = _rozliczenie_z_napisow(
+        conn,
+        rok,
+        stan_cywilny=stan_cywilny,
+        malzonek_osobno_dochod=malzonek_osobno_dochod,
+        malzonek_osobno_skladki_spoleczne=malzonek_osobno_skladki_spoleczne,
+        usun_malzonka_osobno=usun_malzonka_osobno,
+    )
+    with transakcja(conn):
+        zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
+        pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
@@ -4851,7 +4965,14 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
         linie.append(
             f"Małżonek: {'PESEL' if m.rodzaj_identyfikatora == 'pesel' else 'NIP'} {m.identyfikator}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
             f"zaliczka pobrana {m.zaliczka_pobrana} zł, składki społeczne "
-            f"{'brak wpisu' if m.skladki_spoleczne is None else str(m.skladki_spoleczne) + ' zł'}"
+            f"{'brak wpisu' if m.skladki_spoleczne is None else str(m.skladki_spoleczne) + ' zł'}, "
+            f"sposób zaliczek {m.sposob_zaliczek or 'brak wpisu'}"
+        )
+    linie.append(f"Stan cywilny: {dane.stan_cywilny or 'brak wpisu'}.")
+    if dane.malzonek_osobno is not None:
+        linie.append(
+            f"Małżonek rozliczający się osobno: dochód {dane.malzonek_osobno.dochod} zł, "
+            f"składki społeczne {dane.malzonek_osobno.skladki_spoleczne} zł."
         )
     return "\n".join(linie)
 
@@ -4885,7 +5006,14 @@ def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
             "malzonek_skladki_spoleczne": ""
             if m.skladki_spoleczne is None
             else f"{m.skladki_spoleczne:.2f}".replace(".", ","),
+            "malzonek_sposob_zaliczek": m.sposob_zaliczek or "",
         }
+    pola["stan_cywilny"] = dane.stan_cywilny or ""
+    if dane.malzonek_osobno is not None:
+        pola["malzonek_osobno_dochod"] = f"{dane.malzonek_osobno.dochod:.2f}".replace(".", ",")
+        pola["malzonek_osobno_skladki_spoleczne"] = (
+            f"{dane.malzonek_osobno.skladki_spoleczne:.2f}".replace(".", ",")
+        )
     return pola
 
 

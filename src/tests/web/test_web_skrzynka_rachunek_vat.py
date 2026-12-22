@@ -21,6 +21,7 @@ from tests.web.pomocnicze_ekranow import token_formularza, wiersze
 _AKCJA_WNIOSEK = "/skrzynka/rachunek/wniosek/dodaj"
 _AKCJA_POSTANOWIENIE = "/skrzynka/rachunek/wniosek/postanowienie"
 _AKCJA_OBNIZENIE = "/skrzynka/rachunek/obnizenie/dodaj"
+_AKCJA_USUN_OBNIZENIE = "/skrzynka/rachunek/obnizenie/usun"
 
 _RACHUNEK_VAT = "PL61109010140000071219812874"
 _RACHUNEK_ROZLICZENIOWY = "PL27114020040000300201355387"
@@ -116,6 +117,7 @@ def test_zaplata_z_rachunku_vat_liczy_obnizenie_z_terminu_z_okresu(klient, csrf_
             "token_operacji": _token(klient, _AKCJA_OBNIZENIE),
             "okres_vat": "2027-01",
             "zobowiazanie": "10000",
+            "w_calosci_z_rachunku_vat": "tak",
             "data_zaplaty": "2027-02-15",
             "stopa_procent": "5,75",
             "zrodlo_stopy": "komunikat NBP z dnia wpisu, test",
@@ -138,6 +140,7 @@ def test_zaplata_po_terminie_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia:
             "token_operacji": _token(klient, _AKCJA_OBNIZENIE),
             "okres_vat": "2027-01",
             "zobowiazanie": "10000",
+            "w_calosci_z_rachunku_vat": "tak",
             "data_zaplaty": "2027-02-26",
             "stopa_procent": "5,75",
             "zrodlo_stopy": "test",
@@ -147,3 +150,57 @@ def test_zaplata_po_terminie_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia:
     assert zla.status_code == 409
     assert "przed terminem" in zla.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
+
+
+@pokrywa_mutacje("usun_obnizenie_zobowiazania_vat")
+def test_usuniecie_wpisu_obnizenia_pozwala_wpisac_poprawny_w_tym_samym_okresie(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Błędne Z 100000 zamiast 10000: strona usuwa wpis formularzem z tokenem, a potem wpis z poprawną kwotą
+    w tym samym okresie przechodzi. Obniżenie dla 10000 x 5,75 % x 10 / 360 = 15,97 zł, czyli 16 zł."""
+
+    def zapisz(zobowiazanie: str) -> Any:
+        return klient.post(
+            _AKCJA_OBNIZENIE,
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": _token(klient, _AKCJA_OBNIZENIE),
+                "okres_vat": "2027-01",
+                "zobowiazanie": zobowiazanie,
+                "w_calosci_z_rachunku_vat": "tak",
+                "data_zaplaty": "2027-02-15",
+                "stopa_procent": "5,75",
+                "zrodlo_stopy": "komunikat NBP z dnia wpisu, test",
+            },
+            follow_redirects=False,
+        )
+
+    assert zapisz("100000").status_code == 303
+    [(wpis_id,)] = wiersze(ustawienia, "SELECT id FROM obnizenie_zobowiazania_vat")
+
+    zla_strona = klient.get("/skrzynka")
+    assert f'name="obnizenie_id" value="{wpis_id}"' in zla_strona.text
+    usun = klient.post(
+        _AKCJA_USUN_OBNIZENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token_formularza(zla_strona.text, _AKCJA_USUN_OBNIZENIE),
+            "obnizenie_id": str(wpis_id),
+        },
+        follow_redirects=False,
+    )
+    assert usun.status_code == 303
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
+
+    assert zapisz("10000").status_code == 303
+    assert wiersze(
+        ustawienia, "SELECT okres, termin, dni, CAST(obnizenie AS REAL) FROM obnizenie_zobowiazania_vat"
+    ) == [("2027-01", "2027-02-25", 10, 16.0)]
+
+
+@pokrywa_mutacje("usun_obnizenie_zobowiazania_vat")
+def test_usuniecie_obnizenia_zlym_id_to_400(klient, csrf_sesji, ustawienia: Any) -> None:
+    odp = klient.post(
+        _AKCJA_USUN_OBNIZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": "nieistotny", "obnizenie_id": "x"},
+        follow_redirects=False,
+    )
+    assert odp.status_code == 400

@@ -171,7 +171,12 @@ def test_jdg_brak_klucza_ktorego_modul_nie_czyta_daje_niekompletne(
     assert "brak modułu" not in pozycja.zdanie
     assert "podatki gotowosc --na-dzien 2027-02-01" in pozycja.naprawa
 
-    assert skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026) == ()
+    # Spółka nie dostaje klucza osoby fizycznej. Jej własne braki na 2027 (CIT, FP, FS) to osobne pozycje,
+    # pilnowane w `test_braki_cit_ida_do_spolki_a_nie_do_jdg`.
+    assert all(
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG not in p.zdanie
+        for p in skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026)
+    )
 
 
 @pytest.mark.parametrize(
@@ -210,7 +215,11 @@ def test_pit_i_zdrowotna_wchodza_tylko_do_pozycji_osoby_fizycznej(
     assert "brak modułu" not in pozycja.zdanie
     assert "podatki gotowosc --na-dzien 2027-02-01" in pozycja.naprawa
 
-    assert skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026) == ()
+    # Spółka nie dostaje klucza osoby fizycznej. Jej własne braki na 2027 (CIT, FP, FS) to osobne pozycje,
+    # pilnowane w `test_braki_cit_ida_do_spolki_a_nie_do_jdg`.
+    assert all(
+        klucz not in p.zdanie for p in skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026)
+    )
     assert zwolnienie_vat.limit_roku(2027) == Decimal("240000.00")
 
 

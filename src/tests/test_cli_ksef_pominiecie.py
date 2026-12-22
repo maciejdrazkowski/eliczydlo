@@ -140,7 +140,8 @@ def test_ksiegowanie_pominietej_konczy_sie_bledem_a_nie_tracebackiem(repo, capsy
     capsys.readouterr()
 
     kod = _uruchom(
-        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES
+        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES,
+        "--kolumna", "15", "--odliczenie", "pelne",
     )
     wyjscie = capsys.readouterr().out
     assert kod == 1

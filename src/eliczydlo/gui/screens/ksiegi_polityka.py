@@ -321,6 +321,7 @@ class EkranPolityka(QWidget):
                 ("Rachunek przepływów", wiersz.rachunek_przeplywow),
                 ("Próg istotności RMK", wiersz.prog_rmk),
                 ("Konto emerytalne", wiersz.konto_emerytalne),
+                ("Metody wyceny", wiersz.metoda_wyceny),
                 ("Uproszczenia", "; ".join(wiersz.uproszczenia)),
             )
         )

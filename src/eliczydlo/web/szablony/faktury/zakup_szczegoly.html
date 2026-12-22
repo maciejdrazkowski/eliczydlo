@@ -48,11 +48,11 @@
     <input type="hidden" name="token_operacji" value="{{ token_zaksieguj }}">
     <label for="miesiac">Miesiąc księgi (RRRR-MM)</label>
     <input type="month" id="miesiac" name="miesiac" value="{{ f.miesiac }}" required>
-    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, regula.kolumna if regula else "15") }}
+    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, regula.kolumna if regula else "") }}
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, regula.odliczenie if regula else "") }}
     <label for="proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
     <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,86"{% if regula and regula.proporcja %} value="{{ regula.proporcja }}"{% endif %}>
-    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "nie") }}
+    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "") }}
     {{ wybor_segmentow("przyczyna_korekty", "Przyczyna korekty zakupu z KSeF (tylko korekta: KOR, KOR_ZAL, KOR_ROZ)", przyczyny_korekty, "", False) }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
     <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Wartość samochodu i część objętą limitem wpisz razem z VAT nieodliczonym (art. 23 ust. 5a). Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>

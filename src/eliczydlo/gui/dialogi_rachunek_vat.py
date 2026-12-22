@@ -13,6 +13,7 @@ from typing import cast
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -38,6 +40,7 @@ _POL_LISTA_OBNIZEN = "rachunek_vat_obnizenia_lista"
 _POL_WNIOSEK = "rachunek_vat_wniosek_dodaj"
 _POL_POSTANOWIENIE = "rachunek_vat_postanowienie"
 _POL_OBNIZENIE = "rachunek_vat_obnizenie_dodaj"
+_POL_USUN_OBNIZENIE = "rachunek_vat_obnizenie_usun"
 
 _KOLUMNY_WNIOSKOW = (
     "Wniosek",
@@ -169,6 +172,9 @@ class DialogObnizenie(QDialog):
         self._zrodlo = QLineEdit()
         self._zrodlo.setObjectName("rachunek_vat_obnizenie_zrodlo")
         self._zrodlo.setPlaceholderText("komunikat NBP z datą")
+        # Obniżenie przysługuje tylko przy całej zapłacie z rachunku VAT, więc program pyta, a nie zakłada.
+        self._w_calosci = QCheckBox("Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)")
+        self._w_calosci.setObjectName("rachunek_vat_obnizenie_w_calosci")
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(_wiersz("Okres:", self._okres))
@@ -176,6 +182,7 @@ class DialogObnizenie(QDialog):
         uklad.addLayout(_wiersz("Data zapłaty:", self._data_zaplaty))
         uklad.addLayout(_wiersz("Stopa referencyjna NBP, %:", self._stopa))
         uklad.addLayout(_wiersz("Źródło stopy:", self._zrodlo))
+        uklad.addWidget(self._w_calosci)
         uklad.addWidget(_przyciski(self))
 
     def wartosci(self) -> dict[str, object]:
@@ -186,6 +193,7 @@ class DialogObnizenie(QDialog):
             "data_zaplaty": self._data_zaplaty.text().strip(),
             "stopa_procent": self._stopa.text().strip(),
             "zrodlo_stopy": self._zrodlo.text().strip(),
+            "w_calosci_z_rachunku_vat": self._w_calosci.isChecked(),
         }
 
 
@@ -205,6 +213,7 @@ class DialogRachunekVat(QDialog):
         self._wnioski = self._tabela("rachunek_vat_wnioski_tabela", _KOLUMNY_WNIOSKOW)
         self._wnioski.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
         self._obnizenia = self._tabela("rachunek_vat_obnizenia_tabela", _KOLUMNY_OBNIZEN)
+        self._obnizenia.itemSelectionChanged.connect(self._zaznaczenie_obnizenia_zmienione)
 
         self._przycisk_wniosek = QPushButton("Dodaj wniosek…")
         self._przycisk_wniosek.setObjectName("rachunek_vat_przycisk_wniosek")
@@ -216,6 +225,10 @@ class DialogRachunekVat(QDialog):
         self._przycisk_wniosek.clicked.connect(self._dodaj_wniosek)
         self._przycisk_postanowienie.clicked.connect(self._zapisz_postanowienie)
         self._przycisk_obnizenie.clicked.connect(self._dodaj_obnizenie)
+        self._przycisk_usun_obnizenie = QPushButton("Usuń wpis obniżenia…")
+        self._przycisk_usun_obnizenie.setObjectName("rachunek_vat_przycisk_usun_obnizenie")
+        self._przycisk_usun_obnizenie.setEnabled(False)
+        self._przycisk_usun_obnizenie.clicked.connect(self._usun_obnizenie)
 
         self._komunikat = QLabel("")
         self._komunikat.setObjectName("rachunek_vat_komunikat")
@@ -225,6 +238,7 @@ class DialogRachunekVat(QDialog):
         przyciski.addWidget(self._przycisk_wniosek)
         przyciski.addWidget(self._przycisk_postanowienie)
         przyciski.addWidget(self._przycisk_obnizenie)
+        przyciski.addWidget(self._przycisk_usun_obnizenie)
         przyciski.addStretch(1)
 
         uklad = QVBoxLayout(self)
@@ -294,7 +308,7 @@ class DialogRachunekVat(QDialog):
         self._obnizenia.setRowCount(len(obnizenia))
         for indeks, o in enumerate(obnizenia):
             wartosci = (
-                o.okres,
+                o.okres if not o.nieaktualne else f"{o.okres} (do przeliczenia: P_51 {o.p_51_deklaracji} zł)",
                 str(o.zobowiazanie),
                 o.data_zaplaty.isoformat(),
                 o.termin.isoformat(),
@@ -304,7 +318,10 @@ class DialogRachunekVat(QDialog):
                 str(o.obnizenie),
             )
             for kolumna, tekst in enumerate(wartosci):
-                self._obnizenia.setItem(indeks, kolumna, QTableWidgetItem(tekst))
+                pozycja = QTableWidgetItem(tekst)
+                if kolumna == 0:
+                    pozycja.setData(Qt.ItemDataRole.UserRole, o.id)
+                self._obnizenia.setItem(indeks, kolumna, pozycja)
 
     def _zaznaczenie(self) -> tuple[int, bool] | None:
         pozycja = self._wnioski.item(self._wnioski.currentRow(), 0)
@@ -315,6 +332,15 @@ class DialogRachunekVat(QDialog):
     def _zaznaczenie_zmienione(self) -> None:
         zaznaczenie = self._zaznaczenie()
         self._przycisk_postanowienie.setEnabled(zaznaczenie is not None and zaznaczenie[1])
+
+    def _zaznaczone_obnizenie(self) -> int | None:
+        pozycja = self._obnizenia.item(self._obnizenia.currentRow(), 0)
+        if pozycja is None:
+            return None
+        return cast("int", pozycja.data(Qt.ItemDataRole.UserRole))
+
+    def _zaznaczenie_obnizenia_zmienione(self) -> None:
+        self._przycisk_usun_obnizenie.setEnabled(self._zaznaczone_obnizenie() is not None)
 
     # --- zapisy ---------------------------------------------------------
 
@@ -361,10 +387,36 @@ class DialogRachunekVat(QDialog):
             **dialog.wartosci(),
         )
 
+    def _usun_obnizenie(self) -> None:
+        id_wpisu = self._zaznaczone_obnizenie()
+        if id_wpisu is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie wpisu obniżenia",
+            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK_V7M z P_67 trzeba wygenerować ponownie.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_OBNIZENIE,
+            polecenia.usun_obnizenie_zobowiazania_vat,
+            opis="Usunięcie wpisu obniżenia z rachunku VAT",
+            obnizenie_id=id_wpisu,
+        )
+
     # --- odpowiedzi -----------------------------------------------------
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_LISTA_WNIOSKOW, _POL_LISTA_OBNIZEN, _POL_WNIOSEK, _POL_POSTANOWIENIE, _POL_OBNIZENIE):
+        if id_polecenia not in (
+            _POL_LISTA_WNIOSKOW,
+            _POL_LISTA_OBNIZEN,
+            _POL_WNIOSEK,
+            _POL_POSTANOWIENIE,
+            _POL_OBNIZENIE,
+            _POL_USUN_OBNIZENIE,
+        ):
             return
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -378,6 +430,7 @@ class DialogRachunekVat(QDialog):
             _POL_WNIOSEK: f"Zapisano wniosek nr {wynik}.",
             _POL_POSTANOWIENIE: "Zapisano postanowienie.",
             _POL_OBNIZENIE: f"Zapisano zapłatę z rachunku VAT nr {wynik}.",
+            _POL_USUN_OBNIZENIE: "Usunięto wpis obniżenia.",
         }[str(id_polecenia)]
         self._komunikat.setText(komunikat)
         self.odswiez()

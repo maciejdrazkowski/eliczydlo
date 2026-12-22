@@ -132,6 +132,8 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
 )
 #: Wartość pierwszej pozycji „— wybierz —” w zaksięgowaniu zakupu. Nie jest ani prawem, ani „z przepisu” (`None`).
 _BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
+#: Wartość pierwszej pozycji „— wybierz —” w kolumnie kosztu zakupu. Program nie wybiera kolumny za człowieka.
+_BEZ_WYBORU_KOLUMNA = "bez-wyboru"
 
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
@@ -211,6 +213,8 @@ class RaportPullDialog(QDialog):
 
         uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
         uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
+        uklad.addWidget(QLabel(f"Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}"))
+        uklad.addWidget(QLabel(f"Naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}"))
 
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikPull` od (usunięty stamtąd `print` w
@@ -229,7 +233,7 @@ class RaportPullDialog(QDialog):
             etykieta_zbiorcze.setWordWrap(True)
             uklad.addWidget(etykieta_zbiorcze)
 
-        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru:
+        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.skrot_niezgodny or wynik.naprawione:
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
             for nr in wynik.nowe:
@@ -238,6 +242,10 @@ class RaportPullDialog(QDialog):
                 lista.addItem(f"KWARANTANNA {nr}")
             for opis in wynik.konflikty_rejestru:
                 lista.addItem(f"KONFLIKT    {opis}")
+            for nr in wynik.naprawione:
+                lista.addItem(f"NAPRAWIONA  {nr}")
+            for opis in wynik.skrot_niezgodny:
+                lista.addItem(f"SKRÓT       {opis}")
             uklad.addWidget(lista)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
@@ -260,9 +268,10 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_miesiac.setToolTip("Format RRRR-MM — miesiąc księgi, do którego trafi wpis.")
 
         self._combo_kolumna = QComboBox()
+        # Start bez wyboru: kolumna KPiR to decyzja księgowa, bez niej Zaksięguj jest zablokowane.
+        self._combo_kolumna.addItem("— wybierz —", _BEZ_WYBORU_KOLUMNA)
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._combo_kolumna.addItem(etykieta, kod)
-        self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
 
         self._combo_odliczenie = QComboBox()
         # Start bez wyboru: prawo do odliczenia zmienia księgę, więc bez decyzji Zaksięguj jest zablokowane.
@@ -346,6 +355,7 @@ class ZaksiegujZakupDialog(QDialog):
         przycisk_zaksieguj.setProperty("rola", "glowny")
         self._przycisk_zaksieguj = przycisk_zaksieguj
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
         self._odliczenie_zmienione(0)
         przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         przyciski.accepted.connect(self.accept)
@@ -363,7 +373,10 @@ class ZaksiegujZakupDialog(QDialog):
 
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
-        self._przycisk_zaksieguj.setEnabled(self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA)
+        self._przycisk_zaksieguj.setEnabled(
+            self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+            and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+        )
 
     def _leasing_zmienione(self, zaznaczone: bool) -> None:
         for pole in (self._pole_leasing_wartosc, self._combo_leasing_kategoria, self._pole_leasing_czesc):
@@ -437,11 +450,12 @@ class RegulaZakupuDialog(QDialog):
         self._pole_nip.setPlaceholderText("np. 1234567890")
 
         self._combo_kolumna = QComboBox()
+        self._combo_kolumna.addItem("— wybierz —", _BEZ_WYBORU_KOLUMNA)
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._combo_kolumna.addItem(etykieta, kod)
-        self._combo_kolumna.setCurrentIndex(3)
 
         self._combo_odliczenie = QComboBox()
+        self._combo_odliczenie.addItem("— wybierz —", _BEZ_WYBORU_ODLICZENIA)
         for kod, etykieta in _ODLICZENIA:
             self._combo_odliczenie.addItem(etykieta, kod)
 
@@ -449,6 +463,7 @@ class RegulaZakupuDialog(QDialog):
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
 
         self._checkbox_srodek_trwaly = QCheckBox("Reguła podpowiada środek trwały")
 
@@ -490,7 +505,12 @@ class RegulaZakupuDialog(QDialog):
 
     def _kompletnosc(self, *_a: object) -> None:
         nip = self._pole_nip.text().replace(" ", "")
-        self._przycisk_zapisz.setEnabled(nip.isdigit() and len(nip) == 10)
+        self._przycisk_zapisz.setEnabled(
+            nip.isdigit()
+            and len(nip) == 10
+            and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+            and self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+        )
 
     def sprzedawca_nip(self) -> str:
         return self._pole_nip.text().replace(" ", "")
@@ -568,9 +588,11 @@ class PrzypadekOfflineDialog(QDialog):
         for kod, etykieta in _PRZYPADKI_OFFLINE_OKNO:
             self._combo.addItem(etykieta, kod)
         self._data = PoleDatyBezWartosciPoczatkowej(self)
+        self._poczatek = PoleDatyBezWartosciPoczatkowej(self)
         formularz = QFormLayout()
         formularz.addRow("Przypadek:", self._combo)
         formularz.addRow("Data zakończenia przyczyny:", self._data)
+        formularz.addRow("Początek niedostępności (tylko dla niedostępności KSeF):", self._poczatek)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(
@@ -586,6 +608,9 @@ class PrzypadekOfflineDialog(QDialog):
 
     def zakonczono(self) -> date | None:
         return self._data.wartosc()
+
+    def poczatek(self) -> date | None:
+        return self._poczatek.wartosc()
 
 
 class PotwierdzenieZmianySrodowiskaDialog(OknoPotwierdzenia):
@@ -907,11 +932,17 @@ class PrzemieszczenieDialog(QDialog):
             [("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")]
         )
         self._odliczenie = _lista_wyboru(
-            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
+            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie"), ("czesciowe", "Częściowe (proporcja)")]
         )
+        self._proporcja = QLineEdit()
+        self._proporcja.setPlaceholderText("tylko WNT z częściowym prawem: ułamek 0,6 albo 60%")
         self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("tylko wyłączenie: co to za towar, np. maszyna do naprawy")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("tylko wyłączenie: np. 2 szt.")
         formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
         formularz.addRow("Dzień przemieszczenia", self._data)
         formularz.addRow("Kraj UE", self._kraj)
@@ -919,8 +950,11 @@ class PrzemieszczenieDialog(QDialog):
         formularz.addRow("Wartość bez VAT", self._wartosc)
         formularz.addRow("Stawka krajowa (tylko WNT)", self._stawka)
         formularz.addRow("Prawo do odliczenia (tylko WNT)", self._odliczenie)
+        formularz.addRow("Proporcja art. 90 (tylko WNT częściowe)", self._proporcja)
         formularz.addRow("Punkt art. 13 ust. 4 (tylko wyłączenie)", self._punkt)
         formularz.addRow("Data powrotu (tylko wyłączenie)", self._data_powrotu)
+        formularz.addRow("Opis towaru (wyłączenie, wymagany)", self._opis)
+        formularz.addRow("Ilość towaru (wyłączenie, wymagana)", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -941,8 +975,11 @@ class PrzemieszczenieDialog(QDialog):
             "wartosc": self._wartosc.text(),
             "stawka": self._stawka.currentData(),
             "odliczenie": self._odliczenie.currentData(),
+            "proporcja": self._proporcja.text().strip(),
             "punkt": self._punkt.currentData(),
             "data_powrotu": self._data_powrotu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 
@@ -1031,12 +1068,21 @@ class CallOffDialog(QDialog):
         self._data_wprowadzenia.setPlaceholderText("RRRR-MM-DD: wprowadzenie do magazynu (start terminu)")
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("cena nabycia albo koszt wytworzenia bez VAT, w zł")
+        self._adres_magazynu = QLineEdit()
+        self._adres_magazynu.setPlaceholderText("adres magazynu, do którego towar trafia (ewidencja art. 109 ust. 11c)")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("opis towaru wysyłanego do magazynu")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
         formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)
+        formularz.addRow("Adres magazynu", self._adres_magazynu)
+        formularz.addRow("Opis towaru", self._opis)
+        formularz.addRow("Ilość towaru", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -1056,6 +1102,9 @@ class CallOffDialog(QDialog):
             "data_wysylki": self._data_wysylki.text().strip(),
             "data_wprowadzenia": self._data_wprowadzenia.text().strip(),
             "wartosc": self._wartosc.text(),
+            "adres_magazynu": self._adres_magazynu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 

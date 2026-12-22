@@ -40,7 +40,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
-from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 
 ROK = 2026
 OKRES = f"{ROK}-01"
@@ -603,7 +603,7 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
         cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
     )
 
-    assert plik in pliki
+    assert plik in pliki.eksport
     tresc_po = plik.read_bytes()
     assert tresc_po != tresc_przed
     assert b"pewne" in tresc_po
@@ -696,16 +696,17 @@ def test_okres_nie_w_formacie_rrrr_mm_odmawia_przed_zapytaniem(qtbot, watek_goto
 
 
 def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o kwotę składki zdrowotnej i
-    przekazuje ją do usługi. Składka 200,00 z przelewu 314,96 daje wpłatę 200,00,
-    a nie cały przelew."""
+    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o rodzaj składki i jej kwotę i przekazuje je do usługi.
+    Przelew 200,00 zł na rachunek składkowy z rodzajem składki zdrowotnej daje wpłatę 200,00 zł."""
     from eliczydlo.gui.screens import bank as ekran_bank
     from eliczydlo.podatki import wplaty
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        # Zatwierdzenie odmawia rachunku bez waluty PLN (bank.propozycja_waluta): przelew jest z rachunku w złotych.
+        _rachunek_wlasny(conn, "PL0", "PLN")
         _dodaj_pozycje(
             conn,
-            kwota=Decimal("-314.96"),
+            kwota=Decimal("-200.00"),
             opis="ZUS składki za 11.2026",
             kontrahent_rachunek=NRS_CYFRY,
             data_waluty=f"{OKRES}-15",
@@ -716,6 +717,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
 
     def _wypelnij_i_zaakceptuj(self) -> QDialog.DialogCode:
         self._okres.setText("2026-11")
+        self._rodzaj.setCurrentText("skladka_zdrowotna")
         self._kwota_zdrowotnej.setText("200,00")
         return QDialog.DialogCode.Accepted
 
@@ -753,6 +755,7 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
     from eliczydlo.uslugi import bank as uslugi_bank
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        _rachunek_wlasny(conn, "PL0", "PLN")
         pozycja_id = _dodaj_pozycje(
             conn,
             kwota=Decimal("-1073.00"),
