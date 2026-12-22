@@ -901,11 +901,6 @@ class _ZbiorOsoby:
     roczna: kedu.RocznaSkladkaWlasciciela | None = None
     #: III.E: forma i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
     zdrowotna_e: kedu_platnika.ZdrowotnaWlascicielaRca | None = None
-    #: Części składek z budżetu państwa za wakacje składkowe (art. 16 ust. 4a): E, R, chorobowa, wypadkowa.
-    budzet_emerytalne: Decimal = _ZERO
-    budzet_rentowe: Decimal = _ZERO
-    budzet_chorobowe: Decimal = _ZERO
-    budzet_wypadkowe: Decimal = _ZERO
 
 
 def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
@@ -1047,6 +1042,12 @@ def _platnik_jdg(
     wynik, podstawa, przychod = _zdrowotna_wlasciciela(
         conn, okres, minimalna, cfg.data_rozpoczecia
     )
+    if tryb.budzet_suma != 0:
+        raise NieprawidloweDaneError(
+            f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "
+            "Blok właściciela w RCA płatnika nie ma kolumny budżetu, więc program "
+            "nie zbuduje tego zestawienia.", kod="zus.dra_kedu"
+        )
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
     )
@@ -1059,18 +1060,12 @@ def _platnik_jdg(
         podstawa_er=tryb.podstawa,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
-        # Wakacje składkowe: część należną z budżetu (art. 16 ust. 4a) nie płaci właściciel, więc bloki ubezpieczonego
-        # (p7–p10) nioszą resztę, a budżet idzie do p15–p18 i do kolumny budżetu DRA.
-        emerytalne_ub=tryb.emerytalne - tryb.budzet_emerytalne,
-        rentowe_ub=tryb.rentowe - tryb.budzet_rentowe,
-        chorobowe_ub=tryb.chorobowe - tryb.budzet_chorobowe,
+        emerytalne_ub=tryb.emerytalne,
+        rentowe_ub=tryb.rentowe,
+        chorobowe_ub=tryb.chorobowe,
         # Wypadkową właściciela finansuje sam (art. 16 ust. 4 pkt 1 u.s.u.s.), więc idzie do
         # III.B p10 i IV.23, a nie do p14 (płatnik) jak wypadkowa pracownika.
-        wypadkowe_ub=tryb.wypadkowe - tryb.budzet_wypadkowe,
-        budzet_emerytalne=tryb.budzet_emerytalne,
-        budzet_rentowe=tryb.budzet_rentowe,
-        budzet_chorobowe=tryb.budzet_chorobowe,
-        budzet_wypadkowe=tryb.budzet_wypadkowe,
+        wypadkowe_ub=tryb.wypadkowe,
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
         zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
@@ -1413,10 +1408,6 @@ def _dane_platnika(
             zdrowotna=z.zdrowotna,
             roczna=z.roczna,
             zdrowotna_e=z.zdrowotna_e,
-            budzet_emerytalne=z.budzet_emerytalne,
-            budzet_rentowe=z.budzet_rentowe,
-            budzet_chorobowe=z.budzet_chorobowe,
-            budzet_wypadkowe=z.budzet_wypadkowe,
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
