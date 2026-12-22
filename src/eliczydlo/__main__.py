@@ -3895,6 +3895,8 @@ def _polecenie_podatki_vat_kasowy_cofnij(args: argparse.Namespace) -> int:
     conn.close()
     print(f"Usunięto zapłatę {zaplata.kwota_brutto} zł z {zaplata.data_zaplaty} za fakturę {zaplata.numer_faktury}.")
     print(f"Jeśli JPK_V7 za {zaplata.data_zaplaty[:7]} był już złożony, wygeneruj i wyślij korektę.")
+    if zaplata.uwaga:
+        print(zaplata.uwaga)
     return 0
 
 

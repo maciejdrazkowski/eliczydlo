@@ -25,7 +25,7 @@ from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import pkpir, v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import vat_rr as dom
-from eliczydlo.uslugi import kontrahenci, vat_rr
+from eliczydlo.uslugi import kontrahenci, vat_kasowy, vat_rr
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
@@ -384,6 +384,21 @@ def test_gotowka_wpisana_osobno_na_fakture_rr_odmawia_i_zaplata_rr_zapisuje_ja_r
 
     zapisane = conn.execute("SELECT kwota FROM zaplata_bez_rachunku").fetchall()
     assert [Decimal(kwota) for (kwota,) in zapisane] == [Decimal("10700")]
+
+
+def test_gotowki_z_zaplaty_rr_nie_cofa_sie_osobno(cfg, conn):
+    """Zapłata RR gotówką 10 700 zł zapisuje też zwrot w rejestrze VAT albo w KPiR. Cofnięcie samej gotówki zostawiłoby
+    fakturę zapłaconą bez zapłaty, której nie da się wpisać ponownie, więc program odmawia, a wiersz zostaje."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+    (zaplata_id,) = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), rodzaj="bez_rachunku", zaplata_id=zaplata_id)
+
+    assert blad.value.kod == "podatki.vat_kasowy_zaplata_rr"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
 def test_rolnik_wskazany_w_ksef_blokuje_wystawienie_poza_ksef(cfg, conn):

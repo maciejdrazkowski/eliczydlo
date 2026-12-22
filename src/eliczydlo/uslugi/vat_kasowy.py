@@ -7,18 +7,20 @@ kasowej nabywcy (`zaplac_zakup`). Zapłaty z dopasowanego wyciągu czyta `podatk
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi.wejscie import operacja
@@ -209,6 +211,8 @@ class ZaplataReczna:
     numer_faktury: str
     data_zaplaty: str
     kwota_brutto: Decimal
+    #: Po cofnięciu: co człowiek ma jeszcze sprawdzić w KPiR. Pusta, gdy nic.
+    uwaga: str = ""
 
 
 def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
@@ -239,12 +243,45 @@ def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
             "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
             kod="podatki.vat_kasowy_miesiac_zamkniety",
         )
+    if conn.execute(
+        "SELECT 1 FROM faktura_rr WHERE faktura_zakupu_id = ? LIMIT 1", (zaplata.faktura_id,)
+    ).fetchone():
+        raise NieprawidloweDaneError(
+            f"Zapłata z {zaplata.data_zaplaty} za {zaplata.numer_faktury} to zapłata faktury VAT RR. Jej zapis rozstrzygnął "
+            "też zwrot podatku w rejestrze VAT i w KPiR, więc samej gotówki program nie cofa.",
+            kod="podatki.vat_kasowy_zaplata_rr",
+        )
     if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
         raise NieprawidloweDaneError(
             f"Zakup {zaplata.numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "
             f"z {zaplata.data_zaplaty} nie cofa; najpierw wystornuj dekret.",
             kod="podatki.vat_kasowy_zaplata_w_ksiegach",
         )
+
+
+def _uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, zaplata: ZaplataReczna) -> str:
+    """Zapłata gotówką za transakcję ponad próg zmniejsza koszt w miesiącu zapłaty (art. 22p ust. 2 ustawy o PIT).
+    Tę korektę człowiek wpisuje w KPiR sam, więc po cofnięciu zapłaty sam ją też wycofuje. Zakup bez wpisu KPiR
+    nie ma czego korygować. Bez kursu nie wiadomo, czy próg przekroczono, więc uwaga zostaje."""
+    if not conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (zaplata.faktura_id,)
+    ).fetchone():
+        return ""
+    (wystawiona,) = conn.execute(
+        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (zaplata.faktura_id,)
+    ).fetchone()
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, zaplata.faktura_id)
+    except BankError:
+        pass
+    else:
+        prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.fromisoformat(wystawiona))
+        if brutto_pln <= prog:
+            return ""
+    return (
+        f"Jeśli w KPiR za {zaplata.data_zaplaty[:7]} jest wpisana korekta kosztu od tej zapłaty (art. 22p ust. 2 ustawy "
+        "o PIT), wycofaj ją: program nie zmienia jej sam."
+    )
 
 
 def cofnij_zaplate(
@@ -261,6 +298,7 @@ def cofnij_zaplate(
             )
         if rodzaj == "bez_rachunku":
             _sprawdz_mozna_cofnac_zaplate_bez_rachunku(cfg, conn, zaplata)
+            zaplata = replace(zaplata, uwaga=_uwaga_o_korekcie_kosztu(conn, zaplata))
         conn.execute(f"DELETE FROM {_TABELE[rodzaj][0]} WHERE id = ?", (zaplata_id,))
         dziennik.zapisz(
             conn,

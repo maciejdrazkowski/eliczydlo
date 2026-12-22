@@ -397,6 +397,7 @@ def cofnij_zaplate_kasowa(
             return {
                 "wynik": f"Usunięto zapłatę {usunieta.kwota_brutto} zł z {usunieta.data_zaplaty} za fakturę "
                 f"{usunieta.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+                + (f" {usunieta.uwaga}" if usunieta.uwaga else "")
             }
 
         wynik, stan = operacje.jednorazowo(

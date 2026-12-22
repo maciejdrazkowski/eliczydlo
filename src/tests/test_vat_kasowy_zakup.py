@@ -186,6 +186,29 @@ def test_cofniecie_zaplaty_gotowka_zakupu_w_kpir_przechodzi_i_zdejmuje_odliczeni
     assert vat_kasowy.zakupy_okresu(conn, "2027-05") == []
 
 
+@pytest.mark.parametrize(
+    ("netto", "vat", "z_uwaga"),
+    [("20000.00", "4600.00", True), ("10000.00", "2300.00", False)],
+)
+def test_cofniecie_gotowki_przypomina_o_korekcie_kosztu_tylko_ponad_prog(conn, cfg, netto, vat, z_uwaga):
+    """Próg 15 000 zł: gotówka za 24 600,00 zł brutto wymagała korekty kosztu w KPiR, więc po cofnięciu człowiek ma ją
+    wycofać. Przy 12 300,00 zł korekty nie było i program o niej nie mówi."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto=netto, vat=vat, data="2027-03-15", przyjecie_ksef="2027-03-15")
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-03', '2027-03-15', 'Faktura zakupu', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    )
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+
+    usunieta = polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+    )
+
+    assert ("KPiR za 2027-05" in usunieta.uwaga and "art. 22p" in usunieta.uwaga) is z_uwaga
+    assert bool(usunieta.uwaga) is z_uwaga
+
+
 def test_cofniecie_zaplaty_gotowka_odmawia_w_zamknietym_miesiacu(conn, cfg):
     """C158#5: zapłata z zamkniętego miesiąca nie wraca po cichu. Miesiąc 2027-05 zamknięty: odmowa, wiersz zostaje."""
     faktura_id = _zakup_kasowy(conn)
