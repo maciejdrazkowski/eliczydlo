@@ -5186,6 +5186,7 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
             data=args.data,
             wartosc=args.wartosc,
             pozyczkodawca=args.pozyczkodawca,
+            dzisiaj=date.today(),
             kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zapisz"),
         )
     except BladProgramuError as blad:

@@ -116,11 +116,13 @@ def zapisz(
     data: date,
     wartosc: str,
     pozyczkodawca: str | None = None,
+    dzisiaj: date,
     kontekst: Kontekst,
 ) -> Czynnosc:
     """Wpisuje czynność i zwraca ją z podatkiem policzonym na dzień czynności. Odmowa przed
-    zapisem, gdy brakuje danej, której przepis wymaga, albo gdy przepis tej czynności nie
-    obejmuje tego programu."""
+    zapisem, gdy brakuje danej, której przepis wymaga, gdy przepis tej czynności nie
+    obejmuje tego programu, albo gdy data czynności jest po `dzisiaj` (wywołujący podaje dzień
+    swojego zegara, usługa nie czyta zegara)."""
     _wymagaj_kpir(cfg)
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
@@ -135,6 +137,13 @@ def zapisz(
         )
     _wymagaj_pozyczkodawcy(rodzaj, pozyczkodawca)
     _wymagaj_spolki_dla_wspolnika(cfg, pozyczkodawca)
+    if data > dzisiaj:
+        raise NieprawidloweDaneError(
+            f"Data czynności {data:%d.%m.%Y} jest po dniu dzisiejszym ({dzisiaj:%d.%m.%Y}). "
+            "Program nie wpisuje czynności z przyszłości, bo PCC i termin zapłaty liczy się od dnia "
+            "czynności. Popraw datę na dzień, który już nastąpił.",
+            kod="czynnosc.data_z_przyszlosci",
+        )
     wartosc_grosze = int(kwota * 100)
     podatek = pcc.podatek_od_czynnosci(rodzaj, wartosc_grosze, data, pozyczkodawca)
 

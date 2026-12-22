@@ -29,6 +29,10 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
+#: „Dzisiaj” dla zapisów w tym pliku: po wszystkich datach czynności z 2027 r., więc daty testów zostają.
+#: Odmowę daty z przyszłości sprawdzają osobne testy z dniem 22.12.2026.
+DZISIAJ = date(2027, 12, 31)
+
 _START = date(2026, 7, 14)
 
 
@@ -75,6 +79,7 @@ def _zapisz(cfg, conn, *, rodzaj: str, data: date, wartosc: str, pozyczkodawca: 
         data=data,
         wartosc=wartosc,
         pozyczkodawca=pozyczkodawca,
+        dzisiaj=DZISIAJ,
         kontekst=kontekst_testowy("czynności cywilnoprawne"),
     )
 
@@ -379,6 +384,42 @@ def test_nieznany_rodzaj_to_odmowa(jdg):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, rodzaj="darowizna", data=date(2027, 3, 10), wartosc="3500")
     assert blad.value.kod == "czynnosc.nieznany_rodzaj"
+
+
+def test_data_z_przyszlosci_jest_odmawiana_przed_zapisem(jdg):
+    """Dziś 22.12.2026, czynność 23.12.2026: odmowa, zero wierszy i zero wpisów w dzienniku."""
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_czynnosci.zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+            data=date(2026, 12, 23),
+            wartosc="3500",
+            dzisiaj=date(2026, 12, 22),
+            kontekst=kontekst_testowy("czynności cywilnoprawne"),
+        )
+    assert blad.value.kod == "czynnosc.data_z_przyszlosci"
+    assert _liczba(conn) == 0
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA] == []
+
+
+def test_czynnosc_z_dzisiejszym_dniem_przechodzi_z_terminem(jdg):
+    """Dziś 22.12.2026, zakup 3 500 zł tego dnia: PCC 2 % z 3 500 = 70 zł, zapłata 14 dni od 22.12.2026,
+    czyli 05.01.2027 (wtorek, dzień roboczy, bez przesunięcia)."""
+    cfg, conn = jdg
+    czynnosc = uslugi_czynnosci.zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+        data=date(2026, 12, 22),
+        wartosc="3500",
+        dzisiaj=date(2026, 12, 22),
+        kontekst=kontekst_testowy("czynności cywilnoprawne"),
+    )
+    assert _liczba(conn) == 1
+    assert czynnosc.podatek_zl == 70
+    assert czynnosc.termin == date(2027, 1, 5)
 
 
 def test_spolka_z_oo_nie_wpisuje_czynnosci_jdg(spolka):
