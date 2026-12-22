@@ -787,23 +787,23 @@ def _mock_handler_init_status(kod_http: int, cialo: dict | None, tekst: str | No
 
 
 @pytest.mark.parametrize(
-    ("kod_http", "cialo", "tekst", "zamknieta", "kod_bledu"),
+    ("kod_http", "cialo", "tekst", "zamknieta", "kod_bledu", "wiersz_odrzucenia", "fragment"),
     [
-        # Jawna odmowa z kodem bramki (4xx, JSON z Code): decyzja, próba zamknięta.
-        (400, {"Code": 20001, "Message": "Metadane odrzucone"}, None, True, "jpk.bramka.odrzucenie"),
-        # 5xx z JSON-em i kodem: awaria serwera, nie decyzja o dokumencie, próba otwarta.
-        (503, {"Code": 50301, "Message": "Przeci\u0105\u017cenie"}, None, False, "jpk.bramka"),
-        # 5xx bez JSON-a: nie decyzja, próba otwarta.
-        (500, None, "Internal error", False, "jpk.bramka"),
+        # Jawna odmowa z kodem bramki (4xx, JSON z Code): decyzja, próba zamknięta z wierszem 'odrzucone'.
+        (400, {"Code": 20001, "Message": "Metadane odrzucone"}, None, True, "jpk.bramka.odrzucenie", True, "Metadane odrzucone"),
+        # 5xx z JSON-em i kodem przed FinishUpload: deklaracja nie doszła do domknięcia, próba zamknięta bez wiersza.
+        (503, {"Code": 50301, "Message": "Przeci\u0105\u017cenie"}, None, True, "jpk.bramka.nie_zgloszono", False, "InitUpload"),
+        # 5xx bez JSON-a przed FinishUpload: jak wyżej, bez wiersza rejestru.
+        (500, None, "Internal error", True, "jpk.bramka.nie_zgloszono", False, "InitUpload"),
     ],
-    ids=["4xx-z-kodem-zamyka", "5xx-z-kodem-otwiera", "5xx-bez-json-otwiera"],
+    ids=["4xx-z-kodem-odrzuca", "5xx-z-kodem-nie-zgloszono", "5xx-bez-json-nie-zgloszono"],
 )
 def test_odpowiedz_bramki_rozstrzyga_probe_wedlug_decyzji(
-    tmp_path, conn, kontekst, kod_http, cialo, tekst, zamknieta, kod_bledu
+    tmp_path, conn, kontekst, kod_http, cialo, tekst, zamknieta, kod_bledu, wiersz_odrzucenia, fragment
 ):
-    """Tylko jawna odmowa bramki (4xx z kodem) zamyka próbę jako odrzuconą i
-    zapisuje treść odpowiedzi. 5xx i odpowiedź bez JSON-a zostawiają próbę otwartą,
-    bo deklaracja mogła dojść."""
+    """Jawna odmowa bramki (4xx z kodem) zamyka próbę jako odrzuconą i dokłada wiersz rejestru.
+    Błąd InitUpload przed FinishUpload (5xx, odpowiedź bez JSON-a) też zamyka próbę, bo deklaracja
+    nie została zgłoszona, ale bez wiersza 'odrzucone': to nie była decyzja urzędu (C033#4)."""
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
 
@@ -814,15 +814,12 @@ def test_odpowiedz_bramki_rozstrzyga_probe_wedlug_decyzji(
     assert blad.value.kod == kod_bledu
     proby = _proby(conn)
     assert len(proby) == 1
-    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == (1 if zamknieta else 0)
-    if zamknieta:
-        assert proby[0]["zakonczono_ts"] is not None
-        assert proby[0]["wynik"] == "odrzucone"
-        assert "Metadane odrzucone" in proby[0]["szczegoly"]
-        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
-    else:
-        assert proby[0]["zakonczono_ts"] is None
-        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is not None
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == (1 if wiersz_odrzucenia else 0)
+    assert zamknieta
+    assert proby[0]["zakonczono_ts"] is not None
+    assert proby[0]["wynik"] == "odrzucone"
+    assert fragment in proby[0]["szczegoly"]
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
 
 
 @pytest.mark.parametrize(
@@ -1301,6 +1298,7 @@ def test_wysylka_nie_nadpisuje_istniejacego_upo(tmp_path, conn, kontekst, rodzaj
     ("kod", "zamknieta", "wiersz_odrzucenia"),
     [
         (jpk_bramka.KOD_BRAMKA, False, False),
+        (jpk_bramka.KOD_NIE_ZGLOSZONO, True, False),
         (jpk_bramka.KOD_PROXY_ODMOWA, True, False),
         (jpk_bramka.KOD_ODRZUCENIE, True, True),
     ],

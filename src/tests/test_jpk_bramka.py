@@ -700,3 +700,55 @@ def test_sprawdz_status_zerwane_polaczenie_nie_rozstrzyga_wyniku():
 
     with pytest.raises(TimeoutError, match="czytelnego statusu"):
         bramka.sprawdz_status(_BASE_URL, _REF, client=klient)
+# --- zerwanie przed FinishUpload to nie decyzja (uwaga C033#4) ---
+
+
+def _klient_sekwencji(obsluz_init, obsluz_put, obsluz_finish) -> httpx.Client:
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/Storage/InitUploadSigned":
+            return obsluz_init(request)
+        if request.url.path == "/api/Storage/FinishUpload":
+            return obsluz_finish(request)
+        return obsluz_put(request)
+
+    return httpx.Client(transport=httpx.MockTransport(obsluz))
+
+
+def test_zerwanie_polaczenia_przy_initupload_to_nie_zgloszono(tmp_path):
+    """Laptop bez sieci: ConnectError już na InitUpload. FinishUpload nie doszedł, więc deklaracja
+    nie jest zgłoszona i kod `jpk.bramka.nie_zgloszono` pozwala usłudze zamknąć próbę samej."""
+
+    def zerwane(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection refused", request=request)
+
+    with _klient_sekwencji(zerwane, zerwane, zerwane) as client:
+        with pytest.raises(VatJpkError) as blad:
+            bramka.wyslij(_BASE_URL, _XML_JPK, cfg=_cfg(tmp_path), srodowisko="test", client=client, odstep_pollingu_s=0.0)
+
+    assert blad.value.kod == bramka.KOD_NIE_ZGLOSZONO
+
+
+def test_put_blob_5xx_przed_finishupload_to_nie_zgloszono(tmp_path):
+    atrapa = AtrapaBramki(put=httpx.Response(500, text="magazyn padł"))
+
+    with atrapa.klient() as client:
+        with pytest.raises(VatJpkError) as blad:
+            bramka.wyslij(_BASE_URL, _XML_JPK, cfg=_cfg(tmp_path), srodowisko="test", client=client, odstep_pollingu_s=0.0)
+
+    assert blad.value.kod == bramka.KOD_NIE_ZGLOSZONO
+    assert "Put Blob" in str(blad.value)
+
+
+def test_zerwanie_przy_finishupload_zostaje_niepewne(tmp_path):
+    """FinishUpload to ostatni krok, po którym deklaracja może już dojść do urzędu: zerwanie tam nie
+    jest rozstrzygnięte i wyjątek transportu idzie bez zmiany typu, jak dotąd."""
+
+    def sesja(request: httpx.Request) -> httpx.Response:
+        return _odpowiedz_init()
+
+    def zerwane(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection reset", request=request)
+
+    with _klient_sekwencji(sesja, lambda r: httpx.Response(201), zerwane) as client:
+        with pytest.raises(httpx.ConnectError):
+            bramka.wyslij(_BASE_URL, _XML_JPK, cfg=_cfg(tmp_path), srodowisko="test", client=client, odstep_pollingu_s=0.0)

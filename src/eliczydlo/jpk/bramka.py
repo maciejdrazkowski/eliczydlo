@@ -97,10 +97,14 @@ KOD_PROXY_NIEROZSTRZYGNIETE = "jpk.proxy_nierozstrzygniete"
 #: albo odpowiedź 4xx z kodem bramki na InitUpload/FinishUpload. Bramka odpowiedziała
 #: decyzją, więc `uslugi.jpk` zamyka próbę jako odrzuconą i zapisuje treść odpowiedzi.
 KOD_ODRZUCENIE = "jpk.bramka.odrzucenie"
-#: Każdy inny błąd po stronie bramki (5xx, odpowiedź bez JSON-a, brak wymaganego pola,
-#: rozjazd adresów uploadu, błąd Put Blob, Status bez kodu): nie wiadomo, czy deklaracja
-#: doszła, więc próba zostaje otwarta.
+#: Błąd po stronie bramki, który nie jest decyzją ani odmową przed siecią, po FinishUpload
+#: (Status bez kodu, odpowiedź bez JSON-a na FinishUpload, 5xx): nie wiadomo, czy deklaracja
+#: doszła, więc próba zostaje otwarta. Przed FinishUpload ten sam błąd dostaje `KOD_NIE_ZGLOSZONO`.
 KOD_BRAMKA = "jpk.bramka"
+#: Błąd InitUpload albo Put Blob przed FinishUpload (5xx, odpowiedź bez oczekiwanej treści,
+#: zerwane połączenie, rozjazd adresów uploadu): FinishUpload nie doszedł, więc deklaracja
+#: nie została zgłoszona. `uslugi.jpk` zamyka próbę sama, bez wiersza rejestru złożeń.
+KOD_NIE_ZGLOSZONO = "jpk.bramka.nie_zgloszono"
 #: Duplikat dokumentu, który urząd już przetworzył (InitUpload 170, Status 407 i 411).
 #: Identyczny plik jest w urzędzie, więc to NIE jest odrzucenie deklaracji: próba zostaje
 #: nierozstrzygnięta, a treść urzędu (numer referencyjny oryginału, jeśli podany) idzie do `szczegoly`.
@@ -227,10 +231,20 @@ def wyslij(
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
+        try:
+            numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
+        except VatJpkError as blad:
+            raise _przed_zgloszeniem(blad) from blad
+        except httpx.TransportError as blad:
+            raise _zerwanie_przed_zgloszeniem(blad) from blad
         if po_init_upload is not None:
             po_init_upload(numer_referencyjny)
-        _wyslij_czesci(http, paczka, instrukcje)
+        try:
+            _wyslij_czesci(http, paczka, instrukcje)
+        except VatJpkError as blad:
+            raise _przed_zgloszeniem(blad) from blad
+        except httpx.TransportError as blad:
+            raise _zerwanie_przed_zgloszeniem(blad) from blad
         _zakoncz(http, base_url, numer_referencyjny, instrukcje)
 
         kod, opis, details, upo = _czekaj_na_status(
@@ -248,6 +262,25 @@ def wyslij(
     finally:
         if wlasny_klient:
             http.close()
+
+
+def _przed_zgloszeniem(blad: VatJpkError) -> VatJpkError:
+    """Błąd InitUpload albo Put Blob, zanim sesja została domknięta FinishUpload: deklaracja na pewno
+    nie jest zgłoszona, więc to nie jest niepewny wynik. Decyzja bramki (`KOD_ODRZUCENIE`,
+    `KOD_DUPLIKAT`) i odmowa proxy zostają ze swoim kodem; każdy inny błąd kroku dostaje
+    `KOD_NIE_ZGLOSZONO`."""
+    if blad.kod != KOD_BRAMKA:
+        return blad
+    return VatJpkError(str(blad), kod=KOD_NIE_ZGLOSZONO)
+
+
+def _zerwanie_przed_zgloszeniem(blad: httpx.TransportError) -> VatJpkError:
+    """Zerwane połączenie przy InitUpload albo Put Blob (laptop bez sieci): FinishUpload nie doszedł."""
+    return VatJpkError(
+        f"Połączenie z bramką zerwało się przed domknięciem sesji ({type(blad).__name__}: {blad}). "
+        "Deklaracja nie została zgłoszona: FinishUpload nie doszedł.",
+        kod=KOD_NIE_ZGLOSZONO,
+    )
 
 
 def _init_upload(
@@ -575,8 +608,9 @@ def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str, *, decyzja: bool) -> 
     ciało (Azure Blob zwraca XML błędu).
 
     `decyzja=True` to odpowiedź bramki z kodem i treścią 4xx (jawna odmowa, np.
-    złe metadane): kod `KOD_ODRZUCENIE`, próba zamyka się jako odrzucona. 5xx, odpowiedź
-    bez JSON-a i błędy Put Blob to nie decyzja: `KOD_BRAMKA`, próba zostaje otwarta."""
+    złe metadane): kod `KOD_ODRZUCENIE`, próba zamyka się jako odrzucona. 5xx i odpowiedź
+    bez JSON-a to nie decyzja: `KOD_BRAMKA`, a przed FinishUpload `_przed_zgloszeniem` zamienia go
+    na `KOD_NIE_ZGLOSZONO`."""
     try:
         dane = odpowiedz.json()
     except ValueError:

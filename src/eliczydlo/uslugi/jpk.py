@@ -566,8 +566,9 @@ def _zamknij_probe_po_bledzie(
     tabele: _TabeleWysylki,
 ) -> None:
     """Zapisuje skutek nieudanego żądania do bramki. Ten sam podział kodów dla V7M i V7K:
-    - odmowa proxy przed FinishUpload (`KOD_PROXY_ODMOWA`) i jawne odrzucenie przez bramkę
-      (`KOD_ODRZUCENIE`) zamykają próbę jako odrzuconą;
+    - odmowa proxy przed FinishUpload (`KOD_PROXY_ODMOWA`), błąd InitUpload albo Put Blob przed
+      FinishUpload (`KOD_NIE_ZGLOSZONO`) i jawne odrzucenie przez bramkę (`KOD_ODRZUCENIE`)
+      zamykają próbę jako odrzuconą;
     - tylko jawne odrzucenie dostaje wiersz rejestru złożeń i wpis w dzienniku, bo
       bramka odpowiedziała decyzją;
     - duplikat (`KOD_DUPLIKAT`) zostawia próbę OTWARTĄ: urząd już ma tę deklarację,
@@ -580,7 +581,7 @@ def _zamknij_probe_po_bledzie(
             f"UPDATE {tabele.proba} SET szczegoly = ? WHERE id = ?",
             (f"{nazwa_bledu(blad)}: {blad}", proba_id),
         )
-        if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE):
+        if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_NIE_ZGLOSZONO, jpk_bramka.KOD_ODRZUCENIE):
             conn.execute(
                 f"UPDATE {tabele.proba} SET zakonczono_ts = "
                 "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
@@ -832,8 +833,9 @@ def wyslij_v7m_i_zapisz(
             # `VatJpkError` z kodem `KOD_ODRZUCENIE` jest wprost przeciwny:
             # bramka ODPOWIEDZIAŁA jawną decyzją odmowną, więc próba zamyka
             # się jako odrzucona, a rejestr złożeń dostaje wiersz 'odrzucone'
-            # z treścią odpowiedzi. Każdy inny błąd bramki (5xx, odpowiedź bez
-            # kodu, Put Blob, Status bez decyzji) zostaje otwarty: deklaracja
+            # z treścią odpowiedzi. Błąd InitUpload albo Put Blob przed FinishUpload
+            # zamyka próbę bez wiersza, bo deklaracja nie doszła do domknięcia. Każdy
+            # inny błąd bramki (FinishUpload, Status bez decyzji) zostaje otwarty: deklaracja
             # mogła dojść. Odmowy PRZED sesją (`jpk.szyfrowanie.*`,
             # `jpk.metadane.*`) nie dostają wiersza 'odrzucone'.
             _zamknij_probe_po_bledzie(

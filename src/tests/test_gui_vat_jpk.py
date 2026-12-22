@@ -434,13 +434,25 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
 
 
 def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
-    """Symuluje bramkę NIEODPOWIADAJĄCĄ — nie odpowiedź 4xx/5xx (to byłby
-    `jpk.bramka`, stan 5, rozstrzygnięty), tylko zerwane połączenie
-    zanim jakakolwiek odpowiedź wróciła. `httpx.MockTransport` przepuszcza
-    wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport
-    podniósłby go przy realnym zerwaniu TCP."""
+    """Symuluje bramkę NIEODPOWIADAJĄCĄ już po FinishUpload: sesja jest domknięta, a wynik
+    nieznany (stan 6). Zerwanie na InitUpload albo Put Blob nie jest stanem nierozstrzygniętym,
+    bo deklaracja nie została zgłoszona, więc próba zamyka się sama (C033#4). `httpx.MockTransport`
+    przepuszcza wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport przy zerwaniu TCP."""
     if request.url.path == "/api/Storage/InitUploadSigned":
+        return httpx.Response(
+            200,
+            json={
+                "ReferenceNumber": "REF-ZERWANE",
+                "RequestToUploadFileList": [
+                    {"BlobName": "blob-1", "FileName": "JPK.xml", "Url": "https://magazyn.test/blob-1",
+                     "Method": "PUT", "HeaderList": []}
+                ],
+            },
+        )
+    if request.url.path == "/api/Storage/FinishUpload":
         raise httpx.ConnectError("Connection refused", request=request)
+    if request.method == "PUT":
+        return httpx.Response(201)
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
 
