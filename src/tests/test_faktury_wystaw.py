@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
@@ -949,3 +950,26 @@ def test_brak_certyfikatu_odmawia_przed_numerem_i_bez_proby(conn, cfg, mock_ksef
     assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+
+def test_blad_zapisu_upo_po_przyjeciu_nie_przerywa_wystawienia(conn, cfg, mock_ksef_client, monkeypatch):
+    """Faktura przyjęta przez KSeF zostaje przyjęta, nawet gdy UPO nie zapisze się na dysk (pełny dysk symulowany
+    na `os.replace` tylko dla pliku UPO). Wyjątek nie wychodzi z `wystaw`: wynik niesie ostrzeżenie, a bajty UPO
+    czekają w `plik_oczekujacy`. Ręcznie: jedna faktura, zero wierszy dla UPO na dysku, jeden oczekujący zapis."""
+    prawdziwy_replace = os.replace
+
+    def pelny_dysk(zrodlo, cel, *args, **kwargs):
+        if str(cel).endswith("-UPO.xml"):
+            raise OSError(28, "No space left on device")
+        return prawdziwy_replace(zrodlo, cel, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", pelny_dysk)
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.status == "przyjeta"
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    assert wynik.sciezka_upo is None
+    assert wynik.ostrzezenie_pliku_upo is not None
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
