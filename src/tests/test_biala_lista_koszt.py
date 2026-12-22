@@ -324,6 +324,25 @@ def test_zaw_nr_po_przesunietym_terminie_nie_przywraca_kosztu():
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)
 
 
+def test_koszt_zero_nie_daje_zmniejszenia_a_ostrzezenie_zostaje():
+    """Reprezentacja: faktura 20 000 zł nie weszła do kosztów. Gotówka i przelew na rachunek spoza wykazu niczego
+    w nich nie zmniejszają, a odpowiedzialność za podatek dostawcy z art. 117ba nie zależy od kosztu."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("0.00"),
+        data_wystawienia=_PRZED,
+        platnosci=[
+            _plat(date(2026, 12, 17), "5000", bez_rachunku=True),
+            _plat(date(2026, 12, 18), "15000"),
+        ],
+    )
+    assert wynik.wylaczenia == ()
+    assert wynik.nieustalone == ()
+    assert len(wynik.ostrzezenia) == 1
+    assert "Zmniejsz koszty" not in wynik.tekst
+    assert "Faktura nie weszła do kosztów (koszt 0,00 zł)" in wynik.tekst
+
+
 def test_termin_zaw_liczy_sie_od_zlecenia_a_nie_od_daty_waluty():
     """Zlecenie 15.12.2026, waluta 16.12.2026, ZAW-NR 23.12.2026. Od zlecenia 7 dni to 22.12, więc ZAW-NR
     po 8 dniach nie przywraca kosztu. Od waluty byłoby 7 dni i przywróciłoby koszt, więc test rozróżnia
