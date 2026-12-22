@@ -7,9 +7,21 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Dodano
 - Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
-- Bank: wypłatę z wyciągu (np. przelew zbiorczy dostawcy) rozdziela się na kilka faktur zakupu (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
+- Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
+- Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
+- Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
+- Okno zdalne: zasiew planu kont idzie z potwierdzeniem z dialogu, więc nie kończy się odmową przed połączeniem.
+- Okno zdalne: zapis z plikiem z laptopa (e-Deklaracje testowe) idzie ze znacznikiem kopii pobranej po wgraniu pliku, a nie ze sprzed wgrania. Dotychczas kończył się odmową „Kopia nieaktualna”.
+- VIES: `userError` inny niż puste, VALID i INVALID to błąd usługi (np. MS_UNAVAILABLE), a nie brak rejestracji VAT UE kontrahenta.
+- Bramka JPK: odpowiedź 2xx bez obiektu JSON w InitUpload kończy się kodem „nie zgłoszono”, a nie surowym błędem dekodowania.
+- Zakończenie działalności: dla spółki cywilnej przycisk zapisu daty jest nieaktywny, a podpowiedź wskazuje config.toml, bo PIT płacą wspólnicy.
+- Pulpit bez połączenia z serwerem liczy się z kopii laptopa. Zaległości VAT, których XML zakupu nie ma na tym komputerze, są zgłoszone jako „nie sprawdzono” z powodem, a nie jako kwota wpłaty.
+- Odczyty ekranów bez połączenia (ile odłożyć, płatności miesiąca, wyliczenia, wysyłki, zamknięcia, prognoza gotówki, SME) pokazują baner „Wymaga połączenia z serwerem” zamiast okna błędu i nie pokazują starego wyniku jako aktualnego. Zapisy dalej pokazują okno.
+- Baner ekranów bez połączenia rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`. Wcześniej każdy błąd okna chował się za banerem zamiast pokazać okno.
+- Dokumentacja KPiR: program nie ma sprawdzonej stawki degresywnej sprzed 2026. Wcześniej README podawał datę 2,0 jako pewną.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
@@ -436,6 +448,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
 - Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
 - Sprzedaż OSS dla konsumenta z UE: PDF da się odtworzyć i uzupełnić o numer KSeF. Wcześniej nabywca z `BrakID` i kodem kraju innym niż PL kończył się odmową. Faktury OSS w walucie obcej program nadal nie odtwarza i mówi to wprost, bo nie czyta z XML waluty ani kursu.
+- OSS: `oss przelicz-wiersze` nie zamyka już wiersza rejestru VAT za kwartał ze złożonym VIU-DO. Wiersz zostaje na liście tylko przy złożonym JPK za jego okres albo przy wysyłce bez wyniku.
+- JPK_V7M i JPK_V7K za otwarty okres nie powstają, dopóki wiersz OSS z poprzednią datą rejestracji czeka na przeliczenie. Program podaje wiersze i polecenie `oss przelicz-wiersze`; wcześniej plik wykazywał sprzedaż z procedury OSS w K_11.
+- Uzgodnienie KPiR z JPK: część OSS w korekcie faktury w walucie obcej liczy się ze znakiem wiersza. Korekta 1000 na 900 EUR przy kursach 4,30 i 4,20 daje -430,00 zł zamiast 22,63 zł.
+- Okno OSS: zgoda na zmianę dat przy zamkniętym okresie odznacza się po udanym zapisie, więc następny zapis bez zgody dostaje odmowę z listą wierszy.
+- PIT-36: dziennik zmian zeznania nie zawiera już adresu zamieszkania, tylko znacznik zmiany adresu. Wpis niesie polecenie, z którego pochodzi (źródło i powód).
+- PIT-36: wyczyszczenie wszystkich pól małżonka przy sposobie zaliczek równym zapisanemu zapisuje rozliczenie indywidualne zamiast odmowy.
 
 ## 0.2.0 (2026-12-XX)
 

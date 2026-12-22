@@ -1367,6 +1367,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg,
         conn,
         2027,
+        kontekst=kontekst_testowy("zeznanie PIT-36 w teście"),
         wojewodztwo="mazowieckie",
         powiat="Warszawa",
         gmina="Warszawa",
@@ -2261,6 +2262,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`"
     ),
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
+    "wycofaj_ujecie_odrzuconej_dosylki": (
+        "storno ujęcia JDG po odrzuceniu przez KSeF, wołane z `uslugi.ksef` dopiero PO zapisie odrzucenia "
+        "(krok nieodwracalny już za nami); odmowa storna wraca wynikiem dosyłki (`storno_nieudane`), a nie bramą"
+    ),
     "odepnij_zastepowana_od_szkicu": (
         "zdejmuje ze szkicu wskazanie zastępowanej faktury; nie dotyka KPiR ani ksiąg, a szkic i numer są "
         "wspólne dla obu torów"
@@ -4400,6 +4405,7 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         kwota=Decimal("5000"),
         data_wyplaty=date(2027, 3, 10),
     ),
+    "dywidenda.wpis_dywidendy": lambda cfg, conn: uslugi_dywidenda.wpis_dywidendy(cfg, conn, 1),
     "dywidenda.stan_ryczaltu": lambda cfg, conn: uslugi_dywidenda.stan_ryczaltu(
         cfg, conn, na_dzien=date(2027, 7, 15), rok=2027
     ),

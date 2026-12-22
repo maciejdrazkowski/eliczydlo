@@ -47,6 +47,8 @@ def _pozycja(stawka: str = "23") -> PozycjaFaktury:
 
 def _dane(nabywca: Podmiot, **nadpisania: Any) -> DaneFaktury:
     domyslne: dict[str, Any] = dict(
+        jst=False,
+        gv=False,
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -80,11 +82,26 @@ def test_brak_id_dla_konsumenta_z_ue_przechodzi():
     assert nabywca.rodzaj_id == "brak_id"
 
 
-def test_brak_id_dla_nabywcy_spoza_ue_to_odmowa():
-    with pytest.raises(ValueError, match="spoza UE"):
-        Podmiot(
-            nip="", nazwa="Jan", adres_l1="Main St 1", adres_l2="Boston", kod_kraju="US", rodzaj_id="brak_id"
-        )
+def test_brak_id_dla_nabywcy_spoza_ue_przechodzi():
+    """Nabywca spoza UE bez identyfikatora (np. osoba prywatna z USA) wybiera „brak_id” jawnie.
+    Program nie wpisuje wypełniacza w miejsce numeru, więc pole NIP zostaje puste."""
+    nabywca = Podmiot(
+        nip="", nazwa="Jan", adres_l1="Main St 1", adres_l2="Boston", kod_kraju="US", rodzaj_id="brak_id"
+    )
+    assert nabywca.rodzaj_id == "brak_id"
+    assert nabywca.nip == ""
+
+
+def test_xml_fa3_brak_id_spoza_ue_niesie_brakid_i_kod_kraju():
+    nabywca = Podmiot(
+        nip="", nazwa="Jan", adres_l1="Main St 1", adres_l2="Boston", kod_kraju="US", rodzaj_id="brak_id"
+    )
+    drzewo = etree.fromstring(buduj_fa3(_dane(nabywca), data_wytworzenia=_WYTWORZENIE))
+
+    podmiot2 = drzewo.find("f:Podmiot2", _NS)
+    assert podmiot2.find("f:DaneIdentyfikacyjne/f:NIP", _NS) is None
+    assert podmiot2.find("f:DaneIdentyfikacyjne/f:BrakID", _NS).text == "1"
+    assert podmiot2.find("f:Adres/f:KodKraju", _NS).text == "US"
 
 
 def test_xml_fa3_dla_brak_id_niesie_brakid_zamiast_nip():
@@ -157,7 +174,7 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         tryb_vat="vat",
         nabywca_rodzaj_id="brak_id",
     )
-    return PolaFaktury(**(domyslne | nadpisania))
+    return PolaFaktury(jst="nie", gv="nie", **(domyslne | nadpisania))
 
 
 def _pozycje():

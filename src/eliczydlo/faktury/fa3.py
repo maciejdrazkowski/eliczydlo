@@ -8,7 +8,7 @@ muszą przejść przez prawidłowe escapowanie XML, nie interpolację
 
 Kolejność i nazwy elementów zweryfikowane wprost ze schemą
 (`eliczydlo/core/schematy_xsd/schemat_FA(3)_v1-0E.xsd`) — sekcje: Podmiot2/JST/GV
-(zawsze wymagane, "2"=Nie), grupy P_13_x/P_14_x per stawka VAT (opcjonalne
+(zawsze wymagane, bez domyślnej wartości: "1"=Tak z Podmiot3, "2"=Nie), grupy P_13_x/P_14_x per stawka VAT (opcjonalne
 sekwencje, emitowane tylko dla stawek faktycznie użytych), Zwolnienie
 (xsd:choice: P_19+P_19A gdy zwolniony_113, P_19N gdy nie), Adnotacje
 (P_16..P_23, PMarzy — wszystkie "Nie" dla zwykłej krajowej sprzedaży
@@ -24,6 +24,7 @@ from decimal import Decimal
 
 from lxml import etree
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
     PODSTAWA_ZWOLNIENIA_SME,
@@ -31,6 +32,7 @@ from eliczydlo.faktury.model import (
     PODSTAWA_ZWOLNIENIA_UST_9,
     DaneFaktury,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
     podsumuj_pozycje,
     prefiks_vat_ue,
@@ -163,6 +165,28 @@ def _korekta(fa: etree._Element, dane: DaneFaktury) -> None:
         _el(fa, "P_15ZK", str(kwota_przed))
 
 
+def _znacznik_xml(wartosc: bool | None, nazwa: str, opis: str) -> str:
+    """Znacznik FA(3) `JST` albo `GV` (xsd:integer: 1 = Tak, 2 = Nie). `None` to brak odpowiedzi: dokumentu
+    wtedy się nie buduje, bo program nie zgaduje (reguła 5 AGENTS.md)."""
+    if wartosc is None:
+        raise FakturyError(
+            f"Faktura nie ma odpowiedzi na znacznik {nazwa}: wskaż, czy dotyczy {opis}, „tak” albo „nie”. "
+            "Program tego nie zgaduje.",
+            kod="faktury.znacznik_podmiotu_brak",
+        )
+    return "1" if wartosc else "2"
+
+
+def _podmiot3(root: etree._Element, podmiot: PodmiotTrzeci) -> None:
+    """Podmiot3 (FA(3), do 100 sztuk) między `Podmiot2` a `Fa`. W `TPodmiot3` najpierw `DaneIdentyfikacyjne`
+    (NIP, potem `Nazwa`), potem `Rola`. Adresu i danych kontaktowych program nie wpisuje."""
+    podmiot3 = etree.SubElement(root, "Podmiot3")
+    dane_id = etree.SubElement(podmiot3, "DaneIdentyfikacyjne")
+    _el(dane_id, "NIP", podmiot.nip)
+    _el(dane_id, "Nazwa", podmiot.nazwa)
+    _el(podmiot3, "Rola", str(podmiot.rola))
+
+
 def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | date | None = None) -> bytes:
     """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją).
 
@@ -209,15 +233,23 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | date | None = None
     _el(adres2, "KodKraju", dane.nabywca.kod_kraju)
     _el(adres2, "AdresL1", dane.nabywca.adres_l1)
     _el(adres2, "AdresL2", dane.nabywca.adres_l2)
-    _el(podmiot2, "JST", "2")  # faktura nie dotyczy jednostki podrzędnej JST
-    _el(podmiot2, "GV", "2")  # faktura nie dotyczy członka grupy VAT
+    _el(podmiot2, "JST", _znacznik_xml(dane.jst, "JST", "jednostki podrzędnej JST"))
+    _el(podmiot2, "GV", _znacznik_xml(dane.gv, "GV", "członka grupy VAT"))
+    for podmiot3 in dane.podmiot3:
+        _podmiot3(root, podmiot3)
 
     fa = etree.SubElement(root, "Fa")
     _el(fa, "KodWaluty", dane.waluta)
     _el(fa, "P_1", dane.data_wystawienia.isoformat())
     _el(fa, "P_1M", dane.miejsce_wystawienia)
     _el(fa, "P_2", dane.numer)
-    if dane.data_sprzedazy != dane.data_wystawienia:
+    if dane.okres_od is not None and dane.okres_do is not None:
+        # Okres rozliczeniowy (art. 106i ust. 8) podany przez wystawiającego, bez wyprowadzania z daty sprzedaży.
+        # Zastępuje `P_6`: schemat FA(3) nie łączy `OkresFa/P_6_Od` z `P_6`, więc P_6 nie idzie.
+        okres = etree.SubElement(fa, "OkresFa")
+        _el(okres, "P_6_Od", dane.okres_od.isoformat())
+        _el(okres, "P_6_Do", dane.okres_do.isoformat())
+    elif dane.data_sprzedazy != dane.data_wystawienia:
         _el(fa, "P_6", dane.data_sprzedazy.isoformat())
 
     # Grupy P_13_x/P_14_x to w schemie FA(3) `xsd:sequence` o STAŁEJ

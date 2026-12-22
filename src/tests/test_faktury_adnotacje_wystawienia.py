@@ -77,6 +77,7 @@ def _faktura(
     kurs = _KURS_VAT if waluta == "EUR" else None
     kurs_pit = _KURS_PIT if waluta == "EUR" else None
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=data,
         data_sprzedazy=data if data_sprzedazy is None else data_sprzedazy,
@@ -135,6 +136,7 @@ def test_wskazanie_kto_rozlicza_poza_np_i_to_odmowa():
 
 def test_formularz_np_i_bez_wskazania_odmawia_przed_numerem():
     pola = PolaFaktury(
+        jst="nie", gv="nie",
         data_wystawienia="2026-08-25", data_sprzedazy="2026-08-25", miejsce_wystawienia="Warszawa",
         sprzedawca_nip="1122003017", sprzedawca_nazwa="kowalski.example Jan Kowalski",
         sprzedawca_adres_l1="ul. Testowa 1", sprzedawca_adres_l2="00-001 Warszawa",
@@ -219,6 +221,7 @@ def test_posrednik_poza_wdt_to_odmowa():
 
 def test_formularz_wdt_bez_wskazania_posrednika_odmawia():
     pola = PolaFaktury(
+        jst="nie", gv="nie",
         data_wystawienia="2026-08-25", data_sprzedazy="2026-08-25", miejsce_wystawienia="Warszawa",
         sprzedawca_nip="1122003017", sprzedawca_nazwa="kowalski.example Jan Kowalski",
         sprzedawca_adres_l1="ul. Testowa 1", sprzedawca_adres_l2="00-001 Warszawa",
@@ -243,6 +246,7 @@ def test_formularz_wdt_bez_wskazania_posrednika_odmawia():
 )
 def test_p19a_ust_9_tylko_w_roku_rozpoczecia(data, rok_rozpoczecia, podstawa):
     pola = PolaFaktury(
+        jst="nie", gv="nie",
         data_wystawienia=data.isoformat(), data_sprzedazy=data.isoformat(), miejsce_wystawienia="Warszawa",
         sprzedawca_nip="1122003017", sprzedawca_nazwa="kowalski.example Jan Kowalski",
         sprzedawca_adres_l1="ul. Testowa 1", sprzedawca_adres_l2="00-001 Warszawa",
@@ -298,6 +302,7 @@ def test_podstawa_ust_9_bez_zwolnienia_to_odmowa():
 
 def test_odtworzenie_zwolnienia_ust_9_z_xml():
     zwolniona = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/2", data_wystawienia=date(2026, 9, 1), data_sprzedazy=date(2026, 9, 1),
         miejsce_wystawienia="Warszawa", sprzedawca=_SPRZEDAWCA, nabywca=_NABYWCA_PL,
         tryb_vat="zwolniony_113", pozycje=(_poz("zw", "100.00"),), zwolnienie_ust_9=True,
@@ -327,7 +332,8 @@ def test_usluga_budowlana_dla_nabywcy_bez_identyfikatora_odmawia_przed_wystawien
     wystaw._sprawdz_budowlana_nabywca(bez_flagi)
     assert bez_flagi.vat == Decimal("230.00")
     assert data_obowiazku_vat(
-        bez_flagi.data_sprzedazy, bez_flagi.data_wystawienia, usluga_budowlana=bez_flagi.usluga_budowlana
+        bez_flagi.data_sprzedazy, bez_flagi.data_wystawienia, usluga_budowlana=bez_flagi.usluga_budowlana,
+        nabywca_rodzaj_id="brak_id",
     ) == date(2026, 9, 30)
 
 
@@ -340,7 +346,7 @@ def test_usluga_budowlana_dla_nabywcy_z_nip_zostaje_z_wystawieniem():
     )
     wystaw._sprawdz_budowlana_nabywca(z_flaga)
     assert data_obowiazku_vat(
-        z_flaga.data_sprzedazy, z_flaga.data_wystawienia, usluga_budowlana=True
+        z_flaga.data_sprzedazy, z_flaga.data_wystawienia, usluga_budowlana=True, nabywca_rodzaj_id="nip"
     ) == date(2026, 10, 5)
 
 

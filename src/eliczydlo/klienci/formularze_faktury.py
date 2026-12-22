@@ -45,7 +45,11 @@ from eliczydlo.oss.model import OssPozycja
 from eliczydlo.faktury.model import (
     DaneFaktury,
     KursNbp,
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
+    podmioty_znacznika,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
     RodzajIdentyfikatora,
     TrybVAT,
@@ -85,7 +89,10 @@ class WierszPozycji:
     """Jeden wiersz pozycji faktury tak, jak go wpisano. `zalacznik_15`:
     `bool` (pole wyboru w oknie i na stronie) albo napis `1/tak/true`,
     `0/nie/false` (wiersz poleceń); `None` = nie zaznaczono (domyślnie
-    nie — to decyzja podatnika, program jej nie podpowiada)."""
+    nie — to decyzja podatnika, program jej nie podpowiada).
+
+    `towar_zal15`: `"towar"` albo `"usluga"` (wiersz poleceń: 7. człon `--pozycja`; okno, strona:
+    wybór), puste albo `None` = nie podano. Program nie zgaduje rodzaju."""
 
     nazwa: str
     ilosc: str
@@ -98,6 +105,7 @@ class WierszPozycji:
     oss_rodzaj: str | None = None
     oss_stawka_panstwa: str | None = None
     oss_zrodlo_stawki: str | None = None
+    towar_zal15: str | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +135,13 @@ class PolaFaktury:
     usluga_art19a_5pkt4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód na koniec okresu.
     usluga_okresowa: bool = False
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami: człowiek wskazuje ją jawnie. Wymaga okresu od i do.
+    usluga_art19a_ust3_4: bool = False
+    #: Potwierdzenie wywozu poza UE dla eksportu 0 EX do nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT).
+    potwierdzenie_wywozu: bool = False
+    #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (`OkresFa`): jawny początek i koniec. Puste to brak okresu.
+    okres_od: str | date | None = None
+    okres_do: str | date | None = None
     termin_platnosci: str | date | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
     waluta: str = "PLN"
@@ -157,11 +172,48 @@ class PolaFaktury:
     #: Czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej: „tak”/„nie”. Wymagane przy WDT,
     #: przy innych stawkach puste.
     vat_ue_posrednik: str | bool | None = None
+    #: Znacznik JST (`Podmiot2/JST`): „tak”/„nie”. Odpowiedź wymagana przy każdej fakturze (brak to odmowa),
+    #: bo bez niej XML zgadywałby urzędowy znacznik. „tak” wymaga Podmiot3 z rolą 8 (`jst_nip`, `jst_nazwa`).
+    jst: str | bool | None = None
+    jst_nip: str | None = None
+    jst_nazwa: str | None = None
+    #: Znacznik członka grupy VAT (`Podmiot2/GV`): jak `jst`, z Podmiot3 z rolą 10 (`gv_nip`, `gv_nazwa`).
+    gv: str | bool | None = None
+    gv_nip: str | None = None
+    gv_nazwa: str | None = None
     #: Numer VAT UE ostatniego w kolejności podatnika. Tylko z pośrednikiem (art. 136 ust. 1 pkt 4).
     vat_ue_ostatni: str | None = None
 
 
 _TAK_NIE: dict[str, bool] = {"tak": True, "nie": False, "1": True, "0": False}
+
+
+def _znacznik_podmiotu(
+    znacznik: str,
+    odpowiedz: str | bool | None,
+    nip: str | None,
+    nazwa: str | None,
+    rola: int,
+    opis: str,
+) -> tuple[bool, tuple[PodmiotTrzeci, ...]]:
+    """Znacznik JST albo GV z formularza i jego Podmiot3. Odpowiedź jest wymagana: brak to odmowa, nigdy „nie”.
+    „tak” wymaga NIP i nazwy podmiotu z rolą `rola`, a „nie” nie dopuszcza ich wpisania (pole dotyczy wyłącznie
+    faktury dla tej jednostki)."""
+    wybor = _tak_nie(f"znacznik {znacznik}", odpowiedz)
+    if wybor is None:
+        raise BladFormularzaFakturyError(
+            f"znacznik {znacznik}",
+            f"czy faktura dotyczy {opis}: podaj „tak” albo „nie”. Program tego nie zgaduje.")
+    # Pola z napisami nazywa ten formularz (błąd wskazuje pole); regułę tak/nie stosuje `podmioty_znacznika`,
+    # tą samą co szablon cykliczny.
+    if wybor:
+        nip = _tekst(f"NIP podmiotu trzeciego ({znacznik})", nip or "")
+        nazwa = _tekst(f"nazwa podmiotu trzeciego ({znacznik})", nazwa or "", maks=_MAKS_512)
+    try:
+        podmioty = podmioty_znacznika(wybor, nip or "", nazwa or "", rola, opis)
+    except ValueError as e:
+        raise BladFormularzaFakturyError(f"podmiot trzeci ({znacznik})", str(e)) from e
+    return wybor, podmioty
 
 
 def _tak_nie(pole: str, wartosc: str | bool | None) -> bool | None:
@@ -199,6 +251,15 @@ def _tekst(pole: str, wartosc: str, *, maks: int | None = None, pozycja: int | N
         raise BladFormularzaFakturyError(
             pole, f"za długie ({len(wynik)} znaków, schemat FA(3) dopuszcza {maks}).", pozycja=pozycja)
     return wynik
+
+
+def _data_opcjonalna(pole: str, wartosc: str | date | None) -> date | None:
+    """Data, której brak to `None`, a nie domyślna wartość: program nie zgaduje okresu."""
+    if wartosc is None:
+        return None
+    if isinstance(wartosc, str) and not wartosc.strip():
+        return None
+    return _data(pole, wartosc)
 
 
 def _data(pole: str, wartosc: str | date) -> date:
@@ -253,6 +314,30 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
         f"znacznik załącznika nr 15 (ZALACZNIK_15) musi być jedną z "
         f"{sorted(_ZALACZNIK_15_TAK | _ZALACZNIK_15_NIE)}, otrzymano {wartosc!r}.",
         pozycja=pozycja,)
+
+
+_TOWAR_ZAL15 = {"towar": True, "usluga": False, "usługa": False}
+
+
+def _towar_zal15(wartosc: str | None, *, zalacznik: bool, pozycja: int) -> bool | None:
+    """Rodzaj pozycji z załącznika nr 15: `True` towar, `False` usługa, `None` nie podano.
+    Rodzaj bez załącznika to odmowa: pozycja spoza załącznika nie ma czego rozstrzygać."""
+    if wartosc is None or not wartosc.strip():
+        return None
+    znormalizowany = wartosc.strip().lower()
+    if znormalizowany not in _TOWAR_ZAL15:
+        raise BladFormularzaFakturyError(
+            "towar/usługa",
+            f"rodzaj pozycji z załącznika nr 15 musi być „towar” albo „usługa”, otrzymano {wartosc!r}.",
+            pozycja=pozycja,
+        )
+    if not zalacznik:
+        raise BladFormularzaFakturyError(
+            "towar/usługa",
+            "rodzaj towar/usługa podaje się tylko dla pozycji z załącznikiem nr 15.",
+            pozycja=pozycja,
+        )
+    return _TOWAR_ZAL15[znormalizowany]
 
 
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
@@ -317,6 +402,7 @@ def pozycje_z_wierszy(
         ilosc = _liczba("ilość", wiersz.ilosc, pozycja=numer)
         cena = _liczba("cena netto", wiersz.cena_netto, pozycja=numer)
         zalacznik = _zalacznik_15(wiersz.zalacznik_15, pozycja=numer)
+        towar = _towar_zal15(wiersz.towar_zal15, zalacznik=zalacznik, pozycja=numer)
         oss = _oss_pozycji(wiersz, pozycja=numer)
         try:
             pozycje.append(
@@ -327,6 +413,7 @@ def pozycje_z_wierszy(
                     cena_netto=cena,
                     stawka_vat=wiersz.stawka_vat,
                     zalacznik_15=zalacznik,
+                    towar_zal15=towar,
                     oss=oss,
                 )
             )
@@ -420,6 +507,8 @@ def przygotuj_dane_faktury(
             termin = _data("termin płatności", pola.termin_platnosci)
     elif pola.termin_platnosci is not None:
         termin = _data("termin płatności", pola.termin_platnosci)
+    okres_od = _data_opcjonalna("początek okresu", pola.okres_od)
+    okres_do = _data_opcjonalna("koniec okresu", pola.okres_do)
 
     miejsce = _tekst("miejsce wystawienia", pola.miejsce_wystawienia, maks=_MAKS_256)
     kod_kraju_nabywcy = _tekst("kod kraju nabywcy", pola.nabywca_kod_kraju, maks=2)
@@ -495,6 +584,17 @@ def przygotuj_dane_faktury(
     if "0 WDT" not in stawki and posrednik is not None:
         raise BladFormularzaFakturyError(
             "pośrednik w procedurze trójstronnej", "pole dotyczy wyłącznie faktury WDT.")
+    jst, podmioty_jst = _znacznik_podmiotu(
+        "JST", pola.jst, pola.jst_nip, pola.jst_nazwa, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST")
+    gv, podmioty_gv = _znacznik_podmiotu(
+        "GV", pola.gv, pola.gv_nip, pola.gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT")
+    podmiot3 = podmioty_jst + podmioty_gv
+    if gv and any(p.nip == nabywca_nip for p in podmioty_gv):
+        # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (przy GV nabywcą jest grupa VAT).
+        raise BladFormularzaFakturyError(
+            "podmiot trzeci (GV)",
+            "przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: NIP członka nie może być "
+            "NIP nabywcy.")
     ostatni = _napis_lub_brak(pola.vat_ue_ostatni)
     kraj_sme = _napis_lub_brak(pola.zwolnienie_sme_kraj)
     if kraj_sme is not None:
@@ -517,12 +617,19 @@ def przygotuj_dane_faktury(
             usluga_budowlana=bool(pola.usluga_budowlana),
             usluga_art19a_5pkt4=bool(pola.usluga_art19a_5pkt4),
             usluga_okresowa=bool(pola.usluga_okresowa),
+            usluga_art19a_ust3_4=bool(pola.usluga_art19a_ust3_4),
+            okres_od=okres_od,
+            okres_do=okres_do,
+            potwierdzenie_wywozu=bool(pola.potwierdzenie_wywozu),
             pozycje=pozycje,
             termin_platnosci=termin,
             waluta=pola.waluta,
             kurs=kurs_vat,
             kurs_pit=kurs_pit,
             nabywca_rozlicza_podatek=rozlicza,
+            jst=jst,
+            gv=gv,
+            podmiot3=podmiot3,
             vat_ue_posrednik=bool(posrednik),
             vat_ue_ostatni=ostatni,
             # Art. 113 ust. 9 dotyczy roku, w którym podatnik zaczął wykonywać czynności.

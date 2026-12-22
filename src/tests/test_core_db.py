@@ -291,6 +291,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0302_punkt_zwolnienia_i_status_z_data",
         "0304_pojazd_podstawy_konstrukcja_odprzedaz",
         "0305_korekta_pit36",
+        "0308_faktura_sprzedazy_wywoz_i_okres",
         "0309_srodek_wydatki_nabycia",
         "0310_zly_dlug_czesci_wplat",
         "0313_chorobowa_wspolnika",
@@ -298,6 +299,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0318_srodek_rodzaj_stawki",
         "0319_data_zlecenia_przelewu",
         "0321_jpk_nadwyzka_otwarcia",
+        "0323_wyciag_pozycja_przypisanie_zakup",
         "0325_numer_dowodu_dekretu",
         "0326_ryczalt_ewidencja_kontrahent",
         "0329_faktura_import_klucz_z_data",
@@ -330,6 +332,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0402_znacznik_podmiotu_nadwyzka_chorobowa",
         "0403_wyrownanie_macierzynskiego_miesiac",
         "0404_pozycja_ryczalt_zlecenia",
+        "0405_rodzaj_zalacznika_15",
         "0406_chorobowa_wspolnika_zmiana",
         "0407_korekty_vat_podstawa_i_zaplata_ulgi",
         "0410_ryczalt_korekta_zdjecie_z_wiersza",
@@ -342,6 +345,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0421_remanent_miesieczny",
         "0422_podzial_przelewu_zus",
         "0424_dowod_wywozu_przemieszczenia",
+        "0426_szablon_cykliczny_jst_gv",
         "0427_zerowa_sprzedaz_vat",
         "0428_mdr_data_otrzymania_informacji",
         "0432_zwolnienie_sme_historia",
@@ -355,10 +359,42 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0452_udzial_pojazdu_nabycia",
         "0468_dowod_wywozu_i_wycofanie_dostawy_art17",
         "0471_status_roku_poprzedniego",
-        "0475_wyciag_przydzial_zakupu",
         "0480_vat_spolki_czestotliwosc_jpk",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
+
+
+def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path):
+    """Szablon zapisany przed 0426 (stan 0326 ze scal-08, bez kolumn JST i GV) dostaje sześć kolumn,
+    a jego dane zostają. Odpowiedzi są NULL, czyli brak odpowiedzi: program nie zgaduje ich z zapisu.
+    CHECK na NIP Podmiot3 odrzuca numer o złej długości."""
+    katalog = tmp_path / "przed0426"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0426_szablon_cykliczny_jst_gv":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0426.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO szablon_cykliczny (nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2, "
+        "tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2, termin_platnosci_dni, pozycje, "
+        "gtu, tp, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, co_ile_miesiecy, dzien_wystawienia, od) "
+        "VALUES ('Najem biura', '1234563218', 'Nabywca Testowy', 'ul. Testowa 1', 'lok. 3', "
+        "'vat', 'Testowo', 'ul. Sprzedawcy 2', 'lok. 4', 14, '[]', "
+        "NULL, 0, 0, 0, 0, 1, 5, '2027-01-05')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert tuple(
+        conn.execute(
+            "SELECT nazwa, nabywca_nip, co_ile_miesiecy, jst, jst_nip, jst_nazwa, gv, gv_nip, gv_nazwa "
+            "FROM szablon_cykliczny WHERE id = 1"
+        ).fetchone()
+    ) == ("Najem biura", "1234563218", 1, None, None, None, None, None, None)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE szablon_cykliczny SET gv = 1, gv_nip = '123' WHERE id = 1")
 
 
 def test_migracja_0203_przebudowa_zachowuje_okresy_i_licznik_id(tmp_path):

@@ -310,6 +310,37 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
     conn.close()
 
 
+def test_usluga_rozstrzygniecia_zwraca_uwage_108g_dla_recznie_wskazanej_faktury(conn, tmp_path, kontekst, monkeypatch):
+    """Okno i strona nie wołały kontroli zakupu (C001#11): jedyne wywołanie było w CLI. Usługa zatwierdzenia ma
+    zwracać uwagi, a klienci je pokazują. Płatność 24 600,00 zł w 2027 r. bez numeru KSeF w tytule, faktura od
+    czynnego dostawcy: art. 108g obowiązuje. Przed poprawką usługa zwracała tylko listę plików eksportu."""
+    from eliczydlo.core.config import Konfiguracja
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "sciezki": {"baza_danych": "dane/k.db", "eksport": "dane/eksport", "biezace": "biezace"},
+        },
+    )
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda _cfg, _conn: [])
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
+
+    wynik = uslugi_bank.zatwierdz_dopasowanie(
+        cfg, conn, pozycja, faktura_id=faktura, typ="zakup", kontekst=kontekst
+    )
+
+    assert wynik.eksport == []
+    assert "art. 108g" in wynik.uwagi
+    assert f"tytuł: {TYTUL_FZ1}" in wynik.uwagi
+
+
 def _cfg_eksportu(tmp_path: Path):
     from eliczydlo.core.config import Konfiguracja
 

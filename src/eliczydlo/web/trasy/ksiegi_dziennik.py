@@ -146,6 +146,7 @@ def dziennik(request: Request, okres_id: str = "") -> Response:
             "token": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "token_storno": operacje.nowy_token(),
+            "token_wycofaj_vat": operacje.nowy_token(),
             "token_bilans": operacje.nowy_token(),
             "token_stawka": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
@@ -280,6 +281,36 @@ def storno(
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/wycofaj-vat")
+def wycofaj_vat(
+    request: Request,
+    token_operacji: str = Form(""),
+    dekret: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ID dekretu": dekret})
+        wiersz_id = polecenia.wycofaj_wiersz_vat_zakupu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: wycofanie wiersza VAT po stornie dekretu {dekret.strip()}"),
+            dekret_id_tekst=dekret,
+        )
+        return f"Wiersz rejestru VAT zakupu {wiersz_id} wycofany; jego treść zapisana w dzienniku."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_wycofaj_vat",
+        tytul="Wycofanie wiersza VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 

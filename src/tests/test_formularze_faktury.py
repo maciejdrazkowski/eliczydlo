@@ -41,6 +41,7 @@ _WIERSZ = WierszPozycji(nazwa="Usługa", ilosc="1", jm="szt", cena_netto="1 000,
 
 def _pola(**zmiany: object) -> PolaFaktury:
     pola = PolaFaktury(
+        jst="nie", gv="nie",
         data_wystawienia="2027-03-10",
         data_sprzedazy="2027-03-10",
         miejsce_wystawienia="Gdańsk",
@@ -241,7 +242,7 @@ _NAGLOWEK_CLI = (
     "--adres-l2", "80-002 Gdańsk",
     "--pozycja", "Roboty:2:godz:80.00:23:tak",
     "--pozycja", "Materiał:1:kpl:5000.50:23",
-    "--tryb-vat", "vat",
+    "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--usluga-budowlana",
     "--tryb", "offline",
 )
@@ -310,6 +311,18 @@ def test_art19a_bez_terminu_platnosci_odmawia_przed_numerem() -> None:
         )
 
 
+def test_art19a_bez_okresu_odmawia_przed_numerem() -> None:
+    """Usługa z art. 19a ust. 5 pkt 4 bez jawnego okresu rozliczeniowego: `przygotuj_dane_faktury` odmawia przed
+    rezerwacją numeru, bo program nie wyprowadza okresu z daty sprzedaży."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    with pytest.raises(BladFormularzaFakturyError, match="okresu"):
+        przygotuj_dane_faktury(
+            _pola(usluga_art19a_5pkt4=True, termin_platnosci="2026-10-30", okres_od=None, okres_do=None),
+            pozycje,
+            rok_rozpoczecia_dzialalnosci=2026,
+        )
+
+
 def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
     """Najem wystawiony 28.09.2026 (poniedziałek), sprzedaż 31.10.2026 (sobota), termin 30.10.2026.
     Art. 19a ust. 5 pkt 4: obowiązek VAT z wystawienia, czyli 28.09, a kurs z dnia roboczego przed nim,
@@ -322,6 +335,8 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         data_sprzedazy="2026-10-31",
         usluga_art19a_5pkt4=True,
         termin_platnosci="2026-10-30",
+        okres_od="2026-10-01",
+        okres_do="2026-10-31",
     )
     dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2026)("FS/1/2026")
     assert dane.usluga_art19a_5pkt4 is True
@@ -329,6 +344,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
         usluga_art19a_5pkt4=True,
         termin_platnosci=dane.termin_platnosci,
     ) == date(2026, 9, 25)
@@ -336,6 +352,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
     ) == date(2026, 9, 25)
 
 
@@ -385,3 +402,57 @@ def test_cli_zly_termin_to_zdanie_nie_slad_stosu(przechwyt, capsys) -> None:
     with pytest.raises(AssertionError):  # nie doszło do kompozycji: odmowa wcześniej
         przechwyt("--termin", "24.03.2027")
     assert "RRRR-MM-DD" in capsys.readouterr().out
+
+
+def test_rodzaj_zal15_z_formularza_trafia_do_pozycji_albo_zostaje_nieznany():
+    """Towar i usługa z załącznika nr 15 wybrane w formularzu wchodzą do pozycji; brak wyboru to `None`,
+    a nie zgadywanie. Wartość 60 000,00 zł netto (2 x 30 000,00) jest sprawdzana przez bramkę JPK_V7K."""
+    from eliczydlo.klienci import formularze_faktury
+
+    pozycje = formularze_faktury.pozycje_z_wierszy(
+        [
+            formularze_faktury.WierszPozycji(
+                nazwa="Stal", ilosc="2", jm="szt", cena_netto="30000,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="towar",
+            ),
+            formularze_faktury.WierszPozycji(
+                nazwa="Montaż", ilosc="1", jm="usł", cena_netto="100,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="usluga",
+            ),
+            formularze_faktury.WierszPozycji(
+                nazwa="Papier", ilosc="1", jm="szt", cena_netto="10,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="",
+            ),
+        ]
+    )
+    assert [p.towar_zal15 for p in pozycje] == [True, False, None]
+    assert pozycje[0].wartosc_netto == Decimal("60000.00")
+
+
+@pytest.mark.parametrize(
+    ("zalacznik_15", "towar_zal15"),
+    [
+        ("nie", "towar"),  # rodzaj bez załącznika nr 15
+        ("tak", "hurtowa"),  # wartość spoza towar/usluga
+    ],
+)
+def test_rodzaj_zal15_odmawia_bez_zalacznika_i_nieznanej_wartosci(zalacznik_15, towar_zal15):
+    from eliczydlo.klienci import formularze_faktury
+
+    with pytest.raises(BladFormularzaFakturyError):
+        formularze_faktury.pozycje_z_wierszy(
+            [
+                formularze_faktury.WierszPozycji(
+                    nazwa="Stal", ilosc="1", jm="szt", cena_netto="10,00", stawka_vat="23",
+                    zalacznik_15=zalacznik_15, towar_zal15=towar_zal15,
+                )
+            ]
+        )
+
+
+def test_pozycja_faktury_nie_przyjmuje_rodzaju_bez_zalacznika_nr_15():
+    with pytest.raises(ValueError):
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("10.00"),
+            stawka_vat="23", zalacznik_15=False, towar_zal15=True,
+        )

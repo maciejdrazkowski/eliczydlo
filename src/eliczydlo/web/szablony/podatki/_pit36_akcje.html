@@ -1,5 +1,6 @@
 {#- Formularze PIT-36 (skala): zapis danych zeznania (adres, małżonek), zapis pliku XML za rok i wydruk.
-    Każdy POST niesie własny token jednorazowy; wynik wraca na stronie PIT-36. -#}
+    Każdy POST niesie własny token jednorazowy; wynik wraca na stronie PIT-36. Pola danych zeznania są
+    wypełnione zapisanymi wartościami (`pola_dane_pit36`, to samo co okno), więc poprawka jednego pola nie kasuje reszty. -#}
 {% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <div class="pit36-akcje">
   {{ przycisk_pobrania("/podatki/wydruk-pit36", tokeny_wydrukow.pit36, "Zapisz i pobierz wydruk PIT-36", [("rok", rok)]) }}

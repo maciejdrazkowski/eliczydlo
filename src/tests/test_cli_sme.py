@@ -68,7 +68,7 @@ def _wystaw_sme(repo: Path, kraj: str = "DE") -> int:
         "00-002 Warszawa",
         "--pozycja",
         "Usługa testowa:1:szt:4250.00:zw",
-        "--tryb-vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat",
         "zwolniony_113",
         "--zwolnienie-sme",
         kraj,

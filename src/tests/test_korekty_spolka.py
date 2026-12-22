@@ -123,6 +123,8 @@ def _wystaw_zal(cfg, conn, ksef, kwota: str):
 
 def _fv_spolki(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),
@@ -285,7 +287,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     # Stary rozrachunek ROZ ma zostać domknięty przez storno dokumentu. Same salda kont tego nie pokazują: bez tej asercji
     # storno zrobione zwykłym czerwonym zapisem też przechodziłoby, a rozrachunek 615 zł zostałby otwarty.
     assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).rozliczony
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY).sprawdz()  # rzuca przy niezgodności
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY, konto_syntetyczne="200").sprawdz()  # rzuca przy niezgodności
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("0")
     assert _saldo(conn, "221") == Decimal("-207.00")
@@ -374,6 +376,61 @@ def test_korekta_roz_czesciowo_oplacony_odmawia_bez_wysylki(spolka, ksef) -> Non
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     assert wysylki == []
+
+
+def test_korekta_roz_zdejmuje_rozliczenie_zaliczki_przed_glownym(spolka, ksef) -> None:
+    """KOR_ROZ: storno pomocniczego (rozliczenie zaliczki) idzie przed głównym, jak w dosyłce. Bez tego
+    storno głównego domyka jego rozrachunek, a rozliczenie 500,00 netto zaliczki zostaje osierocone obok
+    rozliczenia nowej korekty.
+
+    Ręcznie, ZAL 615,00 zł brutto, ROZ 1000,00 zł netto: jedno rozliczenie zaliczki (500,00) na rozrachunku
+    głównego dekretu ROZ. Korekta na 900,00 zł netto: storno zdejmuje rozliczenie stare i główny rozrachunek,
+    nowy dekret niesie jedno nowe rozliczenie 500,00. Po korekcie zostaje więc 1 rozliczenie, i to na
+    rozrachunku nowego dekretu, a nie starego. Otwarte należności odbiorcy: 992,00 - 500,00 = 492,00.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    zal_id = zal.wystawienie.faktura_id
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
+
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ROZ"),
+        numer_korygowanej=roz.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        http=ksef,
+    )
+
+    stary_glowny_rozrachunek = conn.execute(
+        "SELECT COUNT(*) FROM rozliczenie_rozrachunku AS rr "
+        "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
+        "JOIN zapis AS z ON z.id = r.zapis_id WHERE z.dekret_id = ?",
+        (roz.dekret_id,),
+    ).fetchone()[0]
+    assert stary_glowny_rozrachunek == 0
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
+    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY)
+    assert zgodnosc.saldo_ksiegi == zgodnosc.suma_rozrachunkow == Decimal("492.00")
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[2]
 
 
 def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:
@@ -1023,9 +1080,10 @@ def test_korekta_fv_do_zera_zwraca_cala_fakture_bez_nowego_dekretu(spolka, ksef)
 
 def test_korekta_roz_do_zera_odmawia_przed_numerem(spolka, ksef) -> None:
     """F5, druga gałąź: korekta ROZ do 0,00 nie ma wyjścia w księgach, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
-    Odmowa pada w budowie treści, przed rezerwacją numeru i wysyłką do KSeF, a nic nie zostaje zapisane."""
+    Zaliczka 615,00 zł z zamówienia 1230,00 zł, więc sam ROZ (615,00 zł) powstaje, a odmowa korekty pada w budowie treści,
+    przed rezerwacją numeru i wysyłką do KSeF, i nic nie zostaje zapisane."""
     cfg, conn = spolka
-    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
     zal_id = zal.wystawienie.faktura_id
     roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
         cfg,
@@ -1319,7 +1377,7 @@ def test_ruch_po_stornie_zastepuje_stary_wiersz_i_nie_liczy_go_dwa_razy(spolka, 
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("-500.00")
     _wn_rowna_ma(conn)
-    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu")] == [
         (pozycja_id, ponowny.dekret_id)
     ]
     wpisy = conn.execute(
@@ -1351,7 +1409,7 @@ def test_ponowny_ruch_przy_czynnym_dekrecie_odmawia_i_nic_nie_zmienia(spolka, ks
 
     assert blad.value.kod == "ksiegi.pozycja_uzyta"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
-    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu")] == [
         (pozycja_id, zwrot.dekret_id)
     ]
     assert (
@@ -1384,9 +1442,13 @@ def test_ruch_zaliczki_blokuje_przypisanie_do_faktury_do_storna(spolka, ksef) ->
 
     assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
     assert "ruch zaliczki" in str(blad.value)
-    assert conn.execute("SELECT faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone() == (None, None)
+    assert tuple(
+        conn.execute(
+            "SELECT faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+    ) == (None, None)
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
-    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu")] == [
         (pozycja_id, zwrot.dekret_id)
     ]
 

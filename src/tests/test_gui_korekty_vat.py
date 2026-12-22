@@ -430,6 +430,7 @@ def test_ulga_na_zle_dlugi_z_panelu_zapisuje_korekte_w_okresie_ulgi(
         rv.zasilanie_sprzedaz(conn, faktura)
         conn.execute(
             "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', "
+            "netto = '1000.00', vat = '230.00', brutto = '1230.00', "
             "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
             (faktura,),
         )

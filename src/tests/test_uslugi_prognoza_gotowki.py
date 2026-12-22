@@ -885,6 +885,46 @@ def test_zakup_bez_terminu_w_xml_stoi_poza_suma_z_powodem(tmp_path, conn):
     assert any("bez terminu" in u for u in dane.okno_30.uzupelnienia)
 
 
+def test_zakup_bez_pliku_xml_stoi_poza_suma_z_powodem_o_pliku(tmp_path, conn):
+    """Brak pliku XML zakupu nie przerywa prognozy: zakup stoi poza sumą, a powód mówi, że pliku nie ma."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/4", data="2026-12-01", brutto="123.00")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE numer_faktury = ?",
+        (str(tmp_path / "zniknal.xml"), "FZ/2026/4"),
+    )
+    conn.commit()
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    zakup = dane.zakupy[0]
+    assert zakup.okno == "bez terminu" and zakup.termin is None
+    assert "nie ma pliku XML" in zakup.powod_bez_terminu
+    assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("0.00")
+
+
+def test_zakup_z_uszkodzonym_xml_stoi_poza_suma_z_powodem(tmp_path, conn):
+    """Plik, który jest, ale nie czyta się jako FA(3), też nie przerywa prognozy: powód podaje przyczynę."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/5", data="2026-12-01", brutto="123.00")
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE numer_faktury = ?",
+        (str(sciezka), "FZ/2026/5"),
+    )
+    conn.commit()
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    zakup = dane.zakupy[0]
+    assert zakup.okno == "bez terminu" and zakup.termin is None
+    assert "nie jest poprawnym XML" in zakup.powod_bez_terminu
+    assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("0.00")
+
+
 def test_zakup_w_walucie_obcej_stoi_poza_suma(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)

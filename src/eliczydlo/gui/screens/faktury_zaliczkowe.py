@@ -87,6 +87,15 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_stawka = QLineEdit()
         # Bez wartości z góry: stawka i tryb VAT decydują o JPK, więc program nie wybiera ich za użytkownika.
         self._tryb_vat = QComboBox()
+        # Znaczniki JST i GV bez domyślnej wartości: pusty wybór odmawia przed numeracją (klienci.formularze_faktury).
+        self._combo_jst = QComboBox()
+        self._combo_jst.addItems(["", "tak", "nie"])
+        self._pole_jst_nip = QLineEdit()
+        self._pole_jst_nazwa = QLineEdit()
+        self._combo_gv = QComboBox()
+        self._combo_gv.addItems(["", "tak", "nie"])
+        self._pole_gv_nip = QLineEdit()
+        self._pole_gv_nazwa = QLineEdit()
         self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
         self._stawka_zaliczki = QLineEdit()
@@ -98,12 +107,18 @@ class EkranFakturyZaliczkowej(QWidget):
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
         self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
+        self._usluga_art19a_ust3_4 = QCheckBox("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami (tylko ROZ)")
         self._usluga_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
+        # Okres usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 na ROZ wpisuje człowiek: program nie wyprowadza go z daty.
+        self._okres_od = QLineEdit()
+        self._okres_od.setPlaceholderText("RRRR-MM-DD, tylko ROZ z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4")
+        self._okres_do = QLineEdit()
+        self._okres_do.setPlaceholderText("RRRR-MM-DD, równy dacie sprzedaży")
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
         self._termin = QLineEdit()
-        self._termin.setPlaceholderText("RRRR-MM-DD (ROZ; w spółce zawsze, przy art. 19a także w JDG)")
+        self._termin.setPlaceholderText("RRRR-MM-DD (ROZ; w spółce zawsze, przy art. 19a ust. 5 pkt 4 także w JDG)")
         self._zaliczki = QLineEdit()
         self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
 
@@ -127,15 +142,24 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("", self._zalacznik_15)
         formularz.addRow("", self._usluga_budowlana)
         formularz.addRow("", self._usluga_art19a_5pkt4)
+        formularz.addRow("", self._usluga_art19a_ust3_4)
         formularz.addRow("", self._usluga_okresowa)
+        formularz.addRow("Okres rozliczeniowy od:", self._okres_od)
+        formularz.addRow("Okres rozliczeniowy do:", self._okres_do)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
+        formularz.addRow("Jednostka podrzędna JST (JST)", self._combo_jst)
+        formularz.addRow("NIP jednostki JST (przy tak)", self._pole_jst_nip)
+        formularz.addRow("Nazwa jednostki JST (przy tak)", self._pole_jst_nazwa)
+        formularz.addRow("Faktura dotyczy członka grupy VAT (GV)", self._combo_gv)
+        formularz.addRow("NIP członka grupy VAT (przy tak)", self._pole_gv_nip)
+        formularz.addRow("Nazwa członka grupy VAT (przy tak)", self._pole_gv_nazwa)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
-        formularz.addRow("Termin płatności (ROZ; przy art. 19a wymagany też w JDG)", self._termin)
+        formularz.addRow("Termin płatności (ROZ; przy art. 19a ust. 5 pkt 4 wymagany też w JDG)", self._termin)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -256,7 +280,16 @@ class EkranFakturyZaliczkowej(QWidget):
             "tryb_vat": self._tryb_vat.currentText(),
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
+            "usluga_art19a_ust3_4": self._usluga_art19a_ust3_4.isChecked(),
             "usluga_okresowa": self._usluga_okresowa.isChecked(),
+            "okres_od": self._okres_od.text().strip(),
+            "okres_do": self._okres_do.text().strip(),
+            "jst": self._combo_jst.currentText(),
+            "jst_nip": self._pole_jst_nip.text(),
+            "jst_nazwa": self._pole_jst_nazwa.text(),
+            "gv": self._combo_gv.currentText(),
+            "gv_nip": self._pole_gv_nip.text(),
+            "gv_nazwa": self._pole_gv_nazwa.text(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
@@ -388,11 +421,18 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
+        self._combo_jst.setCurrentIndex(0)
+        self._pole_jst_nip.clear()
+        self._pole_jst_nazwa.clear()
+        self._combo_gv.setCurrentIndex(0)
+        self._pole_gv_nip.clear()
+        self._pole_gv_nazwa.clear()
         self._forma_zaplaty.setCurrentIndex(0)
         for pole_wyboru in (
             self._zalacznik_15,
             self._usluga_budowlana,
             self._usluga_art19a_5pkt4,
+            self._usluga_art19a_ust3_4,
             self._usluga_okresowa,
             self._tp,
         ):

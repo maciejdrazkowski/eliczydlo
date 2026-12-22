@@ -291,7 +291,7 @@ def _argv_wystaw(*dodatkowe: str) -> tuple[str, ...]:
         "80-001 Gdańsk",
         "--pozycja",
         _POZYCJA,
-        "--tryb-vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat",
         "vat",
         *dodatkowe,
     )
@@ -682,6 +682,7 @@ _ARGV_ZALICZKA = (
     "--adres-l1", "ul. Nabywcy 2",
     "--adres-l2", "80-001 Gdańsk",
     "--pozycja", _POZYCJA,
+    "--jst", "nie", "--gv", "nie",
     "--tryb-vat", "vat",
 )
 

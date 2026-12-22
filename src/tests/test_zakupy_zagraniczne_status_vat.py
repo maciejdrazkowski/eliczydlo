@@ -116,10 +116,19 @@ def test_termin_vat_9m_przechodzi_przez_swieta_na_dzien_roboczy():
     assert zakupy_zagraniczne._termin_vat_9m(date(2026, 11, 8)) == date(2026, 12, 28)
 
 
-def test_brak_statusu_vat_odmawia_przed_zapisem(cfg, conn):
-    """Program nie zgaduje statusu: bez profilu na dzień obowiązku to odmowa."""
+def test_brak_statusu_vat_odmawia_przed_zapisem(tmp_path, conn):
+    """Program nie zgaduje statusu: bez profilu na dzień obowiązku to odmowa. Config z pustym `status_vat`
+    (firma, której status jest do uzupełnienia), bo brak klucza dałby domyślne `niezarejestrowany`."""
+    plik = _zapisz_config(tmp_path)
+    plik.write_text(
+        plik.read_text(encoding="utf-8").replace(
+            "data_rozpoczecia = 2026-07-14", 'data_rozpoczecia = 2026-07-14\nstatus_vat = ""'
+        ),
+        encoding="utf-8",
+    )
+    cfg_bez_statusu = core_config.wczytaj(sciezka_config=plik)
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
+        _dodaj(cfg_bez_statusu, conn, _REKLAMA, odliczenie="pelne")
 
     assert blad.value.kod == "rejestr_vat.status_vat_brak"
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'").fetchone()[0] == 0

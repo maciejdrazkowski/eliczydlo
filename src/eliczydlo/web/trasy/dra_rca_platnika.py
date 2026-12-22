@@ -326,6 +326,8 @@ async def zaplac_skladki_platnika_strona(
                     )
                 return {"tekst": wplata.komunikat}
 
+            # Skrót: ta sama wpłata (okres, dane, plik) to powtórka; inne dane tym samym tokenem to nowa wpłata.
+            # Odmowa przed zapisem zwalnia token, więc poprawiony formularz tym samym tokenem się wykonuje.
             wynik, stan = operacje.jednorazowo(
                 kon.ust,
                 "platnik_wplata",
@@ -334,6 +336,7 @@ async def zaplac_skladki_platnika_strona(
                 odmowa_zwalnia_token=True,
                 skrot_danych=request.state.skrot_danych,
             )
+        # Bez przeładowania strony: komunikat o wpisie do ujęcia ręcznie (zamknięty miesiąc) zostaje w tej odpowiedzi.
         return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
 
     return await run_in_threadpool(zapisz)

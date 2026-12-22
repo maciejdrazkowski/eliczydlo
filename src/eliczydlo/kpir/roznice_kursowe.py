@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -184,6 +185,7 @@ def zaksieguj_pare(
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
     wynik_nbp: nbp.WynikKursu | None,
+    bramka_daty: Callable[[date], None] | None = None,
 ) -> None:
     """Liczy różnicę kursową dla pary i wpisuje ją do KPiR w miesiącu zapłaty albo
     wpływu. Faktura w złotych nie ma różnicy: wtedy nic się nie liczy i nic się nie
@@ -364,6 +366,10 @@ def zaksieguj_pare(
     netto_pln_czesci, roznica = _czesc_netto_i_roznica(faktura, pokryte + kwota_pokryta, nbp_wczesniej, wartosc_platnosci)
     # Wiersz zostaje nawet przy zerowej różnicy, bo jego kwota w walucie zajmuje część faktury,
     # a bez niego kolejna zapłata nie widziałaby, ile już pokryto.
+    # Bramka końca działalności stoi przed wpisem KPiR, a nie przed całym przypisaniem: zerowa
+    # różnica nie zapisuje nic w KPiR, więc nie ma czego odmawiać.
+    if roznica != 0 and bramka_daty is not None:
+        bramka_daty(data_platnosci)
     wpis_id = _ksieguj_roznice(conn, typ=typ, faktura=faktura, data_platnosci=data_platnosci, roznica=roznica)
     conn.execute(
         "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, "
