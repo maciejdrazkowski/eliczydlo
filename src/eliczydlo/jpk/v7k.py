@@ -50,6 +50,7 @@ from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
 #: (14089 wobec 14090); pary wzorów kwartalnego i miesięcznego publikowane są
@@ -284,7 +285,8 @@ def ostrzezenie_zmiany_po_deklaracji(
         return ""
     _, ostatni = podatki_postepowania.okres_kwartalu(okres)
     zlozono = conn.execute(
-        "SELECT 1 FROM zlozenie WHERE rodzaj = 'JPK_V7K' AND okres = ? AND status = 'przyjete'", (ostatni,)
+        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) AND okres = ? AND status = 'przyjete' LIMIT 1",
+        (ostatni,),
     ).fetchone()
     wiersz = conn.execute(
         "SELECT p_37_suma_podstaw, p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "

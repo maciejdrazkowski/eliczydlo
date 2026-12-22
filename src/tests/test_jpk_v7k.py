@@ -427,6 +427,34 @@ def test_plik_za_miesiac_1_z_p39_bez_ostrzezenia_gdy_deklaracja_sie_zgadza(conn,
     assert "skoryguj też plik za 2026-12" not in wynik.ostrzezenie
 
 
+def test_wysylka_z_programu_wlacza_ostrzezenie_o_korekcie_miesiaca_3(conn, cfg, walidator):
+    """Ręcznie: deklaracja za grudzień zapisana z P_37 = 1000,00 zł (sprzedaż października 1000,00 zł netto).
+    Plik za grudzień został wysłany z programu: wiersz `jpk_v7k_wysylka` o statusie przetworzone (v_zlozenie: przyjęte).
+    Potem dopisano sprzedaż listopadową 500,00 zł netto. Plik za październik liczy P_37 = 1500,00 zł i P_38 = 345,00 zł,
+    więc zapisana deklaracja jest do skorygowania. Przed poprawką tabela `zlozenie` była pusta i ostrzeżenia nie było."""
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f1)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+
+    conn.execute(
+        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES ('2026-12', 'dane_autoryzujace', 'prod', 'przetworzone')"
+    )
+    f2 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-11-05", pozycje=(("23", "500.00", "115.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f2)
+    conn.commit()
+
+    wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
+
+    assert wynik.z_deklaracja is False
+    assert "skoryguj też plik za 2026-12" in wynik.ostrzezenie
+
+
 def test_generacja_v7k_zapisuje_plik_przez_dziennik(conn, cfg, walidator):
     """Plik JPK_V7K idzie jak V7M przez `core.plik_wyniku`: wpis `generacja_jpk_v7k` z SHA-256 i rozmiarem
     bajtów, a plik na dysku to dokładnie te bajty. Przed poprawką plik szedł przez zwykłe `write_bytes`
