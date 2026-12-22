@@ -1330,16 +1330,16 @@ def _terminy_wyplat_wspolnikow(
     wyplaty = uslugi_dywidenda.wyplaty_wspolnikow_miedzy(cfg, conn, date.min, date.max)
     terminy: list[terminarz_model.Termin] = []
     for rok, miesiac in sorted({(w.data_wyplaty.year, w.data_wyplaty.month) for w in wyplaty}):
-        termin = terminarz_model.termin_zryczaltowanego_podatku(date(rok, miesiac, 1)).data
-        if termin >= dzisiaj:
+        termin = terminarz_model.termin_zryczaltowanego_podatku(date(rok, miesiac, 1))
+        if termin.data >= dzisiaj:
             terminy.append(
                 terminarz_model.Termin(
-                    data=termin,
+                    data=termin.data,
                     opis=(
                         f"Wpłata zryczałtowanego podatku od dywidend i odsetek wypłaconych w {miesiac:02d}.{rok} "
                         "(art. 30a ust. 1 ustawy o PIT)"
                     ),
-                    data_ustawowa=termin,
+                    data_ustawowa=termin.data_ustawowa,
                 )
             )
     for rok in sorted({w.data_wyplaty.year for w in wyplaty}):
