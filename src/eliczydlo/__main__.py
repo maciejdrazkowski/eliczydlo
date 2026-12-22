@@ -8535,7 +8535,7 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 identyfikator=args.identyfikator,
                 kontekst=_kontekst(cfg, f"oss zloz {args.rok}-K{args.kwartal}"),
             )
-            print(f"Złożenie VIU-DO odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+            print(f"Złożenie VIU-DO odnotowane za {args.kwartal}. kwartał {args.rok} r.: wpis rejestru złożeń id={id_wpisu}.")
         elif args.oss_polecenie == "ioss-stan":
             na_dzien = args.na_dzien or date.today().isoformat()
             print(polecenia.stan_ioss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss ioss-stan {na_dzien}")))
