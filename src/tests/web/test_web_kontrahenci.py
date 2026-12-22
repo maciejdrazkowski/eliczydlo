@@ -622,3 +622,34 @@ def test_zaplata_gotowka_po_zapisie_przeladowuje_strone_a_powtorka_innymi_danymi
         ("2026-10-05", "10000.00"),
         ("2026-10-05", "10000.00"),
     ]
+
+
+def test_kafle_bialej_listy_licza_faktury_z_okresu_w_trzech_stanach(klient, csrf_sesji, baza_ksiegowa):
+    """Okres strony 2026-10 (zegar testu). Ręcznie: jedna faktura z rachunkiem w wykazie (sprawdzone), dwie z rachunkiem
+    poza wykazem (ostrzeżenie), trzy bez sprawdzenia (niesprawdzone). Każda faktura 18 450,00 zł, ponad próg 15 000 zł."""
+    stany = {21: 1, 22: 0, 23: 0, 24: None, 25: None, 26: None}
+    for faktura_id, przypisany in stany.items():
+        wstaw_fakture_zakupu(
+            baza_ksiegowa,
+            faktura_id=faktura_id,
+            nr_ksef=f"KSEF-PAZ-{faktura_id}",
+            numer=f"FV/PAZ/{faktura_id}",
+            netto="15000.00",
+            vat="3450.00",
+            brutto="18450.00",
+            data_wystawienia="2026-10-05",
+        )
+        if przypisany is not None:
+            baza_ksiegowa.execute(
+                "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, "
+                "przypisany, faktura_zakupu_id) VALUES ('1112223344', '61 1090 1014 0000 0712 1981 2874', "
+                "'61109010140000071219812874', '2026-10-05', ?, ?)",
+                (przypisany, faktura_id),
+            )
+    baza_ksiegowa.commit()
+
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert 'id="kafel-sprawdzone">1<' in odp.text
+    assert 'id="kafel-ostrzezenie">2<' in odp.text
+    assert 'id="kafel-niesprawdzone">3<' in odp.text
