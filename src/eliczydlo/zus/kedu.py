@@ -275,6 +275,9 @@ class DaneDRA:
     #: Blok ZUSDRA2 w tym samym KEDU: tylko w DRA za styczeń albo za pierwszy miesiąc Małego
     #: ZUS Plus w roku (art. 18c ust. 9 pkt 2 u.s.u.s.); `None` poza tymi miesiącami.
     dra_cz2: DaneDraCz2 | None = None
+    #: JDG zawieszona w całym miesiącu (art. 36a ust. 3 u.s.u.s.): nie płaci składki za siebie, więc `skladka`, `podstawa`
+    #: i `dochod_podstawy` są zerowe, a blok XI JDG się nie wypełnia. Zostaje składka zdrowotna wspólnika, jeśli jest.
+    jdg_zawieszona: bool = False
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -514,13 +517,19 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             f"Kod {kod} (preferencyjna podstawa albo Mały ZUS Plus) wymaga "
             "niezerowych składek społecznych.", kod="zus.dra_kedu"
         )
-    if dane.forma not in ("liniowy", "skala", "ryczalt"):
-        raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
-    if (dane.forma == "ryczalt") != (dane.przychod_roku is not None):
+    if dane.jdg_zawieszona and (dane.skladka != _ZERO or dane.podstawa != _ZERO):
         raise NieprawidloweDaneError(
-            "Przychód narastająco w roku (blok XI p13) jest wymagany przy ryczalełcie i tylko przy nim.",
+            "JDG zawieszona w całym miesiącu nie ma składki zdrowotnej z działalności, a podano niezerową.",
             kod="zus.dra_kedu",
         )
+    if not dane.jdg_zawieszona:
+        if dane.forma not in ("liniowy", "skala", "ryczalt"):
+            raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
+        if (dane.forma == "ryczalt") != (dane.przychod_roku is not None):
+            raise NieprawidloweDaneError(
+                "Przychód narastająco w roku (blok XI p13) jest wymagany przy ryczałcie i tylko przy nim.",
+                kod="zus.dra_kedu",
+            )
 
     skladka = _kwota("Składka zdrowotna", dane.skladka)
     podstawa = _kwota("Podstawa składki zdrowotnej", dane.podstawa)
@@ -705,20 +714,22 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     # Przy ryczałcie p14 „false”: podstawa liczy się z przychodów bieżącego roku, nie poprzedniego.
     # Zaznaczona tylko forma miesiąca.
     blok_xi = el(dra, "XI")
-    if dane.forma == "ryczalt" and dane.przychod_roku is not None:
-        el(blok_xi, "p12", "true")
-        el(blok_xi, "p13", _kwota("Przychód narastająco w roku", dane.przychod_roku))
-        el(blok_xi, "p14", "false")
-        el(blok_xi, "p16", podstawa)
-        el(blok_xi, "p17", skladka)
-        pole_skladki = "p17"
-    else:
-        pierwsze = 1 if dane.forma == "skala" else 5
-        el(blok_xi, f"p{pierwsze}", "true")
-        el(blok_xi, f"p{pierwsze + 1}", dochod)
-        el(blok_xi, f"p{pierwsze + 2}", podstawa)
-        el(blok_xi, f"p{pierwsze + 3}", skladka)
-        pole_skladki = f"p{pierwsze + 3}"
+    pole_skladki: str | None = None
+    if not dane.jdg_zawieszona:
+        if dane.forma == "ryczalt" and dane.przychod_roku is not None:
+            el(blok_xi, "p12", "true")
+            el(blok_xi, "p13", _kwota("Przychód narastająco w roku", dane.przychod_roku))
+            el(blok_xi, "p14", "false")
+            el(blok_xi, "p16", podstawa)
+            el(blok_xi, "p17", skladka)
+            pole_skladki = "p17"
+        else:
+            pierwsze = 1 if dane.forma == "skala" else 5
+            el(blok_xi, f"p{pierwsze}", "true")
+            el(blok_xi, f"p{pierwsze + 1}", dochod)
+            el(blok_xi, f"p{pierwsze + 2}", podstawa)
+            el(blok_xi, f"p{pierwsze + 3}", skladka)
+            pole_skladki = f"p{pierwsze + 3}"
     if dane.zdrowotna_wspolnika is not None:
         # Składka wspólnika nie ma formy opodatkowania (art. 81 ust. 2za): p18 zaznacza formę „bez formy”,
         # p19 to podstawa, p20 składka. Stoi obok formy JDG, bo płatnik-osoba niesie jeden blok XI.
@@ -738,7 +749,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     oczekiwana_wspolnika = dane.zdrowotna_wspolnika.skladka if dane.zdrowotna_wspolnika is not None else _ZERO
     if (
         zdrowotna_w_ix != zdrowotna_razem
-        or _suma(blok_xi, pole_skladki) != dane.skladka
+        or (pole_skladki is not None and _suma(blok_xi, pole_skladki) != dane.skladka)
         or skladka_wspolnika_w_xi != oczekiwana_wspolnika
     ):
         raise NieprawidloweDaneError(

@@ -164,12 +164,11 @@ def dra_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
     )
 
 
-def _skladki_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy składki za `okres` idą z tytułu wspólnika (05 43 00). Wtedy właściciel nadal ma co zgłosić w DRA, nawet
-    gdy JDG jest zawieszona: zawieszenie zwalnia z deklaracji tylko płatnika składek wyłącznie za siebie
-    (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4)."""
-    wspolnik = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
-    return wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK
+def _okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> podatki_wspolnik.OkresWspolnika | None:
+    """Okres wspólnika nachodzący na `okres`. Zawieszenie JDG zwalnia z deklaracji tylko płatnika składek wyłącznie za
+    siebie (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4), więc jego składka zdrowotna idzie
+    do DRA także wtedy."""
+    return podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
 
 
 def dra_kedu(
@@ -233,12 +232,22 @@ def dra_kedu(
         # `….nieaktualny` (komentarz niżej) i nie zostaje pod nazwą
         # bieżącej deklaracji.
         zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
-        if zawieszony and not _skladki_wspolnika_w_miesiacu(conn, okres):
+        wspolnik = _okres_wspolnika_w_miesiacu(conn, okres)
+        if zawieszony and wspolnik is None:
             raise NieprawidloweDaneError(
                 f"Za {okres} działalność jest zawieszona w całym miesiącu: DRA właściciela "
                 "nie powstaje, bo w zawieszeniu nie opłaca się składek za siebie "
                 "(art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych).",
                 kod="zus.zawieszenie",
+            )
+        if zawieszony and wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_JDG:
+            # Zdrowotna wspólnika zostaje w DRA, ale przy tytule jdg tryb składek nie podaje kodu tytułu dla zawieszonego
+            # miesiąca (składki JDG zerowe), a program nie zgaduje kodu do pliku.
+            raise NieprawidloweDaneError(
+                f"Za {okres} działalność jest zawieszona w całym miesiącu, a okres wspólnika ma tytuł składek jdg: "
+                "DRA z samą składką zdrowotną wspólnika wymaga kodu tytułu, którego program nie ustala dla "
+                "zawieszonego miesiąca. Złóż DRA w ePłatniku.",
+                kod="zus.zawieszenie_jdg_tytul",
             )
         if place_kartoteka.czy_platnik_skladek(conn, okres):
             raise NieprawidloweDaneError(
@@ -545,7 +554,18 @@ def _zbuduj_dra(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
+    # JDG zawieszona w całym miesiącu nie płaci składki za siebie (art. 36a ust. 3 u.s.u.s.): zdrowotna z JDG jest zerowa
+    # i nie wchodzi w wymiar, więc `_zdrowotna_wlasciciela` (z minimum) się tu nie wywołuje.
+    zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
+    if zawieszony:
+        forma = deklaracja.forma_w_okresie(conn, okres, cfg.data_rozpoczecia)
+        dochod_podstawy = _ZERO
+        podstawa = _ZERO
+        skladka = _ZERO
+        przychod_roku = None
+    else:
+        wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
+        forma, dochod_podstawy, skladka = wynik.forma, wynik.dochod_podstawy, wynik.skladka
     # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
     # (wspólnik z tytułem JDG płaci tylko zdrowotną). Składka jest miesięczna i niepodzielna, więc okres nachodzący na miesiąc daje pełną kwotę.
     wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
@@ -572,12 +592,12 @@ def _zbuduj_dra(
         imie=imie,
         data_urodzenia=data_urodzenia,
         kod_tytulu=tryb.kod_tytulu,
-        forma=wynik.forma,
+        forma=forma,
         # Strata nie jest zerowana: `kedu` odmówi z nazwaną stratą, bo
         # Załącznik 1 nie mówi, jak ją wpisać w XI.
-        dochod_podstawy=wynik.dochod_podstawy,
+        dochod_podstawy=dochod_podstawy,
         podstawa=podstawa,
-        skladka=wynik.skladka,
+        skladka=skladka,
         fp_fs=tryb.fp_fs,
         # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
@@ -603,6 +623,7 @@ def _zbuduj_dra(
         numer=numer,
         zdrowotna_wspolnika=zdrowotna_wspolnika,
         dra_cz2=dra_cz2,
+        jdg_zawieszona=zawieszony,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
@@ -612,12 +633,12 @@ def _zbuduj_dra(
         sciezka=sciezka,
         sha256=skrot,
         xml=xml,
-        forma=wynik.forma,
+        forma=forma,
         dochod_podstawy=dane.dochod_podstawy,
         przychod_roku=przychod_roku,
         podstawa=podstawa,
-        skladka=wynik.skladka,
-        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna + skladka_wspolnika,
+        skladka=skladka,
+        do_zaplaty=tryb.suma_do_zaplaty + skladka + doplata_roczna + skladka_wspolnika,
         kod_tytulu=tryb.kod_tytulu,
         doplata_roczna=doplata_roczna,
         zwrot_roczny=zwrot_roczny,

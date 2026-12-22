@@ -16,6 +16,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
@@ -25,6 +26,7 @@ from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_ZUS_PLATNIKA
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import XSD_DIR
 from tests.test_zus_kedu import DZIS, _baza, _pole, _sciezka
 
@@ -191,6 +193,49 @@ def test_platnik_jdg_z_okresem_wspolnika_odmawia(tmp_path, przecietne_2026):
         uslugi_zus._platnik_jdg(cfg, conn, "2026-09", DZIS)
     conn.close()
     assert blad.value.kod == "zus.dra_rca_wspolnik"
+
+
+def _zawieszenie_wrzesnia(conn) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-09-01', '2026-09-30', 'wniosek testowy')"
+    )
+    conn.commit()
+
+
+def test_zawieszona_jdg_ryczaltu_z_tytulem_wspolnika_bez_bloku_xi_jdg(tmp_path, przecietne_2026):
+    """Ryczałt zawieszony w całym wrześniu 2026 z tytułem wspólnika: JDG nie płaci za siebie, więc zdrowotna JDG jest 0 zł
+    i blok XI nie niesie ryczałtu (p12–p17). Zostaje składka wspólnika 810,00 zł w VI.02 i XI p18–p20.
+    Bez poprawki `_zbuduj_dra` liczył zdrowotną JDG z przychodu i blok XI z ryczałtu."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00", forma_profilu="ryczalt")
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+    _zawieszenie_wrzesnia(conn)
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert wynik.forma == "ryczalt"
+    assert wynik.skladka == Decimal("0.00")
+    assert wynik.skladka_wspolnika == Decimal("810.00")
+    # IX.02 = składki wspólnika i FP/FS z trybu + składka wspólnika, bez zdrowotnej JDG.
+    assert wynik.do_zaplaty == tryb.suma_do_zaplaty + Decimal("810.00")
+    xi = etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSDRA/k:XI", namespaces={"k": PRZESTRZEN_NAZW})[0]
+    assert [el.tag.rsplit("}", 1)[-1] for el in xi] == ["p18", "p19", "p20"]
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "810.00"
+    _sprawdz_xsd(wynik)
+
+
+def test_zawieszona_jdg_z_tytulem_jdg_odmawia_kodu_zamiast_zgadywac(tmp_path, przecietne_2026):
+    """Tytuł jdg przy zawieszeniu w całym miesiącu: składka zdrowotna wspólnika zostaje w DRA, ale tryb składek nie podaje
+    kodu tytułu dla zawieszonego miesiąca, więc program odmawia kodem `zus.zawieszenie_jdg_tytul`. Bez poprawki odmowa
+    miała kod `zus.zawieszenie`, bo sprawdzano tytuł wspólnika."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "jdg")
+    _zawieszenie_wrzesnia(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "zus.zawieszenie_jdg_tytul"
 
 
 def test_zawieszona_jdg_z_tytulem_wspolnika_buduje_dra_ze_skladkami_wspolnika(tmp_path, przecietne_2026):
