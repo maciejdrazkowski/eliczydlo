@@ -20,6 +20,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import rejestr_regul
@@ -130,8 +131,8 @@ def zapisz_kurs(
 
 
 def ma_dane_za_rok(conn: sqlite3.Connection, rok: int) -> bool:
-    """Czy baza ma ewidencję przychodu za `rok`: KPiR, zamknięcie roku albo rejestr VAT. Gdy ma, przychód liczy
-    się z niej, a ręcznie potwierdzonej kwoty nie przyjmuje (`zapisz_przychod`)."""
+    """Czy baza ma ewidencję przychodu za `rok`: KPiR, zamknięcie roku albo rejestr VAT. Ewidencja wchodzi do
+    limitu obok potwierdzenia człowieka (`przychod_roku`); przy zapisie potwierdzenie nie może być od niej niższe."""
     wiersz = conn.execute(
         "SELECT 1 FROM kpir_wpis WHERE rok = ? "
         "UNION ALL SELECT 1 FROM zamkniecie_roku WHERE rok = ? "
@@ -148,10 +149,84 @@ def przychod_potwierdzony(conn: sqlite3.Connection, rok: int) -> Decimal | None:
     return None if wiersz is None else Decimal(wiersz[0])
 
 
+ZRODLO_EWIDENCJA = "ewidencja"
+ZRODLO_WPIS = "wpis_reczny"
+
+
+@dataclass(frozen=True)
+class PrzychodRoku:
+    """Przychód roku z obu źródeł. Do limitu liczy się większa z kwot: ewidencja albo potwierdzenie człowieka."""
+
+    rok: int
+    ewidencja: Decimal | None
+    potwierdzony: Decimal | None
+
+    @property
+    def kwota(self) -> Decimal | None:
+        """Przychód do limitu albo `None`, gdy nie ma ani ewidencji, ani potwierdzenia."""
+        if self.ewidencja is None:
+            return self.potwierdzony
+        if self.potwierdzony is None:
+            return self.ewidencja
+        return max(self.ewidencja, self.potwierdzony)
+
+    @property
+    def zrodlo(self) -> str | None:
+        """Skąd pochodzi `kwota`. Przy równych kwotach ewidencja, bo ją program zna z dokumentów."""
+        kwota = self.kwota
+        if kwota is None:
+            return None
+        if self.ewidencja is not None and self.ewidencja == kwota:
+            return ZRODLO_EWIDENCJA
+        return ZRODLO_WPIS
+
+
+def zrodlo_zdaniem(zrodlo: str) -> str:
+    """Źródło przychodu w zdaniu dla człowieka. Odmowa i odczyt biorą to brzmienie stąd, więc są zgodne."""
+    if zrodlo == ZRODLO_EWIDENCJA:
+        return "ewidencji (KPiR, zamknięcie roku albo rejestr VAT)"
+    return "wpisu ręcznego (potwierdzenia kwotą)"
+
+
+def przychod_kpir_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Suma kolumny 11 KPiR za `rok`, czyli przychód bez VAT. Miesiące RRRR-MM sortują się tekstowo, więc zakres to rok."""
+    rows = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac BETWEEN ? AND ?",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+
+
+def przychod_z_ewidencji(conn: sqlite3.Connection, rok: int) -> Decimal | None:
+    """Przychód roku `rok` z ewidencji (KPiR, zamknięcie roku albo rejestr VAT) wchodzący do limitu małego
+    podatnika PIT (art. 5a pkt 20 ustawy o PIT): wartość sprzedaży wraz z należnym VAT. Podatnik zwolniony z VAT ma
+    ją w KPiR (bez VAT). Podatnik czynny w VAT ma sprzedaż brutto w rejestrze sprzedaży i raportach kasy; KPiR jest
+    w tym przypadku netto. Brutto z rejestru jest dokładne, gdy rejestr obejmuje cały rok, a gdy go brakuje, netto
+    z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot. `None`, gdy baza nie ma ewidencji za `rok`."""
+    if not ma_dane_za_rok(conn, rok):
+        return None
+    profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
+    kpir = przychod_kpir_roku(conn, rok)
+    if profil.status_vat == "zwolniony":
+        return kpir
+    return max(obrot_sprzedazy_vat_roku(conn, rok), kpir)
+
+
+def przychod_roku(conn: sqlite3.Connection, rok: int) -> PrzychodRoku:
+    """Przychód roku `rok` z obu źródeł. Czysty odczyt: próg, odmowa zaliczek, odmowa zapisu i odczyt zdaniem
+    liczą go tą samą funkcją."""
+    return PrzychodRoku(
+        rok=rok,
+        ewidencja=przychod_z_ewidencji(conn, rok),
+        potwierdzony=przychod_potwierdzony(conn, rok),
+    )
+
+
 def zapisz_przychod(conn: sqlite3.Connection, *, rok: int, kwota: Decimal) -> Decimal:
     """Zapisuje przychód roku `rok` potwierdzony przez człowieka, wraz z należnym VAT (art. 5a pkt 20 PIT),
-    i wpis w dzienniku. Odmawia, gdy kwota jest ujemna albo nieskończona, i gdy baza ma ewidencję za `rok`:
-    wtedy limit liczy się z ewidencji, a wpisana kwota byłaby drugą, sprzeczną wersją tego samego przychodu."""
+    i wpis w dzienniku. Odmawia, gdy kwota jest ujemna albo nieskończona, i gdy jest niższa od ewidencji za `rok`:
+    do limitu wchodzi większa z kwot, więc potwierdzenie poniżej ewidencji byłoby sprzecznym zapisem tego samego
+    przychodu. Potwierdzenie zawyżone da się obniżyć, ale nie poniżej ewidencji."""
     if not 2000 <= rok <= 2100:
         raise NieprawidloweDaneError(
             f"Rok {rok} nie jest rokiem przychodu do potwierdzenia. Nic nie zostało zapisane.",
@@ -162,11 +237,17 @@ def zapisz_przychod(conn: sqlite3.Connection, *, rok: int, kwota: Decimal) -> De
             f"Przychód za {rok} r. nie może być ujemny ani nieskończony ({kwota}). Nic nie zostało zapisane.",
             kod="podatki.maly_podatnik_przychod_nieprawidlowy",
         )
-    if ma_dane_za_rok(conn, rok):
+    # Ujemne zero to zero bez znaku: kwota w bazie zaczyna się cyfrą (CHECK w migracji 0462).
+    if kwota.is_zero():
+        kwota = kwota.copy_abs()
+    ewidencja = przychod_z_ewidencji(conn, rok)
+    if ewidencja is not None and kwota < ewidencja:
         raise PodatkiError(
-            f"Program ma przychód za {rok} r. z ewidencji (KPiR, zamknięcie roku albo rejestr VAT), więc limit "
-            "małego podatnika liczy się z niej, a nie z wpisanej kwoty. Nic nie zostało zapisane.",
-            kod="podatki.maly_podatnik_przychod_zna_rok",
+            f"Wpisana kwota {formatuj_kwote(kwota)} zł jest niższa od przychodu z ewidencji za {rok} r.: "
+            f"{formatuj_kwote(ewidencja)} zł (KPiR, zamknięcie roku albo rejestr VAT). Ewidencja wchodzi do limitu, "
+            "więc potwierdzenie nie może być od niej niższe. Nic nie zostało zapisane. Wpisz co najmniej "
+            f"{formatuj_kwote(ewidencja)} zł; jeśli ewidencja jest błędna, popraw ją w KPiR albo w rejestrze.",
+            kod="podatki.maly_podatnik_przychod_ponizej_ewidencji",
         )
     kwota_tekst = format(kwota, "f")
     with transakcja(conn):

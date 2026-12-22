@@ -3635,6 +3635,14 @@ def zapisz_przychod_roku_malego_podatnika(
     return uslugi_maly_podatnik.zapisz_przychod(conn, kontekst=kontekst, rok=rok, kwota=kwota)
 
 
+def przychod_malego_podatnika_zdaniem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> str:
+    """Przychód roku `rok` do limitu zdaniem: kwota, jej źródło i obie wartości. Ten sam odczyt co
+    `maly-podatnik przychod pokaz` w CLI, okno i strona. Czysty odczyt."""
+    return uslugi_maly_podatnik.przychod_zdaniem(conn, rok=rok)
+
+
 def zaplac_fakture_kasowo(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

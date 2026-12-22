@@ -430,6 +430,21 @@ def test_przychod_malego_ze_strony_zapisuje_kwote_i_odmawia_pustej(klient, konto
     assert wiersze(ustawienia, "SELECT rok, kwota FROM maly_podatnik_przychod") == [(2025, "5000000.00")]
 
 
+def test_przychod_odczyt_ze_strony_pokazuje_kwote_i_zrodlo(klient, konto, csrf_sesji, ustawienia):
+    # Odczyt przychodu do limitu: ta sama funkcja co okno i CLI, czyli kwota, jej źródło i obie wartości.
+    assert 'id="wynik-przychod-odczyt" aria-live="polite"' in klient.get("/profile-podatkowe").text
+    assert "Nie ma przychodu za 2025 r." in klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "2025"}).text
+
+    klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "rok": "2025", "kwota": "5000000,00"},
+    )
+    odp = klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "2025"})
+    assert odp.status_code == 200
+    assert "5000000,00 zł, pochodzi z wpisu ręcznego" in odp.text
+    assert klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "dwa"}).status_code == 400
+
+
 @pokrywa_mutacje("ustaw_przychody_kasowe_zawieszenia")
 def test_metoda_kasowa_okresu_ze_strony_zapisuje_odpowiedz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     """Art. 81 ust. 2zd pkt 1 ustawy o świadczeniach: odpowiedź o metodzie kasowej (art. 14c PIT) zapisuje się

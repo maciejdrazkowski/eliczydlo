@@ -159,6 +159,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_zawieszen",
         "lista_zaliczek_bez_przychodu",
         "kurs_malego_podatnika",
+        "przychod_malego_podatnika_zdaniem",
         "podstawa_zaliczek_uproszczonych",
         "lista_zaplat_kasowych",
         "pobierz_dane_profili_ubezpieczeniowych",

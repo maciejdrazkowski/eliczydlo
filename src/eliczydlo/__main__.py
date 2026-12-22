@@ -2745,8 +2745,25 @@ def _polecenie_maly_podatnik_przychod_zapisz(args: argparse.Namespace) -> int:
     conn.close()
     print(
         f"Przychód za {args.rok} r.: {format(przychod, 'f').replace('.', ',')} zł, wraz z należnym VAT "
-        "(przy zwolnieniu z VAT bez VAT). Limit małego podatnika jest liczony z tej kwoty, gdy program nie zna przychodu z ewidencji."
+        "(przy zwolnieniu z VAT bez VAT). Do limitu małego podatnika liczy się większa z kwot: ta i ewidencja."
     )
+    return 0
+
+
+def _polecenie_maly_podatnik_przychod_pokaz(args: argparse.Namespace) -> int:
+    """`maly-podatnik przychod pokaz`: przychód roku do limitu: kwota, jej źródło i obie wartości. Ta sama treść
+    co okno i strona (`uslugi.maly_podatnik.przychod_zdaniem`)."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        tekst = uslugi_maly.przychod_zdaniem(conn, rok=args.rok)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(tekst)
     return 0
 
 
@@ -17927,6 +17944,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rok", type=int, required=True, help="rok przychodu, czyli rok przed rokiem zaliczek"
     )
     maly_przychod_zapisz.add_argument("--kwota", required=True, metavar="KWOTA", help="przychód w złotych")
+    maly_przychod_pokaz = maly_przychod_sub.add_parser(
+        "pokaz", help="przychód roku do limitu: kwota, jej źródło i obie wartości (ewidencja, wpis ręczny)"
+    )
+    maly_przychod_pokaz.add_argument(
+        "--rok", type=int, required=True, help="rok przychodu, czyli rok przed rokiem zaliczek"
+    )
 
     cit_parser = subparsers.add_parser(
         "cit",
@@ -24160,6 +24183,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.maly_podatnik_polecenie == "przychod":
             if args.maly_podatnik_przychod_polecenie == "zapisz":
                 return _polecenie_maly_podatnik_przychod_zapisz(args)
+            if args.maly_podatnik_przychod_polecenie == "pokaz":
+                return _polecenie_maly_podatnik_przychod_pokaz(args)
 
     if args.polecenie == "cit":
         # Cała grupa za bramą, bez wyjątków: nie ma tu ani jednego

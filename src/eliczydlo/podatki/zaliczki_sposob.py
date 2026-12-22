@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
@@ -123,6 +124,30 @@ def _wskazowka_na_miesieczne(rok: int, rok_startu: int) -> str:
     )
 
 
+def _przychod_do_odmowy(conn: sqlite3.Connection, rok: int, kwota: Decimal) -> str:
+    """Przychód, który odmawia zaliczek: kwota, jej źródło i polecenie poprawy. Źródło czyta ta sama reguła co próg
+    (`podatki_maly.przychod_roku`), więc odmowa nie podaje innej kwoty niż ta, która weszła do limitu."""
+    odczyt = podatki_maly.przychod_roku(conn, rok)
+    opis = f"Przychód za {rok} r. do limitu małego podatnika: {formatuj_kwote(kwota)} zł"
+    if odczyt.zrodlo is None:
+        return opis + ". "
+    zdanie = f"{opis}, pochodzi z {podatki_maly.zrodlo_zdaniem(odczyt.zrodlo)}. "
+    if odczyt.zrodlo == podatki_maly.ZRODLO_WPIS:
+        dolna = (
+            ""
+            if odczyt.ewidencja is None
+            else f", nie niżej niż ewidencja {formatuj_kwote(odczyt.ewidencja)} zł"
+        )
+        return zdanie + (
+            f"Poprawa: `maly-podatnik przychod zapisz --rok {rok} --kwota KWOTA`, gdzie KWOTA to rzeczywisty "
+            f"przychód wraz z VAT{dolna}. "
+        )
+    return zdanie + (
+        "Potwierdzenie kwotą tego nie zmniejszy, bo ewidencja wchodzi do limitu. "
+        f"Poprawa to wpisy za {rok} r. w KPiR albo w rejestrze VAT."
+    )
+
+
 def kwartalne_dopuszczone(
     conn: sqlite3.Connection,
     *,
@@ -180,6 +205,7 @@ def kwartalne_dopuszczone(
         )
     raise PodatkiError(
         f"Zaliczki kwartalne za {rok} rok nie przysługują. {przyczyna} "
+        + _przychod_do_odmowy(conn, rok - 1, przychod_roku_poprzedniego)
         + _wskazowka_na_miesieczne(rok, rok_startu),
         kod="podatki.zaliczki_kwartalne_niedozwolone",
     )

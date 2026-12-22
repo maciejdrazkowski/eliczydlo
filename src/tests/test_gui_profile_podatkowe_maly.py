@@ -146,3 +146,23 @@ def test_okno_pokazuje_zapisana_podstawe_i_brak_podstawy(qtbot, tmp_path, watek_
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODSTAWA_ODCZYT, timeout=5000):
         ekran._pokaz_podstawe()
     assert pokazane[-1].startswith("Nie ma wpisanej podstawy za 2029 r.")
+
+
+def test_okno_pokazuje_przychod_z_wpisu_i_brak_przychodu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Odczyt przychodu idzie przez wątek tą samą funkcją co CLI `maly-podatnik przychod pokaz` i strona.
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2025, True))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("5000000,00", True))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PRZYCHOD, timeout=5000):
+        ekran._zapisz_przychod()
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PRZYCHOD_ODCZYT, timeout=5000):
+        ekran._pokaz_przychod()
+    assert "5000000,00 zł, pochodzi z wpisu ręcznego" in pokazane[-1]
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2028, True))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PRZYCHOD_ODCZYT, timeout=5000):
+        ekran._pokaz_przychod()
+    assert pokazane[-1].startswith("Nie ma przychodu za 2028 r.")

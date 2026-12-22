@@ -567,28 +567,11 @@ def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Deci
     )
 
 
-def _przychod_kpir_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    return sum(
-        (_suma_przychodu_miesiaca(conn, f"{rok:04d}-{m:02d}") for m in range(1, 13)),
-        Decimal("0"),
-    )
-
-
 def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal | None:
-    """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT):
-    wartość sprzedaży wraz z należnym podatkiem VAT. Podatnik zwolniony z VAT ma ją w KPiR (bez VAT).
-    Podatnik czynny w VAT ma sprzedaż brutto w rejestrze sprzedaży i raportach kasy; KPiR jest w tym
-    przypadku netto. Brutto z rejestru jest dokładne, gdy rejestr obejmuje cały rok, a gdy go brakuje,
-    netto z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot.
-
-    Bez ewidencji za `rok` przychód to kwota potwierdzona przez człowieka (`maly-podatnik przychod zapisz`),
-    a bez niej `None`. Wołający odmawia z tym brakiem: program nie zgaduje progu."""
-    if not podatki_maly.ma_dane_za_rok(conn, rok):
-        return podatki_maly.przychod_potwierdzony(conn, rok)
-    profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
-    if profil.status_vat == "zwolniony":
-        return _przychod_kpir_roku(conn, rok)
-    return max(podatki_maly.obrot_sprzedazy_vat_roku(conn, rok), _przychod_kpir_roku(conn, rok))
+    """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT): większa
+    z kwot, ewidencja albo potwierdzenie człowieka (`maly-podatnik przychod zapisz`). Bez obu `None`: wołający
+    odmawia z tym brakiem, bo program nie zgaduje progu. Ewidencję i odczyt liczy `podatki.maly_podatnik.przychod_roku`."""
+    return podatki_maly.przychod_roku(conn, rok).kwota
 
 
 def sposob_zaliczek_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None) -> str:

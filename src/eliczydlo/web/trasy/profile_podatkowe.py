@@ -269,6 +269,23 @@ def kurs_odczyt(request: Request, rok: str = "") -> Response:
     )
 
 
+@router.get(f"{EKRAN.sciezka}/przychod-odczyt")
+def przychod_odczyt(request: Request, rok: str = "") -> Response:
+    """Przychód roku do limitu, czyli kwota, jej źródło i obie wartości: czysty odczyt, ta sama funkcja co okno i CLI."""
+    try:
+        rok_podatkowy = _rok_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        tekst = polecenia.przychod_malego_podatnika_zdaniem(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt przychodu malego podatnika za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    return _fragment_odczytu(request, "Przychód małego podatnika", tekst)
+
+
 @router.get(f"{EKRAN.sciezka}/podstawa-odczyt")
 def podstawa_odczyt(request: Request, rok: str = "") -> Response:
     """Wpisana podstawa zaliczek uproszczonych za rok: czysty odczyt, ta sama funkcja co okno."""

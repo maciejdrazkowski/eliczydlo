@@ -518,8 +518,9 @@ def test_przychod_ujemny_albo_nieskonczony_odmawia_przed_zapisem(conn, kwota):
     assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
 
 
-def test_przychod_za_rok_z_ewidencja_odmawia_zapisu(conn):
-    # Raport kasy za 2025 r. w bazie: przychód liczy się z niego, wpisana kwota nie zostaje.
+def test_przychod_ponizej_ewidencji_odmawia_zapisu(conn):
+    # Raport kasy za 2025 r. w bazie: 8 610 000 zł brutto wchodzi do limitu. Wpisane 5 000 000 zł jest niższe, więc
+    # nic nie zostaje zapisane, a odmowa podaje obie kwoty.
     _profil(conn, od=date(2020, 1, 1))
     conn.execute(
         "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
@@ -529,7 +530,9 @@ def test_przychod_za_rok_z_ewidencja_odmawia_zapisu(conn):
     conn.commit()
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("5000000"))
-    assert blad.value.kod == "podatki.maly_podatnik_przychod_zna_rok"
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_ponizej_ewidencji"
+    assert "Wpisana kwota 5000000,00 zł" in str(blad.value)
+    assert "8610000,00 zł" in str(blad.value)
     assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
 
 
@@ -722,6 +725,68 @@ def test_korekta_z_braku_odpowiedzi_na_nie_otwiera_kwartalne(conn):
 
     assert _odpowiedz_w_wierszu(conn, pid) == 0
     assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"
+
+
+# --- przychód potwierdzony a ewidencja (CR1, CR2) --------------------------------------------------------
+
+
+def test_potwierdzone_9_mln_z_kosztem_w_kpir_nadal_odmawia_kwartalnych(conn):
+    # Człowiek potwierdza 9 000 000 zł za 2025 r., a potem w KPiR pojawia się jeden koszt tego roku. Ewidencja
+    # jest wtedy niższa od potwierdzenia, a do limitu wchodzi większa z kwot, więc kwartalne dalej odmawia.
+    _profil(conn, od=date(2020, 1, 1), zaliczki_sposob="kwartalne")
+    _kurs_2026(conn)
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("9000000"))
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2025, data_spisu=date(2025, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2025,
+        miesiac="2025-06",
+        data_zdarzenia=date(2025, 6, 10),
+        numer_dowodu="RK/2025/1",
+        opis="Koszt za 2025 r.",
+        kol10=Decimal("0"),
+        kol15=Decimal("1000.00"),
+    )
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) == Decimal("9000000")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2020, 1, 1))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    assert "9000000,00 zł, pochodzi z wpisu ręcznego" in str(blad.value)
+    assert "maly-podatnik przychod zapisz --rok 2025 --kwota KWOTA" in str(blad.value)
+
+
+def test_odmowa_z_ewidencji_mowi_ze_zrodlo_to_ewidencja(conn):
+    # Raport kasy za 2025 r. (8 610 000 zł brutto) przekracza limit 8 500 000 zł przy kursie 4,2500. Odmowa
+    # podaje ewidencję jako źródło i mówi, że potwierdzenie kwotą tego nie zmniejszy.
+    _profil(conn, od=date(2020, 1, 1), zaliczki_sposob="kwartalne")
+    _kurs_2026(conn)
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2020, 1, 1))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    assert "8610000,00 zł, pochodzi z ewidencji" in str(blad.value)
+    assert "nie zmniejszy" in str(blad.value)
+
+
+def test_zawyzone_potwierdzenie_obnizasz_do_ewidencji_nie_nizej(conn):
+    # Potwierdzenie 9 000 000 zł jest za wysokie. Można je obniżyć do ewidencji 8 610 000 zł, ale nie niżej.
+    _profil(conn, od=date(2020, 1, 1))
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("9000000"))
+    podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("8610000"))
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("8610000")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=Decimal("8609999"))
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_ponizej_ewidencji"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("8610000")
 
 
 def test_korekta_tak_na_nie_zdejmuje_odmowe_kwartalnych(conn):
