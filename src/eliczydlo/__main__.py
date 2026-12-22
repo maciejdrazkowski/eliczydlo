@@ -603,6 +603,13 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
     except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
         return 1
+    if args.kolumna is None or args.odliczenie is None:
+        # Program nie wybiera kolumny ani prawa do odliczenia za człowieka: bez nich nic nie idzie do KPiR.
+        brak = " i ".join(
+            p for p, wartosc in (("--kolumna", args.kolumna), ("--odliczenie", args.odliczenie)) if wartosc is None
+        )
+        print(f"BŁĄD: nie podano {brak}. Nic nie zaksięgowano.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         # Podpowiedź reguły to czysty odczyt PRZED księgowaniem; wpis i
@@ -610,27 +617,14 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         regula = _podpowiedz_dla_faktury(conn, args.faktura_id)
         if regula is not None:
             print(_zdanie_reguly_zakupu(regula))
-            pominiete = []
-            if args.kolumna is None and regula.kolumna_kosztu != "15":
-                pominiete.append("--kolumna")
-            if args.odliczenie is None and regula.prawo_do_odliczenia != "pelne":
-                pominiete.append("--odliczenie")
-            if pominiete:
-                # Wpisu nie da się cofnąć, a reguła przeczy wartości, którą program przyjąłby sam.
-                print(
-                    f"BŁĄD: reguła mówi co innego niż wartość przyjmowana bez wyboru. Podaj {' i '.join(pominiete)} "
-                    "i powtórz polecenie. Nic nie zaksięgowano."
-                )
-                conn.close()
-                return 1
         wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg,
             conn,
             args.faktura_id,
             kontekst=_kontekst(cfg, "kpir zaksięguj zakup"),
             miesiac=args.miesiac,
-            kolumna_kosztu=args.kolumna or "15",
-            odliczenie=args.odliczenie,
+            kolumna_kosztu=args.kolumna,
+            odliczenie=None if args.odliczenie == "przepis" else args.odliczenie,
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
@@ -16092,17 +16086,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         choices=["12", "13", "14", "15"],
         help=(
-            "kolumna kosztu KPIR (12/13/14/15), decyzja księgowa; bez wyboru 15 (pozostałe wydatki), "
-            "a gdy reguła sprzedawcy mówi inaczej, odmowa"
+            "kolumna kosztu KPIR (12/13/14/15), decyzja księgowa, wymagana (15 to pozostałe wydatki); "
+            "bez niej odmowa, a reguła sprzedawcy tylko podpowiada"
         ),
     )
     zakup_parser.add_argument(
         "--odliczenie",
         default=None,
-        choices=["pelne", "czesciowe", "brak"],
+        choices=["pelne", "czesciowe", "brak", "przepis"],
         help=(
-            "prawo do odliczenia VAT dla rejestru VAT — decyzja księgowa; "
-            "bez wyboru z przepisu według dnia wpływu: czynny pełne, zwolniony brak"
+            "prawo do odliczenia VAT dla rejestru VAT — decyzja księgowa, wymagana; "
+            "przepis to prawo z przepisu według dnia wpływu: czynny pełne, zwolniony brak"
         ),
     )
     zakup_parser.add_argument(
