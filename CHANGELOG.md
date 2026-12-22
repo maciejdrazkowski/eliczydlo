@@ -14,6 +14,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Księgi spółki: część zapłaty z wyciągu zaksięgowana jako różnica kursowa nie zdejmuje już długu przy kolejnym rozliczeniu tą samą pozycją. Limit pozycji czyta różnicę z dekretów, więc ręczne rozliczenie widzi to samo co domknięcie z wyciągu.
 - Lista zaległości: niezapłacona zaliczka PIT (także za grudzień) nie znika po złożeniu zeznania przed 15 lutego. Takie zeznanie uznaje się za złożone 15 lutego (art. 45 ust. 1 ustawy o PIT), więc do tego dnia pozycja pokazuje pełną kwotę zaliczki i mówi dlaczego.
 - DRA płatnika JDG za miesiąc po końcu działalności, gdy wypłata z ostatniej listy wypada po nim: deklaracja i kwota do wpłaty obejmują tylko osoby z listy. Wcześniej program liczył też składki właściciela, który nie ma już tytułu, albo odmawiał, a wpłata nie trafiała do zaległości.
 - Ponowienie wysyłki szkicu po próbie bez wyniku przechodzi przez te same kontrole księgowe co wystawienie (zamknięty miesiąc KPiR, remanent, koniec działalności, okres ksiąg i JPK, dekret spółki, zaliczki ROZ) przed wysyłką i logowaniem. Odmowa nic nie wysyła.

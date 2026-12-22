@@ -622,6 +622,34 @@ def _wykorzystano_z_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
     return int(wiersz[0])
 
 
+def _roznica_kursowa_pozycji(conn: sqlite3.Connection, *, pozycja_id: int, zapis_id: int) -> int:
+    """Grosze pozycji wyciągu, które poszły na różnice kursowe zaksięgowane osobnymi dekretami.
+
+    Różnicę wskazuje dekret zapłaty (`dekret_roznicy_zaplaty`): tej, którą rozlicza teraz `zapis_id`, i każdej, która
+    już zdjęła dług z tej pozycji. Zapłaty sprzed migracji 0437 mają ją tylko przy powiązaniu pozycji
+    (`wyciag_pozycja_dekret_wplaty`). Dekret stornowany się nie liczy. Dekret różnicy ma dwa zapisy o tej samej
+    kwocie (755 Wn i 130 Ma), więc wystarczy największy z nich."""
+    wiersz = conn.execute(
+        """
+        SELECT COALESCE(SUM((SELECT MAX(z.kwota_grosze) FROM zapis AS z WHERE z.dekret_id = d.id)), 0)
+          FROM dekret AS d
+         WHERE d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
+           AND d.id IN (
+                SELECT r.dekret_roznicy_id
+                  FROM dekret_roznicy_zaplaty AS r
+                  JOIN zapis AS zz ON zz.dekret_id = r.dekret_zaplaty_id
+                 WHERE zz.id = ?
+                    OR zz.id IN (SELECT zapis_id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?)
+                UNION
+                SELECT dekret_roznicy_id FROM wyciag_pozycja_dekret_wplaty
+                 WHERE pozycja_id = ? AND dekret_roznicy_id IS NOT NULL
+           )
+        """,
+        (zapis_id, pozycja_id, pozycja_id),
+    ).fetchone()
+    return int(wiersz[0])
+
+
 def _limit_pozycji_wyciagu(
     conn: sqlite3.Connection,
     *,
@@ -735,7 +763,6 @@ def rozlicz(
     zapis_id: int,
     kwota: Decimal | None = None,
     wyciag_pozycja_id: int | None = None,
-    roznica_kursowa: Decimal = Decimal("0"),
     waluta_pozycji: str | None = None,
 ) -> int:
     """Zdejmuje z rozrachunku część albo całość jego kwoty.
@@ -747,8 +774,9 @@ def rozlicz(
     nierówności; przy wpłacie równej fakturze daje rozliczenie pełne,
     przy wpłacie częściowej — częściowe.
 
-    `wyciag_pozycja_id` wiąże rozliczenie z pozycją wyciągu, która je dowodzi. `roznica_kursowa` to różnica
-    kursowa (koszt, dodatnia), zaksięgowana osobnym dekretem z tej samej zapłaty: zdejmuje się z limitu pozycji.
+    `wyciag_pozycja_id` wiąże rozliczenie z pozycją wyciągu, która je dowodzi. Różnice kursowe
+    zaksięgowane osobnymi dekretami z zapłat tej pozycji zmniejszają jej limit; czyta się je z ksiąg, więc każde
+    kolejne rozliczenie tą samą pozycją widzi ten sam limit.
     `waluta_pozycji` to waluta rachunku pozycji. Tylko `"PLN"` pozwala porównać kwotę pozycji z rozrachunkiem w złotych;
     każda inna waluta, także nieznana (`None`), pilnuje tylko tego, żeby pozycja nie zdjęła długu dwóch rozrachunków.
 
@@ -759,6 +787,11 @@ def rozlicz(
     """
     with transakcja(conn):
         docelowy = rozrachunek(conn, rozrachunek_id)
+        roznica_g = (
+            0
+            if wyciag_pozycja_id is None
+            else _roznica_kursowa_pozycji(conn, pozycja_id=wyciag_pozycja_id, zapis_id=zapis_id)
+        )
         limit_pozycji = (
             None
             if wyciag_pozycja_id is None
@@ -767,7 +800,7 @@ def rozlicz(
                 rozrachunek=docelowy,
                 pozycja_id=wyciag_pozycja_id,
                 waluta_pozycji=waluta_pozycji,
-                roznica_g=na_grosze(roznica_kursowa),
+                roznica_g=roznica_g,
             )
         )
         wiersz_zapisu = _zapis(conn, zapis_id)
@@ -847,7 +880,7 @@ def rozlicz(
             if kwota_g > limit_g - uzyte_g:
                 raise KsiegiError(
                     f"Pozycja wyciągu {wyciag_pozycja_id} może zdjąć z długu najwyżej {z_groszy(limit_g)} zł "
-                    f"(po odjęciu różnicy kursowej {roznica_kursowa} zł), z czego {z_groszy(uzyte_g)} zł już "
+                    f"(po odjęciu różnicy kursowej {z_groszy(roznica_g)} zł), z czego {z_groszy(uzyte_g)} zł już "
                     f"rozliczono. Rozliczenie {z_groszy(kwota_g)} zł przekroczyłoby tę pozycję.",
                     kod="ksiegi.pozycja_wyciagu_wyczerpana",
                 )

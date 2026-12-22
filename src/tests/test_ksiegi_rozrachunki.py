@@ -1251,23 +1251,47 @@ def test_pozycja_w_walucie_obcej_nie_jest_porownywana_z_kwota_w_zlotych(
     assert rozr.rozliczenia(conn, rid_2) == []
 
 
+def _roznica_kursowa_zaplaty(conn: sqlite3.Connection, *, zapis_zaplaty: int, kwota: str) -> int:
+    """Dekret różnicy kursowej (Wn 755, Ma 130) związany z dekretem zapłaty, jak przy domknięciu z wyciągu."""
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 3, 20),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Różnica kursowa przy zapłacie",
+        pozycje=[
+            PozycjaDekretu("755", "Wn", Decimal(kwota)),
+            PozycjaDekretu("130", "Ma", Decimal(kwota)),
+        ],
+    )
+    conn.execute(
+        "INSERT INTO dekret_roznicy_zaplaty (dekret_roznicy_id, dekret_zaplaty_id) "
+        "SELECT ?, dekret_id FROM zapis WHERE id = ?",
+        (dekret_id, zapis_zaplaty),
+    )
+    conn.commit()
+    return dekret_id
+
+
 def test_roznica_kursowa_zmniejsza_limit_pozycji_zlotowej(conn: sqlite3.Connection):
     """Zobowiązanie 4200,00 zł po kursie z dnia powstania, zapłata z rachunku w złotych 4300,00 zł. Różnica
     100,00 zł (koszt na 755) jest osobnym dekretem, więc tylko 4300 − 100 = 4200,00 zł tej pozycji zdejmuje dług.
     Pierwszy dług bierze 4200,00 zł. Drugi dług 100,00 zł z tej samej pozycji odmawia: nic z niej nie zostało.
-    Przed poprawką limit był 4300 − 4200 = 100 i drugi dług przechodził (część koszt liczyła się jako dług)."""
+    Drugie rozliczenie nie podaje różnicy: limit czyta ją z ksiąg po zapłacie, która już zdjęła dług z tej pozycji.
+    Bez tego limit byłby 4300 − 4200 = 100 i drugi dług by przeszedł (koszt liczyłby się jako dług)."""
     zobowiazanie_1 = _zobowiazanie(conn, kwota="4200.00", opis="FZ 1")
     zobowiazanie_2 = _zobowiazanie(conn, kwota="100.00", opis="FZ 2")
     rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=zobowiazanie_1, termin=_TERMIN)
     rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=zobowiazanie_2, termin=_TERMIN)
     pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-4300.00"), opis="Zapłata dostawcy")
 
+    zaplata_1 = _zaplata_zobowiazania(conn, kwota="4200.00")
+    _roznica_kursowa_zaplaty(conn, zapis_zaplaty=zaplata_1, kwota="100.00")
+
     rozr.rozlicz(
         conn,
         rozrachunek_id=rid_1,
-        zapis_id=_zaplata_zobowiazania(conn, kwota="4200.00"),
+        zapis_id=zaplata_1,
         wyciag_pozycja_id=pozycja_id,
-        roznica_kursowa=Decimal("100.00"),
         waluta_pozycji="PLN",
     )
     assert rozr.rozrachunek(conn, rid_1).rozliczony
@@ -1283,6 +1307,23 @@ def test_roznica_kursowa_zmniejsza_limit_pozycji_zlotowej(conn: sqlite3.Connecti
     assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
     assert rozr.rozliczenia(conn, rid_2) == []
 
+
+def test_roznica_kursowa_liczy_sie_juz_przy_pierwszym_rozliczeniu(conn: sqlite3.Connection):
+    """Pozycja 4300,00 zł, różnica kursowa 100,00 zł, więc dług może zdjąć najwyżej 4200,00 zł. Zapłata i dług po
+    4250,00 zł odmawiają już za pierwszym razem, choć 4250 mieści się w kwocie pozycji."""
+    rid = rozr.otworz_rozrachunek(
+        conn, zapis_id=_zobowiazanie(conn, kwota="4250.00", opis="FZ 1"), termin=_TERMIN
+    )
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-4300.00"), opis="Zapłata dostawcy")
+    zaplata = _zaplata_zobowiazania(conn, kwota="4250.00")
+    _roznica_kursowa_zaplaty(conn, zapis_zaplaty=zaplata, kwota="100.00")
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=zaplata, wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+        )
+    assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
+    assert rozr.rozliczenia(conn, rid) == []
 
 
 def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):
