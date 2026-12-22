@@ -167,6 +167,13 @@ def _tekst_odmow(odmowy: tuple[str, ...]) -> str:
     return "\n\nPozycje poza JPK:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy)
 
 
+def _tekst_uwag(uwagi: tuple[str, ...]) -> str:
+    """Uwagi o pozycjach, które w pliku są albo informacyjnie wypadają z okresu. Nie są pozycjami poza JPK."""
+    if not uwagi:
+        return ""
+    return "\n\nUwagi o pozycjach:\n" + "\n".join(f"- {uwaga}" for uwaga in uwagi)
+
+
 def _tekst_zwrotu(dane: DaneOkresuJPK) -> str:
     """P_54 z terminem zwrotu, gdy nadwyżka idzie do zwrotu; pusty napis, gdy nie. Ta sama reguła co w
     potwierdzeniu wysyłki (`dialogi_jpk`), więc komunikat po generacji i potwierdzenie mówią to samo."""
@@ -1255,7 +1262,7 @@ class EkranVatJpk(QWidget):
                 # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
                 # potwierdzenia, żeby było widziane przed wysyłką.
                 dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
-                dodatek += _tekst_odmow(wynik.dane.odmowy_pliku)
+                dodatek += _tekst_odmow(wynik.dane.odmowy_pliku) + _tekst_uwag(wynik.dane.uwagi_pliku)
                 if wynik.z_deklaracja:
                     # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
                     kwoty = wynik.dane.kwartal_dane
@@ -1296,7 +1303,8 @@ class EkranVatJpk(QWidget):
                 f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
                 f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł"
                 + _tekst_zwrotu(wynik.dane)
-                + _tekst_odmow(wynik.dane.odmowy_pozycji),
+                + _tekst_odmow(wynik.dane.odmowy_pozycji)
+                + _tekst_uwag(wynik.dane.uwagi_pozycji),
             )
         elif id_polecenia == _POL_UZGODNIJ:
             self._przycisk_uzgodnij.setEnabled(True)

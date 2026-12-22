@@ -77,6 +77,7 @@ _DANE_V7M = SimpleNamespace(
     zwrot_termin=None,
     p_54_zwrot=Decimal("0"),
     odmowy_pozycji=(),
+    uwagi_pozycji=(),
 )
 
 

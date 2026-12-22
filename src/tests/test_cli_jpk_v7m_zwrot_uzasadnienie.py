@@ -47,6 +47,7 @@ def test_zwrot_i_uzasadnienie_z_cli_ida_do_generacji_v7m(jdg, monkeypatch, capsy
             p_54_zwrot=None,
             p_62_do_przeniesienia=0,
             odmowy_pozycji=(),
+            uwagi_pozycji=(),
         )
         return SimpleNamespace(okres=okres, sciezka_xml=Path("JPK_V7M.xml"), dane=dane)
 

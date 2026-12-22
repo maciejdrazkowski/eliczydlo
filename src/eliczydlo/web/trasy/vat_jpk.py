@@ -205,6 +205,7 @@ def _widok(
     blad: str = "",
     uzgodnienie: bool = False,
     odmowy: tuple[str, ...] = (),
+    uwagi: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
@@ -221,6 +222,7 @@ def _widok(
         "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
         "blad": blad,
         "odmowy_pozycji": odmowy,
+        "uwagi_pozycji": uwagi,
         "sciezka_zapisu": sciezka_zapisu,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
@@ -414,6 +416,7 @@ def _strona(
     uzgodnienie: bool = False,
     status: int = 200,
     odmowy: tuple[str, ...] = (),
+    uwagi: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
 ) -> Response:
@@ -424,6 +427,7 @@ def _strona(
         blad=blad,
         uzgodnienie=uzgodnienie,
         odmowy=odmowy,
+        uwagi=uwagi,
         sciezka_zapisu=sciezka_zapisu,
     )
     widok["zapisany_rodzaj"] = zapisany_rodzaj
@@ -462,26 +466,27 @@ def _wynik_albo_blad(
     okres: str | None,
     rok: int,
     wygeneruj: Any,
-    odmowy_z: Callable[[Any], tuple[str, ...]],
+    notatki_z: Callable[[Any], tuple[tuple[str, ...], tuple[str, ...]]],
     rodzaj: str,
 ) -> Response:
-    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
-    plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
-    użytkownik widzi, czego w pliku nie ma."""
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`) albo zostawił
+    uwagi, plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
+    użytkownik widzi, czego w pliku nie ma i o czym musi wiedzieć."""
     try:
         wynik = wygeneruj()
     except HTTPException:
         raise
     except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
-    odmowy = odmowy_z(wynik)
-    if odmowy:
+    odmowy, uwagi = notatki_z(wynik)
+    if odmowy or uwagi:
         return _strona(
             request,
             kon,
             okres,
             rok,
             odmowy=odmowy,
+            uwagi=uwagi,
             sciezka_zapisu=str(wynik.sciezka_xml),
             zapisany_rodzaj=rodzaj,
         )
@@ -560,7 +565,7 @@ def generuj_v7m(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.odmowy_pozycji,
+            lambda wynik: (wynik.dane.odmowy_pozycji, wynik.dane.uwagi_pozycji),
             "JPK_V7M",
         )
 
@@ -904,7 +909,7 @@ def generuj_v7k(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.odmowy_pliku,
+            lambda wynik: (wynik.dane.odmowy_pliku, wynik.dane.uwagi_pliku),
             "JPK_V7K",
         )
 

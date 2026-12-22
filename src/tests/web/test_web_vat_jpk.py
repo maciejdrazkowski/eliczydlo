@@ -832,7 +832,7 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
         polecenia_klienta,
         "generuj_jpk_v7m",
         lambda *a, **k: SimpleNamespace(
-            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,))
+            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,), uwagi_pozycji=())
         ),
     )
 
@@ -841,6 +841,35 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert odp.status_code == 200
     assert "Pozycje poza JPK" in odp.text
     assert "JPK_V7M_2026-09.xml" in odp.text
+    assert 'href="/vat-jpk/pobierz?okres=2026-09&amp;rodzaj=JPK_V7M"' in odp.text
+    assert "Content-Disposition" not in odp.headers
+
+
+def test_v7m_uwagi_bez_odmowy_oddaja_strone_z_plikiem_zamiast_pobrania(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Uwaga o dowodzie po terminie nie odmawia pozycji, ale plik jest już zapisany: strona pokazuje uwagę i ścieżkę
+    zapisu zamiast pobrania, tak jak przy odmowie. Uwaga stoi osobno od "Pozycje poza JPK"."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    csrf = zaloguj(klient, zegar)
+    uwaga = "WDT WEW/2027/0001 (1000,00 zł) z 2026-09: dowód wywozu przyszedł po terminie (art. 42 ust. 12a)."
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7m",
+        lambda *a, **k: SimpleNamespace(
+            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(), uwagi_pozycji=(uwaga,))
+        ),
+    )
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200
+    assert "Uwagi o pozycjach" in odp.text
+    assert "art. 42 ust. 12a" in odp.text
+    assert "Pozycje poza JPK" not in odp.text
     assert 'href="/vat-jpk/pobierz?okres=2026-09&amp;rodzaj=JPK_V7M"' in odp.text
     assert "Content-Disposition" not in odp.headers
 
@@ -864,7 +893,7 @@ def test_v7m_odmowa_pozycji_pokazuje_sciezke_i_podglad_zapisanego_pliku(
         polecenia_klienta,
         "generuj_jpk_v7m",
         lambda *a, **k: SimpleNamespace(
-            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,))
+            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,), uwagi_pozycji=())
         ),
     )
     monkeypatch.setattr(
@@ -1350,8 +1379,8 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
                 okres=okres,
                 kwartal=3,
                 z_deklaracja=z_deklaracja,
-                miesiac=SimpleNamespace(odmowy_pozycji=()),
-                kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,)),
+                miesiac=SimpleNamespace(odmowy_pozycji=(), uwagi_pozycji=()),
+                kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,), uwagi_pozycji=()),
             ),
         ),
     )
