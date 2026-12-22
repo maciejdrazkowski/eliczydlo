@@ -1,7 +1,7 @@
 """Ekran „Księgowość > Sprawozdanie finansowe" — widoczny WYŁĄCZNIE dla
 podmiotu prowadzącego księgi handlowe (tor księgowy).
 
-Bilans i rachunek zysków i strat ostatniego okresu obrotowego, na jego
+Bilans i rachunek zysków i strat wybranego okresu obrotowego, na jego
 ostatni dzień, oraz przycisk zapisujący ten sam wydruk do
 `20_BIEZACE/{rok}/sprawozdanie/`, co CLI `ksiegi sprawozdanie --wydruk`
 (`uslugi.ksiegi.eksportuj_sprawozdanie`).
@@ -16,11 +16,11 @@ tylko pokazuje. Reguła 3 testu architektury (`test_architektura.py`)
 pilnuje, żeby w `gui/**` nie było importu `decimal` ani stawek
 podatkowych — ten plik go nie ma.
 
-## Jeden okres, i to jest napisane na ekranie
+## Wybór okresu
 
-Tak samo jak `ksiegi_dziennik.py` i `ksiegi_obroty_salda.py`: bez
-przełącznika okresów, bo minimum, którego nawigacji spółki brakowało, a
-nie pełny przegląd historii sprawozdań.
+Lista zaczyna od najnowszego okresu. Księgi nowego roku otwiera się w styczniu, a sprawozdanie za rok
+zakończony robi się później, więc okres trzeba móc wskazać. Bilans, progi, zatrudnienie, podpis, teksty
+i pliki dotyczą zawsze okresu z listy.
 
 ## Niezgodność jest treścią, nie błędem
 
@@ -43,6 +43,7 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QHeaderView,
@@ -70,6 +71,7 @@ from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import (
     DaneProgowSprawozdania,
     DaneSprawozdania,
+    WierszOkresuObrotowego,
     WierszSprawozdania,
     WynikXmlSprawozdania,
 )
@@ -84,6 +86,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_SPRAWOZDANIE = "ksiegi_sprawozdanie"
+_POL_OKRESY = "sprawozdanie.okresy"
 _POL_DZIEN_DOKUMENTACJI = "ksiegi_sprawozdanie_dzien_dokumentacji"
 _POL_EKSPORT = "ksiegi_sprawozdanie_eksport"
 _POL_DOKUMENTACJA = "ksiegi_sprawozdanie_dokumentacja_polityki"
@@ -160,6 +163,9 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_zakres.setProperty("rola", "podpis")
         self._etykieta_zakres.setWordWrap(True)
 
+        self._wybor_okresu = QComboBox()
+        self._wybor_okresu.setObjectName("sprawozdanie_okres")
+        self._wybor_okresu.currentIndexChanged.connect(self._okres_zmieniony)
         self._etykieta_okres = QLabel("Okres obrotowy: —")
         self._etykieta_okres.setWordWrap(True)
         self._etykieta_polityka = QLabel("")
@@ -243,6 +249,7 @@ class EkranSprawozdanie(QWidget):
 
         karta_glowna = Karta()
         karta_glowna.uklad.addLayout(naglowek_karty)
+        karta_glowna.dodaj(self._wybor_okresu)
         karta_glowna.dodaj(self._etykieta_okres)
         karta_glowna.dodaj(self._etykieta_polityka)
         karta_glowna.dodaj(self._stos, 1)
@@ -282,6 +289,7 @@ class EkranSprawozdanie(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SPRAWOZDANIE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_OKRESY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DZIEN_DOKUMENTACJI, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EKSPORT, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOKUMENTACJA, self._blad)
@@ -291,6 +299,27 @@ class EkranSprawozdanie(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_XML, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_TEKSTY, self._blad)
 
+    def _okres_id(self) -> int | None:
+        """Okres z listy; `None` przed pierwszym odczytem listy znaczy ostatni okres."""
+        return self._wybor_okresu.currentData()
+
+    def _okres_zmieniony(self, _indeks: int) -> None:
+        # Kategoria jednostki dotyczyła poprzedniego okresu.
+        self._etykieta_progi.setText("Kategoria jednostki: —")
+        self._etykieta_pozycje.setText("")
+        self.odswiez()
+
+    def _ustaw_okresy(self, okresy: tuple[WierszOkresuObrotowego, ...]) -> None:
+        """Wypełnia listę bez zmiany wyboru; pierwszy odczyt wybiera najnowszy, ten sam co `None`."""
+        wybrany = self._okres_id()
+        self._wybor_okresu.blockSignals(True)
+        self._wybor_okresu.clear()
+        for okres in okresy:
+            self._wybor_okresu.addItem(okres.etykieta, okres.okres_id)
+        indeks = self._wybor_okresu.findData(wybrany) if wybrany is not None else 0
+        self._wybor_okresu.setCurrentIndex(max(indeks, 0) if okresy else -1)
+        self._wybor_okresu.blockSignals(False)
+
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
         self._dane = None
@@ -299,17 +328,25 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_werdykt.setText("")
         self._zaslona.pokaz("Wczytywanie sprawozdania…")
         self._kontekst.wyslij(
-            self._watek, _POL_SPRAWOZDANIE, polecenia.pobierz_sprawozdanie
+            self._watek, _POL_SPRAWOZDANIE, polecenia.pobierz_sprawozdanie, okres_id=self._okres_id()
         )
         self._kontekst.wyslij(
-            self._watek, _POL_DZIEN_DOKUMENTACJI, polecenia.dzien_dokumentacji_polityki
+            self._watek,
+            _POL_DZIEN_DOKUMENTACJI,
+            polecenia.dzien_dokumentacji_polityki,
+            okres_id=self._okres_id(),
         )
+        self._kontekst.wyslij(self._watek, _POL_OKRESY, polecenia.pobierz_okresy_obrotowe)
 
     def _ocen_progi(self) -> None:
         self._przycisk_progi.setEnabled(False)
         self._zaslona.pokaz("Oceniam progi…")
         self._kontekst.wyslij(
-            self._watek, _POL_PROGI, polecenia.pobierz_progi, kurs_eur=self._kurs_eur.text()
+            self._watek,
+            _POL_PROGI,
+            polecenia.pobierz_progi,
+            kurs_eur=self._kurs_eur.text(),
+            okres_id=self._okres_id(),
         )
 
     def _wpisz_zatrudnienie(self) -> None:
@@ -325,6 +362,7 @@ class EkranSprawozdanie(QWidget):
             etaty=etaty,
             oswiadczyl=oswiadczyl,
             dzien=dzien,
+            okres_id=self._okres_id(),
             opis="Zatrudnienie w etatach do sprawozdania.",
         )
 
@@ -337,6 +375,7 @@ class EkranSprawozdanie(QWidget):
             self._watek,
             _POL_PODPIS,
             polecenia.zapisz_podpis,
+            okres_id=self._okres_id(),
             opis="Podpis sprawozdania i badanie.",
             **dialog.wartosci(),
         )
@@ -353,7 +392,7 @@ class EkranSprawozdanie(QWidget):
         self._ustaw_wydruki(False)
         self._zaslona.pokaz("Zapisywanie wydruku…")
         self._kontekst.wyslij(
-            self._watek, _POL_EKSPORT, polecenia.eksportuj_sprawozdanie
+            self._watek, _POL_EKSPORT, polecenia.eksportuj_sprawozdanie, okres_id=self._okres_id()
         )
 
     def _wydruk_dokumentacji(self) -> None:
@@ -378,6 +417,7 @@ class EkranSprawozdanie(QWidget):
             _POL_XML,
             polecenia.eksportuj_sprawozdanie_xml,
             kurs_eur=self._kurs_eur.text(),
+            okres_id=self._okres_id(),
         )
 
     def _wpisz_teksty(self) -> None:
@@ -389,6 +429,7 @@ class EkranSprawozdanie(QWidget):
             self._watek,
             _POL_TEKSTY,
             polecenia.zapisz_teksty_sprawozdania,
+            okres_id=self._okres_id(),
             opis="Teksty e-Sprawozdania.",
             **dialog.wartosci(),
         )
@@ -396,6 +437,7 @@ class EkranSprawozdanie(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._dane = None
         self._dzien_dokumentacji = None
+        self._ustaw_okresy(())
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_polityka.setText("")
         self._etykieta_wynik.setText("")
@@ -418,6 +460,9 @@ class EkranSprawozdanie(QWidget):
             assert isinstance(wynik, str)
             self._dzien_dokumentacji = date.fromisoformat(wynik) if wynik else None
             self._ustaw_dokumentacje(self._dzien_dokumentacji is not None)
+            return
+        if id_polecenia == _POL_OKRESY:
+            self._ustaw_okresy(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia == _POL_SPRAWOZDANIE:
             self._przycisk_odswiez.setEnabled(True)

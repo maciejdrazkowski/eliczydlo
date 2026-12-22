@@ -10,9 +10,13 @@
 <section aria-labelledby="naglowek-progi">
   <div class="karta-naglowek"><h2 id="naglowek-progi">Kategoria jednostki</h2></div>
   <form method="get" action="/sprawozdanie">
+    {% if okresy %}
+    <label for="okres-sprawozdania">Okres obrotowy</label>
+    <select id="okres-sprawozdania" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select>
+    {% endif %}
     <label for="kurs-eur">Kurs EUR NBP z dnia bilansowego roku poprzedniego (do badania)</label>
     <input id="kurs-eur" name="kurs_eur" value="{{ kurs_eur }}" inputmode="decimal" placeholder="np. 4,3100">
-    <button type="submit">Oceń progi</button>
+    <button type="submit">Pokaż okres i oceń progi</button>
   </form>
   {% if progi_blad %}{{ komunikat("blad", progi_blad) }}{% endif %}
   {% if progi.okres_nazwa %}
@@ -26,6 +30,7 @@
   <form method="post" action="/sprawozdanie/zatrudnienie">
     <input type="hidden" name="token_operacji" value="{{ token_zatrudnienia }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
     <label for="etaty">Średnioroczne zatrudnienie w etatach</label>
     <input id="etaty" name="etaty" inputmode="decimal" required>
     <label for="oswiadczyl">Składa oświadczenie (imię i nazwisko)</label>
@@ -40,6 +45,7 @@
   <form method="post" action="/sprawozdanie/podpis">
     <input type="hidden" name="token_operacji" value="{{ token_podpisu }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
     <label for="podpisal">Podpisał (imię i nazwisko)</label>
     <input id="podpisal" name="podpisal" required>
     <label for="dzien-podpisu">Data podpisu</label>
@@ -64,6 +70,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_tekstow }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
     <label for="teksty-uproszczenia">Zastosowane uproszczenia (P_4)</label>
     <textarea id="teksty-uproszczenia" name="uproszczenia" rows="3" required></textarea>
     <label for="teksty-kontynuacja">Sprawozdanie sporządzono przy założeniu kontynuacji (P_5A)</label>
@@ -116,12 +123,12 @@
   <p class="przytlumiony">Bilansu nie ma do wydruku, dopóki odmowa powyżej stoi. Dokumentacja polityki nie zależy od bilansu, więc działa.</p>
   {% else %}
   <p class="przytlumiony">Wydruk liczy sprawozdanie od nowa, zapisuje plik w dokumentach bieżących roku (nadpisuje poprzedni wydruk tego okresu, ślad w dzienniku zdarzeń) i pobiera go.</p>
-  {{ przycisk_pobrania("/sprawozdanie/eksport", token_eksportu, "Eksportuj sprawozdanie") }}
+  {{ przycisk_pobrania("/sprawozdanie/eksport", token_eksportu, "Eksportuj sprawozdanie", pola=[("okres_id", okres_id)]) }}
   {% endif %}
-  {{ przycisk_pobrania("/sprawozdanie/dokumentacja-polityki", token_dokumentacji, "Dokumentacja polityki") }}
+  {{ przycisk_pobrania("/sprawozdanie/dokumentacja-polityki", token_dokumentacji, "Dokumentacja polityki", pola=[("okres_id", okres_id)]) }}
   {% if not sprawozdanie_blad %}
   <p class="przytlumiony">Plik e-Sprawozdania XML przechodzi schemat MF przed zapisem. Kurs EUR NBP z dnia bilansowego roku poprzedniego jest potrzebny do oceny obowiązku badania.</p>
-  {{ przycisk_pobrania("/sprawozdanie/xml", token_xml, "Pobierz e-Sprawozdanie XML", pola_tekst=[("kurs_eur", "Kurs EUR NBP (obowiązek badania)")]) }}
+  {{ przycisk_pobrania("/sprawozdanie/xml", token_xml, "Pobierz e-Sprawozdanie XML", pola=[("okres_id", okres_id)], pola_tekst=[("kurs_eur", "Kurs EUR NBP (obowiązek badania)")]) }}
   {% endif %}
 </section>
 {% endif %}

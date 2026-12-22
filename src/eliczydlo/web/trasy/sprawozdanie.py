@@ -1,8 +1,8 @@
 """Sprawozdanie finansowe (księgi handlowe) — odpowiednik
 `gui/screens/sprawozdanie.py`.
 
-Odczyt: `polecenia.pobierz_sprawozdanie` (bilans i RZiS ostatniego okresu
-obrotowego; kwoty jako gotowe napisy). Progi (kategoria jednostki i pozycje do
+Odczyt: `polecenia.pobierz_sprawozdanie` (bilans i RZiS okresu wybranego na stronie, a bez
+wyboru ostatniego; kwoty jako gotowe napisy). Progi (kategoria jednostki i pozycje do
 zrobienia): `polecenia.pobierz_progi`, kurs EUR z zapytania. Zatrudnienie, podpis
 i badanie: POST → `polecenia.zapisz_zatrudnienie` / `zapisz_podpis`, tę samą funkcję
 co CLI `ksiegi zatrudnienie` / `ksiegi podpis`. Wydruk: POST →
@@ -20,7 +20,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
@@ -60,10 +60,18 @@ def _strona(
     kon: KontekstEkranu,
     kurs_eur: str = "",
     wynik: tuple[str, str] | None = None,
+    okres_id: int | None = None,
 ) -> Response:
     """Cała strona sprawozdania. `wynik` to (rodzaj, tekst) po zapisie formularza albo `None`."""
+    okresy = polecenia.pobierz_okresy_obrotowe(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: okresy obrotowe")
+    )
+    if okres_id is None and okresy:
+        okres_id = okresy[0].okres_id
     try:
-        dane = polecenia.pobierz_sprawozdanie(kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie finansowe"))
+        dane = polecenia.pobierz_sprawozdanie(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie finansowe"), okres_id=okres_id
+        )
         sprawozdanie_blad = ""
     except KsiegiError as blad:
         # Brak zatrudnienia, roku poprzedniego albo załącznika ponad progami to odmowa: pokazujemy ją
@@ -72,7 +80,7 @@ def _strona(
         sprawozdanie_blad = str(blad)
     try:
         progi = polecenia.pobierz_progi(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: progi"), kurs_eur=kurs_eur
+            kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: progi"), kurs_eur=kurs_eur, okres_id=okres_id
         )
         progi_blad = ""
     except (NieprawidloweDaneError, KsiegiError) as blad:
@@ -93,6 +101,8 @@ def _strona(
         "progi": progi,
         "progi_blad": progi_blad,
         "kurs_eur": kurs_eur,
+        "okresy": [{"id": o.okres_id, "etykieta": o.etykieta} for o in okresy],
+        "okres_id": "" if okres_id is None else okres_id,
         "zarzady": _ZARZADY,
         "wynik_rodzaj": "" if wynik is None else wynik[0],
         "wynik_tekst": "" if wynik is None else wynik[1],
@@ -114,10 +124,19 @@ def _strona(
     )
 
 
+def _numer_okresu(tekst: str) -> int | None:
+    """Okres z pola formularza: pusty znaczy ostatni, a coś innego niż numer to błąd żądania."""
+    if not tekst.strip():
+        return None
+    if not (tekst.isascii() and tekst.isdigit()):
+        raise HTTPException(status_code=400, detail="Wybierz okres obrotowy z listy.")
+    return int(tekst)
+
+
 @router.get(EKRAN.sciezka)
-def sprawozdanie(request: Request, kurs_eur: str = "") -> Response:
+def sprawozdanie(request: Request, kurs_eur: str = "", okres_id: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        return _strona(request, kon, kurs_eur=kurs_eur)
+        return _strona(request, kon, kurs_eur=kurs_eur, okres_id=_numer_okresu(okres_id))
 
 
 def _zapis_formularza(
@@ -127,6 +146,7 @@ def _zapis_formularza(
     kurs_eur: str,
     wykonaj_zapis: Callable[[KontekstEkranu], None],
     tytul: str,
+    okres_id: int | None,
 ) -> Response:
     """Zapis przez tę samą funkcję co CLI. Błąd danych (zła data, liczba, członek) wraca na
     stronę z komunikatem; powtórka tokenu nie zapisuje drugi raz."""
@@ -141,7 +161,7 @@ def _zapis_formularza(
 
         wynik, stan = operacje.jednorazowo(kon.ust, operacja, token, wykonaj)
         opis, _kod = widok_wyniku(wynik, stan, tytul)
-        return _strona(request, kon, kurs_eur=kurs_eur, wynik=(opis["rodzaj"], opis["tekst"]))
+        return _strona(request, kon, kurs_eur=kurs_eur, wynik=(opis["rodzaj"], opis["tekst"]), okres_id=okres_id)
 
 
 @router.post(f"{EKRAN.sciezka}/zatrudnienie")
@@ -149,10 +169,13 @@ def zatrudnienie(
     request: Request,
     token_operacji: str = Form(""),
     kurs_eur: str = Form(""),
+    okres_id: str = Form(""),
     etaty: str = Form(""),
     oswiadczyl: str = Form(""),
     dzien: str = Form(""),
 ) -> Response:
+    okres = _numer_okresu(okres_id)
+
     def zapis(kon: KontekstEkranu) -> None:
         polecenia.zapisz_zatrudnienie(
             kon.cfg,
@@ -161,9 +184,10 @@ def zatrudnienie(
             etaty=etaty,
             oswiadczyl=oswiadczyl,
             dzien=dzien,
+            okres_id=okres,
         )
 
-    return _zapis_formularza(request, "sprawozdanie_zatrudnienie", token_operacji, kurs_eur, zapis, "Zatrudnienie")
+    return _zapis_formularza(request, "sprawozdanie_zatrudnienie", token_operacji, kurs_eur, zapis, "Zatrudnienie", okres)
 
 
 @router.post(f"{EKRAN.sciezka}/podpis")
@@ -171,6 +195,7 @@ def podpis(
     request: Request,
     token_operacji: str = Form(""),
     kurs_eur: str = Form(""),
+    okres_id: str = Form(""),
     podpisal: str = Form(""),
     dzien: str = Form(""),
     dzialalnosc_dzien: str = Form(""),
@@ -179,6 +204,8 @@ def podpis(
     zarzad: str = Form(""),
     czlonkowie_tekst: str = Form(""),
 ) -> Response:
+    okres = _numer_okresu(okres_id)
+
     def zapis(kon: KontekstEkranu) -> None:
         polecenia.zapisz_podpis(
             kon.cfg,
@@ -191,9 +218,10 @@ def podpis(
             badanie_umowa_dzien=badanie_umowa_dzien,
             zarzad=zarzad,
             czlonkowie_tekst=czlonkowie_tekst,
+            okres_id=okres,
         )
 
-    return _zapis_formularza(request, "sprawozdanie_podpis", token_operacji, kurs_eur, zapis, "Podpis sprawozdania")
+    return _zapis_formularza(request, "sprawozdanie_podpis", token_operacji, kurs_eur, zapis, "Podpis sprawozdania", okres)
 
 
 @router.post(f"{EKRAN.sciezka}/teksty")
@@ -201,12 +229,15 @@ def teksty(
     request: Request,
     token_operacji: str = Form(""),
     kurs_eur: str = Form(""),
+    okres_id: str = Form(""),
     uproszczenia: str = Form(""),
     kontynuacja: str = Form(""),
     zagrozenie: str = Form(""),
     zagrozenie_opis: str = Form(""),
     informacja_dodatkowa: str = Form(""),
 ) -> Response:
+    okres = _numer_okresu(okres_id)
+
     def zapis(kon: KontekstEkranu) -> None:
         polecenia.zapisz_teksty_sprawozdania(
             kon.cfg,
@@ -217,19 +248,25 @@ def teksty(
             zagrozenie=zagrozenie,
             zagrozenie_opis=zagrozenie_opis,
             informacja_dodatkowa=informacja_dodatkowa,
+            okres_id=okres,
         )
 
-    return _zapis_formularza(request, "sprawozdanie_teksty", token_operacji, kurs_eur, zapis, "Teksty e-Sprawozdania")
+    return _zapis_formularza(request, "sprawozdanie_teksty", token_operacji, kurs_eur, zapis, "Teksty e-Sprawozdania", okres)
 
 
 @router.post(f"{EKRAN.sciezka}/xml")
-def xml(request: Request, token_operacji: str = Form(""), kurs_eur: str = Form("")) -> Response:
+def xml(
+    request: Request, token_operacji: str = Form(""), kurs_eur: str = Form(""), okres_id: str = Form("")
+) -> Response:
+    okres = _numer_okresu(okres_id)
+
     def wykonaj(kon: KontekstEkranu) -> Path:
         wynik = polecenia.eksportuj_sprawozdanie_xml(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst("strona: e-Sprawozdanie XML"),
             kurs_eur=kurs_eur,
+            okres_id=okres,
         )
         return wynik.sciezka
 
@@ -244,10 +281,12 @@ def xml(request: Request, token_operacji: str = Form(""), kurs_eur: str = Form("
 
 
 @router.post(f"{EKRAN.sciezka}/eksport")
-def eksport(request: Request, token_operacji: str = Form("")) -> Response:
+def eksport(request: Request, token_operacji: str = Form(""), okres_id: str = Form("")) -> Response:
+    okres = _numer_okresu(okres_id)
+
     def wykonaj(kon: KontekstEkranu) -> Path:
         return polecenia.eksportuj_sprawozdanie(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wydruk sprawozdania finansowego")
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wydruk sprawozdania finansowego"), okres_id=okres
         )
 
     return plik_po_operacji(
@@ -261,13 +300,16 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
 
 
 @router.post(f"{EKRAN.sciezka}/dokumentacja-polityki")
-def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> Response:
-    """Dokumentacja polityki na dzień ostatniego okresu, ten sam dzień co okno
+def dokumentacja_polityki(
+    request: Request, token_operacji: str = Form(""), okres_id: str = Form("")
+) -> Response:
+    """Dokumentacja polityki na ostatni dzień wybranego okresu, ten sam dzień co okno
     (`dzien_dokumentacji_polityki`). Odmowa sprawozdania jej nie blokuje."""
+    okres = _numer_okresu(okres_id)
 
     def wykonaj(kon: KontekstEkranu) -> Path:
         dzien = polecenia.dzien_dokumentacji_polityki(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dokumentacja polityki")
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dokumentacja polityki"), okres_id=okres
         )
         if not dzien:
             raise KsiegiError(

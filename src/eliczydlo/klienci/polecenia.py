@@ -8362,6 +8362,22 @@ def _okres_ostatni(conn: sqlite3.Connection) -> OkresObrotowy | None:
     return max(okresy, key=lambda o: (o.data_od, o.id))
 
 
+def _okres_wybrany(conn: sqlite3.Connection, okres_id: int | None) -> OkresObrotowy | None:
+    """Okres wskazany w oknie albo na stronie, a bez wskazania ostatni.
+
+    Księgi następnego roku otwiera się w styczniu (UoR art. 12 ust. 1 pkt 2), a sprawozdanie za rok
+    zakończony powstaje później, więc sam ostatni okres nie wystarcza. Nieznany numer to odmowa, nie
+    cichy powrót do ostatniego okresu."""
+    if okres_id is None:
+        return _okres_ostatni(conn)
+    for okres in uslugi_ksiegi.okresy(conn):
+        if okres.id == okres_id:
+            return okres
+    raise KsiegiError(
+        f"Nie ma okresu obrotowego nr {okres_id}. Wybierz okres z listy.", kod="ksiegi.okres_nieznany"
+    )
+
+
 @dataclass(frozen=True)
 class WierszPlanuKont:
     numer: str
@@ -8865,12 +8881,12 @@ def _wiersze_sprawozdania(
 
 
 def pobierz_sprawozdanie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> DaneSprawozdania:
-    """Bilans i rachunek zysków i strat ostatniego okresu obrotowego, na
+    """Bilans i rachunek zysków i strat wybranego okresu obrotowego (bez wyboru ostatniego), na
     jego ostatni dzień — sentynel z pustym `okres_nazwa`, gdy nie ma
     żadnego okresu (świeża spółka przed `ksiegi okres otworz`)."""
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         return DaneSprawozdania("", "", "", "", (), (), (), "", "", "", "", True)
     sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres.id)
@@ -8894,7 +8910,7 @@ def pobierz_sprawozdanie(
 
 
 def eksportuj_sprawozdanie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> Path:
     """Ten sam wydruk, co CLI `ksiegi sprawozdanie --wydruk`
     (`uslugi.ksiegi.eksportuj_sprawozdanie`, `20_BIEZACE/{rok}/
@@ -8910,7 +8926,7 @@ def eksportuj_sprawozdanie(
     koperta była podwójna. Wpis `sprawozdanie_eksport` i tak nosi
     `command_id`/`source` z koperty okna — stempluje go usługa tą samą
     `Kontekst`, którą tu przekazujemy dalej."""
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma czego "
@@ -8967,7 +8983,7 @@ def wydruk_dokumentacji_polityki(
 
 
 def dzien_dokumentacji_polityki(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> str:
     """Dzień (RRRR-MM-DD), na który ekran i strona drukują dokumentację polityki: koniec ostatniego
     okresu obrotowego, jak `na_dzien` w `pobierz_sprawozdanie`. Pusty napis znaczy brak okresu, ten sam
@@ -8978,15 +8994,15 @@ def dzien_dokumentacji_polityki(
 
     Nie liczy sprawozdania, więc odmowa sprawozdania (np. brak roku poprzedniego) tego dnia
     nie blokuje: polityka nie zależy od bilansu."""
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     return "" if okres is None else okres.data_do.isoformat()
 
 
 # ---------------------------------------------------------------------
 # Sprawozdanie: progi, zatrudnienie i podpis — adaptery nad `uslugi.ksiegi`
 # dla okna i strony. Liczby i daty przychodzą jako napisy, tu się parsują,
-# więc ekran i strona nie widzą `Decimal` ani `date`. Dotyczą ostatniego
-# okresu obrotowego, tak jak `pobierz_sprawozdanie`.
+# więc ekran i strona nie widzą `Decimal` ani `date`. Dotyczą wybranego
+# okresu obrotowego (bez wyboru ostatniego), tak jak `pobierz_sprawozdanie`.
 # ---------------------------------------------------------------------
 
 
@@ -9018,15 +9034,15 @@ def _data_opcjonalna(tekst: str, pole: str) -> date | None:
 
 
 def pobierz_progi(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, kurs_eur: str = ""
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None, kurs_eur: str = ""
 ) -> DaneProgowSprawozdania:
-    """Kategoria jednostki i pozycje do zrobienia dla ostatniego okresu.
+    """Kategoria jednostki i pozycje do zrobienia dla wybranego okresu.
 
     `kurs_eur` to kurs NBP z dnia bilansowego roku poprzedniego; pusty oznacza brak, a wtedy
     badanie nie jest oceniane (`uslugi.ksiegi.progi_jednostki`)."""
     from eliczydlo.core.kwoty import formatuj_kwote
 
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         return DaneProgowSprawozdania("", "", "", "", "", ())
     kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
@@ -9054,8 +9070,8 @@ def pobierz_progi(
     )
 
 
-def _okres_do_zapisu(conn: sqlite3.Connection) -> OkresObrotowy:
-    okres = _okres_ostatni(conn)
+def _okres_do_zapisu(conn: sqlite3.Connection, okres_id: int | None) -> OkresObrotowy:
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise KsiegiError(
             "Nie ma żadnego okresu obrotowego, więc nie ma czego zapisać. Okres zakłada "
@@ -9073,9 +9089,10 @@ def zapisz_zatrudnienie(
     etaty: str,
     oswiadczyl: str,
     dzien: str,
+    okres_id: int | None = None,
 ) -> None:
     """Oświadczenie kierownika o średnim zatrudnieniu, gdy kartoteka płac nie ma umów o pracę."""
-    okres = _okres_do_zapisu(conn)
+    okres = _okres_do_zapisu(conn, okres_id)
     uslugi_ksiegi.zapisz_zatrudnienie(
         conn,
         kontekst=kontekst,
@@ -9111,6 +9128,7 @@ def zapisz_podpis(
     badanie_umowa_dzien: str = "",
     zarzad: str = "",
     czlonkowie_tekst: str = "",
+    okres_id: int | None = None,
 ) -> None:
     """Podpis, data sprawozdania z działalności, umowa o badanie i zarząd.
 
@@ -9121,7 +9139,7 @@ def zapisz_podpis(
             f"Nieznany rodzaj zarządu {zarzad!r}.\nCO ZROBIĆ: wybierz jeden z: {', '.join(ZARZADY_PODPISU[1:])}.",
             kod="ksiegi.zarzad_nieznany",
         )
-    okres = _okres_do_zapisu(conn)
+    okres = _okres_do_zapisu(conn, okres_id)
     uslugi_ksiegi.zapisz_podpis_i_badanie(
         conn,
         kontekst=kontekst,
@@ -11652,8 +11670,8 @@ def potwierdz_monitoring(
 
 
 # ---------------------------------------------------------------------
-# e-Sprawozdanie w XML: teksty roku i eksport. Dotyczą ostatniego okresu
-# obrotowego, tak jak reszta sprawozdania; okno i strona wołają je zamiast
+# e-Sprawozdanie w XML: teksty roku i eksport. Dotyczą wybranego okresu
+# obrotowego (bez wyboru ostatniego), tak jak reszta sprawozdania; okno i strona wołają je zamiast
 # CLI `ksiegi sprawozdanie xml` i `ksiegi sprawozdanie tekst`.
 # ---------------------------------------------------------------------
 
@@ -11668,8 +11686,9 @@ def zapisz_teksty_sprawozdania(
     zagrozenie: str,
     zagrozenie_opis: str,
     informacja_dodatkowa: str,
+    okres_id: int | None = None,
 ) -> None:
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma roku, do którego wpisać teksty. "
@@ -11696,11 +11715,11 @@ class WynikXmlSprawozdania:
 
 
 def eksportuj_sprawozdanie_xml(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, kurs_eur: str = ""
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None, kurs_eur: str = ""
 ) -> WynikXmlSprawozdania:
-    """Ten sam zapis, co CLI `ksiegi sprawozdanie xml --rok`, dla roku ostatniego okresu.
+    """Ten sam zapis, co CLI `ksiegi sprawozdanie xml --rok`, dla roku wybranego okresu.
     Kurs wpisany w polu okna albo strony to tekst, parsuje go usługa."""
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "

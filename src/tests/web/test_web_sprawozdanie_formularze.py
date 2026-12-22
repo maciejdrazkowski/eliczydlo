@@ -228,3 +228,40 @@ def test_odmowa_bez_roku_poprzedniego_pokazuje_tresc_odmowy(
     assert "Eksportuj sprawozdanie" not in tekst
     assert "Pobierz e-Sprawozdanie XML" not in tekst
     assert "Dokumentacja polityki" in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_teksty_i_strona_dotycza_wybranego_okresu_po_otwarciu_nastepnego_roku(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    """Księgi nowego roku otwiera się w styczniu, a sprawozdanie za rok zakończony robi się później:
+    teksty wpisane przy wybranym starszym okresie idą pod jego rok, nie pod najnowszy."""
+    stary = _okres_id(spolka_z_okresem)
+    koniec = date.fromisoformat(
+        _wiersze(spolka_z_okresem, "SELECT data_do FROM okres_obrotowy WHERE id = ?", (stary,))[0][0]
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka_z_okresem,
+        kontekst=kontekst_testowy("nowy rok"),
+        nazwa=str(koniec.year + 1),
+        data_od=date(koniec.year + 1, 1, 1),
+        data_do=date(koniec.year + 1, 12, 31),
+    )
+    strona = klient.get("/sprawozdanie", params={"okres_id": str(stary)})
+    assert f'<option value="{stary}" selected>' in strona.text
+
+    odp = klient.post(
+        "/sprawozdanie/teksty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(stary),
+            "uproszczenia": "Nie stosowano uproszczeń.",
+            "kontynuacja": "tak",
+            "zagrozenie": "nie",
+            "zagrozenie_opis": "",
+            "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+        },
+    )
+    assert "Teksty e-Sprawozdania zapisany." in odp.text
+    assert _wiersze(spolka_z_okresem, "SELECT rok FROM sprawozdanie_teksty") == [(koniec.year,)]
