@@ -1361,3 +1361,63 @@ def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem
     assert dialog.wyczysc_nip() is False
     dialog._wyczysc_nip.setChecked(True)
     assert dialog.wyczysc_nip() is True
+
+
+def test_korekta_pokazuje_podstawe_przejscia_bez_wyboru(qtbot, watek_gotowy):
+    """Korekta ma pole „Podstawa przejścia” (przed poprawką go nie było). Bez wyboru to „nie podano”, czyli `None`,
+    który idzie do usługi jako brak podstawy."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
+
+    dialog = _ProfilDialog("Popraw profil", None, podatki_urzedy.WYKAZ, korekta=profil)
+    qtbot.addWidget(dialog)
+    assert dialog._podstawa_przejscia.isVisibleTo(dialog)
+    assert dialog.podstawa_przejscia() is None
+
+
+def test_korekta_z_okna_przekazuje_podstawe_przejscia_do_powrotu(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Powrót z kwartalnych na miesięczne przed 4 kwartałami odmawia bez podstawy. Korekta z okna z podstawą progu
+    załącznika nr 15 przechodzi, bo pole idzie do `popraw_profil_podatkowy` tak samo jak w CLI."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_2025 = _zapisz_profil_wprost(
+        conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    id_2026 = _zapisz_profil_wprost(
+        conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    conn.close()
+
+    def wybierz_podstawe_i_zatwierdz(self):
+        self._podstawa_przejscia.setCurrentIndex(self._podstawa_przejscia.findData("prog_zal15"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_ProfilDialog, "exec", wybierz_podstawe_i_zatwierdz)
+    monkeypatch.setattr(_ProfilDialog, "czestotliwosc_jpk", lambda self: "miesieczna")
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    wiersz_2026 = next(
+        r for r in range(ekran._tabela_profili.rowCount()) if ekran._tabela_profili.item(r, 1).text() == "2026-01-01"
+    )
+    ekran._tabela_profili.selectRow(wiersz_2026)
+    assert ekran._przycisk_popraw.isEnabled()
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_POPRAW, _POL_DANE):
+        ekran._przycisk_popraw.click()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze_profili = conn.execute(
+            "SELECT id, obowiazuje_od, czestotliwosc_jpk FROM profil_podatkowy ORDER BY obowiazuje_od"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze_profili] == [
+        (id_2025, "2025-07-01", "kwartalna"),
+        (id_2026, "2026-01-01", "miesieczna"),
+    ]
