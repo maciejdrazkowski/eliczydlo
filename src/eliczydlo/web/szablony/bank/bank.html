@@ -75,8 +75,8 @@
                   </div>
                 </fieldset>
                 <div class="pole">
-                  <label for="dz-{{ p.id }}">Dzień zlecenia przelewu (tylko dla faktury zakupu, RRRR-MM-DD)</label>
-                  <input type="date" id="dz-{{ p.id }}" name="dzien_zlecenia">
+                  <label for="dz-{{ p.id }}">Przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku; puste, gdy nieznana). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu</label>
+                  <input type="date" id="dz-{{ p.id }}" name="data_zlecenia">
                 </div>
                 <button type="submit">Rozstrzygnij</button>
               </form>
@@ -92,6 +92,49 @@
     <p class="pusty-stan">Nie udało się odczytać pozycji wyciągu {{ okres }}, więc nie wiadomo, czy są rozliczone.</p>
   {% else %}
     <p class="pusty-stan">Wszystkie pozycje wyciągu {{ okres }} są rozliczone.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-bez-daty">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-bez-daty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Zapłaty za faktury zakupu bez daty zlecenia</h2>
+    {% if zaplaty_bez_daty is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif zaplaty_bez_daty %}<span class="plakietka plakietka-uwaga">{{ zaplaty_bez_daty|length }} bez daty</span>{% else %}<span class="plakietka plakietka-ok">wszystkie z datą</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zapłata za fakturę zakupu powyżej 15 000 zł, bez MPP i bez rozliczenia przez nabywcę, nie jest oceniana bez daty zlecenia przelewu: program nie zgaduje rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu. Datę wpisz z potwierdzenia banku.</p>
+  {% if odmowy.bez_daty %}{{ komunikat("blad", "Nie udało się odczytać zapłat bez daty zlecenia: " ~ odmowy.bez_daty) }}{% endif %}
+  {% if zaplaty_bez_daty %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="zaplaty-bez-daty">
+        <thead><tr><th scope="col">Data waluty</th><th scope="col">Opis</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura zakupu</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for z in zaplaty_bez_daty %}
+          <tr>
+            <td data-label="Data waluty">{{ z.data }}</td>
+            <td data-label="Opis">{{ z.opis }}</td>
+            <td data-label="Kwota" class="liczba">{{ z.kwota }} zł</td>
+            <td data-label="Faktura zakupu">#{{ z.faktura }}</td>
+            <td class="kolumna-akcji">
+              <form method="post" action="/bank/data-zlecenia" hx-post="/bank/data-zlecenia" hx-target="#wynik-zlecenia-{{ z.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ z.id }}">
+                <div class="pole">
+                  <label for="dz-zaplata-{{ z.id }}">Data zlecenia przelewu (RRRR-MM-DD)</label>
+                  <input type="date" id="dz-zaplata-{{ z.id }}" name="data_zlecenia" required>
+                </div>
+                <button type="submit">Ustaw datę zlecenia</button>
+              </form>
+              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite" data-pokaz-odmowe></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif zaplaty_bez_daty is none %}
+    <p class="pusty-stan">Nie udało się odczytać zapłat bez daty zlecenia, więc nie wiadomo, czy któraś czeka na datę.</p>
+  {% else %}
+    <p class="pusty-stan">Wszystkie zapłaty za faktury zakupu mają datę zlecenia przelewu.</p>
   {% endif %}
 </section>
 

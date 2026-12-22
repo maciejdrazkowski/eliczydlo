@@ -78,6 +78,25 @@ def _tekst(wartosc: object) -> str:
     return "" if wartosc is None else str(wartosc)
 
 
+#: Sekcja `config.toml` z e-mailem kontaktowym podmiotu składającego: JDG `[podatnik]`, spółki `[spolka]`.
+#: To samo rozgałęzienie co `jpk.v7m.budowniczy_xml`; forma spoza tej mapy nie ma e-maila do pokazania.
+_SEKCJA_EMAILA: dict[str, str] = {"jdg": "podatnik", "sp_zoo": "spolka", "sp_cywilna": "spolka"}
+
+
+def klucz_emaila(cfg: Konfiguracja) -> str:
+    """Klucz `sekcja.pole` e-maila kontaktowego do zapisu z okna, strony i CLI.
+
+    Bez formy prawnej w configu odmawia (`cfg.forma_prawna`): zapis nie zgaduje, do której sekcji
+    wpisać adres urzędowy."""
+    return "podatnik.email" if cfg.forma_prawna == "jdg" else "spolka.email"
+
+
+def _email_kontaktowy(cfg: Konfiguracja, firma: dict[str, str]) -> object:
+    """E-mail z sekcji zależnej od formy (odczyt, bez odmowy): brak formy albo formy spoza mapy to pusty napis."""
+    sekcja = _SEKCJA_EMAILA.get(firma.get("forma_prawna", ""))
+    return "" if sekcja is None else cfg.dane_surowe.get(sekcja, {}).get("email", "")
+
+
 def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
     """Czysty odczyt `config.toml` — nie potrzebuje `conn` ani
     `kontekst`, bo nic nie mutuje i nic nie czyta z bazy. Czyta z
@@ -89,7 +108,6 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
     gdzie ekran ma pokazać pole jako puste, nie wywrócić się)."""
     firma = cfg.dane_surowe.get("firma", {})
     dzialalnosc = cfg.dane_surowe.get("dzialalnosc", {})
-    podatnik = cfg.dane_surowe.get("podatnik", {})
     jpk = cfg.dane_surowe.get("jpk", {})
 
     data_rozpoczecia = dzialalnosc.get("data_rozpoczecia")
@@ -109,7 +127,7 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
         # docstringowi tej funkcji ("NIGDY jako wartość zastępcza").
         status_vat=_tekst(dzialalnosc.get("status_vat", "")),
         kod_urzedu_skarbowego=_tekst(jpk.get("kod_urzedu_skarbowego", "")),
-        email=_tekst(podatnik.get("email", "")),
+        email=_tekst(_email_kontaktowy(cfg, firma)),
         data_rozpoczecia_tekst=data_rozpoczecia_tekst,
         pkd=_tekst(firma.get("pkd", "")),
     )

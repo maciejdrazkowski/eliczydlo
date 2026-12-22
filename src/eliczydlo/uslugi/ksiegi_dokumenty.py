@@ -87,7 +87,7 @@ from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.faktury import wizualizacja
@@ -2127,6 +2127,17 @@ def _zapisz_pomocnicze(
         )
 
 
+#: Slad dziennika po zapisie korekty w spółce; ten sam co w torze KPiR (`uslugi.faktury.koryguj_i_zaksieguj`).
+_SLAD_KOREKTY_SPOLKI = "faktura_korygujaca_zaksiegowanie"
+
+#: Zdanie, gdy storno i dekret korekty się nie zapisały. `dokoncz-ksiegowanie` nie stornuje faktury pierwotnej,
+#: więc dla takiej korekty nie jest domknięciem: obiecywanie go byłoby fałszem.
+_CO_ZROBIC_BEZ_ZAPISU_KOREKTY = (
+    "nic z korekty nie jest w księgach: storno faktury pierwotnej i dekret korekty się nie zapisały. "
+    "Żadne polecenie programu tego nie dopisuje, więc zapisz numer KSeF i zgłoś, że korekta wymaga zaksięgowania."
+)
+
+
 def koryguj_zadekretuj_i_zasil_rejestr(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2245,113 +2256,169 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             zaliczki_ids=plan.zaliczki_ids,
             http=http,
         )
-        dane = replace(
-            plan.zbuduj_dane(wynik.numer),
-            rachunek_iban=wynik.rachunek_iban,
-            rachunek_bank=wynik.rachunek_bank,
-            metoda_kasowa=wynik.metoda_kasowa,
-        )
-        stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)
-        srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-        sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+        # Od wysyłki faktura JEST w KSeF: każdy błąd po niej wraca wynikiem z numerem, nie wyjątkiem (jak przy
+        # `wystaw_zadekretuj_i_zasil_rejestr`). Przed wysyłką odmowy idą wyjątkiem, bo nic jeszcze nie poszło.
+        dane: DaneFaktury | None = None
+        try:
+            dane = replace(
+                plan.zbuduj_dane(wynik.numer),
+                rachunek_iban=wynik.rachunek_iban,
+                rachunek_bank=wynik.rachunek_bank,
+                metoda_kasowa=wynik.metoda_kasowa,
+            )
+            stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)
+            srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+            sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
 
-        with transakcja(conn):
-            core_dziennik.zapisz_probe(
-                conn,
-                operacja="faktura_korygujaca_zaksiegowanie",
-                encja="faktura_sprzedazy",
-                dane_przed={
-                    "faktura_id": wynik.faktura_id,
-                    "numer": wynik.numer,
-                    "nr_ksef": wynik.nr_ksef,
-                    "status_ksef": wynik.status,
-                    "koryguje": numer_korygowanej,
-                },
-            )
-            conn.execute(
-                "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                (str(sciezka_pdf), wynik.faktura_id),
-            )
-            dokument_nowej = _dowod_faktury(
-                conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
-            )
-            # Storno najpierw: zdejmuje dekret pierwotny i domyka jego rozrachunek. Nowy dekret
-            # otwiera rozrachunek na nowo, więc kolejność nie może zostawić podwójnego salda.
-            storno_glownego = ksiegi_dekretacja.stornuj_dokument(
-                conn,
-                dokument_id=dokument_korygowanej,
-                data_zaksiegowania=data_wystawienia,
-                opis=f"Storno faktury {numer_korygowanej} w korekcie {dane.numer}",
-            )
-            storno_pomocniczego: int | None = None
-            if pomocniczy_id is not None:
-                storno_pomocniczego = ksiegi_dekretacja.stornuj_pomocniczy(
+            # Storno, dekret korekty i rejestr VAT w JEDNEJ transakcji: błąd w połowie cofa wszystkie trzy naraz,
+            # więc faktura pierwotna zostaje z dekretem, a korekta bez dekretu i bez rejestru.
+            with transakcja(conn):
+                core_dziennik.zapisz_probe(
                     conn,
-                    dekret_id=pomocniczy_id,
-                    data_zaksiegowania=data_wystawienia,
-                    opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
+                    operacja="faktura_korygujaca_zaksiegowanie",
+                    encja="faktura_sprzedazy",
+                    dane_przed={
+                        "faktura_id": wynik.faktura_id,
+                        "numer": wynik.numer,
+                        "nr_ksef": wynik.nr_ksef,
+                        "status_ksef": wynik.status,
+                        "koryguje": numer_korygowanej,
+                    },
                 )
-            dekret, dekrety_dodatkowe = _zadekretuj_fakture(
-                conn,
-                seria=plan.seria,
-                dane=stan,
-                dokument_id=dokument_nowej,
-                termin=termin_platnosci,
-                konta=konta,
-                data_zdarzenia=data_wystawienia,
-            )
-            _zapisz_pomocnicze(
-                conn,
-                seria=plan.seria,
-                faktura_id=wynik.faktura_id,
-                dekrety_dodatkowe=dekrety_dodatkowe,
-            )
-            rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)
-            core_dziennik.zapisz(
-                conn,
-                operacja="faktura_korygujaca_zaksiegowana",
-                encja="faktura_sprzedazy",
-                dane_po={
-                    "faktura_id": wynik.faktura_id,
-                    "numer": wynik.numer,
-                    "koryguje_fakture_id": plan.korygowana_id,
-                    "koryguje": numer_korygowanej,
-                    "typ_korekty": plan.typ_korekty,
-                    "przyczyna": dane.korekta.przyczyna if dane.korekta else None,
-                    "roznica_netto": str(dane.netto),
-                    "roznica_vat": str(dane.vat),
-                    "roznica_brutto": str(dane.brutto),
-                    "storno_dekretu": storno_glownego,
-                    "storno_dekretu_pomocniczego": storno_pomocniczego,
-                    "dekret_id": dekret.dekret_id,
-                    "dekrety_dodatkowe": list(dekrety_dodatkowe),
-                    "rejestr_vat_id": rejestr_vat_id,
-                },
-            )
-            po_zatwierdzeniu(
-                conn,
-                lambda: wizualizacja.generuj_pdf(
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
+                    (str(sciezka_pdf), wynik.faktura_id),
+                )
+                dokument_nowej = _dowod_faktury(
+                    conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
+                )
+                # Storno najpierw: zdejmuje dekret pierwotny i domyka jego rozrachunek. Nowy dekret
+                # otwiera rozrachunek na nowo, więc kolejność nie może zostawić podwójnego salda.
+                storno_glownego = ksiegi_dekretacja.stornuj_dokument(
+                    conn,
+                    dokument_id=dokument_korygowanej,
+                    data_zaksiegowania=data_wystawienia,
+                    opis=f"Storno faktury {numer_korygowanej} w korekcie {dane.numer}",
+                )
+                storno_pomocniczego: int | None = None
+                if pomocniczy_id is not None:
+                    storno_pomocniczego = ksiegi_dekretacja.stornuj_pomocniczy(
+                        conn,
+                        dekret_id=pomocniczy_id,
+                        data_zaksiegowania=data_wystawienia,
+                        opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
+                    )
+                dekret, dekrety_dodatkowe = _zadekretuj_fakture(
+                    conn,
+                    seria=plan.seria,
+                    dane=stan,
+                    dokument_id=dokument_nowej,
+                    termin=termin_platnosci,
+                    konta=konta,
+                    data_zdarzenia=data_wystawienia,
+                )
+                _zapisz_pomocnicze(
+                    conn,
+                    seria=plan.seria,
+                    faktura_id=wynik.faktura_id,
+                    dekrety_dodatkowe=dekrety_dodatkowe,
+                )
+                rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)
+                core_dziennik.zapisz(
+                    conn,
+                    operacja="faktura_korygujaca_zaksiegowana",
+                    encja="faktura_sprzedazy",
+                    dane_po={
+                        "faktura_id": wynik.faktura_id,
+                        "numer": wynik.numer,
+                        "koryguje_fakture_id": plan.korygowana_id,
+                        "koryguje": numer_korygowanej,
+                        "typ_korekty": plan.typ_korekty,
+                        "przyczyna": dane.korekta.przyczyna if dane.korekta else None,
+                        "roznica_netto": str(dane.netto),
+                        "roznica_vat": str(dane.vat),
+                        "roznica_brutto": str(dane.brutto),
+                        "storno_dekretu": storno_glownego,
+                        "storno_dekretu_pomocniczego": storno_pomocniczego,
+                        "dekret_id": dekret.dekret_id,
+                        "dekrety_dodatkowe": list(dekrety_dodatkowe),
+                        "rejestr_vat_id": rejestr_vat_id,
+                    },
+                )
+
+            # Zapis jest zatwierdzony: błąd PDF-u albo eksportu nie cofa storna ani dekretu korekty. Wraca w
+            # `nie_dokonczono`, a zapisane pola zostają. Dokończenie odtwarza PDF i eksport bez powtórnego storna.
+            niedokonczone: list[str] = []
+            sciezka_wynik: Path | None = sciezka_pdf
+            try:
+                wizualizacja.generuj_pdf(
                     dane,
                     wynik.sciezka_xml.read_bytes(),
                     srodowisko=srodowisko_pdf,
                     nr_ksef=wynik.nr_ksef,
                     sciezka_wyjsciowa=sciezka_pdf,
                     marka=marka,
+                )
+            except Exception as blad_pdf:
+                sciezka_wynik = None
+                niedokonczone.append(
+                    uslugi_faktury.nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad=_SLAD_KOREKTY_SPOLKI,
+                        blad=blad_pdf,
+                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                    )
+                )
+            try:
+                eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)
+            except Exception as blad_eksportu:
+                niedokonczone.append(
+                    uslugi_faktury.nie_dokonczono_po_wysylce(
+                        conn,
+                        faktura_id=wynik.faktura_id,
+                        numer=wynik.numer,
+                        nr_ksef=wynik.nr_ksef,
+                        slad=_SLAD_KOREKTY_SPOLKI,
+                        blad=blad_eksportu,
+                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                    )
+                )
+
+            return WynikWystawieniaIZadekretowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=sciezka_wynik,
+                dekret_id=dekret.dekret_id,
+                rozrachunek_id=dekret.rozrachunek_id,
+                konto_rozrachunkowe=dekret.konto_rozrachunkowe,
+                rejestr_vat_id=rejestr_vat_id,
+                dekrety_dodatkowe=dekrety_dodatkowe,
+                nie_dokonczono="\n\n".join(niedokonczone) or None,
+            )
+        except Exception as blad:
+            # Transakcja wycofała się w całości (albo błąd był przed nią), więc korekty nie ma w księgach.
+            # Wynik niesie numer KSeF, a komunikat nie obiecuje dokończenia, które tego nie zrobi.
+            return WynikWystawieniaIZadekretowania(
+                wystawienie=wynik,
+                dane=dane,
+                sciezka_pdf=None,
+                dekret_id=None,
+                rozrachunek_id=None,
+                konto_rozrachunkowe=None,
+                rejestr_vat_id=None,
+                nie_dokonczono=uslugi_faktury.nie_dokonczono_po_wysylce(
+                    conn,
+                    faktura_id=wynik.faktura_id,
+                    numer=wynik.numer,
+                    nr_ksef=wynik.nr_ksef,
+                    slad=_SLAD_KOREKTY_SPOLKI,
+                    blad=blad,
+                    co_zrobic=_CO_ZROBIC_BEZ_ZAPISU_KOREKTY,
                 ),
             )
-
-        eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)
-
-        return WynikWystawieniaIZadekretowania(
-            wystawienie=wynik,
-            dane=dane,
-            sciezka_pdf=sciezka_pdf,
-            dekret_id=dekret.dekret_id,
-            rozrachunek_id=dekret.rozrachunek_id,
-            konto_rozrachunkowe=dekret.konto_rozrachunkowe,
-            rejestr_vat_id=rejestr_vat_id,
-            dekrety_dodatkowe=dekrety_dodatkowe,
-        )
 
 
 def _wymagaj_nierozliczonego_rozrachunku(
@@ -2701,6 +2768,11 @@ class RuchZaliczkiZWyciagu:
     dekret_id: int
 
 
+#: Statusy faktury sprzedaży (migracje 0004, 0041, 0067), przy których wpłata zaliczki ma fakturę, na którą się
+#: przenosi. 'robocza' i 'odrzucona' nie są w KSeF. 'offline' to faktura wystawiona w trybie awaryjnym, już z numerem.
+_STATUSY_ZALICZKI_W_KSEF = frozenset({"wyslana", "przyjeta", "offline"})
+
+
 def _korzen_zaliczki(conn: sqlite3.Connection, faktura_id: int) -> int:
     """Pierwsza faktura ZAL łańcucha korekt, do którego należy `faktura_id`.
 
@@ -2793,6 +2865,14 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
     ).fetchone()
     if pozycja is None:
         raise KsiegiError(f"Nie ma pozycji wyciągu #{pozycja_id}.", kod="ksiegi.pozycja_nieznana")
+    # Nadpłata i konta zaliczek są w złotych, a kwota z wyciągu w walucie rachunku, więc obca waluta odmawia.
+    waluta = waluta_wyciagu(conn, str(pozycja[4]))
+    if waluta != "PLN":
+        raise KsiegiError(
+            f"Pozycja wyciągu #{pozycja_id} jest z rachunku w walucie {waluta or 'nieznanej'}, a nie w złotych. "
+            "Zwrot i dopłata zaliczki liczą się w złotych, więc kwota z wyciągu nie nadaje się do dekretu. Dekret NIE POWSTAŁ.",
+            kod="ksiegi.zaliczka_waluta_nie_pln",
+        )
     uzyta = conn.execute(
         """
         SELECT 1 FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?
@@ -2814,6 +2894,15 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
         )
     dzien = date.fromisoformat(str(pozycja[1])[:10])
     korzen = _korzen_zaliczki(conn, faktura_id)
+    status_korzenia = str(
+        conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (korzen,)).fetchone()[0]
+    )
+    if status_korzenia not in _STATUSY_ZALICZKI_W_KSEF:
+        raise KsiegiError(
+            f"Zaliczka #{korzen} ma status '{status_korzenia}': nie jest wysłana ani przyjęta w KSeF, "
+            "więc wpłata nie ma faktury, na którą zwrot albo dopłata by się opierał. Dekret NIE POWSTAŁ.",
+            kod="ksiegi.zaliczka_nie_w_ksef",
+        )
     nadplata = nadplata_zaliczki(conn, korzen)
     if kwota < 0:
         rodzaj = "zwrot"

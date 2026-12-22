@@ -453,6 +453,7 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    zaplata_calosc: str = Form(""),
     adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
 ) -> Response:
@@ -507,6 +508,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                zaplata_calosc=zaplata_calosc.strip() == "tak" if towar_art17.strip() == "tak" else None,
                 adres_dostawcy=adres_dostawcy.strip() or None,
                 potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )
@@ -1121,6 +1123,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
+            "token_podziel_korekte": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
         },
@@ -1627,6 +1630,33 @@ def zaplata_kasowa(
             kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/podzial-korekty")
+def podzial_korekty(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    czesci: str = Form(""),
+) -> Response:
+    """Podział zbiorczej korekty zakupu między faktury pierwotne: ta sama funkcja co `podatki vat-kasowy
+    podziel-korekte` i okno (reguła 4). Strona nie liczy kwot; części idą tekstem do usługi, która je sprawdza."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.podziel_korekte_zakupu_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: podział korekty zakupu id {faktura_id}"),
+                korekta_id=faktura_id,
+                czesci=czesci,
+            )
+            return {"wynik": f"Zapisano podział korekty id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_podzial_korekty", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Podział korekty zakupu", wynik, stan)
 
 
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---

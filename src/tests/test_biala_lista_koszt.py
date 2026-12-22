@@ -22,7 +22,7 @@ _OD_2027 = date(2027, 1, 4)
 
 
 def _plat(dzien: date, kwota: str, **kwargs) -> Platnosc:
-    return Platnosc(data=dzien, kwota=Decimal(kwota), **{"dostawca_czynny": True, **kwargs})
+    return Platnosc(data=dzien, kwota=Decimal(kwota), **{"dostawca_czynny": True, "zlecenie": dzien, **kwargs})
 
 
 def test_faktura_2027_przelew_spoza_wykazu_nie_wyklucza_kosztu_tylko_ostrzega():
@@ -95,7 +95,7 @@ def test_zaw_nr_zlozony_3_dni_po_zaplacie_przywraca_koszt():
 
 def test_zaw_nr_poza_terminem_nie_przywraca_kosztu():
     """ZAW-NR 18.02.2027 to 8 dni od zapłaty 10.02.2027: poza 7-dniowym terminem. Okno
-    ustala warstwa usług (`_zaw_nr_dla_rachunku`) i przekazuje `zaw_nr=None`, więc
+    ustala warstwa usług i przekazuje `zaw_nr=None`, więc
     20 000 zł wypada z kosztów w 02.2027."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
@@ -264,10 +264,11 @@ def test_dzien_nieznany_nie_mowi_o_rachunku_spoza_wykazu():
         brutto=Decimal("20000"),
         koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
-        platnosci=[_plat(_PRZED, "20000", dzien_nieznany=True)],
+        platnosci=[_plat(_PRZED, "20000", zlecenie=None)],
     )
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
-    assert "Nie ustalono, czy zapłata 20000,00 zł wyklucza koszt" in wynik.tekst
+    assert wynik.bez_daty == ((2026, 12, Decimal("20000")),)
+    assert "Nie ustalono, czy zapłata 20000,00 zł z miesiąca 12.2026 wpływa na koszt" in wynik.tekst
     assert "spoza wykazu" not in wynik.tekst
 
 
@@ -277,7 +278,7 @@ def test_dostawca_nieczynny_rozstrzyga_sie_przed_brakiem_dnia_zlecenia():
         brutto=Decimal("20000"),
         koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
-        platnosci=[_plat(_PRZED, "20000", dzien_nieznany=True, dostawca_czynny=False)],
+        platnosci=[_plat(_PRZED, "20000", zlecenie=None, dostawca_czynny=False)],
     )
     assert (wynik.wylaczenia, wynik.nieustalone) == ((), ())
     assert "nie zmienia kosztu" in wynik.tekst
@@ -290,7 +291,49 @@ def test_mpp_przy_nieznanym_dniu_nie_wymaga_pytania_o_wykaz():
         brutto=Decimal("20000"),
         koszt=Decimal("20000"),
         data_wystawienia=_PRZED,
-        platnosci=[_plat(_PRZED, "20000", dzien_nieznany=True, zaplata_mpp=True)],
+        platnosci=[_plat(_PRZED, "20000", zlecenie=None, zaplata_mpp=True)],
     )
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
     assert "Nie ustalono" not in wynik.tekst
+
+
+def test_termin_zaw_z_zlecenia_w_piatek_przesuwa_sie_przez_swieta_na_poniedzialek():
+    """Zlecenie w piątek 18.12.2026: 7 dni kalendarzowych to 25.12 (święto), potem 26.12 (święto),
+    27.12 (niedziela). Ostatni dzień terminu to poniedziałek 28.12 (art. 12 § 1 i § 5 OP). ZAW-NR 28.12
+    jest w terminie, więc 20 000 zł nie wypada z kosztów. Przed poprawką termin liczył 10 dni od daty
+    waluty i wyłączał koszt."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2026, 12, 18), "20000", zaw_nr=date(2026, 12, 28))],
+    )
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_zaw_nr_po_przesunietym_terminie_nie_przywraca_kosztu():
+    """Ta sama zapłata ze zleceniem 18.12.2026, ZAW-NR 29.12 jest po ostatnim dniu terminu (28.12),
+    więc 20 000 zł wypada w 12.2026."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2026, 12, 18), "20000", zaw_nr=date(2026, 12, 29))],
+    )
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)
+
+
+def test_termin_zaw_liczy_sie_od_zlecenia_a_nie_od_daty_waluty():
+    """Zlecenie 15.12.2026, waluta 16.12.2026, ZAW-NR 23.12.2026. Od zlecenia 7 dni to 22.12, więc ZAW-NR
+    po 8 dniach nie przywraca kosztu. Od waluty byłoby 7 dni i przywróciłoby koszt, więc test rozróżnia
+    punkt startu terminu."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[
+            _plat(date(2026, 12, 16), "20000", zlecenie=date(2026, 12, 15), zaw_nr=date(2026, 12, 23)),
+        ],
+    )
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)

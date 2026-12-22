@@ -44,7 +44,8 @@ def test_pozycja_powyzej_progu_niesie_tytul_z_numerem_ksef(conn):
 
 def _faktura_spoza_ksef(conn, *, numer: str, brutto: str) -> None:
     # Wzór z `rejestr_vat.import_uslug.zapisz_fakture` (migracja 0050): sztuczny numer
-    # POZA-KSEF w `nr_ksef`, brak NIP dostawcy i pusty XML. Numer nie jest numerem KSeF.
+    # POZA-KSEF w `nr_ksef` i pusty XML. Lista bierze tylko dostawców z polskim NIP (10 cyfr,
+    # `faktury_wymagajace_sprawdzenia`), więc dostawca ma NIP. Numer nie jest numerem KSeF.
     conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -52,9 +53,9 @@ def _faktura_spoza_ksef(conn, *, numer: str, brutto: str) -> None:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             zrodlo, kraj_dostawcy, dostawca_nr_vat, netto_pln
-        ) VALUES (?, ?, NULL, 'Dostawca Alfa Ireland, Limited', '1122003017',
+        ) VALUES (?, ?, '5252248481', 'Dostawca Alfa Sp. z o.o.', '1122003017',
                   '2026-12-01', '2026-12-01', '2026-12-01', '2026-12-01', ?, '0.00', ?,
-                  'PLN', '', 'poza_ksef', 'IE', 'IE1234567FA', ?)
+                  'PLN', '', 'poza_ksef', 'PL', NULL, ?)
         """,
         (f"POZA-KSEF/IE1234567FA/{numer}", numer, brutto, brutto, brutto),
     )

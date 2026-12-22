@@ -51,6 +51,13 @@ _ODMOWA = "Plik DRA i RCA płatnika nie powstał. "
 
 ROZSZERZENIA_POTWIERDZENIA = frozenset({".pdf", ".jpg", ".jpeg", ".png"})
 
+#: Akcja usunięcia wpisu nieobecności DRA według źródła: wpis listy, zasiłek ZUS albo wniosek bez wpisu 311.
+_AKCJE_NIEOBECNOSCI = {
+    "lista": "/dra-rca-platnika/nieobecnosc-listy/usun",
+    "zus": "/dra-rca-platnika/nieobecnosc-zus/usun",
+    "wniosek": "/dra-rca-platnika/wniosek-wyrownania/usun",
+}
+
 
 def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
     """Wymóg za miesiąc (zdanie z usługi albo odmowa) i tokeny czterech akcji panelu.
@@ -77,11 +84,8 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
                 "opis": wpis.opis,
                 "usuwalny": wpis.usuwalny,
                 "powod": wpis.powod,
-                "akcja": (
-                    "/dra-rca-platnika/nieobecnosc-listy/usun"
-                    if wpis.zrodlo == "lista"
-                    else "/dra-rca-platnika/nieobecnosc-zus/usun"
-                ),
+                "akcja": _AKCJE_NIEOBECNOSCI[wpis.zrodlo],
+                "przycisk": "Cofnij" if wpis.zrodlo == "wniosek" else "Usuń",
                 "token": operacje.nowy_token(),
             }
             for wpis in wpisy or ()
@@ -261,7 +265,9 @@ def odnotuj_dra_rca(
             )
             return {"tekst": f"{odnotowanie.zdanie} SHA-256 pliku: {sha256}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
 
 
@@ -440,7 +446,7 @@ def wniosek_wyrownania_platnika(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_wniosku = polecenia.zloz_wniosek_wyrownania_macierzynskiego(
+            wynik = polecenia.zloz_wniosek_wyrownania_macierzynskiego(
                 kon.cfg,
                 kon.conn,
                 umowa_id=id_umowy,
@@ -448,15 +454,46 @@ def wniosek_wyrownania_platnika(
                 data_porodu_tekst=data_porodu.strip(),
                 kontekst=kon.kontekst(f"strona: wniosek o wyrównanie za {miesiac_naleznosci.strip()}"),
             )
-            return {
-                "tekst": f"Złożono wniosek o wyrównanie do 100 % nr {id_wniosku} za {miesiac_naleznosci.strip()}."
-            }
+            return {"tekst": wynik.komunikat}
 
         # Odmowa przed zapisem zwalnia token, jak przy zasiłku: poprawione pole wysłane tym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "dra_rca_wniosek_wyrownania", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_wyniku(request, "Wniosek o wyrównanie do 100 %", wynik, stan, odswiez_widok=True)
+
+
+@router.post(f"{EKRAN.sciezka}/wniosek-wyrownania/usun")
+def usun_wniosek_wyrownania_platnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    nieobecnosc_id: str = Form(""),
+) -> Response:
+    """Cofnięcie wniosku o wyrównanie złożonego bez wpisu 311: ta sama funkcja co CLI `place zasilek-zus
+    wniosek-wyrownania-usun`. Odmowa usługi wraca jako komunikat, wniosek zostaje."""
+    okres_napis = okres_formularza(okres)
+    id_wniosku = _id_wpisu(nieobecnosc_id)
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_wniosek_wyrownania(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie wniosku o wyrównanie nr {id_wniosku}"),
+            wniosek_id=id_wniosku,
+        )
+        return f"Cofnięto wniosek o wyrównanie nr {id_wniosku}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="dra_rca_usun_wniosek_wyrownania",
+        tytul="Cofnięcie wniosku o wyrównanie",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
+        odswiez_sam=True,
+    )
 
 
 def _id_wpisu(tekst: str) -> int:
@@ -496,6 +533,7 @@ def usun_nieobecnosc_listy(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -529,6 +567,7 @@ def usun_nieobecnosc_zus(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -549,7 +588,9 @@ def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres:
             )
             return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_nkup", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "platnik_nkup", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Nkup składek spółki", wynik, stan)
 
 

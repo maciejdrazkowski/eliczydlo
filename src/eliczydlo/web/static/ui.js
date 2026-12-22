@@ -60,23 +60,30 @@
     }
   });
 
-  // Podpowiedź z <datalist>: po wybraniu wartości (np. NIP) uzupełnia puste pole
+  // Podpowiedź z <datalist>: po wybraniu wartości (np. NIP) uzupełnia pole
   // wskazane w data-wypelnij tekstem z data-nazwa wybranej opcji. Bez skryptu
   // lista nadal podpowiada wartość; pole docelowe użytkownik wpisuje sam.
   document.addEventListener("change", function (e) {
     var pole = e.target;
     var cel = pole && pole.getAttribute ? pole.getAttribute("data-wypelnij") : null;
     if (!cel || !pole.list) return;
+    var docelowe = document.getElementById(cel);
+    if (!docelowe) return;
+    // Nazwę wpisuje skrypt i zapamiętuje ją w data-wpisana-przez-skrypt. Nazwy, którą człowiek zmienił ręcznie,
+    // nie rusza. Po zmianie identyfikatora nazwa idzie za nowym wyborem, a gdy nowy identyfikator nie ma nazwy,
+    // stara zostaje wyczyszczona, zamiast zostać przy niewłaściwym kontrahencie.
+    var wpisana = docelowe.getAttribute("data-wpisana-przez-skrypt");
+    if (docelowe.value !== "" && docelowe.value !== wpisana) return;
+    var nazwa = "";
     var opcje = pole.list.options;
     for (var i = 0; i < opcje.length; i++) {
       if (opcje[i].value === pole.value) {
-        var docelowe = document.getElementById(cel);
-        if (docelowe && !docelowe.value && opcje[i].getAttribute("data-nazwa")) {
-          docelowe.value = opcje[i].getAttribute("data-nazwa");
-        }
+        nazwa = opcje[i].getAttribute("data-nazwa") || "";
         break;
       }
     }
+    docelowe.value = nazwa;
+    docelowe.setAttribute("data-wpisana-przez-skrypt", nazwa);
   });
 
   // KUP w kartotece płacowej: każda opcja z `data-dla` niesie zestaw „rodzaj/odpłatność”, w którym

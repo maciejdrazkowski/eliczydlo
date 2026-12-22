@@ -113,7 +113,7 @@
 
   <h3>Dywidenda albo zaliczka</h3>
   <p class="przypis">Dzień dywidendy wypada w ciągu dwóch miesięcy od uchwały (KSH art. 193 § 3). Zaliczka nie ma dnia dywidendy, za to podaje zysk, od którego liczy się połowę (art. 195 § 1).</p>
-  <p class="przypis">Społka na ryczałcie od dochodów spółek: wypłatę wiążą z podziałem zysku z uchwały (numer z listy) i udziałem wspólnika w procentach. Bez nich program odmówi zapisu. Spółka na zwykłym CIT tych pól nie wypełnia.</p>
+  <p class="przypis">Wypłatę z podziału zysku z okresu ryczałtu od dochodów spółek wiąże się z numerem podziału z uchwały i udziałem wspólnika w procentach; pomniejszenie PIT z art. 30a ust. 19 należy się też po wyjściu spółki z ryczałtu. Wypłata z zysku sprzed ryczałtu idzie z polem „Zysk spoza ryczałtu” wpisanym jako tak. Bez podziału i bez tego pola program odmówi, gdy spółka jest na ryczałcie albo ma podziały z ryczałtu.</p>
   {% if opisy_podzialow %}
   <p class="przypis">Podziały zysku z ryczałtu uchwalone w {{ rok }} r.:</p>
   <ul>{% for opis in opisy_podzialow %}<li>{{ opis }}</li>{% endfor %}</ul>
@@ -129,6 +129,17 @@
     {{ pole("podstawa_zaliczki", "Zysk do zaliczki", podpowiedz="tylko zaliczka, zł", wymagane=False, prefiks="dyw-") }}
     {{ pole("podzial", "Nr podziału zysku z ryczałtu", podpowiedz="tylko ryczałt, numer z listy", wymagane=False, prefiks="dyw-") }}
     {{ pole("udzial", "Udział wspólnika w zysku", podpowiedz="tylko ryczałt, procent, np. 100", wymagane=False, prefiks="dyw-") }}
+    {{ pole("zysk_spoza_ryczaltu", "Zysk spoza ryczałtu", podpowiedz="tak, gdy wypłata idzie z zysku sprzed ryczałtu", wymagane=False, prefiks="dyw-") }}
+  {% endcall %}
+
+  {% if opisy_wplat_wspolnikow %}
+  <p class="przypis">Wypłaty wspólnikom z datą w {{ rok }} r. (numer wpisu do usunięcia):</p>
+  <ul>{% for opis in opisy_wplat_wspolnikow %}<li>{{ opis }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="przypis">Błędny wpis usuwa się z zostawieniem śladu w dzienniku. Nie usuwa się wpisu z zamkniętego miesiąca ani wcześniejszego wpisu z podziału, do którego są późniejsze wypłaty. Zmianę kwoty robi się przez usunięcie i zapisanie wypłaty na nowo.</p>
+  {% call formularz("/deklaracje-place/wyplata/usun", "wynik-usun-wyplate", token_usun_wyplate, "Usuń wpis wypłaty") %}
+    {{ pole("tabela", "Rejestr", podpowiedz="dywidenda albo odsetki", prefiks="usun-") }}
+    {{ pole("wpis", "Numer wpisu", podpowiedz="z listy powyżej", prefiks="usun-") }}
   {% endcall %}
 
   <h3>Odsetki od pożyczki wspólnika</h3>
@@ -137,6 +148,7 @@
     {{ pole("wspolnik", "Wspólnik", prefiks="odsetki-") }}
     {{ pole("kwota", "Kwota odsetek", podpowiedz="zł", prefiks="odsetki-") }}
     {{ pole("wyplata", "Dzień wypłaty", podpowiedz="RRRR-MM-DD, bez niego odmowa", wymagane=False, prefiks="odsetki-") }}
+    {{ pole("druga_wyplata", "Druga wypłata tego samego dnia i kwoty", podpowiedz="wpisz tak, tylko gdy to druga, odrębna wypłata; pusty = nie", wymagane=False, prefiks="odsetki-") }}
   {% endcall %}
 
   <h3>Rezydencja odbiorcy i IFT</h3>

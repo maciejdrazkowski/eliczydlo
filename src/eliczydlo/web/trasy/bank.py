@@ -20,7 +20,6 @@ sam decyduje, gdzie leży kopia oryginału.
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
@@ -157,6 +156,11 @@ def _strona(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: rozjazdy sald wyciągów")
         )
     )
+    zaplaty, odmowa_zaplat = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_zaplaty_bez_daty_zlecenia(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez daty zlecenia")
+        )
+    )
     reguly, odmowa_regul = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_reguly_bankowe(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
@@ -178,6 +182,7 @@ def _strona(
             "decyzje": odmowa_decyzji,
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
+            "bez_daty": odmowa_zaplat,
             "roznice": odmowa_roznic,
         },
         "stan": None,
@@ -189,6 +194,7 @@ def _strona(
         "decyzje": None,
         "rozjazdy": None,
         "reguly": None,
+        "zaplaty_bez_daty": None,
         "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
@@ -245,6 +251,18 @@ def _strona(
                 "token": operacje.nowy_token(),
             }
             for r in reguly
+        ]
+    if zaplaty is not None:
+        kontekst["zaplaty_bez_daty"] = [
+            {
+                "id": str(z.pozycja_id),
+                "data": z.data_waluty.isoformat(),
+                "kwota": kwota(z.kwota),
+                "opis": z.opis,
+                "faktura": str(z.faktura_zakupu_id),
+                "token": operacje.nowy_token(),
+            }
+            for z in zaplaty
         ]
     if roznice is not None:
         kontekst["roznice"] = [
@@ -330,7 +348,7 @@ def rozstrzygnij(
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
-    dzien_zlecenia: str = Form(""),
+    data_zlecenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -346,7 +364,6 @@ def rozstrzygnij(
         raise HTTPException(status_code=400, detail="Podaj dodatnią liczbę całkowitą — id faktury.")
     if mpp.strip() not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
-    zlecenie = _dzien_zlecenia(dzien_zlecenia)
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -371,7 +388,7 @@ def rozstrzygnij(
                 kurs_platnosci=kurs.strip() or None,
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
-                data_zlecenia=zlecenie,
+                data_zlecenia=data_zlecenia.strip() or None,
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
             return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
@@ -388,45 +405,40 @@ def rozstrzygnij(
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
 
 
-def _dzien_zlecenia(tekst: str) -> date | None:
-    """Pusty tekst to brak dnia (`None`); inny musi być datą RRRR-MM-DD, bo zły dzień to 400 przed zużyciem tokenu."""
-    if not tekst.strip():
-        return None
-    try:
-        return date.fromisoformat(tekst.strip())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Dzień zlecenia przelewu podaj jako RRRR-MM-DD.") from None
-
-
-@router.post("/bank/dzien-zlecenia")
-def dzien_zlecenia_zapaty(
+@router.post("/bank/data-zlecenia")
+def data_zlecenia_zaplaty(
     request: Request,
     pozycja_id: str = Form(""),
-    dzien_zlecenia: str = Form(""),
+    data_zlecenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Dzień zlecenia przelewu dla zapłaty, która już jest dopasowana do faktury zakupu. Pusty dzień to 400:
-    bez niego program nie orzeka o wykazie, więc nie ma czego zapisać."""
+    """Uzupełnienie daty zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Ta sama usługa co
+    `bank zlecenie`; pusta albo zła data to odmowa przed zapisem."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
-    dzien = _dzien_zlecenia(dzien_zlecenia)
-    if dzien is None:
-        raise HTTPException(status_code=400, detail="Podaj dzień zlecenia przelewu, RRRR-MM-DD.")
+    if not data_zlecenia.strip():
+        raise HTTPException(status_code=400, detail="Podaj datę zlecenia przelewu (RRRR-MM-DD).")
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.ustaw_dzien_zlecenia(
+            polecenia.ustaw_date_zlecenia(
                 kon.cfg,
                 kon.conn,
                 pozycja,
-                data_zlecenia=dzien,
-                kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — dzień zlecenia przelewu"),
+                data_zlecenia=data_zlecenia.strip(),
+                kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — data zlecenia"),
             )
-            return {"tekst": f"Pozycja #{pozycja}: dzień zlecenia przelewu {dzien.isoformat()}."}
+            return {"tekst": f"Pozycja #{pozycja}: data zlecenia {data_zlecenia.strip()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_dzien_zlecenia:{pozycja}", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Dzień zlecenia przelewu", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_data_zlecenia:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/roznica/popraw")

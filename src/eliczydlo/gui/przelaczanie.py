@@ -277,18 +277,17 @@ class PrzelacznikPodmiotu(QObject):
         try:
             nowy_cfg = self._nowy_config(entity_id)
         except OknoError as e:
-            # Okno już pokazało wybraną pozycję w nagłówku i podbiło kontekst
-            # (`OknoGlowne._podmiot_wybrany_w_naglowku`), więc odmowa musi je cofnąć
-            # do firmy, którą otwarło. `cfg` to config otwartej firmy.
+            # Okno pokazało wybraną pozycję w nagłówku, zanim zapadła decyzja, więc
+            # odmowa cofa tylko listę do firmy otwartej. `cfg` to config otwartej firmy.
             if self._okno is not None:
                 self._okno.przywroc_podmiot(self._cfg.firma_nip)
             self.przelaczenie_nieudane.emit(e)
             return
 
         stary_watek = self._watek
-        # Zlecenie w locie wróciłoby do okna, które już nie przyjmuje odpowiedzi (podbita rewizja powłoki),
-        # więc wynik albo błąd zapisu zniknąłby bez śladu. Odmowa z komunikatem zamiast tego: program czeka
-        # na koniec zleceń, a nie je porzuca. Odmowa cofa nagłówek do firmy otwartej, jak odmowa rejestru.
+        # Zlecenie w locie wróciłoby do okna, które zaraz zostanie zamknięte, więc wynik albo błąd zapisu
+        # zniknąłby bez śladu. Odmowa z komunikatem zamiast tego: program czeka na koniec zleceń, a nie je
+        # porzuca. Odmowa cofa nagłówek do firmy otwartej, jak odmowa rejestru.
         if stary_watek.zadan_w_toku() > 0:
             if self._okno is not None:
                 self._okno.przywroc_podmiot(self._cfg.firma_nip)

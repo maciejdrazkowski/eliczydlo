@@ -234,10 +234,12 @@ def nie_dokonczono_po_wysylce(
     slad: str,
     blad: Exception,
     polecenie: str | None = None,
+    co_zrobic: str | None = None,
 ) -> str:
     """Zdanie dla właściciela, gdy faktura JEST w KSeF, a zapis po wysyłce padł wyjątkiem (rejestr VAT,
     PDF, eksport, dekret spółki). Transakcja księgująca wycofała się w całości albo zapis został zatwierdzony
     i brakuje tylko PDF-u albo eksportu. `polecenie` podaje wołający, bo spółka potrzebuje `--termin`.
+    `co_zrobic` zastępuje domyślne zdanie o dokończeniu, gdy wołający wie, że polecenie nie domyka zapisu.
     Ślad idzie do dziennika."""
     return _zdanie_nie_dokonczono(
         conn,
@@ -247,6 +249,7 @@ def nie_dokonczono_po_wysylce(
         slad=slad,
         powod=f"{type(blad).__name__}: {blad}",
         polecenie=polecenie,
+        co_zrobic=co_zrobic,
     )
 
 
@@ -259,10 +262,16 @@ def _zdanie_nie_dokonczono(
     slad: str,
     powod: str,
     polecenie: str | None,
+    co_zrobic: str | None = None,
 ) -> str:
     """Ślad w dzienniku i zdanie dla właściciela po błędzie zapisu po wysyłce: wyjątkiem albo odmową PDF-u wynikiem."""
-    if polecenie is None:
-        polecenie = f"faktury dokoncz-ksiegowanie --faktura {faktura_id}"
+    if co_zrobic is None:
+        if polecenie is None:
+            polecenie = f"faktury dokoncz-ksiegowanie --faktura {faktura_id}"
+        co_zrobic = (
+            f"`{polecenie}` dopisze brakujące ogniwa (wpis KPiR albo dekret, rejestr VAT, PDF, "
+            "eksport); sprawdza, czego brakuje."
+        )
     # Ślad to zapis do bazy, a przyczyną błędu może być sama baza (pełny dysk, zablokowana tabela). Wtedy
     # zapis też pada: wyjątek wyszedłby bez numeru KSeF i bez zakazu ponownego wystawienia, więc zdanie
     # wraca zawsze, a brak śladu jest w nim powiedziany wprost.
@@ -287,8 +296,7 @@ def _zdanie_nie_dokonczono(
         + (f" (numer KSeF {nr_ksef})" if nr_ksef else "")
         + f" JEST w KSeF, ale program nie dokończył zapisu po wysyłce: {powod}\n"
         "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
-        f"CO ZROBIĆ: `{polecenie}` dopisze brakujące ogniwa (wpis KPiR albo dekret, rejestr VAT, PDF, "
-        f"eksport); sprawdza, czego brakuje. {stan_sladu}"
+        f"CO ZROBIĆ: {co_zrobic} {stan_sladu}"
     )
 
 
@@ -686,6 +694,7 @@ def dokoncz_ksiegowanie(
                     "brak_kpir": faktura.brak_kpir,
                     "brak_rejestru_vat": faktura.brak_rejestru_vat,
                 },
+                encja_id=faktura.faktura_id,
             )
 
             if data_z_xml is not None:
@@ -1457,6 +1466,7 @@ def wystaw_i_zaksieguj(
                         "nr_ksef": wynik.nr_ksef,
                         "status_ksef": wynik.status,
                     },
+                    encja_id=wynik.faktura_id,
                 )
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
@@ -2090,6 +2100,7 @@ def koryguj_i_zaksieguj(
                         "status_ksef": wynik.status,
                         "koryguje": numer_korygowanej,
                     },
+                    encja_id=wynik.faktura_id,
                 )
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
@@ -2129,6 +2140,7 @@ def koryguj_i_zaksieguj(
                     conn,
                     operacja="faktura_korygujaca_zaksiegowana",
                     encja="faktura_sprzedazy",
+                    encja_id=wynik.faktura_id,
                     dane_po={
                         "faktura_id": wynik.faktura_id,
                         "numer": wynik.numer,

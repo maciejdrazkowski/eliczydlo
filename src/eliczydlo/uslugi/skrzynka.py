@@ -2459,6 +2459,41 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     return tuple(pozycje)
 
 
+def _pozycje_wplat_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wpłata podatku z wypłaty wspólnikowi (dywidenda, zaliczka, odsetki) do 20. dnia po wypłacie (PIT art. 42 ust. 1).
+    Zapis pokazuje termin tylko raz, więc pozycja przypomina o nim do dnia terminu. Bez księg handlowych (JDG) takich
+    wypłat nie ma."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    pozycje: list[PozycjaSkrzynki] = []
+    for wpis in uslugi_dywidenda.wplaty_do_terminu(cfg, conn, od=dzisiaj):
+        if wpis.rodzaj == "dywidenda":
+            opis = "dywidendy"
+        elif wpis.rodzaj == "zaliczka":
+            opis = "zaliczki na dywidendę"
+        else:
+            opis = "odsetek od pożyczki wspólnika"
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"wspolnicy:wplata:{wpis.tabela}:{wpis.id}",
+                kategoria="Terminy",
+                waga="Średni",
+                tytul=f"Wpłata podatku z wypłaty wspólnikowi: {wpis.wspolnik}",
+                zdanie=(
+                    f"Od {opis} wypłaconej {wpis.data_wyplaty:%d.%m.%Y} na kwotę {wpis.kwota:.2f} zł podatek "
+                    f"{wpis.pit:.2f} zł wpłaci się do {wpis.termin_wplaty:%d.%m.%Y} (art. 42 ust. 1 PIT). "
+                    "Program nie wie, czy wpłata poszła, więc pozycja zostaje do tego dnia."
+                ),
+                termin=wpis.termin_wplaty,
+                termin_tekst=_termin_tekst(wpis.termin_wplaty, dzisiaj),
+                zrodlo="Podatki",
+                cel_nawigacji="Wypłaty wspólników i z umów",
+                naprawa=f"python -m eliczydlo place wyplaty-lista --rok {wpis.data_wyplaty.year}",
+            )
+        )
+    return tuple(pozycje)
+
+
 def _pozycje_ift2r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[PozycjaSkrzynki]:
     """IFT-2R za każdy zamknięty okres obrotowy spółki. Termin ustawowy (art. 26 ust. 3a CIT) po przesunięciu na dzień
     roboczy; po nim pozycja zostaje z etykietą „Po terminie”, bo program nie widzi złożenia. Okres, który trwa albo
@@ -3057,6 +3092,13 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
     pozycje: list[PozycjaSkrzynki] = []
     for nadplata in uslugi_nadplaty.pozycje(conn):
         if nadplata.termin is None:
+            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak deklaracji po korekcie — jej złożeniem.
+            naprawa = (
+                "Usuń nieaktualne obniżenie (podatki rachunek-vat obnizenie-usun --id z obnizenie-lista) i wpisz je "
+                "ponownie z bieżącą kwotą."
+                if nadplata.obnizenie_nieaktualne
+                else "Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę."
+            )
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"nadplata-nieustalona:{nadplata.okres}",
@@ -3068,7 +3110,7 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
                     termin_tekst="",
                     zrodlo="Terminarz",
                     cel_nawigacji="Podatki i deklaracje",
-                    naprawa="Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę.",
+                    naprawa=naprawa,
                 )
             )
             continue
@@ -6484,6 +6526,7 @@ def skrzynka_pracy(
         ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
         ("Korespondencja z urzędem", lambda: _pozycje_korespondencji(cfg, conn, dzisiaj)),
+        ("Wypłaty wspólników", lambda: _pozycje_wplat_wspolnikow(cfg, conn, dzisiaj)),
         ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
         ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
     )

@@ -150,7 +150,7 @@ class EkranSrodkiTrwale(QWidget):
         #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
         #: wpadałby na ekran opisany podmiotem B.
         self._kontekst = PowlokaEkranu(
-            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self.odswiez
         )
         #: Składnik, którego dotyczy zbycie w toku: lista wpisów faktur przychodzi
         #: z wątku osobno, a dialog potrzebuje tego samego wiersza co na starcie.

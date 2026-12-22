@@ -294,7 +294,7 @@ def wstaw_regule(
     elif proporcja is not None:
         raise KpirError(
             "Proporcja odliczenia należy wyłącznie do odliczenia częściowego — "
-            "przy pełnym albo braku prawa do odliczenia wskazywałaby kwotę,
+            "przy pełnym albo braku prawa do odliczenia wskazywałaby kwotę, "
             "której nie ma.",
             kod="kpir.regula_proporcja_zbedna",
         )

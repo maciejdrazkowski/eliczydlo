@@ -745,6 +745,7 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
         symbol="s",
         wersja="1",
         termin_przesylania="6",
+        podstawa_er=Decimal("0.00"),
     )
     pola.update(zmiany)
     return kedu.DaneDRA(**pola)
@@ -797,6 +798,7 @@ def test_wakacje_skladki_z_budzetu_w_kolumnie_budzetu():
         _dane_dra(
             okres="2026-12",
             podstawa_spol=Decimal("5652.00"),
+            podstawa_er=Decimal("5652.00"),
             emerytalne=Decimal("1103.27"),
             rentowe=Decimal("452.16"),
             wypadkowe=Decimal("94.39"),
@@ -814,6 +816,73 @@ def test_wakacje_skladki_z_budzetu_w_kolumnie_budzetu():
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
+def test_wyczerpany_limit_zostawia_er_zerowe_bez_odmowy():
+    """Roczny limit 30-krotności wyczerpany (art. 19 ust. 3 u.s.u.s.): podstawa emerytalna i rentowa to 0,00,
+    więc E i R są zerowe, a X.02 niesie 0,00. Wypadkowa 501,00 zł (30 000,00 zł × 1,67 %) i pełna podstawa
+    30 000,00 zł idą do X.04. Odmowa „zerowe składki” nie może tego blokować."""
+    xml = kedu.buduj_xml(
+        _dane_dra(
+            okres="2026-11",
+            podstawa_spol=Decimal("30000.00"),
+            podstawa_er=Decimal("0.00"),
+            podstawa_chorobowej_spol=Decimal("0.00"),
+            emerytalne=Decimal("0.00"),
+            rentowe=Decimal("0.00"),
+            wypadkowe=Decimal("501.00"),
+        ),
+        katalog_xsd=XSD_DIR,
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "30000.00"
+
+
+def test_x02_niesie_przycieta_podstawe_er_a_x04_pelna():
+    """Podstawa 5 652,00 zł cięta limitem do 5 000,00 zł: X.02 (E/R) to 5 000,00 zł, X.04 (wypadkowa) to pełna 5 652,00 zł."""
+    xml = kedu.buduj_xml(
+        _dane_dra(
+            okres="2026-11",
+            podstawa_spol=Decimal("5652.00"),
+            podstawa_er=Decimal("5000.00"),
+            podstawa_chorobowej_spol=Decimal("5652.00"),
+            emerytalne=Decimal("488.00"),
+            rentowe=Decimal("75.00"),
+            wypadkowe=Decimal("94.39"),
+        ),
+        katalog_xsd=XSD_DIR,
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "5000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "5652.00"
+
+
+def test_zerowa_skladka_er_przy_dodatniej_podstawie_er_odmawia():
+    """Podstawa E/R 5 000,00 zł bez emerytalnej (zero) to niespójny zestaw, a nie wynik limitu: odmowa z nazwą składki."""
+    with pytest.raises(NieprawidloweDaneError, match="emerytalne"):
+        kedu.buduj_xml(
+            _dane_dra(
+                podstawa_spol=Decimal("5000.00"),
+                podstawa_er=Decimal("5000.00"),
+                emerytalne=Decimal("0.00"),
+                rentowe=Decimal("75.00"),
+                wypadkowe=Decimal("83.50"),
+            ),
+            katalog_xsd=XSD_DIR,
+        )
+
+
+def test_skladka_er_przy_zerowej_podstawie_er_odmawia():
+    """Podstawa E/R zero (limit wyczerpany), a emerytalna 488,00 zł: to sprzeczne, więc odmowa."""
+    with pytest.raises(NieprawidloweDaneError, match="podstawa emerytalno-rentowa wynosi zero"):
+        kedu.buduj_xml(
+            _dane_dra(
+                podstawa_spol=Decimal("30000.00"),
+                podstawa_er=Decimal("0.00"),
+                emerytalne=Decimal("488.00"),
+                wypadkowe=Decimal("501.00"),
+            ),
+            katalog_xsd=XSD_DIR,
+        )
 
 
 # --- SHA-256 pliku złożonego w rejestrze złożeń ---

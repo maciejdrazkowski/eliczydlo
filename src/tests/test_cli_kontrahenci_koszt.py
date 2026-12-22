@@ -142,7 +142,7 @@ def test_zaplata_ponad_brutto_odmawia_i_nie_zapisuje_wiersza(repo, capsys):
     )
 
     assert kod == 1
-    assert "Zapłaty tej faktury wyniosłyby 20000,00 zł, a brutto to 18450,00 zł" in capsys.readouterr().out
+    assert "przekroczyłaby brutto 18450.00 zł" in capsys.readouterr().out
     conn = sqlite3.connect(repo / "dane" / "k.db")
     liczba = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
     conn.close()

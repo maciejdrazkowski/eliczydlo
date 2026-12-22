@@ -59,8 +59,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from datetime import date
-
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -82,7 +80,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
 from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
@@ -130,11 +128,14 @@ _POL_REGULA_USUN = "bank_regula_usun"
 _POL_IMPORT_CSV = "bank_import_csv"
 _POL_IMPORT_MT940 = "bank_import_mt940"
 _POL_EKSPORT_WYCIAGOW = "bank_eksport_wyciagow"
+_POL_ZAPLATY_BEZ_DATY = "bank_zaplaty_bez_daty"
+_POL_DATA_ZLECENIA = "bank_data_zlecenia"
 _POL_ROZNICE = "bank_roznice"
 _POL_ROZNICA_POPRAW = "bank_roznica_popraw"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
+_KOLUMNY_BEZ_DATY = ("Data waluty", "Kwota", "Opis", "Faktura zakupu")
 _KOLUMNY_ROZNIC = ("Wiersz", "Faktura", "Data zapłaty", "Pokryte w walucie faktury")
 _KOLUMNY_DO_PRZEJRZENIA = ("Kwota", "Opis", "Podpowiedź programu")
 _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
@@ -324,8 +325,8 @@ class _DialogRozstrzygniecia(QDialog):
         self._wybor: tuple[str, int | None] | None = None
         self._kurs: str | None = None
         self._kwota_waluty: str | None = None
+        self._data_zlecenia: str | None = None
         self._mpp: bool | None = None
-        self._dzien_zlecenia: date | None = None
 
         opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
         opis.setWordWrap(True)
@@ -349,10 +350,9 @@ class _DialogRozstrzygniecia(QDialog):
         self._pole_kurs.setPlaceholderText("np. 4,2500")
 
         self._pole_kwota_waluty = QLineEdit()
+        self._pole_data_zlecenia = QLineEdit()
+        self._pole_data_zlecenia.setPlaceholderText("RRRR-MM-DD")
         self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
-
-        self._pole_dzien_zlecenia = QLineEdit()
-        self._pole_dzien_zlecenia.setPlaceholderText("RRRR-MM-DD")
 
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
@@ -393,18 +393,18 @@ class _DialogRozstrzygniecia(QDialog):
         )
         wiersz_kwota.addWidget(self._pole_kwota_waluty)
 
+        wiersz_zlecenie = QHBoxLayout()
+        wiersz_zlecenie.addWidget(
+            QLabel("Przy fakturze zakupu: data zlecenia przelewu, RRRR-MM-DD (puste, gdy nieznana; bez niej koszt nie jest oceniany):")
+        )
+        wiersz_zlecenie.addWidget(self._pole_data_zlecenia)
+
         wiersz_mpp = QHBoxLayout()
         wiersz_mpp.addWidget(
             QLabel("Przy fakturze zakupu: zapłacono w MPP? (wymagane, gdy faktura podlega MPP i opis wyciągu tego nie mówi)")
         )
         wiersz_mpp.addWidget(self._rb_mpp_tak)
         wiersz_mpp.addWidget(self._rb_mpp_nie)
-
-        wiersz_dzien = QHBoxLayout()
-        wiersz_dzien.addWidget(
-            QLabel("Przy fakturze zakupu: dzień zlecenia przelewu (wykaz i termin ZAW-NR liczy się od niego; puste, gdy nieznany):")
-        )
-        wiersz_dzien.addWidget(self._pole_dzien_zlecenia)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -419,8 +419,8 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_zakup)
         uklad.addLayout(wiersz_kurs)
         uklad.addLayout(wiersz_kwota)
+        uklad.addLayout(wiersz_zlecenie)
         uklad.addLayout(wiersz_mpp)
-        uklad.addLayout(wiersz_dzien)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
 
@@ -453,22 +453,14 @@ class _DialogRozstrzygniecia(QDialog):
         self._kwota_waluty = (
             None if self._rb_brak.isChecked() else (self._pole_kwota_waluty.text().strip() or None)
         )
+        self._data_zlecenia = None if self._rb_brak.isChecked() else (self._pole_data_zlecenia.text().strip() or None)
         if self._wybor[0] == "zakup" and self._rb_mpp_tak.isChecked():
             self._mpp = True
         elif self._wybor[0] == "zakup" and self._rb_mpp_nie.isChecked():
             self._mpp = False
         else:
             self._mpp = None
-        tekst_dnia = self._pole_dzien_zlecenia.text().strip()
-        try:
-            self._dzien_zlecenia = date.fromisoformat(tekst_dnia) if tekst_dnia else None
-        except ValueError:
-            QMessageBox.warning(self, "Zły dzień", "Dzień zlecenia przelewu podaj jako RRRR-MM-DD albo zostaw puste.")
-            return
         self.accept()
-
-    def dzien_zlecenia(self) -> date | None:
-        return self._dzien_zlecenia
 
     def wybor(self) -> tuple[str, int | None]:
         assert self._wybor is not None
@@ -479,6 +471,9 @@ class _DialogRozstrzygniecia(QDialog):
 
     def kwota_waluty(self) -> str | None:
         return self._kwota_waluty
+
+    def data_zlecenia(self) -> str | None:
+        return self._data_zlecenia
 
     def mpp(self) -> bool | None:
         return self._mpp
@@ -533,6 +528,7 @@ class EkranBank(QWidget):
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
         self._rozjazdy: tuple[RozjazdSalda, ...] = ()
         self._reguly: tuple[Regula, ...] = ()
+        self._zaplaty_bez_daty: tuple[ZaplataBezDatyZlecenia, ...] = ()
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -650,6 +646,34 @@ class EkranBank(QWidget):
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
+
+        # ---: zapłaty dopasowane do faktury zakupu bez daty zlecenia przelewu ---
+        self._tabela_bez_daty = QTableWidget(0, len(_KOLUMNY_BEZ_DATY))
+        self._tabela_bez_daty.setHorizontalHeaderLabels(_KOLUMNY_BEZ_DATY)
+        zastosuj_wyglad_tabeli(self._tabela_bez_daty)
+        self._tabela_bez_daty.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_bez_daty.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        naglowek_bez_daty = self._tabela_bez_daty.horizontalHeader()
+        naglowek_bez_daty.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_bez_daty.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_bez_daty.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_bez_daty.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self._tabela_bez_daty.selectionModel().selectionChanged.connect(
+            self._selekcja_bez_daty_zmieniona
+        )
+        self._przycisk_data_zlecenia = QPushButton("Ustaw datę zlecenia…")
+        self._przycisk_data_zlecenia.setEnabled(False)
+        self._przycisk_data_zlecenia.clicked.connect(self._ustaw_date_zlecenia)
+        self._etykieta_bez_daty = QLabel()
+        self._etykieta_bez_daty.setWordWrap(True)
+
+        karta_bez_daty = Karta("Zapłaty za faktury zakupu bez daty zlecenia")
+        karta_bez_daty.dodaj(self._etykieta_bez_daty)
+        karta_bez_daty.dodaj(self._tabela_bez_daty)
+        pasek_bez_daty = QHBoxLayout()
+        pasek_bez_daty.addWidget(self._przycisk_data_zlecenia)
+        pasek_bez_daty.addStretch()
+        karta_bez_daty.uklad.addLayout(pasek_bez_daty)
 
         # ---: propozycje wpisów (pozycje bez faktury, migracja 0059) ---
         self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI))
@@ -805,6 +829,7 @@ class EkranBank(QWidget):
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_nierozliczone)
         uklad.addWidget(karta_do_przejrzenia)
+        uklad.addWidget(karta_bez_daty)
         uklad.addWidget(karta_propozycji)
         uklad.addWidget(karta_decyzji)
         uklad.addWidget(karta_regul)
@@ -839,6 +864,8 @@ class EkranBank(QWidget):
             _POL_ROZNICA_POPRAW,
             _POL_IMPORT_CSV,
             _POL_IMPORT_MT940,
+            _POL_ZAPLATY_BEZ_DATY,
+            _POL_DATA_ZLECENIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -846,6 +873,7 @@ class EkranBank(QWidget):
             karta_bramka,
             karta_nierozliczone,
             karta_do_przejrzenia,
+            karta_bez_daty,
             karta_propozycji,
             karta_decyzji,
             karta_regul,
@@ -902,6 +930,7 @@ class EkranBank(QWidget):
         )
         self._kontekst.wyslij(self._watek, _POL_SALDA, polecenia.pobierz_rozjazdy_sald)
         self._kontekst.wyslij(self._watek, _POL_REGULY, polecenia.pobierz_reguly_bankowe)
+        self._kontekst.wyslij(self._watek, _POL_ZAPLATY_BEZ_DATY, polecenia.pobierz_zaplaty_bez_daty_zlecenia)
         self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.wiersze_roznic_do_poprawy)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -914,7 +943,9 @@ class EkranBank(QWidget):
         self._wiersze_roznic = ()
         self._tabela_roznic.setRowCount(0)
         self._reguly = ()
+        self._zaplaty_bez_daty = ()
         self._tabela_problemow.setRowCount(0)
+        self._tabela_bez_daty.setRowCount(0)
         self._tabela_nierozliczone.setRowCount(0)
         self._tabela_do_przejrzenia.setRowCount(0)
         self._tabela_propozycji.setRowCount(0)
@@ -1000,6 +1031,12 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)
             self._ustaw_salda(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAPLATY_BEZ_DATY:
+            self._ustaw_zajety(False)
+            self._ustaw_zaplaty_bez_daty(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_DATA_ZLECENIA:
+            self._ustaw_zajety(False)
+            self._pokaz()
         elif id_polecenia == _POL_REGULY:
             self._ustaw_zajety(False)
             self._ustaw_reguly(wynik)  # type: ignore[arg-type]
@@ -1176,6 +1213,37 @@ class EkranBank(QWidget):
             )
         self._selekcja_propozycji_zmieniona()
 
+    def _ustaw_zaplaty_bez_daty(self, zaplaty: tuple[ZaplataBezDatyZlecenia, ...]) -> None:
+        self._zaplaty_bez_daty = zaplaty
+        self._tabela_bez_daty.setRowCount(len(zaplaty))
+        for w, z in enumerate(zaplaty):
+            self._tabela_bez_daty.setItem(w, 0, QTableWidgetItem(z.data_waluty.isoformat()))
+            self._tabela_bez_daty.setItem(w, 1, QTableWidgetItem(f"{formatuj_kwote(z.kwota)} zł"))
+            self._tabela_bez_daty.setItem(w, 2, QTableWidgetItem(z.opis))
+            self._tabela_bez_daty.setItem(w, 3, QTableWidgetItem(f"#{z.faktura_zakupu_id}"))
+        if zaplaty:
+            self._etykieta_bez_daty.setText(
+                f"{len(zaplaty)} "
+                + (
+                    "zapłata czeka"
+                    if len(zaplaty) == 1
+                    else "zapłaty czekają"
+                    if len(zaplaty) < 5
+                    else "zapłat czeka"
+                )
+                + " na datę zlecenia przelewu (faktury powyżej 15 000 zł). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT "
+                "dostawcy i nie wylicza kosztu. Zaznacz wiersz i kliknij „Ustaw datę zlecenia…”."
+            )
+        else:
+            self._etykieta_bez_daty.setText("Wszystkie zapłaty za faktury zakupu mają datę zlecenia przelewu.")
+        self._selekcja_bez_daty_zmieniona()
+
+    def _selekcja_bez_daty_zmieniona(self) -> None:
+        indeksy = self._tabela_bez_daty.selectionModel().selectedRows()
+        self._przycisk_data_zlecenia.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._zaplaty_bez_daty)
+        )
+
     def _ustaw_reguly(self, reguly: tuple[Regula, ...]) -> None:
         self._reguly = reguly
         self._tabela_regul.setRowCount(len(reguly))
@@ -1277,6 +1345,29 @@ class EkranBank(QWidget):
             self._etykieta_sald.setText("Salda zgodne — albo wyciągi bez sald (CSV).")
 
     # --- propozycje wpisów i reguły: akcje ---
+
+    def _ustaw_date_zlecenia(self) -> None:
+        indeksy = self._tabela_bez_daty.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._zaplaty_bez_daty):
+            return
+        zaplata = self._zaplaty_bez_daty[indeksy[0].row()]
+        tekst, zatwierdzono = QInputDialog.getText(
+            self,
+            "Data zlecenia przelewu",
+            f"Data zlecenia przelewu za zapłatę #{zaplata.pozycja_id} z {zaplata.data_waluty.isoformat()} "
+            "(RRRR-MM-DD, dzień z potwierdzenia banku, nie później niż data waluty):",
+        )
+        if not zatwierdzono or not tekst.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DATA_ZLECENIA,
+            polecenia.ustaw_date_zlecenia,
+            zaplata.pozycja_id,
+            opis=f"Data zlecenia przelewu dla pozycji wyciągu #{zaplata.pozycja_id}.",
+            data_zlecenia=tekst.strip(),
+        )
 
     def _zatwierdz(self) -> None:
         indeksy = self._tabela_propozycji.selectionModel().selectedRows()
@@ -1479,8 +1570,10 @@ class EkranBank(QWidget):
             self._przycisk_odrzucz.setEnabled(False)
             self._przycisk_cofnij.setEnabled(False)
             self._przycisk_usun_regule.setEnabled(False)
+            self._przycisk_data_zlecenia.setEnabled(False)
         else:
             self._selekcja_do_przejrzenia_zmieniona()
+            self._selekcja_bez_daty_zmieniona()
             self._selekcja_propozycji_zmieniona()
             self._selekcja_decyzji_zmieniona()
             self._selekcja_regul_zmieniona()
@@ -1681,5 +1774,5 @@ class EkranBank(QWidget):
                 kurs_platnosci=dialog.kurs(),
                 zaplata_mpp=dialog.mpp(),
                 kwota_waluty=dialog.kwota_waluty(),
-                data_zlecenia=dialog.dzien_zlecenia(),
+                data_zlecenia=dialog.data_zlecenia(),
             )

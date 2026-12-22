@@ -24,6 +24,9 @@
         {% for kod in zgloszenia_zus.przyczyny %}<option value="{{ kod }}">kod {{ kod }}</option>{% endfor %}
       </select>
     </label>
+    <label>Numer okresu właściciela (tylko ZWUA; puste to najnowszy zakończony tytuł)
+      <input type="number" name="okres" min="1" step="1">
+    </label>
     <button type="submit">Zapisz plik zgłoszenia</button>
   </form>
   <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z danymi z kartoteki i pokazuje wydruk kontrolny. Wysyłkę i wpis w rejestrze robi człowiek.</p>

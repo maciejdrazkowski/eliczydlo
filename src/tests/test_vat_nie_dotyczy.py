@@ -18,10 +18,11 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rejestr_vat_model
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 
@@ -70,6 +71,20 @@ def _vat(dane):
     return next(z for z in dane.zobowiazania if z.rodzaj == wplaty.RODZAJ_VAT)
 
 
+def _wpisz_profil_sprzed_reguly(conn, *, od: date, do: date | None, czestotliwosc: str) -> None:
+    """Wiersz profilu czynnego wprost do bazy, tak jak trafił do niej przed regułą zmiany metody.
+    `zapisz` i `zaplanuj_zmiane` dziś odmawiają zmiany częstotliwości w środku kwartału (art. 99 ust. 3
+    ustawy o VAT), a te testy mierzą czytanie takiego stanu, nie jego zapis."""
+    conn.execute(
+        "INSERT INTO profil_podatkowy (obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
+        "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, nip_urzedu, "
+        "wylaczenia_art113, metoda_kasowa, wplaty_ryczaltu, zaliczki_sposob, posrednik_art2pkt25b) "
+        "VALUES (?, ?, 'liniowy', 'czynny', ?, '0202', 'Urząd Skarbowy w Bolesławcu', "
+        "'ul. Testowa 1, 00-001 Warszawa', NULL, NULL, 0, 'miesieczna', NULL, NULL)",
+        (od.isoformat(), do.isoformat() if do else None, czestotliwosc),
+    )
+
+
 def test_profil_zwolniony_to_nie_dotyczy_a_metody_nie_zgadujemy(zwolniony):
     _cfg, conn = zwolniony
     assert podatki_profil.jpk_dotyczy_okresu(_cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
@@ -108,7 +123,8 @@ def test_zmiana_metody_w_trakcie_miesiaca_daje_none_a_nie_cicha_metoda(bez_profi
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
-    # Kwartalna do 14.08, miesięczna od 15.08: sierpień ma dwa różne profile.
+    # Kwartalna do 14.08, miesięczna od 15.08: sierpień ma dwa różne profile. Drugi wiersz wpisany wprost,
+    # bo `zapisz` takiej zmiany w środku kwartału odmawia (art. 99 ust. 3 ustawy o VAT).
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 7, 14),
@@ -116,13 +132,7 @@ def test_zmiana_metody_w_trakcie_miesiaca_daje_none_a_nie_cicha_metoda(bez_profi
         czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         **wspolne,
     )
-    podatki_profil.zapisz(
-        conn,
-        obowiazuje_od=date(2026, 8, 15),
-        obowiazuje_do=date(2026, 12, 31),
-        czestotliwosc_jpk="miesieczna",
-        **wspolne,
-    )
+    _wpisz_profil_sprzed_reguly(conn, od=date(2026, 8, 15), do=date(2026, 12, 31), czestotliwosc="miesieczna")
     assert podatki_profil.jpk_kwartalny(conn, "2026-07", OD_DZIALALNOSCI) is True
     assert podatki_profil.jpk_kwartalny(conn, "2026-08", OD_DZIALALNOSCI) is None
     assert podatki_profil.jpk_dotyczy_okresu(_cfg, conn, "2026-08", OD_DZIALALNOSCI) is True
@@ -203,7 +213,11 @@ def test_zwolniony_kod_qr_vat_nie_powstaje(zwolniony):
 
 def test_miesieczny_dane_platnosci_symbol_z_lacznikiem(miesieczny):
     cfg, conn = miesieczny
+    oznacz_podmiot(conn)
     _faktura_wrzesniowa(conn)
+    # Firma czynna od 14.07: deklaracji za sierpień w programie nie ma, więc P_39 września to wpis
+    # z deklaracji złożonej poza programem (tu zero), a nie zgadnięta nadwyżka.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-09", "0", kontekst=kontekst_testowy("nadwyżka otwarcia"))
     vat = _vat(uslugi_podatki.dane_platnosci(cfg, conn, "2026-09", dzisiaj=DZISIAJ))
     assert vat.kwota_dec == Decimal("230.00")
     assert vat.symbol_formularza == "JPK-V7M"
@@ -233,20 +247,11 @@ def test_zmiana_czestotliwosci_w_srodku_miesiaca_nie_zgaduje_metody(tmp_path):
     # sierpień ma dni z dwiema, więc `jpk_kwartalny` zwraca None, a nie wybiera.
     cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna", od=date(2026, 7, 14))
     try:
-        # Dwa wiersze jak z danych sprzed reguły zmiany metody (`zaplanuj_zmiane` odmawia
-        # zmiany w środku kwartału): zamknięty kwartalny i otwarty miesięczny od 15.08.
+        # Dwa wiersze jak z danych sprzed reguły zmiany metody (`zapisz` odmawia zmiany w środku kwartału):
+        # zamknięty kwartalny i otwarty miesięczny od 15.08.
         conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = '2026-08-14' WHERE obowiazuje_do IS NULL")
         conn.commit()
-        podatki_profil.zapisz(
-            conn,
-            obowiazuje_od=date(2026, 8, 15),
-            forma_opodatkowania="liniowy",
-            status_vat="czynny",
-            czestotliwosc_jpk="miesieczna",
-            kod_urzedu_skarbowego="1471",
-            nazwa_urzedu="Urząd Skarbowy Testowy",
-            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
-        )
+        _wpisz_profil_sprzed_reguly(conn, od=date(2026, 8, 15), do=None, czestotliwosc="miesieczna")
         assert podatki_profil.jpk_kwartalny(conn, "2026-07", OD_DZIALALNOSCI) is True
         assert podatki_profil.jpk_kwartalny(conn, "2026-08", OD_DZIALALNOSCI) is None
         assert podatki_profil.jpk_kwartalny(conn, "2026-09", OD_DZIALALNOSCI) is False

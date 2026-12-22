@@ -160,6 +160,19 @@
   <div id="wynik-zaplata-kasowa" aria-live="polite"></div>
 </section>
 
+<section>
+  <h3>Podział korekty zbiorczej</h3>
+  <p class="przytlumiony">Gdy ta korekta koryguje kilka faktur pierwotnych, a XML nie dzieli jej kwoty, wpisz część przypadającą na każdą fakturę w formacie ID=KWOTA;ID=KWOTA. Suma części ma równać się kwocie korekty, a nowy podział zastępuje poprzedni. Dla korekty jednej faktury podział nie jest potrzebny.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-post="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-target="#wynik-podzial-korekty">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_podziel_korekte }}">
+    <label for="pk_czesci">Części: ID faktury=kwota brutto w zł</label>
+    <input type="text" id="pk_czesci" name="czesci" placeholder="np. 12=615,00;13=615,00" required>
+    <button type="submit">Zapisz podział</button>
+  </form>
+  <div id="wynik-podzial-korekty" aria-live="polite"></div>
+</section>
+
 {% if f.pominieta %}
 <section>
   <h3>Jednak księguję</h3>

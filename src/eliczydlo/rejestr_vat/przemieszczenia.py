@@ -551,10 +551,9 @@ def przygotuj_call_off(
         raise _odmowa("Podaj numer VAT UE nabywcy (art. 13h ust. 2 pkt 3).")
     kod_kraju = _kraj_ue(_kraj_z_prefiksu(nr_vat_nabywcy))
     nr_nabywcy = _nr_vat_kraju(kod_kraju, nr_vat_nabywcy, "Numer VAT UE nabywcy")
+    podany_wlasny = (nr_vat_wlasny or "").strip()
     nr_wlasny = (
-        _nr_vat_kraju(kod_kraju, nr_vat_wlasny, "Numer VAT UE podatnika w tym kraju")
-        if (nr_vat_wlasny or "").strip()
-        else None
+        _nr_vat_kraju(kod_kraju, podany_wlasny, "Numer VAT UE podatnika w tym kraju") if podany_wlasny else None
     )
     if data_wysylki > data_wprowadzenia:
         raise _odmowa("Data wprowadzenia do magazynu nie może być wcześniejsza niż wysyłka.")

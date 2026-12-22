@@ -1,19 +1,24 @@
-"""Zapłaty faktury zakupu w walucie faktury i w złotych sprowadzone do jednej waluty (złote, kurs faktury).
+"""Waluty i zbiór faktur w przeglądzie kontrahentów (`uslugi.kontrahenci`, `kontrahenci.bialalista`).
 
-Każda wartość oczekiwana jest policzona ręcznie: 4 000 EUR po kursie 4,0000 to 16 000 zł, 1 000 EUR to 4 000 zł,
-a reszta po częściowej zapłacie to 3 000 EUR, czyli 12 000 zł. Konta w kartotece mają znaną walutę, bo program
-nie zgaduje waluty rachunku."""
+Dane fikcyjne. Sumę zapłat faktury program liczy w walucie faktury: zapłata z rachunku w tej walucie wchodzi wprost,
+zapłata z rachunku w złotych tylko z wierszem różnicy kursowej (kwota w walucie faktury), a gotówka tylko przy fakturze
+w złotych. Bez tego nie wiadomo, ile zapłacono. Koszt i odmowa nadpłaty gotówką liczą się w złotych. Konta w kartotece
+mają znaną walutę, bo program nie zgaduje waluty rachunku. Wartości policzone ręcznie: 4 000 EUR po kursie 4,0000 to
+16 000 zł, 1 000 EUR to 4 000 zł.
+"""
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kontrahenci.bialalista import Platnosc, komunikat_kosztu
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -58,7 +63,7 @@ def _faktura_w_walucie(conn, numer: str, waluta: str, brutto: str, kurs_nbp: str
 
 
 def _zasiej_zaplate(conn, faktura: int, kwota: str, dzien: str, rachunek_wlasny: str, hash_: str) -> None:
-    """Obciążenie z wyciągu rachunku `rachunek_wlasny`, przypięte do faktury; dzień zlecenia równy dacie waluty."""
+    """Obciążenie z wyciągu rachunku `rachunek_wlasny`, przypięte do faktury; data zlecenia równa dacie waluty."""
     conn.execute(
         "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
         "hash_pozycji, kontrahent_rachunek, faktura_zakupu_id, pewnosc_dopasowania, data_zlecenia) "
@@ -95,42 +100,49 @@ def test_zaplata_w_calosci_z_rachunku_eur_nic_nie_zostaje_do_zaplaty(conn):
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _gotowka(conn, faktura, "0.01")
-    assert blad.value.kod == "zaplata.ponad_brutto"
+    assert blad.value.kod == "zaplata.nadplata"
 
 
-def test_zaplata_czesciowa_z_rachunku_eur_zostawia_12000_zl(conn):
-    """1 000 EUR z rachunku EUR to 4 000 zł. Zostaje 3 000 EUR, czyli 12 000 zł: gotówka 12 000,01 zł to odmowa,
-    a gotówka 12 000 zł zamyka fakturę."""
+def test_zaplata_czesciowa_z_rachunku_eur_zostawia_3000_eur(conn):
+    """1 000 EUR z rachunku EUR za fakturę 4 000 EUR: zostaje 3 000 EUR. Gotówka jest w złotych, więc po zapisaniu
+    12 000 zł program nie zna kwoty w euro i nie orzeka, czy faktura jest zapłacona. W złotych po kursie faktury
+    (4 000 + 12 000 = 16 000) faktura jest pokryta, więc kolejna gotówka to odmowa."""
     faktura = _faktura_w_walucie(conn, "FZ/W-2", "EUR", "4000.00", "4,0000")
     _zasiej_zaplate(conn, faktura, "1000.00", "2026-12-15", _RACHUNEK_EUR, "h-w2")
 
     pozycja = _pozycja_listy(conn, faktura)
     assert not pozycja.zaplacona
     assert pozycja.komunikat_mpp is not None
-    assert "Zapłacono 4000,00 zł z 16000,00 zł" in pozycja.komunikat_mpp
-    assert "Pozostało 12000,00 zł" in pozycja.komunikat_mpp
-
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _gotowka(conn, faktura, "12000.01")
-    assert blad.value.kod == "zaplata.ponad_brutto"
+    assert "Zapłacono 1000,00 EUR z 4000,00 EUR" in pozycja.komunikat_mpp
+    assert "Pozostało 3000,00 EUR" in pozycja.komunikat_mpp
 
     _gotowka(conn, faktura, "12000.00")
-    assert _pozycja_listy(conn, faktura).zaplacona
+    po = _pozycja_listy(conn, faktura)
+    assert po.nieustalona is not None
+    assert po.tytul_przelewu is None
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _gotowka(conn, faktura, "0.01")
+    assert blad.value.kod == "zaplata.nadplata"
 
 
-def test_zaplata_zlotowa_z_rachunku_pln_liczy_sie_wprost(conn):
-    """Przelew 4 000 zł z rachunku PLN na fakturze 4 000 EUR (16 000 zł): zapłacone 4 000 zł, zostaje 12 000 zł."""
+def test_zaplata_zlotowa_z_rachunku_pln_za_fakture_eur_to_kwota_nieustalona(conn):
+    """Przelew 4 000 zł z rachunku PLN za fakturę 4 000 EUR bez wiersza różnicy kursowej: nie wiadomo, ile euro
+    zapłacono, więc lista nie podaje tytułu ani reszty. Odmowa nadpłaty gotówką liczy w złotych: 4 000 + 12 000 zł
+    pokrywa 16 000 zł i kolejna gotówka to odmowa."""
     faktura = _faktura_w_walucie(conn, "FZ/W-3", "EUR", "4000.00", "4,0000")
     _zasiej_zaplate(conn, faktura, "4000.00", "2026-12-15", _RACHUNEK_PLN, "h-w3")
 
     pozycja = _pozycja_listy(conn, faktura)
     assert not pozycja.zaplacona
-    assert pozycja.komunikat_mpp is not None
-    assert "Pozostało 12000,00 zł" in pozycja.komunikat_mpp
+    assert pozycja.nieustalona is not None
+    assert pozycja.tytul_przelewu is None
+    assert "Nie ustalono" in (pozycja.komunikat_mpp or "")
 
+    _gotowka(conn, faktura, "12000.00")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _gotowka(conn, faktura, "12000.01")
-    assert blad.value.kod == "zaplata.ponad_brutto"
+        _gotowka(conn, faktura, "0.01")
+    assert blad.value.kod == "zaplata.nadplata"
 
 
 def test_komunikat_kosztu_liczy_zaplate_eur_po_kursie_faktury_w_zlotych(conn):
@@ -158,4 +170,110 @@ def test_zaplata_z_rachunku_w_innej_walucie_nie_jest_przeliczana(conn):
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
-    assert "nie przelicza na złote" in wynik.tekst
+    assert "nie przelicza zapłaty między dwiema walutami obcymi" in wynik.tekst
+
+
+def _faktura_zakupu(conn: sqlite3.Connection, *, numer: str, brutto: str, waluta: str, nip: str) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', ?, '2026-08-05',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', ?, ?, '0.00', ?,
+                'x.xml', 'hash', 'ok')
+        """,
+        (f"KSEF-{numer}", numer, nip, NIP_TESTOWY, waluta, brutto, brutto),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def _pozycja_wyciagu(conn: sqlite3.Connection, *, faktura_id: int, kwota: str, hash_: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+             hash_pozycji, faktura_zakupu_id)
+        VALUES (?, '2026-08-10', ?, 'przelew', 'wyciag-fikcyjny.csv', 'csv', ?, ?)
+        """,
+        (_RACHUNEK_PLN, kwota, hash_, faktura_id),
+    )
+    conn.commit()
+
+
+def test_zaplata_z_rachunku_pln_za_fakture_eur_bez_roznicy_nie_wchodzi_do_sumy(conn):
+    """Bez kwoty w EUR program nie wie, ile z faktury zapłacono: to odmowa sumy, nie zgadnięta kwota."""
+    fid = _faktura_zakupu(conn, numer="FZ/EUR/1", brutto="10000.00", waluta="EUR", nip=_NIP_DOSTAWCY)
+    _pozycja_wyciagu(conn, faktura_id=fid, kwota="-12000.00", hash_="h-eur-1")
+
+    with pytest.raises(BankError) as blad:
+        uslugi_kontrahenci._zaplacono(conn, fid)
+
+    assert blad.value.kod == "kontrahent.zaplata_bez_kwoty_w_walucie"
+
+
+def test_zaplaty_w_zlotych_za_fakture_pln_sumuja_sie_w_zlotych(conn):
+    """Dwie zapłaty z rachunku w PLN za fakturę w PLN: 12 000,00 zł + 8 000,00 zł = 20 000,00 zł."""
+    fid = _faktura_zakupu(conn, numer="FZ/PLN/1", brutto="20000.00", waluta="PLN", nip=_NIP_DOSTAWCY)
+    _pozycja_wyciagu(conn, faktura_id=fid, kwota="-12000.00", hash_="h-pln-1")
+    _pozycja_wyciagu(conn, faktura_id=fid, kwota="-8000.00", hash_="h-pln-2")
+
+    assert uslugi_kontrahenci._zaplacono(conn, fid) == Decimal("20000.00")
+
+
+def test_zaplata_z_rachunku_w_walucie_obcej_nie_dostaje_kwoty_w_zlotych_bez_kursu():
+    """Przy progu 15 000 zł zapłata 5 000 EUR bez kwoty w złotych (`kwota=None`) nie wlicza się do kosztu:
+    komunikat mówi, że koszt jest nieustalony, i nie podaje kwoty do zmniejszenia kosztów."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("21000.00"),
+        koszt=Decimal("21000.00"),
+        data_wystawienia=date(2026, 8, 5),
+        platnosci=[
+            Platnosc(
+                data=date(2026, 8, 10),
+                kwota=None,
+                dostawca_czynny=True,
+                powod_nieustalenia="rachunek w walucie EUR bez kursu.",
+            )
+        ],
+    )
+
+    assert wynik.wylaczenia == ()
+    assert wynik.nieustalone == ()
+    assert "Nie ustalono kosztu zapłaty z 2026-08-10: rachunek w walucie EUR bez kursu." in wynik.tekst
+    assert "Zmniejsz koszty" not in wynik.tekst
+    assert "Koszt nie wymaga korekty" not in wynik.tekst
+
+
+def test_czesciowa_zaplata_w_zlotych_za_fakture_eur_nie_oznacza_zaplaty(conn):
+    """Faktura 10 000 EUR (bez kursu VAT, wiec zostaje na liscie), zaplacona 12 000 zl z rachunku PLN.
+    Stary kod porownywal 12 000 z 10 000 i uznawal fakture za zaplacona. Teraz program nie zna kwoty w EUR:
+    faktura nie jest zaplacona, nie dostaje tytulu przelewu ani komunikatu MPP, a lista mowi, czego nie ustalono."""
+    fid = _faktura_zakupu(conn, numer="FZ/EUR/2", brutto="10000.00", waluta="EUR", nip="1111111111")
+    conn.execute("UPDATE faktura_zakupu SET nr_ksef = 'KSEF-FZ/EUR/2', zrodlo = 'ksef' WHERE id = ?", (fid,))
+    conn.commit()
+    _pozycja_wyciagu(conn, faktura_id=fid, kwota="-12000.00", hash_="h-eur-2")
+
+    pozycja = next(
+        p for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 8, 20)) if p.faktura.faktura_zakupu_id == fid
+    )
+
+    assert pozycja.zaplacona is False
+    assert pozycja.tytul_przelewu is None
+    assert pozycja.nieustalona is not None
+    assert "Nie ustalono" in (pozycja.komunikat_mpp or "")
+
+
+def test_liczniki_pomijaja_zagranicznego_dostawce_bez_polskiego_nip(conn):
+    """Zagraniczny numer VAT (kod kraju, nie dziesięć cyfr) nie jest sprawdzany w wykazie, więc nie ma go w kaflu."""
+    fid = _faktura_zakupu(conn, numer="FZ/DE/1", brutto="20000.00", waluta="PLN", nip=_NIP_DOSTAWCY)
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_nip = 'DE123456789' WHERE id = ?", (fid,))
+    conn.commit()
+
+    assert uslugi_kontrahenci.liczniki_bialej_listy(conn, okres="2026-08") == (0, 0, 0)
+    assert uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn) == []
