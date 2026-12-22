@@ -126,6 +126,17 @@ def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
     assert "Odsetek za zwłokę program nie liczy" in wynik.zdanie
 
 
+def test_kwota_odsetek_podaje_stawke_i_date_obwieszczenia():
+    # C055#4: przy kwocie program mówi, jaką stawką policzył i z którego obwieszczenia (10,50 % ogłoszone 10.03.2026),
+    # oraz że stopa NBP zmienia stawkę od dnia zmiany. Kwota bez zmian: 10 000 zł × 10,50 % × 31 / 365 = 89 zł.
+    termin = date(2026, 11, 20)
+    wynik = _odsetki(_zaleglosc("Zaliczka PIT-36L", "10000", termin), date(2026, 12, 21))
+
+    assert wynik.odsetki == Decimal("89")
+    assert "Stawka 10,50 % z obwieszczenia MF ogłoszonego 10.03.2026." in wynik.zdanie
+    assert "Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany" in wynik.zdanie
+
+
 def test_brak_oplaty_za_polecenie_to_odmowa(monkeypatch):
     bez_oplaty = tuple(
         r for r in rejestr_regul.REGULY if r.klucz != rejestr_regul.OPLATA_ZA_POLECENIE
