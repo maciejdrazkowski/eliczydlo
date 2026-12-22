@@ -3044,6 +3044,8 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                     f"przed terminem {o.termin.isoformat()} (n = {o.dni} dni), r = {o.stopa_procent} %, "
                     f"źródło stopy: {o.zrodlo_stopy}, obniżenie S = {o.obnizenie} zł"
                 )
+                if o.nieaktualne:
+                    print(f"  do przeliczenia: P_51 deklaracji {o.p_51_deklaracji} zł, wpis ma Z {o.zobowiazanie} zł")
             return 0
         if args.rachunek_polecenie == "obnizenie-dodaj":
             nowy = uslugi_rachunek_vat.dodaj_obnizenie(
@@ -3055,6 +3057,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 data_zaplaty=args.data_zaplaty,
                 stopa_procent=args.stopa_procent,
                 zrodlo_stopy=args.zrodlo_stopy,
+                w_calosci_z_rachunku_vat=args.w_calosci_z_rachunku_vat,
             )
             print(f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {args.okres}).")
             return 0
@@ -9353,7 +9356,7 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
         else:
             powod = (
                 f"propozycja: {wiersz.kandydat.typ} {wiersz.kandydat.numer} "
-                f"(pewność {wiersz.kandydat.pewnosc}) — {wiersz.kandydat.powod}"
+                f"(id {wiersz.kandydat.faktura_id}, pewność {wiersz.kandydat.pewnosc}) — {wiersz.kandydat.powod}"
             )
         print(f"  poz. {wiersz.pozycja_id}  {wiersz.kwota}  {wiersz.opis}")
         print(f"      {powod}")
@@ -9384,7 +9387,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
 
         typ = "sprzedaz" if args.faktura_sprzedaz is not None else "zakup"
         faktura_id = args.faktura_sprzedaz if args.faktura_sprzedaz is not None else args.faktura_zakup
-        pliki = uslugi_bank.zatwierdz_dopasowanie(
+        wynik = uslugi_bank.zatwierdz_dopasowanie(
             cfg,
             conn,
             args.pozycja,
@@ -9401,13 +9404,9 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: dopasowana ręcznie do faktury {typ} id={faktura_id}.")
-    if typ == "zakup":
-        from eliczydlo.bank import dopasowanie as bank_dopasowanie
-
-        uwagi = bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, args.pozycja, faktura_id)
-        if uwagi:
-            print(uwagi)
-    _wypisz_eksport(pliki)
+    if wynik.uwagi:
+        print(wynik.uwagi)
+    _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
 
@@ -18356,6 +18355,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rachunek_obnizenie_dodaj.add_argument(
         "--zrodlo-stopy", required=True, help="skąd stopa, np. komunikat NBP z datą"
     )
+    rachunek_obnizenie_dodaj.add_argument(
+        "--w-calosci-z-rachunku-vat",
+        action="store_true",
+        help="potwierdzam, że CAŁE zobowiązanie zapłacono z rachunku VAT (art. 108d); bez tego wpis odmawia",
+    )
     rachunek_obnizenie_usun = rachunek_sub.add_parser(
         "obnizenie-usun", help="usuń wpis obniżenia (pomyłka w okresie, stopie albo kwocie); zapis idzie do dziennika"
     )
@@ -20417,7 +20421,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     bank_propozycje_zatwierdz_parser.add_argument(
         "--rodzaj",
         default=None,
-        choices=["zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna"],
+        choices=[
+            "zaliczka_pit",
+            "vat",
+            "zaliczka_cit",
+            "zaliczka_ryczaltu",
+            "zaliczka_pit4",
+            "doplata_z_zeznania",
+            "skladka_zdrowotna",
+            "skladki_spoleczne_wlasciciela",
+            "skladki_zus_platnika",
+        ],
         help="korekta rodzaju wpłaty, gdy tytuł go nie podaje jednoznacznie",
     )
     bank_propozycje_zatwierdz_parser.add_argument(

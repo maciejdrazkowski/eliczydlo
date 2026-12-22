@@ -267,7 +267,12 @@ from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
-from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania, WynikZatwierdzeniaPropozycji
+from eliczydlo.uslugi.bank import (
+    WierszRachunku,
+    WynikDopasowania,
+    WynikRozstrzygniecia,
+    WynikZatwierdzeniaPropozycji,
+)
 from eliczydlo.uslugi.diagnostyka import StanSystemu
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
@@ -5602,7 +5607,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: str | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
-) -> list[Path]:
+) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
     wskazanego przez właściciela — `typ` musi być `'sprzedaz'` albo
@@ -7374,7 +7379,7 @@ def zatwierdz_propozycje_bankowa(
 ) -> uslugi_bank.WynikZatwierdzeniaPropozycji:
     """Mutacja — `uslugi.bank.zatwierdz_propozycje`: dla podatku tworzy wpłatę
     (albo dowiązuje istniejącą ręczną) tą samą usługą co `podatki wplata
-    dodaj`; dla przelewu ZUS wymaga kwoty składki zdrowotnej. Okres, rodzaj
+    dodaj`; dla przelewu ZUS wymaga rodzaju składki i jej kwoty równej przelewowi. Okres, rodzaj
     i kwota nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
     Odmowy przechodzą bez zmian przez `router_bledow`."""
     return uslugi_bank.zatwierdz_propozycje(
@@ -10766,6 +10771,7 @@ def dodaj_obnizenie_zobowiazania_vat(
     data_zaplaty: str,
     stopa_procent: str,
     zrodlo_stopy: str,
+    w_calosci_z_rachunku_vat: bool,
     kontekst: Kontekst,
 ) -> int:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
@@ -10778,6 +10784,7 @@ def dodaj_obnizenie_zobowiazania_vat(
         data_zaplaty=data_zaplaty,
         stopa_procent=stopa_procent,
         zrodlo_stopy=zrodlo_stopy,
+        w_calosci_z_rachunku_vat=w_calosci_z_rachunku_vat,
     )
 
 
