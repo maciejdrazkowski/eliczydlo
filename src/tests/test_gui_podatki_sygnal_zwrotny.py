@@ -26,6 +26,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
@@ -33,6 +34,8 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.podatki import (
+    _POL_EDEKLARACJE_STATUS,
+    _POL_EDEKLARACJE_WYSLIJ,
     _POL_PIT36L,
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
@@ -45,6 +48,7 @@ from eliczydlo.gui.screens.podatki import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.edeklaracje import WynikWyslania
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -269,3 +273,35 @@ def test_zapisy_wydrukow_zostaja_wylaczone_swiadomie_a_nie_przez_zapomnienie(
     assert ekran._przycisk_zapisz_pit36l.isEnabled() is False
     assert ekran._przycisk_zapisz_skladke.isEnabled() is False
     assert okna == []
+
+
+def _wynik_bramki(ref_id: str) -> WynikWyslania:
+    """Odpowiedź bramki „w toku”: numer jest, dokumentu jeszcze nie przyjęto."""
+    return WynikWyslania(
+        srodowisko="test",
+        ref_id=ref_id,
+        status=100,
+        status_opis="w toku",
+        przyjete=False,
+        odrzucone=False,
+        sciezka_upo=None,
+        odnotowano_zlozenie=False,
+        w_trakcie=True,
+    )
+
+
+def test_status_numeru_w_toku_zostaje_przy_swoim_dokumencie(ekran):
+    """Numer w toku należy do zeznania A za 2026. Ostatnia wysyłka dotyczyła innego pliku, B za 2025, więc
+    `_edeklaracje_plik` wskazuje B. Odpowiedź na status A ma zapamiętać A z okresem 2026, a nie B. Druga część
+    sprawdza, że wysyłka B zapamiętuje B.
+    MUTACJA: w `_wynik_gotowy` przekaż `self._edeklaracje_plik` także dla `_POL_EDEKLARACJE_STATUS` (zamiast
+    `self._edeklaracje_w_toku`) — test czerwienieje, bo status A zapamięta plik B."""
+    plik_a, plik_b = Path("zeznanie-2026.xml"), Path("zeznanie-2025.xml")
+    ekran._edeklaracje_w_toku = ("REF-A", plik_a, "2026")
+    ekran._edeklaracje_plik = (plik_b, "2025")
+
+    ekran._wynik_gotowy(_POL_EDEKLARACJE_STATUS, _wynik_bramki("REF-A"))
+    assert ekran._edeklaracje_w_toku == ("REF-A", plik_a, "2026")
+
+    ekran._wynik_gotowy(_POL_EDEKLARACJE_WYSLIJ, _wynik_bramki("REF-B"))
+    assert ekran._edeklaracje_w_toku == ("REF-B", plik_b, "2025")

@@ -1338,13 +1338,17 @@ class EkranPodatki(QWidget):
             ),
         )
 
-    def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:
+    def _pokaz_wynik_edeklaracji(
+        self, wynik: WynikWyslania, dokument: tuple[Path | PlikZLaptopa, str] | None
+    ) -> None:
+        """`dokument` to plik i okres, których dotyczy wynik: przy wysyłce ostatnio wysłany, przy statusie ten,
+        którego numer jest w toku. Wynik w toku zapamiętuje numer razem z tym dokumentem."""
         self._wlacz_wysylke_edeklaracji(True)
         self._etykieta_edeklaracje.setText(opis_wyniku(wynik, tryb_zdalny=self._watek.tryb_zdalny))
         self._panel_upo.ustaw_pliki([wynik.sciezka_upo] if wynik.sciezka_upo else [])
         w_toku = not wynik.przyjete and not wynik.odrzucone
-        if w_toku and self._edeklaracje_plik is not None:
-            sciezka, okres = self._edeklaracje_plik
+        if w_toku and dokument is not None:
+            sciezka, okres = dokument
             self._edeklaracje_w_toku = (wynik.ref_id, sciezka, okres)
         else:
             self._edeklaracje_w_toku = None
@@ -1417,8 +1421,14 @@ class EkranPodatki(QWidget):
             self._panel_wydrukow.ustaw_pliki([str(wynik)])
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {plik}")
-        elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
-            self._pokaz_wynik_edeklaracji(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_EDEKLARACJE_WYSLIJ:
+            self._pokaz_wynik_edeklaracji(wynik, self._edeklaracje_plik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_EDEKLARACJE_STATUS:
+            # Status odpytuje numer w toku, więc jego plik i okres to te z numeru, a nie z ostatniej wysyłki.
+            self._pokaz_wynik_edeklaracji(
+                wynik,  # type: ignore[arg-type]
+                None if self._edeklaracje_w_toku is None else self._edeklaracje_w_toku[1:],
+            )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
