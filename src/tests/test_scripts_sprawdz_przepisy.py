@@ -905,6 +905,18 @@ def test_brak_wartosci_nie_zglasza_w_oknach_z_pokryciem(rejestr_z_brakami: None)
     assert _tytuly_braku(date(2027, 5, 15)) == []
 
 
+def test_odsetki_z_oknem_do_30_06_zglaszane_z_maja_a_nie_z_kwietnia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stopa odsetek tylko do 30.06.2027: od 1.05 czujka pyta o 1.07, więc 15.05 zgłasza brak na 1.07,
+    a 30.04 jeszcze nie. Bez bloku `cel` w `sprawdz_brak_wartosci` 15.05 da pustą listę i test jest czerwony."""
+    regula = sprawdz_przepisy.rr.Regula(
+        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 1, 1), date(2027, 6, 30), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2013/403", "art. 11c"),),
+    )
+    monkeypatch.setattr(sprawdz_przepisy.rr, "REGULY", (regula,))
+    assert _tytuly_braku(date(2027, 4, 30)) == []
+    assert _tytuly_braku(date(2027, 5, 15)) == ["Przepisy: brak odsetki_handlowe_stopa na 2027-07-01"]
+
+
 def test_brak_przecietnego_wynagrodzenia_na_nowy_rok_jak_inne_klucze(rejestr_z_brakami: None) -> None:
     """2.02.R+1: kwota GUS za nowy rok jeszcze nie jest w rejestrze, więc zgłoszenie jak dla każdego klucza."""
     tytuly = _tytuly_braku(date(2028, 2, 2))
