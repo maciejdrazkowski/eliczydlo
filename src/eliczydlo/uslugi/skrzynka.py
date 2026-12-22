@@ -6494,10 +6494,31 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
     for m in podatki_ordynacja.lista_mdr(conn):
         if m.przekazano is not None or m.uniewazniono is not None:
             continue
-        po_terminie = dzisiaj > m.termin
         rodzaj = "informację o schemacie (MDR-1, art. 86b i 86c)" if m.rodzaj == "schemat" else (
             "informację o stosowaniu schematu (MDR-3, art. 86j)"
         )
+        if m.termin is None:
+            # Korzystający poinformowany po terminie bez daty otrzymania (art. 86c § 5): termin liczy się
+            # od tej daty, której program nie zna. Pozycja prosi o nią, zamiast zgadywać termin.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:mdr:{m.id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Informacja MDR: podaj datę otrzymania informacji o obowiązku",
+                    zdanie=(
+                        f"Do przekazania jest {rodzaj}. Termin 14 dni (art. 86c § 5 Ordynacji) biegnie od daty, "
+                        "w której otrzymano informację o obowiązku, a jej nie wpisano."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa="Wpisz datę otrzymania (`... mdr otrzymano --id N --data RRRR-MM-DD`).",
+                )
+            )
+            continue
+        po_terminie = dzisiaj > m.termin
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"korespondencja:mdr:{m.id}",

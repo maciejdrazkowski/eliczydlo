@@ -5,6 +5,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
+- IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).
+- KPiR: komunikat o braku źródła proporcji zakupu wskazuje funkcję `uzupelnij_podstawe_czesciowego` i komendę `korekty-vat zrodlo uzupelnij --faktura-zakup ID --podstawa ŹRÓDŁO` z numerem tej faktury.
+- MDR-1 korzystającego poinformowanego o obowiązku po terminie: termin to 14 dni od daty otrzymania informacji (art. 86c § 5 Ordynacji, od 1.10.2026), a nie 30 dni od zdarzenia. Pole „Data otrzymania informacji o obowiązku” w CLI (`ordynacja mdr schemat --data-otrzymania`), w oknie, na stronie i w trybie zdalnym (migracja 0428). Wpisy sprzed migracji bez tej daty nie dostają wyliczonego terminu: skrzynka prosi o datę, a `ordynacja mdr otrzymano --id N --data RRRR-MM-DD` ją wpisuje.
+- IOSS: status „niezarejestrowany” od 1.01.2027 blokuje zgłoszenie IOSS i wpis sprzedaży tak samo jak „zwolniony” (art. 138b ust. 1a ustawy o VAT). Komunikat mówi, że trzeba złożyć VAT-R i ustawić status „czynny”, albo poprawić status zgodnie z faktami.
+- Oś podatków (skala, danina): strata z lat ubiegłych schodzi raz od wyniku, a prognoza progu liczy się z dochodu przed stratą. Wcześniej strata pomniejszała tempo, więc prognoza końca roku i miesiąc przekroczenia były zaniżone.
+- Oś podatków: dochód z zamkniętych miesięcy liczy się tą samą funkcją co zaliczka PIT (składki społeczne zapłacone, nie należne; korekta remanentowa). Oś i silnik zaliczki nie rozjeżdżają się.
 - Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
 - Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
 - Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.
