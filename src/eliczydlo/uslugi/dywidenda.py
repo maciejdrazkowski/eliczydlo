@@ -305,6 +305,13 @@ def zapisz_dywidende(
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
     podstawa_g = None if podstawa_zaliczki is None else _grosze(podstawa_zaliczki)
+    zaliczki_roku_g = 0
+    if rodzaj == podatki_dywidenda.RODZAJ_ZALICZKA:
+        # Połowa zysku dotyczy wszystkich wspólników razem (KSH art. 195 § 1), więc liczy się suma zaliczek roku.
+        zaliczki_roku_g = int(conn.execute(
+            "SELECT COALESCE(SUM(kwota_grosze), 0) FROM dywidenda WHERE rodzaj = ? AND rok_obrotowy = ?",
+            (rodzaj, rok_obrotowy),
+        ).fetchone()[0])
     dzien_wyplaty = podatki_dywidenda.sprawdz_wpis(
         rodzaj=rodzaj,
         uchwala=uchwala,
@@ -312,6 +319,7 @@ def zapisz_dywidende(
         podstawa_zaliczki_grosze=podstawa_g,
         kwota_grosze=kwota_g,
         data_wyplaty=data_wyplaty,
+        zaliczki_roku_grosze=zaliczki_roku_g,
     )
     _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
     limit_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
@@ -325,11 +333,12 @@ def zapisz_dywidende(
         wspolnik=wspolnik_n,
     )
     stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, dzien_wyplaty)
-    wiersz_przed = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
+    # Podstawa w pełnych złotych przed stawką (art. 63 § 1 OP), potem podatek zaokrąglony do złotych.
+    wiersz_przed = pit8ar.wiersz_pit8ar(przychod=podatki_dywidenda.podstawa_zlote(kwota), stawka=stawka)
     # Pomniejszenie nie zejdzie PIT poniżej zera: zapisuje się kwotę faktycznie odjętą.
     pomniejszenie_g = min(limit_g, int(wiersz_przed.podatek * 100))
     wiersz = pit8ar.WierszPit8ar(
-        przychod=kwota,
+        przychod=wiersz_przed.przychod,
         stawka=stawka,
         podatek=wiersz_przed.podatek - Decimal(pomniejszenie_g) / 100,
     )

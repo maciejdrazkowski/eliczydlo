@@ -171,6 +171,32 @@ def test_zaliczka_wymaga_podstawy_i_pilnuje_polowy(spolka):
     assert len(_wiersze(conn, "dywidenda")) == 1
 
 
+def test_zaliczki_dwoch_wspolnikow_nie_przekrocza_polowy_zysku(spolka):
+    """Zysk (podstawa) 20 000 zł, połowa 10 000 zł. Zaliczka 10 000 zł dla pierwszego wspólnika i
+    druga 10 000 zł dla drugiego dawałyby 100 % zysku: druga odmawia bez wiersza, suma zostaje 10 000 zł."""
+    cfg, conn = spolka
+    zaliczka = dict(rodzaj="zaliczka", dzien_dywidendy=None, podstawa_zaliczki=Decimal("20000"))
+    _dywidenda(cfg, conn, kwota=Decimal("10000"), **zaliczka)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn, wspolnik="Wspólnik Drugi", kwota=Decimal("10000"), **zaliczka)
+
+    assert blad.value.kod == "dywidenda.zaliczka_limit"
+    assert [w["kwota_grosze"] for w in _wiersze(conn, "dywidenda")] == [1_000_000]
+
+
+def test_pit_od_dywidendy_zaokragla_podstawe_do_zlotych_przed_stawka(spolka):
+    """Wypłata 1 002,63 zł: podstawa 1 003 zł (art. 63 § 1 OP), PIT 1 003 × 19 % = 190,57 zł, czyli 191 zł.
+    Bez zaokrąglenia podstawy 1 002,63 × 19 % = 190,4997 zł, czyli 190 zł."""
+    cfg, conn = spolka
+
+    wynik = _dywidenda(cfg, conn, kwota=Decimal("1002.63"))
+
+    assert wynik.wiersz.przychod == Decimal("1003")
+    assert wynik.pit == Decimal("191")
+    assert _wiersze(conn, "dywidenda")[0]["pit_grosze"] == 19100
+
+
 def test_spolka_na_ryczalcie_bez_podzialu_odmawia_dywidendy(spolka):
     """Na ryczałcie od dochodów spółek pomniejszenie PIT (art. 30a ust. 19) wymaga podziału z uchwały
     i udziału wspólnika; bez nich program nie liczy PIT i odmawia bez zapisu."""

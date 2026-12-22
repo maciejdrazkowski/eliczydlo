@@ -15,8 +15,9 @@ reguły wpisu z Kodeksu spółek handlowych i arytmetyka, z której korzysta us�
   z należnego ryczałtu podziału, a łączne pomniejszenie wspólnika z jednego podziału nie przekracza
   tego, co należy się od całego podziału.
 
-Podatek dywidendy liczy się od pełnej kwoty wypłaty i zaokrągla do pełnych złotych (Ordynacja
-podatkowa, art. 63 § 1). Odsetki od pożyczki (art. 30a ust. 1 pkt 1) zaokrągla się w górę do grosza
+Podstawę dywidendy zaokrągla się najpierw do pełnych złotych, a dopiero z niej liczy się 19 %
+(Ordynacja podatkowa, art. 63 § 1: końcówki poniżej 50 groszy pomija się, 50 groszy i więcej
+podwyższa). Odsetki od pożyczki (art. 30a ust. 1 pkt 1) zaokrągla się w górę do grosza
 (art. 63 § 1a), tak jak wiersze 14–16 w `podatki.pit8ar`.
 """
 
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 
@@ -33,6 +35,11 @@ RODZAJE = (RODZAJ_DYWIDENDA, RODZAJ_ZALICZKA)
 
 #: Dzień dywidendy: w ciągu tylu miesięcy od uchwały (KSH art. 193 § 3).
 MIESIECY_NA_DZIEN_DYWIDENDY = 2
+
+
+def podstawa_zlote(kwota: Decimal) -> Decimal:
+    """Podstawa dywidendy w pełnych złotych: końcówka 50 groszy i więcej w górę, mniej w dół (art. 63 § 1 OP)."""
+    return kwota.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
 
 def dodaj_miesiace(dzien: date, miesiace: int) -> date:
@@ -53,9 +60,11 @@ def sprawdz_wpis(
     podstawa_zaliczki_grosze: int | None,
     kwota_grosze: int,
     data_wyplaty: date | None,
+    zaliczki_roku_grosze: int,
 ) -> date:
     """Odmowa, gdy wpis narusza przepis albo brakuje daty, bez której nie ma podatku.
 
+    `zaliczki_roku_grosze` to suma zaliczek wszystkich wspólników za ten rok obrotowy, zapisanych wcześniej.
     Zwraca dzień wypłaty po sprawdzeniu. Każdy komunikat mówi, co trzeba poprawić. Program nie
     wypełnia brakującej daty wartością domyślną, bo wtedy wypłata i termin wpłaty byłyby zgadnięte."""
     if rodzaj not in RODZAJE:
@@ -116,10 +125,11 @@ def sprawdz_wpis(
             kod="dywidenda.podstawa",
         )
     polowa = podstawa_zaliczki_grosze // 2
-    if kwota_grosze * 2 > podstawa_zaliczki_grosze:
+    razem = zaliczki_roku_grosze + kwota_grosze
+    if razem * 2 > podstawa_zaliczki_grosze:
         raise NieprawidloweDaneError(
-            f"Zaliczka {kwota_grosze / 100:.2f} zł przekracza połowę podstawy "
-            f"({polowa / 100:.2f} zł). Najwyżej połowa zysku (KSH art. 195 § 1).",
+            f"Zaliczki za ten rok obrotowy razem z tą kwotą ({razem / 100:.2f} zł) przekroczyłyby połowę podstawy "
+            f"({polowa / 100:.2f} zł). Najwyżej połowa zysku, łącznie ze wszystkimi wspólnikami (KSH art. 195 § 1).",
             kod="dywidenda.zaliczka_limit",
         )
     return data_wyplaty

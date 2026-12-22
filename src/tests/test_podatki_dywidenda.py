@@ -33,6 +33,7 @@ def _wpis(**zmiany):
         podstawa_zaliczki_grosze=None,
         kwota_grosze=1_000_000,
         data_wyplaty=date(2027, 7, 15),
+        zaliczki_roku_grosze=0,
     )
     dane.update(zmiany)
     return dane
@@ -125,6 +126,27 @@ def test_zaliczka_w_polowie_podstawy_przechodzi_a_powyzej_odmawia():
     with pytest.raises(NieprawidloweDaneError, match="połowę podstawy") as blad:
         podatki_dywidenda.sprawdz_wpis(**_wpis(kwota_grosze=500_001, **zaliczka))
     assert blad.value.kod == "dywidenda.zaliczka_limit"
+
+
+def test_zaliczki_wszystkich_wspolnikow_licza_sie_do_polowy_zysku():
+    """Podstawa 10 000 zł, połowa 5 000 zł. Wcześniejsze zaliczki roku 4 999,99 zł (499 999 gr) plus
+    0,01 zł dają 5 000 zł: przechodzi. Plus 0,02 zł dają 5 000,01 zł: odmowa."""
+    zaliczka = dict(
+        rodzaj="zaliczka",
+        dzien_dywidendy=None,
+        podstawa_zaliczki_grosze=1_000_000,
+    )
+    podatki_dywidenda.sprawdz_wpis(**_wpis(kwota_grosze=1, zaliczki_roku_grosze=499_999, **zaliczka))
+    with pytest.raises(NieprawidloweDaneError, match="połowę podstawy") as blad:
+        podatki_dywidenda.sprawdz_wpis(**_wpis(kwota_grosze=2, zaliczki_roku_grosze=499_999, **zaliczka))
+    assert blad.value.kod == "dywidenda.zaliczka_limit"
+
+
+def test_podstawa_dywidendy_zaokragla_sie_do_zlotych_przed_stawka():
+    """1 002,63 zł: końcówka 63 gr to w górę do 1 003 zł (art. 63 § 1 OP). 1 002,40 zł to 1 002 zł."""
+    assert podatki_dywidenda.podstawa_zlote(Decimal("1002.63")) == Decimal("1003")
+    assert podatki_dywidenda.podstawa_zlote(Decimal("1002.40")) == Decimal("1002")
+    assert podatki_dywidenda.podstawa_zlote(Decimal("1002.50")) == Decimal("1003")
 
 
 def test_zaliczka_bez_podstawy_odmawia_i_z_dniem_dywidendy_tez():
