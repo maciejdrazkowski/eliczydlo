@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Pulpit spółki bez okresu obrotowego na bieżący rok nie pokazuje „Brak luk do dziś”. Kompletność jest nieliczona z powodem „Brak okresu obrotowego” i drogą do założenia okresu; okno, strona i CLI pokazują ten sam powód.
 - Prognoza gotówki: saldo końca dnia z wyciągu, w którym operacje tego dnia wracają do salda otwarcia (np. +500 i -500 zł tego samego dnia), liczy się od salda zamknięcia poprzedniego dnia. Gdy takiego punktu nie ma, a z pliku nie widać kolejności, prognoza mówi, że saldo nie jest znane, zamiast podać kwotę z największego numeru wiersza.
 - Przekształcenie JDG w spółkę: data wpisu do KRS nie może być późniejsza niż przychód ryczałtu w ewidencji (odmowa jak przy KPiR), a przychód ryczałtu z datą po końcu ksiąg JDG (zakończenie działalności albo dzień przed wpisem do KRS) nie wchodzi do ewidencji, tak samo przy korekcie.
 - Składki za miesiąc, którego wynik rocznego limitu 30-krotności zależy od miesięcy z nieznaną podstawą, można wpisać sumą (`podatki skladka-reczna`, okno, strona): zaliczka PIT i karta liczy się z tej sumy, zamiast odmawiać do końca roku. Program nie wyznacza z sumy podstawy, bo różne podstawy dają po zaokrągleniu tę samą sumę.

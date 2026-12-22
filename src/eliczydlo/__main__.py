@@ -9672,7 +9672,7 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
     # Rok inny niż bieżący: luk nie liczono, więc pusta lista nie znaczy „brak luk”.
     # Terminal pisze ten sam napis co okno i strona, a nie „(0)”.
     if not dane.miesiace_liczone:
-        print(uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
+        print(dane.powod_nieliczenia or uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
     else:
         naglowek_bez_wpisow = (
             "Miesiące bez dekretów"
