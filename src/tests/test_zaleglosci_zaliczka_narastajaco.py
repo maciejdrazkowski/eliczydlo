@@ -17,6 +17,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,6 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
@@ -41,8 +43,8 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, koniec: date | None = None) -> Konfiguracja:
-    dzialalnosc = {"data_rozpoczecia": date(2027, 1, 1)}
+def _cfg(tmp_path, koniec: date | None = None, rok: int = 2027) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": date(rok, 1, 1)}
     if koniec is not None:
         dzialalnosc["data_zakonczenia"] = koniec
     return Konfiguracja(
@@ -237,3 +239,50 @@ def test_zdanie_zaliczki_pit_pisze_minal_poprawnie(tmp_path, conn):
     zdanie = _zaliczki(wynik)[0].zdanie
     assert "termin minął 29 dni temu" in zdanie
     assert "minał" not in zdanie
+
+
+def _profil_liniowy_2026(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob=None,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+
+def test_spozniona_wplata_zdejmuje_najstarsza_transze_a_nowy_miesiac_ma_wlasny_termin(
+    tmp_path, conn, monkeypatch
+):
+    # Liniowy 2026, bez wpłat kwartalnych. Ręcznie: styczeń podatek narastająco 5 000 zł, termin 20.02.2026 (piątek).
+    # Luty narastająco 10 000 zł, termin 20.03.2026 (piątek). Styczeń wpłacony dopiero 01.03.2026, 5 000 zł.
+    # Wpłata stycznia zdejmuje transzę z 20.02, więc luty ma własną transzę 5 000 zł od 20.03.2026.
+    # Bez poprawki transza z 20.02 zostaje, a przyrost lutowy wychodzi zero.
+    _profil_liniowy_2026(conn)
+    monkeypatch.setattr(
+        uslugi_podatki,
+        "dane_zaliczki",
+        lambda _cfg, _conn, miesiac: SimpleNamespace(
+            wynik=SimpleNamespace(
+                zaliczka_narastajaco=Decimal("5000") if miesiac == "2026-01" else Decimal("10000"),
+                skladka_zdrowotna=Decimal("0"),
+            )
+        ),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 3, 1),
+        okres="2026-01",
+        kwota=Decimal("5000"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, rok=2026), conn, dzisiaj=date(2026, 3, 25))
+
+    (pozycja,) = _zaliczki(wynik)
+    assert pozycja.brakuje == Decimal("5000")
+    assert pozycja.transze == ((date(2026, 3, 20), Decimal("5000")),)

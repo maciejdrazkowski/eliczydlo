@@ -834,9 +834,8 @@ def zaleglosci(
     ] = {}
     # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
     lata_bez_stawek: set[int] = set()
-    # Zaliczka PIT: transze roku (termin, przyrost należności na ten termin) i należność na poprzedni termin.
+    # Zaliczka PIT: transze roku (termin, przyrost należności na ten termin). Wpłaty zdejmują je od najstarszej.
     transze_zaliczek: dict[int, list[tuple[date, Decimal]]] = {}
-    d_poprzedni_zaliczki: dict[int, Decimal] = {}
 
     sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if sp_cywilna:
@@ -959,11 +958,21 @@ def zaleglosci(
             )
             niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
             przekroczono = nalezne_w_terminie > _PROG_ZALICZKI_PIT
-            # Należność na ten termin (cała, gdy przekracza próg) i jej przyrost względem poprzedniego terminu.
-            # Przyrost to transza, której odsetki liczą się od tego terminu, a nie od terminu pierwszego miesiąca.
+            # Należność na ten termin (cała, gdy przekracza próg). Wpłaty do terminu zdejmują najstarsze transze,
+            # więc przyrost to to, czego zostałe transze nie pokrywają. Odsetki każdej transzy liczą się od jej terminu:
+            # spóźniona wpłata zmniejsza starszą transzę, a nowy miesiąc dostaje własny termin.
             do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")
-            przyrost = do_terminu - d_poprzedni_zaliczki.get(rok, Decimal("0"))
-            d_poprzedni_zaliczki[rok] = do_terminu
+            wplacono_do_terminu = podatek_narastajaco - nalezne_w_terminie
+            zostalo = sum(
+                (
+                    kwota
+                    for _termin, kwota in _zdejmij_najstarsze(
+                        tuple(transze_zaliczek.get(rok, [])), wplacono_do_terminu
+                    )
+                ),
+                Decimal("0"),
+            )
+            przyrost = do_terminu - zostalo
             if przyrost > 0:
                 transze_zaliczek.setdefault(rok, []).append((termin_zaliczki.data, przyrost))
             poprzedni = dlugi_zaliczki.get(rok)
