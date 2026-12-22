@@ -25,7 +25,7 @@
     {{ pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2") }}
     {{ pole("miejsce", "Miejsce wystawienia") }}
     {{ pole("data_wystawienia", "Data wystawienia", typ="date") }}
-    {{ pole("data_sprzedazy", "Data sprzedaży", typ="date", wymagane=False) }}
+    {{ pole("data_sprzedazy", "Data sprzedaży (ZAL: data otrzymania zapłaty; puste = data wystawienia)", typ="date", wymagane=False) }}
     <p class="pole"><label for="tryb_vat">Tryb VAT</label>
     <select id="tryb_vat" name="tryb_vat"><option value="vat">VAT</option><option value="zwolniony_113">zwolniony (art. 113)</option></select></p>
     <h3>Pozycja zamówienia</h3>
@@ -37,7 +37,7 @@
     <h3>Zaliczka (tylko dla ZAL)</h3>
     {{ pole("kwota_zaplaty", "Kwota otrzymanej zapłaty brutto", wymagane=False, tryb="decimal") }}
     {{ pole("stawka_zaliczki", "Stawka VAT zaliczki", wymagane=False) }}
-    {{ pole("data_otrzymania", "Data otrzymania zapłaty", typ="date", wymagane=False) }}
+    {{ pole("data_otrzymania", "Data otrzymania zapłaty (wymagana dla ZAL)", typ="date", wymagane=False) }}
     <h3>Zaliczki do rozliczenia (tylko dla ROZ)</h3>
     {{ pole("zaliczki", "Numery faktur zaliczkowych po przecinku, np. ZAL/2026/1", wymagane=False) }}
     {{ pole("termin", "Termin płatności rozrachunku (tylko ROZ w księgach spółki)", typ="date", wymagane=False) }}

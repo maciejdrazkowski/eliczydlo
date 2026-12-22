@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from eliczydlo.worker import petla
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -89,6 +90,30 @@ def test_zle_potwierdzenie_nie_zleca_zadania(klient, csrf_sesji, ustawienia, for
 
     assert odp.status_code >= 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Pusta data otrzymania zapłaty i sprzedaży nie dostaje daty wystawienia (ani w zadaniu, ani w sprzedaży).
+    Zadanie nie niesie daty otrzymania, a worker odmawia przed numerem: zero faktur, zadanie w stanie `blad`."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
+        data_otrzymania="",
+        data_sprzedazy="",
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert "data_otrzymania" not in parametry
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "daty otrzymania" in str(zadanie.wynik)
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")

@@ -984,19 +984,32 @@ def _pola_krajowe_zaliczki(pola: dict[str, Any]) -> dict[str, Any]:
 def _zaliczka_lub_zaliczki_z_formularza(
     conn: sqlite3.Connection,
     rodzaj: str,
+    pola: dict[str, Any],
     kwota_zaplaty: str | None,
     stawka: str | None,
     data_otrzymania: str | None,
     zaliczki: str,
-) -> tuple[DaneZaliczkiFaktury | None, tuple[int, ...]]:
+) -> tuple[dict[str, Any], DaneZaliczkiFaktury | None, tuple[int, ...]]:
     """ZAL niesie kwotę zapłaty z napisów, ROZ listę numerów zaliczek zamienionych na id.
-    Brak danej to odmowa przed numeracją, bez wartości domyślnej."""
+    Brak danej to odmowa przed numeracją, bez wartości domyślnej. Zwraca też pola z datą sprzedaży:
+    w ZAL to data otrzymania zapłaty, w ROZ przy pustym polu data wystawienia."""
     if rodzaj == "ZAL":
         if not kwota_zaplaty or not stawka or not data_otrzymania:
             raise BladFormularzaFakturyError(
                 "zaliczka", "faktura ZAL wymaga kwoty zapłaty, stawki i daty otrzymania."
             )
-        return uslugi_faktury.zaliczka_z_napisow(kwota_zaplaty, stawka, data_otrzymania), ()
+        zaliczka = uslugi_faktury.zaliczka_z_napisow(kwota_zaplaty, stawka, data_otrzymania)
+        # Data sprzedaży (P_6) zaliczki to data otrzymania zapłaty, nie wystawienia. Puste pole dostaje tę
+        # datę; inna data to sprzeczność i odmowa PRZED numerem, nie cicha zamiana (reguła 5).
+        data_zaliczki = zaliczka.data_otrzymania.isoformat()
+        podana = pola.get("data_sprzedazy") or ""
+        if podana not in ("", data_zaliczki):
+            raise BladFormularzaFakturyError(
+                "data_sprzedazy",
+                f"w zaliczce data sprzedaży to data otrzymania zapłaty ({data_zaliczki}); "
+                "zostaw pole puste albo wpisz tę datę.",
+            )
+        return {**pola, "data_sprzedazy": data_zaliczki}, zaliczka, ()
     numery = [n.strip() for n in zaliczki.split(",") if n.strip()]
     if not numery:
         raise BladFormularzaFakturyError("zaliczki", "faktura ROZ wymaga co najmniej jednej zaliczki.")
@@ -1006,7 +1019,10 @@ def _zaliczka_lub_zaliczki_z_formularza(
         if id_zaliczki is None:
             raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
         ids.append(id_zaliczki)
-    return None, tuple(ids)
+    # Puste pole sprzedaży w fakturze rozliczeniowej to data wystawienia, jak w FV.
+    if not pola.get("data_sprzedazy"):
+        pola = {**pola, "data_sprzedazy": pola.get("data_wystawienia", "")}
+    return pola, None, tuple(ids)
 
 
 def wystaw_zaliczke_z_formularza(
@@ -1030,7 +1046,8 @@ def wystaw_zaliczke_z_formularza(
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
     `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
-    zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5)."""
+    zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5).
+    Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
@@ -1041,11 +1058,11 @@ def wystaw_zaliczke_z_formularza(
     # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
     # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
     pola = _pola_krajowe_zaliczki(pola)
+    pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
+        conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
+    )
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
-    )
-    zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
-        conn, rodzaj, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
     return wystaw_zaliczke_lub_rozliczenie(
         cfg,
@@ -1085,11 +1102,11 @@ def podsumuj_zaliczkowa_z_formularza(
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
     pola = _pola_krajowe_zaliczki(pola)
+    pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
+        conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
+    )
     _zbuduj, pozycje_faktury = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
-    )
-    zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
-        conn, rodzaj, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
     if zaliczka is not None:
         sumy = podsumuj_zaliczke(zaliczka)

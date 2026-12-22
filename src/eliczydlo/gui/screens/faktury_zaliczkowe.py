@@ -63,7 +63,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._data_sprzedazy = QLineEdit()
-        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia)")
+        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia; ZAL: data otrzymania)")
         self._pozycja_nazwa = QLineEdit()
         self._pozycja_ilosc = QLineEdit("1")
         self._pozycja_jm = QLineEdit("szt")
@@ -98,7 +98,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
-        formularz.addRow("Data otrzymania zapłaty (ZAL)", self._data_otrzymania)
+        formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
@@ -137,7 +137,7 @@ class EkranFakturyZaliczkowej(QWidget):
         ]
         pola = {
             "data_wystawienia": self._data_wystawienia.text(),
-            "data_sprzedazy": self._data_sprzedazy.text() or self._data_wystawienia.text(),
+            "data_sprzedazy": self._data_sprzedazy.text(),
             "miejsce_wystawienia": self._miejsce.text(),
             "sprzedawca_adres_l1": self._sprzedawca_l1.text(),
             "sprzedawca_adres_l2": self._sprzedawca_l2.text(),

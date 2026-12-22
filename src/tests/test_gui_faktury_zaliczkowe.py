@@ -252,3 +252,30 @@ def test_zgoda_w_trybie_zdalnym_owija_zapis_potwierdzeniem():
     owiniete = potwierdzone_w_dialogu(_Watek(zdalny=True), zapis)
     assert isinstance(owiniete, Potwierdzone) and owiniete.polecenie is zapis
     assert potwierdzone_w_dialogu(_Watek(zdalny=False), zapis) is zapis
+
+
+def test_okno_nie_podstawia_daty_wystawienia_za_date_sprzedazy_zaliczki(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """Puste pole sprzedaży idzie do adaptera puste, a data otrzymania z formularza idzie bez zmian.
+    Sprzedaż zaliczki (P_6) wyznacza adapter z daty otrzymania, a nie okno z daty wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._data_otrzymania.setText("2026-08-20")
+    _zgoda_w_dialogu(monkeypatch, zgoda=True)
+
+    zebrane: list[dict] = []
+
+    def atrapa(cfg, conn, **kwargs):
+        zebrane.append(kwargs)
+        raise FakturyError("atrapa adaptera: wystawienie zatrzymane przed KSeF")
+
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert len(zebrane) == 1
+    assert zebrane[0]["pola"]["data_sprzedazy"] == ""
+    assert zebrane[0]["data_otrzymania"] == "2026-08-20"

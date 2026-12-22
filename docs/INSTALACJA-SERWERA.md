@@ -211,9 +211,12 @@ Plik `.p12` po zaszyfrowaniu usuń z serwera. Środowisko produkcyjne: te same p
 produkcyjnego jest nieodwołalna, więc przejście na produkcję jest osobnym, świadomym krokiem: wpis
 w dzienniku programu, zmiana configu i restart.
 
+Polecenie `sed` zmienia wyłącznie `srodowisko_domyslne` w sekcji `[ksef]`. Bramka JPK ma własne `[jpk] srodowisko_domyslne`
+i zostaje na `test`; jej przejście na produkcję to osobna, świadoma zmiana tej linii.
+
 ```bash
 eliczydlo ustawienia srodowisko-ksef --na prod --potwierdzam-srodowisko
-sed -i 's/^srodowisko_domyslne = "test"/srodowisko_domyslne = "prod"/' /var/lib/eliczydlo/config.toml
+sed -i '/^\[ksef\]$/,/^\[/ s/^srodowisko_domyslne = "test"/srodowisko_domyslne = "prod"/' /var/lib/eliczydlo/config.toml
 systemctl restart eliczydlo-worker eliczydlo-web
 ```
 

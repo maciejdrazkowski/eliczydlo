@@ -70,8 +70,9 @@ def wystaw(
     zaliczki: str = Form(""),
     termin: str = Form(""),
 ) -> Response:
-    """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Każda odmowa
-    (rodzaj, formularz, potwierdzenie) wychodzi PRZED kolejką i nie zużywa tokenu."""
+    """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
+    wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
+    usługa w zadaniu (stan `blad`), tak jak pusty tryb VAT: strona nie wpisuje własnej wartości."""
     token = operacje.sprawdz_token(token_operacji)
     if rodzaj not in _RODZAJE:
         raise HTTPException(status_code=400, detail="Rodzaj: ZAL (zaliczka) albo ROZ (rozliczenie).")
@@ -83,7 +84,7 @@ def wystaw(
         # w zestawie pól, który adapter przyjmuje (nieznane pole to odmowa).
         pola = {
             "data_wystawienia": data_wystawienia,
-            "data_sprzedazy": data_sprzedazy or data_wystawienia,
+            "data_sprzedazy": data_sprzedazy,
             "miejsce_wystawienia": miejsce,
             "sprzedawca_adres_l1": sprzedawca_adres_l1,
             "sprzedawca_adres_l2": sprzedawca_adres_l2,
@@ -112,11 +113,14 @@ def wystaw(
             "pozycje": pozycje,
         }
         if rodzaj == "ZAL":
-            parametry.update(
-                kwota_zaplaty=kwota_zaplaty,
-                stawka=stawka_zaliczki,
-                data_otrzymania=data_otrzymania or data_wystawienia,
-            )
+            # Pusta kwota, stawka albo data otrzymania nie dostaje wartości zastępczej (data wystawienia
+            # to nie data otrzymania zapłaty): pola nie ma w zadaniu, a odmawia usługa.
+            pola_zaliczki = {
+                "kwota_zaplaty": kwota_zaplaty,
+                "stawka": stawka_zaliczki,
+                "data_otrzymania": data_otrzymania,
+            }
+            parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
             parametry["termin"] = termin
