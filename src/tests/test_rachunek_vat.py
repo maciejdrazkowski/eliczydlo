@@ -996,6 +996,7 @@ def test_obnizenie_zmniejsza_zaleglosc_i_zobowiazanie_do_zaplaty(conn_czynny, cf
     )
     rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
     _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
 
     (zaleglosc,) = [
@@ -1033,6 +1034,7 @@ def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst
     )
     rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
     _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))
@@ -1048,6 +1050,7 @@ def test_pozycja_skrzynki_108c_nie_powstaje_przy_udziale_100_procent_i_zaleglym_
     )
     rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=1)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
 
     zalegle = [
         z
@@ -1069,6 +1072,14 @@ def test_pozycja_skrzynki_108c_nie_powstaje_gdy_vat_zaplacony_mimo_udzialu_0_pro
     )
     rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    # Przed wpłatą 230 zł za 01.2027 jest zaległością. Bez tej asercji pusta lista skrzynki niczego by nie dowodziła.
+    zalegle = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.obowiazek == "VAT" and z.okres == "2027-01" and z.czego_brak == "wpłata"
+    ]
+    assert len(zalegle) == 1
     wplaty.zapisz(
         conn_czynny,
         rodzaj=wplaty.RODZAJ_VAT,
