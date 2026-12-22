@@ -1108,3 +1108,12 @@ def test_cofnij_brak_dopasowania_odmawia_bez_rozstrzygniecia(conn):
         dop.cofnij_brak_dopasowania(conn, 999999)
     assert nieznana.value.kod == "bank.nieznana_pozycja_wyciagu"
     assert pozycja_id in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+
+def test_numer_faktury_przed_kwota_po_spacji_jest_rozpoznany():
+    """Numer, po którym stoi spacja i kwota, to numer faktury: "FV/2026/12 7000,00" daje FV/2026/12.
+    Krótszy numer nie pasuje do dłuższego: FV/2026/1 nie wychodzi z FV/2026/12 (cyfra po numerze).
+    Data "FV 2026-11-30" dalej nie daje numeru FV/2026/11, bo po nim stoi separator i cyfra."""
+    assert dop._numery_faktur_sprzedazy_w_opisie("Zaplata FV/2026/12 7000,00") == ["FV/2026/12"]
+    assert "FV/2026/1" not in dop._numery_faktur_sprzedazy_w_opisie("Zaplata FV/2026/12 7000,00")
+    assert dop._numery_faktur_sprzedazy_w_opisie("Faktura z FV 2026-11-30") == []
