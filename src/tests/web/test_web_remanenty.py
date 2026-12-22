@@ -237,3 +237,32 @@ def test_strona_mowi_gdzie_wpisac_spis_ponad_limit_wierszy(klient, konto, zegar,
     assert odp.status_code == 200
     assert "Strona przyjmuje do 50 pozycji spisu" in odp.text
     assert "Okno nie ma limitu pozycji." in odp.text
+
+
+@pokrywa_mutacje("wycofaj_remanent_miesieczny")
+def test_wycofanie_miesiecznego_wymaga_frazy_z_tym_miesiacem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Remanent czerwca zapisany stroną znika dopiero po frazie `WYCOFAJ REMANENT 2026-06`. Fraza z innym
+    miesiącem to 400 i wiersz zostaje."""
+    csrf = zaloguj(klient, zegar)
+    assert _zapisz(klient, csrf, SPIS, token=TOKEN + "p").status_code == 200  # początkowy: warunek miesięcznego
+    zapis = klient.post(
+        "/remanenty/miesieczny",
+        data={"rok": str(ROK), "miesiac": "2026-06", "wartosc": "50000",
+              "potwierdzenie": "ZAPISZ REMANENT MIESIECZNY", "csrf": csrf},
+    )
+    assert zapis.status_code == 200, zapis.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 1
+
+    zle = klient.post(
+        "/remanenty/miesieczny/wycofanie",
+        data={"rok": str(ROK), "miesiac": "2026-06", "potwierdzenie": "WYCOFAJ REMANENT 2026-07", "csrf": csrf},
+    )
+    assert zle.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 1
+
+    dobre = klient.post(
+        "/remanenty/miesieczny/wycofanie",
+        data={"rok": str(ROK), "miesiac": "2026-06", "potwierdzenie": "WYCOFAJ REMANENT 2026-06", "csrf": csrf},
+    )
+    assert dobre.status_code == 200, dobre.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 0

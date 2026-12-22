@@ -37,6 +37,15 @@
     <input type="text" id="potwierdzenie-miesieczny" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
     <button type="submit">Zapisz remanent miesięczny</button>
   </form>
+  {{ tabela(kolumny_miesieczne, miesieczne, "Brak zapisanych remanentów miesięcznych tego roku.", "remanenty-miesieczne") }}
+  <form method="post" action="/remanenty/miesieczny/wycofanie" class="remanent-miesieczny-wycofanie">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <p class="pole"><label for="miesiac-wycofania">Miesiąc do wycofania (RRRR-MM)</label>
+    <input type="text" id="miesiac-wycofania" name="miesiac" required autocomplete="off" spellcheck="false"></p>
+    <p class="pole"><label for="potwierdzenie-wycofania">Aby potwierdzić, wpisz: <code>WYCOFAJ REMANENT</code> i ten miesiąc, np. <code>WYCOFAJ REMANENT 2026-06</code></label>
+    <input type="text" id="potwierdzenie-wycofania" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Wycofaj remanent miesięczny</button>
+  </form>
 </section>
 
 <section aria-labelledby="naglowek-eksport">
