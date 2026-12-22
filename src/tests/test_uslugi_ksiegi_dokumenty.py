@@ -2799,6 +2799,7 @@ def _rozlicz_zaliczke_pelna(
     brutto: str = "8610.00",
     odliczenie: Any = "pelne",
     proporcja: Decimal | None = None,
+    proporcja_koncowa: Decimal | None = None,
 ) -> tuple[int, ksiegi_dokumenty.WynikDekretacjiZakupu, int, ksiegi_dokumenty.WynikDekretacjiZakupu]:
     """Zamówienie 10000,00 + 2300,00 rozliczone zaliczką (domyślnie 3000,00 + 690,00) i fakturą końcową na resztę
     (domyślnie 7000,00 + 1610,00), jak po art. 106f ust. 3 ustawy o VAT."""
@@ -2818,7 +2819,7 @@ def _rozlicz_zaliczke_pelna(
         zaliczki=(zal_id,),
         termin=_TERMIN,
         odliczenie=odliczenie,
-        proporcja=proporcja,
+        proporcja=proporcja if proporcja_koncowa is None else proporcja_koncowa,
         srodek_trwaly=False,
     )
     return zal_id, wynik_zal, fv_id, wynik_fv
@@ -3022,6 +3023,40 @@ def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
     ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=wynik_zal.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None)
     assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).rozliczony
     assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("8610.00")
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_zaliczka_i_koncowa_z_roznymi_proporcjami_licza_sie_swoimi(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: zaliczka w proporcji 0,5, końcowa w 0,8 (art. 90 ust. 4 ustawy o VAT: proporcja zmienia się co rok).
+    Zaliczka: VAT 690,00, nieodliczone 345,00, odliczone 345,00. Końcowa: VAT 1610,00, odliczone 1288,00 (1610 x 0,8),
+    nieodliczone 322,00. Dekret zaliczki: Wn 240 3345,00, Wn 222 345,00, Ma dostawca 3690,00. Dekret końcowej:
+    Wn 402 7322,00, Wn 222 1288,00, Ma dostawca 8610,00. Rozliczenie: Wn 402 3345,00, Ma 240 3345,00. Koszt łącznie
+    10667,00 (10000 + 345 + 322), 222 łącznie 1633,00 (345 + 1288), saldo 240 0,00. Rejestr K_43: 345,00 i 1288,00.
+    Bez poprawki odmowa „innego prawa do odliczenia”, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
+        cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), proporcja_koncowa=Decimal("0.8")
+    )
+    assert _sumy_dekretu(conn, wynik_zal.dekret_id) == {
+        (_KONTO_ZALICZEK, "Wn"): 334500,
+        ("222", "Wn"): 34500,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 369000,
+    }
+    assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
+        ("402", "Wn"): 732200,
+        ("222", "Wn"): 128800,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 861000,
+    }
+    assert _saldo_konta(conn, "402") == 1066700
+    assert _saldo_konta(conn, "222") == 163300
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
+    k43 = [
+        conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (i,)).fetchone()[0]
+        for i in (zal_id, fv_id)
+    ]
+    assert [Decimal(str(x)) for x in k43] == [Decimal("345.00"), Decimal("1288.00")]
     ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
 
 

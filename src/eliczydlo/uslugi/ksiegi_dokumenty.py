@@ -977,11 +977,11 @@ def _zaliczka_do_rozliczenia(
     zal_id: int,
     faktura: sqlite3.Row,
     odliczenie: PrawoDoOdliczenia,
-    proporcja: Decimal | None,
     srodek_trwaly: bool,
 ) -> _ZaliczkaDoRozliczenia:
     """Zaliczka wskazana do rozliczenia, albo odmowa bez zapisu. Każda musi być otwarta, od tego samego
-    dostawcy i z tymi samymi zasadami odliczenia, co faktura końcowa."""
+    dostawcy i z tym samym prawem do odliczenia i środkiem trwałym co faktura końcowa. Własna proporcja
+    zaliczki zostaje, bo art. 90 ust. 4 ustawy o VAT każe ją liczyć co rok od nowa."""
     conn.row_factory = sqlite3.Row
     w = conn.execute(_SQL_ZALICZKI_ZAKUPU + " WHERE z.faktura_zakupu_id = ?", (zal_id,)).fetchone()
     if w is None:
@@ -1009,7 +1009,7 @@ def _zaliczka_do_rozliczenia(
         )
     prawo_zal = str(w["prawo_do_odliczenia"])
     proporcja_zal = None if w["proporcja"] is None else Decimal(str(w["proporcja"]))
-    if (prawo_zal, proporcja_zal, bool(w["srodek_trwaly"])) != (odliczenie, proporcja, srodek_trwaly):
+    if (prawo_zal, bool(w["srodek_trwaly"])) != (odliczenie, srodek_trwaly):
         raise KsiegiError(
             f"Zaliczka {w['numer_faktury']} była zadekretowana z innym prawem do odliczenia VAT albo innym "
             "środkiem trwałym niż ta faktura końcowa. Rozliczenie musi mieć te same zasady, inaczej VAT nie "
@@ -1025,7 +1025,7 @@ def _zaliczka_do_rozliczenia(
         konto_zaliczek=str(w["konto_zaliczek"]),
         netto=netto,
         vat=vat,
-        nieodliczony=rv_model.vat_nieodliczony(vat, odliczenie, proporcja),
+        nieodliczony=rv_model.vat_nieodliczony(vat, odliczenie, proporcja_zal),
     )
 
 
@@ -1370,7 +1370,6 @@ def zadekretuj_fakture_zakupu(
             zal_id=zal_id,
             faktura=faktura,
             odliczenie=odliczenie,
-            proporcja=proporcja,
             srodek_trwaly=srodek_trwaly,
         )
         for zal_id in zaliczki
