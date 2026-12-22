@@ -1575,7 +1575,7 @@ def test_zestawienie_roczne_pokazuje_kwoty_w_swoich_polach(qtbot, dwa_podmioty_j
         panel = {etykieta.text(): wartosc.text() for etykieta, wartosc in ekran._panel_roczne._wiersze}
         assert panel["Dopłata"] == "400,00 zł"
         assert panel["Nadpłata"] == "0,00 zł"
-        assert panel["Podatek należy"] == "900,00 zł"
+        assert panel["Podatek należny"] == "900,00 zł"
         assert panel["Dochód podatkowy"] == "10 000,00 zł"
         tabela = [
             [ekran._tabela_roczne.item(wiersz, kolumna).text() for kolumna in range(3)]
