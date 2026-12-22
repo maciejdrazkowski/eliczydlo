@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import tabela, komunikat, dane %}
+{% from "wspolne/makra.html" import tabela, komunikat, dane, przycisk_pobrania with context %}
 {% block tytul %}JPK_KR_PD{% endblock %}
 {% block podtytul %}<p class="podtytul">Plik JPK_KR_PD(1) spółki z o.o. za zamknięty okres obrotowy: zera w RPD, generowanie i podgląd sum z pliku.</p>{% endblock %}
 {% block tresc %}
@@ -62,6 +62,7 @@
   </form>
   {% if podglad %}
     {{ dane(podglad) }}
+    {{ przycisk_pobrania("/jpk-kr-pd/pobierz", token_pobierz, "Pobierz plik JPK_KR_PD", [("okres_id", okres_id)]) }}
     {% for niezgodnosc in niezgodnosci %}{{ komunikat("blad", niezgodnosc) }}{% endfor %}
     {% if not niezgodnosci %}{{ komunikat("info", "Sumy kontrolne pliku zgodne z zapisami.") }}{% endif %}
   {% endif %}

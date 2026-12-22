@@ -4625,6 +4625,11 @@ def podglad_jpk_kr_pd(
     return uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, okres_id)
 
 
+def sciezka_jpk_kr_pd(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst) -> Path:
+    """Plik JPK_KR_PD za okres do pobrania. Ścieżka z usługi, nie z formularza; bez zapisu do dziennika."""
+    return uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, okres_id)
+
+
 def podglad_jpk_z_bajtow(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -348,8 +348,8 @@ def potwierdz_zakres(
         )
 
 
-def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:
-    """Podgląd pliku wygenerowanego za okres: sumy liczone z samego pliku."""
+def sciezka_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> Path:
+    """Plik wygenerowany za okres, gotowy do pobrania. Odmawia, gdy go nie ma."""
     _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
     sciezka = _sciezka_pliku(cfg, okres)
@@ -358,7 +358,12 @@ def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: in
             f"Nie ma pliku JPK_KR_PD za okres „{okres.nazwa}”. Najpierw wygeneruj go.",
             kod="ksiegi.jpk_kr_pd_brak_pliku",
         )
-    return jpk_kr_pd.podglad(sciezka.read_bytes())
+    return sciezka
+
+
+def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:
+    """Podgląd pliku wygenerowanego za okres: sumy liczone z samego pliku."""
+    return jpk_kr_pd.podglad(sciezka_zapisanego(cfg, conn, okres_id).read_bytes())
 
 
 def podglad_z_bajtow(bajty: bytes) -> jpk_kr_pd.PodgladKrPd:
