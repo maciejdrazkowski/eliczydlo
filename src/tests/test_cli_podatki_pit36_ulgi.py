@@ -90,3 +90,27 @@ def test_usuniecie_wplaty_ikze_kasuje_wiersz_i_zostawia_wpis(repo, capsys):
     assert len(wpisy) == 1
     assert wpisy[0]["encja_id"] == numer
     assert '"kwota": "16000.00"' in wpisy[0]["dane_przed"]
+
+
+def test_dziecko_bez_odlicza_odmawia_bez_wiersza(repo, capsys):
+    """Bez `--odlicza` program nie zgaduje, czyja jest ulga: 100% dla podatnika byłoby zgadnięciem.
+    Odmowa idzie przed zapisem, więc tabela dzieci zostaje pusta."""
+    assert _uruchom(
+        repo, "podatki", "pit36-ulgi", "dodaj", "--rok", "2026", "--rodzaj", "dziecko",
+        "--imie", "Jan", "--nazwisko", "Testowy", "--data-urodzenia", "2015-05-01",
+        "--miesiace", "12",
+    ) == 1
+    assert "--odlicza" in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT COUNT(*) FROM zeznanie_pit36_dziecko")] == [(0,)]
+
+
+def test_darowizna_bez_kraju_odmawia_bez_wiersza(repo, capsys):
+    """Bez `--kraj` darowizna nie dostaje domyślnego PL, bo trafiłby do P_D4 w XML PIT/O.
+    Odmowa idzie przed zapisem, więc tabela darowizn zostaje pusta."""
+    assert _uruchom(
+        repo, "podatki", "pit36-ulgi", "dodaj", "--rok", "2026", "--rodzaj", "darowizna",
+        "--rodzaj-darowizny", "pozytku", "--nazwa", "Fundacja Testowa", "--identyfikator", "1234567890",
+        "--kwota", "100,00",
+    ) == 1
+    assert "--kraj" in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT COUNT(*) FROM zeznanie_pit36_darowizna")] == [(0,)]

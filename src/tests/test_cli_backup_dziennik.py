@@ -185,7 +185,8 @@ def test_odmowa_kasowania_konczy_komunikatem_i_kodem_1_nie_tracebackiem(
     def _unlink_odmawiajacy(self: Path, *args, **kwargs) -> None:
         # Odmowa tylko w katalogu kopii — reszta biegu (pliki tymczasowe
         # SQLite, sprzątanie pytest) ma działać normalnie.
-        if self.parent == katalog:
+        # Liczą się tylko kopie zrzutów: plik `.db.tmp` sprząta sam zrzut, nie retencja.
+        if self.parent == katalog and self.suffix == ".db":
             proby.append(self.name)
             if len(proby) >= 3:
                 raise PermissionError(13, "Plik otwarty przez inny proces")

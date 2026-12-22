@@ -375,11 +375,17 @@ def generuj(
         rok = int(okres[:4])
         katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
         # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
-        # tego, co poszło do urzędu, i nie wolno go nadpisać.
+        # tego, co poszło do urzędu, i nie wolno go nadpisać. To samo dla pierwotnego, który już
+        # poszedł na bramkę produkcyjną (nierozstrzygnięty albo odrzucony).
         sciezka_xml = (
             v7m.sciezka_korekty(katalog, "JPK_V7K", okres)
             if dane.cel_zlozenia == 2
-            else katalog / f"JPK_V7K_{okres}.xml"
+            else v7m.sciezka_pierwotnego(
+                katalog,
+                "JPK_V7K",
+                okres,
+                wyslany=v7m.wyslano_na_prod(conn, "proba_wysylki_jpk_v7k", okres),
+            )
         )
 
         if tekst_uzasadnienia is not None:

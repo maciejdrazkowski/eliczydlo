@@ -462,10 +462,10 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
     assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01.xml").is_file()
 
 
-def test_zgloszenie_platnika_zpa_poza_spolka_to_odmowa(podmiot_web, capsys):
+def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "zus", "zgloszenie-platnika", "--data-wpisu", "2027-03-01",
         "--organ", "Sąd Rejonowy", "--data-skladek", "2027-03-01",
     )
 
-    assert kod == 1 and "sp_zoo" in wyjscie and "Plik ZPA NIE powstał" in wyjscie
+    assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstał" in wyjscie

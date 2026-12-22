@@ -515,7 +515,8 @@ def test_obroty_okresu_sprawozdawczego_licza_miesiac_na_dzien(
     assert (wiersz.obroty_wn, wiersz.obroty_wn_okres) == (Decimal("1500.00"), Decimal("500.00"))
     assert na_10.suma_obrotow_okres_wn == na_10.suma_obrotow_okres_ma == Decimal("500.00")
 
-    na_31 = obroty_salda.zestawienie(conn, okres=okres)
+    # Bez `na_dzien` zestawienie idzie do końca okresu (grudzień), a test mierzy marzec.
+    na_31 = obroty_salda.zestawienie(conn, okres=okres, na_dzien=date(2027, 3, 31))
     na_31.sprawdz()
     wiersz = next(w for w in na_31.wiersze if w.konto_numer == "200")
     assert (wiersz.obroty_wn, wiersz.obroty_wn_okres) == (Decimal("1600.00"), Decimal("600.00"))

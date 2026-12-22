@@ -162,3 +162,35 @@ def test_konto_w_sprawozdaniu_zapisuje_sie_i_odmawia_innego_rodzaju(
     assert "tak jak konto 402" in odp.text
     assert wiersze(ustawienia, pytanie) == [("402",)]
     assert liczba_dziennika(ustawienia, "konto_w_sprawozdaniu") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawka_po_odmowie_z_tym_samym_tokenem_zapisuje_konto(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odmowa formularza (zły rodzaj) i odmowa usługi (konto syntetyczne nieznane) nic nie zapisują,
+    więc poprawka z TYM SAMYM tokenem ma dodać konto. Przed poprawką token był zamknięty i wracała
+    stara odmowa (C253#3). Liczby: 0 kont po każdej odmowie, 1 konto po poprawce."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN_DRUGI,
+        "numer": "130.2",
+        "nazwa": "Bank drugi",
+        "rodzaj": "zlotowkowe",
+        "typ_salda": "Wn",
+        "obowiazuje_od_tekst": "2026-01-01",
+        "znacznik_jpk_kr": "",
+    }
+    zla = klient.post(f"{ADRES}/dodaj", data=dane)
+    assert "wymaga wyboru z listy" in zla.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("130.2",)) == [(0,)]
+
+    bez_syntetyka = klient.post(f"{ADRES}/dodaj", data={**dane, "numer": "777.1", "rodzaj": "bilansowe"})
+    assert "nie została wykonana drugi raz" not in bez_syntetyka.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("777.1",)) == [(0,)]
+
+    poprawna = klient.post(f"{ADRES}/dodaj", data={**dane, "rodzaj": "bilansowe"})
+    assert "dodane do planu kont" in poprawna.text
+    assert "nie została wykonana drugi raz" not in poprawna.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("130.2",)) == [(1,)]

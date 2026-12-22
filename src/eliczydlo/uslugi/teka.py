@@ -1,7 +1,8 @@
 """Teka dla księgowej: ZIP z jednym miesiącem księgowości.
 
-W środku są DOWODY, nie raporty: PDF i XML każdej faktury miesiąca
-(oryginał to XML z KSeF, PDF jego wizualizacja), rejestry VAT sprzedaży
+W środku są DOWODY, nie raporty: PDF i XML każdej faktury sprzedaży miesiąca
+(oryginał to XML z KSeF, PDF jego wizualizacja), XML każdej faktury zakupu z rejestru
+zakupu (PDF zakupu program nie trzyma), rejestry VAT sprzedaży
 i zakupu za okres w CSV oraz wygenerowany JPK_V7M tego okresu, jeśli
 istnieje. Do tego `spis.csv` z sumą kontrolną SHA-256 każdego pliku —
 księgowa sprawdza nim, czy teka dojechała w całości.
@@ -89,6 +90,40 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
                     rodzaj=rodzaj,
                 )
             )
+    return wpisy, braki
+
+
+def _faktury_zakupu_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3.Row]:
+    """Faktury zakupu z rejestru zakupu za okres: ten sam zbiór, który idzie do CSV rejestru."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT DISTINCT f.id, f.numer_faktury, f.sciezka_xml FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE r.okres = ? ORDER BY f.id",
+        (okres,),
+    ).fetchall()
+
+
+def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], list[str]]:
+    """XML każdej faktury zakupu okresu. Brak pliku idzie do `braki`, nie do cichego pominięcia."""
+    wpisy: list[_Wpis] = []
+    braki: list[str] = []
+    for w in _faktury_zakupu_okresu(conn, okres):
+        numer: str = w["numer_faktury"]
+        sciezka = w["sciezka_xml"]
+        if not sciezka or not Path(str(sciezka)).is_file():
+            braki.append(
+                f"faktura zakupu {numer}: brak pliku XML"
+                + (" (ścieżka w bazie pusta)" if sciezka else "")
+            )
+            continue
+        wpisy.append(
+            _Wpis(
+                nazwa=f"faktury-zakupu/zakup-{w['id']}-{nazwa_zalacznika_faktury(numer, 'xml')}",
+                zrodlo=Path(str(sciezka)),
+                rodzaj="faktura zakupu XML",
+            )
+        )
     return wpisy, braki
 
 
@@ -225,14 +260,16 @@ def zbuduj_teke_ksiegowa(
     okres = f"{rok}-{miesiac:02d}"
     with operacja(conn, kontekst):
         wpisy_faktur, braki_faktur = _wpisy_faktur(conn, okres)
+        wpisy_zakupow, braki_zakupow = _wpisy_faktur_zakupu(conn, okres)
         wpisy_rejestrow = _wpisy_rejestrow(cfg, conn, okres)
         wpis_jpk, braki_jpk = _wpis_jpk(conn, okres)
         wpisy = [
             *wpisy_faktur,
+            *wpisy_zakupow,
             *wpisy_rejestrow,
             *( [wpis_jpk] if wpis_jpk is not None else [] ),
         ]
-        braki = (*braki_faktur, *_braki_rejestru(conn, okres), *braki_jpk)
+        braki = (*braki_faktur, *braki_zakupow, *_braki_rejestru(conn, okres), *braki_jpk)
 
         sciezka_zip = cfg.sciezka("eksport") / f"teka-ksiegowa-{okres}.zip"
         bufor = io.BytesIO()
