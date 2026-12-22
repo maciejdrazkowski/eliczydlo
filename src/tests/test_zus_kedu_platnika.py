@@ -1044,7 +1044,9 @@ def test_potwierdzenie_nie_zastepuje_umowy_za_miesiac_naleznosci(tmp_path, conn,
 
 
 def test_jdg_z_umowa_styczen_z_lista_idzie_zwykla_droga(tmp_path, conn, kontekst):
-    # Płaca za grudzień (lista 12/2026) wypłacona 10.01.2027: DRA za styczeń niesie ją z listy, bez potwierdzenia.
+    # Płaca za grudzień (lista 12/2026) wypłacona 10.01.2027: DRA za styczeń bierze ją z listy, bez potwierdzenia.
+    # Sprawdzana jest droga danych (`do_pliku=False`): plik za styczeń wymaga zamkniętego roku 2026 dla rocznej
+    # składki zdrowotnej, a ten test go nie zamyka. Liczy się tylko to, że lista wchodzi, a odmowy brak listy nie ma.
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
@@ -1054,10 +1056,9 @@ def test_jdg_z_umowa_styczen_z_lista_idzie_zwykla_droga(tmp_path, conn, kontekst
         cfg, conn, kontekst, miesiac="2026-12", wyplata="2027-01-10", numer="12/2026", pozycje=[(umowa_id, "6000.00")]
     )
 
-    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=date(2027, 1, 10))
+    dane, _uwaga = uslugi_zus._dane_platnika(cfg, conn, "2027-01", date(2027, 1, 10), do_pliku=False)
 
-    assert wynik.sciezka.exists()
-    assert wynik.liczba_osob == 2
+    assert len({osoba.pesel for osoba in dane.osoby}) == 2  # Anna z listy i właściciel
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
 
 
