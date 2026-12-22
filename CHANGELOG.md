@@ -43,7 +43,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
 - JPK_KR_PD: konto, którego zapisy w roku znoszą się storno czerwonym, wchodzi do zestawienia obrotów i sald (ZOiS). Wcześniej plik miał zapis dziennika na konto, którego nie było w ZOiS.
-- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje dokument wyciągu z numerem przypisany do dekretu.
+- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje polecenie `ksiegi dekret uzupelnij-dowod`, które wpisuje numer dowodu dekretu. Gdy numer dowodu jest wpisany, idzie do JPK przed referencją banku, tak jak w księdze.
 - JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
 - Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
 - Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.

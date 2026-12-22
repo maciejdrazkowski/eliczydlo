@@ -1430,6 +1430,40 @@ def test_zaplata_z_wyciagu_z_zaslepka_nonref_odmawia_jak_bez_numeru():
     assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
 
 
+def test_zaplata_z_wyciagu_nonref_z_numerem_dowodu_idzie_numerem_dekretu():
+    # NONREF nie jest ścianą: numer dowodu wpisany na dekrecie jest D_4. Ręcznie: WB 9/2026 z 9.03.2026,
+    # zewnętrzny obcy; D_7 to data dowodu 9.03.2026, a nie data waluty pozycji 13.03.2026.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300,
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+        {"lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+         "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "NONREF", "wyciag_data": "2026-03-13",
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("WB 9/2026", "Dowód zewnętrzny obcy", date(2026, 3, 9))
+
+
+def test_zaplata_z_wyciagu_z_numerem_dowodu_ma_pierwszenstwo_przed_referencja_banku():
+    # Księga pokazuje „WB 9/2026”, więc JPK ma ten sam numer, a nie referencję REF-0042 z wyciągu.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300,
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+        {"lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+         "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "REF-0042", "wyciag_data": "2026-03-13",
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+    )
+    dekret = _dekret(wiersze)
+    assert dekret.d_4 == "WB 9/2026"
+
+
+def test_zaplata_z_wyciagu_nonref_bez_numeru_dowodu_wskazuje_uzupelnienie():
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref="NONREF"))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+    assert "ksiegi dekret uzupelnij-dowod --dekret 1 --numer-dowodu" in str(blad.value)
+
+
 def test_zaplata_wiazaca_wiele_pozycji_wyciagu_odmawia():
     with pytest.raises(KsiegiError) as blad:
         _dekret(_zaplata_z_wyciagu(wyciagi_n=2))

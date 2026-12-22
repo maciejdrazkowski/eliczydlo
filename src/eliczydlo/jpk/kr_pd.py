@@ -608,6 +608,7 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
     referencyjny banku, rodzaj „Wyciąg bankowy”, data waluty pozycji. Dowód wewnętrzny „DW-<numer>”
     wpisujemy tylko dla dekretu bez wyciągu i bez zewnętrznego typu dowodu (amortyzacja, zamknięcie,
     różnica kursowa). Dekret z zewnętrznym typem dowodu bez numeru odmawia, bo DW byłby wypełniaczem.
+    Numer dowodu wpisany na dekrecie (w tym uzupełniony) idzie przed referencją banku.
     """
     pozycje = {int(w["wyciag_id"]) for w in grupa if w["wyciag_id"] is not None}
     if len(pozycje) > 1 or any(int(w["wyciagi_n"] or 0) > 1 for w in grupa):
@@ -615,28 +616,12 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
             f"Dekret nr {numer} rozlicza więcej niż jedną pozycję wyciągu, a dowód (D_4) jest jeden.",
             "wyciagow_wiele",
         )
-    if pozycje:
-        pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
-        nr_referencyjny = str(pozycja["wyciag_nr_ref"] or "").strip()
-        if not nr_referencyjny or nr_referencyjny.upper() == _ZASLEPKA_BRAKU_REFERENCJI:
-            # Program nie zapisuje numeru wyciągu z MT940 (`:28C:` jest pomijany), więc dowód podaje się
-            # dokumentem wyciągu z numerem przypisanym do dekretu, a nie zgadniętym identyfikatorem pozycji.
-            raise _odmow(
-                f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
-                f"referencyjnego banku (brak albo zaślepka {_ZASLEPKA_BRAKU_REFERENCJI}), a ten numer jest "
-                "dowodem (D_4). Przypisz do dekretu dokument wyciągu z numerem (kartoteka dokumentów).",
-                "brak_numeru_wyciagu",
-            )
-        return (
-            nr_referencyjny,
-            "Wyciąg bankowy",
-            date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
-        )
     typ_dowodu = glowny["typ_dowodu"]
     numer_dowodu = glowny["numer_dowodu"]
     if numer_dowodu is not None:
-        # Numer wpisany przy księgowaniu to dowód (D_4). Typ jest jego źródłem w D_5: bez typu D_5 byłby
-        # wypełniaczem, więc dekret odmawia zamiast przyjmować dowód wewnętrzny.
+        # Numer wpisany przy księgowaniu to dowód (D_4), więc idzie przed referencją banku: księga i wydruki
+        # pokazują ten sam numer, co JPK. Typ jest źródłem w D_5: bez typu D_5 byłby wypełniaczem, więc
+        # dekret odmawia zamiast przyjmować dowód wewnętrzny.
         if typ_dowodu is None:
             raise _odmow(
                 f"Dekret nr {numer} ma numer dowodu „{numer_dowodu}” bez typu dowodu (D_5). Program nie zgaduje "
@@ -649,9 +634,29 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
             _NAZWA_TYPU_DOWODU[typ_dowodu],
             date.fromisoformat(str(data_dowodu)),
         )
+    if pozycje:
+        pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
+        nr_referencyjny = str(pozycja["wyciag_nr_ref"] or "").strip()
+        if not nr_referencyjny or nr_referencyjny.upper() == _ZASLEPKA_BRAKU_REFERENCJI:
+            # Program nie zapisuje numeru wyciągu z MT940 (`:28C:` jest pomijany), więc referencji banku nie ma.
+            # Dowodem jest wtedy numer wpisany na dekrecie, a nie zgadnięty identyfikator pozycji.
+            raise _odmow(
+                f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
+                f"referencyjnego banku (brak albo zaślepka {_ZASLEPKA_BRAKU_REFERENCJI}), a ten numer jest "
+                "dowodem (D_4). Wpisz numer dowodu dekretu: `ksiegi dekret uzupelnij-dowod --dekret "
+                f"{glowny['dekret_id']} --numer-dowodu NUMER --data-dowodu RRRR-MM-DD --typ-dowodu TYP`.",
+                "brak_numeru_wyciagu",
+            )
+        return (
+            nr_referencyjny,
+            "Wyciąg bankowy",
+            date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
+        )
     if typ_dowodu is not None and typ_dowodu != "wewnetrzny":
         raise _odmow(
-            f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma dokumentu z numerem (D_4).",
+            f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma numeru dowodu (D_4). Wpisz numer: "
+            f"`ksiegi dekret uzupelnij-dowod --dekret {glowny['dekret_id']} --numer-dowodu NUMER "
+            "--data-dowodu RRRR-MM-DD --typ-dowodu TYP`.",
             "dowod_bez_numeru",
         )
     return f"DW-{numer}", "Dowód wewnętrzny", date.fromisoformat(str(glowny["data_operacji"]))
