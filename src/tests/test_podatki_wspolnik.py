@@ -135,7 +135,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 3, 1)
     assert wynik.termin == date(2027, 3, 8) and not wynik.po_terminie
-    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     # Wspólnik: I p1 zaznaczone, data powstania w VI p1 i VII p1, bez chorobowego (ani obowiązkowego, ani wniosku w VIII).
@@ -164,7 +164,7 @@ def test_zua_wspolnika_przy_zbiegu_z_jdg_bez_tytulu_odmawia_bez_pliku(tmp_path, 
 
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_NIEUSTALONY
     assert "--tytul-skladek" in str(odmowa.value)
-    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").exists()
+    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01-054300.xml").exists()
 
 
 def test_zua_wspolnika_z_tytulem_jdg_niesie_tylko_zdrowotna(tmp_path, conn, kontekst):
@@ -208,7 +208,7 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
     assert wynik.rodzaj == "ZWUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 7, 1)
     assert wynik.termin == date(2027, 7, 7)
-    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
