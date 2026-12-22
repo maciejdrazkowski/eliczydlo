@@ -80,6 +80,8 @@ MAPA: dict[str, Wpis] = {
     "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Ponowienie wysyłki szkicu z zamkniętą próbą: okno, strona i CLI wołają tę samą funkcję (rodzaj `ksef_ponow_wysylke`).
+    "ponow_wysylke_zapisanej": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
     "wykonaj_ksef_identyfikator_zbiorczy": Wpis("kontrahenci", "2"),
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
