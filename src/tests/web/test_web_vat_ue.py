@@ -442,6 +442,36 @@ def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawieni
     assert "Podaj id nabycia" in odp.text
 
 
+@pokrywa_mutacje("zapisz_korekte_nabycia_ue")
+def test_korekta_nabycia_z_formularza_zapisuje_wiersz_ujemny_w_okresie_nabycia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # WNT 1000 EUR po 4,30 to 4300,00 zł netto w 2026-09. Korekta 400 EUR idzie kursem nabycia pierwotnego:
+    # 400 x 4,30 = 1720,00 zł. Pomyłka od początku (przyczyna od wystawienia), więc okres korekty to 2026-09.
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+
+    odp = klient.post(
+        "/vat-ue/korekta-nabycia",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_KOREKTA,
+            "nabycie_id": "1",
+            "dowod": "DE-KOR/2026/9",
+            "data_wystawienia": "2026-09-20",
+            "kwota": "400",
+            "przyczyna_od_wystawienia": "tak",
+            "data_przyczyny": "",
+            "potwierdzam_korekte_jpk": "",
+        },
+    )
+    assert "Korekta zapisana w okresie 2026-09" in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT okres, netto_pln, koryguje_id FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = 1"
+    ).fetchone()
+    assert tuple(wiersz) == ("2026-09", "-1720.00", 1)
+
+
 @pokrywa_mutacje("usun_nabycie_ue")
 def test_usuniecie_nabycia_z_formularza_kasuje_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
