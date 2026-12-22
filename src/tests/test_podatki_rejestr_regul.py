@@ -10,6 +10,8 @@ nowego roku, czyli źle."""
 from __future__ import annotations
 
 import ast
+import dataclasses
+import importlib
 import re
 from datetime import date
 from decimal import Decimal
@@ -219,6 +221,23 @@ def test_stawki_2026_sa_widokiem_na_rejestr():
             rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, dzien
         )
     )
+
+
+def test_stawki_2026_czytaja_rejestr_a_nie_wlasne_literaly(monkeypatch):
+    """Porównanie wartości nie dowodzi, że plik roczny czyta rejestr: literał o tej samej wartości też przechodzi.
+    Zmieniamy kwotę w rejestrze i przeładowujemy moduł: stała musi pójść za rejestrem, a nie zostać przy literale."""
+    zmieniona = Decimal("0.21")
+    reguly = tuple(
+        dataclasses.replace(r, wartosc=zmieniona) if r.klucz == rejestr_regul.PIT_LINIOWY_STAWKA else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", reguly)
+    try:
+        importlib.reload(stawki_2026)
+        assert stawki_2026.PIT_LINIOWY_STAWKA == zmieniona
+    finally:
+        monkeypatch.undo()
+        importlib.reload(stawki_2026)
 
 
 def test_minimum_zgadza_sie_z_podstawa_i_stawka_ogolna():
