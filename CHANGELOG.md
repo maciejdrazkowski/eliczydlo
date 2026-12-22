@@ -12,6 +12,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Okno korekty faktury pamięta każdą fakturę, której korekta jest albo może być w KSeF bez pełnego zapisu. Wcześniej udana korekta innej faktury zdejmowała tę blokadę i tę samą korektę dało się wysłać drugi raz.
+- Brak profilu podatkowego w rozliczeniu miesiąca: „Przejdź do ekranu” prowadzi do „Profile podatkowe” w oknie i na stronie. Wcześniej cel nie miał ekranu.
 - KPiR: korekta zakupu, której faktura korygowana nie jest w programie, odmawia z komunikatem przed zapisem. Wcześniej wywracała się na błędzie typu.
 - Plan „podobnej” faktury z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 da się wystawić: okres rozliczeniowy podaje się przy zatwierdzeniu (`faktury wystaw-z-planu --okres-od --okres-do`, pola „Okres od” i „Okres do” w oknie i na stronie). Bez okresu odmowa przed numerem mówi, gdzie go podać. Wcześniej taki plan został w stanie czekającym bez możliwości wystawienia.
 - Plan „podobnej” faktury eksportowej 0 EX do nabywcy z UE nie przenosi potwierdzenia wywozu. Potwierdzenie podaje się przy zatwierdzeniu (`faktury wystaw-z-planu --potwierdzenie-wywozu`, pole w oknie i na stronie); bez niego odmowa przed numerem.

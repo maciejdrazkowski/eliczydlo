@@ -98,10 +98,10 @@ class EkranFakturyKorekty(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_KORYGUJ, self._blad)
-        #: Numer faktury, której korekta idzie do KSeF (od wysłania do wyniku), i numer, po którego zapisie z zastrzeżeniem
-        #: przycisk stoi.
+        #: Numer faktury, której korekta idzie do KSeF (od wysłania do wyniku), i numery faktur, których korekta jest albo
+        #: może być w KSeF bez pełnego zapisu. Zbiór, bo udana korekta innej faktury nie zdejmuje blokady z poprzedniej.
         self._numer_w_locie: str | None = None
-        self._numer_z_zastrzezeniem: str | None = None
+        self._numery_z_zastrzezeniem: set[str] = set()
         self._numer.textChanged.connect(self._numer_zmieniony)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -109,7 +109,7 @@ class EkranFakturyKorekty(QWidget):
         # Wynik zlecenia opuszczonego podmiotu już tu nie wróci (`przyjmij` go odrzuca), więc nie wolno na niego czekać.
         # Korekta mogła dojść do KSeF, dlatego blokada zostaje dla jej numeru, a nie dla całego ekranu.
         if self._numer_w_locie is not None:
-            self._numer_z_zastrzezeniem = self._numer_w_locie
+            self._numery_z_zastrzezeniem.add(self._numer_w_locie)
             self._numer_w_locie = None
         self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
 
@@ -159,7 +159,8 @@ class EkranFakturyKorekty(QWidget):
         self._numer_w_locie = None
         # Korekta jest już w KSeF: ponowne wysłanie tej samej faktury dałoby duplikat, więc przycisk stoi,
         # dopóki numer nie wskaże innej faktury.
-        self._numer_z_zastrzezeniem = numer if zastrzezenie is not None else None
+        if zastrzezenie is not None and numer is not None:
+            self._numery_z_zastrzezeniem.add(numer)
         self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
         linie = [f"Korekta wystawiona: {wystawienie.numer}, status: {wystawienie.status}."]
         if wystawienie.nr_ksef:
@@ -192,7 +193,7 @@ class EkranFakturyKorekty(QWidget):
             # Zapis mógł dojść do KSeF: jak w kreatorze faktury przycisk stoi dla tej faktury, a komunikat mówi,
             # że nie wiadomo, czy korekta w KSeF jest.
             if numer is not None:
-                self._numer_z_zastrzezeniem = numer
+                self._numery_z_zastrzezeniem.add(numer)
             self._komunikat.setText(
                 "NIE WIADOMO, czy serwer przyjął korektę. Nie wysyłaj jej ponownie, dopóki nie sprawdzisz tego "
                 "w liście faktur sprzedaży."
@@ -205,7 +206,7 @@ class EkranFakturyKorekty(QWidget):
         gdy numer wskazuje inną fakturę. Ponowna korekta tej samej dawałaby duplikat."""
         if self._numer_w_locie is not None:
             return False
-        return self._numer_z_zastrzezeniem is None or self._numer.text().strip() != self._numer_z_zastrzezeniem
+        return self._numer.text().strip() not in self._numery_z_zastrzezeniem
 
     def _numer_zmieniony(self, _tekst: str) -> None:
         self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
