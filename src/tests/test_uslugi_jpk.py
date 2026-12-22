@@ -106,6 +106,63 @@ def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> P
     return Path(wiersz[0])
 
 
+def _odrzucenie_w_rejestrze(conn: sqlite3.Connection, okres: str, wyslano_ts: str) -> None:
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu, wyslano_ts) "
+        "VALUES (?, 'token_eus', 'prod', 'odrzucone', 'Błąd schemy', ?)",
+        (okres, wyslano_ts),
+    )
+    conn.commit()
+
+
+def test_panel_po_odrzuceniu_pozwala_wyslac_gdy_xml_nowszy(tmp_path, conn):
+    """C187#6: bramka odrzuciła JPK_V7M, właściciel poprawił dane i wygenerował plik od nowa. Odrzucenie jest z
+    2000-01-01, XML z dzisiaj (późniejszy), próby otwartej nie ma. Serwis wysyłkę przepuszcza, więc panel ma
+    dać `mozna_wyslac=True`. Przed poprawką gałąź „odrzucone” blokowała na stałe: wynik False."""
+    from eliczydlo.uslugi import rozliczenie
+
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _odrzucenie_w_rejestrze(conn, "2026-08", "2000-01-01T00:00:00.000Z")
+
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+
+    assert pozycja.mozna_wyslac is True
+    assert pozycja.powod_odmowy == ""
+
+
+def test_otwarta_proba_po_odrzuceniu_blokuje_panel_mimo_nowego_xml(tmp_path, conn):
+    """C187#6: po odrzuceniu (2000-01-01) nowy XML, ale ponowna wysyłka zawisła na timeoucie: wiersz próby bez
+    `zakonczono_ts`. Panel ma pokazać nierozstrzygniętą próbę, a nie „popraw i wygeneruj ponownie”, i zablokować
+    wysyłkę. Przed poprawką gałąź „odrzucone” nie sprawdzała próby: powód zaczynał się od „Poprzednia wysyłka”."""
+    from eliczydlo.uslugi import rozliczenie
+
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _odrzucenie_w_rejestrze(conn, "2026-08", "2000-01-01T00:00:00.000Z")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-08', 'prod', 'token_eus')"
+    )
+    conn.commit()
+
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+
+    assert pozycja.mozna_wyslac is False
+    assert pozycja.powod_odmowy.startswith("Nierozstrzygnięta poprzednia próba wysyłki na bramkę 'prod'")
+
+
+def test_odrzucenie_nowsze_niz_xml_nadal_blokuje_panel(tmp_path, conn):
+    """C187#6, granica: odrzucenie z 2999-01-01 jest PÓŹNIEJSZE niż XML, więc XML nie powstał po odrzuceniu.
+    Panel ma dalej zablokować wysyłkę i kazać poprawić dane (`mozna_wyslac=False`)."""
+    from eliczydlo.uslugi import rozliczenie
+
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _odrzucenie_w_rejestrze(conn, "2026-08", "2999-01-01T00:00:00.000Z")
+
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+
+    assert pozycja.mozna_wyslac is False
+    assert pozycja.powod_odmowy == "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
+
+
 def _odpowiedz_init() -> httpx.Response:
     return httpx.Response(
         200,

@@ -2411,6 +2411,18 @@ class WysylkiMiesiaca:
     cele_nawigacji: tuple[str, ...]
 
 
+def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jpk.TabelaProby) -> sqlite3.Row | None:
+    """Nierozstrzygnięta próba wysyłki za `okres`: najpierw `prod`, potem `test`. To jedyne środowiska bramki
+    e-Dokumenty (`jpk.bramka.SRODOWISKA`), a wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą poszłaby
+    (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko). Nie zmienia to „złożono w urzędzie” ani blokady
+    zamknięcia miesiąca, bo te liczą wyłącznie `prod`."""
+    for srodowisko in ("prod", "test"):
+        proba = uslugi_jpk.nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela_proby)
+        if proba is not None:
+            return proba
+    return None
+
+
 def _pozycja_jpk_vat(
     conn: sqlite3.Connection, okres: str, *, kwartalna: bool
 ) -> PozycjaWysylki:
@@ -2437,7 +2449,7 @@ def _pozycja_jpk_vat(
         "proba_wysylki_jpk_v7k" if kwartalna else "proba_wysylki_jpk"
     )
     deklaracja = conn.execute(
-        f"SELECT sciezka_xml FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
+        f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
     ).fetchone()
     wygenerowany = deklaracja is not None and deklaracja["sciezka_xml"]
 
@@ -2454,72 +2466,74 @@ def _pozycja_jpk_vat(
         "" if wygenerowany else f"{rodzaj} nie został jeszcze wygenerowany dla tego okresu.",
     )
 
-    if wiersz is not None:
-        status = wiersz["status"]
-        if status == "odrzucone":
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "zakonczony", ""),
-                EtapWysylki(
-                    "Wysłanie", "blad", wiersz["komunikat_bledu"] or "Bramka odrzuciła deklarację."
-                ),
-                EtapWysylki("UPO / poświadczenie", "blad", "Brak UPO — deklaracja odrzucona."),
-            )
-            mozna_wyslac = False
-            powod_odmowy = "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
-        else:
-            ma_upo = bool(wiersz["sciezka_upo"])
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "zakonczony", ""),
-                EtapWysylki("Wysłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
-                EtapWysylki(
-                    "UPO / poświadczenie",
-                    "zakonczony" if ma_upo else "w_toku",
-                    wiersz["sciezka_upo"] or "Oczekiwanie na UPO z bramki.",
-                ),
-            )
-            mozna_wyslac = False
-            powod_odmowy = f"Deklaracja za {okres} została już wysłana."
+    proba = _otwarta_proba(conn, okres, tabela_proby)
+    if wiersz is not None and wiersz["status"] != "odrzucone":
+        ma_upo = bool(wiersz["sciezka_upo"])
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "zakonczony", ""),
+            EtapWysylki("Wysyłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
+            EtapWysylki(
+                "UPO / poświadczenie",
+                "zakonczony" if ma_upo else "w_toku",
+                wiersz["sciezka_upo"] or "Oczekiwanie na UPO z bramki.",
+            ),
+        )
+        mozna_wyslac = False
+        powod_odmowy = f"Deklaracja za {okres} została już wysłana."
+    elif proba is not None:
+        # Otwarta próba jest sprawdzana PRZED odrzuceniem: wisząca wysyłka po odrzuceniu nie może
+        # wyglądać jak zwykłe „popraw i wygeneruj”, bo wynik na bramce nie jest znany.
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "zakonczony", f"Wysyłka rozpoczęta {proba['rozpoczeto_ts']}."),
+            EtapWysylki("Wysyłanie", "w_toku", "Wynik nierozstrzygnięty — bramka nie potwierdziła odpowiedzi."),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = False
+        powod_odmowy = (
+            f"Nierozstrzygnięta poprzednia próba wysyłki na bramkę '{proba['srodowisko']}' "
+            f"({tabela_proby} id={proba['id']}, {proba['rozpoczeto_ts']}) — nie wolno "
+            f"wysłać ponownie. Sprawdź w e-Urzędzie Skarbowym, czy plik za {okres} "
+            "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
+            "wyśle deklaracji drugi raz."
+        )
+    elif wiersz is not None and wygenerowany and deklaracja["wygenerowano_ts"] > wiersz["wyslano_ts"]:
+        # Odrzucenie zostaje w rejestrze, ale XML wygenerowany PO nim można wysłać ponownie: serwis blokuje
+        # tylko otwartą próbę (`uslugi.jpk.wyslij_v7m_i_zapisz`), a nie odrzuconą wysyłkę.
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+            EtapWysylki(
+                "Wysłanie",
+                "oczekuje",
+                f"Poprzednia wysyłka odrzucona: {wiersz['komunikat_bledu'] or 'bramka odrzuciła deklarację'}. "
+                "Plik wygenerowano ponownie.",
+            ),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = True
+        powod_odmowy = ""
+    elif wiersz is not None:
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "zakonczony", ""),
+            EtapWysylki(
+                "Wysłanie", "blad", wiersz["komunikat_bledu"] or "Bramka odrzuciła deklarację."
+            ),
+            EtapWysylki("UPO / poświadczenie", "blad", "Brak UPO — deklaracja odrzucona."),
+        )
+        mozna_wyslac = False
+        powod_odmowy = "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
     else:
-        # Wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą by poszła
-        # (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko):
-        # `prod` i `test` to jedyne środowiska bramki e-Dokumenty
-        # (`jpk.bramka.SRODOWISKA`). Panel pokazuje ją tutaj, żeby przycisk
-        # nie był aktywny dla wysyłki, którą usługa i tak odrzuci. Nie zmienia
-        # to „złożono w urzędzie" ani blokady zamknięcia miesiąca — te liczą
-        # wyłącznie `prod`.
-        proba: sqlite3.Row | None = None
-        for srodowisko_proby in ("prod", "test"):
-            proba = uslugi_jpk.nierozstrzygnieta_proba(
-                conn, okres, srodowisko_proby, tabela=tabela_proby
-            )
-            if proba is not None:
-                break
-        if proba is not None:
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "zakonczony", f"Wysyłka rozpoczęta {proba['rozpoczeto_ts']}."),
-                EtapWysylki("Wysłanie", "w_toku", "Wynik nierozstrzygnięty — bramka nie potwierdziła odpowiedzi."),
-                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
-            )
-            mozna_wyslac = False
-            powod_odmowy = (
-                f"Nierozstrzygnięta poprzednia próba wysyłki na bramkę '{proba['srodowisko']}' "
-                f"({tabela_proby} id={proba['id']}, {proba['rozpoczeto_ts']}) — nie wolno "
-                f"wysłać ponownie. Sprawdź w e-Urzędzie Skarbowym, czy plik za {okres} "
-                "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
-                "wyśle deklaracji drugi raz."
-            )
-        else:
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "oczekuje", ""),
-                EtapWysylki("Wysłanie", "oczekuje", ""),
-                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
-            )
-            mozna_wyslac = bool(wygenerowany)
-            powod_odmowy = "" if wygenerowany else f"Najpierw wygeneruj {rodzaj} (ekran VAT i JPK)."
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+            EtapWysylki("Wysłanie", "oczekuje", ""),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = bool(wygenerowany)
+        powod_odmowy = "" if wygenerowany else f"Najpierw wygeneruj {rodzaj} (ekran VAT i JPK)."
 
     if kwartalna:
         # „Deklaracja kwartalna” TYLKO za miesiąc 3 kwartału; pliki za
