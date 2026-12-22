@@ -231,6 +231,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "zaplata_mpp": "bool?",
         "kwota_waluty": "str?",
         "data_zlecenia": "str?",
+        "zgoda_na_nadplate": "bool?",
         "potwierdz_srodek_trwaly": "bool?",
     },
     "bank_roznica_uzupelnij": {

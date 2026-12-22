@@ -371,11 +371,10 @@ def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, 
     symbol = symbol_zaliczki_pit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     # Sposób zaliczek rozstrzyga ten sam dzień co forma (`dzien_profilu_w_okresie`), więc miesiąc startu
-    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6.
+    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6. Ta sama funkcja
+    # ma bramkę art. 22k ust. 11: kwartalny tytuł bez odpowiedzi o wcześniejszej działalności to odmowa.
     kwartalna = (
-        podatki_zaliczki_sposob.sposob_na_dzien(
-            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
-        )
+        deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
         == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
     )
     return podatki_mikrorachunek.tytul_zaliczki(
@@ -2340,6 +2339,7 @@ class ProfilPodatkowy:
     metoda_kasowa: bool | None
     zaliczki_sposob: str | None
     posrednik_art2pkt25b: bool | None
+    wczesniejsza_dzialalnosc: bool | None
     #: Odpowiedź o wyłączenia z art. 113 ust. 13 z profilu: `()` to zapisane „brak”, `None` to brak odpowiedzi.
     wylaczenia_art113: tuple[str, ...] | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
@@ -2382,6 +2382,7 @@ def dane_profili_podatkowych(
             metoda_kasowa=p.metoda_kasowa,
             zaliczki_sposob=p.zaliczki_sposob,
             posrednik_art2pkt25b=p.posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=p.wczesniejsza_dzialalnosc,
             wylaczenia_art113=p.wylaczenia_art113,
             biezacy=p.obowiazuje(na_dzien),
             wplaty_ryczaltu=p.wplaty_ryczaltu,
@@ -2504,6 +2505,7 @@ def zapisz_profil_podatkowy(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -2536,6 +2538,7 @@ def zapisz_profil_podatkowy(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         )
         dziennik.zapisz(
             conn,
@@ -2598,6 +2601,7 @@ def popraw_profil(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
@@ -2623,6 +2627,7 @@ def popraw_profil(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
             podstawa_przejscia=podstawa_przejscia,
             od_dzialalnosci=cfg.data_rozpoczecia,
         )
@@ -2737,6 +2742,7 @@ def zaplanuj_zmiane_profilu(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
@@ -2774,6 +2780,7 @@ def zaplanuj_zmiane_profilu(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
             podstawa_przejscia=podstawa_przejscia,
             od_dzialalnosci=cfg.data_rozpoczecia,
         )

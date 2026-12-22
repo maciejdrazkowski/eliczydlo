@@ -162,7 +162,8 @@ def test_dzielo_bez_tytulu_koniec_umowy_po_wyplacie_przechodzi(jdg, rejestr_2027
     uslugi_place.zakoncz_umowe_placowa(
         cfg, conn, kontekst=kontekst_testowy("koniec"), umowa_id=umowa, obowiazuje_do_tekst="2027-03-31"
     )
-    assert conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone() == ("2027-03-31",)
+    # Usługi ustawiają `row_factory = sqlite3.Row` na wspólnym połączeniu, więc wiersz porównujemy jako krotkę.
+    assert tuple(conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone()) == ("2027-03-31",)
 
 
 def test_dzielo_z_wlasnym_pracodawca_odmawia_przy_zapisie(jdg, rejestr_2027):

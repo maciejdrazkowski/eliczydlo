@@ -449,6 +449,55 @@ def test_roz_bez_terminu_odmawia_przed_numerem(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+def test_zaliczka_ksiegowana_w_dniu_zaplaty_a_zaksiegowana_po_wystawieniu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Art. 19a ust. 8 ustawy o VAT: obowiązek powstaje z chwilą otrzymania zapłaty, więc data operacji dekretu
+    zaliczki to dzień zapłaty, a nie dzień wystawienia faktury ZAL.
+
+    ZAL wystawiona 10.02.2027 z zapłatą 20.01.2027 (inny miesiąc). Dekrety zaliczki (wpłata 130/201 i faktura
+    ZAL 201/221) maja `data_operacji` = 20.01.2027, a `data_zaksiegowania` = max(20.01, 10.02) = 10.02.2027.
+    Gdyby data operacji szła z wystawienia, wpływ i VAT wpadłby w inny miesiąc niż wpływ gotówki."""
+    cfg, conn = spolka
+    zaplata = date(2027, 1, 20)
+    wystawienie = date(2027, 2, 10)
+
+    def dane(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=wystawienie,
+            data_sprzedazy=wystawienie,
+            miejsce_wystawienia="Warszawa",
+            sprzedawca=_SPRZEDAWCA,
+            nabywca=_NABYWCA,
+            tryb_vat="vat",
+            pozycje=_POZYCJE,
+            zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=zaplata),
+        )
+
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        dane,
+        kontekst=kontekst_testowy("wystawienie ZAL, zapłata w styczniu"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
+    )
+
+    def daty(dekret_id: int) -> tuple[str, str]:
+        return conn.execute(
+            "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
+        ).fetchone()
+
+    assert daty(wynik.dekret_id) == ("2027-01-20", "2027-02-10")
+    assert [daty(d) for d in wynik.dekrety_dodatkowe] == [("2027-01-20", "2027-02-10")]
+
+
 @pytest.mark.parametrize(
     ("forma", "oczekiwane"),
     [

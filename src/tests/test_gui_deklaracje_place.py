@@ -307,6 +307,7 @@ def test_zaznaczenie_wiersza_pit11_wybiera_osobe_do_zapisu(qtbot, watek, monkeyp
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
     ekran._pole_rok.setText("2026")
+    ekran._pokaz_rok()
     _czekaj(qtbot, ekran)
     assert ekran._tabela_pit11.rowCount() == 1
 

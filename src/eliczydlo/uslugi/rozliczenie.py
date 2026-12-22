@@ -2577,7 +2577,7 @@ def _koniec_przed_okresem_albo_brak(cfg: Konfiguracja, conn: sqlite3.Connection,
         return None
 
 
-def _kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+def kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu na ryczałcie z wpłatami kwartalnymi."""
     if zakonczenie_przed_okresem(cfg, conn, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
         return None
@@ -2596,7 +2596,7 @@ def _pozycje_kwartalne_po_zakonczeniu(
         return ()
     if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_pit_kwartalny_wyliczenie(cfg, conn, koniec),)
-    if _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
+    if kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_ryczalt_kwartalny_wyliczenie(cfg, conn, okres),)
     return ()
 
@@ -4509,7 +4509,7 @@ def _platnosci_miesiaca_jdg(
         uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_ryczalt = (
-        _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
+        kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_zaliczki = kwartal_pit is not None or kwartal_ryczalt is not None
     if koniec_dzialalnosci is None:
