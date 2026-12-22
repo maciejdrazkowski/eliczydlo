@@ -41,7 +41,10 @@ def sprawdz_usuniecie(*, rok_okresu: int, na_dzien: date, opis: str) -> None:
         f"{opis}: wszedł do ksiąg albo złożonego JPK za rok {rok_okresu}, a zobowiązanie "
         "jeszcze się nie przedawniło. Dokumenty ksiąg przechowuje się do upływu przedawnienia "
         "(art. 86 § 1 i art. 70 § 1 Ordynacji podatkowej). "
-        f"Usunięcie wolno od {wolno_od:%d.%m.%Y}.",
+        f"Usunięcie wolno najwcześniej od {wolno_od:%d.%m.%Y}. To najwcześniejszy termin: program nie "
+        "uwzględnia zawieszenia ani przerwania biegu (art. 70 § 3-6 OP), przedawnienia ryczałtu od dochodów "
+        "spółek (art. 70 § 1a OP), przechowywania dokumentów spółki (art. 74 ust. 2 pkt 4 UoR) ani 10-letniej "
+        "ewidencji OSS (art. 130d ust. 3 ustawy o VAT). Przy nich termin może być późniejszy.",
         kod="podatki.dokument_nieprzedawniony",
     )
 
