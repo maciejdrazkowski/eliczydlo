@@ -2835,9 +2835,18 @@ def _platnosci_miesiaca_ksiegi(
     # rozstrzyga kartoteka podatkowa, nie kalendarz.
     miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
     zaliczka_cit, powod_zaliczki = _zaliczka_cit_lub_powod(cfg, conn, okres)
-    wplacono_cit = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, rok=rok
-    ).get(okres, Decimal("0"))
+    # Zapłacono liczy się tylko do okresu, z którego pochodzi zaliczka, tą samą regułą co
+    # `suma_zaplacona_za_okresy_do`. Inaczej wpłata wskazana staremu okresowi zamykałaby też
+    # płatność nowego okresu w miesiącu granicznym.
+    okres_obrotowy_zaliczki = okres_obrotowy_miesiaca(conn, okres)
+    wplacono_cit = wplaty.suma_zaplacona_za_okresy_do(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        rok=rok,
+        od_miesiaca=okres,
+        do_miesiaca=okres,
+        okres_obrotowy_id=None if okres_obrotowy_zaliczki is None else okres_obrotowy_zaliczki.id,
+    )
     if powod_kalendarza:
         cit = _zobowiazanie_cit(
             None,

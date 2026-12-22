@@ -581,6 +581,33 @@ def test_uzupelnienie_okresu_odmawia_gdy_miesiac_nie_dzieli_granicy(spolka_likwi
     assert blad.value.kod == "podatki.cit_okres_nie_do_uzupelnienia"
 
 
+def test_platnosci_miesiaca_granicznego_nie_licza_wplaty_innego_okresu(spolka_likwidacja) -> None:
+    """Płatności wrzesnia 2027 sumowały wszystkie wpłaty CIT za ten miesiąc, także wskazane okresowi
+    przed likwidacją, choć zaliczkę liczy okres likwidacji. Ręcznie: przychód z 30.09.2027 50 000 zł
+    x 9 % = 4 500 zł. Wpłata 10 000 zł wskazana okresowi przed likwidacją tej zaliczki nie zamyka,
+    więc zapłacono 0 zł i status nieopłacone."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    cfg, conn, ids = spolka_likwidacja
+    przed = ids["przed likwidacją"]
+    _sprzedaz(conn, date(2027, 9, 30), Decimal("50000"))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 9, 20),
+        okres="2027-09",
+        kwota=Decimal("10000"),
+        okres_obrotowy_id=przed,
+    )
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=ids["likwidacja"], miesiac="2027-09").stawka == Decimal("0.09")
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2027-09", dzisiaj=date(2027, 10, 1))
+    (cit,) = [p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT]
+    assert cit.kwota == Decimal("4500")
+    assert cit.zaplacono == Decimal("0")
+    assert cit.status == "nieoplacone"
+
+
 def test_podatek_na_870_nie_obniza_dochodu_roku_obrotowego(spolka_rok_obrotowy) -> None:
     """Ta sama reguła w roku 01.07.2026–30.06.2027: zysk 100 000 zł, podatek 9 000 zł na 870."""
     cfg, conn, ids = spolka_rok_obrotowy
