@@ -493,19 +493,34 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
     assert vat.status == "Nie dotyczy"
 
 
+def _przychod_sierpnia(conn) -> None:
+    """40 000 zł przychodu w sierpniu bez kosztów. Profil liniowy i brak zapłaconej składki zdrowotnej, więc
+    zaliczka PIT za sierpień to 19% × 40 000 = 7 600,00 zł. Składka zdrowotna za sierpień idzie od dochodu lipca
+    (zero), czyli minimum 432,54 zł. Razem 8 032,54 zł; VAT nie dotyczy niezarejestrowanego."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal("40000"),
+        nip_pracodawcow=[],
+    )
+
+
 def test_dane_platnosci_do_zaplaty_razem_sumuje_pit_i_skladke(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
+    _przychod_sierpnia(conn)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
-    pit = dane.zobowiazania[0]
-    skladka = dane.zobowiazania[1]
-    suma_oczekiwana = Decimal(pit.do_zaplaty.replace(" zł", "").replace(",", ".")) + Decimal(
-        skladka.do_zaplaty.replace(" zł", "").replace(",", ".")
-    )
-    suma_faktyczna = Decimal(dane.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
-    assert suma_faktyczna == suma_oczekiwana
+    assert [z.do_zaplaty for z in dane.zobowiazania] == ["7600,00 zł", "432,54 zł", "0,00 zł"]
+    assert dane.do_zaplaty_razem == "8032,54 zł"
 
 
 def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
@@ -520,10 +535,12 @@ def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
 def test_dane_platnosci_po_terminie_dodatnie_po_terminie(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
+    _przychod_sierpnia(conn)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 12, 1))
 
-    assert dane.po_terminie_razem != "0,00 zł"
+    assert dane.po_terminie_razem == "8032,54 zł"
+    assert dane.do_zaplaty_razem == "8032,54 zł"
 
 
 def test_dane_platnosci_odbiorca_z_profilu_bez_kodu_w_configu(tmp_path, conn):
