@@ -46,7 +46,16 @@
   <div class="karta-naglowek"><h2 id="naglowek-zalaczniki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Załączniki roczne</h2></div>
   {{ tabela(kolumny_zalacznikow, zalaczniki, "Nie dodano żadnego załącznika rocznego.", "zalaczniki") }}
   {% if mozna_dodac_zalacznik %}
-  {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)]) }}
+  <form method="post" action="/rozliczenie-roczne/zalacznik" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zalacznika }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label for="plik">Plik ({{ akceptuj }}, do {{ limit_tekst }})</label>
+    <input type="file" id="plik" name="plik" accept="{{ akceptuj }}" required>
+    <label for="zalacznik-data">Data dokumentu (w roku {{ rok }}), za którą plik jest dowodem</label>
+    <input type="date" id="zalacznik-data" name="data_dokumentu" min="{{ rok }}-01-01" max="{{ rok }}-12-31" required>
+    <button type="submit">Dodaj załącznik</button>
+  </form>
   {% endif %}
 </section>
 

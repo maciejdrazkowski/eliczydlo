@@ -67,7 +67,7 @@ RACINE = Path(__file__).resolve().parents[3]
 
 
 def _dane(csrf: str, token: str = TOKEN) -> dict[str, str]:
-    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK)}
+    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK), "data_dokumentu": f"{ROK}-03-31"}
 
 
 def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
@@ -137,6 +137,25 @@ def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zega
     wiersz = baza_ksiegowa.execute("SELECT sciezka, rodzaj, zrodlo FROM dokument").fetchone()
     assert wiersz is not None and Path(wiersz[0]) == pliki[0] and wiersz[1] == "inny"
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+
+
+@pytest.mark.parametrize(("data", "kod"), [("", 400), (f"{ROK - 1}-12-31", 409)])
+def test_zalacznik_bez_daty_albo_z_innym_rokiem_to_odmowa_bez_zapisu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, data, kod
+):
+    """Data dokumentu jest wymagana i musi być w roku panelu. Bez tego załącznik nie wracałby na listę roku,
+    z której go dodano: pusta data to 400 z formularza, data z innego roku to odmowa usługi (409) bez zapisu."""
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, TOKEN + "x")
+    dane["data_dokumentu"] = data
+    odp = klient.post(
+        "/rozliczenie-roczne/zalacznik",
+        data=dane,
+        files={"plik": ("zestawienie.pdf", PDF, "application/octet-stream")},
+    )
+    assert odp.status_code == kod, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
 
 
 def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(

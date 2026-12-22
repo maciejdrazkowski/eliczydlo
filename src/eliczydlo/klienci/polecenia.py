@@ -8207,10 +8207,38 @@ def pobierz_dane_rozliczenia_rocznego(
     return uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, rok, dzis=date.today())
 
 
+def _data_zalacznika_rocznego(rok: int, data_dokumentu: str) -> str:
+    """Data dokumentu załącznika w zapisie RRRR-MM-DD, w roku panelu. Program jej nie zgaduje: człowiek podaje
+    datę, a inny rok odmawia, bo dokument wypadłby z listy, z której go dodano."""
+    try:
+        data = date.fromisoformat(data_dokumentu)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data załącznika „{data_dokumentu}” nie jest datą w zapisie RRRR-MM-DD.",
+            kod="dokumenty.data_zalacznika",
+        ) from None
+    if data.year != rok:
+        raise NieprawidloweDaneError(
+            f"Załącznik roczny {rok} musi mieć datę dokumentu w roku {rok}, a podano {data.isoformat()}. "
+            "Lista załączników roku pokazuje dokumenty po dacie, więc inny rok wypadłby z tego panelu.",
+            kod="dokumenty.data_zalacznika",
+        )
+    return data.isoformat()
+
+
 def zarejestruj_zalacznik_roczny(
-    cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka: str,
+    *,
+    rok: int,
+    data_dokumentu: str,
+    kontekst: Kontekst,
 ) -> uslugi_dokumenty.WynikRejestracji:
     """Link `⊕ Dodaj załącznik` panelu „Załączniki roczne" (lista kontrolna roku).
+
+    Panel pokazuje dokumenty roku po `data_dokumentu` (`uslugi.dokumenty.zalaczniki_roku`), więc załącznik
+    dodany z panelu dostaje datę podaną przez człowieka (okno pyta, strona ma pole), w roku `rok`.
 
     `rodzaj='inny'` nie jest wyborem tego adaptera — migracja `0019`
     dopuszcza dokładnie pięć wartości (`faktura_sprzedazy`,
@@ -8219,7 +8247,12 @@ def zarejestruj_zalacznik_roczny(
     kopiowany — rejestr wskazuje na to, co leży na dysku
     (`uslugi.dokumenty.zarejestruj_plik`)."""
     return uslugi_dokumenty.zarejestruj_plik(
-        conn, Path(sciezka), rodzaj="inny", kontekst=kontekst, zrodlo="recznie"
+        conn,
+        Path(sciezka),
+        rodzaj="inny",
+        kontekst=kontekst,
+        zrodlo="recznie",
+        data_dokumentu=_data_zalacznika_rocznego(rok, data_dokumentu),
     )
 
 
@@ -8506,6 +8539,7 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     nazwa: str,
     zawartosc: bytes,
     *,
+    data_dokumentu: str,
     kontekst: Kontekst,
 ) -> uslugi_dokumenty.WynikRejestracji:
     """Strona nie ma `QFileDialog`: przeglądarka oddaje nazwę i bajty, a
@@ -8538,7 +8572,9 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
         katalog.mkdir(parents=True, exist_ok=True)
         sciezka.write_bytes(zawartosc)
     try:
-        return zarejestruj_zalacznik_roczny(cfg, conn, str(sciezka), kontekst=kontekst)
+        return zarejestruj_zalacznik_roczny(
+            cfg, conn, str(sciezka), rok=rok, data_dokumentu=data_dokumentu, kontekst=kontekst
+        )
     except Exception:
         if utworzono:
             sciezka.unlink(missing_ok=True)

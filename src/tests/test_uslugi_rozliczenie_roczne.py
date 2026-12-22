@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -235,6 +236,45 @@ def test_zalaczniki_roku_filtruje_po_roku_daty_dokumentu(tmp_path, conn):
     assert [d.id for d in znalezione] == [w_roku]
 
 
+def test_zalacznik_z_panelu_z_data_w_roku_wraca_na_liste_roku(tmp_path, conn):
+    """Załącznik dodany z panelu (`klienci.polecenia.zarejestruj_zalacznik_roczny`) z datą w roku panelu
+    jest na liście tego roku. Przed poprawką adapter nie przyjmował daty, więc plik wypadał z listy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    plik = _plik(tmp_path, "remanent.pdf", b"R")
+
+    wynik = polecenia.zarejestruj_zalacznik_roczny(
+        _cfg(tmp_path),
+        conn,
+        str(plik),
+        rok=ROK,
+        data_dokumentu="2026-07-31",
+        kontekst=kontekst_testowy("załącznik roczny"),
+    )
+
+    assert [d.id for d in uslugi_dokumenty.zalaczniki_roku(conn, ROK)] == [wynik.dokument_id]
+
+
+@pytest.mark.parametrize("data", ["2025-12-31", "2026-13-01", "2026/07/31"])
+def test_zalacznik_z_panelu_zla_albo_obca_data_to_odmowa_bez_wpisu(tmp_path, conn, data):
+    """Data spoza roku panelu, zapis inny niż RRRR-MM-DD i data nieistniejąca to odmowa, a nie wpis, który
+    wypadłby z listy roku: rejestr i lista roku zostają puste."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    plik = _plik(tmp_path, "remanent-zla.pdf", b"Z")
+
+    with pytest.raises(NieprawidloweDaneError):
+        polecenia.zarejestruj_zalacznik_roczny(
+            _cfg(tmp_path),
+            conn,
+            str(plik),
+            rok=ROK,
+            data_dokumentu=data,
+            kontekst=kontekst_testowy("załącznik roczny"),
+        )
+
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+    assert uslugi_dokumenty.zalaczniki_roku(conn, ROK) == []
+
+
 def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
     """MUTACJA-DOWOD: dopisanie `OR data_dokumentu IS NULL` do
     warunku `zalaczniki_roku` (kopiuj-wklej z
@@ -243,8 +283,8 @@ def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
     program twierdziłby „to jest załącznik roku 2026”, nie mając na to
     danych.
 
-    To jest dokładnie ten dokument, który powstaje z `gui.polecenia
-    .zarejestruj_zalacznik_roczny` (rejestruje bez `data_dokumentu`)."""
+    Taki dokument nie powstaje z panelu: adapter
+    `klienci.polecenia.zarejestruj_zalacznik_roczny` wymaga daty w roku panelu."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj(conn, _plik(tmp_path, "bez-daty.pdf", b"C"), data_dokumentu=None)
 

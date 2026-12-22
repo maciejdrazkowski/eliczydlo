@@ -524,15 +524,10 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     odświeżenia zostaje na 1 i `waitUntil` kończy się realnym
     `TimeoutError`, a nie cichym przejściem.
 
-    ZAPISANE ŚWIADOMIE, nie przeoczone: liczba wierszy w panelu
-    „Załączniki roczne” po rejestracji NIE rośnie.
-    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
-    bez `data_dokumentu`, a `uslugi.dokumenty.zalaczniki_roku`
-    przypisuje dokument do roku wyłącznie po tej kolumnie. Ta asercja
-    jest tu po to, żeby zmiana któregokolwiek z tych dwóch zachowań
-    zapaliła się na czerwono i wróciła do właściciela jako pytanie
-    (patrz „DECYZJA PROJEKTOWA” w `gui/screens/rozliczenie_roczne.py`),
-    a nie przeszła po cichu."""
+    Plik z datą podaną w oknie wraca na listę „Załączniki roczne” po
+    rejestracji, bo lista roku czyta `data_dokumentu`. Datę podaje
+    użytkownik w `QInputDialog`; test podmienia ten dialog na datę w roku
+    panelu."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
@@ -562,6 +557,11 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
             "getOpenFileName",
             staticmethod(lambda *a, **k: (str(plik), "")),
         )
+        monkeypatch.setattr(
+            ekran_modul.QInputDialog,
+            "getText",
+            staticmethod(lambda *a, **k: (f"{ROK}-07-31", True)),
+        )
 
         _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
         assert wywolania_danych == [ROK]
@@ -580,8 +580,10 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
             ekran._przycisk_zalacznik.click()
         assert _liczba_dokumentow(sciezka_bazy) == 1
         assert wywolania_danych == [ROK, ROK]
-        assert ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego."
-        assert ekran._tabela_zalacznikow.rowCount() == 0
+        assert ekran._tabela_zalacznikow.rowCount() == 1
+        assert ekran._tabela_zalacznikow.item(0, 0).text() == plik.name
+        assert ekran._tabela_zalacznikow.item(0, 1).text() == f"{ROK}-07-31"
+        assert ekran._pusty_zalaczniki.text() == ""
     finally:
         watek.zatrzymaj()
         watek.wait()

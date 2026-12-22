@@ -12,9 +12,9 @@ Załącznik roczny: `QFileDialog` zastąpiony wgrywaniem pliku. Limit
 formularza; Caddy ma osobny `handle` z 12 MiB), rozszerzenia z
 `polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH`; bajty i nazwę oddajemy
 adapterowi `zarejestruj_zalacznik_roczny_z_bajtow`, który decyduje, gdzie
-plik ląduje i czy zawartość zgadza się z rozszerzeniem. Jak w oknie:
-dokument wchodzi do rejestru bez daty, więc na liście roku się nie
-pojawia (otwarta kwestia projektowa opisana w ekranie okna).
+plik ląduje i czy zawartość zgadza się z rozszerzeniem. Formularz pyta o datę
+dokumentu (RRRR-MM-DD, w roku panelu): lista roku przypisuje dokumenty po tej dacie,
+więc bez niej załącznik nie wracałby na listę.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from eliczydlo.web.ekrany import (
 )
 from eliczydlo.web.formaty import tekst
 from eliczydlo.web.wgrywanie import wczytaj_plik
+from eliczydlo.web.wynik_operacji import data_iso
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -194,7 +195,9 @@ async def dodaj_zalacznik(
     plik: UploadFile = File(...),
     token_operacji: str = Form(""),
     rok: str = Form(""),
+    data_dokumentu: str = Form(""),
 ) -> Response:
+    data = data_iso(data_dokumentu, "data dokumentu")
     nazwa, bajty = await wczytaj_plik(
         plik, limit=LIMIT_ZALACZNIK_ROCZNY, rozszerzenia=set(polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
     )
@@ -211,13 +214,14 @@ async def dodaj_zalacznik(
                         rok_i,
                         nazwa,
                         bajty,
+                        data_dokumentu=data,
                         kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
                     )
                 except DuplikatDokumentuError as duplikat:
                     return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
                 return {
-                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów. Na liście „Załączniki roczne” się NIE "
-                    "pojawi: został zarejestrowany bez daty dokumentu, a lista roku przypisuje dokumenty wyłącznie po niej."
+                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data} i jest na liście "
+                    f"„Załączniki roczne {rok_i}”."
                 }
 
             wynik, stan = operacje.jednorazowo(kon.ust, "zalacznik_roczny", token_operacji, wykonaj)
