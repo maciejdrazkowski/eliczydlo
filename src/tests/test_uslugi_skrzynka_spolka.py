@@ -645,6 +645,20 @@ def test_miesiac_spolki_z_dekretem_odsyla_do_rozliczenie_domknij(
     assert [p for p in po.pozycje if p.identyfikator.startswith("domkniecie:")] == []
 
 
+def test_domkniecie_miesiaca_poprzedniego_okresu_zostaje_po_zmianie_roku(
+    spolka: Podmiot,
+) -> None:
+    """Dekret z lipca 2026 w okresie obrotowym 2026, a skrzynka z 10.01.2027 bez jawnego okresu. Lipiec
+    jest gotowy i niedomknięty, więc ma stać w „Do zatwierdzenia”, mimo że bieżący miesiąc nie leży
+    już w tym okresie. Bez poprawki gałąź brała tylko okres z 1. dniem bieżącego miesiąca i lipiec znikał."""
+    _zaksieguj_dekret(spolka, date(2026, 7, 10))
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(spolka.cfg, spolka.conn, dzisiaj=date(2027, 1, 10))
+    assert "domkniecie:2026-07" in [p.identyfikator for p in skrzynka.pozycje], (
+        [p.identyfikator for p in skrzynka.pozycje],
+        skrzynka.bledy_zrodel,
+    )
+
+
 def _zaksieguj_dekret(podmiot: Podmiot, dzien: date) -> None:
     """Jeden zatwierdzony dekret — najkrótszy stan, w którym miesiąc
     ksiąg rachunkowych ma co domykać."""

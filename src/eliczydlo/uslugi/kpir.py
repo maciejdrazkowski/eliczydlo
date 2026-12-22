@@ -43,6 +43,7 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
@@ -952,7 +953,21 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
+    # Wpis bez faktury niesie dowód w kolumnie 4 KPiR. Odmowa stoi tutaj, a nie w adapterze,
+    # żeby każdy wołający (CLI, okno, strona) dostał ją z tą samą treścią.
+    if zrodlo_id is None and not (nr_dowodu or "").strip():
+        raise NieprawidloweDaneError(
+            "Podaj numer dowodu sprzedaży albo fakturę z programu (--faktura-id).", kod="kpir.brak_dowodu"
+        )
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    # Numer KSeF trafia do K_3B JPK_PKPiR, a walidacja XSD odrzuca wtedy cały plik roczny. Program
+    # odmawia przed zapisem, bo wpisu z błędnym numerem nie da się poprawić poleceniem.
+    if nr_ksef is not None and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef):
+        raise NieprawidloweDaneError(
+            f"„{nr_ksef}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX; "
+            "bez poprawnego numeru zostaw --nr-ksef pusty.",
+            kod="kpir.nr_ksef",
+        )
     # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
     # bo program nie zapisuje cudzego numeru z literówką.
     nip = nip_core.oczysc(nip_kontrahenta)
@@ -1288,6 +1303,7 @@ def zmien_stawke_roku(
             stawka_wykazu=stawka_wykazu,
             stawka_skladnika=stawka_skladnika,
             grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+            rodzaj_stawki=srodek["rodzaj_stawki"],
         )
 
         if not w_ksiegach:
@@ -1566,6 +1582,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
+    rodzaj_stawki: str | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1631,6 +1648,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             uzywany=uzywany,
             uprawnienie_jednorazowe=uprawnienie_jednorazowe,
             rodzaj_wnip=rodzaj_wnip,
+            rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)

@@ -536,6 +536,8 @@ def generuj(
     nip = cfg.firma_nip
     # Spółka nie ma `[podatnik]`, więc jej danych osoby fizycznej nie wolno czytać
     # (odczyt rzuciłby odmowę konfiguracji), tak jak w `jpk.pkpir.generuj`.
+    # Dla spółki `_podmiot1` wraca przed zapisem daty urodzenia, więc "" jest tylko wartością zastępczą.
+    data_urodzenia: date | str
     if nazwa_spolki is None:
         imie = cfg.podatnik_imie
         nazwisko = cfg.podatnik_nazwisko

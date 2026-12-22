@@ -140,6 +140,7 @@ def generuj(
     *,
     kontekst: Kontekst,
     nadpisz: bool = False,
+    korekta: bool = False,
     data_wytworzenia: datetime | None = None,
 ) -> WynikGeneracjiKrPd:
     """Generuje JPK_KR_PD za okres. Odmowa z przyczyną, gdy cokolwiek nie
@@ -178,7 +179,7 @@ def generuj(
 
         wytworzenie = data_wytworzenia or datetime.now(UTC)
         xml_bytes = jpk_kr_pd.buduj_xml(
-            dane, kod_urzedu=_kod_urzedu(cfg), data_wytworzenia=wytworzenie
+            dane, kod_urzedu=_kod_urzedu(cfg), data_wytworzenia=wytworzenie, korekta=korekta
         )
 
         wynik_xsd = WalidatorXSD(_sciezka_xsd(cfg)).waliduj(xml_bytes)

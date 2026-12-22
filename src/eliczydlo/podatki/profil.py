@@ -1314,7 +1314,8 @@ def czynny_w_okresie(
     Tri-stan i fallback do `config.toml` rozchodzą się tak:
     - ŻADEN dzień okna nie ma profilu (cały okres sprzed pierwszego profilu):
       status daje `status_vat_biezacy`, czyli config — jedyne źródło opisujące
-      te dni.
+      te dni. Status w configu do uzupełnienia to `None`: brak odpowiedzi o VAT nie
+      wyłącza terminów, które od VAT nie zależą.
     - Każdy dzień ma profil: liczą się wyłącznie profile.
     - Okres MIESZANY (część dni z profilem, część bez) i żaden dzień z
       profilem nie jest czynny: `None` — program nie dokłada do dni, które
@@ -1341,6 +1342,8 @@ def czynny_w_okresie(
         return None
     if dzien_z_profilem:
         return False
+    if cfg.status_vat_do_uzupelnienia:
+        return None
     return status_vat_biezacy(cfg, conn, pierwszy) == "czynny"
 
 

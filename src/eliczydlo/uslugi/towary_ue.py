@@ -16,8 +16,10 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.jpk.dane import WARUNEK_JPK
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -122,6 +124,36 @@ def ustaw_odliczenie(
         rv_nabycie.ustaw_odliczenie(
             conn, nabycie_id=nabycie_id, prawo_do_odliczenia=prawo, proporcja=proporcja
         )
+
+
+def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
+    """Usuwa nabycie zapisane po błędzie (np. z numerem dostawcy, którego VAT-UE nie przyjmie). Odmowa, gdy za
+    jego okres złożono informację VAT-UE albo JPK: wtedy zmiana idzie korektą, a nie usunięciem wiersza.
+    Zwraca okres, za który nabycie było."""
+    with operacja(conn, kontekst):
+        wiersz = conn.execute(
+            "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        okres: str = wiersz[0]
+        if uslugi_vat_ue.zlozona(conn, okres):
+            raise NieprawidloweDaneError(
+                f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
+                "bez korekty. Zmiana idzie korektą VAT-UEK.",
+                kod="rejestr_vat.nabycie_po_zlozeniu",
+            )
+        zlozony_jpk = conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        if zlozony_jpk is not None:
+            raise NieprawidloweDaneError(
+                f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
+                kod="rejestr_vat.nabycie_po_zlozeniu",
+            )
+        rv_nabycie.usun(conn, nabycie_id=nabycie_id)
+        return okres
 
 
 def zapisz_dowod(

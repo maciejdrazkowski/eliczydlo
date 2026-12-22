@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
@@ -1945,3 +1945,97 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
 
     assert pola["nabywca_rozlicza_podatek"] is rozlicza
     assert pola["vat_ue_posrednik"] is posrednik
+
+
+def test_plan_spolki_bez_okresu_odmawia_przed_numerem(spolka):
+    """Data sprzedaży poza każdym okresem obrotowym (księgi mają tylko 2027) odmawia PRZED numerem.
+    Bez tej odmowy dekretacja odmówiłaby `ksiegi.okres_nieznany` dopiero po wysyłce do KSeF. Plan zostaje
+    `czeka`, a faktura nie powstaje."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    data = date(2028, 3, 10)
+    plan_id = _plan_spolki(conn, data=data)
+
+    with pytest.raises(KsiegiError) as blad:
+        polecenia.wystaw_fakture_z_planu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("plan spółki bez okresu"),
+            plan_id=plan_id,
+            tryb="offline",
+            data_wystawienia_nadpisana=data,
+        )
+    assert blad.value.kod == "ksiegi.okres_nieznany"
+    assert conn.execute(
+        "SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()[0] == "czeka"
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_inny_plan_nie_przejmuje_szkicu_planu_w_wystawianiu(spolka):
+    """Szkic związany z planem w `wystawiana` (FV/2027/1) należy do tego planu. Drugi plan nie podejmuje go
+    z nową treścią: odmowa `faktury.szkic_planu` przed zapisem, plan drugi wraca do `czeka`, a szkic zostaje
+    `robocza`. Bez poprawki wystawienie offline zmieniłoby szkic na `offline` pod numerem pierwszego planu."""
+    from eliczydlo.faktury import numeracja
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    data = date(2027, 3, 10)
+    plan_a = _plan_spolki(conn, data=data)
+    plan_b = _plan_spolki(conn, data=data)
+    szkic = numeracja.zarezerwuj_numer(conn, 2027, "FV")
+    uslugi_kartoteka.oznacz_wystawiana(conn, plan_a, kontekst=kontekst_testowy("plan A w wystawianiu"))
+    uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_a, szkic.numer)
+
+    with pytest.raises(FakturyError) as blad:
+        polecenia.wystaw_fakture_z_planu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("plan B przejmuje szkic"),
+            plan_id=plan_b,
+            tryb="offline",
+            data_wystawienia_nadpisana=data,
+        )
+    assert blad.value.kod == "faktury.szkic_planu"
+    statusy = dict(conn.execute("SELECT id, status FROM plan_faktury").fetchall())
+    assert statusy == {plan_a: "wystawiana", plan_b: "czeka"}
+    assert conn.execute(
+        "SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+    ).fetchone()[0] == "robocza"
+
+
+def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolka):
+    """Dekretacja faktury offline z zamkniętego okresu odmawia (`ksiegi.okres_zamkniety`), a wynik wznowienia
+    niesie treść tej odmowy. Nie radzi `dokoncz-ksiegowanie --termin`: to polecenie dekretuje za datę
+    sprzedaży, więc odmówi w tym samym okresie. Bez poprawki wynik miał radę z `--termin` i bez treści odmowy."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    faktura_id = _faktura_spolki_bez_ksiegowania(conn, data=data)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "numer = 'FV/2027/1', zaktualizowano_ts = '2026-12-08T07:00:00Z' "
+        "WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
+    conn.commit()
+
+    wynik = polecenia.wznow_plan_faktury(
+        cfg, conn, plan_id, kontekst=kontekst_testowy("wznowienie planu spółki w zamkniętym okresie")
+    )
+
+    assert wynik.stan == "wystawiana"
+    assert "jest zamknięty" in wynik.opis
+    assert "--termin" not in wynik.opis
+    assert "jest wystawiona offline" in wynik.opis
+    assert conn.execute(
+        "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0
