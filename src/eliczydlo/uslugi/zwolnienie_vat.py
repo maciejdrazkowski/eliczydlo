@@ -816,6 +816,13 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
                 "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
                 "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej."
             )
+    if status == "czynny":
+        # Czynny podatnik nie ma zwolnienia z art. 113 na żaden dzień, więc faktura z tym trybem byłaby błędna.
+        return (
+            f"Podatnik był w dniu {dzien.isoformat()} czynnym podatnikiem VAT, a zwolnienie z art. 113 "
+            "nie przysługuje. Faktura z trybem „zwolniony_113” byłaby bez VAT bez podstawy. "
+            "Wystaw ją z VAT (tryb „vat”) przed wysyłką do KSeF."
+        )
     return None
 
 
