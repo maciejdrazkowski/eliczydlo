@@ -214,3 +214,32 @@ def test_po_odmowie_domeny_odnotowanie_wysyla_sie_nowym_tokenem(klient, csrf_ses
     poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, token_operacji=nowy))
     assert "Odnotowano złożenie ZUS DRA" in poprawne.text, poprawne.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_drugie_klikniecie_po_sukcesie_nie_zapisuje_drugiego_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 5: po udanym odnotowaniu odpowiedź nie podmienia tokenu. Formularz trzyma zużyty token, więc
+    drugie kliknięcie wraca jako powtórka i nie dopisuje drugiego wiersza. Przed poprawką odpowiedź niosła nowy token,
+    a drugie kliknięcie tą samą operacją zapisywało drugi wpis. Ręcznie: jeden wiersz w rejestrze."""
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert _token_oob(pierwszy.text, "tok-odnotuj") is None
+    drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "nie została wykonana drugi raz" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_drugie_klikniecie_zmiany_statusu_po_sukcesie_nie_pisze_drugiego_wpisu_w_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """W49 uwaga 5, ta sama przyczyna przy zmianie statusu: po sukcesie token się nie odnawia, więc drugie kliknięcie
+    nie zapisuje drugiej zmiany do dziennika. Ręcznie: jedna zmiana, dziennik +1."""
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
+    pierwszy = klient.post("/wysylki/status", data=dane)
+    assert "Zmieniono status złożenia" in pierwszy.text
+    assert _token_oob(pierwszy.text, "tok-status") is None
+    drugi = klient.post("/wysylki/status", data=dane)
+    assert "nie została wykonana drugi raz" in drugi.text
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1

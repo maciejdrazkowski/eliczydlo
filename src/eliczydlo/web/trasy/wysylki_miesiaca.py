@@ -214,7 +214,9 @@ def odnotuj_zlozenie(
             return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_odnotuj", token_operacji, wykonaj)
-    odnow = None if stan == "w_toku" else {"id": "tok-odnotuj", "token": operacje.nowy_token()}
+    # Po sukcesie token zostaje zużyty: formularz trzyma stary, więc drugie kliknięcie to powtórka, a nie drugi
+    # wpis. Po odmowie token jest zamknięty wynikiem odmowy, więc dostaje nowy, żeby poprawione wysłanie się udało.
+    odnow = {"id": "tok-odnotuj", "token": operacje.nowy_token()} if stan != "w_toku" and "blad" in wynik else None
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odnow=odnow)
 
 
@@ -253,5 +255,7 @@ def zmien_status_zlozenia(
             return {"tekst": f"Zmieniono status złożenia #{numer} na {status}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_zmien_status", token_operacji, wykonaj)
-    odnow = None if stan == "w_toku" else {"id": "tok-status", "token": operacje.nowy_token()}
+    # Ta sama reguła co przy odnotowaniu: po sukcesie token zostaje zużyty, więc drugie kliknięcie nie zapisuje
+    # drugiej zmiany do dziennika; po odmowie token się odnawia.
+    odnow = {"id": "tok-status", "token": operacje.nowy_token()} if stan != "w_toku" and "blad" in wynik else None
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odnow=odnow)
