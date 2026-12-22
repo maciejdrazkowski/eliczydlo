@@ -4691,15 +4691,16 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
 def _sprawdz_dwie_umowy_przez_prog(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy], prog_skali: Decimal
 ) -> None:
-    """Dwie umowy jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
+    """Dwie umowy o pracę jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
     list, więc druga umowa nie widzi dochodu pierwszej. Gdy dopiero suma obu pozycji przekracza próg, obie mają
     złą zaliczkę, a zatwierdzenie jej nie przelicza. Gdy próg już był przekroczony albo nie jest przekroczony, błędu nie ma.
+    Zlecenie, dzieło i powołanie idą 12 % bez progu (art. 41 ust. 1), więc do sumy i do liczby umów nie wchodzą.
     Odmowa z drogą wyjścia: druga umowa idzie na następną listę po zatwierdzeniu pierwszej."""
     umowy: dict[int, set[int]] = {}
     podstawy: dict[int, Decimal] = {}
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
-        if umowa is None:
+        if umowa is None or umowa.rodzaj != "umowa_o_prace":
             continue
         umowy.setdefault(umowa.ubezpieczony_id, set()).add(umowa.id)
         podstawy[umowa.ubezpieczony_id] = podstawy.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_pit
