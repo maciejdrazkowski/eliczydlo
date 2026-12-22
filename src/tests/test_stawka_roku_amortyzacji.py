@@ -341,6 +341,26 @@ def test_zmiana_na_rok_wezszego_ze_stawka_spoza_wykazu_odmawia(conn, cfg_jdg):
     assert conn.execute("SELECT COUNT(*) FROM srodek_stawka_roku").fetchone()[0] == 0
 
 
+def test_powrot_do_stawki_z_wykazu_usuwa_zapisana_zmiane(conn, cfg_jdg):
+    # Literówka 2 % zamiast 20 % na 2027, potem cofnięcie do stawki z Wykazu (803: 14 %). Wpis na rok znika,
+    # a plan 2027 liczy się z 14 %: 100 000 × 14 % / 12 = 1 166,666… → 1 166,67 zł; grudzień wyrównuje rok
+    # do 14 000,00 zł (1 166,67 × 11 = 12 833,37; 14 000,00 − 12 833,37 = 1 166,63 zł).
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.14")
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+    kwoty = [kwota for _, kwota in _plan_roku(conn, srodek_id, 2027)]
+    assert kwoty[0] == Decimal("1166.67")
+    assert kwoty[-1] == Decimal("1166.63")
+    assert sum(kwoty) == Decimal("14000.00")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zmiana_stawki_amortyzacji_na_rok'"
+    ).fetchone()[0] == 2
+
+
 # --- reguły zmiany bez bazy (plan liniowy i walidator) ---
 
 
@@ -361,5 +381,6 @@ def test_walidator_przypadek_nie_pasuje_do_grupy_budynkow():
             stawka_wykazu=Decimal("0.14"),
             stawka_skladnika=Decimal("0.14"),
             grupa_kst="8",
+            wiersz_roku=False,
         )
     assert blad.value.kod == "podatki.zmiana_stawki_grupa_poza_przypadkiem"

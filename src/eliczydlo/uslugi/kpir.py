@@ -1272,6 +1272,13 @@ def zmien_stawke_roku(
         kst = srodek["kst"]
         stawka_skladnika = Decimal(srodek["stawka_amortyzacji_roczna"])
         stawka_wykazu = kst_slownik.stawka_do_zmiany_na_rok(kst, stawka_skladnika, date(rok, 1, 1))
+        wiersz_roku = (
+            conn.execute(
+                "SELECT 1 FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = ?",
+                (srodek_trwaly_id, rok),
+            ).fetchone()
+            is not None
+        )
         amortyzacja_stawki.sprawdz_zmiane(
             rok=rok,
             stawka=stawka,
@@ -1279,6 +1286,7 @@ def zmien_stawke_roku(
             stawka_wykazu=stawka_wykazu,
             stawka_skladnika=stawka_skladnika,
             grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+            wiersz_roku=wiersz_roku,
         )
 
         if not w_ksiegach:
@@ -1295,13 +1303,16 @@ def zmien_stawke_roku(
                     kod="kpir.zmiana_stawki_odpisy_zaksiegowane",
                 )
 
-        amortyzacja_stawki.zapisz_zmiane(
-            conn,
-            srodek_trwaly_id=srodek_trwaly_id,
-            rok=rok,
-            stawka=stawka,
-            podstawa=podstawa,
-        )
+        if stawka == stawka_wykazu:
+            amortyzacja_stawki.usun_zmiane(conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok)
+        else:
+            amortyzacja_stawki.zapisz_zmiane(
+                conn,
+                srodek_trwaly_id=srodek_trwaly_id,
+                rok=rok,
+                stawka=stawka,
+                podstawa=podstawa,
+            )
 
 
 def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
