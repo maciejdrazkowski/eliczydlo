@@ -591,7 +591,7 @@ def normalizuj_nip(nip: str) -> str:
     if reszta != int(oczyszczony[9]):
         raise InicjacjaError(
             f"NIP {nip!r} nie przechodzi sprawdzenia cyfry kontrolnej: ostatnia "
-            f"cyfra to {oczyszczony[9]}, a z pozostałych wynika {reszta}. "
+            f"cyfra to {oczyszczony[9]}, a z pozostałych wynika cyfra {reszta}. "
             "Literówka w NIP-zie rozjechałaby bazę, katalog sekretów i zadanie "
             "na stałe, więc program odmawia przed założeniem czegokolwiek. "
             "Sprawdź NIP w dokumencie rejestrowym.", kod="inicjacja.nip_cyfra_kontrolna"
@@ -692,13 +692,13 @@ def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
             "niesie NIP, więc certyfikat tego podmiotu nie przykryje certyfikatu "
             "żadnego innego."
         )
-        hasło_p12 = (
+        wpis_hasla = (
             "Zaszyfruj hasło do p12 (środowisko prod) jako poświadczenie: "
             f"printf '%s' 'HASLO' | systemd-creds encrypt --with-key=host --name={haslo} - "
             f"/etc/eliczydlo/creds/{haslo}.cred. Ta droga nie używa `sekrety "
             "zaszyfruj-haslo-p12`: na tym źródle program odmawia wpisu DPAPI."
         )
-        return certyfikat, hasło_p12
+        return certyfikat, wpis_hasla
     certyfikat = (
         f"Złóż wniosek o certyfikat KSeF na NIP {nip} i połóż plik "
         f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
@@ -706,11 +706,11 @@ def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
         "Katalog niesie segment NIP-u, więc certyfikat tego podmiotu nie "
         "przykryje certyfikatu żadnego innego."
     )
-    hasło_p12 = (
+    wpis_hasla = (
         f'Zaszyfruj hasło do p12: eliczydlo --config "{plik}" sekrety '
         "zaszyfruj-haslo-p12 --srodowisko prod"
     )
-    return certyfikat, hasło_p12
+    return certyfikat, wpis_hasla
 
 
 def _czynnosci_wlasciciela(
@@ -946,7 +946,7 @@ def zaloz_podmiot(
             raise InicjacjaError(
                 f"W rejestrze {plik_rejestru} jest już podmiot {wpis.entity_id} "
                 f"({wpis.nazwa}) z config.toml w tym samym miejscu: {wpis.plik_config}.\n"
-                "ZAŁOŻENIE ODMOWIONE, zanim cokolwiek powstało na dysku. Wpis został "
+                "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. Wpis został "
                 "po usunięciu katalogu poprzedniego podmiotu, a rejestr nie ma polecenia "
                 "usunięcia. CO ZROBĆ: jeśli to pomyłka w NIP-ie, usuń ten wpis [[podmiot]] "
                 "z pliku rejestru (zwykły TOML) albo wskaż inny katalog.",
