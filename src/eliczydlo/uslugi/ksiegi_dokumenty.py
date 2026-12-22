@@ -525,21 +525,27 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
     return wynik
 
 
+def _polecenie_dokonczenia(faktura_id: int) -> str:
+    """Polecenie domknięcia dla ksiąg społki. `--termin` jest wymagany przez CLI (reguła 5), więc
+    komunikat go podaje; przy samym PDF-ie termin nie jest używany, ale polecenie musi przejść."""
+    return f"faktury dokoncz-ksiegowanie --faktura {faktura_id} --termin RRRR-MM-DD"
+
+
 @dataclass(frozen=True)
 class WynikDokonczeniaDekretacji:
     """Co powstało z dokończenia dekretacji faktury w torze ksiąg —
-    lustro `uslugi.faktury.WynikDokonczenia` bez pól `eksport` i
-    `wizualizacja`.
+    lustro `uslugi.faktury.WynikDokonczenia` bez pola `eksport`.
 
     Eksport JEST wołany (patrz `dokoncz_dekretacje` niżej)
     — nie ma go tylko w tym wyniku: listę zapisanych plików
     pokazuje wołającemu tor KPiR, a tor ksiąg nie ma dziś ekranu ani
-    polecenia, które by ją czytało. Wizualizacji nie ma, bo dokończenie
-    dekretacji nie dotyka PDF-a faktury."""
+    polecenia, które by ją czytało. Wizualizacja jest: dokończenie
+    odtwarza PDF faktury, gdy po wysyłce go zabrakło."""
 
     faktura: FakturaNiezaksiegowana
     dekret_id: int | None
     rejestr_vat_id: int | None
+    wizualizacja: uslugi_faktury.OdswiezenieWizualizacji = uslugi_faktury.OdswiezenieWizualizacji()
 
 
 def dokoncz_dekretacje(
@@ -568,6 +574,10 @@ def dokoncz_dekretacje(
         do_zrobienia = [
             f for f in niezaksiegowane_w_ksiegach(conn) if f.faktura_id == faktura_id
         ]
+        if not do_zrobienia:
+            # Dekret i rejestr są, a po zatwierdzeniu został błąd PDF-u albo eksportu: domknięcie to odtworzenie PDF-u i eksport.
+            pdf = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id)
+            do_zrobienia = [pdf] if pdf is not None else []
         if not do_zrobienia:
             raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w "
@@ -625,9 +635,13 @@ def dokoncz_dekretacje(
             )
 
         eksportuj_po_zmianie(cfg, conn, faktura.rok)
+        wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id)
 
     return WynikDokonczeniaDekretacji(
-        faktura=faktura, dekret_id=dekret_id, rejestr_vat_id=rejestr_vat_id
+        faktura=faktura,
+        dekret_id=dekret_id,
+        rejestr_vat_id=rejestr_vat_id,
+        wizualizacja=wizualizacja,
     )
 
 
@@ -1345,6 +1359,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                         nr_ksef=wynik.nr_ksef,
                         slad="faktura_dekretacja",
                         blad=blad_pdf,
+                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
                     )
                 )
 
@@ -1359,6 +1374,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                         nr_ksef=wynik.nr_ksef,
                         slad="faktura_dekretacja",
                         blad=blad_eksportu,
+                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
                     )
                 )
 
@@ -1390,6 +1406,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                     nr_ksef=wynik.nr_ksef,
                     slad="faktura_dekretacja",
                     blad=blad,
+                    polecenie=_polecenie_dokonczenia(wynik.faktura_id),
                 ),
             )
 

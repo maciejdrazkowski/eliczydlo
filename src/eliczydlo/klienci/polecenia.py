@@ -1390,6 +1390,10 @@ def wystaw_fakture_z_planu(
     except Exception:
         uslugi_kartoteka.cofnij_wystawianie_przed_ksef(conn, plan_id, migawka, kontekst=kontekst)
         raise
+    if uslugi_faktury.zastrzezenie_po_wysylce(wynik) is not None:
+        # Faktura JEST w KSeF, a księgi nie są pełne: plan zostaje `wystawiana`, żeby `faktury plan wznow`
+        # dopisał KPiR albo dekret, GTU, TP i PDF bez ponownej wysyłki. `wystawiona` ukryłoby ten brak.
+        return wynik
     uslugi_kartoteka.oznacz_wystawiona(
         conn,
         plan_id,
@@ -1577,7 +1581,9 @@ def wznow_plan_faktury(
         if ksiegi_handlowe
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    if any(f.faktura_id == faktura_id for f in nieukonczone):
+    # Błąd PDF-u albo eksportu po zatwierdzeniu też jest niedokończonym księgowaniem: wznowienie go domyka.
+    po_zatwierdzeniu = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id) is not None
+    if po_zatwierdzeniu or any(f.faktura_id == faktura_id for f in nieukonczone):
         try:
             kody_gtu = rv_model.kody_gtu(plan.gtu or "")
         except ValueError as blad:

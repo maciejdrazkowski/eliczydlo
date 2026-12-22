@@ -756,3 +756,132 @@ def test_cli_zaliczka_bez_zastrzezenia_konczy_kodem_0(tmp_path, monkeypatch, cap
     assert kod == 0
     assert "NIE WYSTAWIAJ" not in wydruk
     assert "zaliczka nie jest przychodem" in wydruk
+
+
+# --- Błąd PDF-u albo eksportu PO zatwierdzeniu: polecenie z komunikatu domyka sprawy ---------
+
+
+@pytest.mark.parametrize("awaria", ["pdf", "eksport"])
+def test_blad_po_zatwierdzeniu_domyka_dokoncz_ksiegowanie_bez_dubla(conn, cfg, monkeypatch, kontekst, awaria):
+    """Zatwierdzony zapis (KPiR i rejestr VAT) z błędem PDF-u albo eksportu. Komunikat podaje
+    `faktury dokoncz-ksiegowanie --faktura ID`: to polecenie musi odtworzyć PDF i ponowić eksport,
+    a nie dopisać drugiego wpisu KPiR ani rejestru VAT. Po domknięciu kolejne wywołanie nie ma czego domykać."""
+
+    def wybuch(*a, **k):
+        raise OSError(f"symulacja: {awaria} nie działa")
+
+    if awaria == "pdf":
+        monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
+    else:
+        monkeypatch.setattr(uslugi_faktury, "eksportuj_po_zmianie", wybuch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+
+    assert wynik.nie_dokonczono is not None
+    assert "symulacja" in wynik.nie_dokonczono
+    assert f"faktury dokoncz-ksiegowanie --faktura {faktura_id}" in wynik.nie_dokonczono
+    assert wynik.kpir_wpis_id is not None and wynik.rejestr_vat_id is not None
+    monkeypatch.undo()
+
+    domkniecie = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert domkniecie.kpir_wpis_id is None
+    assert domkniecie.rejestr_vat_id is None
+    assert domkniecie.wizualizacja.powod_odmowy is None
+    assert domkniecie.wizualizacja.zapisano is True
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz") == 1
+    with pytest.raises(FakturyError, match="niedokończonego"):
+        uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+
+def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch, kontekst):
+    """Plan zostaje `wystawiana`, gdy zapis po zatwierdzeniu nie jest pełny (błąd PDF-u). `faktury plan wznow`
+    domyka wtedy PDF bez ponownej wysyłki i bez drugiego wpisu KPiR, a plan przechodzi do `wystawiona`."""
+    from eliczydlo.faktury import kartoteka as fak_kartoteka
+    from eliczydlo.klienci import polecenia
+
+    def wybuch(*a, **k):
+        raise OSError("symulacja: PDF nie działa")
+
+    monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    numer = wynik.wystawienie.numer
+    monkeypatch.undo()
+
+    plan_id = fak_kartoteka.wstaw_plan(
+        conn,
+        zrodlo="podobna",
+        szablon_id=None,
+        numer_zrodlowy=numer,
+        termin=None,
+        nabywca_nip="1111111111",
+        pola={
+            "data_wystawienia": "2026-08-10",
+            "data_sprzedazy": "2026-08-10",
+            "miejsce_wystawienia": "Warszawa",
+            "sprzedawca_adres_l1": "ul. Testowa 1",
+            "sprzedawca_adres_l2": "00-001 Warszawa",
+            "nabywca_nazwa": "Nabywca",
+            "nabywca_adres_l1": "ul. Kupiecka 2",
+            "nabywca_adres_l2": "00-002 Warszawa",
+            "tryb_vat": "vat",
+            "usluga_budowlana": False,
+            "waluta": "PLN",
+            "nabywca_kod_kraju": "PL",
+            "nabywca_rodzaj_id": "nip",
+        },
+        pozycje=[
+            {
+                "nazwa": "Usługa",
+                "ilosc": "1",
+                "jm": "szt",
+                "cena_netto": "1000.00",
+                "stawka_vat": "23",
+                "zalacznik_15": False,
+            }
+        ],
+        termin_platnosci_dni=14,
+        gtu="",
+        tp=False,
+        usluga_budowlana=False,
+    )
+    # Plan zatwierdzony, zapis po wysyłce niepełny: zostaje `wystawiana`, a znacznik czasu jest sprzed karencji.
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, numer = ?, "
+        "zaktualizowano_ts = '2026-12-08T07:00:00Z' WHERE id = ?",
+        (faktura_id, numer, plan_id),
+    )
+    conn.commit()
+
+    wynik_wznowienia = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst)
+
+    assert wynik_wznowienia.stan == "wystawiona"
+    status, numer_planu = conn.execute("SELECT status, numer FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()
+    assert status == "wystawiona" and numer_planu == numer
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+    sciezka_pdf = conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    assert Path(sciezka_pdf).is_file()

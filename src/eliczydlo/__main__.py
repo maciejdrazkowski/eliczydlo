@@ -6006,11 +6006,12 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         conn.close()
 
     if w_ksiegach:
-        print(f"Domknięto dekretację faktury {wynik_dekretacji.faktura.numer}.")
+        print(f"Domknięto księgowanie faktury {wynik_dekretacji.faktura.numer}.")
         if wynik_dekretacji.dekret_id is not None:
             print(f"  dekret:                id={wynik_dekretacji.dekret_id}")
         if wynik_dekretacji.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik_dekretacji.rejestr_vat_id}")
+        _wypisz_wizualizacje(wynik_dekretacji.wizualizacja)
         return 0
 
     if wynik.odmowa_kpir is not None:
@@ -11908,7 +11909,13 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         if wynik.rozrachunek_id is not None:
             print(f"  rozrachunek: id={wynik.rozrachunek_id}")
-    print(f"  plan nr {args.plan} oznaczony `wystawiona`.")
+    if uslugi_faktury.zastrzezenie_po_wysylce(wynik) is not None:
+        print(
+            f"  plan nr {args.plan} zostaje `wystawiana`: księgi nie są domknięte. Po karencji "
+            f"(30 minut) `faktury plan wznow --id {args.plan}` dopisze brakujące wpisy bez ponownej wysyłki."
+        )
+    else:
+        print(f"  plan nr {args.plan} oznaczony `wystawiona`.")
 
     _zapisz_slad_srodowiska_cli(
         cfg, args, opis="faktury wystaw-z-planu — jednorazowe środowisko", conn=conn

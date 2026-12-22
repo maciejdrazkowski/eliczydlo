@@ -238,10 +238,14 @@ def nie_dokonczono_po_wysylce(
     nr_ksef: str | None,
     slad: str,
     blad: Exception,
+    polecenie: str | None = None,
 ) -> str:
-    """Zdanie dla właściciela, gdy faktura JEST w KSeF, a zapis po wysyłce padł wyjątkiem (rejestr VAT,
-    PDF, eksport, dekret spółki). Transakcja księgująca wycofała się w całości, więc przychód albo rejestr
-    mogą brakować; `dokoncz-ksiegowanie` dopisuje dokładnie to, czego brakuje. Ślad idzie do dziennika."""
+    """Zdanie dla właściciela, gdy faktura JEST w KSeF, a zapis po wysyłce padl wyjątkiem (rejestr VAT,
+    PDF, eksport, dekret spółki). Transakcja księgująca wycofała się w całości albo zapis został zatwierdzony
+    i brakuje tylko PDF-u albo eksportu. `polecenie` podaje wołający, bo społka potrzebuje `--termin`.
+    Ślad idzie do dziennika."""
+    if polecenie is None:
+        polecenie = f"faktury dokoncz-ksiegowanie --faktura {faktura_id}"
     powod = f"{type(blad).__name__}: {blad}"
     with transakcja(conn):
         dziennik.zapisz(
@@ -250,14 +254,15 @@ def nie_dokonczono_po_wysylce(
             encja="faktura_sprzedazy",
             dane_przed={"faktura_id": faktura_id},
             dane_po={"powod": powod, "nr_ksef": nr_ksef},
+            encja_id=faktura_id,
         )
     return (
         f"Faktura {numer}"
         + (f" (numer KSeF {nr_ksef})" if nr_ksef else "")
         + f" JEST w KSeF, ale program nie dokończył zapisu po wysyłce: {powod}\n"
         "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
-        f"CO ZROBIĆ: `faktury dokoncz-ksiegowanie --faktura {faktura_id}` dopisze brakujący wpis KPiR, "
-        "rejestr VAT, PDF i eksport; sprawdza, czego brakuje."
+        f"CO ZROBIĆ: `{polecenie}` dopisze brakujące ogniwa (wpis KPiR albo dekret, rejestr VAT, PDF, "
+        "eksport); sprawdza, czego brakuje."
     )
 
 
@@ -309,7 +314,7 @@ _WYMAGA_WPISU_KPIR_SQL = """
      AND COALESCE(kor.faktura_do_paragonu, 0) = 0)
 """
 
-_ZAPYTANIE_NIEZAKSIEGOWANE = f"""
+_SELECT_FAKTURY_Z_BRAKAMI = f"""
 SELECT
     f.id                AS faktura_id,
     f.numer             AS numer,
@@ -332,10 +337,18 @@ LEFT JOIN kpir_wpis AS k
        ON k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id
 LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
-WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
+"""
+
+_ZAPYTANIE_NIEZAKSIEGOWANE = (
+    _SELECT_FAKTURY_Z_BRAKAMI
+    + f"""WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
   AND ({_WYMAGA_WPISU_KPIR_SQL} OR r.id IS NULL)
 ORDER BY f.rok, f.nr_w_roku
 """
+)
+
+#: Ta sama faktura po id, BEZ filtra na braki: używa jej `faktura_do_domkniecia_po_zatwierdzeniu`.
+_ZAPYTANIE_FAKTURA_PO_ID = _SELECT_FAKTURY_Z_BRAKAMI + "WHERE f.id = ?\n"
 
 
 def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
@@ -366,7 +379,12 @@ def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Faktura
         wiersze = conn.execute(_ZAPYTANIE_NIEZAKSIEGOWANE).fetchall()
     finally:
         conn.row_factory = poprzednie_row_factory
+    return _faktury_z_wierszy(cfg, conn, wiersze)
 
+
+def _faktury_z_wierszy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, wiersze: list[sqlite3.Row]
+) -> list[FakturaNiezaksiegowana]:
     wynik = []
     for w in wiersze:
         # `faktura_sprzedazy.data_wystawienia` jest NULLowalna (migracja 0004,
@@ -507,6 +525,11 @@ def dokoncz_ksiegowanie(
     with operacja(conn, kontekst):
         do_zrobienia = [f for f in niezaksiegowane(cfg, conn) if f.faktura_id == faktura_id]
         if not do_zrobienia:
+            # Księgi są pełne, ale PDF po zatwierdzeniu nie powstał (błąd PDF-u albo eksportu): domknięcie to
+            # odtworzenie PDF-u i eksport, bez ponownego wpisu do KPiR i rejestru VAT.
+            pdf = faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id)
+            do_zrobienia = [pdf] if pdf is not None else []
+        if not do_zrobienia:
             raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonego księgowania. "
                 "Listę faktur do domknięcia pokazuje `faktury niezaksiegowane`.", kod="faktury.brak_niedokonczonego_ksiegowania")
@@ -607,6 +630,7 @@ def dokoncz_ksiegowanie(
                     "rejestr_vat_id": rejestr_vat_id,
                     "odmowa_kpir": odmowa_kpir is not None,
                 },
+                encja_id=faktura.faktura_id,
             )
 
         eksport = eksportuj_po_zmianie(cfg, conn, faktura.rok)
@@ -616,7 +640,7 @@ def dokoncz_ksiegowanie(
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
-            wizualizacja=odswiez_wizualizacje(cfg, conn, faktura_id),
+            wizualizacja=odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id),
             odmowa_kpir=odmowa_kpir,
         )
 
@@ -749,6 +773,64 @@ def odswiez_wizualizacje(
             ),
         )
     return OdswiezenieWizualizacji(sciezka=sciezka_pdf, zapisano=True)
+
+
+def odswiez_pdf_po_zatwierdzeniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
+) -> OdswiezenieWizualizacji:
+    """`odswiez_wizualizacje` dla domykania ksiąg: zapis jest już zatwierdzony, więc błąd PDF-u nie
+    cofa KPiR ani rejestru VAT. Wraca jako powód odmowy, tak jak `nie_dokonczono` przy wystawieniu."""
+    try:
+        return odswiez_wizualizacje(cfg, conn, faktura_id)
+    except Exception as blad:
+        return OdswiezenieWizualizacji(
+            powod_odmowy=f"PDF faktury nie powstał: {type(blad).__name__}: {blad}"
+        )
+
+
+def _zostalo_po_zatwierdzeniu(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy po zatwierdzonym zapisie zostało coś do domknięcia (PDF albo eksport), i nic tego jeszcze nie zamknęło.
+
+    Dowodem jest dziennik, nie stan plików: `nie_dokonczono` powstaje tylko przy błędzie po zatwierdzeniu, a
+    udane domknięcie zostawia wpis `faktura_dokonczenie_*` z tym samym `encja_id`. Dziennik jest append-only, więc
+    liczy się kolejność id."""
+    porazka = conn.execute(
+        "SELECT MAX(id) FROM dziennik_zdarzen WHERE encja = 'faktura_sprzedazy' AND encja_id = ? "
+        "AND operacja LIKE '%.nie_dokonczono'",
+        (faktura_id,),
+    ).fetchone()[0]
+    if porazka is None:
+        return False
+    domkniecie = conn.execute(
+        "SELECT MAX(id) FROM dziennik_zdarzen WHERE encja = 'faktura_sprzedazy' AND encja_id = ? "
+        "AND operacja IN ('faktura_dokonczenie_ksiegowania', 'faktura_dokonczenie_dekretacji')",
+        (faktura_id,),
+    ).fetchone()[0]
+    return domkniecie is None or domkniecie < porazka
+
+
+def faktura_do_domkniecia_po_zatwierdzeniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
+) -> FakturaNiezaksiegowana | None:
+    """Faktura, której KPiR i rejestr VAT są zapisane, a po zatwierdzeniu został błąd PDF-u albo eksportu.
+
+    Taki stan nie ma braków w `niezaksiegowane` (księgi są pełne), więc `dokoncz-ksiegowanie` musi go obsługiwać
+    osobno: odtworzy PDF i wykona eksport, bez ponownego wpisu. `None`, gdy nic nie zostało.
+
+    Flagi `brak_kpir` i `brak_rejestru_vat` są tu wymuszone na `False`: wołający wie, że faktury nie ma
+    w `niezaksiegowane` (spółka ma inne zapytanie o braki, więc jej flagi byłyby fałszywe)."""
+    if not _zostalo_po_zatwierdzeniu(conn, faktura_id):
+        return None
+    poprzednie_row_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(_ZAPYTANIE_FAKTURA_PO_ID, (faktura_id,)).fetchall()
+    finally:
+        conn.row_factory = poprzednie_row_factory
+    faktury = _faktury_z_wierszy(cfg, conn, wiersze)
+    if not faktury:
+        return None
+    return replace(faktury[0], brak_kpir=False, brak_rejestru_vat=False)
 
 
 @dataclass(frozen=True)
