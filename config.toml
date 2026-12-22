@@ -146,7 +146,8 @@ base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
 #    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py) oraz eksporty
 #    tekstowe z dane/eksport/ — nigdy plik otwarty przez program.
 # 2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem do celu (dane finansowe i osobowe).
-#    Transport: rclone. Szyfrowanie: remote rclone typu `crypt` nałożony na `sciezka` poniżej. Remote
+#    Transport: rclone. Szyfrowanie: `sciezka` celu to korzeń remote'u rclone typu `crypt` (ten sam,
+#    co `rclone_remote_crypt`); program odmawia każdej innej ścieżki. Remote
 #    nie jest tworzony automatycznie (hasło crypt nie przechodzi przez ten program) — patrz
 #    src/eliczydlo/core/README.md, sekcja "Konfiguracja crypt". Dopóki `rclone_remote_crypt` nie
 #    istnieje w `rclone listremotes`, core.backup.wyslij_do_celow odmawia wysyłki.

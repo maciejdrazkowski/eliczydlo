@@ -752,6 +752,23 @@ def test_deklarowany_przypadek_awarii_wchodzi_do_bazy_i_dziennika(conn, cfg):
     assert wpis is not None
     assert json.loads(wpis["dane_po"])["offline_przypadek"] == "niedostepnosc"
 
+def test_rok_serii_inny_niz_data_wystawienia_odmawia_przed_numerem(conn, cfg):
+    """Faktura z datą 4.01.2027 wystawiona z listy roku 2026 dostałaby numer FV/2026/N i poszłaby do KSeF
+    z datą 2027. Odmowa idzie przed rezerwacją numeru: w bazie nie ma ani szkicu, ani faktury."""
+    with pytest.raises(wystaw.FakturyError, match="innym roku") as blad:
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane_z_data(date(2027, 1, 4)),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            srodowisko="test",
+        )
+    assert blad.value.kod == "faktury.wystaw_faktury"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
 def test_przypadek_awarii_przy_trybie_online_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
     """--awaria przy trybie online jest sprzecznością: faktura online
     idzie do KSeF od razu i nie ma czego deklarować. Odmowa zamiast
@@ -849,8 +866,9 @@ def test_nieudane_logowanie_do_ksef_nie_zamyka_drogi_offline(conn, cfg, mock_kse
     wspolne = dict(
         zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", srodowisko="test", http=mock_ksef_client
     )
-    with pytest.raises(httpx.ConnectError):
+    with pytest.raises(KsefError) as blad:
         wystaw.wystaw(cfg, conn, tryb="online", **wspolne)
+    assert blad.value.kod == "ksef.logowanie_bez_lacza"
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
 
     wynik = wystaw.wystaw(cfg, conn, tryb="offline", offline_przypadek="niedostepnosc", **wspolne)
@@ -881,7 +899,8 @@ def test_zwykla_faktura_nie_zastepuje_odrzuconej_korekty(conn, cfg, mock_ksef_cl
         cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
         srodowisko="test", http=mock_ksef_client,
     )
-    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona', seria = 'FK', numer = 'FK/2026/1'")
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona', seria = 'FK', numer = 'FK/2026/1', "
+        "koryguje_fakture_id = id, typ_korekty = 1")
     conn.commit()
     with pytest.raises(FakturyError) as blad:
         wystaw.wystaw(

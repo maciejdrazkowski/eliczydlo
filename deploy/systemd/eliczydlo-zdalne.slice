@@ -5,6 +5,8 @@ Description=Księgowość - wywołania okna przez ssh (eliczydlo zdalnie), wspó
 # Ten slice ogranicza ich SUMĘ, żeby kilka równoległych wywołań (także od kogoś, kto przejął klucz okna)
 # nie zabrało pamięci, procesów i dysku stronie, workerowi i timerom.
 # Wrapper /usr/local/bin/eliczydlo wkłada tu jednostki poleceniem `zdalnie` przez -p Slice=.
+# Wagi CPUWeight i IOWeight tego slice'a działają tylko wobec rodzeństwa, a rodzicem jest `eliczydlo.slice`
+# (jego waga obniża całą gałąź wobec `system.slice`, w którym są strona i worker).
 [Slice]
 MemoryMax=1G
 MemorySwapMax=0

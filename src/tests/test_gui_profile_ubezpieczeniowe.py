@@ -21,6 +21,7 @@ pytestmark = pytest.mark.gui
 from datetime import date
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
@@ -877,3 +878,46 @@ def test_dialog_ulgi_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monk
     dialog._obowiazuje_do._otwarty.setChecked(True)
     dialog._sprobuj_zaakceptowac()
     assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_dialog_okresu_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monkeypatch):
+    """Zatwierdzenie okresu bez ruszania dat nie zapisuje okresu jednodniowego od dziś do dziś:
+    dialog pyta o datę końca albo o „bez daty końca”."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    dialog = _OkresUbezpieczeniaDialog("Anna Testowa")
+    qtbot.addWidget(dialog)
+    dialog._kod_tytulu.setText("05 10 00")
+    dialog._lista_skladek.item(0).setCheckState(Qt.CheckState.Checked)
+
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "datę końca" in ostrzezenia[0]
+
+    dialog._obowiazuje_do._otwarty.setChecked(True)
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_dialog_okresu_z_podstawa_z_przecinkiem_zapisuje_okres(qtbot, watek_gotowy):
+    """Podpowiedź pola mówi „np. 5652,00”: kwota wpisana tak przechodzi z dialogu do zapisu
+    i trafia do bazy jako 5652.00."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = _zapisz_osobe_wprost(conn)
+    dialog = _OkresUbezpieczeniaDialog("Anna Testowa")
+    qtbot.addWidget(dialog)
+    dialog._podstawa_deklarowana.setText("5652,00")
+
+    id_okresu = polecenia.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
+        kod_tytulu="05 11 00", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None, zakres_skladek=("emerytalne", "zdrowotne"),
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=dialog.podstawa_deklarowana() or None,
+    )
+    zapisana = conn.execute(
+        "SELECT podstawa_deklarowana FROM okres_ubezpieczenia WHERE id = ?", (id_okresu,)
+    ).fetchone()[0]
+    assert zapisana == "5652.00"
+    conn.close()

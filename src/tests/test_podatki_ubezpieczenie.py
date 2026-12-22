@@ -87,6 +87,21 @@ def test_zakres_skladek_zwraca_dokladnie_zapisane(tmp_path, conn):
     assert set(okres.zakres_skladek) == {"zdrowotne", "emerytalne", "rentowe"}
 
 
+@pytest.mark.parametrize(
+    ("wejscie", "w_bazie"),
+    [("5652,00", "5652.00"), ("4 806,00", "4806.00"), ("5652,00 zł", "5652.00")],
+)
+def test_podstawa_deklarowana_z_przecinkiem_zapisuje_kwote_do_grosza(tmp_path, conn, wejscie, w_bazie):
+    """Przecinek jest separatorem dziesiętnym jak w reszcie kwot. Ręcznie: „5652,00” to 5652.00,
+    „4 806,00” (spacja tysięcy) to 4806.00, „5652,00 zł” to 5652.00. Bez poprawki każde z tych wejść
+    odmawiało, bo `Decimal` nie czyta przecinka."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, podstawa_deklarowana=wejscie)
+    assert conn.execute(
+        "SELECT podstawa_deklarowana FROM okres_ubezpieczenia WHERE id = ?", (oid,)
+    ).fetchone()[0] == w_bazie
+
+
 def test_okres_bez_zakresu_skladek_odmawia(tmp_path, conn):
     uid = _osoba(conn)
     with pytest.raises(NieprawidloweDaneError, match="przynajmniej jeden"):

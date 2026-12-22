@@ -300,6 +300,29 @@ def test_narastajaca_nadwyzka_przechodzi_do_kolejnego_okresu_jako_p39(conn, cfg,
     assert wynik_listopad.dane.p_53_nadwyzka_naliczonego == Decimal("2070.00")
 
 
+def test_p39_po_przejsciu_z_kwartalnej_na_miesieczna_czyta_p62_z_deklaracji_kwartalnej(conn, cfg, walidator):
+    # Deklaracja kwartalna za czerwiec niesie P_62 = 10 000 zł. Od lipca podatnik składa miesięczne (art. 99 ust. 4
+    # ustawy o VAT), więc za czerwiec nie ma wiersza V7M i P_39 bierze P_62 z JPK_V7K.
+    # Ręcznie: P_39 = 10 000 zł; sprzedaż 1 000 zł x 23 % = 230 zł to P_38; P_48 = 10 000 zł; P_51 = 0;
+    # P_53 = 10 000 − 230 = 9 770 zł, nadwyżka przechodzi dalej.
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES ('2026-06', 1, 'JPK_V7K_2026-06.xml', '10000.00')"
+    )
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", data="2026-07-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f_sprzedaz)
+
+    wynik = v7m.generuj(conn, cfg, "2026-07", data_wytworzenia=datetime(2026, 8, 20, 8, 0, 0))
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    assert wynik.dane.p_39_nadwyzka_z_poprzedniej == Decimal("10000.00")
+    assert wynik.dane.p_38_podatek_nalezny == Decimal("230")
+    assert wynik.dane.p_53_nadwyzka_naliczonego == Decimal("9770")
+    assert b"<P_39>10000</P_39>" in wynik.xml_bytes
+
+
 def test_zakup_z_ksef_daje_date_wplywu_bez_godziny_i_przechodzi_xsd(conn, cfg, walidator):
     # Faktura Dostawca 100200 (produkcja): 9,75 netto, 2,24 VAT, przyjęta w KSeF
     # 2026-11-04T06:57:34.088427+00:00. generator odmówił JPK za

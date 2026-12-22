@@ -10,15 +10,19 @@ from __future__ import annotations
 import shutil
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import maly_podatnik as podatki_maly
+from eliczydlo.podatki import pit36l_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -237,6 +241,32 @@ def test_zaliczka_kwartalna_platna_tylko_za_ostatni_miesiac_kwartalu(conn):
 def test_zaliczka_miesieczna_platna_za_kazdy_miesiac(conn):
     _profil(conn)
     assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04")
+
+
+def test_zaliczka_kwartalna_od_polowy_miesiaca_startu_czyta_profil_dnia_startu(conn):
+    # Profil kwartalny od 15.01.2026: 1.01 profilu nie ma, więc styczniowy dzień dałby zaliczkę miesięczną.
+    # Styczeń nie kończy kwartału, więc zaliczki za niego nie ma; marzec (koniec I kwartału) jest płatny.
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
+    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-01", od_dzialalnosci=date(2026, 1, 15))
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-03", od_dzialalnosci=date(2026, 1, 15))
+
+
+def test_wplata_zaliczki_od_polowy_miesiaca_startu_nie_jest_miesieczna(conn):
+    # Ta sama zasada w terminarzu i skrzynce: sposob z profilu dnia startu, nie z 1. dnia miesiąca.
+    _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
+    cfg = SimpleNamespace(data_rozpoczecia=date(2026, 1, 15))
+    profil = podatki_profil.na_dzien_albo_brak(conn, date(2026, 1, 15))
+    assert uslugi_skrzynka._wplata_za_okres(cfg, conn, "2026-01", profil) is None
+
+
+def test_sposob_zaliczek_roku_czyta_profil_dnia_startu(conn, monkeypatch):
+    # Start 15.03.2026 z kwartalnymi zaliczkami: 1.03 profilu nie ma. Dawny odczyt z 1. dnia dawał marzec
+    # miesięczny i kwiecień kwartalny, więc rok odmawiał. Od dnia startu rok ma jeden sposób: kwartalne.
+    monkeypatch.setattr(
+        kpir_zamkniecie_roku, "miesiace_roku", lambda _conn, _rok: ["2026-03", "2026-04"]
+    )
+    _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    assert pit36l_xml.sposob_zaliczek_roku(conn, 2026) == "kwartalne"
 
 
 # --- próg VAT: klucz zależy od cechy podatnika, nie od kwoty ------------------------------------
