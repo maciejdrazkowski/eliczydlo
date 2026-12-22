@@ -55,7 +55,7 @@ import dataclasses
 import json
 from collections.abc import Callable
 from datetime import date
-from typing import cast
+from typing import NamedTuple, cast
 
 import httpx
 from PySide6.QtCore import QDate, Qt, Signal
@@ -217,8 +217,14 @@ class _BannerWznowienia(powloka.Banner):
         return self.tresc()
 
 
-#: Zlecenie wysyłki zapamiętane przy potwierdzeniu: polecenie, argumenty pozycyjne i nazwane.
-_Zlecenie = tuple[Callable[..., object], tuple[object, ...], dict[str, object]]
+class _Zlecenie(NamedTuple):
+    """Zlecenie wysyłki zapamiętane przy potwierdzeniu. `opis` to wpis do dziennika w `wyslij`
+    i nie idzie do polecenia; `kwargs` to argumenty nazwane polecenia."""
+
+    polecenie: Callable[..., object]
+    args: tuple[object, ...]
+    opis: str
+    kwargs: dict[str, object]
 
 
 class KreatorFakturyDialog(QDialog):
@@ -974,9 +980,10 @@ class KreatorFakturyDialog(QDialog):
         if self._watek.tryb_zdalny:
             zlecenie = self._zlecenie_zdalne(nip, termin_platnosci)
         else:
-            zlecenie = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
-            if zlecenie is None:
+            zlecenie_lokalne = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
+            if zlecenie_lokalne is None:
                 return
+            zlecenie = zlecenie_lokalne
         self._ostatnia_wysylka = zlecenie
         self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
 
@@ -984,12 +991,18 @@ class KreatorFakturyDialog(QDialog):
         """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
-        assert self._ostatnia_wysylka is not None
-        polecenie, args, kwargs = self._ostatnia_wysylka
+        zlecenie = self._ostatnia_wysylka
+        assert zlecenie is not None
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
         self._ustaw_wysylke_w_toku(True)
         self._kontekst.wyslij(
-            self._watek, _POL_WYSTAW, polecenie, *args, potwierdzono_9a=potwierdzono_9a, **kwargs
+            self._watek,
+            _POL_WYSTAW,
+            zlecenie.polecenie,
+            *zlecenie.args,
+            opis=zlecenie.opis,
+            potwierdzono_9a=potwierdzono_9a,
+            **zlecenie.kwargs,
         )
 
     def _zlecenie_lokalne(
@@ -1001,11 +1014,11 @@ class KreatorFakturyDialog(QDialog):
         except BladFormularzaFakturyError as e:
             QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
             return None
-        return (
+        return _Zlecenie(
             polecenia.wystaw_fakture,
             (zbuduj_dane,),
+            f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
                 "tryb": self._tryb_wystawienia(),
                 "rok": self._rok,
                 "nabywca_nip": nip,
@@ -1135,11 +1148,11 @@ class KreatorFakturyDialog(QDialog):
         self._nierozstrzygniete = None
         self._przycisk_sprawdz_stan.setVisible(False)
         self._etykieta_siec.setText("")
-        return (
+        return _Zlecenie(
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
             (),
+            f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
                 "rok": self._rok,
                 "nabywca_nip": nip,
                 "srodowisko": self._stan.ksef_srodowisko,
