@@ -149,8 +149,9 @@ def test_rezerwa_wplata_bez_faktury_ma_vat_nieznana_i_zatiera_razem(tmp_path, co
 
 
 def test_rezerwa_brak_profilu_to_nieznana_nie_gadanie_liniowego(tmp_path, conn):
-    """Brak profilu: silnik ma fallback „liniowy", ale rezerwa ma odpowiadać
-    „nieznana" z powodem — VAT z faktury nadal jest policzony."""
+    """Brak profilu: silnik nie liczy zaliczki żadną formą zastępczą (`deklaracja.wylicz_narastajaco`
+    podnosi `podatki.brak_profilu`), więc rezerwa ma odpowiadać „nieznana" z powodem.
+    VAT z faktury nadal jest policzony."""
     cfg = _cfg(tmp_path)
     zaksieguj_marzec(conn)
     wplata_klienta(conn, faktura_id=1)
@@ -261,6 +262,78 @@ def test_zestawienie_2026_do_marca_liczby_recznie(tmp_path, conn):
     assert zdrowotna.roznica_tekst == "brakuje 1180,04 zł"
     assert cit.nalezne.status == "nie_dotyczy"
     assert cit.roznica_tekst == "nie dotyczy"
+
+
+def _cfg_jdg_od_startu(tmp_path, od: date) -> Konfiguracja:
+    """JDG z `data_rozpoczecia` w dowolnym dniu (domyślny `_cfg` zaczyna 1.01.2026)."""
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": od},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_zestawienie_bez_profilu_pit_i_skladka_nieznana_z_miesiacem(tmp_path, conn):
+    """JDG bez profilu: zestawienie roku nie może przerwać się wyjątkiem `podatki.brak_profilu`
+    (ten kod nie należy do `_KODY_NIEZNANEJ`), tylko odpowiedzieć „nieznana" z powodem. Pierwszy
+    miesiąc liczenia to 2026-01 (działalność od 1.01.2026), więc powód mówi, który miesiąc odmówił."""
+    cfg = _cfg(tmp_path)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    _vat, pit, zdrowotna, _cit = dane.wiersze
+    assert pit.nalezne.status == "nieznana"
+    assert "profil podatkowy" in pit.nalezne.powod
+    assert "(przy liczeniu miesiąca 2026-01)" in pit.nalezne.powod
+    assert zdrowotna.nalezne.status == "nieznana"
+    assert "profil podatkowy" in zdrowotna.nalezne.powod
+    assert "(przy liczeniu miesiąca 2026-01)" in zdrowotna.nalezne.powod
+
+
+def test_zestawienie_sumuje_vat_od_stycznia_do_biezacego_miesiaca(tmp_path, conn):
+    """Należny VAT zestawienia to suma P_51 miesięcy od stycznia do `do_m`, a nie sam miesiąc `do_m`.
+    Ręcznie: faktura lutowa 230,00 zł (netto 1000 zł, VAT 23%) i marcowa 230,00 zł, razem 460,00 zł
+    na 25.03. Kwietniowa faktura 230,00 zł jest po dacie zestawienia i nie wchodzi do sumy."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)  # faktura FV/2026/1 z 10.03, VAT 230,00 zł
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/2", data="2026-02-10", nr_w_roku=2)
+    )
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/3", data="2026-04-10", nr_w_roku=3)
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.do_miesiaca == "2026-03"
+    assert dane.wiersze[0].nalezne.kwota == Decimal("460.00")
+
+
+def test_zestawienie_jdg_od_srodka_roku_liczy_vat_od_miesiaca_startu(tmp_path, conn):
+    """JDG startuje 1.07.2026. Sprzedaż 10.07 i 10.09, każda z VAT 230,00 zł, razem 460,00 zł na 25.09.
+    Ręcznie: 230,00 + 230,00 = 460,00 zł. Miesiąc startu (lipiec) musi wejść do sumy, bo bez niego
+    wyszłoby 230,00 zł. Miesiące przed startem nie mają VAT-u i nie są odmową."""
+    cfg = _cfg_jdg_od_startu(tmp_path, date(2026, 7, 1))
+    zapisz_profil(conn)
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-07-10", nr_w_roku=1)
+    )
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/2", data="2026-09-10", nr_w_roku=2)
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 9, 25))
+
+    assert dane.do_miesiaca == "2026-09"
+    assert dane.wiersze[0].nalezne.kwota == Decimal("460.00")
 
 
 def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
