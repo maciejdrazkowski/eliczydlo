@@ -1589,11 +1589,11 @@ def test_odczyt_nieobecnosci_dra_za_miesiac_wyplaty_z_listy(tmp_path, conn, kont
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
     nieobecnosc_id = _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id).id
 
-    wpisy = uslugi_place.nieobecnosci_miesiaca_dra(conn, "2026-12")
+    wpisy = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
     assert [(w.zrodlo, w.id, w.kod, w.usuwalny, w.powod) for w in wpisy] == [
         ("lista", nieobecnosc_id, "331", True, "")
     ]
-    assert uslugi_place.nieobecnosci_miesiaca_dra(conn, "2026-11") == ()
+    assert uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11") == ()
 
 
 def test_nieobecnosc_tylko_dla_umowy_o_prace(tmp_path, conn, kontekst):

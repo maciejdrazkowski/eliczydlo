@@ -387,7 +387,7 @@ def zasilek_zus_platnika(
     nie_wykorzystano_urlopu_rodzicielskiego: str = Form(""),
     wyrownanie_do_100: str = Form(""),
 ) -> Response:
-    """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
+    """Zasiłek do ZUSRSA za miesiąc choroby (zasiłek płatnika: za miesiąc należności): ta sama usługa co `place zasilek-zus dodaj`
     i okno. Kod domyślnie 313; pola 312, wariant 311/319 i przypadek art. 31 idą z formularza. Napisy idą
     prosto do usługi; odmowa wraca jako komunikat."""
     okres_formularza(okres)
@@ -425,7 +425,16 @@ def zasilek_zus_platnika(
                 wyrownanie_do_100=_tak_nie_albo_brak(wyrownanie_do_100),
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
-            return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
+            # DRA za ten miesiąc może być już złożona: wtedy wpis mówi, co skorygować.
+            miesiac = miesiac_naleznosci.strip()
+            korekty = [
+                wpis.korekta
+                for wpis in polecenia.nieobecnosci_miesiaca_dra(
+                    kon.cfg, kon.conn, miesiac, kontekst=kon.kontekst("DRA i RCA płatnika: nieobecności")
+                )
+                if wpis.zrodlo == "zus" and wpis.id == id_zasilku and wpis.korekta
+            ]
+            return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za {miesiac}." + "".join(f" KOREKTA: {k}" for k in korekty)}
 
         # Odmowa przed zapisem zwalnia token, więc poprawione pole wysłane tym samym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(

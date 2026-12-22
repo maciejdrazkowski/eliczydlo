@@ -221,6 +221,14 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
+def _okresy_rsa(xml) -> list[tuple[str, str, str, str]]:
+    """Wiersze ZUSRSA pliku: PESEL, kod świadczenia, od, do."""
+    return [
+        (_pole(b, "k:A/k:p4"), _pole(b, "k:B/k:p2"), _pole(b, "k:B/k:p3"), _pole(b, "k:B/k:p4"))
+        for b in xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
+    ]
+
+
 def _pole(wezel, sciezka: str) -> str:
     znalezione = wezel.xpath(sciezka, namespaces=NS)
     assert len(znalezione) == 1, sciezka
@@ -430,51 +438,19 @@ def test_dzielo_na_liscie_bez_nikogo_zgloszonego_odmawia_brakiem_osob(tmp_path, 
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
-def test_dzielo_bez_tytulu_na_liscie_odmawia_dra_z_komunikatem(tmp_path, conn, kontekst):
-    # Jedyna zgłoszona osoba jest cały grudzień na zasiłku ZUS, więc zerowego bloku nie ma, a lista niesie samo dzieło.
-    # Komunikat mówi prawdę: lista ma pozycje, ale tylko bez tytułu. Odmowa przed zapisem pliku.
+def test_dzielo_na_liscie_a_jedyna_osoba_caly_grudzien_na_zasilku_daje_dra_z_samym_rsa(tmp_path, conn, kontekst):
+    # Anna jest cały grudzień na zasiłku ZUS, więc zerowego bloku nie ma, a jej przerwę niesie RSA tej samej DRA.
+    # Lista z samym dziełem niczego nie wnosi: nikogo w RCA, sumy 0,00.
     cfg = _cfg(tmp_path)
     _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst, pracownica_na_zasilku=True)
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-    assert blad.value.kod == "zus.dra_rca_bez_tytulu"
-    assert (
-        "Zatwierdzone listy z wypłatą w 2026-12 mają tylko wypłaty bez tytułu do ubezpieczeń"
-        in str(blad.value)
-    )
-    assert "umowa o dzieło: art. 6 ust. 1," in str(blad.value)
-    assert "ustawy o systemie ubezpieczeń społecznych" in str(blad.value)
-    assert "DRA z tych list nie powstaje." in str(blad.value)
-    assert "nie ma żadnej pozycji" not in str(blad.value)
-    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
-
-def test_cli_dzielo_bez_tytulu_odmawia_tym_samym_zdaniem(tmp_path, capsys):
-    wynik = inicjacja.zaloz_podmiot(
-        tmp_path / "spolka",
-        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY),
-        nip=NIP_TESTOWY,
-        nazwa="Testowa spółka dzieła",
-        data_rozpoczecia=date(2026, 1, 1),
-        forma_prawna="sp_zoo",
-    )
-    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
-    conn = db.polacz(wynik.sciezka_bazy)
-    _dzielo_bez_tytulu_na_liscie(
-        cfg, conn, kontekst_testowy("lista płac", nip=NIP_TESTOWY), pracownica_na_zasilku=True
-    )
-    conn.close()
-
-    kod = main(["--config", str(wynik.plik_config), "zus", "dra-rca-kedu", "--okres", "2026-12"])
-
-    wyjscie = capsys.readouterr().out
-    assert kod == 1
-    assert (
-        "BŁĄD: Zatwierdzone listy z wypłatą w 2026-12 mają tylko wypłaty bez tytułu do ubezpieczeń"
-        in wyjscie
-    )
-    assert "Plik DRA płatnika NIE powstał." in wyjscie
+    assert wynik.liczba_osob == 0
+    assert wynik.do_zaplaty == Decimal("0")
+    xml = etree.fromstring(wynik.xml)
+    assert xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS) == []
+    assert _okresy_rsa(xml) == [(PESEL_PRACOWNIK, "313", "2026-12-01", "2026-12-31")]
 
 
 def test_cli_potwierdzenie_braku_wyplat_odmawia_dla_spolki(tmp_path, capsys):
@@ -532,13 +508,13 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
 @pytest.mark.parametrize(
     "umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa, zerowy_blok",
     [
-        # Zasiłek przez cały listopad, umowa trwa: Jan nie ma pozycji na liście, listopad niesie RSA, a grudzień,
+        # Zasiłek przez cały listopad, umowa trwa: Jan nie ma pozycji na liście, listopad niesie RSA za listopad, a grudzień,
         # w którym podlega ubezpieczeniom bez wypłaty, zerowy blok RCA.
         ("2026-01-01", "2026-11-01", "2026-11-30", None, False, True),
         # Zasiłek do 15.11, a 16.–30.11 bez pozycji i bez zasiłku: luka, DRA odmawia.
         ("2026-01-01", "2026-11-01", "2026-11-15", None, True, False),
         # Umowa kończy się 20.11; zasiłek do 20.11 pokrywa cały jej czas w listopadzie. W grudniu umowy nie ma,
-        # więc Jan jest tylko w RSA.
+        # więc Jana w DRA za grudzień nie ma wcale.
         ("2026-01-01", "2026-11-01", "2026-11-20", "2026-11-20", False, False),
         # Umowa do 20.11, zasiłek do 19.11: 20.11 to luka mimo końca umowy.
         ("2026-01-01", "2026-11-01", "2026-11-19", "2026-11-20", True, False),
@@ -548,7 +524,7 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
         ("2026-11-16", "2026-11-16", "2026-11-29", None, True, False),
     ],
 )
-def test_pracownik_caly_listopad_na_zasilku_ma_rsa_a_za_grudzien_z_umowa_zerowy_blok(
+def test_pracownik_caly_listopad_na_zasilku_ma_w_dra_za_grudzien_tylko_zerowy_blok(
     tmp_path, conn, kontekst, umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa, zerowy_blok
 ):
     # Stawki i sumy jak w `test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji`: Anna
@@ -556,9 +532,8 @@ def test_pracownik_caly_listopad_na_zasilku_ma_rsa_a_za_grudzien_z_umowa_zerowy_
     # IX.02 = 2517,37. Jan (umowa o pracę, kod 01 10 00, zasiłek ZUS 313 od 1.11.2026) nie
     # wchodzi do tych sum, bo nie ma wynagrodzenia z listy. Art. 61 ust. 2: na 30.11.2025 nikogo nie
     # było, a w pierwszym miesiącu zgłoszenia (2026-01) są co najwyżej dwie osoby, więc ≤ 20 i ZUS wypłaca.
-    # RSA za inny miesiąc niż DRA nie zastępuje RCA: gdy przerwa w RSA jest z listopada, a w grudniu osoba podlega
-    # ubezpieczeniom i nie ma wypłaty, płatnik składa za nią także zerowy RCA. Składek z niego nie ma, więc sumy
-    # są w obu przypadkach te same, a różni się tylko III.p1.
+    # Zasiłek z ZUS idzie do RSA za miesiąc choroby, więc DRA za grudzień listopadowej przerwy nie niesie. Gdy umowa trwa
+    # w grudniu bez wypłaty, płatnik składa zerowy RCA. Składek z niego nie ma, więc sumy są w obu przypadkach te same.
     cfg = _cfg(tmp_path)
     _anna_zatwierdzona(cfg, conn, kontekst)
     pesel_jana = _pesel_nr(1)
@@ -594,14 +569,7 @@ def test_pracownik_caly_listopad_na_zasilku_ma_rsa_a_za_grudzien_z_umowa_zerowy_
         jan_rca = _blok_rca(xml, pesel_jana)
         assert _pole(jan_rca, "k:B/k:p29") == "0.00"
         assert jan_rca.xpath("k:C", namespaces=NS) == []
-    bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
-    assert len(bloki_rsa) == 1
-    blok = bloki_rsa[0]
-    assert _pole(blok, "k:A/k:p4") == pesel_jana
-    assert _pole(blok, "k:B/k:p1/k:p1") == "0110"
-    assert _pole(blok, "k:B/k:p2") == "313"
-    assert _pole(blok, "k:B/k:p3") == zasilek_od
-    assert _pole(blok, "k:B/k:p4") == zasilek_do
+    assert _okresy_rsa(xml) == []
 
 
 @pytest.mark.parametrize(
@@ -627,6 +595,7 @@ def test_zasilek_za_miesiac_dra_zdejmuje_zerowy_blok_tylko_gdy_pokrywa_caly_mies
     assert wynik.liczba_osob == osob
     assert wynik.osob_bez_wyplaty == osob - 1
     assert wynik.skladki_spoleczne == Decimal("1898.40")  # tylko Anna, 6000 zł
+    assert _okresy_rsa(etree.fromstring(wynik.xml)) == [(_pesel_nr(1), "313", "2026-12-01", zasilek_do)]
 
 
 def test_kolejne_umowy_jednej_osoby_bez_wyplaty_to_jeden_zerowy_blok(tmp_path, conn, kontekst):
@@ -1518,14 +1487,19 @@ def _liczba_zasilkow(conn) -> int:
 def test_zasilek_zus_313_w_zusrsa_bez_dni_i_kwoty(tmp_path, conn, kontekst):
     # Jedna osoba (Anna) od 1 stycznia 2026. Na 30 listopada 2025 nikogo nie zgłoszono, więc liczy
     # się pierwszy miesiąc zgłoszenia, styczeń 2026, z jedną osobą (art. 61 ust. 2 zdanie drugie).
-    # 1 nie przekracza 20, więc ZUS wypłaca. Zasiłek za listopad 2026-11-02..04 idzie w ZUSRSA
+    # 1 nie przekracza 20, więc ZUS wypłaca. Zasiłek 2026-12-02..04 idzie w ZUSRSA za grudzień
     # kodem 313 i okresem.
     # III.B p5 (dni) i p6 (kwota) są opcjonalne w XSD (kedu_5_7.xsd, t_DDORSA_B), więc
-    # ich nie ma w bloku. Plik DRA za grudzień (okres wypłaty) niesie listopadową listę.
+    # ich nie ma w bloku. Plik DRA za grudzień niesie listopadową listę i grudniową przerwę.
     cfg = _cfg(tmp_path)
     _anna_zatwierdzona(cfg, conn, kontekst)
     umowa_id = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
-    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id))
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(
+            umowa_id, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-02", okres_do_tekst="2026-12-04"
+        ),
+    )
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
@@ -1536,8 +1510,8 @@ def test_zasilek_zus_313_w_zusrsa_bez_dni_i_kwoty(tmp_path, conn, kontekst):
     assert _pole(blok, "k:A/k:p4") == PESEL_PRACOWNIK
     assert _pole(blok, "k:B/k:p1/k:p1") == "0110"
     assert _pole(blok, "k:B/k:p2") == "313"
-    assert _pole(blok, "k:B/k:p3") == "2026-11-02"
-    assert _pole(blok, "k:B/k:p4") == "2026-11-04"
+    assert _pole(blok, "k:B/k:p3") == "2026-12-02"
+    assert _pole(blok, "k:B/k:p4") == "2026-12-04"
     assert blok.xpath("k:B/k:p5", namespaces=NS) == []
     assert blok.xpath("k:B/k:p6", namespaces=NS) == []
 
@@ -1693,16 +1667,16 @@ def _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst) -> int:
     """Jak `_jan_caly_listopad_na_zasilku`, plus cały grudzień 2026 na zasiłku (zasiłek za grudzień, miesiąc
     należności 2026-12). Od `eba68896e` DRA za grudzień bez zatwierdzonej listy wymaga, żeby umowa z obowiązkiem
     w miesiącu DRA też była cały czas na zasiłku, bo inaczej program nie wie, czy płaca za grudzień nie wypadła
-    w grudniu. Zwraca id zasiłku za listopad (ten, który DRA za grudzień niesie w ZUSRSA)."""
+    w grudniu. Zwraca id zasiłku za grudzień (ten, który DRA za grudzień niesie w ZUSRSA)."""
     _stopa(cfg, conn, kontekst)
     jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
-    zasilek_listopadowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
         kontekst=kontekst,
         **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"),
     )
-    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+    return uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
         kontekst=kontekst,
@@ -1710,13 +1684,13 @@ def _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst) -> int:
             jan, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
         ),
     )
-    return zasilek_listopadowy
 
 
 def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path, conn, kontekst):
     # Ręcznie: zasiłek płaci ZUS, więc płatnik nie odprowadza składek od tej osoby. IV.37, VI.07,
     # VII.03 i IX.02 są zerami. Jan nie ma pozycji na liście, więc nie wchodzi do RCA (ani z zerem,
-    # ani wcale); zasiłek 313 za listopad niesie ZUSRSA. DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
+    # ani wcale); ZUSRSA niesie tylko zasiłek 313 za grudzień, bo listopadowy należy do DRA za listopad.
+    # DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
     cfg = _cfg(tmp_path)
     _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
 
@@ -1738,8 +1712,8 @@ def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path,
     # Bez RCA numer dokumentu RSA to kolejny po ZUSDRA, bez dziury (2, nie 3).
     assert xml.xpath("/k:KEDU/k:ZUSRSA", namespaces=NS)[0].get("id_dokumentu") == "2"
     assert _pole(bloki_rsa[0], "k:B/k:p2") == "313"
-    assert _pole(bloki_rsa[0], "k:B/k:p3") == "2026-11-01"
-    assert _pole(bloki_rsa[0], "k:B/k:p4") == "2026-11-30"
+    assert _pole(bloki_rsa[0], "k:B/k:p3") == "2026-12-01"
+    assert _pole(bloki_rsa[0], "k:B/k:p4") == "2026-12-31"
 
 
 def test_wszyscy_na_zasilku_z_luka_w_miesiacu_odmawia_bez_pliku(tmp_path, conn, kontekst):
@@ -1780,7 +1754,7 @@ def test_usuniecie_zasilku_przed_zlozeniem_dra_oznacza_plik_nieaktualny(tmp_path
 
     uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
 
-    # Zostaje zasiłek za grudzień (miesiąc należności 2026-12), tylko listopadowy znika.
+    # Zostaje zasiłek za listopad, tylko grudniowy znika.
     assert _liczba_zasilkow(conn) == 1
     assert not wynik.sciezka.exists()
     assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
@@ -1807,9 +1781,9 @@ def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, ko
     assert wynik.sciezka.exists()
 
 
-def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path, conn, kontekst):
-    # Plik DRA za grudzień niesie zasiłek Jana z listopada. Dopisanie zasiłku Anny za listopad zmienia treść tej DRA
-    # (ZUSRSA ma nową pozycję), więc plik na dysku dostaje nazwę `.nieaktualny`, jak przy usunięciu.
+def test_dodanie_zasilku_oznacza_nieaktualny_tylko_plik_za_miesiac_choroby(tmp_path, conn, kontekst):
+    # Plik DRA za grudzień niesie grudniowy zasiłek Jana. Zasiłek Anny za listopad jego treści nie zmienia, więc plik
+    # zostaje. Jej zasiłek za grudzień zmienia (nowa pozycja ZUSRSA), więc plik dostaje nazwę `.nieaktualny`.
     cfg = _cfg(tmp_path)
     _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
@@ -1818,38 +1792,115 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
     )
+    assert wynik.sciezka.exists()
 
-    assert _liczba_zasilkow(conn) == 3
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(anna, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"),
+    )
+    assert _liczba_zasilkow(conn) == 4
     assert not wynik.sciezka.exists()
     assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
 
-def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kontekst):
-    # DRA za grudzień złożona 15.01.2027 niesie zasiłek Jana za listopad i pozycję Anny z listy listopada (wypłata
-    # 10.12.2026). Nowy zasiłek Anny za listopad nie trafi do niej po cichu: odmowa z kodem `place.zasilek`, bez wiersza
-    # i z plikiem złożonej DRA bez zmian. Anna musi być na liście albo cała na zasiłku, inaczej DRA się nie złoży
-    # (`_sprawdz_umowy_bez_pozycji`); lista z wypłatą w grudniu daje DRA za grudzień zatwierdzoną listę.
-    cfg = _cfg(tmp_path)
-    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
-    anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "5000.00")])
-    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+def _zloz_dra(cfg, conn, kontekst, okres: str, zlozono: str, sha256: str) -> None:
     polecenia.odnotuj_zlozenie_dra_rca_kedu(
-        cfg,
-        conn,
-        "2026-12",
-        kontekst=kontekst,
-        zlozono="2027-01-15",
-        identyfikator=None,
-        oczekiwany_sha256=wynik.sha256,
+        cfg, conn, okres, kontekst=kontekst, zlozono=zlozono, identyfikator=None, oczekiwany_sha256=sha256,
     )
-    with pytest.raises(NieprawidloweDaneError, match="jest już złożona") as blad:
+
+
+def test_zasilek_na_przelomie_miesiecy_idzie_do_dra_kazdego_miesiaca(tmp_path, conn, kontekst):
+    # Anna choruje od 16.11 do 10.12. Każdy miesiąc ma własny wpis, a DRA niesie tylko swoją część.
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    anna = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+    for miesiac, od, do in (("2026-11", "2026-11-16", "2026-11-30"), ("2026-12", "2026-12-01", "2026-12-10")):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
-            cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
+            cfg, conn, kontekst=kontekst,
+            **_zasilek(anna, miesiac_naleznosci=miesiac, okres_od_tekst=od, okres_do_tekst=do),
         )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert _okresy_rsa(etree.fromstring(wynik.xml)) == [(PESEL_PRACOWNIK, "313", "2026-12-01", "2026-12-10")]
+    assert wynik.liczba_osob == 1  # ma wypłatę za listopad, więc zerowego bloku nie dostaje
+    assert wynik.korekty_rsa == ()  # DRA za listopad nie jest złożona, więc nie ma czego korygować
+    listopad = [r for r in uslugi_zus._nieobecnosci_zus_rsa(conn, "2026-11", ("2026-10",))]
+    assert [(r.okres_od, r.okres_do) for r in listopad] == [(date(2026, 11, 16), date(2026, 11, 30))]
+
+
+def test_zasilek_po_zlozeniu_dra_za_miesiac_choroby_zapisuje_sie_i_wskazuje_korekte(tmp_path, conn, kontekst):
+    # DRA za listopad złożona bez zasiłku Jana: tak wygląda i zasiłek dopisany po złożeniu, i DRA z dawnego układu, w którym
+    # zasiłek szedł do grudnia. Zasiłek się zapisuje, a program nazywa osobę, okres i DRA do korekty.
+    # Złożony plik zostaje bez zmian, a DRA za grudzień listopadowego zasiłku nie bierze, tylko o nim mówi.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-11-01")
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-11", kontekst=kontekst)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    _zloz_dra(cfg, conn, kontekst, "2026-11", "2027-01-15", listopad.sha256)
+
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
+    )
+
+    assert listopad.sciezka.read_bytes() == listopad.xml
+    (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
+    assert "Jan Zasilkowy, zasiłek z ZUS (kod 313) od 2026-11-01 do 2026-11-30" in wpis.korekta
+    assert "Skoryguj w ePłatniku DRA i RSA za 2026-11" in wpis.korekta
+    assert _pesel_nr(1) not in wpis.korekta
+    assert wpis.usuwalny  # złożony plik go nie niesie
+
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    grudzien = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert _okresy_rsa(etree.fromstring(grudzien.xml)) == []
+    assert grudzien.korekty_rsa == (wpis.korekta,)
+    assert f"UWAGA, KOREKTA: {wpis.korekta}" in uslugi_zus.opis_wyniku_platnika(grudzien)
+
+    # Ponowna budowa DRA za listopad daje inne bajty niż złożone: odmowa z tym samym zdaniem o korekcie.
+    with pytest.raises(NieprawidloweDaneError, match="jest już złożona") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    assert wpis.korekta in str(blad.value)
+
+
+def test_zlozona_dra_w_starym_ukladzie_jest_rozpoznana_po_tresci_pliku(tmp_path, conn, kontekst):
+    # W dawnym układzie zasiłek z listopada szedł do RSA za grudzień. Taki plik powstaje tu z pliku z zasiłkiem 2-4.12,
+    # w którym daty przerwy zamieniono na 2-4.11. Program ma powiedzieć, że grudzień trzeba skorygować, a do niezłożonej
+    # DRA za listopad wpisze zasiłek sam. Zasiłku nie wolno usunąć, bo złożona DRA go niesie.
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    anna = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+    grudniowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(anna, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-02", okres_do_tekst="2026-12-04"),
+    )
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    stary = wynik.xml.replace(b"2026-12-02", b"2026-11-02").replace(b"2026-12-04", b"2026-11-04")
+    assert stary != wynik.xml
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=grudniowy)
+    listopadowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(anna))
+    wynik.sciezka.write_bytes(stary)
+    _zloz_dra(cfg, conn, kontekst, "2026-12", "2027-01-15", hashlib.sha256(stary).hexdigest())
+
+    (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert wpis.id == listopadowy
+    assert "Anna Testowa" in wpis.korekta
+    assert "Skoryguj w ePłatniku DRA i RSA za 2026-12: usuń stamtąd ten okres" in wpis.korekta
+    assert "DRA za 2026-11 nie jest złożona: program wpisze do niej ten zasiłek." in wpis.korekta
+    with pytest.raises(NieprawidloweDaneError, match="niesie zasiłek za 2026-11") as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=listopadowy)
     assert blad.value.kod == "place.zasilek"
-    assert _liczba_zasilkow(conn) == 1
-    assert wynik.sciezka.exists()
+    with pytest.raises(NieprawidloweDaneError, match="jest już złożona") as odmowa:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert wpis.korekta in str(odmowa.value)
+    assert wynik.sciezka.read_bytes() == stary
+
+    # Bez pliku złożonej DRA program nie zgaduje, co w niej było.
+    wynik.sciezka.unlink()
+    (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert "DRA za 2026-12 jest złożona, a programowi brakuje jej pliku" in wpis.korekta
+    with pytest.raises(NieprawidloweDaneError, match="pliku nie ma na dysku"):
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=listopadowy)
 
 
 # --- płatnik ponad 20: kwota z podstawy z 12 list, blok V i IX.02 w DRA -----------------------

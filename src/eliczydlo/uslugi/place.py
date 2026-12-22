@@ -3825,7 +3825,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             "zasiłku. Zasiłek z kwotą wpisuje się przed pozycją, bo jego kwota wchodzi do zaliczki PIT.",
             kod="place.nieobecnosci",
         )
-    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+    # Zasiłek z ZUS zapisuje się także po złożeniu DRA za jego miesiąc: nie zmienia jej sum, a bez wpisu następne DRA
+    # brałyby te dni za lukę. Co skorygować w złożonej DRA, mówi `uslugi.zus.korekta_rsa_zasilku`. Zasiłek płatnika
+    # zmienia sumy bloku V, więc po złożeniu odmawia.
+    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci) if platnik_wyplaca else None
     if okres_zlozony is not None:
         raise NieprawidloweDaneError(
             f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
@@ -3904,6 +3907,11 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             },
         )
     # Plik DRA z tym miesiącem na dysku nie zawiera już pełnych sum: oznaczamy go tak jak przy usunięciu zasiłku.
+    if not platnik_wyplaca:
+        nowy = place_zasilek_zus.odczytaj(conn, id_nowy)
+        assert nowy is not None
+        uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, nowy)
+        return id_nowy
     for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
@@ -4464,9 +4472,9 @@ def _nastepny_miesiac(okres: str) -> str:
 
 
 def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[str]:
-    """DRA, które niosą zasiłki za `miesiac` należności: wypłaty list o tym miesiącu należności
+    """DRA, które niosą zasiłki wypłacone przez płatnika i wyrównania za `miesiac` należności: wypłaty list o tym miesiącu należności
     oraz miesiąc następny, bo bez listy DRA za miesiąc wypłaty niesie zasiłki poprzedniego
-    (`uslugi.zus.miesiac_naleznosci_dla_dra`)."""
+    (`uslugi.zus.miesiac_naleznosci_dla_dra`). Zasiłku z ZUS to nie dotyczy: idzie do DRA za miesiąc choroby."""
     okresy = {
         _okres_wyplaty(lista.data_wyplaty)
         for lista in lista_plac.lista_list(conn)
@@ -4477,18 +4485,42 @@ def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[s
 
 
 def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
-    """Okres DRA, która niesie zasiłki za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
+    """Okres DRA, która niesie zasiłki płatnika albo wyrównanie za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
     for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac)):
         if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
             return okres
     return None
 
 
-def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
+def _powod_zlozonej_dra_z_zus(cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
+    """Powód, gdy zasiłek z ZUS stoi w RSA złożonej DRA: za miesiąc choroby albo, w dawnym układzie RSA, za
+    następny. Decyduje treść złożonego pliku. Bez pliku program nie wie, czy zasiłek w nim jest, więc też odmawia."""
+    for okres in (zasilek.miesiac_naleznosci, _nastepny_miesiac(zasilek.miesiac_naleznosci)):
+        niesie = uslugi_zus.zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres)
+        if niesie is None:
+            return (
+                f"DRA za {okres} jest już złożona (rejestr złożeń), a jej pliku nie ma na dysku, więc program nie "
+                "sprawdzi, czy niesie ten zasiłek. Złożona deklaracja zostaje bez zmian."
+            )
+        if niesie:
+            return (
+                f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+                f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+            )
+    return ""
+
+
+def _powod_usuniecia_zasilku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus
+) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
-    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu. Wyrównanie do 100 % na zasiłku
+    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej treść po złożeniu. Wyrównanie do 100 % na zasiłku
     (tym, który wyrównuje, albo wpisanym z wnioskiem) zdejmuje się tylko, gdy jego lista nie ma pozycji umowy."""
-    okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
+    if zasilek.kwota is None:
+        powod = _powod_zlozonej_dra_z_zus(cfg, conn, zasilek)
+        if powod:
+            return powod
+    okres = None if zasilek.kwota is None else _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
     if okres is not None:
         return (
             f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
@@ -4571,11 +4603,16 @@ class WpisNieobecnosci:
     opis: str
     usuwalny: bool
     powod: str
+    #: Co skorygować w złożonej DRA z powodu tego zasiłku (`uslugi.zus.korekta_rsa_zasilku`); jest też w `opis`.
+    korekta: str = ""
 
 
-def nieobecnosci_miesiaca_dra(conn: sqlite3.Connection, okres: str) -> tuple[WpisNieobecnosci, ...]:
-    """Nieobecności, które DRA płatnika za `okres` (miesiąc wypłaty) niesie: wpisy list z wypłatą
-    w `okres` oraz zasiłki ZUS za miesiąc należności z `uslugi.zus.miesiac_naleznosci_dla_dra`.
+def nieobecnosci_miesiaca_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[WpisNieobecnosci, ...]:
+    """Nieobecności, które DRA płatnika za `okres` niesie: wpisy list z wypłatą w `okres`, zasiłki płatnika za miesiąc
+    należności z `uslugi.zus.miesiac_naleznosci_dla_dra` i zasiłki z ZUS za `okres`. Zasiłek z ZUS za poprzedni miesiąc
+    jest tu tylko wtedy, gdy złożona DRA wymaga jego korekty; `opis` mówi, co skorygować.
     Odczyt dla panelu DRA i RCA w oknie i na stronie; usuwalność liczy ta sama reguła co usuwanie."""
     wpisy: list[WpisNieobecnosci] = []
     for lista in lista_plac.lista_list(conn):
@@ -4598,8 +4635,20 @@ def nieobecnosci_miesiaca_dra(conn: sqlite3.Connection, okres: str) -> tuple[Wpi
                 )
             )
     miesiac = uslugi_zus.miesiac_naleznosci_dla_dra(okres)
-    for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
-        powod = _powod_usuniecia_zasilku(conn, zasilek)
+    wpisy_zasilkow = [
+        (zasilek, f"zasiłek płatnika za należności {miesiac}", "")
+        for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac)
+        if zasilek.kwota is not None
+    ]
+    for zasilek in place_zasilek_zus.z_zus_do_miesiaca(conn, od=miesiac, do=okres):
+        korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
+        if zasilek.miesiac_naleznosci == okres:
+            opis = f"zasiłek ZUS za {okres}" + (f"; KOREKTA: {korekta}" if korekta else "")
+            wpisy_zasilkow.append((zasilek, opis, korekta))
+        elif korekta:
+            wpisy_zasilkow.append((zasilek, f"nie wchodzi do DRA za {okres}; KOREKTA: {korekta}", korekta))
+    for zasilek, opis, korekta in wpisy_zasilkow:
+        powod = _powod_usuniecia_zasilku(cfg, conn, zasilek)
         wpisy.append(
             WpisNieobecnosci(
                 zrodlo="zus",
@@ -4608,9 +4657,10 @@ def nieobecnosci_miesiaca_dra(conn: sqlite3.Connection, okres: str) -> tuple[Wpi
                 kod=zasilek.kod_swiadczenia,
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,
-                opis=f"zasiłek ZUS za należności {miesiac}",
+                opis=opis,
                 usuwalny=powod == "",
                 powod=powod,
+                korekta=korekta,
             )
         )
     for wniosek in place_zasilek_zus.wnioski_bez_wpisu_miesiaca(conn, miesiac):
@@ -5038,7 +5088,7 @@ def usun_nieobecnosc_zus_rsa(
         raise NieprawidloweDaneError(
             f"Nie ma zasiłku ZUS nr {nieobecnosc_id}.", kod="place.nieobecnosci"
         )
-    powod = _powod_usuniecia_zasilku(conn, zasilek)
+    powod = _powod_usuniecia_zasilku(cfg, conn, zasilek)
     if powod:
         raise NieprawidloweDaneError(powod, kod="place.zasilek")
     wniosek = place_zasilek_zus.wniosek_z_wpisu(conn, nieobecnosc_id)
@@ -5068,6 +5118,9 @@ def usun_nieobecnosc_zus_rsa(
             },
         )
     miesiace_dra = {zasilek.miesiac_naleznosci}
+    if zasilek.kwota is None:
+        uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek)
+        miesiace_dra = set()
     if wniosek is not None:
         miesiace_dra.add(wniosek.miesiac_naleznosci)
     okresy_dra: set[str] = set()

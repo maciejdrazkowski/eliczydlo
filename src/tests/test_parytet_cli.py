@@ -414,8 +414,8 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.rozliczenie", "wysylki_miesiaca"): (
         "krok wysyłek procesu miesięcznego; CLI daje `rozliczenie status`"
     ),
-    ("eliczydlo.uslugi.zus", "miesiac_naleznosci_dla_dra"): (
-        "podpowiedź miesiąca należności w formularzu zasiłku ZUS (okno i strona), bez własnego "
+    ("eliczydlo.uslugi.zus", "miesiac_zasilku_dla_dra"): (
+        "podpowiedź miesiąca choroby w formularzu zasiłku ZUS (okno i strona), bez własnego "
         "znaczenia; zapis zasiłku CLI (`place zasilek-zus dodaj --miesiac`) podaje miesiąc wprost"
     ),
     ("eliczydlo.uslugi.zus", "sciezka_pliku"): (

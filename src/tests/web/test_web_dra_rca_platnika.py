@@ -347,7 +347,7 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04", przyczyna_100="brak",
     )
     assert odp.status_code == 200, odp.text
-    assert "Dopisano zasiłek ZUS nr 2 za należności 2026-11." in tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 2 za 2026-11." in tekst_strony(odp)
     # Lista zasiłków na stronie odnawia się sama po zapisie.
     assert odp.headers.get("HX-Refresh") == "true"
 
@@ -437,7 +437,7 @@ def test_zasilek_zus_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawi
 
     poprawka = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres_do="2026-11-04", **pola)
     assert poprawka.status_code == 200, poprawka.text
-    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(poprawka)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-11." in tekst_strony(poprawka)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
@@ -456,7 +456,7 @@ def test_zasilek_zus_312_z_formularza_zapisuje_rodzaj_i_odmawia_bez_oswiadczenia
         kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie="nie",
     )
     assert odp.status_code == 200, odp.text
-    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-11." in tekst_strony(odp)
     assert wiersze(
         baza_ksiegowa, "SELECT kod_swiadczenia, rodzaj_opieki, wariant_wniosku FROM nieobecnosc_zus_rsa"
     ) == [("312", "dziecko_do_8", None)]
@@ -495,7 +495,7 @@ def test_zasilek_zus_312_pole_wieku_i_przypadek_art_31_z_formularza(klient, csrf
         kod_swiadczenia="312", rodzaj_opieki="chore_dziecko_do_14", inni_czlonkowie="tak",
         dziecko_do_2_lat="tak",
     )
-    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-11." in tekst_strony(odp)
     assert wiersze(
         baza_ksiegowa, "SELECT kod_swiadczenia, rodzaj_opieki, dziecko_do_2_lat FROM nieobecnosc_zus_rsa"
     ) == [("312", "chore_dziecko_do_14", 1)]
@@ -533,7 +533,7 @@ def test_zasilek_319_pola_art_31_z_formularza_bez_domyslnych(klient, csrf_sesji,
         dni_czesci_drugiego_rodzica="30", wymiar_pracy="0",
         nie_wykorzystano_urlopu_rodzicielskiego="nie",
     )
-    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-11." in tekst_strony(odp)
     assert wiersze(
         baza_ksiegowa,
         "SELECT kod_swiadczenia, dni_czesci_drugiego_rodzica, wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego "
@@ -759,7 +759,7 @@ def test_zasilek_zus_kwota_zasilku_bezrobotnego_z_formularza(klient, csrf_sesji,
     # Poprawka idzie tym samym tokenem: odmowa przed zapisem go zwolniła, więc wykonuje się od razu.
     odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", kwota_zasilku_bezrobotnego="350,00", **wspolne)
     assert odp.status_code == 200, odp.text
-    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-11." in tekst_strony(odp)
     assert wiersze(
         baza_ksiegowa,
         "SELECT kod_swiadczenia, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa",
@@ -798,13 +798,15 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     kontekst = kontekst_testowy("DRA: zasiłek do usunięcia")
     anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, umowa_id=anna, miesiac_naleznosci="2026-11",
-        kod_swiadczenia="313", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-04", przyczyna_100="brak",
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, umowa_id=anna, miesiac_naleznosci="2026-12",
+        kod_swiadczenia="313", okres_od_tekst="2026-12-02", okres_do_tekst="2026-12-04", przyczyna_100="brak",
     )
     baza_ksiegowa.commit()
 
+    # Zasiłek z ZUS idzie do RSA za miesiąc choroby, więc strona DRA za grudzień pokazuje grudniowy i ten miesiąc podpowiada.
     odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")
-    assert "zasiłek ZUS za należności 2026-11" in tekst_strony(odp)
+    assert "zasiłek ZUS za 2026-12" in tekst_strony(odp)
+    assert 'name="miesiac_naleznosci" value="2026-12"' in odp.text
 
     odp = _post(
         klient, csrf_sesji, "/dra-rca-platnika/nieobecnosc-zus/usun", token=TOKEN_2, okres=OKRES,

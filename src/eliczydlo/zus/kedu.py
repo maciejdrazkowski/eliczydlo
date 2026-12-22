@@ -379,6 +379,27 @@ def data_wypelnienia_z_xml(tresc: bytes) -> date | None:
         return None
 
 
+def wiersze_rsa_z_xml(tresc: bytes) -> frozenset[tuple[str, str, str, str]] | None:
+    """Wiersze ZUSRSA z pliku KEDU jako (PESEL, kod świadczenia, od, do), daty w postaci RRRR-MM-DD. Plik bez ZUSRSA
+    daje pusty zbiór, a treść, której nie da się odczytać jako DRA, `None`."""
+    try:
+        root = etree.fromstring(tresc)
+    except etree.XMLSyntaxError:
+        return None
+    ns = f"{{{PRZESTRZEN_NAZW}}}"
+    if root.find(f"{ns}ZUSDRA") is None:
+        return None
+    return frozenset(
+        (
+            blok.findtext(f"{ns}A/{ns}p4", ""),
+            blok.findtext(f"{ns}B/{ns}p2", ""),
+            blok.findtext(f"{ns}B/{ns}p3", ""),
+            blok.findtext(f"{ns}B/{ns}p4", ""),
+        )
+        for blok in root.findall(f"{ns}ZUSRSA/{ns}III")
+    )
+
+
 def zapisz_blok_cz2(
     dokument: etree._Element,
     cz2: DaneDraCz2,

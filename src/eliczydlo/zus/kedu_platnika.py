@@ -7,7 +7,7 @@ jeden raport ZUSRCA z blokiem III na każdą parę osoba + kod tytułu. Osoba, k
 czas pokrywa zasiłek ZUS, nie ma bloku RCA: jej okres niesie ZUSRSA. Bez żadnej osoby
 w RCA DRA ma zerowe sumy i tylko RSA; XSD (`t_KEDU`) wymaga jednego elementu z wyboru, a ZUSDRA go spełnia.
 Gdy są nieobecności z wynagrodzeniem za czas
-choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331), a zasiłki wypłacane przez ZUS (kod 313) bez dni i kwoty.
+choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331), a zasiłki wypłacane przez ZUS za miesiąc DRA bez dni i kwoty.
 Płatnikiem jest spółka (nazwa skrócona w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
 JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia. Gdy taki właściciel jest na Małym ZUS Plus
 w styczniu albo w pierwszym miesiącu tej formy, plik niesie też ZUSRCA2 (RCA cz. II) z jego przychodem, dochodem,

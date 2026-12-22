@@ -1402,7 +1402,7 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
     assert conn.execute(
         "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
     ).fetchall() == [("266.06", "2026-12")]
-    assert [(w.zrodlo, w.id, w.usuwalny) for w in uslugi_place.nieobecnosci_miesiaca_dra(conn, "2027-01")] == [
+    assert [(w.zrodlo, w.id, w.usuwalny) for w in uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01")] == [
         ("wniosek", wynik.id, True)
     ]
 
@@ -1412,7 +1412,7 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
     assert conn.execute(
         "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
     ).fetchall() == [(None, None)]
-    assert uslugi_place.nieobecnosci_miesiaca_dra(conn, "2027-01") == ()
+    assert uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01") == ()
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     wynik_dra = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
     assert wynik_dra.okres == "2027-01"
@@ -1430,7 +1430,7 @@ def test_cofniecie_wniosku_z_pozycja_na_liscie_odmawia_i_nic_nie_zmienia(tmp_pat
     assert blad.value.kod == "place.zasilek"
     assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
     assert conn.execute("SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchall() == [("266.06",)]
-    assert [w.usuwalny for w in uslugi_place.nieobecnosci_miesiaca_dra(conn, "2027-01")] == [False]
+    assert [w.usuwalny for w in uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01")] == [False]
 
 
 def test_wniosek_z_wpisem_311_cofa_sie_tylko_usunieciem_wpisu(tmp_path, conn, kontekst):
