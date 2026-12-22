@@ -166,15 +166,7 @@ wynik ze WSZYSTKICH stron trafia do jednego, sklejonego rezultatu.
 
 ### Wiele otwartych prób na jedną fakturę
 
-Przy normalnej pracy nie powinno się to zdarzyć — `ksef.proba.odmow_gdy_otwarta` blokuje drugą
-wysyłkę, dopóki pierwsza otwarta próba tej samej faktury nie zostanie zamknięta. Ale
-`otwarta_proba`/`odmow_gdy_otwarta` patrzą tylko na NAJNOWSZĄ nierozstrzygniętą próbę
-(`ORDER BY id DESC LIMIT 1`) — więc gdyby w bazie z jakiegoś powodu (ręczny SQL, stan sprzed
-naprawy błędu) istniały DWIE otwarte próby na tę samą fakturę, blokada nadal działa (zawsze
-znajdzie tę najnowszą), ale samo ROZSTRZYGANIE nie sprawdzało dotąd, czy próba, którą się właśnie
-zamyka, ma siostrzaną otwartą próbę — a to jest realna ścieżka do dwóch RÓŻNYCH numerów KSeF na tej
-samej fakturze: rozstrzygnięcie próby A zapisuje `nr_ksef=X`, rozstrzygnięcie próby B (dla tej samej
-faktury) nadpisywałoby go cicho numerem Y, gdyby akurat znalazło inny wynik.
+Baza nie dopuszcza dwóch otwartych prób na jedną fakturę: unikalny indeks z migracji 0025 (`WHERE zakonczono_ts IS NULL`) odrzuca drugą. Przy normalnej pracy druga próba nie powstaje, bo `ksef.proba.odmow_gdy_otwarta` blokuje wysyłkę, dopóki pierwsza otwarta próba tej samej faktury nie zostanie zamknięta. Druga próba może powstać dopiero po zamknięciu pierwszej (np. ręcznym SQL-em). Wtedy `rozstrzygnij` mogłoby zapisać numer KSeF inny niż już zapisany w fakturze: punkt 1 poniżej odmawia takiego zapisu.
 
 Dwie poprawki w `rozstrzygnij.py`, obie „program ma odmawiać, gdy nie wie, a nie zgadywać":
 
@@ -189,9 +181,7 @@ Dwie poprawki w `rozstrzygnij.py`, obie „program ma odmawiać, gdy nie wie, a 
    zgłosić. Teraz więcej niż jedno dopasowanie daje `nierozstrzygniete` z jawnym opisem obu numerów
    KSeF. Test: `test_wiele_dopasowan_w_ksef_daje_nierozstrzygniete`.
 
-Poza tymi dwiema poprawkami: rozstrzygnięcie jednej próby NIE dotyka próby siostrzanej — jeżeli
-próba A zostanie zamknięta jako „nie doszła" (nie zmienia statusu ani `nr_ksef` faktury), próba B
-zostaje nietknięta i nadal blokuje wysyłkę (`odmow_gdy_otwarta` zawsze znajdzie najnowszą otwartą).
+Poza tymi dwiema poprawkami: rozstrzygnięcie „nie doszła” nie zmienia statusu ani `nr_ksef` faktury. Zamyka próbę, a faktura wraca do wysyłki.
 Podwójne zaksięgowanie do KPIR nie grozi — `uslugi.ksef._uzupelnij_kolumne3` jest idempotentne
 (kolumna 3 raz wypełniona nie jest nadpisywana).
 
