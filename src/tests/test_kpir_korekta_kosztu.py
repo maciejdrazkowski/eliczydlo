@@ -828,6 +828,39 @@ def test_korekta_bledu_do_zamknietego_marca_obniza_koszt_roku_i_zaliczek_raz(
     ]
 
 
+def test_pieczec_zamknietego_roku_zostaje_zgodna_po_korekcie_z_nastepnego_roku(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Rok 2026 zamknięty z zakupem 1000 zł netto w 12.2026: dowód roku -1000 zł (0 - 1000 + 0). Potem w 05.2027 przychodzi
+    # korekta błędu -300 zł do faktury z 12.2026. Koszt roku 2026 to 1000 - 300 = 700 zł, dowód 2026 to -700 zł.
+    # Pieczęć 2026 z chwili zamknięcia zostaje zgodna z treścią księgi 2026, bo korekta siedzi w wpisie roku 2027.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    for miesiac_nr in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn_uslugi, f"2026-{miesiac_nr:02d}")
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+        conn_uslugi, rok=2026, data_spisu=date(2026, 12, 31), wartosc=ZERO, dzis=date(2027, 1, 5)
+    )
+    pieczec = kpir_zamkniecie_roku.zamknij_rok(conn_uslugi, 2026).suma_kontrolna
+    assert kpir_zamkniecie_roku.dochod_roczny(conn_uslugi, 2026) == Decimal("-1000.00")
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _korekta_z_xml(
+        conn_uslugi, tmp_path, nr_ksef="KOR-PO-ZAMK", korygowana="ZAK-PIER", netto="-300.00", data_nadania="2027-05-12"
+    )
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-05", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    assert kpir_zamkniecie_roku.suma_kosztow_rok(conn_uslugi, 2026) == Decimal("700.00")
+    assert kpir_zamkniecie_roku.dochod_roczny(conn_uslugi, 2026) == Decimal("-700.00")
+    assert f"sha256={kpir_zamkniecie_roku.hash_tresci_roku(conn_uslugi, 2026)}" in pieczec
+    zapisana = conn_uslugi.execute("SELECT suma_kontrolna FROM zamkniecie_roku WHERE rok = 2026").fetchone()[0]
+    assert zapisana == pieczec
+
+
 def test_korekta_bledu_przy_zlozonym_zeznaniu_mowi_o_korekcie_zeznania(
     conn_uslugi: sqlite3.Connection, cfg_od_stycznia, kontekst, tmp_path
 ):
