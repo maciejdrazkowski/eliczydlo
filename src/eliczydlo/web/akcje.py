@@ -105,10 +105,11 @@ def uruchom(
     `odswiez_sam` (domyślnie, po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
     zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
     Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
-    jest nowym zapisem; ze starym tokenem wracałby wynik pierwszego. Nie zależy to od `odswiez`: formularz
-    stoi na tym samym ekranie także wtedy, gdy trasa nie podaje adresu widoku. `odmowa_zwalnia_token` zwalnia token
-    po odmowie, żeby poprawione dane przeszły bez przeładowania, i jest tylko dla usługi, która odmawia
-    przed pierwszym zapisem (patrz `operacje.jednorazowo`)."""
+    jest nowym zapisem, a nie powtórką pierwszego (ze starym tokenem wracałby wynik pierwszego). Nie zależy to
+    od `odswiez`: formularz stoi na tym samym ekranie także wtedy, gdy trasa nie podaje adresu widoku.
+    `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
+    `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
+    a nie wraca stara odmowa."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:

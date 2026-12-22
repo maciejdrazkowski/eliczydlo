@@ -151,7 +151,8 @@ def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustaw
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
 
-    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-01")
+    # Termin za 2026 r.: 31.01.2026 to sobota, więc przesuwa się na poniedziałek 02.02 (art. 12 § 5 OP).
+    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-03")
 
     assert "jest po terminie" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0

@@ -35,6 +35,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
@@ -84,6 +85,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     Wiekowanie,
     ZgodnoscZKsiega,
 )
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -1105,7 +1107,77 @@ def zamknij_okres(
                 "kończący rok obrotowy (art. 12 ust. 2 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.",
                 kod="ksiegi.okres_trwa",
             )
+        _wymagaj_kompletnych_ksiag(conn, okres)
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
+
+
+def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
+    """Odmowa przed pieczęć, gdy w okresie zostały faktury bez dekretu albo raty bez odpisu.
+
+    Pieczęć jest nieodwracalna, a po niej nie wejdzie już żaden dekret do okresu (wyzwalacze
+    migracji 0036). Faktura sprzedaży bez dekretu, także wysłana do KSeF, albo rata bilansowa
+    bez odpisu zostałaby poza księgami na zawsze, więc okres się nie zamyka, dopóki tego nie ma.
+    Faktura bez daty wystawienia nie należy do żadnego okresu, więc też blokuje: zamknięcie nie może
+    jej po cichu pominąć.
+    """
+    niezaksiegowane = [
+        f
+        for f in uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+        if f.brak_kpir
+        and (f.data_wystawienia is None or okres.data_od <= f.data_wystawienia <= okres.data_do)
+    ]
+    if niezaksiegowane:
+        numery = ", ".join(f.numer for f in niezaksiegowane)
+        raise KsiegiError(
+            f"W okresie „{okres.nazwa}” zostały faktury bez dekretu w księgach: {numery}. "
+            "Po zamknięciu nie da się ich zaksięgować w tym okresie, a przychód albo koszt "
+            "znikniełby z bilansu i CIT. Zadekretuj je przed zamknięciem.",
+            kod="ksiegi.okres_faktury_niezaksiegowane",
+        )
+
+    zakupy = [
+        z
+        for rok in range(okres.data_od.year, okres.data_do.year + 1)
+        for z in ksef_widok.faktury_zakupu_roku(conn, rok)
+        if z.mozna_zaksiegowac
+        and okres.data_od.isoformat() <= z.data_wystawienia <= okres.data_do.isoformat()
+    ]
+    if zakupy:
+        numery = ", ".join(z.numer_faktury for z in zakupy)
+        raise KsiegiError(
+            f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
+            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.",
+            kod="ksiegi.okres_faktury_zakupu_niezaksiegowane",
+        )
+
+    miesiac_od = okres.data_od.strftime("%Y-%m")
+    miesiac_do = okres.data_do.strftime("%Y-%m")
+    skladniki = conn.execute(
+        "SELECT id, nazwa, stawka_amortyzacji_bilansowa FROM srodek_trwaly ORDER BY id"
+    ).fetchall()
+    for srodek_id, nazwa, stawka_bilansowa in skladniki:
+        w_okresie = [
+            r
+            for r in ksiegi_amortyzacja.plan_amortyzacji(conn, int(srodek_id))
+            if miesiac_od <= r.miesiac <= miesiac_do
+        ]
+        if stawka_bilansowa is None:
+            if any(r.kwota_podatkowa > 0 for r in w_okresie):
+                raise KsiegiError(
+                    f"Składnik {srodek_id} („{nazwa}”) nie ma stawki bilansowej, a w okresie „{okres.nazwa}” "
+                    "ma ratę amortyzacji. Bez stawki nie ma odpisu do zaksięgowania, więc okres się nie "
+                    "zamyka. Wpisz stawkę bilansową (`ksiegi amortyzacja stawka`).",
+                    kod="ksiegi.okres_stawka_bilansowa_brak",
+                )
+            continue
+        brakujace = [r.miesiac for r in w_okresie if r.kwota_bilansowa > 0 and not r.zaksiegowany]
+        if brakujace:
+            raise KsiegiError(
+                f"Składnik {srodek_id} („{nazwa}”) nie ma odpisu bilansowego za miesiące: "
+                f"{', '.join(brakujace)}. Okres „{okres.nazwa}” nie zamknie się, dopóki raty nie zostaną "
+                "zaksięgowane (`srodki-trwale odpis`); po pieczęci nie da się ich już wpisać.",
+                kod="ksiegi.okres_brak_raty_amortyzacji",
+            )
 
 
 def rozlicz_wynik_finansowy(

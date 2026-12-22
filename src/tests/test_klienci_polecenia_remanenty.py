@@ -16,7 +16,7 @@ from eliczydlo.klienci import polecenia, sesja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 
-def _config(tmp_path: Path, *, zakonczenie: str | None = None) -> Path:
+def _config(tmp_path: Path, *, zakonczenie: str | None = None, rozpoczecie: str = "2026-07-14") -> Path:
     plik = tmp_path / "config.toml"
     koniec = f"data_zakonczenia = {zakonczenie}\n" if zakonczenie else ""
     plik.write_bytes(
@@ -28,7 +28,7 @@ def _config(tmp_path: Path, *, zakonczenie: str | None = None) -> Path:
             f'nip = "{NIP_TESTOWY}"\n'
             'forma_prawna = "jdg"\n'
             "[dzialalnosc]\n"
-            "data_rozpoczecia = 2026-07-14\n"
+            f"data_rozpoczecia = {rozpoczecie}\n"
             + koniec +
             "[sciezki]\n"
             'baza_danych = "dane/eliczydlo.db"\n'

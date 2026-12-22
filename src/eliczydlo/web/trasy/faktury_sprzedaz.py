@@ -40,6 +40,7 @@ import re
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -170,6 +171,7 @@ def faktury_sprzedaz(request: Request) -> Response:
         )
         proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
         plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
+        zaplaty = polecenia.lista_zaplat_kasowych(kon.cfg, kon.conn, kontekst=kon.kontekst("zapłaty kasowe"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
@@ -191,6 +193,19 @@ def faktury_sprzedaz(request: Request) -> Response:
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
+            "zaplaty": [
+                {
+                    "rodzaj": z.rodzaj,
+                    "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                    "id": str(z.id),
+                    "data": z.data_zaplaty,
+                    "kwota": kwota(Decimal(z.kwota_brutto)),
+                    "faktura": z.numer_faktury,
+                    "fraza": f"COFNIJ {z.rodzaj} {z.id}",
+                    "token": operacje.nowy_token(),
+                }
+                for z in zaplaty
+            ],
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
             "fraza_dosylki": fraza_wysylki(srodowisko, kon.cfg.firma_nip),
@@ -312,6 +327,43 @@ def zaplata_kasowa(
             kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/zaplata-kasowa/cofnij")
+def cofnij_zaplate_kasowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    zaplata_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Cofnięcie błędnie wpisanej zapłaty kasowej (sprzedaż albo zakup): ta sama funkcja co
+    `podatki vat-kasowy cofnij` i okno. Fraza `COFNIJ <rodzaj> <nr>` budowana po stronie serwera. Odmowa
+    przed zapisem zwalnia token, więc poprawione potwierdzenie wykonuje się tym samym tokenem."""
+    operacje.sprawdz_token(token_operacji)
+    if rodzaj not in ("sprzedaz", "zakup"):
+        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż albo zakup.")
+    nr = numer_z_formularza(zaplata_id, "Numer zapłaty")
+    sprawdz_potwierdzenie(potwierdzenie, f"COFNIJ {rodzaj} {nr}")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            usunieta = polecenia.cofnij_zaplate_kasowa(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: cofnięcie zapłaty kasowej"),
+                rodzaj=rodzaj,
+                zaplata_id=nr,
+            )
+            return {
+                "wynik": f"Usunięto zapłatę {usunieta.kwota_brutto} zł z {usunieta.data_zaplaty} za fakturę "
+                f"{usunieta.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty kasowej", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")

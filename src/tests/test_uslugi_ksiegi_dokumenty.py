@@ -439,6 +439,56 @@ def _dekret_zakupu(
     )
 
 
+def test_zadekretowana_faktura_zakupu_nie_jest_do_zaksiegowania(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C218#2. Dekretacja w spółce nie zmienia kolumny `status_ksiegowania`, więc sama kolumna nie mówi,
+    że faktura jest w księgach (widok liczy status z czynnego dekretu). Faktura z czynnym dekretem nie może być oznaczona jako do zaksięgowania (blokuje
+    to zamknięcie miesiąca i zachęca do pominięcia) ani pominięta. Dane fikcyjne: netto 1000,00, VAT 230,00.
+    Przed dekretem warunek jest spełniony (status walidacji 'ok', niezaksięgowana), więc odmowa idzie
+    wyłącznie z dekretu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    przed = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
+    assert przed.mozna_zaksiegowac is True
+
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+
+    po = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
+    assert po.status_ksiegowania == "zaksiegowana"
+    assert po.mozna_zaksiegowac is False
+    with pytest.raises(uslugi_ksef.KsefError):
+        uslugi_ksef.pomin_fakture_zakupu(
+            cfg, conn, faktura_id, powod="pomyłka", kontekst=kontekst_testowy()
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
+def test_storno_dekretu_nie_pozwala_pominac_faktury_z_wierszem_rejestru(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C218#2. Storno dekretu zostawia wiersz rejestru VAT, bo JPK może już pójść. Faktura nie ma wtedy
+    czynnego dekretu, ale wiersz w rejestrze zostaje, więc pominięcie ma odmówić zamiast zapisać "nie księguję"
+    przy fakturze, która nadal jest w rejestrze. Dane fikcyjne: netto 1000,00, VAT 230,00, jeden wiersz przed i po stornie."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchone()[0] == 1
+    with pytest.raises(uslugi_ksef.KsefError):
+        uslugi_ksef.pomin_fakture_zakupu(
+            cfg, conn, faktura_id, powod="pomyłka", kontekst=kontekst_testowy()
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
 def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

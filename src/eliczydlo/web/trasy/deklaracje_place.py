@@ -56,6 +56,16 @@ def _data_albo_brak(tekst: str, nazwa: str) -> date | None:
         raise ValueError(f"Pole „{nazwa}”: podaj datę RRRR-MM-DD, np. 2027-07-15.") from e
 
 
+def _tak_albo_nie(tekst: str, nazwa: str) -> bool:
+    """Pole „tak” wykonuje czynność, pusty tekst jej nie wykonuje; inny tekst to odmowa, a nie domyślne „nie”."""
+    wartosc = tekst.strip().lower()
+    if not wartosc:
+        return False
+    if wartosc == "tak":
+        return True
+    raise ValueError(f"Pole „{nazwa}”: wpisz tak albo zostaw pole puste.")
+
+
 def _numer_albo_brak(tekst: str, nazwa: str) -> int | None:
     """Numer osoby z kartoteki albo brak (pusty tekst); tekst, który nie jest liczbą, to odmowa z nazwą pola."""
     if not tekst.strip():
@@ -113,6 +123,9 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             )
             if rok_ok and spolka
             else ()
+        )
+        rezydencje_linie = polecenia.lista_rezydencji_odbiorcow(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista rezydencji")
         )
         wiersze_pit11 = [
             {
@@ -179,6 +192,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_pozyczka": operacje.nowy_token(),
             "spolka": spolka,
             "ift_linie": ift_linie,
+            "rezydencje_linie": rezydencje_linie,
             "opisy_podzialow": opisy_podzialow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
@@ -664,6 +678,7 @@ def zapisz_rezydencje_odbiorcy(
     cert_data: str = Form(""),
     cert_wazny_do: str = Form(""),
     ubezpieczony: str = Form(""),
+    odlacz: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"odbiorca": odbiorca, "kraj": kraj})
@@ -677,6 +692,7 @@ def zapisz_rezydencje_odbiorcy(
             cert_data=_data_albo_brak(cert_data, "certyfikat: data wystawienia"),
             cert_wazny_do=_data_albo_brak(cert_wazny_do, "certyfikat: ważny do"),
             ubezpieczony_id=_numer_albo_brak(ubezpieczony, "osoba z kartoteki"),
+            odlacz=_tak_albo_nie(odlacz, "zdjęcie powiązania z kartoteką"),
         )
         return f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}."
 
