@@ -6203,8 +6203,14 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
         if pozycja.brak_wpisu_kpir:
             print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
             continue
+        if pozycja.brak_dekretu:
+            print("  UWAGA: faktury nie ma w księgach (brak dekretu) — kolumna 3 NIE uzupełniona. "
+                  "Dokończ: faktury dokoncz-ksiegowanie.")
+            continue
         if pozycja.kolumna_juz_wypelniona:
             print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
+            continue
+        if not pozycja.uzupelniono_teraz:
             continue
         print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
         _wypisz_eksport(pozycja.eksport)
@@ -6315,6 +6321,10 @@ def _wypisz_kolumne3(kpir, nr_ksef: str | None) -> None:
     """Formater wspólny dla dosyłki i rozstrzygania — obie ścieżki kończą
     się tym samym: faktura ma numer KSeF, więc księga też powinna."""
     if not nr_ksef:
+        return
+    if kpir.brak_dekretu:
+        print("  UWAGA: faktury nie ma w księgach (brak dekretu) — kolumna 3 NIE uzupełniona. "
+              "Dokończ: faktury dokoncz-ksiegowanie.")
         return
     if kpir.brak_wpisu_kpir:
         print("  UWAGA: brak odpowiadającego wpisu KPIR — kolumna 3 NIE uzupełniona.")

@@ -41,6 +41,7 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
+from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji, odswiez_wizualizacje
 from eliczydlo.uslugi.wejscie import operacja
@@ -58,6 +59,10 @@ class UzupelnienieKolumny3:
     #: `True` wyłącznie, gdy numer KSeF jest znany, a mimo to nie
     #: znaleziono wpisu KPIR ze `zrodlo_id` tej faktury.
     brak_wpisu_kpir: bool = False
+    #: `True` wyłącznie w spółce (księgi handlowe), gdy numer KSeF jest znany,
+    #: a faktura nie ma dekretu w księgach. Spółka nie prowadzi KPiR, więc
+    #: `brak_wpisu_kpir` jej nie dotyczy i zostaje `False`.
+    brak_dekretu: bool = False
     #: Wartość kolumny 3 SPRZED tego wywołania, jeśli była już
     #: uzupełniona wcześniej (wtedy `uzupelniono_teraz` jest `False`).
     kolumna_juz_wypelniona: str | None = None
@@ -78,6 +83,12 @@ def _uzupelnij_kolumne3(
     jest nadpisywana."""
     if not nr_ksef:
         return UzupelnienieKolumny3()
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        bez_dekretu = any(
+            f.faktura_id == faktura_id
+            for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+        )
+        return UzupelnienieKolumny3(brak_dekretu=bez_dekretu)
 
     conn.row_factory = sqlite3.Row
     wpis = conn.execute(
@@ -110,6 +121,8 @@ class WynikDosylkiPozycji:
     #: `True` wyłącznie, gdy `dosylka.nr_ksef` jest ustawione, a mimo to
     #: nie znaleziono wpisu KPIR ze `zrodlo_id=dosylka.faktura_id`.
     brak_wpisu_kpir: bool
+    #: Patrz `UzupelnienieKolumny3.brak_dekretu`.
+    brak_dekretu: bool
     #: Wartość kolumny 3 SPRZED tego wywołania, jeśli była już
     #: uzupełniona wcześniej (wtedy `uzupelniono_teraz` jest `False`).
     kolumna_juz_wypelniona: str | None
@@ -149,6 +162,7 @@ def dosylka_i_eksportuj(
                     dosylka=wynik,
                     kpir_wpis_id=kpir.kpir_wpis_id,
                     brak_wpisu_kpir=kpir.brak_wpisu_kpir,
+                    brak_dekretu=kpir.brak_dekretu,
                     kolumna_juz_wypelniona=kpir.kolumna_juz_wypelniona,
                     uzupelniono_teraz=kpir.uzupelniono_teraz,
                     eksport=kpir.eksport,
@@ -171,6 +185,7 @@ def dosylka_i_eksportuj(
                     dosylka=wynik,
                     kpir_wpis_id=None,
                     brak_wpisu_kpir=False,
+                    brak_dekretu=False,
                     kolumna_juz_wypelniona=None,
                     uzupelniono_teraz=False,
                     eksport=[],
