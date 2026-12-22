@@ -24,7 +24,9 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
@@ -53,7 +55,9 @@ def _cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _przygotuj_rok(conn: sqlite3.Connection, koszt_lutego: int) -> None:
+def _przygotuj_rok(
+    conn: sqlite3.Connection, koszt_lutego: int | None = 2000, zaliczki_sposob: str | None = None
+) -> None:
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
     )
@@ -64,6 +68,7 @@ def _przygotuj_rok(conn: sqlite3.Connection, koszt_lutego: int) -> None:
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob=zaliczki_sposob,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
@@ -80,7 +85,8 @@ def _przygotuj_rok(conn: sqlite3.Connection, koszt_lutego: int) -> None:
         kwota_netto=Decimal("10000"),
         nip_pracodawcow=[],
     )
-    zasiej_koszt_kpir(conn, "2027-02", koszt_lutego)
+    if koszt_lutego is not None:
+        zasiej_koszt_kpir(conn, "2027-02", koszt_lutego)
 
 
 def _zaliczki(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
@@ -114,3 +120,88 @@ def test_zaliczka_ponizej_progu_w_ostatnim_terminie_nie_jest_zaleglosc(tmp_path,
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 3, 23))
 
     assert _zaliczki(wynik) == []
+
+
+def _zaksieguj_listopad(conn: sqlite3.Connection, kwota: str) -> None:
+    # Dochód listopada doprowadza dochód narastająco do 100 000 zł (10 000 − 0 w styczniu + 90 000).
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2027,
+        miesiac="2027-11",
+        data_zdarzenia=date(2027, 11, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def test_zaliczka_kwartalna_w_srodku_kwartalu_nie_rzuca_keyerror(tmp_path, conn):
+    # Kwartalne zaliczki (art. 44 ust. 3g-3h ustawy o PIT) są płatne tylko za marzec, termin 20.04.2027.
+    # Ręcznie: dochód narastająco 10 000 − 2 000 = 8 000 zł, podatek 8 000 × 19 % = 1 520 zł, bez wpłat.
+    # Styczeń i luty nie mają zaliczki w terminarzu, więc ich terminu program nie czyta (wcześniej KeyError).
+    _przygotuj_rok(conn, koszt_lutego=2000, zaliczki_sposob="kwartalne")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 4, 21))
+
+    assert [(p.okres, p.termin, p.brakuje) for p in _zaliczki(wynik)] == [
+        ("2027-03", date(2027, 4, 20), Decimal("1520"))
+    ]
+
+
+def test_odsetki_zaliczki_licza_sie_od_terminu_kazdej_transzy(tmp_path, conn):
+    # Styczeń: podatek 10 000 × 19 % = 1 900 zł, termin 22.02.2027 (sobota 20.02 przesunięta). Od lutego do
+    # października bez zmian. Listopad: dochód narastająco 100 000 zł, podatek 19 000 zł, termin 20.12.2027. Transze:
+    # 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027. Dzisiaj 21.12.2027: 302 dni od 22.02 i 1 dzień od 20.12.
+    # Odsetki: (1 900 × 302 + 17 100 × 1) × 10,50 % / 365 = 590 900 × 0,105 / 365 = 169,98 zł, czyli 170 zł.
+    # Jeden termin (22.02) dałby 19 000 × 10,50 % × 302 / 365 = 1 650,66 zł, czyli 1 651 zł.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 12, 21))
+
+    assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("2027-01", Decimal("19000"), Decimal("170"))
+    ]
+
+
+def test_odsetki_zaliczki_stoja_do_zlozenia_zeznania_a_doplata_zdejmuje_najstarsze(tmp_path, conn):
+    # Zaliczki jak wyżej (transze 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027). Zeznanie PIT-36L za 2027
+    # złożone 10.04.2028, dopłata z zeznania 5 000 zł. Dopłata zdejmuje najstarszą transzę (1 900 zł) i 3 100 zł
+    # z późniejszej: zostaje 14 000 zł od 20.12.2027. Odsetki od 20.12.2027 do 10.04.2028 włącznie: 112 dni
+    # (11 + 31 + 29 + 31 + 10). Odsetki: 14 000 × 10,50 % × 112 / 365 = 451,07 zł, czyli 451 zł.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-10", okres="2027"
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+        data_wplaty=date(2028, 4, 10),
+        okres="2027-12",
+        kwota=Decimal("5000"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("2027-01", Decimal("14000"), Decimal("451"))
+    ]
+
+
+def test_odsetki_zaliczki_bez_zeznania_stoja_na_ostatnim_dniu_terminu_zeznania(tmp_path, conn):
+    # Bez zeznania za 2027 odsetki od zaliczek liczą się do ostatniego dnia terminu zeznania (art. 53a § 1 OP).
+    # Termin 30.04.2028 to niedziela, 1.05 to święto, więc dzień roboczy to 2.05.2028.
+    # Dni od 22.02.2027 do 2.05.2028: 435 (365 do 22.02.2028, potem 70). Od 20.12.2027: 134 dni.
+    # Odsetki: (1 900 × 435 + 17 100 × 134) × 10,50 % / 365 = 3 117 900 × 0,105 / 365 = 896,93 zł, czyli 897 zł.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    _zaksieguj_listopad(conn, "90000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("2027-01", Decimal("19000"), Decimal("897"))
+    ]

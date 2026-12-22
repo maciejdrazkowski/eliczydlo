@@ -398,6 +398,20 @@ def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> boo
     return wiersz is not None
 
 
+def data_zlozenia_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> date | None:
+    """Najwcześniejsza data złożenia spełniającego `warunek` za `okres`, nieodrzucone; `None`, gdy go nie ma.
+    Data w rejestrze to 'RRRR-MM-DD' albo 'RRRR-MM-DD GG:MM', więc bierze się pierwsze dziesięć znaków.
+    `warunek` to wyłącznie stała SQL z tego modułu, nigdy dane od użytkownika."""
+    wiersz = conn.execute(
+        f"SELECT MIN(zlozono) FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone'",
+        (okres,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return date.fromisoformat(wiersz[0][:10])
+
+
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
     """SHA-256 pliku z ostatniego nieodrzuconego złożenia spełniającego `warunek` za `okres`.
 
