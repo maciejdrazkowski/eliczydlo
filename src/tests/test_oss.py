@@ -224,6 +224,7 @@ def test_deklaracja_pusty_kwartal_to_deklaracja_zerowa_z_terminem(cfg_i_baza):
 
 def test_deklaracja_pln_bez_kursu_ebc_odmawia(cfg_i_baza):
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
@@ -234,6 +235,7 @@ def test_kurs_ebc_z_nastepnego_dnia_publikacji(cfg_i_baza):
     """Art. 130c ust. 7: koniec kwartału 30.06.2024 to niedziela, dzień bez publikacji EBC, więc liczy się kurs
     z 1.07.2024 (poniedziałek). Sprzedaż 8500,00 zł / kurs 4,25 = 2000,00 EUR."""
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2024, 1, 1))
     _sprzedaz(conn, 1, data="2024-05-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2024, 7, 1), kurs_pln=Decimal("4.25"), zrodlo="test"
@@ -248,6 +250,7 @@ def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_kurs_z_nastepnego_dnia(cfg_i_b
     """31.03.2027 to środa, dzień publikacji EBC. Kurs z 1.04 nie zastępuje kursu z 31.03, więc brak wpisu
     z 31.03 to odmowa, a nie przeliczenie po kursie z 1.04."""
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 4, 1), kurs_pln=Decimal("4.25"), zrodlo="test"
@@ -260,6 +263,7 @@ def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_kurs_z_nastepnego_dnia(cfg_i_b
 
 def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 4, 2), kurs_pln=Decimal("4.25"), zrodlo="test"
@@ -1072,6 +1076,7 @@ def test_robocza_i_odrzucona_nie_wchodza_do_deklaracji_ani_progu(cfg_i_baza):
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
     )
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     _sprzedaz(conn, 2, data="2027-02-11", netto="30000.00", status="robocza")
     _sprzedaz(conn, 3, data="2027-02-12", netto="30000.00", status="odrzucona")
@@ -1118,6 +1123,7 @@ def test_deklaracja_zaokragla_raz_na_grupe_panstwo_stawka(cfg_i_baza):
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
     )
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="1000.00")
     _sprzedaz(conn, 2, data="2027-03-05", netto="1000.00")
     dekl = uslugi_oss.deklaracja(conn, 2027, 1)
