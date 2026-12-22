@@ -236,7 +236,7 @@ def zapisz_raport_kasy(
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
             if czy_miesiac_zamkniety(cfg, conn, raport.okres):
-                jpk_zamknietego = _jpk_zlozony_za_okres(conn, raport.okres)
+                jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
                     f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
                     "zamkniętego rejestru VAT. Nic nie zapisano: zapis zmieniłby rozliczony rejestr.\n"
@@ -253,7 +253,7 @@ def zapisz_raport_kasy(
                 for p in raport_kasy.pozycje_limitu(cfg, conn, dzien.year)
                 if not p.identyfikator.startswith("kasy-limit-bez-daty")
             ]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, raport.okres)
 
     ksiegowanie = _ksiegowanie_raportu(cfg, conn, dowod, raport)
     uwagi: list[str] = [f"{p.tytul}: {p.zdanie}" for p in pozycje_kas]
@@ -359,7 +359,7 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
     komunikat = f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń."
     if jpk_zlozony:
         komunikat += f" {_KOREKTA_JPK}"
