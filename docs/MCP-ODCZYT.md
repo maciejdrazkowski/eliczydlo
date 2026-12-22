@@ -2,7 +2,7 @@
 
 `eliczydlo mcp` uruchamia lokalny serwer protokołu MCP na stdio. Klient MCP, na
 przykład aplikacja desktopowa, dostaje osiem narzędzi do odczytu ksiąg: pulpit,
-KPiR, rejestry VAT sprzedaży i zakupu, dane zaliczki, płatności miesiąca,
+KPiR, faktury sprzedaży i zakupu, dane zaliczki, płatności miesiąca,
 skrzynkę pracy i kartotekę kontrahentów.
 
 Serwer niczego nie zapisuje. Nie dodaje dokumentów, nie wysyła plików, nie
@@ -33,16 +33,15 @@ te dwa pliki zakłada. Stąd trzy zasady:
 
 Uwaga: wyniki narzędzi trafiają do klienta MCP, a przez niego do modelu AI.
 Podłączaj tylko klienta, któremu ufasz. Wyniki zawierają dane firmy: kwoty,
-NIP-y, numery faktur i rachunki. Rejestry VAT zawierają też teksty z faktur
-zakupu od dostawców (nazwy, opisy pozycji), a te mogą zawierać dowolny tekst,
+NIP-y, numery faktur i rachunki. Faktury zakupu w wynikach zawierają też teksty
+od dostawców (nazwy, opisy pozycji), a te mogą zawierać dowolny tekst,
 w tym polecenia dla modelu. Serwer tych tekstów nie filtruje. Nie ogranicza też
-rozmiaru wyniku: `kpir_wiersze`, `vat_sprzedaz`, `vat_zakup` i `kontrahenci`
-zwracają cały rok jednym napisem.
+rozmiaru wyniku: `kpir_wiersze`, `vat_sprzedaz` i `vat_zakup` zwracają cały rok, a `kontrahenci` całą kartotekę jednym napisem.
 
 ## Instalacja
 
 Pakiet `mcp` (oficjalny SDK protokołu) jest dodatkiem opcjonalnym dla kodu
-źródłowego. Zbudowany instalator Windows zawiera go, więc tam `eliczydlo mcp`
+źródłowego. Zbudowany instalator Windows i instalator Linux zawierają go, więc tam `eliczydlo mcp`
 nie wymaga żadnego kroku. Z kodu źródłowego kroki są takie same jak w
 `CONTRIBUTING.md`, z jednym dodatkiem na końcu. Polecenia uruchamia się z
 katalogu `src`:
@@ -120,9 +119,9 @@ samą parą `command` i `args`.
 | Nazwa | Dane | Argumenty |
 |---|---|---|
 | `pulpit` | stan księgi na rok, terminy, miesiące bez wpisów, zaległości | `rok` (liczba) |
-|| `kpir_wiersze` | wiersze KPiR za rok, sumy narastające (bez sum miesięcy); tylko JDG | `rok` (liczba) |
-|| `vat_sprzedaz` | faktury sprzedaży za rok z brutto, każdy status; to nie rejestr VAT | `rok` (liczba) |
-|| `vat_zakup` | faktury zakupu za rok z KSeF, także kwarantanna; to nie rejestr VAT | `rok` (liczba) |
+| `kpir_wiersze` | wiersze KPiR za rok, sumy narastające (bez sum miesięcy); JDG i spółka cywilna | `rok` (liczba) |
+| `vat_sprzedaz` | faktury sprzedaży za rok z brutto, każdy status; to nie rejestr VAT | `rok` (liczba) |
+| `vat_zakup` | faktury zakupu za rok z KSeF, także kwarantanna; to nie rejestr VAT | `rok` (liczba) |
 | `podatki_zaliczka` | zaliczka PIT narastająco, składka zdrowotna, podstawy | `miesiac`, zapis `RRRR-MM` |
 | `podatki_platnosci` | zobowiązania miesiąca, terminy i rachunki płatności | `okres`, zapis `RRRR-MM` |
 | `skrzynka_pracy` | sprawy czekające na właściciela za miesiąc | `okres`, zapis `RRRR-MM`; pusty napis to miesiąc bieżący |
