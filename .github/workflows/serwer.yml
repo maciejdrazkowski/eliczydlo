@@ -415,24 +415,41 @@ jobs:
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
           [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
 
-      - name: "14. Odtworzenie bazy ze zrzutu sprzed migracji"
+      - name: "14. Powrót do poprzedniej wersji po migracji"
         run: |
-          # Zrzut robiony tutaj (najnowszy pod nazwą z instrukcji), potem zapis "po migracji" (wpis backup_zrzut).
-          # Krok nie wraca do starszego commita ani nie uruchamia instaluj.sh: sprawdza tylko odtworzenie bazy,
-          # odtworzenie według instrukcji (zatrzymanie usług i timerów, podmiana, start) i sprawdzenie, że zapis po odtworzeniu zniknął.
-          przed="$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")"
-          eliczydlo backup zrzut
-          [ "$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")" -gt "$przed" ]
-          cp "$(ls -t /var/lib/eliczydlo/dane/backup/eliczydlo-*.db | head -n 1)" /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db
+          # Próbna aktualizacja z migracją, której poprzednia wersja nie zna (tabela proba_powrotu). Powrót jak w
+          # docs/INSTALACJA-SERWERA.md (Aktualizacja): git checkout starszego commita i instaluj.sh, potem zatrzymanie
+          # usług i timerów, podmiana bazy na zrzut sprzed migracji (zrobiony przez serwis migruj) i start.
+          poprzedni="$(git -C /usr/local/src/eliczydlo rev-parse HEAD)"
+          przed_venv="$(readlink /usr/local/lib/eliczydlo/venv)"
+          autor="$(stat -c %U "$ADRES_REPO")"
+          plik=src/eliczydlo/core/migrations/9999_proba_powrotu.sql
+          printf '%s\n' 'CREATE TABLE IF NOT EXISTS proba_powrotu (id INTEGER PRIMARY KEY);' > "$ADRES_REPO/$plik"
+          sudo -u "$autor" git -C "$ADRES_REPO" add "$plik"
+          sudo -u "$autor" git -C "$ADRES_REPO" -c user.name=Test -c user.email=test@example.org commit -q -m "Próba powrotu: próbna migracja"
+          git -C /usr/local/src/eliczydlo pull --ff-only
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+          eliczydlo serwis migruj
+          baza=/var/lib/eliczydlo/dane/eliczydlo.db
+          tabela() { /usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT COUNT(*) FROM sqlite_master WHERE name = 'proba_powrotu'\").fetchone()[0])" "$1"; }
+          [ "$(readlink /usr/local/lib/eliczydlo/venv)" != "$przed_venv" ]
+          [ "$(tabela "$baza")" = 1 ]
+          # Zrzut sprzed migracji to najnowszy plik w katalogu kopii: serwis migruj zrobił go przed próbną migracją.
+          zrzut="$(ls -t /var/lib/eliczydlo/dane/backup/eliczydlo-*.db | head -n 1)"
+          [ "$(tabela "$zrzut")" = 0 ]
+          cp "$zrzut" /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db
+          git -C /usr/local/src/eliczydlo checkout -q "$poprzedni"
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+          [ "$(readlink /usr/local/lib/eliczydlo/venv)" = "$przed_venv" ]
           systemctl stop eliczydlo-zdalne.slice "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer" "eliczydlo-backup-$NIP.service" "eliczydlo-ksef-pull-$NIP.service" eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
           rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
           install -o eliczydlo -g eliczydlo -m 0660 /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db /var/lib/eliczydlo/dane/eliczydlo.db
           stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
           [ "$(stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db)" = 660 ]
+          [ "$(tabela "$baza")" = 0 ]
           systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
           # KSeF jest już na produkcji (krok 9): jak w kroku 13 timer pobierania zatrzymujemy, test nie łączy się z KSeF.
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
-          [ "$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")" = "$przed" ]
           for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
           [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
 
