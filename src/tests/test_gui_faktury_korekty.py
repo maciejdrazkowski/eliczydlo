@@ -21,6 +21,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from eliczydlo.bledy import WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -236,6 +237,64 @@ def test_korekta_z_okna_zdalnego_idzie_jako_potwierdzona(qtbot, watek_gotowy, mo
     assert len(wyslane) == 1
     assert isinstance(wyslane[0], Potwierdzone)
     assert wyslane[0].polecenie is polecenia.koryguj_fakture_z_formularza
+
+
+def test_przycisk_po_zapisie_z_zastrzezeniem_wraca_dopiero_po_zmianie_numeru(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """E028: korekta FV/2026/2 przyjęta w KSeF, a eksport się nie udał (`nie_dokonczono`). Przycisk stoi dla tej
+    faktury. Wskazanie innej faktury go odblokowuje, a powrót do FV/2026/2 znowu blokuje, bo ponowna korekta tej samej
+    dawałaby duplikat. Wcześniej przycisk zostawał wyłączony dla każdej faktury, aż do restartu okna."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    _wybierz_typ(ekran, 1)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    wynik = WynikWystawieniaIZaksiegowania(
+        wystawienie=_wystawienie(),
+        dane=None,
+        sciezka_pdf=None,
+        kpir_wpis_id=None,
+        rejestr_vat_id=None,
+        eksport=[],
+        ostrzezenie_zapisu=None,
+        nie_dokonczono="Eksport PDF nie powiódł się.",
+    )
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", lambda *a, **k: wynik)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KORYGUJ, timeout=5000):
+        ekran._przycisk_koryguj.click()
+    qtbot.waitUntil(lambda: "Korekta jest w KSeF" in ekran._komunikat.text(), timeout=5000)
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    ekran._numer.setText("FV/2026/3")
+    assert ekran._przycisk_koryguj.isEnabled() is True
+    ekran._numer.setText("FV/2026/2")
+    assert ekran._przycisk_koryguj.isEnabled() is False
+
+
+def test_wynik_nierozstrzygniety_korekty_zostawia_przycisk_wylaczony(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """E028, okno zdalne: po `WynikNierozstrzygniety` korekta mogła dojść do KSeF, więc przycisk zostaje wyłączony dla
+    tej faktury, jak w kreatorze faktury. Wcześniej błąd włączał go bez względu na wynik."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    _wybierz_typ(ekran, 1)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    def _brak_odpowiedzi(*args, **kwargs):
+        raise WynikNierozstrzygniety("Brak odpowiedzi serwera.", command_id="cmd-1", podmiot=_NIP, nazwa="korekta")
+
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", _brak_odpowiedzi)
+
+    ekran._przycisk_koryguj.click()
+    qtbot.waitUntil(lambda: "NIE WIADOMO" in ekran._komunikat.text(), timeout=5000)
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    ekran._numer.setText("FV/2026/3")
+    assert ekran._przycisk_koryguj.isEnabled() is True
 
 
 def test_wynik_obcego_polecenia_nie_zmienia_ekranu(qtbot, watek_gotowy):
