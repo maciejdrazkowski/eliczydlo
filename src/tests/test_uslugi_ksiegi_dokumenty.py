@@ -438,6 +438,7 @@ def _dekret_zakupu(
     odliczenie: str,
     proporcja: Decimal | None,
     srodek_trwaly: bool = False,
+    podstawa_czesciowego: str | None = None,
 ) -> ksiegi_dokumenty.WynikDekretacjiZakupu:
     return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
@@ -449,6 +450,7 @@ def _dekret_zakupu(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        podstawa_czesciowego=podstawa_czesciowego,
     )
 
 
@@ -516,7 +518,9 @@ def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
     pierwszy = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
     _storno_zakupu(cfg, conn, faktura_id)
 
-    drugi = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+    drugi = _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     assert drugi.dekret_id != pierwszy.dekret_id
     conn.row_factory = sqlite3.Row
@@ -560,7 +564,9 @@ def test_poprawa_po_stornie_odmawia_gdy_jpk_za_okres_zlozony(
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
     with pytest.raises(VatJpkError, match="złożono już JPK"):
-        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+        _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     conn.row_factory = sqlite3.Row
@@ -588,7 +594,9 @@ def test_plik_jpk_v7k_za_pierwszy_miesiac_kwartalu_nie_blokuje_poprawy(
         "('jpk_v7k', 'JPK_V7K', '2027-01', '2027-02-20', 'przyjete', 'recznie')"
     )
 
-    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+    _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -622,7 +630,9 @@ def test_poprawa_po_stornie_odmawia_gdy_wysylka_prod_bez_wyniku(
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
     with pytest.raises(VatJpkError, match="nie ma wyniku"):
-        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+        _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     conn.row_factory = sqlite3.Row
@@ -651,7 +661,9 @@ def test_poprawa_po_stornie_odmawia_dla_wiersza_pojazdu(
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
     with pytest.raises(VatJpkError, match="wiersz pojazdu"):
-        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+        _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
@@ -673,7 +685,9 @@ def test_poprawa_po_stornie_odmawia_gdy_faktura_ma_wpis_kpir(
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
     with pytest.raises(VatJpkError, match="faktura ma wpis w KPiR"):
-        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+        _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     conn.row_factory = sqlite3.Row
@@ -714,17 +728,18 @@ def test_poprawa_znacznika_srodka_przenosi_vat_do_pary_k41_bez_podwojenia(
 
 
 @pytest.mark.parametrize(
-    ("odliczenie", "proporcja", "koszt", "naliczony"),
+    ("odliczenie", "proporcja", "podstawa", "koszt", "naliczony"),
     [
-        ("pelne", None, Decimal("10000.00"), Decimal("2300.00")),
-        ("czesciowe", Decimal("0.5"), Decimal("11150.00"), Decimal("1150.00")),
-        ("brak", None, Decimal("12300.00"), Decimal("0")),
+        ("pelne", None, None, Decimal("10000.00"), Decimal("2300.00")),
+        ("czesciowe", Decimal("0.5"), "art90", Decimal("11150.00"), Decimal("1150.00")),
+        ("brak", None, None, Decimal("12300.00"), Decimal("0")),
     ],
 )
 def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat_jest_w_koszcie(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
     odliczenie: str,
     proporcja: Decimal | None,
+    podstawa: str | None,
     koszt: Decimal,
     naliczony: Decimal,
 ) -> None:
@@ -748,6 +763,7 @@ def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=False,
+        podstawa_czesciowego=podstawa,
     )
 
     zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
@@ -2753,6 +2769,7 @@ def _zaliczka_zakupu(
     *,
     odliczenie: Any = "pelne",
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     nr_ksef: str = "KSEF-1",
     numer: str = "FZ 7/2027",
     netto: str = "1000.00",
@@ -2774,6 +2791,7 @@ def _zaliczka_zakupu(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=False,
+        podstawa_czesciowego=podstawa_czesciowego,
     )
     return faktura_id, wynik
 
@@ -2787,9 +2805,12 @@ def _rozlicz_zaliczke_pelna(
     brutto: str = "1845.00",
     odliczenie: Any = "pelne",
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
 ) -> tuple[int, ksiegi_dokumenty.WynikDekretacjiZakupu, int, ksiegi_dokumenty.WynikDekretacjiZakupu]:
     """Zaliczka 1230,00 brutto i faktura końcowa 1845,00 brutto tego samego dostawcy, rozliczona w całości."""
-    zal_id, wynik_zal = _zaliczka_zakupu(cfg, conn, odliczenie=odliczenie, proporcja=proporcja)
+    zal_id, wynik_zal = _zaliczka_zakupu(
+        cfg, conn, odliczenie=odliczenie, proporcja=proporcja, podstawa_czesciowego=podstawa_czesciowego
+    )
     fv_id = _wstaw_fakture_zakupu(
         conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto=netto, vat=vat, brutto=brutto
     )
@@ -2805,6 +2826,7 @@ def _rozlicz_zaliczke_pelna(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=False,
+        podstawa_czesciowego=podstawa_czesciowego,
     )
     return zal_id, wynik_zal, fv_id, wynik_fv
 
@@ -2919,7 +2941,7 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
     Bez poprawki zaliczka jest odmawiana, więc test jest czerwony."""
     cfg, conn = spolka
     zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
-        cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5")
+        cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
     )
     assert _sumy_dekretu(conn, wynik_zal.dekret_id) == {
         (_KONTO_ZALICZEK, "Wn"): 111500,

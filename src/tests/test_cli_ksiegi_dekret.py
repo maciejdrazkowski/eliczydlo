@@ -217,7 +217,7 @@ def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
             "--config", str(spolka), "ksiegi", "dekret", "zakup",
             "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
             "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-            "--srodek-trwaly", "nie",
+            "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
         ])
 
     assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
@@ -255,7 +255,7 @@ def test_zakup_proporcja_50_bez_procent_to_odmowa_bez_sladu_stosu(spolka: Path, 
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "50", "--srodek-trwaly", "nie",
+        "--podstawa-czesciowego", "art90", "--proporcja", "50", "--srodek-trwaly", "nie",
     ]) == 1
 
     assert "BŁĄD" in capsys.readouterr().out
