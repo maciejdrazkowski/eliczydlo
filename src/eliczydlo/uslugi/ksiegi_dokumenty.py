@@ -270,6 +270,16 @@ def wymagaj_terminu_platnosci(termin: date | None) -> date:
     )
 
 
+def wymagaj_terminu_roz(seria: str, termin: date | None) -> None:
+    """Faktura ROZ w spółce otwiera rozrachunek z odbiorcą, więc bez terminu odmawia. Woła to wystawienie
+    i sprawdzenie przed kolejką (`klienci.polecenia.sprawdz_zaliczke_z_formularza`), więc zdanie jest jedno."""
+    if seria == "ROZ" and termin is None:
+        raise KsiegiError(
+            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
+            kod="ksiegi.termin_niewskazany",
+        )
+
+
 def _wymagaj_termin_nie_przed_sprzedaza(termin: date | None, data_sprzedazy: date) -> None:
     """Termin płatności nie może być wcześniejszy niż data sprzedaży, która jest datą operacji rozrachunku.
 
@@ -1857,11 +1867,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     wymagaj_ksiegi_handlowe(cfg)
     sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
     # Termin rozrachunku ROZ jest wymagany PRZED numerem i wysyłką (reguła 8).
-    if seria == "ROZ" and termin is None:
-        raise KsiegiError(
-            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
-            kod="ksiegi.termin_niewskazany",
-        )
+    wymagaj_terminu_roz(seria, termin)
     # Szata graficzna PDF czytana PRZED wysyłką do KSeF: zły wpis [faktura]
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.

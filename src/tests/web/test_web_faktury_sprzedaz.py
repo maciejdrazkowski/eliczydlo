@@ -89,6 +89,20 @@ def test_szczegoly_pokazuja_akcje_wlasciwe_dla_toru_i_braku_ksiegowania(
     assert (f"BRAK: {brak}" in tekst) if brak else ("komplet" in tekst)
 
 
+def test_lista_pokazuje_brutto_faktury_walutowej_w_jej_walucie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Przyjęta faktura po przeprzełączeniu na EUR ma brutto 20 000,00 EUR (dane zasiewu), a krajowa
+    robocza 1 000,00 zł zostaje w złotych. Przed poprawką każda kwota dostała napis zł, bez waluty faktury."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE nr_ksef = 'KSEF-SPRZEDAZ-1'")
+    baza_ksiegowa.commit()
+
+    tekst = tekst_widoczny(klient.get("/faktury-sprzedaz?rok=2026").text)
+
+    assert "20\u202f000,00 EUR" in tekst
+    assert "20\u202f000,00 zł" not in tekst
+    assert "1\u202f000,00 zł" in tekst
+
+
 def test_nieznana_faktura_sprzedazy_to_404(klient, csrf_sesji):
     assert klient.get("/faktury-sprzedaz/999?rok=2026").status_code == 404
 
@@ -164,6 +178,7 @@ def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
     odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data={**_podstawa(csrf_sesji), "termin": "2026-09-04"})
     assert odp.status_code == 200, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert wiersze(ustawienia, "SELECT termin FROM rozrachunek") == [("2026-09-04",)]
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")
@@ -195,13 +210,17 @@ def test_dekretacja_sprzedazy_zostawia_dekret_jeden_raz_na_token(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
-    dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
+    # Konto inne niż domyślne 700: po stronie Ma ma zapisać się właśnie 701, a nie schemat.
+    dane = {**_podstawa(csrf_sesji), "konto_przychodu": "701", "termin": "2026-09-04"}
 
     pierwszy = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
     drugi = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM zapis WHERE konto_numer = '701' AND strona = 'Ma'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM zapis WHERE konto_numer = '700'") == 0
+    assert wiersze(ustawienia, "SELECT termin FROM rozrachunek") == [("2026-09-04",)]
     assert "Zadekretowano: dekret" in pierwszy.text
     assert "nie została wykonana drugi raz" in drugi.text
 
@@ -375,10 +394,10 @@ def test_zapis_reczny_doszla_wymaga_numeru_ksef_i_zapisuje_go(
 
     odp = klient.post(
         f"/faktury-sprzedaz/proby/{proba}/zapisz",
-        data=_dane_zapisu(csrf_sesji, numer, stan="doszla", nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-03"),
+        data=_dane_zapisu(csrf_sesji, numer, stan="doszla", nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD"),
     )
     assert odp.status_code == 200, odp.text
-    assert wiersz(ustawienia, "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("1111111111-20260701-0A1B2C-3D4E5F-03",)
+    assert wiersz(ustawienia, "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("1122003017-20260701-0A1B2C3D4E5F-BD",)
 
 
 @DWA_TORY
