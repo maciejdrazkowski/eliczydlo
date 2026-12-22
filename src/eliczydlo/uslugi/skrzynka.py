@@ -4880,9 +4880,14 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok:04d}-{miesiac:02d}"
 
 
-def _vat_ue_niezlozony(conn: sqlite3.Connection, za: str) -> bool:
-    """Informacja VAT-UE za `za` jest do złożenia: są WDT albo usługi art. 28b, a złożenie nie jest odnotowane."""
-    return uslugi_vat_ue.informacja_wymagana(conn, za) and not uslugi_vat_ue.zlozona(conn, za)
+def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str) -> str | None:
+    """Informacja za `za`, która czeka na złożenie, albo `None`.
+
+    VAT-UE, gdy nic nie jest złożone, a są WDT albo usługi art. 28b. VAT-UEK, gdy złożona informacja przestała
+    zgadzać się z rejestrem (korekta WDT, spóźniony dowód wywozu, wycofana dostawa)."""
+    if uslugi_vat_ue.zlozona(conn, za):
+        return "VAT-UEK" if uslugi_vat_ue.korekta_wymagana(conn, za) else None
+    return "VAT-UE" if uslugi_vat_ue.informacja_wymagana(conn, za) else None
 
 
 def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
@@ -4907,12 +4912,16 @@ def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_m
     zniknęłaby z listy; o racie decyduje więc tylko to, czy jej termin nie minął i czy jest nieopłacona."""
     wynik: list[terminarz_model.Termin] = []
     za = _poprzedni_okres(f"{dzisiaj:%Y-%m}")
-    if _vat_ue_niezlozony(conn, za):
+    rodzaj = _vat_ue_do_zlozenia(conn, za)
+    if rodzaj is not None:
         termin = terminarz_model.termin_vat_ue(za)
         if termin.data >= dzisiaj:
-            wynik.append(
-                replace(termin, opis=f"VAT-UE za {za}: informacja podsumowująca (art. 100 ust. 3 ustawy o VAT)")
+            opis = (
+                f"VAT-UE za {za}: informacja podsumowująca (art. 100 ust. 3 ustawy o VAT)"
+                if rodzaj == "VAT-UE"
+                else f"VAT-UEK za {za}: korekta złożonej informacji (art. 101 ustawy o VAT)"
             )
+            wynik.append(replace(termin, opis=opis))
     for rok, kwartal in _kwartaly_viu_do_niezlozone(conn, dzisiaj):
         termin = terminarz_model.termin_viu_do(rok, kwartal)
         if termin.data >= dzisiaj:
@@ -4938,25 +4947,35 @@ def _pozycje_vat_ue(
     na rzecz podatnika UE, a informacja nie jest odnotowana jako złożona.
     Termin z terminarza (`terminarz.model.termin_vat_ue`), nie z tego modułu."""
     za = _poprzedni_okres(okres)
-    if not _vat_ue_niezlozony(conn, za):
+    rodzaj = _vat_ue_do_zlozenia(conn, za)
+    if rodzaj is None:
         return ()
     termin = terminarz_model.termin_vat_ue(za).data
+    if rodzaj == "VAT-UE":
+        tytul = f"VAT-UE za {za} nie złożony"
+        zdanie = (
+            f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
+            "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
+        )
+    else:
+        tytul = f"VAT-UEK za {za}: złożona informacja nie zgadza się z rejestrem"
+        zdanie = (
+            f"Za {za} rejestr VAT ma inne kwoty niż złożona informacja VAT-UE, więc trzeba złożyć korektę "
+            "VAT-UEK (art. 101 ustawy o VAT). Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
+        )
     return (
         PozycjaSkrzynki(
             identyfikator=f"vat-ue:{za}",
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
-            tytul=f"VAT-UE za {za} nie złożony",
-            zdanie=(
-                f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
-                "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
-            ),
+            tytul=tytul,
+            zdanie=zdanie,
             termin=termin,
             termin_tekst=_termin_tekst(termin, dzisiaj),
             zrodlo="VAT-UE",
             cel_nawigacji="VAT i JPK",
             naprawa=(
-                f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
+                f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj {rodzaj}; "
                 f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
             ),
         ),
