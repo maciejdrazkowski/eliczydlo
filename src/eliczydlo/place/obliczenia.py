@@ -329,6 +329,8 @@ class WynikPozycji:
     zwolniony_zasilek_152_154: Decimal
     #: Świadczenie w naturze (także samochód służbowy): część brutto, której nie wypłaca się w gotówce.
     natura: Decimal
+    #: Część brutto z praw autorskich (PIT-11 P_34, przychód z KUP 50%); 0 bez udziału.
+    autorskie: Decimal
     #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
     kup_autorski: Decimal
     #: Wpłata podstawowa pracodawcy (1,5%, art. 26 ust. 1 ustawy o PPK): koszt pracodawcy tej listy. Przychodem
@@ -866,6 +868,7 @@ def wylicz(
         zwolniony_zasilek_148=zwolniony_zasilek_148,
         zwolniony_zasilek_152_154=zwolniony_zasilek_152_154,
         natura=natura,
+        autorskie=autorskie,
         kup_autorski=kup_autorski,
         ppk_pracodawcy=ppk_pracodawcy,
         ppk_uczestnika=ppk_uczestnika,

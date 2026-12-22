@@ -5990,6 +5990,8 @@ def _informacja(
     podstawy_152_154: set[str] = set()
     bez_rodzaju: list[place_pit11.PozycjaRoku] = []
     bez_podzialu: list[place_pit11.PozycjaRoku] = []
+    autorski_przychod = Decimal(0)
+    autorski_kup = Decimal(0)
     for p in pozycje:
         if p.rodzaj is None:
             # Pozycja sprzed migracji 0343: rodzaju z chwili naliczenia nie ma, a z karty program nie czyta.
@@ -6008,6 +6010,16 @@ def _informacja(
                 kod="place.pit11",
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
+        if p.autorskie or p.kup_autorski:
+            if numer != podatki_pit11.NUMER_WIERSZA_PRACY:
+                raise NieprawidloweDaneError(
+                    f"{imie} {nazwisko}: umowa z udziałem z praw autorskich za {rok} r. trafia do wiersza {numer} PIT-11, "
+                    "a schemat wykazuje P_34 i P_35 tylko w wierszu 1 (stosunek pracy). PIT-11 nie powstaje, bo "
+                    "program nie przenosi tej kwoty do innego wiersza.",
+                    kod="place.pit11",
+                )
+            autorski_przychod += p.autorskie
+            autorski_kup += p.kup_autorski
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
         # Zwolnienie zasiłku macierzyńskiego (pkt 148 i 152–154) stoi w `zwolniony*` razem z wynagrodzeniem (limit roczny),
         # ale zasiłek nie wchodzi do brutto. Wiersz wynagrodzenia odejmuje więc tylko część wynagrodzeniową, a część
@@ -6071,7 +6083,13 @@ def _informacja(
             )
         sumy[numer_macierzynskiego][0] -= zasilek_zwolniony
     wiersze = {
-        numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
+        numer: podatki_pit11.Wiersz(
+            przychod=s[0],
+            kup=s[1],
+            zaliczka=int(s[2]),
+            przychod_autorski=autorski_przychod if numer == podatki_pit11.NUMER_WIERSZA_PRACY else Decimal(0),
+            kup_autorski=autorski_kup if numer == podatki_pit11.NUMER_WIERSZA_PRACY else Decimal(0),
+        )
         for numer, s in sumy.items()
     }
     platnik: podatki_pit11.Platnik

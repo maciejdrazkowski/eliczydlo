@@ -37,6 +37,10 @@ class PozycjaRoku:
     #: Ten sam zasiłek rozbity na kody RSA (kod, kwota), tak jak nalicza go lista; suma daje `zasilek_platnika`.
     zasilki: tuple[tuple[str, Decimal], ...]
     kup: Decimal
+    #: Brutto z praw autorskich (wzór P_34); 0 bez udziału.
+    autorskie: Decimal
+    #: KUP 50% z praw autorskich (wzór P_35), część `kup`; 0 bez udziału.
+    kup_autorski: Decimal
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
     zaliczka: int
@@ -131,7 +135,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     wiersze = kursor.execute(
         "SELECT p.id AS pozycja_id, l.miesiac_naleznosci AS miesiac, u.ubezpieczony_id, p.rodzaj_umowy AS rodzaj, p.brutto, "
         "p.zasilek_platnika, "
-        "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
+        "p.ppk_przychod, p.kup, p.autorskie, p.kup_autorski, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
         "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, "
         "p.rodzaj_152_154 AS rodzaj_152_154, l.miesiac_naleznosci AS miesiac_naleznosci "
@@ -168,6 +172,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             ppk_przychod=Decimal(w["ppk_przychod"]),
             zasilki=zasilki.get(int(w["pozycja_id"]), ()),
             kup=Decimal(w["kup"]),
+            autorskie=Decimal(w["autorskie"]),
+            kup_autorski=Decimal(w["kup_autorski"]),
             skladki_spoleczne=obliczenia.skladki_od_czesci_opodatkowanej(
                 Decimal(w["emerytalne_ubezpieczonego"])
                 + Decimal(w["rentowe_ubezpieczonego"])

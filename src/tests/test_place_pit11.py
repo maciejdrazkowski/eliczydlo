@@ -1050,3 +1050,74 @@ def test_podstawa_zasilku_bierze_umowe_przed_obecna_bez_przerwy(tmp_path, conn, 
     lancuch = uslugi_place._umowy_bez_przerwy(conn, nowa)
 
     assert sorted(zakresy[i] for i in lancuch) == ["2026-09-15", "2026-11-02"]
+
+
+def test_p_34_i_p_35_w_wierszu_1_ida_po_zaliczce():
+    # Przychód 12000,00 z tego 2000,00 z praw autorskich; KUP 1362,90 = 500,00 zwykłe + 862,90 autorskie.
+    # Dochod 12000 - 1362,90 = 10637,10. P_34 to brutto autorskie, P_35 to KUP z niego: obie kwoty w wierszu 1.
+    wiersz = podatki_pit11.Wiersz(
+        Decimal("12000"), Decimal("1362.90"), 582,
+        przychod_autorski=Decimal("2000"), kup_autorski=Decimal("862.90"),
+    )
+    xml = podatki_pit11.buduj_xml(_informacja(wiersze={1: wiersz}), katalog_xsd=KATALOG_XSD)
+    assert _wartosc(xml, "P_30") == "1362.90"
+    assert _wartosc(xml, "P_31") == "10637.10"
+    assert _wartosc(xml, "P_34") == "2000.00"
+    assert _wartosc(xml, "P_35") == "862.90"
+
+
+def test_udzial_autorski_poza_wierszem_1_odmawia_xml():
+    # Zleceniobiorca (wiersz 6) z praw autorskich: schemat nie ma P_34 i P_35 w wierszu 6, więc nie wolno ukryć kwoty w P_58.
+    wiersz = podatki_pit11.Wiersz(
+        Decimal("3000"), Decimal("532.44"), 256,
+        przychod_autorski=Decimal("1000"), kup_autorski=Decimal("200"),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_pit11.buduj_xml(
+            _informacja(rok=2026, wiersze={6: wiersz}, skladki_spoleczne=Decimal("337.80"),
+                        zdrowotna=Decimal("239.60")),
+            katalog_xsd=KATALOG_XSD,
+        )
+    assert blad.value.kod == "pit11.autorskie"
+
+
+def test_pracownik_z_kup_tworcy_wykazuje_p_34_i_p_35_z_listy(tmp_path, conn, kontekst):
+    # Ręcznie: 2000,00 z praw autorskich, składki 13,71 % z tej części to 274,20, KUP 50 % z 1725,80 to 862,90.
+    # P_30 to 862,90 + stały KUP 250,00 = 1112,90. P_34 = 2000,00, P_35 = 862,90.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") == "8000.00"
+    assert _wartosc(xml, "P_30") == "1112.90"
+    assert _wartosc(xml, "P_34") == "2000.00"
+    assert _wartosc(xml, "P_35") == "862.90"
+
+
+def test_zlecenie_z_kup_tworcy_odmawia_pit11_zamiast_chowac_kwoty(tmp_path, conn, kontekst):
+    # Zlecenie 8000,00 (powyżej ryczałtu 200 zł, więc idzie do PIT-11) z 2000,00 z praw autorskich. Wiersz 6 nie ma P_34
+    # i P_35, więc PIT-11 nie powstaje, a nie wpisuje się kwoty do P_29 i P_30 po cichu.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert not (tmp_path / "pit11").exists() or not any((tmp_path / "pit11").iterdir())

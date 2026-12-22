@@ -63,6 +63,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "zwolniony_zasilek_148",
     "zwolniony_zasilek_152_154",
     "natura",
+    "autorskie",
     "kup_autorski",
     "ppk_pracodawcy",
     "ppk_uczestnika",
@@ -158,6 +159,8 @@ class PozycjaListy:
     #: None: jak przy `zwolniony_zasilek_148`.
     zwolniony_zasilek_152_154: Decimal | None
     natura: Decimal
+    #: Część brutto z praw autorskich (PIT-11 P_34); 0 bez udziału. Pozycje sprzed 0343 mają 0.
+    autorskie: Decimal
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal
     ppk_uczestnika: Decimal

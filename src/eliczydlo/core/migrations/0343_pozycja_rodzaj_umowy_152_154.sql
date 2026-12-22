@@ -17,4 +17,9 @@ ALTER TABLE pozycja_listy_plac ADD COLUMN rodzaj_umowy TEXT
 ALTER TABLE pozycja_listy_plac ADD COLUMN rodzaj_152_154 TEXT
     CHECK (rodzaj_152_154 IS NULL OR rodzaj_152_154 IN ('powrot_152', 'rodzina_153', 'emeryt_154'));
 
+-- Brutto z praw autorskich pozycji (PIT-11 P_34 w wierszu 1). Pozycje sprzed migracji nie mają rodzaju umowy,
+-- więc PIT-11 i tak je odrzuca; 0 w nich nie jest zgadywaniem.
+ALTER TABLE pozycja_listy_plac ADD COLUMN autorskie TEXT NOT NULL DEFAULT '0'
+    CHECK (autorskie GLOB '[0-9]*');
+
 COMMIT;
