@@ -177,3 +177,39 @@ def test_ksiega_konta_csv_bez_numeru_i_z_nieistniejacym_kontem_nie_zapisuje_plik
     )
     assert odp.status_code == 409
     assert (sorted(eksport.iterdir()) if eksport.exists() else []) == przed
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dziennik_i_obroty_pokazuja_okres_z_zapytania(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Dziennik i obroty pokazują okres wybrany w adresie (`okres_id`), a nie ostatni.
+
+    Dwa okresy: 2027 z danymi i pusty 2028 (ostatni). Bez przekazania `okres_id` do adaptera
+    strona dla okresu 2027 pokazałaby pusty 2028 i zapis z 2027 nie dałby się obejrzeć.
+
+    MUTACJA-DOWOD: w `web/trasy/ksiegi_dziennik.py::dziennik` zastąp `okres_id=okres_id_z_napisu(okres_id)`
+    przez brak argumentu — asercja o dekretach 2027 jest czerwona."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=kontekst,
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
+    okresy = {o.data_od.year: o for o in uslugi_ksiegi.okresy(baza_ksiegowa)}
+    assert set(okresy) == {2027, 2028}
+
+    dziennik = polecenia.pobierz_dziennik(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_id=okresy[2027].id
+    )
+    strona = klient.get(f"/ksiegi/dziennik?okres_id={okresy[2027].id}").text
+    assert dziennik.okres_nazwa in strona
+    assert len(dziennik.wiersze) >= 3
+    assert all(w.opis in strona for w in dziennik.wiersze)
+
+    pusty = tekst_widoczny(klient.get(f"/ksiegi/dziennik?okres_id={okresy[2028].id}").text)
+    assert "W tym okresie nie ma jeszcze żadnego dekretu" in pusty
+
+    obroty = tekst_widoczny(klient.get(f"/ksiegi/obroty-salda?okres_id={okresy[2028].id}").text)
+    assert f"Okres obrotowy: {okresy[2028].nazwa}" in obroty

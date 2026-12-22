@@ -4,6 +4,13 @@
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}{% if liczba_kont %} · kont w zestawieniu: {{ liczba_kont }}{% endif %}</p>{% endif %}{% endblock %}
 {% block tresc %}
+{% if okresy|length > 1 %}
+<form method="get" action="/ksiegi/obroty-salda" class="w-wierszu">
+  <div class="pole"><label for="obroty-okres">Okres obrotowy</label>
+  <select id="obroty-okres" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_wybrany %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select></div>
+  <button type="submit">Pokaż okres</button>
+</form>
+{% endif %}
 <section aria-labelledby="naglowek-obroty">
   <div class="karta-naglowek">
     <h2 id="naglowek-obroty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Zestawienie obrotów i sald</h2>
@@ -19,10 +26,11 @@
   {% else %}
   {{ komunikat("blad", "Zestawienie SIĘ NIE DOMYKA. To nie jest stan do poprawienia wpisem: każdy zatwierdzony dekret ma sumę Wn równą sumie Ma, więc różnica znaczy, że kwota trafiła do bazy z pominięciem zatwierdzenia dekretu albo że odczyt liczy źle. Więcej szczegółów pokaże wiersz poleceń programu.") }}
   {% endif %}
-  {{ przycisk_pobrania("/ksiegi/obroty-salda/csv", tokeny_wydrukow.csv, "Zapisz i pobierz zestawienie obrotów i sald (CSV)", []) }}
+  {{ przycisk_pobrania("/ksiegi/obroty-salda/csv", tokeny_wydrukow.csv, "Zapisz i pobierz zestawienie obrotów i sald (CSV)", [("okres_id", okres_wybrany)]) }}
   <form method="post" action="/ksiegi/obroty-salda/ksiega-csv" class="ksiega-konta-csv">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ tokeny_wydrukow.ksiega }}">
+    <input type="hidden" name="okres_id" value="{{ okres_wybrany }}">
     <label>Numer konta <input name="konto" required autocomplete="off"></label>
     <button type="submit" id="przycisk-ksiega-csv">Zapisz i pobierz księgę konta (CSV)</button>
   </form>
