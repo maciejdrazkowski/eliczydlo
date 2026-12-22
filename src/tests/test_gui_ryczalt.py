@@ -1,6 +1,6 @@
 """Ekran „Podatki > Ryczałt" okna: odczyt ewidencji roku przez wątek bazy
-pokazuje wpisy z bazy. Dialogi dopisania i JPK nie są tu klikane; ich wołanie
-to te same adaptery co strona (`tests/web/test_web_ryczalt.py`)."""
+pokazuje wpisy z bazy. Dopisanie, korektę i JPK_EWP testy wykonują przyciskiem ekranu,
+a usługi są te same co na stronie (`tests/web/test_web_ryczalt.py`)."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from eliczydlo.gui.screens.ryczalt import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -368,7 +369,7 @@ def test_dopisz_przychod_z_okna_zapisuje_wpis_i_dziennik(qtbot, ekran_z_baza, tm
 
     monkeypatch.setattr(_PrzychodDialog, "exec", wypelnij)
     with pomost_zadan.czekaj_na(qtbot, _POL_DODAJ, timeout=10000):
-        ekran._dopisz_przychod()
+        ekran._przycisk_przychod.click()
 
     wiersze = _wiersze_roku(tmp_path)
     assert len(wiersze) == 1
@@ -394,7 +395,7 @@ def test_dopisz_przychod_bez_daty_odmawia_bez_wpisu(ekran_z_baza, tmp_path, monk
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(_PrzychodDialog, "exec", wypelnij)
-    ekran._dopisz_przychod()
+    ekran._przycisk_przychod.click()
 
     assert [tytul for tytul, _ in ostrzezenia] == ["Dopisz przychód"]
     assert _wiersze_roku(tmp_path) == ()
@@ -414,7 +415,7 @@ def test_skoryguj_z_okna_zapisuje_korekte_ze_znakiem_minus(ekran_z_baza, tmp_pat
 
     monkeypatch.setattr(_KorektaDialog, "exec", wypelnij)
     with pomost_zadan.czekaj_na(qtbot, _POL_KORYGUJ, timeout=10000):
-        ekran._skoryguj()
+        ekran._przycisk_korekta.click()
 
     korekty = [w for w in _wiersze_roku(tmp_path) if w.korygowany_id == id_wpisu]
     assert len(korekty) == 1
@@ -439,7 +440,7 @@ def test_jpk_ewp_z_okna_zapisuje_plik_i_dziennik(ekran_z_baza, tmp_path, qtbot, 
 
     monkeypatch.setattr(_OkresJpkDialog, "exec", wypelnij)
     with pomost_zadan.czekaj_na(qtbot, _POL_JPK, timeout=20000):
-        ekran._jpk_ewp()
+        ekran._przycisk_jpk.click()
 
     pliki = list(tmp_path.rglob("JPK_EWP_*"))
     assert len(pliki) == 1
@@ -448,6 +449,53 @@ def test_jpk_ewp_z_okna_zapisuje_plik_i_dziennik(ekran_z_baza, tmp_path, qtbot, 
     assert _dziennik(tmp_path, "ryczalt_jpk_ewp_zapisz") == 1
     assert informacje[0][0] == "JPK_EWP(4) zapisany"
     assert str(pliki[0]) in informacje[0][1]
+
+
+class _DzisiajDate(date):
+    """Dzisiejsza data dla usługi JPK_EWP: `klienci.polecenia` bierze ją z `date.today()`, a rok 2026 musi być zakończony."""
+
+    @classmethod
+    def today(cls) -> _DzisiajDate:
+        return cls(2027, 1, 10)
+
+
+def _cel_zlozenia_w_pliku(sciezka: Path) -> str:
+    return etree.fromstring(sciezka.read_bytes()).xpath("string(//*[local-name()='CelZlozenia'])")
+
+
+def test_przycisk_jpk_wysyla_cel_zlozenia_z_zaznaczenia(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):
+    """R074#3: przycisk „JPK_EWP(4)…” otwiera dialog z rokiem z nagłówka, a zaznaczone „Pierwsze złożenie” i
+    „Korekta” trafiają do usługi jako CelZlozenia 1 i 2 w pliku. Zamiana tych flag miejscami odmawia: korekta
+    bez pierwszego pliku w dzienniku nie zapisuje pliku, więc drugi plik z CelZlozenia 2 by nie powstał."""
+    _cfg, _watek, ekran = ekran_z_baza
+    _informacje, _ostrzezenia = _komunikaty(monkeypatch)
+    monkeypatch.setattr(polecenia, "date", _DzisiajDate)
+    _dopisz_wpis(tmp_path, kwota="1000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    zaznaczenia = {"pierwsze": True, "korekta": False}
+    roki_dialogu: list[int] = []
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        roki_dialogu.append(self._od.date().year())
+        self._od.setDate(QDate(2026, 1, 1))
+        self._do.setDate(QDate(2026, 12, 31))
+        self._pierwsze.setChecked(zaznaczenia["pierwsze"])
+        self._korekta.setChecked(zaznaczenia["korekta"])
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_OkresJpkDialog, "exec", wypelnij)
+    with pomost_zadan.czekaj_na(qtbot, _POL_JPK, timeout=20000):
+        ekran._przycisk_jpk.click()
+    pierwsze = list(tmp_path.rglob("JPK_EWP_*"))
+    assert roki_dialogu == [2026]
+    assert [_cel_zlozenia_w_pliku(p) for p in pierwsze] == ["1"]
+    assert _dziennik(tmp_path, "ryczalt_jpk_ewp_zapisz") == 1
+
+    zaznaczenia.update(pierwsze=False, korekta=True)
+    with pomost_zadan.czekaj_na(qtbot, _POL_JPK, timeout=20000):
+        ekran._przycisk_jpk.click()
+    korekty = [p for p in tmp_path.rglob("JPK_EWP_*") if p not in pierwsze]
+    assert [_cel_zlozenia_w_pliku(p) for p in korekty] == ["2"]
+    assert _dziennik(tmp_path, "ryczalt_jpk_ewp_zapisz") == 2
 
 
 def test_zaliczka_za_miesiac_z_okna_pokazuje_policzona_kwote(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):

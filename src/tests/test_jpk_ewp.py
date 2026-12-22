@@ -119,6 +119,32 @@ def test_kazda_stawka_rejestru_przechodzi_enumeracje_k_9(punkt, dzien):
     ewp.waliduj(_xml((wiersz,)), _XSD)
 
 
+def test_kolumny_5_7_faktury_w_ksef_sa_w_pliku_i_przechodza_schemat():
+    # Faktura w KSeF: K_5 numer KSeF, K_6 kod kraju, K_7 identyfikator kontrahenta, w kolejności wzoru (po K_4).
+    wiersz = ewp.WierszEWP(
+        lp=1,
+        data_wpisu=date(2026, 3, 1),
+        data_uzyskania=date(2026, 3, 1),
+        numer_dowodu="FV/1",
+        kwota=Decimal("1000"),
+        stawka_procent="8.5",
+        nr_ksef="5260000000-20260115-0123AB-456CDE-7F",
+        kontrahent_kraj="PL",
+        kontrahent_id="5260000000",
+    )
+    xml = _xml((wiersz,))
+
+    ewp.waliduj(xml, _XSD)
+    kolumny = {
+        etree.QName(el).localname: el.text
+        for el in etree.fromstring(xml).iter()
+        if etree.QName(el).localname.startswith("K_")
+    }
+    assert list(kolumny) == ["K_1", "K_2", "K_3", "K_4", "K_5", "K_6", "K_7", "K_8", "K_9"]
+    assert kolumny["K_5"] == "5260000000-20260115-0123AB-456CDE-7F"
+    assert (kolumny["K_6"], kolumny["K_7"]) == ("PL", "5260000000")
+
+
 def test_naiwny_czas_wytworzenia_odrzucony():
     with pytest.raises(ValueError):
         _xml(wytworzenie=datetime(2027, 2, 1, 10, 0, 0))

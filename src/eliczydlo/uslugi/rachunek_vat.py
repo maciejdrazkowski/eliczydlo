@@ -73,6 +73,12 @@ class ObnizenieVat:
     stopa_procent: Decimal
     zrodlo_stopy: str
     obnizenie: Decimal
+    #: P_51 deklaracji za okres, gdy jest w bazie. Po korekcie zmieniającej P_51 wpis przestaje pasować do Z.
+    p_51_deklaracji: Decimal | None
+
+    @property
+    def nieaktualne(self) -> bool:
+        return self.p_51_deklaracji is not None and self.p_51_deklaracji != self.zobowiazanie
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -249,17 +255,26 @@ def dodaj_obnizenie(
     data_zaplaty: str,
     stopa_procent: str,
     zrodlo_stopy: str,
+    w_calosci_z_rachunku_vat: bool,
 ) -> int:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem (art. 108d ust. 1) i liczy S. Termin zapłaty to
     termin deklaracji za okres (art. 103 ust. 1 ustawy o VAT, art. 12 § 5 OP). Stopę r wpisuje człowiek razem
     z jej źródłem, bo program nie ma stopy NBP. Obniżenie w złotych zaokrąglone jak w art. 108d ust. 2.
-    Zero złotych odmawia: nie ma czego wpisywać."""
+    Zero złotych odmawia: nie ma czego wpisywać. Obniżenie przysługuje tylko, gdy całe zobowiązanie zapłacono
+    z rachunku VAT, więc bez tego potwierdzenia wpis nie zostaje zapisany."""
+    if not w_calosci_z_rachunku_vat:
+        raise NieprawidloweDaneError(
+            "Obniżenie z art. 108d przysługuje tylko, gdy całe zobowiązanie zapłacono z rachunku VAT. "
+            "Potwierdź to, albo zapłata z innego źródła nie daje obniżenia.",
+            kod="rachunek_vat.calosc",
+        )
     rok, miesiac = _okres_rozliczeniowy(okres)
     zobowiazanie_dec = _kwota_dodatnia(zobowiazanie, "zobowiązanie (Z)")
     data_dec = _data(data_zaplaty, "data zapłaty")
     # Kwartałnik płaci jeden podatek za kwartał (art. 103 ust. 2 ustawy o VAT), więc wpis i termin dotyczą
     # końca kwartału. Klucz wpisu to ostatni miesiąc kwartału, tak jak klucz deklaracji JPK_V7K.
-    if okres_kwartalny(conn, okres):
+    kwartalny = okres_kwartalny(conn, okres)
+    if kwartalny:
         miesiac_konca = 3 * ((miesiac - 1) // 3 + 1)
         miesiac_poczatku = miesiac_konca - 2
     else:
@@ -286,6 +301,15 @@ def dodaj_obnizenie(
         raise NieprawidloweDaneError(
             "Obniżenie dotyczy zapłaty przed terminem: data zapłaty musi być wcześniej niż termin.",
             kod="rachunek_vat.data",
+        )
+    # Z to kwota z deklaracji przed obniżeniem (art. 108d ust. 1), więc gdy deklaracja za okres jest w bazie,
+    # musi być równa jej P_51 (także 0). Bez deklaracji w bazie nie ma z czym porównać.
+    p_51 = _p51_deklaracji(conn, klucz, kwartalny)
+    if p_51 is not None and p_51 != zobowiazanie_dec:
+        raise NieprawidloweDaneError(
+            f"Zobowiązanie Z {zobowiazanie_dec} zł nie zgadza się z P_51 deklaracji za {klucz} ({p_51} zł). "
+            "Z to kwota z deklaracji przed obniżeniem, więc obniżenie z innej kwoty nie zostaje zapisane.",
+            kod="rachunek_vat.zobowiazanie",
         )
     stopa = _kwota_dodatnia(stopa_procent, "stopa referencyjna NBP (r)")
     if stopa >= 100:
@@ -338,6 +362,19 @@ def _okres_rozliczeniowy(okres: str) -> tuple[int, int]:
     return int(okres[:4]), miesiac
 
 
+def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
+    """P_51 wiersza deklaracji za `klucz` (JPK_V7K z `z_deklaracja = 1` albo JPK_V7M). `None`, gdy wiersza nie ma."""
+    if kwartalny:
+        wiersz = conn.execute(
+            "SELECT p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ? AND z_deklaracja = 1", (klucz,)
+        ).fetchone()
+    else:
+        wiersz = conn.execute("SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (klucz,)).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return Decimal(wiersz[0])
+
+
 def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
     """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
     w dzienniku (`dane_przed`). Plik JPK_V7M z P_67 trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
@@ -387,6 +424,7 @@ def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
             stopa_procent=Decimal(stopa_procent),
             zrodlo_stopy=zrodlo_stopy,
             obnizenie=Decimal(obnizenie),
+            p_51_deklaracji=_p51_deklaracji(conn, okres, okres_kwartalny(conn, okres)),
         )
         for (id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie) in wiersze
     )
@@ -411,6 +449,8 @@ class UdzialMpp:
     #: P_48 z danych okresu, gdy różni się od P_48 zapisanej w deklaracji. Wtedy licznik i mianownik byłyby z różnych
     #: zbiorów faktur, więc udziału się nie liczy, dopóki JPK za okres nie zostanie wygenerowany ponownie.
     p48_z_danych: Decimal | None = None
+    #: Powód, dla którego program nie orzeka o progu (ujemna korekta w P_48 albo ujemny P_48); `None` w pozostałych.
+    powod_braku: str | None = None
 
     @property
     def procent_najwyzej(self) -> Decimal | None:
@@ -457,6 +497,24 @@ def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
             p48_z_danych=dane.p_48_podatek_naliczony,
         )
     naliczony = dane.p_48_podatek_naliczony
+    if naliczony < 0 or dane.k_46 < 0:
+        # Mianownik to P_48 razem z ujemnymi korektami (K_46, art. 89b), a licznik idzie tylko z faktur okresu.
+        # Dzielenie dałoby udział zawyżony (np. 100 % przy połowie VAT z MPP) albo bez sensu przy ujemnym P_48.
+        return UdzialMpp(
+            okres=okres,
+            naliczony=naliczony,
+            z_mpp=dane.vat_naliczony_zaplacony_mpp,
+            z_mpp_najwyzej=dane.vat_naliczony_zaplacony_mpp_najwyzej,
+            procent=None,
+            spelniony=None,
+            nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
+            powod_braku=(
+                "w podatku naliczonym są ujemne korekty (K_46), więc mianownik nie jest podatkiem z faktur okresu. "
+                "Program nie orzeka o progu 95 %; sprawdź korekty okresu."
+                if dane.k_46 < 0
+                else "podatek naliczony jest ujemny, więc próg 95 % nie ma czego mierzyć. Program nie orzeka."
+            ),
+        )
     z_mpp = dane.vat_naliczony_zaplacony_mpp
     z_mpp_najwyzej = dane.vat_naliczony_zaplacony_mpp_najwyzej
     rok, miesiac = int(okres[:4]), int(okres[5:7])
@@ -511,6 +569,8 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
             f"okres ma {formatuj_kwote(udzial.naliczony)} zł. Udziału nie liczę, bo licznik i mianownik byłyby z różnych "
             "faktur; wygeneruj JPK za okres ponownie albo złóż korektę."
         )
+    if udzial.powod_braku is not None:
+        return f"{prefiks}: {udzial.powod_braku}"
     if udzial.procent is None:
         return f"{prefiks}: okres bez podatku naliczonego, próg 95 % nie ma zastosowania."
     procent = procent_tekst(udzial.procent)

@@ -39,7 +39,9 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
-- **Faktura do paragonu (FP)** wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT); bez NIP to odmowa.
+- **Faktura do paragonu (FP)** jest dla nabywcy krajowego z NIP (który musi być na paragonie) albo konsumenta bez
+  identyfikatora (`brak_id`): art. 106b ust. 5 ustawy o VAT dotyczy faktury na rzecz podatnika. Nabywca zagraniczny
+  (`vat_ue`, `nr_id`) to odmowa.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
@@ -131,6 +133,9 @@ sprzedawca testowy (NIP 1122003017, self-signed certyfikat testowy) przez pełny
 Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Przygotowuje go
 `faktury podobna` (wzorem istniejącej faktury) albo szablon cykliczny; zatwierdza
 `faktury wystaw-z-planu`, a okno i strona wołają ten sam adapter `klienci.polecenia.wystaw_fakture_z_planu`.
+Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
+konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. Szablon cykliczny
+przyjmuje NIP nabywcy tylko z dziesięcioma cyframi (myślniki i spacje zdejmuje) i tryb VAT zgodny ze stawkami.
 
 Stany: `czeka` -> `wystawiana` -> `wystawiona` (ma numer) albo `odrzucona` (KSeF odmówił). `porzucona`
 to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` bez wyniku.

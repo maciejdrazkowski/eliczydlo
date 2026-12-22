@@ -96,11 +96,14 @@ wołający:
   `korekty-vat pojazd` (`uslugi.korekty_vat.wejscie_pojazdu`). Udział 100 %
   wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
+  Każdy wiersz niesie rodzaj: `nabycie` (zakup pojazdu; zmiana wykorzystania daje korektę z art. 90b)
+  albo `wydatek` (np. paliwo; odliczenie z wejścia, bez tej korekty).
   Pozostałe wydatki na pojazd idą z udziałem z rejestru stawek (dziś połową VAT,
   `VAT_UDZIAL_POJAZDU_MIESZANEGO`). Tabela `rejestr_vat_pojazd`
-  (migracja 0164) przechowuje udział. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
-  z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`:
-  do 25. dnia miesiąca po pierwszym wydatku, a gdy to sobota, niedziela albo
+  (migracja 0164) przechowuje udział, a numer rejestracyjny albo VIN (migracja 0335) identyfikuje auto,
+  bo wpis jest po fakturze. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
+  z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`,
+  jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
   Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
@@ -177,9 +180,9 @@ wołający:
 Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
 106na ust. 3 ustawy o VAT), a nie moment przyjęcia do systemu. Okres odliczenia to późniejszy
 z miesiąca wpływu i miesiąca wykonania (`data_wykonania`: P_6, a przy OkresFa koniec P_6_Do;
-bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wpływie daje odmowę
-`rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
-przyjęcia.
+bez obu wykonanie w dniu wystawienia). Wykonanie kilka okresów po wpływie nie odmawia wpisu: prawo
+powstaje w okresie wykonania (art. 86 ust. 10), a art. 86 ust. 11 dotyczy tylko odliczenia
+spóźnionego. Zakup spoza KSeF zostaje przy dniu przyjęcia.
 
 ## WNT, import towarów (art. 33a) i dowody wywozu
 
@@ -205,9 +208,11 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
   przechowuje proporcji, więc jedyne źródło to ten obrót.
 - `brak`: nic do K_43 (art. 88).
 
-Netto do K_42 idzie zawsze w pełnej wysokości, a do K_43 tylko odliczona część VAT, jak
-przy zakupie (`rejestr_vat.model.vat_nieodliczony`). Przy `brak` wiersz nie wchodzi do
-K_42/K_43 wcale. Podatek należny (K_24, K_26) nie zmienia się. Brak wyboru to odmowa zapisu.
+Netto idzie zawsze w pełnej wysokości, a do VAT naliczonego tylko odliczona część VAT, jak
+przy zakupie (`rejestr_vat.model.vat_nieodliczony`). Dla środka trwałego netto do K_40, VAT do K_41;
+dla pozostałych towarów netto do K_42, VAT do K_43. Wybór środka trwałego (`--srodek-trwaly tak|nie`,
+to samo w oknie i na stronie) jest obowiązkowy przy zapisie. Przy `brak` wiersz nie wchodzi do
+K_40-K_43 wcale. Podatek należny (K_24, K_26) nie zmienia się. Brak wyboru prawa albo środka to odmowa zapisu.
 
 Wiersz zakupu zapisany dla dekretu, który potem stornowano, poprawia się ponownym zadekretowaniem
 (`ksiegi dekret storno`, potem `ksiegi dekret zakup`). Prawo, proporcja i znacznik środka trwałego idą
@@ -220,8 +225,10 @@ miesiąca; deklarację kwartalną niesie plik za ostatni miesiąc kwartału. Bez
 wiersz to odmowa, bez zmiany wiersza.
 
 Wiersz zapisany przed migracją 0206 nie ma prawa do odliczenia. JPK za jego okres odmawia,
-bo bez wyboru nie wiadomo, czy i ile VAT wchodzi do K_43. Uzupełnienie:
-`rejestr-vat nabycie-odliczenie --id N --odliczenie …` (to samo w oknie i na stronie).
+bo bez wyboru nie wiadomo, czy i ile VAT wchodzi do K_43. Wiersz zapisany przed migracją 0321 nie ma
+wyboru środka trwałego (NULL), więc JPK za jego okres też odmawia, zanim cokolwiek wpisze do K_40-K_43.
+Uzupełnienie obu wyborw naraz: `rejestr-vat nabycie-odliczenie --id N --odliczenie … --srodek-trwaly tak|nie`
+(to samo w oknie i na stronie).
 Informacja VAT-UE nie zależy od prawa do odliczenia i nie odmawia z tego powodu.
 
 Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
@@ -323,6 +330,8 @@ Każdy dokument dostaje numer `WEW/RRRR/NNNN` w roku zdarzenia, także gdy VAT n
 powstaje (prezent w wyłączeniu, brak prawa do odliczenia). Taki wiersz ma puste
 K_xx i powód w `powod_braku_vat`, a do JPK nie wchodzi.
 
+Przemieszczenie, wysyłka call-off i zdarzenie call-off (przejęcie, powrót) też się anulują, z powodem, bez cofnięcia: `rejestr-vat przemieszczenie-anuluj --numer WEW/RRRR/NNNN --powod TEKST`, `rejestr-vat call-off anuluj --id N --powod TEKST` i `rejestr-vat call-off anuluj-zdarzenie --id N --powod TEKST` (numer zdarzenia podaje zapis przejęcia albo powrotu). Wpis zostaje z numerem i kwotami, a JPK_V7M, VAT-UE i limit zwolnienia go pomijają. Wysyłkę można anulować dopiero po anulowaniu jej przejęć, powrotów i WDT z art. 13 ust. 3. Migracja 0368 dodaje kolumnę `anulowany_powod` do trzech tabel.
+
 Anulowanie: `rejestr-vat dokument-wewnetrzny-anuluj --numer WEW/RRRR/NNNN --powod TEKST` (to samo
 w oknie Faktury zakupu i na stronie, z potwierdzeniem `ANULUJ <numer>`). Identyfikatorem jest numer,
 bo id wiersza nie pokazuje się użytkownikowi. Wiersz zostaje z numerem, wypada z JPK i z limitu prezentów,
@@ -351,8 +360,9 @@ jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
 
 Faktura do paragonu (`faktury wystaw --fp`, pole „faktura do paragonu” w kreatorze)
 dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, więc wiersz
-FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Bez NIP nabywcy FP
-jest odmową (art. 106b ust. 5 ustawy o VAT).
+FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Konsument bez NIP
+(`brak_id`) dostaje FP; nabywca zagraniczny (`vat_ue`, `nr_id`) to odmowa (art. 106b ust. 5 ustawy o VAT
+dotyczy faktury na rzecz podatnika).
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
@@ -398,6 +408,8 @@ Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
   więc datą powrotu późniejszą odmawia. Inne punkty art. 13 ust. 4
   idą fakturą i program ich nie przyjmuje tym dokumentem.
 
+Wyłączenie wymaga opisu towaru i jego ilości (migracja 0368, kolumny `opis` i `ilosc`); bez nich program odmawia. Dzień powrotu, którego nie znano przy wpisie, zapisuje `rejestr-vat wylaczenie powrot --dowod WEW/RRRR/NNNN --data RRRR-MM-DD` (ta sama data reguły co przy wpisie, nie w przyszłości, pkt 8 w 24 miesiące). Gdy warunki wyłączenia ustały przed powrotem (zbycie, zniszczenie, dalsza wysyłka), `rejestr-vat wylaczenie ustanie --dowod ... --data ... --nr-vat-ue ...` wpisuje WDT z kwotą wyłączenia i obowiązkiem w dniu ustania (art. 13 ust. 5 i art. 20 ust. 4 ustawy o VAT); WDT ma wiersz `wylaczenie_id` na wyłączenie, a wyłączenie z WDT nie daje się już zamknąć powrotem. Anulowanie wyłączenia z żywym WDT z ustania jest odmową, więc najpierw anuluje się WDT. `rejestr-vat wylaczenie otwarte` pokazuje wyłączenia bez powrotu i bez ustania. Ta sama lista jest w oknie (Faktury zakupu) i na stronie (`/faktury-zakup/wylaczenia-otwarte`).
+
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od
 wprowadzenia do magazynu (art. 13i). Przejęcie w terminie zamyka wysyłkę. Po terminie bez
@@ -417,5 +429,7 @@ Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`u
 
 Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).
+
+WNT z przemieszczenia (`rejestr-vat przemieszczenie --rodzaj wnt --odliczenie`): `tak` to pełne prawo (cały VAT do K_43), `nie` to brak. `czesciowe` (proporcja z art. 90 albo 86a) program odmawia bez zapisu: ewidencja WEW nie ma pola proporcji, więc nie zgaduje K_43. Zapłata towaru z art. 17 wcześniejsza niż dzień dostawy też jest odmową (art. 19a ust. 8 ustawy o VAT dotyczy otrzymanej kwoty, a program kwoty zaliczki nie zna).
 
 Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna. Korekta zakupu z ujemnym brutto zmniejsza odliczenie w tej części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie: zakup 1230 zł z korektą -123 zł i zapłatą 1107 zł nie ma czego zmniejszać, a przy zapłacie 1230 zł zmniejszenie to cała korekta, w okresie korekty albo późniejszej zapłaty. Pierwotna (numery KSeF z każdego `DaneFaKorygowanej` w XML korekty) bez metody kasowej liczy się jak zapłacona. Korekta zbiorcza odmawia JPK tylko wtedy, gdy zapłacono część należności i wynik zależy od podziału kwoty, którego XML nie podaje.

@@ -261,7 +261,7 @@ def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
             f"{koszt} Wartość początkowa środka {wartosc} zł przekracza {prog} zł "
             "(art. 22d ust. 1 ustawy o PIT): koszt powstanie odpisami, gdy środek "
             "zostanie przyjęty w ewidencji środków trwałych "
-            f"(kpir srodek-trwaly przyjmij --wartosc {wartosc}). Do tego czasu "
+            f"(kpir srodek-trwaly przyjmij --wartosc {wartosc} --faktura-id {wynik.faktura_zakupu_id}). Do tego czasu "
             "pozycja zostaje w skrzynce pracy."
         )
     return (
@@ -476,9 +476,10 @@ def _wymagaj_miesiaca_korekty(
     """Korekta zakupu z KSeF wchodzi do KPiR w miesiącu, w którym ją otrzymano
     (art. 22 ust. 7c ustawy o PIT), a nie w miesiącu zakupu. Okres otrzymania
     wyznacza ten sam dzień w Polsce, który rejestr VAT bierze do prawa do
-    odliczenia (data przyjęcia w KSeF), więc KPiR i rejestr VAT nie rozjadą się."""
+    odliczenia (dzień nadania numeru KSeF, art. 106na ust. 3 ustawy o VAT), więc KPiR i rejestr VAT
+    nie rozjadą się. Data przyjęcia w KSeF bywa w innym miesiącu i nie wyznacza okresu."""
     wiersz = conn.execute(
-        "SELECT rodzaj_faktury, zrodlo, data_przyjecia_ksef, numer_faktury "
+        "SELECT rodzaj_faktury, zrodlo, data_nadania_numeru, numer_faktury "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
@@ -486,9 +487,9 @@ def _wymagaj_miesiaca_korekty(
         return
     if not wiersz[2]:
         raise KpirError(
-            f"Faktura korygująca {wiersz[3]} nie ma daty przyjęcia w KSeF, a z niej liczy się "
+            f"Faktura korygująca {wiersz[3]} nie ma daty nadania numeru KSeF, a z niej liczy się "
             "miesiąc otrzymania korekty. Bez tej daty korekta nie zostanie zaksięgowana.",
-            kod="kpir.korekta_bez_daty_przyjecia",
+            kod="kpir.korekta_bez_daty_nadania",
         )
     otrzymano = okres_miesieczny(dzien_w_polsce(wiersz[2]))
     if miesiac != otrzymano:
@@ -671,6 +672,8 @@ def zaksieguj_zakup_i_eksportuj(
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
+    # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
+    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
@@ -960,6 +963,13 @@ def zaksieguj_przychod_i_eksportuj(
             "Podaj numer dowodu sprzedaży albo fakturę z programu (--faktura-id).", kod="kpir.brak_dowodu"
         )
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    # Przychód wpisuje się w roku, w którym zdarzenie nastąpiło: data spoza `rok` to zły wpis, nie kwestia miesiąca.
+    if data_zdarzenia.year != rok:
+        raise NieprawidloweDaneError(
+            f"Przychód z dnia {data_zdarzenia.isoformat()} należy do roku {data_zdarzenia.year}, a podano rok "
+            f"{rok}. Wpisz go w KPiR za rok {data_zdarzenia.year}.",
+            kod="kpir.data_inny_rok",
+        )
     # Numer KSeF trafia do K_3B JPK_PKPiR, a walidacja XSD odrzuca wtedy cały plik roczny. Program
     # odmawia przed zapisem, bo wpisu z błędnym numerem nie da się poprawić poleceniem.
     if nr_ksef is not None and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef):
@@ -1058,6 +1068,9 @@ def zaksieguj_korekte_vat_po_utracie_i_eksportuj(
             kod="kpir.brak_vat_do_korekty",
         )
     miesiac = _miesiac_nastepny(korekta.miesiac_utraty)
+    # Bramka zakończenia działalności stoi przed każdym wpisem, także przed korektą VAT: wpis w miesiącu
+    # po zakończeniu nie ma podstawy (pierwszy dzień miesiąca wpisu porównuje się z końcem KPiR).
+    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     if conn.execute(
         "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
         "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
@@ -1198,8 +1211,45 @@ def zaksieguj_odpis_i_eksportuj(
     wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
     dokłada wyłącznie brakujący eksport."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
+    _wymagaj_nie_przyszlego_odpisu(miesiac)
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_trwaly_id, miesiac)
+        eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
+
+
+def _pierwszy_dzien(miesiac: str) -> date:
+    return date.fromisoformat(f"{miesiac}-01")
+
+
+def _wymagaj_nie_przyszlego_odpisu(miesiac: str) -> None:
+    """Odpis księguje się za miesiąc miniony albo bieżący. Odpis za przyszły miesiąc wchodzi do KPiR przed
+    czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1)."""
+    biezacy = zegar.teraz().strftime("%Y-%m")
+    if miesiac > biezacy:
+        raise KpirError(
+            f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
+            "miniony albo bieżący.",
+            kod="kpir.odpis_przyszly_miesiac",
+        )
+
+
+def stornuj_odpis_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> WynikOdpisu:
+    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Ta sama bramka daty zakończenia co przy
+    zapisie odpisu; blokadę zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`.
+    Bez storna odpis wprowadzony za przyszły miesiąc blokuje zbycie składnika na zawsze."""
+    wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
+    with operacja(conn, kontekst):
+        wpis_id = kpir_srodki_trwale.stornuj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
 
@@ -1296,6 +1346,13 @@ def zmien_stawke_roku(
         kst = srodek["kst"]
         stawka_skladnika = Decimal(srodek["stawka_amortyzacji_roczna"])
         stawka_wykazu = kst_slownik.stawka_do_zmiany_na_rok(kst, stawka_skladnika, date(rok, 1, 1))
+        wiersz_roku = (
+            conn.execute(
+                "SELECT 1 FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = ?",
+                (srodek_trwaly_id, rok),
+            ).fetchone()
+            is not None
+        )
         amortyzacja_stawki.sprawdz_zmiane(
             rok=rok,
             stawka=stawka,
@@ -1303,6 +1360,7 @@ def zmien_stawke_roku(
             stawka_wykazu=stawka_wykazu,
             stawka_skladnika=stawka_skladnika,
             grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+            wiersz_roku=wiersz_roku,
             rodzaj_stawki=srodek["rodzaj_stawki"],
         )
 
@@ -1320,13 +1378,16 @@ def zmien_stawke_roku(
                     kod="kpir.zmiana_stawki_odpisy_zaksiegowane",
                 )
 
-        amortyzacja_stawki.zapisz_zmiane(
-            conn,
-            srodek_trwaly_id=srodek_trwaly_id,
-            rok=rok,
-            stawka=stawka,
-            podstawa=podstawa,
-        )
+        if stawka == stawka_skladnika:
+            amortyzacja_stawki.usun_zmiane(conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok)
+        else:
+            amortyzacja_stawki.zapisz_zmiane(
+                conn,
+                srodek_trwaly_id=srodek_trwaly_id,
+                rok=rok,
+                stawka=stawka,
+                podstawa=podstawa,
+            )
 
 
 def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
@@ -1361,6 +1422,7 @@ def zbadz_skladnik_i_eksportuj(
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
     do księgi, więc nie wolno mu ominąć eksportu."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, data_zbycia)
     with operacja(conn, kontekst):
         wynik = kpir_srodki_trwale.zbadz_skladnik(
             conn,
@@ -1386,6 +1448,24 @@ class WynikRemanentuKoncowego:
     #: wynikiem: rok następny zwykle jeszcze nie ma swojego remanentu
     #: początkowego w chwili zamykania roku bieżącego.
     ciaglosc: kpir_model.CiaglaoscRemanentow
+
+
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
+def blokada_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Zdanie, dlaczego remanentu końcowego roku `rok` nie da się teraz zapisać na 31.12, albo "" gdy się da.
+
+    Ten sam tekst czyta ekran Zamknięcia, żeby przycisk gasł z powodem przed kliknięciem; domena odmawia tego samego."""
+    dzis = _dzis()
+    if date(rok, 12, 31) > dzis:
+        return (
+            f"Remanent końcowy na 31.12.{rok} zapisze się dopiero po tym dniu, a dziś jest {dzis.isoformat()}."
+        )
+    return kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+        rok, dni_spisow_zakonczenia(cfg, conn)
+    ) or ""
 
 
 def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
@@ -1437,6 +1517,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             pozycje=pozycje,
             dni_spisu_zakonczenia=dni_spisow_zakonczenia(cfg, conn),
             ze_spisu_zakonczenia=ze_spisu_zakonczenia,
+            dzis=_dzis(),
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.
@@ -1583,6 +1664,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
+    potwierdzam_niemieszkalny: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1628,8 +1710,13 @@ def przyjmij_srodek_trwaly_i_eksportuj(
                 "dodatkowe (art. 22g ust. 1 ustawy o PIT).",
                 kod="kpir.wartosc_srodka_za_niska",
             )
-    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP.
-    kurs_euro = _kurs_euro_jednorazowego(data_przyjecia.year) if metoda == "jednorazowa" else None
+    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP. Bez potwierdzenia
+    # uprawnienia NBP nie jest pytany wcale: odmowę wydaje `_sprawdz_metode`, a nie brak sieci.
+    kurs_euro = (
+        _kurs_euro_jednorazowego(data_przyjecia.year)
+        if metoda == "jednorazowa" and uprawnienie_jednorazowe
+        else None
+    )
     with operacja(conn, kontekst):
         srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
             conn,
@@ -1650,6 +1737,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_wnip=rodzaj_wnip,
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
+            potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1666,9 +1754,10 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    wydatki_nabycia: Decimal | None = None,
 ) -> list[Path]:
-    """Uzupełnia dane wymagane przez JPK_ST(1) dla środka już przyjętego
-    (migracja 0022) i odświeża eksport audytowy.
+    """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
+    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1686,6 +1775,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             data_nabycia=data_nabycia,
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
+            wydatki_nabycia=wydatki_nabycia,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 

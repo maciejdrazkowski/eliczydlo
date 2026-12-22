@@ -78,6 +78,12 @@
     <input type="hidden" name="token_operacji" value="{{ token_odliczenie }}">
     <label for="odl-id">Id nabycia</label>
     <input type="text" id="odl-id" name="nabycie_id" inputmode="numeric" required>
+    <label for="odl-srodek">Środek trwały</label>
+    <select id="odl-srodek" name="srodek_trwaly" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak: K_40/K_41</option>
+      <option value="nie">nie: K_42/K_43</option>
+    </select>
     <label for="odl-odliczenie">Prawo do odliczenia VAT</label>
     <select id="odl-odliczenie" name="odliczenie" required>
       <option value="">wybierz prawo</option>
@@ -116,6 +122,12 @@
       <option value="">— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }} %</option>{% endfor %}
     </select>
+    <label for="wnt-srodek">Środek trwały</label>
+    <select id="wnt-srodek" name="srodek_trwaly" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak: K_40/K_41</option>
+      <option value="nie">nie: K_42/K_43</option>
+    </select>
     <label for="wnt-odliczenie">Prawo do odliczenia VAT</label>
     <select id="wnt-odliczenie" name="odliczenie" required>
       <option value="">wybierz prawo</option>
@@ -150,6 +162,12 @@
     <select id="imp-stawka" name="stawka" required>
       <option value="">— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }} %</option>{% endfor %}
+    </select>
+    <label for="imp-srodek">Środek trwały</label>
+    <select id="imp-srodek" name="srodek_trwaly" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak: K_40/K_41</option>
+      <option value="nie">nie: K_42/K_43</option>
     </select>
     <label for="imp-odliczenie">Prawo do odliczenia VAT</label>
     <select id="imp-odliczenie" name="odliczenie" required>

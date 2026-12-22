@@ -31,7 +31,7 @@ from pathlib import Path
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -430,7 +430,7 @@ class WynikPrzemieszczenia:
         return f"Zapisano {self.dowod} (okres {self.okres}, {self.podstawa}): {pola}."
 
 
-_PRAWO_WNT: dict[str, str] = {"tak": "pelne", "nie": "brak"}
+_PRAWO_WNT: dict[str, str] = {"tak": "pelne", "nie": "brak", "czesciowe": "czesciowe"}
 
 
 def _data_przemieszczenia(tekst: str, pole: str) -> date:
@@ -469,8 +469,11 @@ def zapisz_przemieszczenie(
     nr_vat_ue: str = "",
     stawka: str = "",
     odliczenie: str = "",
+    proporcja: str = "",
     punkt: str = "",
     data_powrotu: str = "",
+    opis: str = "",
+    ilosc: str = "",
 ) -> WynikPrzemieszczenia:
     """Przemieszczenie własnego towaru (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1, wyłączenie z
     art. 13 ust. 4). Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`). Pola
@@ -490,9 +493,10 @@ def zapisz_przemieszczenie(
     if odliczenie is not None and odliczenie.strip():
         if odliczenie.strip() not in _PRAWO_WNT:
             raise NieprawidloweDaneError(
-                f"Prawo do odliczenia {odliczenie!r}: wybierz tak albo nie.", kod="rejestr_vat.przemieszczenie"
+                f"Prawo do odliczenia {odliczenie!r}: wybierz tak, nie albo czesciowe.", kod="rejestr_vat.przemieszczenie"
             )
         prawo = _PRAWO_WNT[odliczenie.strip()]
+    proporcja_wybor = None if not (proporcja or "").strip() else parsuj_proporcje_ulamek(proporcja)
     punkt_wybor = None if not (punkt or "").strip() else punkt.strip()
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -504,8 +508,11 @@ def zapisz_przemieszczenie(
                 nr_vat_ue=nr_vat_ue.strip() or None,
                 stawka=stawka_wybor,
                 prawo_do_odliczenia=prawo,
+                proporcja=proporcja_wybor,
                 punkt=punkt_wybor,
                 data_powrotu=powrot,
+                opis=opis.strip() or None,
+                ilosc=ilosc.strip() or None,
             )
             if dokument.rodzaj in ("wdt", "wnt"):
                 _wymagaj_czynnego_vat(cfg, conn, dzien, f"Przemieszczenie {dokument.rodzaj.upper()}")
@@ -533,6 +540,9 @@ def zapisz_call_off(
     data_wysylki: str,
     data_wprowadzenia: str,
     wartosc: str,
+    adres_magazynu: str,
+    opis: str,
+    ilosc: str,
 ) -> int:
     """Wysyłka do magazynu call-off z Polski (art. 13h). Zwraca id wysyłki. Odmowy: `rejestr_vat.przemieszczenie`."""
     wysylka = rv_przemieszczenia.przygotuj_call_off(
@@ -542,6 +552,9 @@ def zapisz_call_off(
         data_wysylki=_data_przemieszczenia(data_wysylki, "Data wysyłki"),
         data_wprowadzenia=_data_przemieszczenia(data_wprowadzenia, "Data wprowadzenia do magazynu"),
         wartosc=parsuj_kwote(wartosc),
+        adres_magazynu=adres_magazynu,
+        opis=opis,
+        ilosc=ilosc,
     )
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -551,14 +564,14 @@ def zapisz_call_off(
 
 def przejecie_call_off(
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, wartosc: str = ""
-) -> None:
+) -> int:
     """Nabywca przejął towar z magazynu call-off (art. 13i), całość albo część: pusta wartość to pozostała
     cała. Przejęcie zmniejsza pozostałą wartość wysyłki; gdy przejęto wszystko, wysyłka jest zamknięta."""
     dzien = _data_przemieszczenia(data, "Data przejęcia")
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
+            return rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
 
 
 def _kwota_czesci(wartosc: str) -> Decimal | None:
@@ -568,14 +581,14 @@ def _kwota_czesci(wartosc: str) -> Decimal | None:
 
 def powrot_call_off(
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, wartosc: str = ""
-) -> None:
+) -> int:
     """Towar z magazynu call-off (cały albo część) wrócił do Polski i jest w ewidencji (art. 13l ust. 2):
     zmniejsza pozostałą wartość bez WDT; reszta wysyłki zostaje otwarta."""
     dzien = _data_przemieszczenia(data, "Data powrotu")
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
+            return rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
 
 
 def ustanie_call_off(
@@ -606,3 +619,91 @@ def rozlicz_call_off(
             konwersja = rv_przemieszczenia.wiersz_call_off(conn, call_off_id).konwersja
             _wymagaj_czynnego_vat(cfg, conn, konwersja, "WDT z art. 13 ust. 3 (rozliczenie call-off)")
             return rv_przemieszczenia.rozlicz(conn, call_off_id=call_off_id, na_dzien=dzien)
+
+
+def _komunikat_anulowania(tekst: str, jpk_zlozony: bool) -> str:
+    if not jpk_zlozony:
+        return tekst
+    return tekst + (
+        " Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
+        " (art. 109 ust. 3e ustawy o VAT)."
+    )
+
+
+def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str) -> str:
+    """Anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze `WEW/RRRR/NNNN`. Wysyłka call-off, z której
+    powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc JPK jest już złożony, komunikat mówi o korekcie.
+    Ta sama funkcja co `rejestr-vat przemieszczenie-anuluj`. Zwraca numer anulowanego dokumentu."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            numer = rv_przemieszczenia.anuluj_przemieszczenie(conn, dowod=dowod, powod=powod)
+            okres = conn.execute(
+                "SELECT okres FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
+            ).fetchone()[0]
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+    return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
+
+
+def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
+    """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
+    Ta sama funkcja co `rejestr-vat call-off anuluj`."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.anuluj_call_off(conn, call_off_id=call_off_id, powod=powod)
+            miesiac = conn.execute(
+                "SELECT substr(data_wysylki, 1, 7) FROM rejestr_vat_call_off WHERE id = ?", (call_off_id,)
+            ).fetchone()[0]
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+    return _komunikat_anulowania(f"Anulowano wysyłkę call-off {call_off_id}.", jpk_zlozony)
+
+
+def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, zdarzenie_id: int, powod: str) -> str:
+    """Anuluje przejęcie albo powrót z wysyłki call-off. Korekta dotyczy tylko powrotu: jego pozycja VAT-UE
+    (grupa 4, flaga 2) przypada na miesiąc powrotu. Ta sama funkcja co `rejestr-vat call-off anuluj-zdarzenie`."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.anuluj_zdarzenie_call_off(conn, zdarzenie_id=zdarzenie_id, powod=powod)
+            rodzaj, data = conn.execute(
+                "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie WHERE id = ?", (zdarzenie_id,)
+            ).fetchone()
+            jpk_zlozony = rodzaj == "powrot" and _jpk_zlozony_za_okres(conn, data[:7])
+    return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)
+
+
+def zamknij_wylaczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str) -> str:
+    """Zapisuje powrót towaru z wyłączenia z art. 13 ust. 4 (pkt 6-8), gdy data powrotu nie była znana przy wpisie.
+    Ta sama funkcja co `rejestr-vat wylaczenie powrot`, okno i strona."""
+    dzien = _data_przemieszczenia(na_dzien, "Data powrotu")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.zamknij_wylaczenie_powrotem(conn, dowod=dowod, data_powrotu=dzien)
+    return f"Zapisano powrót towaru z wyłączenia {dowod.strip()} z dnia {dzien.isoformat()}."
+
+
+def ustanie_wylaczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str, nr_vat_ue: str
+) -> str:
+    """Ustanie warunków wyłączenia z art. 13 ust. 4 (art. 13 ust. 5): WDT z obowiązkiem w dniu ustania. Status VAT
+    na ten dzień jak przy każdym WDT. Ta sama funkcja co `rejestr-vat wylaczenie ustanie`, okno i strona."""
+    dzien = _data_przemieszczenia(na_dzien, "Dzień ustania")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z ustania wyłączenia")
+            _, numer = rv_przemieszczenia.ustanie_wylaczenia(conn, dowod=dowod, data=dzien, nr_vat_ue=nr_vat_ue)
+    return f"Ustanie wyłączenia {dowod.strip()}: WDT {numer} z dnia {dzien.isoformat()}, okres {dzien.strftime('%Y-%m')}."
+
+
+def otwarte_wylaczenia(conn: sqlite3.Connection) -> str:
+    """Lista wyłączeń bez powrotu i bez ustania, jeden wiersz na wyłączenie. Ta sama funkcja co
+    `rejestr-vat wylaczenie otwarte`, okno i strona."""
+    wiersze = rv_przemieszczenia.otwarte_wylaczenia(conn)
+    if not wiersze:
+        return "Brak otwartych wyłączeń z art. 13 ust. 4."
+    linie = []
+    for w in wiersze:
+        termin = "" if w.termin_pkt_8 is None else f", termin pkt 8: {w.termin_pkt_8.isoformat()}"
+        linie.append(
+            f"{w.numer}  wyjazd {w.data.isoformat()}  {w.kraj}  {w.wartosc} PLN  pkt {w.punkt}{termin}  "
+            f"opis: {w.opis or 'brak'}  ilość: {w.ilosc or 'brak'}"
+        )
+    return "\n".join(linie)

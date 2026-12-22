@@ -840,6 +840,8 @@ def test_zatwierdzony_zapis_poczatkowego_trafia_do_bazy_z_data_i_pozycja(
         def formularz_z_pozycja(self):
             self._data_spisu.setDate(QDate(ROK - 1, 12, 31))
             self._pozycje_wynik = [_pozycja_testowa()]
+            # Zatwierdzenie ustawia też wartość spisu, jak `_sprobuj_zatwierdzic`: 2 szt. × 10,00 zł.
+            self._wartosc_wynik = Decimal("20.00")
             return QDialog.DialogCode.Accepted
 
         monkeypatch.setattr(ekran_zamkniecia._RemanentPoczatkowyDialog, "exec", formularz_z_pozycja)
@@ -873,6 +875,8 @@ def test_zatwierdzony_zapis_koncowego_trafia_do_bazy_z_data_31_12_i_pozycja(
 
         def formularz_z_pozycja(self):
             self._pozycje_wynik = [_pozycja_testowa()]
+            # Zatwierdzenie ustawia też wartość spisu, jak `_sprobuj_zatwierdzic`: 2 szt. × 10,00 zł.
+            self._wartosc_wynik = Decimal("20.00")
             return QDialog.DialogCode.Accepted
 
         monkeypatch.setattr(ekran_zamkniecia._RemanentKoncowyDialog, "exec", formularz_z_pozycja)

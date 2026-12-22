@@ -119,7 +119,7 @@ def ustaw_cene(
     to odmowa, nie ciche powodzenie."""
     with operacja(conn, kontekst), transakcja(conn):
         pozycja = _pozycja_lub_odmowa(conn, pozycja_id)
-        fak_kartoteka.ustaw_cene_pozycji(conn, pozycja_id, cena_netto)
+        fak_kartoteka.ustaw_cene_pozycji(conn, pozycja, cena_netto)
         wynik = fak_kartoteka.pozycja_po_id(conn, pozycja_id)
         if wynik is None:
             raise FakturyError(
@@ -213,6 +213,8 @@ def _plan_z_danych(
         "tryb_vat": dane.tryb_vat,
         "zwolnienie_sme_kraj": dane.zwolnienie_sme_kraj,
         "usluga_budowlana": dane.usluga_budowlana,
+        "usluga_art19a_5pkt4": dane.usluga_art19a_5pkt4,
+        "usluga_okresowa": dane.usluga_okresowa,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
@@ -277,6 +279,24 @@ def plan_podobnej(
                 "„wystaw podobną” dotyczy faktur podstawowych (seria FV).",
                 kod="kartoteka.zrodlo_korekta",
             )
+        # Waluta i OSS czytane z tabel, nie z XML: `odtworz` nie niesie waluty (`DaneFaktury` dostaje
+        # domyślne PLN), więc plan z faktury w euro wystawiłby złotowki z kwotami w euro. Plan nie ma pól kursu
+        # ani stawki państwa konsumenta, bo obie wartości zależą od dnia nowej faktury. Odmowa przed XML,
+        # żeby zapis planu nie przechodził przez czytanie XML dla faktury, której plan i tak nie przyjmie.
+        waluta_zrodla = conn.execute(
+            "SELECT waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()[0]
+        ma_oss = conn.execute(
+            "SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND oss_rodzaj IS NOT NULL LIMIT 1",
+            (faktura_id,),
+        ).fetchone() is not None
+        if waluta_zrodla != "PLN" or ma_oss:
+            raise FakturyError(
+                f"Faktura {numer_zrodlowy} jest w walucie obcej albo w procedurze OSS. Kurs i stawka państwa "
+                "konsumenta zależą od dnia nowej faktury, więc wystaw ją zwykłym formularzem: "
+                "`faktury wystaw` w wierszu poleceń, a w oknie i na stronie formularz faktury.",
+                kod="kartoteka.zrodlo_z_kursem",
+            )
         try:
             dane = odtworz.odtworz_z_bazy(conn, faktura_id)
         except ValueError as e:
@@ -284,15 +304,6 @@ def plan_podobnej(
                 f"Faktury {numer_zrodlowy} nie da się odtworzyć z XML: {e}",
                 kod="kartoteka.zrodlo_bez_xml",
             ) from e
-
-        # Plan nie ma pól kursu ani stawki państwa konsumenta, bo obie wartości zależą od dnia nowej
-        # faktury. Zapisany plan nigdy nie dałby się wystawić, więc odmowa jest tutaj, a nie przy zatwierdzeniu.
-        if dane.waluta != "PLN" or any(p.oss is not None for p in dane.pozycje):
-            raise FakturyError(
-                f"Faktura {numer_zrodlowy} jest w walucie obcej albo w procedurze OSS. Kurs i stawka państwa "
-                "konsumenta zależą od dnia nowej faktury, więc wystaw ją zwykłym formularzem (`faktury wystaw`).",
-                kod="kartoteka.zrodlo_z_kursem",
-            )
 
         termin_dni = (
             None
@@ -395,6 +406,8 @@ def dodaj_szablon(
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
+    usluga_art19a_5pkt4: bool = False,
+    usluga_okresowa: bool = False,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -427,6 +440,8 @@ def dodaj_szablon(
             gtu=gtu_zapis,
             tp=tp,
             usluga_budowlana=usluga_budowlana,
+            usluga_art19a_5pkt4=usluga_art19a_5pkt4,
+            usluga_okresowa=usluga_okresowa,
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
@@ -445,6 +460,8 @@ def dodaj_szablon(
                 "gtu": gtu_zapis,
                 "tp": tp,
                 "usluga_budowlana": usluga_budowlana,
+                "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
+                "usluga_okresowa": usluga_okresowa,
             },
         )
     return szablon_id
@@ -589,6 +606,8 @@ def przygotuj_plany_cykliczne(
                             "nabywca_adres_l2": szablon.nabywca_adres_l2,
                             "tryb_vat": szablon.tryb_vat,
                             "usluga_budowlana": szablon.usluga_budowlana,
+                            "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
+                            "usluga_okresowa": szablon.usluga_okresowa,
                             # Szablon cykliczny jest krajowy (tryb_vat zna tylko
                             # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
                             # ma te same wartości, które `faktury wystaw`
@@ -654,6 +673,7 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     *,
     data_sprzedazy: date,
     data_wystawienia: date,
+    okresowa: bool,
 ) -> None:
     """Odmowy księgowania przychodu z planu, które na zwykłej drodze
     przychodzą dopiero PO wysyłce do KSeF. Zamknięty okres przychodu pyta
@@ -692,7 +712,7 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
         # a dekretacja i tak odmówi po wysyłce. Odmowa `okres_nieznany` stoi więc przed numerem.
         ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
         return
-    dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia)
+    dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia, okresowa=okresowa)
     wymagaj_przed_zakonczeniem(cfg, conn, dzien)
     kpir_model.wymagaj_remanent(conn, dzien.year)
     kpir_model.wymagaj_miesiac_otwarty(conn, okres_miesieczny(dzien))

@@ -90,7 +90,11 @@ OSWIADCZENIA: tuple[Oswiadczenie, ...] = (
         "Spółka zatrudnia na umowę o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty przez 300 dni "
         "roku podatkowego (albo 82 % dni roku niekalendarzowego), albo ponosi miesięcznie wydatki na "
         "wynagrodzenia z umów z co najmniej 3 osobami w kwocie co najmniej trzykrotności przeciętnego "
-        "wynagrodzenia w sektorze przedsiębiorstw.",
+        "wynagrodzenia w sektorze przedsiębiorstw. Mały podatnik w pierwszym roku ryczałtu spełnia ten warunek, "
+        "gdy zatrudnia na umowę o pracę co najmniej 1 osobę w pełnym etacie albo gdy ponosi miesięcznie wydatki "
+        "na wynagrodzenia z umów innych niż o pracę co najmniej 1 osoby w kwocie co najmniej przeciętnego "
+        "wynagrodzenia w sektorze przedsiębiorstw i jest płatnikiem podatku albo składek. Podatnik rozpoczynający "
+        "działalność nie odpowiada na ten warunek w roku rozpoczęcia i dwóch kolejnych latach.",
         "art. 28j ust. 1 pkt 3 lit. a i b (w brzmieniu DU/2026/1585); ust. 2 pkt 2 i ust. 3 dla rozpoczynającego "
         "i małego podatnika",
     ),
@@ -124,6 +128,9 @@ OSWIADCZENIA: tuple[Oswiadczenie, ...] = (
     ),
 )
 KODY_OSWIADCZEN: tuple[str, ...] = tuple(o.kod for o in OSWIADCZENIA)
+#: Warunki, których nie dotyczy podatnik rozpoczynający w roku rozpoczęcia i dwóch kolejnych (art. 28j ust. 2 pkt 2).
+#: Dla nich program nie wymaga odpowiedzi i nie blokuje zawiadomienia, bo „nie” nie przekreśla wejścia.
+KODY_NIEDOTYCZACE_ROZPOCZYNAJACEGO: tuple[str, ...] = ("zatrudnienie_lub_wydatki",)
 
 
 def oswiadczenie(kod: str) -> Oswiadczenie:
@@ -136,9 +143,16 @@ def oswiadczenie(kod: str) -> Oswiadczenie:
     )
 
 
-def niespelnione(odpowiedzi: Mapping[str, bool]) -> tuple[Oswiadczenie, ...]:
-    """Warunki, na które człowiek odpowiedział „nie” albo których nie wypełnił."""
-    return tuple(o for o in OSWIADCZENIA if odpowiedzi.get(o.kod) is not True)
+def oswiadczenia_dla_statusu(status: str) -> tuple[Oswiadczenie, ...]:
+    """Warunki, na które za ten status trzeba odpowiedzieć. Rozpoczynający pomija warunek zatrudnienia."""
+    if status == "rozpoczynajacy":
+        return tuple(o for o in OSWIADCZENIA if o.kod not in KODY_NIEDOTYCZACE_ROZPOCZYNAJACEGO)
+    return OSWIADCZENIA
+
+
+def niespelnione(odpowiedzi: Mapping[str, bool], status: str) -> tuple[Oswiadczenie, ...]:
+    """Warunki wymagane za ten status, na które człowiek odpowiedział „nie” albo których nie wypełnił."""
+    return tuple(o for o in oswiadczenia_dla_statusu(status) if odpowiedzi.get(o.kod) is not True)
 
 
 def stawka_klucz(status: str) -> str:
@@ -157,10 +171,17 @@ def stawka(status: str, na_dzien: date) -> Decimal:
     return rejestr_regul.wartosc(stawka_klucz(status), na_dzien)
 
 
-def podatek_ryczaltu_grosze(podstawa_grosze: int, status: str, na_dzien: date) -> int:
-    """Należny ryczałt w groszach, zaokrąglony do pełnych złotych (art. 28o, ten sam sposób co PIT-8AR)."""
-    surowy = Decimal(podstawa_grosze) / 100 * stawka(status, na_dzien)
-    return int(surowy.quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
+def _zaokragl_do_zlotych(wartosc: Decimal) -> int:
+    """Pełne złote, połówki w górę (art. 63 § 1 Ordynacji podatkowej)."""
+    return int(wartosc.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def podatek_okresu_grosze(podstawa_okresu_grosze: int, status: str, na_dzien: date) -> int:
+    """Należny ryczałt okresu w groszach: podstawa okresu (miesiąc albo rok uchwały) zaokrąglona do pełnych
+    złotych, a od niej podatek zaokrąglony do pełnych złotych (art. 28o i art. 63 § 1 OP). Pozycjom okresu
+    przypisuje się udział w tej kwocie, nie liczy się ich osobno."""
+    podstawa_zl = _zaokragl_do_zlotych(Decimal(podstawa_okresu_grosze) / 100)
+    return _zaokragl_do_zlotych(Decimal(podstawa_zl) * stawka(status, na_dzien)) * 100
 
 
 def pomniejszenie_pit_grosze(cit_grosze: int, udzial_bps: int, status: str, na_dzien: date) -> int:
