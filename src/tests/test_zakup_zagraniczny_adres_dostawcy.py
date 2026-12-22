@@ -35,6 +35,8 @@ def _zakup_z_usa(cfg, conn, **zmiany):
         kurs_vat="3.9251",
         tabela_vat="212/A/NBP/2026",
         odliczenie="pelne",
+        potwierdzam_art_28b=True,
+        stawka_vat="23",
     )
     dane.update(zmiany)
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(cfg, conn, **dane)
