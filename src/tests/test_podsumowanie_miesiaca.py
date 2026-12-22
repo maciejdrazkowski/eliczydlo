@@ -543,6 +543,8 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
+    # Nadwyżka P_39 z lipca nie jest znana bez deklaracji, więc zero wpisuje scena jawnie: VAT to prawdziwe 0,00 zł.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
     uslugi_kpir.zamknij_miesiac_i_eksportuj(
         cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
     )
@@ -679,6 +681,8 @@ def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
         _wpis(conn, okres=LIPCIE, przychod="1000.00")
         _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
         _wpis(conn, okres="2026-11", przychod="500.00")
+        # Nadwyżka P_39 z lipca nie jest znana bez deklaracji, więc zero wpisuje scena jawnie.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
         dzisiaj = date(2026, 12, 7)
         sierpien = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=dzisiaj)
         listopad = podsumowanie.dane_podsumowania(cfg, conn, "2026-11", dzisiaj=dzisiaj)
@@ -1086,6 +1090,8 @@ def test_okres_czesciowo_bez_profilu_daje_zdanie_o_nieustalonym_vat(tmp_path: Pa
         conn.close()
 
     assert any(u.startswith("Stan VAT w tym okresie") for u in sierpien.uwagi)
+    # Wyjątek w wyliczeniu płatności zabiera całą listę, więc bez tej asercji błąd byłby niewidoczny.
+    assert not any(u.startswith("Podatków i składek do zapłaty nie wypisano") for u in sierpien.uwagi)
     assert "VAT" in [p.nazwa for p in sierpien.zobowiazania]
 
 

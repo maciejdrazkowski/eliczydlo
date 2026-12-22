@@ -85,6 +85,17 @@ def _wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, dat
     wymagaj_przed_zakonczeniem(cfg, conn, data)
 
 
+def _brak_kursu_kpir(numer: str, faktura_id: int) -> str:
+    """Komunikat odmowy KPiR dla faktury w walucie bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu.
+    Kurs NBP bierze się z tabeli dnia przed końcem okresu, więc droga naprawy to uzupełnienie kursu i księgowanie."""
+    return (
+        f"Faktura {numer} w walucie nie ma kursu KPiR: usługa okresowa wystawiona przed końcem okresu. "
+        "Kurs NBP z dnia przed końcem okresu uzupełnia się po tym dniu: "
+        f"python -m eliczydlo kurs uzupelnij --sprzedaz --faktura {faktura_id} --z-nbp, "
+        f"a potem python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura_id}."
+    )
+
+
 def zaksieguj_przychod_z_faktury(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -119,6 +130,9 @@ def zaksieguj_przychod_z_faktury(
         dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa
     )
     _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
+    kwota_kpir = dane.netto_pln_kpir
+    if kwota_kpir is None:
+        raise FakturyError(_brak_kursu_kpir(wynik.numer, wynik.faktura_id), kod="kpir.brak_kursu_nbp")
     return kpir_model.zaksieguj_przychod(
         conn,
         rok=dzien_przychodu.year,
@@ -128,7 +142,7 @@ def zaksieguj_przychod_z_faktury(
         nip_kontrahenta=dane.nabywca.nip,
         nazwa_kontrahenta=dane.nabywca.nazwa,
         opis=f"Faktura {wynik.numer}",
-        kwota_netto=dane.netto_pln_kpir,
+        kwota_netto=kwota_kpir,
         nip_pracodawcow=cfg.nip_pracodawcow,
         nr_ksef=wynik.nr_ksef,
         potwierdzono_9a=potwierdzono_9a,
@@ -314,7 +328,8 @@ class FakturaNiezaksiegowana:
     miesiac: str | None
     status: str
     nr_ksef: str | None
-    netto: Decimal
+    #: `None` gdy faktura w walucie nie ma jeszcze kursu KPiR: wtedy nie ma kwoty do wpisu w KPiR.
+    netto: Decimal | None
     nabywca_nip: str
     nabywca_nazwa: str
     nabywca_kod_kraju: str
@@ -360,7 +375,8 @@ SELECT
     f.typ_korekty       AS typ_korekty,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
-    COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) AS netto,
+    CASE WHEN f.waluta <> 'PLN' AND f.netto_pln_kpir IS NULL THEN NULL
+         ELSE COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) END AS netto,
     f.nabywca_nip       AS nabywca_nip,
     f.nabywca_nazwa     AS nabywca_nazwa,
     f.nabywca_kod_kraju AS nabywca_kod_kraju,
@@ -481,7 +497,7 @@ def _faktury_z_wierszy(
                 miesiac=miesiac,
                 status=w["status"],
                 nr_ksef=w["nr_ksef"],
-                netto=Decimal(w["netto"] or "0"),
+                netto=None if w["netto"] is None else Decimal(w["netto"]),
                 nabywca_nip=w["nabywca_nip"] or "",
                 nabywca_nazwa=w["nabywca_nazwa"] or "",
                 nabywca_kod_kraju=w["nabywca_kod_kraju"],
@@ -725,6 +741,10 @@ def dokoncz_ksiegowanie(
                         kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, faktura.faktura_id)
                     else:
                         _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
+                        if faktura.netto is None:
+                            raise FakturyError(
+                                _brak_kursu_kpir(faktura.numer, faktura.faktura_id), kod="kpir.brak_kursu_nbp"
+                            )
                         kpir_wpis_id = kpir_model.zaksieguj_przychod(
                             conn,
                             rok=dzien_przychodu.year,
@@ -1498,7 +1518,10 @@ def wystaw_i_zaksieguj(
                 )
                 # Ryczałt nie prowadzi KPiR: jego przychód idzie do ewidencji, którą podatnik wpisuje sam.
                 ryczalt = przychod_do_kpir and podatki_profil.forma_ryczalt_dnia(conn, dzien_przychodu_wyst)
-                if przychod_do_kpir and not ryczalt:
+                # Usługa okresowa w walucie przed końcem okresu nie ma jeszcze kursu KPiR. Wpis dopisze
+                # `faktury dokoncz-ksiegowanie` po uzupełnieniu kursu, a brak wpisu w tej chwili to nie odmowa.
+                kurs_kpir_czeka = dane.netto_pln_kpir is None
+                if przychod_do_kpir and not ryczalt and not kurs_kpir_czeka:
                     try:
                         kpir_wpis_id = zaksieguj_przychod_z_faktury(
                             cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a

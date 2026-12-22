@@ -455,10 +455,11 @@ def test_tytul_skladek_spoza_listy_odmawia_bez_zapisu(tmp_path, conn):
 
 
 def _tytuly(conn, okres_id: int) -> list[tuple[str, str]]:
-    return conn.execute(
+    # sqlite3.Row nie równa się krotce, więc wiersze zamieniamy na krotki przed porównaniem.
+    return [tuple(w) for w in conn.execute(
         "SELECT od_miesiaca, tytul_skladek FROM wspolnik_tytul_skladek WHERE okres_id = ? ORDER BY od_miesiaca",
         (okres_id,),
-    ).fetchall()
+    ).fetchall()]
 
 
 def _okres_jdg_potem_wspolnik(conn) -> int:

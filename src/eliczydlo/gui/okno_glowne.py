@@ -1171,6 +1171,8 @@ class OknoGlowne(QMainWindow):
             )
         self._ekran_zamkniecia.odswiez()
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
+        # To samo odświeżenie wczytuje sekcję zakończenia działalności, która czyta stan z configu i bazy. Bez niego
+        # zostaje napis „Wczytywanie stanu…” i wyszarzone przyciski, aż właściciel naciśnie „Pokaż” (C120#3).
         if self._ekran_remanenty is not None:
             self._ekran_remanenty.ustaw_rok(rok)
             self._ekran_remanenty.odswiez()
