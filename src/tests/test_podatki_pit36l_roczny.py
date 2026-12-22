@@ -198,17 +198,18 @@ def test_formatuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "1000.00", 1)
     for m in range(1, 13):
         zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    # Remanent końcowy 200 zł daje korektę +200, więc dochód (1200) różni się od przychodu (1000).
     zamkniecie_roku.zapisz_remanent_koncowy(
-        conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0")
+        conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("200")
     )
 
     dane = pit36l_roczny.wylicz(conn, rok)
     wydruk = pit36l_roczny.formatuj_wydruk(dane)
     assert "PIT-36L" in wydruk
-    # Przychód 1000 zł bez kosztów i zaliczek: podatek 19 % = 190 zł, cała kwota to dopłata (policzone ręcznie).
-    assert _wiersz_wydruku(wydruk, "Dochód roczny (po korekcie remanentowej)") == Decimal("1000")
-    assert _wiersz_wydruku(wydruk, "Podatek należny roczny") == Decimal("190")
-    assert _wiersz_wydruku(wydruk, "DOPŁATA do urzędu") == Decimal("190")
+    # Ręcznie: 1000 + korekta 200 = dochód 1200; podatek 19 % z 1200 = 228 zł; cała kwota to dopłata.
+    assert _wiersz_wydruku(wydruk, "Dochód roczny (po korekcie remanentowej)") == Decimal("1200")
+    assert _wiersz_wydruku(wydruk, "Podatek należny roczny") == Decimal("228")
+    assert _wiersz_wydruku(wydruk, "DOPŁATA do urzędu") == Decimal("228")
 
 
 def test_wydruk_roczny_nie_nazywa_skladki_zaplacona(conn: sqlite3.Connection):
