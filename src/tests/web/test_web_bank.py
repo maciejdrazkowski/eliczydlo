@@ -1268,3 +1268,19 @@ def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia
 
     assert odp.status_code == 200
     assert f"faktura sprzedaz FV/2026/7 (id {faktura_id}, niepewne" in tekst_strony(odp)
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Uwaga 14 recenzji W53: trasy rozdziału, cofnięcia przypisania, rozliczenia rozrachunku i cofnięcia rozliczenia
+    mają formularze na stronie banku. Bez formularzy te adresy nie występują w HTML i asercje nie przechodzą.
+    Rozliczenia są tylko w księgach handlowych, a spółka je prowadzi.
+    """
+    tekst = klient.get(f"/bank?okres={OKRES}").text
+
+    assert 'action="/bank/rozdziel"' in tekst
+    assert 'name="przydzialy"' in tekst
+    assert 'action="/bank/cofnij-przypisanie"' in tekst
+    assert 'action="/bank/rozlicz-rozrachunek"' in tekst
+    assert 'action="/bank/cofnij-rozliczenie"' in tekst
+    assert 'name="rozliczenie_id"' in tekst
