@@ -170,3 +170,66 @@ def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
 def test_cli_zaplata_zakupu_odmawia_gdy_zakup_nie_jest_kasowy(repo, capsys):
     assert _uruchom(repo, "podatki", "vat-kasowy", "zaplata-zakup", "--faktura", "1", "--data", "2027-05-10", "--kwota", "1150,00") == 1
     assert "nie jest na metodzie kasowej nabywcy" in capsys.readouterr().out
+
+
+def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, capsys):
+    # Uwaga R175#3: flaga kasowa wiersza zakupu i korekty idzie z profilu przy zasileniu (bez UPDATE), a plik JPK
+    # za czerwiec niesie korektę. Ręcznie: zakup netto 1000,00 zł, VAT 230,00 zł (brutto 1230,00), zapłata
+    # 10.05.2027 w całości. Korekta z czerwca netto -500,00 zł, VAT -115,00 zł. Zapłata zostawia zmniejszenie
+    # całej korekty w czerwcu: K_42 = -500,00, K_43 = -115,00, dowód MK, ZakupCtrl z jednym wierszem i PodatekNaliczony -115.00.
+    from eliczydlo.faktury.fa3 import _NS_MAIN
+    from eliczydlo.rejestr_vat import model as rv_model
+
+    assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
+    capsys.readouterr()
+    korekta_xml = repo / "korekta-czerwiec.xml"
+    korekta_xml.write_text(
+        f'<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        "<DaneFaKorygowanej><NrKSeFFaKorygowanej>KSEF-ZAKUP-1</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        zakup = conn.execute(
+            "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+            "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
+            "waluta, sciezka_xml, zrodlo, netto_pln, data_wykonania) "
+            "VALUES ('KSEF-ZAKUP-1', 'FV/ZAK/1', '1112223344', 'Dostawca Testowy', '1122003017', '2027-05-10', "
+            "'2027-05-10T10:00:05+00:00', '2027-05-10T10:00:05+00:00', '2027-05-10T10:00:05+00:00', "
+            "'1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ksef', '1000.00', '2027-05-10')"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+            "VALUES (?, '2027-05-10', '1230.00')",
+            (zakup,),
+        )
+        rv_model.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="pelne")
+        korekta = conn.execute(
+            "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+            "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
+            "waluta, sciezka_xml, zrodlo, netto_pln, data_wykonania) "
+            "VALUES ('KSEF-ZAKUP-2', 'FV/ZAK/2', '1112223344', 'Dostawca Testowy', '1122003017', '2027-06-15', "
+            "'2027-06-15T10:00:05+00:00', '2027-06-15T10:00:05+00:00', '2027-06-15T10:00:05+00:00', "
+            "'-500.00', '-115.00', '-615.00', 'PLN', ?, 'ksef', '-500.00', '2027-06-15')",
+            (str(korekta_xml),),
+        ).lastrowid
+        rv_model.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne")
+        conn.commit()
+        assert conn.execute(
+            "SELECT kasowa FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
+        ).fetchone()[0] == 1
+        cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+        czerwiec = uslugi_jpk.generuj_v7k(cfg, conn, "2027-06", kontekst=kontekst_testowy(), uzasadnienie=None)
+    finally:
+        conn.close()
+
+    jpk = etree.fromstring(czerwiec.xml_bytes)
+    wiersze = jpk.findall(".//{*}ZakupWiersz")
+    assert len(wiersze) == 1
+    assert wiersze[0].find("{*}DokumentZakupu").text == "MK"
+    assert wiersze[0].find("{*}K_42").text == "-500.00"
+    assert wiersze[0].find("{*}K_43").text == "-115.00"
+    zakup_ctrl = jpk.find(".//{*}ZakupCtrl")
+    assert zakup_ctrl.find("{*}LiczbaWierszyZakupow").text == "1"
+    assert zakup_ctrl.find("{*}PodatekNaliczony").text == "-115.00"
