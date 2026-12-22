@@ -15,8 +15,10 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
+from decimal import Decimal
 from dataclasses import dataclass, replace
 from typing import Literal
 from datetime import datetime
@@ -26,6 +28,7 @@ import httpx
 
 from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -33,6 +36,7 @@ from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import v7k as jpk_v7k
@@ -291,6 +295,28 @@ def zamknij_probe(
                 dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
             )
     return proba_id
+
+
+def ustaw_nadwyzke_otwarcia(
+    conn: sqlite3.Connection, okres: str, kwota: str, *, kontekst: Kontekst
+) -> Decimal | None:
+    """Serwis: zapisuje P_39 za `okres` wpisane przez człowieka z deklaracji złożonej poza programem (także zero).
+    Ta sama funkcja co okno, strona i `jpk nadwyzka-otwarcia`. `jpk.dane` czyta wpis tylko wtedy, gdy w programie
+    nie ma deklaracji za miesiąc przed `okres`; wtedy program nie zgaduje nadwyżki. Zwraca poprzednio wpisaną kwotę
+    albo None."""
+    wartosc = parsuj_kwote(kwota)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            poprzednia = jpk_dane.nadwyzka_otwarcia(conn, okres)
+            jpk_dane.zapisz_nadwyzke_otwarcia(conn, okres, wartosc)
+            dziennik.zapisz(
+                conn,
+                operacja="jpk_nadwyzka_otwarcia_ustawiona",
+                encja="jpk_nadwyzka_otwarcia",
+                dane_przed={"okres": okres, "kwota": None if poprzednia is None else str(poprzednia)},
+                dane_po={"okres": okres, "kwota": str(wartosc)},
+            )
+    return poprzednia
 
 
 def _wymagaj_metody_kasowej_jpk(
@@ -562,6 +588,31 @@ def _wymagaj_zgodnosci_pliku_v7k(
         )
 
 
+def _skrot_pliku(xml_bytes: bytes) -> str:
+    """SHA-256 bajtów pliku tak, jak idą do bramki. Trafia do wiersza złożenia (`skrot_pliku`)."""
+    return hashlib.sha256(xml_bytes).hexdigest()
+
+
+def _wymagaj_nowego_pliku(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
+) -> None:
+    """Plik o tym skrócie, który bramka już przyjęła na tym środowisku (`wyslane` albo `przetworzone`), nie
+    idzie drugi raz: druga wysyłka tego samego pliku to druga deklaracja za ten sam okres w urzędzie (C098#8).
+    Odmowa stoi PRZED wierszem próby, więc nic nie wychodzi i nie zostaje ślad blokujący."""
+    wiersz = conn.execute(
+        f"SELECT id FROM {wysylka} WHERE okres = ? AND srodowisko = ? AND skrot_pliku = ? "
+        "AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+        (okres, srodowisko, skrot),
+    ).fetchone()
+    if wiersz is not None:
+        raise VatJpkError(
+            f"Ten plik {rodzaj} za {okres} został już przyjęty przez bramkę {srodowisko} "
+            f"(wiersz {wysylka} id={wiersz[0]}). Nic nie wysłano: druga wysyłka tego samego pliku "
+            "dałaby drugą deklarację w urzędzie. UPO tej wysyłki jest w podglądzie UPO.",
+            kod="jpk.plik_juz_wyslany",
+        )
+
+
 @dataclass(frozen=True)
 class _TabeleWysylki:
     """Tabele jednej drogi wysyłki: próba, rejestr złożeń, deklaracja (źródło p_51) i nazwa operacji w dzienniku."""
@@ -645,18 +696,21 @@ def _zapisz_wynik_wysylki(
     proba_id: int,
     wynik: WynikWysylkiJPK,
     sciezka_upo: Path | None,
+    skrot: str | None,
 ) -> str:
     """Zapis przetworzonej albo przyjętej wysyłki: wiersz rejestru złożeń, zamknięcie próby i wpis
     w dzienniku z UPO, w jednej transakcji, a plik UPO po commicie. Tę ścieżkę biorą wysyłka i dopytanie
     o status, więc przyjęcie zapisane przez dopytanie wygląda w rejestrze tak samo jak z wysyłki.
+    `skrot` to SHA-256 wysłanego pliku. `None` znaczy, że wysłanego pliku program już nie ma, więc nie zna
+    też jego P_51 i nie bierze go z obecnej deklaracji.
     Zwraca status ('przetworzone' albo 'wyslane')."""
     upo_xml = wynik.upo_xml
     status = "przetworzone" if wynik.przetworzone else "wyslane"
     with transakcja(conn):
         conn.execute(
             f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-            f"sciezka_upo, p_51_do_zaplaty) "
-            f"VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
+            f"sciezka_upo, skrot_pliku, p_51_do_zaplaty) "
+            f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
             (
                 okres,
                 tryb_autoryzacji,
@@ -665,7 +719,8 @@ def _zapisz_wynik_wysylki(
                 wynik.numer_referencyjny,
                 wynik.upo_ref,
                 str(sciezka_upo) if sciezka_upo else None,
-                okres,
+                skrot,
+                okres if skrot is not None else None,
             ),
         )
         conn.execute(
@@ -838,6 +893,10 @@ def wyslij_v7m_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            skrot = _skrot_pliku(xml_bytes)
+            _wymagaj_nowego_pliku(
+                conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=skrot, rodzaj="JPK_V7M"
+            )
             # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
             # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
             # uzupełnieniu configu nie może zostać ślad blokujący kolejne podejście.
@@ -909,6 +968,7 @@ def wyslij_v7m_i_zapisz(
             proba_id=proba_id,
             wynik=wynik,
             sciezka_upo=sciezka_upo,
+            skrot=skrot,
         )
         return WynikWysylkiIZapisu(
             okres=okres,
@@ -1011,6 +1071,10 @@ def wyslij_v7k_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            skrot = _skrot_pliku(xml_bytes)
+            _wymagaj_nowego_pliku(
+                conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=skrot, rodzaj="JPK_V7K"
+            )
             # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
             jpk_bramka.sprawdz_przed_sesja(
                 xml_bytes,
@@ -1066,6 +1130,7 @@ def wyslij_v7k_i_zapisz(
             proba_id=proba_id,
             wynik=wynik,
             sciezka_upo=sciezka_upo,
+            skrot=skrot,
         )
         return WynikWysylkiIZapisu(
             okres=okres,
@@ -1127,7 +1192,7 @@ def dopytaj_status_probe(
                     kod="jpk.dopytanie_bez_numeru",
                 )
             dekl = conn.execute(
-                f"SELECT sciezka_xml FROM {tabele.deklaracja} WHERE okres = ?", (okres,)
+                f"SELECT sciezka_xml, wygenerowano_ts FROM {tabele.deklaracja} WHERE okres = ?", (okres,)
             ).fetchone()
             if dekl is None:
                 raise VatJpkError(
@@ -1141,6 +1206,13 @@ def dopytaj_status_probe(
             numer = str(proba["numer_referencyjny"])
             proba_id = int(proba["id"])
             tryb_autoryzacji = proba["tryb_autoryzacji"]
+            # Wiersz próby nie niesie skrótu pliku. Plik z dysku jest wysłanym tylko wtedy, gdy nie
+            # generowano go ponownie po starcie próby (ta sama reguła co w migracji 0294).
+            skrot = (
+                _skrot_pliku(sciezka_xml.read_bytes())
+                if dekl["wygenerowano_ts"] <= proba["rozpoczeto_ts"] and sciezka_xml.is_file()
+                else None
+            )
 
         try:
             wynik = jpk_bramka.sprawdz_status(base_url, numer, client=client)
@@ -1170,6 +1242,7 @@ def dopytaj_status_probe(
             proba_id=proba_id,
             wynik=wynik,
             sciezka_upo=sciezka_upo,
+            skrot=skrot,
         )
         return WynikWysylkiIZapisu(
             okres=okres,
@@ -1334,6 +1407,27 @@ def generuj_st(
             },
         )
         return wynik
+
+
+_TABELA_DEKLARACJI_PO_RODZAJU: dict[str, str] = {
+    "JPK_V7M": "jpk_v7m_deklaracja",
+    "JPK_V7K": "jpk_v7k_deklaracja",
+}
+
+
+def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) -> Path:
+    """Ścieżka pliku JPK za `okres`, który program zapisał przy generacji. Czyta tylko wiersz deklaracji,
+    więc strona oddaje dokładnie ten plik, który wyszedł z generacji, a nie plik wskazany przez wołającego."""
+    tabela = _TABELA_DEKLARACJI_PO_RODZAJU.get(rodzaj)
+    if tabela is None:
+        raise VatJpkError(f"Nieznany rodzaj pliku JPK: {rodzaj!r}.", kod="jpk.rodzaj_nieznany")
+    wiersz = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()
+    if wiersz is None:
+        raise VatJpkError(
+            f"Za okres {okres} nie ma zapisanego pliku {rodzaj}. Najpierw zbuduj plik.",
+            kod="jpk.brak_wygenerowanego",
+        )
+    return Path(wiersz[0])
 
 
 def podglad_v7m_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:

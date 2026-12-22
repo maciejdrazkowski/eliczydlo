@@ -68,7 +68,7 @@ def _zatrudnij(cfg, conn, kontekst, liczba: int) -> None:
 
 def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
     """30 x 6 % = 1,8 etatu; 1,8 - 1 = 0,8 brakującego etatu. 9317,01 x 40,65 % x 0,8 = 3029,89 zł
-    (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89)."""
+    (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89), po zaokrągleniu do pełnych złotych 3030."""
     wynik = place_pfron.oblicz(
         okres="2026-12",
         etaty_zatrudnienia=Decimal("30"),
@@ -77,7 +77,7 @@ def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
     )
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.80")
-    assert wynik.kwota == Decimal("3029.89")
+    assert wynik.kwota == Decimal("3030")
 
 
 def test_pfron_24_etaty_brak_obowiazku():
@@ -178,7 +178,7 @@ def test_zestawienie_pfron_30_etatow_z_kartoteki(tmp_path, conn, kontekst):
 
     assert wynik.etaty_zatrudnienia == Decimal("30")
     assert wynik.etaty_niepelnosprawnych == Decimal("1")
-    assert wynik.kwota == Decimal("3029.89")
+    assert wynik.kwota == Decimal("3030")
 
 
 def test_zestawienie_pfron_24_etaty_bez_obowiazku(tmp_path, conn, kontekst):
@@ -231,7 +231,7 @@ def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, k
     """31 etatów w grudniu; dwie osoby z orzeczeniem (nr 1 i 2). Za grudzień wyłączono 2 etaty: osobę z orzeczeniem
     na urlopie bezpłatnym przez cały miesiąc (1) i pełnosprawną na wychowawczym (1). Z wyłączonych z orzeczeniem: 1.
     Ręcznie: stan 31 - 2 = 29, do wskaźnika 29 x 6 % = 1,74; licznik niepełnosprawnych 2 - 1 = 1, brakuje 0,74;
-    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2802,65 zł. Gdyby obie osoby z orzeczeniem
+    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2802,65 zł, po zaokrągleniu do pełnych złotych 2803 zł. Gdyby obie osoby z orzeczeniem
     zostały w liczniku, 2 >= 1,74 i wpłaty by nie było: to właśnie ten przypadek, który podział naprawia."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 31)
@@ -256,7 +256,7 @@ def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, k
     assert wynik.wylaczone_z_orzeczeniem == Decimal("1")
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.74")
-    assert wynik.kwota == Decimal("2802.65")
+    assert wynik.kwota == Decimal("2803")
 
 
 def test_pfron_wylaczenia_bez_liczby_osob_z_orzeczeniem_pytaja(tmp_path, conn, kontekst):
@@ -296,7 +296,7 @@ def test_pfron_osob_z_orzeczeniem_nie_wiecej_niz_wylaczonych_ani_niepelnosprawny
 
 
 def test_zestawienie_zfss_50_etatow_2026(tmp_path, conn, kontekst):
-    """50 etatów od 1.01.2026; odpis za 2026 r. liczony z miesięcy, które już się zaczęły (1.01 do 1.03: trzy)."""
+    """50 etatów od 1.01.2026 bez zmian: każdy miesiąc ma 50, więc suma 12 miesięcy / 12 to 50."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 50)
 
@@ -306,6 +306,24 @@ def test_zestawienie_zfss_50_etatow_2026(tmp_path, conn, kontekst):
     assert wynik.etaty_przecietne == Decimal("50")
     assert wynik.odpis.kwota == Decimal("147161.25")
     assert wynik.odpis.pierwsza_rata == Decimal("110370.94")
+
+
+def test_zestawienie_zfss_srednia_z_12_miesiecy_po_zmianie_zalogi(tmp_path, conn, kontekst):
+    """50 etatów od 1.01.2026 i 20 od 2.07.2026; 22.12.2026. Miesiące do listopada są zakończone, grudzień idzie
+    ze stanu dziś (70). Lipiec: 50 + 20 × 30/31 = 69,35. Suma: 6 × 50 + 69,35 + 5 × 70 = 719,35, przeciętna
+    719,35 / 12 = 59,95 (dokładnie 5575/93). Odpis: 7848,60 × 37,5 % × 5575/93 = 176435,26 zł. Przeciętna z pierwszych
+    dni miesięcy (50 do lipca, potem 70) dałaby 700 / 12 = 58,33 i zaniżony odpis."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    for nr in range(51, 71):
+        _pracownik(cfg, conn, kontekst, nr, od="2026-07-02")
+
+    wynik = uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 12, 22))
+
+    assert wynik.etaty_na_1_stycznia == Decimal("50")
+    assert wynik.etaty_przecietne.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == Decimal("59.95")
+    assert wynik.odpis.kwota == Decimal("176435.26")
+    assert wynik.planowana is True
 
 
 def test_zestawienie_zfss_2027_odmawia_bez_obwieszczenia(tmp_path, conn, kontekst):
@@ -431,6 +449,18 @@ def test_skrzynka_brak_pozycji_pfron_przy_24_etatach(tmp_path, conn, kontekst):
     assert not [p for p in pozycje if p.identyfikator.startswith("placowe:pfron:")]
 
 
+def test_skrzynka_zfss_po_30_wrzesnia_pokazuje_korekte_planowanej_kwoty(tmp_path, conn, kontekst):
+    """Po 30.09 obie raty minęły, ale kwota z planu wymaga korekty w końcu roku: jedna pozycja z terminem 31.12."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    pozycje = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2026, 12, 10))
+    korekty = [p for p in pozycje if p.identyfikator == "placowe:zfss:2026:korekta"]
+    assert [p.termin for p in korekty] == [date(2026, 12, 31)]
+    assert [p.kategoria for p in korekty] == ["Terminy"]
+    assert "147161.25" in korekty[0].tytul
+    assert not [p for p in pozycje if p.identyfikator.startswith("placowe:zfss:2026:20")]
+
+
 def test_skrzynka_zfss_2027_pokazuje_odmowe_zamiast_kwoty(tmp_path, conn, kontekst):
     """50 etatów na 1.01.2027: obowiązek jest, ale podstawa za 2026 r. dopiero z obwieszczenia GUS w 2027 r.
     Obie raty (31.05 i 30.09) pokazują się jako zablokowane, bez wymyślonej kwoty."""
@@ -499,10 +529,15 @@ def test_skrzynka_ift1r_w_lutym_po_roku_wyplat(tmp_path, conn):
     assert "10000" in pozycje[0].zdanie
 
 
-def test_skrzynka_ift1r_znika_po_terminie(tmp_path, conn):
+def test_skrzynka_ift1r_po_terminie_zostaje_jako_pytanie(tmp_path, conn):
+    """Odsetki 10 000,00 zł od 10.03.2026 r. bez rezydencji: termin 1.03.2027 r. Dnia 2.03.2027 r. termin minął wczoraj,
+    a pytanie zostaje z etykietą po terminie, bo program nie wie, czy IFT-1R trzeba było złożyć."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
-    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2)) == ()
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+    assert [(p.identyfikator, p.kategoria, p.termin, p.termin_tekst) for p in pozycje] == [
+        ("placowe:ift1r:2026:bez-rezydencji", "Do decyzji", date(2027, 3, 1), "Po terminie od wczoraj")
+    ]
 
 
 def test_skrzynka_ift1r_bez_wyplat_brak_pozycji(tmp_path, conn):
@@ -597,3 +632,77 @@ def test_pfron_znacznik_od_16_grudnia_liczy_16_dni(tmp_path, conn, kontekst):
     assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(
         conn, date(2026, 12, 1), date(2026, 12, 31)
     ) == Decimal(16) / Decimal(31)
+
+
+def _znacznik(cfg, conn, kontekst, *, od, do=None, stopien="lekki", podstawa="orzeczenie 1"):
+    return uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst=stopien,
+        od_tekst=od,
+        do_tekst=do,
+        podstawa=podstawa,
+    )
+
+
+def test_znacznik_bez_konca_zamkniety_datą_pozwala_na_nowy_stopien(tmp_path, conn, kontekst):
+    """Scenariusz z R116#1: stopień lekki od 2026-01-01 bez końca, potem orzeczenie umiarkowane od 2027-03-01.
+    Sam nowy wpis odrzuca wyzwalacz nakładania. Po zamknięciu starego datą 2027-02-28 nowy wpis przechodzi,
+    a stary ma koniec 2027-02-28 i wpis w dzienniku."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    stary = _znacznik(cfg, conn, kontekst, od="2026-01-01")
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi"):
+        _znacznik(cfg, conn, kontekst, od="2027-03-01", stopien="umiarkowany", podstawa="orzeczenie 2")
+
+    uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+        cfg, conn, kontekst=kontekst, znacznik_id=stary, do_tekst="2027-02-28"
+    )
+    _znacznik(cfg, conn, kontekst, od="2027-03-01", stopien="umiarkowany", podstawa="orzeczenie 2")
+
+    assert conn.execute(
+        "SELECT do FROM znacznik_niepelnosprawnosci WHERE id = ?", (stary,)
+    ).fetchone()[0] == "2027-02-28"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_zamkniety'"
+    ).fetchone()[0] == 1
+
+
+def test_zamkniecie_odmawia_gdy_koniec_przed_poczatkiem_albo_koniec_juz_jest(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    z_koncem = _znacznik(cfg, conn, kontekst, od="2026-01-01", do="2026-06-30")
+    bez_konca = _znacznik(cfg, conn, kontekst, od="2026-07-01", stopien="znaczny", podstawa="orzeczenie 3")
+
+    with pytest.raises(NieprawidloweDaneError, match="wcześniejsza"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=bez_konca, do_tekst="2026-06-30"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="już koniec"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=z_koncem, do_tekst="2026-12-31"
+        )
+    assert conn.execute(
+        "SELECT do FROM znacznik_niepelnosprawnosci WHERE id = ?", (bez_konca,)
+    ).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_zamkniety'"
+    ).fetchone()[0] == 0
+
+
+def test_usuniecie_bledu_zostawia_slad_w_dzienniku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    bledny = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="lekki")
+
+    uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=bledny)
+
+    assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
+    ).fetchall()
+    assert len(wpisy) == 1 and '"stopien": "lekki"' in wpisy[0][0]
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma takiego znacznika"):
+        uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=bledny)

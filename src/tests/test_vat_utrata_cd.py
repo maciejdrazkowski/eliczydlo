@@ -219,6 +219,10 @@ def test_zw_od_dnia_utraty_trafia_do_skrzynki_z_numerami(cfg_conn):
     assert "FV/2026/3 z dnia 2026-08-07" in pozycje[0].zdanie
     assert "FV/2026/1" not in pozycje[0].zdanie
     assert "art. 106j ust. 1 pkt 1" in pozycje[0].naprawa
+    # `faktury koryguj` zmienia tylko netto i zostawia zw, więc naprawa nie może wskazywać korekty z VAT jako polecenia.
+    assert "`faktury koryguj` zmienia tylko netto" in pozycje[0].naprawa
+    assert "poza programem" in pozycje[0].naprawa
+    assert "Wystaw faktury" not in pozycje[0].naprawa
 
 
 def test_bez_przekroczenia_nie_ma_zakupow_do_wylaczenia_ani_zw(cfg_conn):

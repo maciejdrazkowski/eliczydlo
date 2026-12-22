@@ -304,15 +304,15 @@ def test_faktura_w_euro_liczy_prog_i_koszt_w_zlotych_po_kursie_nbp(conn):
     assert "nie przekracza" not in wynik.tekst
 
 
-def test_faktura_w_walucie_bez_kursu_nbp_to_odmowa_oceny(conn):
+def test_faktura_w_walucie_bez_kursu_nbp_zglasza_brak_oceny(conn):
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/12")
     conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
     conn.commit()
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
 
-    assert blad.value.kod == "zaplata.brak_kursu_nbp"
+    assert komunikat.tekst.startswith("Nie ustalono kosztu")
+    assert komunikat.wylaczenia == ()
 
 
 def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):

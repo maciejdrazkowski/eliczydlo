@@ -1,4 +1,4 @@
-{% from "wspolne/makra.html" import komunikat with context %}
+{% from "wspolne/makra.html" import komunikat, formularz_wgrywania with context %}
 {#- Wysyłka JPK_V7K: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. Odpowiednik _wysylka.html dla podatnika kwartalnego (art. 99 ust. 2 i 3 ustawy o VAT). -#}
 <p>Środowisko bramki JPK tej wysyłki (z `[jpk]`): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
 {% if odmowa_v7k %}
@@ -37,3 +37,5 @@
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
   <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>
+<p><a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=upo">Podgląd UPO z wysyłki</a></p>
+{{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-upo", ".xml", "8 MiB", "Podgląd UPO z pliku", [("typ", "upo")]) }}

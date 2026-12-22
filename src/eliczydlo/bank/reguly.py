@@ -66,7 +66,30 @@ RODZAJE = ("podatek", "zus", "prowizja")
 #: „podatek" — dokładnie te z `wplaty.RODZAJE`, które PŁACI osoba
 #: fizyczna na mikrorachunek. Składka zdrowotna (`zus`) ma rodzaj na
 #: stałe i go nie obejmuje.
-RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu")
+RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
+
+#: Rodzaje wpłat na rachunek składkowy ZUS. Przelew na ten rachunek nie ma rodzaju z tytułu: obejmuje składki różnych
+#: rodzajów, więc właściciel podaje rodzaj przy zatwierdzeniu, a program nie zgaduje.
+RODZAJE_WPLAT_ZUS = ("skladka_zdrowotna", "skladki_spoleczne_wlasciciela", "skladki_zus_platnika")
+
+#: Wszystko, co zatwierdzenie propozycji może zapisać jako wpłatę (podatek i ZUS).
+RODZAJE_WPLAT_ZATWIERDZANE = RODZAJE_WPLAT_PODATKU + RODZAJE_WPLAT_ZUS
+
+_RODZAJE_PODATKU_JDG = ("zaliczka_pit", "vat", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
+_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4")
+_RODZAJE_ZUS_SPOLKA = ("skladki_zus_platnika",)
+
+
+def rodzaje_podatku_dla_formy(forma_prawna: str) -> tuple[str, ...]:
+    """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4
+    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4. Rodzaj spoza listy odmawia zatwierdzenia."""
+    return _RODZAJE_PODATKU_JDG if forma_prawna == "jdg" else _RODZAJE_PODATKU_SPOLKA
+
+
+def rodzaje_zus_dla_formy(forma_prawna: str) -> tuple[str, ...]:
+    """Rodzaje wpłat na rachunek składkowy ZUS dla formy. Spółka płaci tam wyłącznie składki płatnika z DRA (spółka
+    nie płaci składki zdrowotnej przedsiębiorcy). JDG płaci swoje składki i, gdy zatrudnia, składki płatnika."""
+    return RODZAJE_WPLAT_ZUS if forma_prawna == "jdg" else _RODZAJE_ZUS_SPOLKA
 
 _WSPACE = re.compile(r"\s+")
 
@@ -78,7 +101,8 @@ _OKRES_MIESIECZNY = re.compile(r"\b(\d{2})m(\d{2})\b")
 #: Ten sam okres miesięczny jako cały token tytułu (po podziale na tokeny).
 _TOKEN_OKRES_MIESIECZNY = re.compile(r"\d{2}m\d{2}")
 
-#: Ten sam okres kwartalny jako cały token tytułu: `26k03` albo skrócony `26k3`.
+#: Ten sam okres kwartalny jako cały token tytułu: `26k03` albo skrócony `26k3`. Po nim `PIT` (zaliczka skali płatna
+#: kwartalnie) i `PPE` (zaliczka ryczałtu za kwartał) dają rodzaj wpłaty.
 _TOKEN_OKRES_KWARTALNY = re.compile(r"\d{2}k(?:0[1-4]|[1-4])")
 
 #: Klasy wpłat, które płaci się kwartalnie i których okres kwartału jest rodzajem
@@ -130,11 +154,12 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     dla obu metod rozliczenia.
 
     `PIT` z okresem miesięcznym `RRMM` albo kwartalnym `RRKk` to zaliczka przy skali (wykaz MF, część II,
-    Lp. 1), tak jak `PPL` przy podatku liniowym: kod QR zaliczki skali niesie właśnie ten symbol.
-    Kwartalną zaliczkę małego podatnika (art. 44 ust. 3g i 3h PIT) program liczy jak ryczałt. `CIT` z okresem
-    miesięcznym albo kwartalnym to zaliczka CIT (część I, Lp. 1; kwartalna dla małego podatnika, art. 25 ust.
-    1b CIT). `PPE` z okresem miesięcznym albo kwartalnym to zaliczka ryczałtu (część II, Lp. 21); kwartalną
-    program składa sam (art. 21 ust. 1a).
+    Lp. 1), tak jak `PPL` przy podatku liniowym: kod QR zaliczki skali niesie właśnie ten symbol, a `PPL`
+    daje zaliczkę PIT z każdym okresem. Kwartalną zaliczkę małego podatnika (art. 44 ust. 3g i 3h PIT)
+    program liczy jak ryczałt. `CIT` z okresem miesięcznym albo kwartalnym to zaliczka CIT (część I, Lp. 1;
+    kwartalna dla małego podatnika, art. 25 ust. 1b CIT; taki tytuł program sam składa w
+    `uslugi.rozliczenie.tytul_zaliczki_cit`). `PPE` z okresem miesięcznym albo kwartalnym to zaliczka
+    ryczałtu (część II, Lp. 21); kwartalną program składa sam (art. 21 ust. 1a).
     Goły `PIT` i goły `CIT` bez okresu nie dają rodzaju: wg rozporządzenia (Dz.U. 2026 poz. 537,
     załącznik 2, pole 12 pkt 2) symbol bez formularza wpisuje się przy płatności z decyzji,
     postanowienia albo tytułu wykonawczego, a taka płatność nie jest zaliczką.
@@ -448,8 +473,8 @@ def zbadaj(
             rodzaj = "zus"
             uzasadnienie = (
                 "Rachunek odbiorcy jest rachunkiem składkowym ZUS z config.toml [zus]. "
-                "Przelew może obejmować kilka składek: przy zatwierdzeniu podaj kwotę "
-                "składki zdrowotnej, a gdy to inna składka, odrzuć propozycję."
+                "Przelew może obejmować kilka składek: przy zatwierdzeniu podaj rodzaj składki "
+                "i jej kwotę równą całemu przelewowi. Składki płatnika (DRA) idą tą samą drogą."
             )
 
     # Cecha 3: reguła tytułu zapisana przez użytkownika.
@@ -471,9 +496,7 @@ def zbadaj(
     rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(opis, podatek=rodzaj == "podatek")
 
     rodzaj_wplaty: str | None = None
-    if rodzaj == "zus":
-        rodzaj_wplaty = "skladka_zdrowotna"
-    elif rodzaj == "podatek" and rodzaj_wplaty_tytul in RODZAJE_WPLAT_PODATKU:
+    if rodzaj == "podatek" and rodzaj_wplaty_tytul in RODZAJE_WPLAT_PODATKU:
         rodzaj_wplaty = rodzaj_wplaty_tytul
 
     okres: str | None = None

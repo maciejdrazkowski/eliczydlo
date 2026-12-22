@@ -66,7 +66,8 @@ def test_leasing_bez_danych_na_stronie_odmawia_bez_wiersza(
             "emisja_co2": "120",
         },
     )
-    assert odp.status_code == 200
+    # Odmowa usługi na stronie CIT to 409 bez zapisu.
+    assert odp.status_code == 409
     assert "Leasing (pkt 49a) wymaga trzech danych" in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
 
@@ -89,5 +90,7 @@ def test_dane_samochodu_na_karcie_odmawiaja_dla_nieistniejacego_skladnika(
             "emisja_co2": "",
         },
     )
-    assert odp.status_code in (200, 400, 404)
+    # Środka 999 nie ma, więc odmowa idzie jako błąd (widok_wyniku: 409), a strona nie pokazuje sukcesu.
+    assert odp.status_code in (400, 404, 409), odp.text[:300]
+    assert "Zapisano" not in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL") == 0

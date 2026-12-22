@@ -30,7 +30,6 @@ from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kontrahenci.bialalista import (
@@ -101,6 +100,8 @@ class FakturaDoSprawdzenia:
     sprzedawca_nip: str
     sprzedawca_nazwa: str
     brutto: Decimal
+    #: Waluta faktury: kwoty w tekstach idą w tej walucie, nie w złotych.
+    waluta: str
     data_wystawienia: str
     #: Numer KSeF faktury albo None dla faktury spoza KSeF (np. import
     #: usług). Tytuł przelewu z art. 108g ustawy o VAT składa się tylko
@@ -227,9 +228,21 @@ def faktury_wymagajace_sprawdzenia(
                    f.brutto, f.waluta, f.data_wystawienia,
                    CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
             FROM faktura_zakupu AS f
-            WHERE NOT EXISTS (
+            WHERE f.sprzedawca_nip IS NOT NULL
+              -- Lista dotyczy polskiego rachunku w wykazie MF: zagraniczny dostawca bez NIP nie ma czego
+              -- sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
+              AND length(f.sprzedawca_nip) = 10
+              AND f.sprzedawca_nip NOT GLOB '*[^0-9]*'
+              AND NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+              )
+              -- Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym.
+              -- Art. 117ba § 1 ordynacji podatkowej odpowiada tylko za dostawcę VAT czynnego, więc
+              -- sprawdzenie rachunku białej listy jej nie dotyczy (jej tytuł przelewu jest w vat_rr).
+              AND NOT EXISTS (
+                    SELECT 1 FROM faktura_rr AS r
+                     WHERE r.faktura_zakupu_wystawienia_id = f.id
               )
             ORDER BY f.data_wystawienia, f.id
             """
@@ -244,6 +257,7 @@ def faktury_wymagajace_sprawdzenia(
             sprzedawca_nip=w["sprzedawca_nip"],
             sprzedawca_nazwa=w["sprzedawca_nazwa"] or "",
             brutto=Decimal(w["brutto"]),
+            waluta=w["waluta"],
             data_wystawienia=w["data_wystawienia"],
             nr_ksef=w["nr_ksef"],
         )
@@ -594,7 +608,7 @@ def sprawdz_vies(
     datą sprawdzenie formalnie się nie odbyło, więc zapisywana jest
     także odpowiedź odmowna i nieudane zapytanie."""
     with operacja(conn, kontekst):
-        wynik = vies.sprawdz(kod_vat, client=client)
+        wynik = vies.sprawdz(kod_vat, nip_pytajacego=cfg.firma_nip, client=client)
         dziennik.zapisz(
             conn,
             operacja="sprawdzenie_vies",
@@ -627,6 +641,7 @@ class OstrzezenieZaplaty:
     sprzedawca_nip: str
     sprzedawca_nazwa: str
     brutto: Decimal
+    waluta: str
     rachunek: str
     #: Tylko dla `inny_rachunek`: rachunek poprzedniej płatności.
     rachunek_poprzedni: str | None = None
@@ -748,7 +763,7 @@ def ostrzezenia_przed_zaplata_zakupow(
         # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
         # bez pozycji wyciągu i bez pominięcia.
         nieoplacone = conn.execute(
-            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto "
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
@@ -776,6 +791,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         sprzedawca_nip=f["sprzedawca_nip"],
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
+                        waluta=f["waluta"],
                         rachunek=rachunek,
                     )
                 )
@@ -793,6 +809,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         sprzedawca_nip=nip,
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
+                        waluta=f["waluta"],
                         rachunek=rachunek,
                         rachunek_poprzedni=", ".join(sorted(znane)),
                     )
@@ -913,12 +930,12 @@ def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | 
 
 def _kurs_faktury(faktura: sqlite3.Row) -> Decimal | None:
     """Kurs NBP faktury zakupu w walucie obcej; `None` dla PLN. Brak kursu albo kurs
-    nie-liczbowy to odmowa: próg 15 000 zł i kwoty wyłączeń liczą się w złotych, a program
-    nie zgaduje kursu."""
+    nie-liczbowy to odmowa: kwoty wyłączeń liczą się w złotych, a program nie zgaduje kursu."""
     waluta = faktura["waluta"]
     if waluta == "PLN":
         return None
-    tekst = (faktura["kurs_nbp"] or "").strip()
+    # Kurs w bazie bywa zapisany z przecinkiem (`4,3100`).
+    tekst = (faktura["kurs_nbp"] or "").strip().replace(",", ".")
     odmowa = (
         f"Faktura zakupu w walucie {waluta} nie ma kursu NBP, więc nie da się ocenić progu 15 000 zł "
         "ani kwot kosztów w złotych. CO ZROBIĆ: uzupełnij kurs NBP faktury (średni kurs z ostatniego "
@@ -994,8 +1011,8 @@ def komunikat_kosztu_faktury(
     złożenia po dacie zlecenia przelewu; `komunikat_kosztu` sprawdza termin 7 dni od zlecenia, przesunięty na
     dzień roboczy. Rachunek spoza wykazu ma skutek tylko przy czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.
 
-    Faktura w walucie obcej przelicza się na złote kursem NBP z faktury (`kurs_nbp`), także
-    próg i kwoty z wyciągu; program nie zapisuje kursu z dnia zapłaty, więc przelicza jednym kursem."""
+    Faktura w walucie obcej: próg liczy się po kursie VAT (`kwoty_pln_zakupu`), a kwoty z wyciągu po kursie
+    NBP faktury (`kurs_nbp`); program nie zapisuje kursu z dnia zapłaty."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -1010,7 +1027,24 @@ def komunikat_kosztu_faktury(
                 kod="zaplata.brak_faktury",
             )
         nip = faktura["sprzedawca_nip"]
-        kurs = _kurs_faktury(faktura)
+        # Próg 15 000 zł jest w złotych, więc brutto idzie po kursie VAT (`kwoty_pln_zakupu`), a kwoty zapłat po
+        # kursie PIT faktury (`kurs_nbp`), którym zaksięgowano koszt. Bez kursu nie wiadomo, czy próg przekroczono:
+        # komunikat to brak, nie zgadnięta odpowiedź.
+        try:
+            _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+            kurs = _kurs_faktury(faktura)
+        except (BankError, NieprawidloweDaneError) as blad:
+            if blad.kod not in ("bank.mpp_brak_kursu", "zaplata.brak_kursu_nbp"):
+                raise
+            return KomunikatKosztu(
+                wylaczenia=(),
+                nieustalone=(),
+                ostrzezenia=(),
+                tekst=(
+                    "Nie ustalono kosztu: faktura jest w walucie obcej bez kursu, więc nie wiadomo, "
+                    f"czy transakcja przekracza 15 000 zł. {blad}"
+                ),
+            )
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
@@ -1079,7 +1113,7 @@ def komunikat_kosztu_faktury(
         conn.row_factory = poprzednie
 
     return komunikat_kosztu(
-        brutto=_na_zlote(Decimal(faktura["brutto"]), kurs),
+        brutto=brutto_pln,
         data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),
         platnosci=platnosci,
     )

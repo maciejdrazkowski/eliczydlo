@@ -4,7 +4,7 @@
 {% block tytul %}Bank{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/bank.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Krok 2 z 7 — {{ okres_nazwa }}</p>{% endblock %}
-{% block akcje %}<a class="przycisk" href="#wgraj-wyciag"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Wgraj wyciąg MT940</a>{{ wybor_okresu(okres) }}<form method="post" action="/bank/eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><input type="hidden" name="rok" value="{{ okres[:4] }}"><button type="submit">Eksportuj wyciągi do CSV</button></form>{% endblock %}
+{% block akcje %}<a class="przycisk" href="#wgraj-wyciag"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Wgraj wyciąg MT940</a>{{ wybor_okresu(okres, nawigacja_miesiaca) }}<form method="post" action="/bank/eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><input type="hidden" name="rok" value="{{ okres[:4] }}"><button type="submit">Eksportuj wyciągi do CSV</button></form>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-proces">
   <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
@@ -24,8 +24,9 @@
 <section aria-labelledby="naglowek-pozycji">
   <div class="karta-naglowek">
     <h2 id="naglowek-pozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Pozycje wyciągu ({{ okres }})</h2>
-    {% if pozycje %}<span class="plakietka plakietka-uwaga" id="liczba-pozycji">{{ liczba_pozycji }} do wyjaśnienia</span>{% else %}<span class="plakietka plakietka-ok" id="liczba-pozycji">wszystko dopasowane</span>{% endif %}
+    {% if pozycje is none %}<span class="plakietka plakietka-uwaga" id="liczba-pozycji">stan nieznany</span>{% elif pozycje %}<span class="plakietka plakietka-uwaga" id="liczba-pozycji">{{ liczba_pozycji }} do wyjaśnienia</span>{% else %}<span class="plakietka plakietka-ok" id="liczba-pozycji">wszystko dopasowane</span>{% endif %}
   </div>
+  {% if odmowy.pozycje %}{{ komunikat("blad", "Nie udało się odczytać pozycji wyciągu: " ~ odmowy.pozycje) }}{% endif %}
   {% if pozycje %}
     <p class="przytlumiony">Wpłata albo wydatek bez dopasowanej faktury. Rozstrzygnij każdą pozycję osobno albo dopasuj automatycznie cały wyciąg.</p>
     <div class="tabela-przewijana">
@@ -49,9 +50,9 @@
                 <fieldset class="pole wybor-segmenty">
                   <legend>Dopasuj pozycję do</legend>
                   <div class="segmenty-radio">
-                    <label><input type="radio" id="w-sp-{{ p.id }}" name="wybor" value="sprzedaz"><span>Faktury sprzedaży</span></label>
-                    <label><input type="radio" id="w-za-{{ p.id }}" name="wybor" value="zakup"><span>Faktury zakupu</span></label>
-                    <label><input type="radio" id="w-br-{{ p.id }}" name="wybor" value="brak"><span>Brak dopasowania</span></label>
+                    <label><input type="radio" id="w-sp-{{ p.id }}" name="wybor" value="sprzedaz" required><span>Faktury sprzedaży</span></label>
+                    <label><input type="radio" id="w-za-{{ p.id }}" name="wybor" value="zakup" required><span>Faktury zakupu</span></label>
+                    <label><input type="radio" id="w-br-{{ p.id }}" name="wybor" value="brak" required><span>Brak dopasowania</span></label>
                   </div>
                 </fieldset>
                 <div class="pole">
@@ -80,13 +81,15 @@
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
-              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite"></div>
+              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
             </td>
           </tr>
         </tbody>
         {% endfor %}
       </table>
     </div>
+  {% elif pozycje is none %}
+    <p class="pusty-stan">Nie udało się odczytać pozycji wyciągu {{ okres }}, więc nie wiadomo, czy są rozliczone.</p>
   {% else %}
     <p class="pusty-stan">Wszystkie pozycje wyciągu {{ okres }} są rozliczone.</p>
   {% endif %}
@@ -95,9 +98,10 @@
 <section aria-labelledby="naglowek-propozycji">
   <div class="karta-naglowek">
     <h2 id="naglowek-propozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Propozycje wpisów — pozycje bez faktury</h2>
-    {% if propozycje %}<span class="plakietka plakietka-uwaga">{{ propozycje|length }} propozycji</span>{% else %}<span class="plakietka plakietka-ok">brak propozycji</span>{% endif %}
+    {% if propozycje is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif propozycje %}<span class="plakietka plakietka-uwaga">{{ propozycje|length }} propozycji</span>{% else %}<span class="plakietka plakietka-ok">brak propozycji</span>{% endif %}
   </div>
   <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
+  {% if odmowy.propozycje %}{{ komunikat("blad", "Nie udało się odczytać propozycji wpisów: " ~ odmowy.propozycje) }}{% endif %}
   {% if propozycje %}
     <div class="tabela-przewijana">
       <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
@@ -136,7 +140,7 @@
                 {% endif %}
                 {% if p.rodzaj == "zus" %}
                 <div class="pole">
-                  <label for="kz-{{ p.id }}">Składka zdrowotna z tego przelewu (wymagana, bez wartości domyślnej; przelew może obejmować też składki społeczne)</label>
+                  <label for="kz-{{ p.id }}">Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi)</label>
                   <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96" required>
                 </div>
                 {% endif %}
@@ -152,13 +156,15 @@
                   <button type="submit">Potwierdź odrzucenie</button>
                 </form>
               </details>
-              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite"></div>
+              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
             </td>
           </tr>
         </tbody>
         {% endfor %}
       </table>
     </div>
+  {% elif propozycje is none %}
+    <p class="pusty-stan">Nie udało się odczytać propozycji wpisów, więc nie wiadomo, czy jakieś są.</p>
   {% else %}
     <p class="pusty-stan">Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku podatkowego, rachunku składkowego ani żadnej reguły tytułu.</p>
   {% endif %}
@@ -167,9 +173,10 @@
 <section aria-labelledby="naglowek-decyzji">
   <div class="karta-naglowek">
     <h2 id="naglowek-decyzji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Rozstrzygnięte propozycje wpisów</h2>
-    {% if decyzje %}<span class="plakietka">{{ decyzje|length }} w miesiącu</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+    {% if decyzje is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif decyzje %}<span class="plakietka">{{ decyzje|length }} w miesiącu</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
   </div>
   <p class="przytlumiony">Zatwierdzenie i odrzucenie zostają w rejestrze, dopóki ich nie cofniesz. Cofnięcie wraca pozycję do nierozliczonych i usuwa wpłatę utworzoną przez zatwierdzenie; wpłatę tylko dowiązaną odpina i zostawia.</p>
+  {% if odmowy.decyzje %}{{ komunikat("blad", "Nie udało się odczytać rozstrzygniętych propozycji: " ~ odmowy.decyzje) }}{% endif %}
   {% if decyzje %}
     <div class="tabela-przewijana">
       <table class="tabela" id="decyzje-wpisow">
@@ -192,7 +199,7 @@
                   <p class="przypis">{{ d.skutek }}</p>
                   <button type="submit">Potwierdź cofnięcie</button>
                 </form>
-                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite"></div>
+                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite" data-pokaz-odmowe></div>
               </details>
             </td>
           </tr>
@@ -200,6 +207,8 @@
         </tbody>
       </table>
     </div>
+  {% elif decyzje is none %}
+    <p class="pusty-stan">Nie udało się odczytać rozstrzygniętych propozycji, więc nie wiadomo, czy jakieś są.</p>
   {% else %}
     <p class="pusty-stan">Brak rozstrzygniętych propozycji w tym miesiącu.</p>
   {% endif %}
@@ -208,6 +217,7 @@
 <section aria-labelledby="naglowek-regul">
   <div class="karta-naglowek"><h2 id="naglowek-regul"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Reguły tytułów</h2></div>
   <p class="przytlumiony">Fragment tytułu przelewu (bez rozróżniania wielkości liter), po którym pozycja bez faktury dostaje propozycję. Dopasowanie to „zawiera”, nie wyrażenie regularne.</p>
+  {% if odmowy.reguly %}{{ komunikat("blad", "Nie udało się odczytać reguł tytułów: " ~ odmowy.reguly) }}{% endif %}
   {% if reguly %}
     <div class="tabela-przewijana">
       <table class="tabela" id="reguly-tytulow">
@@ -231,6 +241,8 @@
         </tbody>
       </table>
     </div>
+  {% elif reguly is none %}
+    <p class="pusty-stan">Nie udało się odczytać reguł tytułów.</p>
   {% else %}
     <p class="pusty-stan">Brak reguł tytułów — dopisz pierwszą poniżej.</p>
   {% endif %}
@@ -255,15 +267,16 @@
     </div>
     <button type="submit">Dodaj regułę</button>
   </form>
-  <div id="wynik-regul" aria-live="polite"></div>
+  <div id="wynik-regul" aria-live="polite" data-pokaz-odmowe></div>
 </section>
 
 <section aria-labelledby="naglowek-sald">
   <div class="karta-naglowek">
     <h2 id="naglowek-sald"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Salda wyciągów</h2>
-    {% if rozjazdy %}<span class="plakietka plakietka-uwaga">{{ rozjazdy|length }} rozjazdów</span>{% else %}<span class="plakietka plakietka-ok">salda zgodne</span>{% endif %}
+    {% if rozjazdy is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif rozjazdy %}<span class="plakietka plakietka-uwaga">{{ rozjazdy|length }} rozjazdów</span>{% else %}<span class="plakietka plakietka-ok">salda zgodne</span>{% endif %}
   </div>
-  <p class="przytlumiony">Kontrola łańcucha sald wyciągów (MT940): saldo otwarcia musi się zbiegać z saldem zamknięcia poprzedniego wyciągu tego samego rachunku. Zgodność salda zamknięcia z pozycjami sprawdza import i odmawia wyciągu, który się nie zgadza. Rozjazd łańcucha rozstrzyga użytkownik w oknie Bank albo poleceniem <code>bank salda rozstrzygnij</code>; pozycje nie są przepinane.</p>
+  <p class="przytlumiony">Kontrola łańcucha sald wyciągów (MT940): saldo otwarcia musi się zbiegać z saldem zamknięcia poprzedniego wyciągu tego samego rachunku. Zgodność salda zamknięcia z pozycjami sprawdza import i odmawia wyciągu, który się nie zgadza. Rozjazd łańcucha rozstrzyga użytkownik w oknie Bank albo poleceniem <code>bank salda rozstrzygnij</code>; pozycje nie są przepinane. Gdy poprzedni wyciąg nie ma salda zamknięcia (plik ucięty), para jest pozycją „nie sprawdzono”, a nie zgodnym saldem.</p>
+  {% if odmowy.rozjazdy %}{{ komunikat("blad", "Nie udało się odczytać sald wyciągów: " ~ odmowy.rozjazdy) }}{% endif %}
   {% if rozjazdy %}
     <div class="tabela-przewijana">
       <table class="tabela" id="rozjazdy-sald">
@@ -273,7 +286,7 @@
           <tr>
             <td data-label="Wyciąg">#{{ r.wyciag_id }}</td>
             <td data-label="Rachunek">{{ r.rachunek }}</td>
-            <td data-label="Różnica" class="liczba">{{ r.roznica }} zł</td>
+            <td data-label="Różnica" class="liczba">{{ r.roznica }}</td>
           </tr>
           <tr>
             <td colspan="3">
@@ -288,13 +301,15 @@
                 </div>
                 <button type="submit">Rozstrzygnij rozjazd</button>
               </form>
-              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite"></div>
+              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite" data-pokaz-odmowe></div>
             </td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
+  {% elif rozjazdy is none %}
+    <p class="pusty-stan">Nie udało się odczytać sald wyciągów, więc nie wiadomo, czy łańcuch jest spójny.</p>
   {% else %}
     <p class="pusty-stan">Łańcuch sald wyciągów jest spójny. Wyciągi CSV nie mają sald i nie biorą udziału w tej kontroli.</p>
   {% endif %}

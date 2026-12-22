@@ -78,6 +78,9 @@ class StanSekretow:
     #: Komunikat, gdy certyfikat leży w starym, płaskim układzie katalogu sekretów
     #: i trzeba go przenieść do katalogu podmiotu; `None`, gdy nic do przeniesienia.
     przeniesienie_z_ukladu: str | None = None
+    #: Koniec ważności certyfikatu offline (KOD II) w tym samym formacie co `certyfikat_wygasa_tekst`;
+    #: "" gdy pliku nie ma. Skrzynka pilnuje go osobno: wygaśnięcie cicho psuje faktury offline.
+    offline_wygasa_tekst: str = ""
 
 
 @dataclass(frozen=True)
@@ -186,6 +189,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         if certyfikat is None
         else None
     )
+    wazne_do_offline = core_sekrety.wazne_do_offline_ksef(cfg, srodowisko)
     return StanSekretow(
         certyfikat_obecny=certyfikat is not None,
         certyfikat_srodowisko=srodowisko,
@@ -194,6 +198,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         haslo_p12_zaszyfrowane=_haslo_p12_zaszyfrowane(format_hasla),
         haslo_p12_format=format_hasla,
         przeniesienie_z_ukladu=przeniesienie,
+        offline_wygasa_tekst="" if wazne_do_offline is None else wazne_do_offline.strftime("%Y-%m-%d"),
     )
 
 
@@ -221,13 +226,19 @@ def zdarzenia_od(conn: sqlite3.Connection, *, od: datetime) -> int:
 
 
 def nieudane_operacje(conn: sqlite3.Connection, *, limit: int = 50) -> tuple[sqlite3.Row, ...]:
-    """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty". Odczyt,
-    nic nie mutuje. Zwracanie `sqlite3.Row` do GUI ma precedens:
-    `uslugi.ksef.otwarte_proby`."""
+    """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty". Wpis zostaje otwarty, dopóki
+    później nie ma udanego biegu tej samej operacji na tym samym obiekcie (ta sama `encja` i
+    `encja_id`). Bez tego odfiltrowania martwe wpisy zapełniałyby listę na zawsze. Odczyt,
+    nic nie mutuje. Zwracanie `sqlite3.Row` do GUI ma precedens: `uslugi.ksef.otwarte_proby`."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM dziennik_zdarzen WHERE operacja LIKE '%.nieudana' "
-        "ORDER BY id DESC LIMIT ?",
+        "SELECT n.* FROM dziennik_zdarzen AS n WHERE n.operacja LIKE '%.nieudana' "
+        "AND NOT EXISTS ("
+        "  SELECT 1 FROM dziennik_zdarzen AS u"
+        "  WHERE u.id > n.id"
+        "    AND u.operacja = substr(n.operacja, 1, length(n.operacja) - length('.nieudana'))"
+        "    AND u.encja = n.encja AND u.encja_id IS n.encja_id"
+        ") ORDER BY n.id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return tuple(wiersze)

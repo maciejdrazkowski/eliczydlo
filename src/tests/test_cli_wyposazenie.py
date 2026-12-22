@@ -100,3 +100,14 @@ def test_spolka_dostaje_odmowe_przed_otwarciem_bazy(tmp_path, capsys) -> None:
     assert "sp_zoo" in wydruk
     assert "Traceback" not in wydruk
     assert _licz(spolka) == 0
+
+
+def test_spolka_cywilna_dostaje_ewidencje_wyposazenia(tmp_path, capsys) -> None:
+    # Spółka cywilna prowadzi KPiR, a PIT za nią płacą wspólnicy. Brama PIT odmawia jej więc bez sensu;
+    # wyposażenie wymaga tylko księgi podatkowej, czyli KPiR.
+    cywilna = _podmiot(tmp_path / "cywilna", "sp_cywilna")
+
+    assert _uruchom(cywilna, "wyposazenie", "dodaj", *_PELNE) == 0
+    assert _licz(cywilna) == 1
+    assert _uruchom(cywilna, "wyposazenie", "lista") == 0
+    assert "Monitor 27 cali" in capsys.readouterr().out
