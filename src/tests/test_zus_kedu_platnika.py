@@ -2228,6 +2228,42 @@ def test_zasilek_platnika_za_miesiac_dra_wyplacany_pozniej_zostawia_zerowy_blok(
     assert _pole(_blok_rca(xml, _pesel_nr(1)), "k:B/k:p29") == "0.00"
 
 
+def test_zasilek_platnika_przez_caly_miesiac_bez_listy_wymaga_potwierdzenia_braku_wyplat(tmp_path, conn, kontekst):
+    # W grudniu umowę ma tylko chory: 20 pozostałych skończyło 30.11. Jego zasiłek za cały grudzień wypłaca płatnik, a listy
+    # nie ma, więc program nie wie, czy wypłata wypadła w grudniu, i odmawia. Po potwierdzeniu jest zerowy blok, bez RSA.
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    chory = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01")
+    pozostali = [
+        _osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01", obowiazuje_do_tekst="2026-11-30")
+        for nr in range(2, 22)
+    ]
+    for miesiac in ["2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]:
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac=miesiac, wyplata=f"{miesiac}-28", numer=miesiac, pozycje=((chory, "5000.00"),)
+        )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-11", wyplata="2026-11-30", numer="11/2026",
+        pozycje=[(umowa, "5000.00") for umowa in (chory, *pozostali)],
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(chory, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"),
+    )
+    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone()[0] is not None
+
+    with pytest.raises(NieprawidloweDaneError, match="potwierdz-brak-wyplat --okres 2026-12") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert (wynik.liczba_osob, wynik.osob_bez_wyplaty) == (1, 1)
+    assert wynik.zasilki_do_potracenia == Decimal("0")
+    assert _okresy_rsa(etree.fromstring(wynik.xml)) == []
+
+
 def test_zasilek_dopisany_po_zlozeniu_dra_bez_pliku_da_sie_usunac(tmp_path, conn, kontekst):
     # DRA za listopad złożona, potem jej plik zniknął, a zasiłek dopisano po złożeniu. Złożona DRA nie mogła go nieść, więc
     # pomyłkę wolno usunąć. Program każe sprawdzić deklarację w ePłatniku, bo treści pliku nie zna.

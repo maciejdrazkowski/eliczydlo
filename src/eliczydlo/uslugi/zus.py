@@ -169,7 +169,9 @@ def dra_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
     """Czy za `okres` jest DRA z należnością: płatnik ma kogo zgłosić w tym miesiącu i albo jest JDG,
     której właściciel płaci składki za siebie w każdym miesiącu (art. 46 ust. 1 u.s.u.s.), także bez wypłaty,
     albo jest zatwierdzona lista z wypłatą w tym miesiącu, albo spółka potwierdziła brak wypłat przy umowie w tym
-    miesiącu. Spółka bez takiej listy i bez potwierdzenia składek do zapłaty nie ma — `uslugi.zus` odmawia takiej DRA tak samo."""
+    miesiącu. Spółka bez takiej listy i bez potwierdzenia składek do zapłaty nie ma. DRA może mimo to być do złożenia, gdy
+    osoby są cały miesiąc na zasiłku z ZUS (sama RSA, zero do zapłaty). O tym, czy DRA trzeba złożyć, mówi
+    `place.kartoteka.czy_platnik_skladek`: z niego idą termin w Skrzynce, kalendarz i zaległość złożenia."""
     if not place_kartoteka.czy_platnik_skladek(conn, okres):
         return False
     if cfg.forma_prawna == "jdg":
@@ -2056,16 +2058,21 @@ def _brak_listy_dozwolony(
 ) -> bool:
     """Czy DRA za `okres` może pójść bez zatwierdzonej listy z wypłatą. Umowy z obowiązkiem za miesiąc należności
     (`miesiac`) muszą być cały czas na zasiłku ZUS albo wypłacone wcześniej (płaca w miesiącu pracy). Umowy za miesiąc
-    DRA (`okres`) muszą być cały czas na zasiłku, chyba że właściciel potwierdził brak wypłat w `okres`: bez potwierdzenia program nie wie, czy płaca wypadła. Po potwierdzeniu osoby z tymi umowami
-    idą do RCA jako zerowe bloki (`_dodaj_osoby_bez_wyplaty`), także w spółce. Bez żadnej takiej umowy zgodzić się
-    może tylko JDG: jej właściciel płaci za siebie. Spółka bez umowy odmawia."""
+    DRA (`okres`) muszą być cały czas na zasiłku wypłacanym przez ZUS, chyba że właściciel potwierdził brak wypłat
+    w `okres`: bez potwierdzenia program nie wie, czy płaca wypadła. Zasiłek z kwotą wypłaca płatnik z listy, więc bez listy
+    też nie wiadomo, czy wypłata wypadła w `okres`. Po potwierdzeniu osoby z tymi umowami idą do RCA jako zerowe bloki
+    (`_dodaj_osoby_bez_wyplaty`), także w spółce. Bez żadnej takiej umowy zgodzić się może tylko JDG: jej właściciel płaci
+    za siebie. Spółka bez umowy odmawia."""
     wyplacone = _umowy_wyplacone_przed(conn, miesiac, okres)
     for umowa in _umowy_z_obowiazkiem(conn, miesiac):
         if umowa.id not in wyplacone and not _caly_aktywny_czas_na_zasilku(conn, umowa, miesiac):
             return False
     if not brak_wyplat_potwierdzony:
         for umowa in _umowy_z_obowiazkiem(conn, okres):
-            if not _caly_aktywny_czas_na_zasilku(conn, umowa, okres):
+            z_zus = tuple(
+                z for z in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa.id, okres) if z.kwota is None
+            )
+            if not _zasilki_przez_caly_czas_umowy(z_zus, umowa, okres):
                 return False
     return cfg.forma_prawna == "jdg" or any(_umowy_z_obowiazkiem(conn, m) for m in (miesiac, okres))
 
