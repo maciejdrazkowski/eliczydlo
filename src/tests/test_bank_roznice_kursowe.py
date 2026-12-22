@@ -571,7 +571,10 @@ def test_kwota_waluty_przy_fakturze_w_zlotych_odmowa(conn):
 
 
 def _przypisz_jak_automat(conn: sqlite3.Connection, pozycja_id: int, faktura_id: int) -> None:
-    """Zapis, jaki `dopasuj_wszystkie` robi dla pary `pewne`: samo FK, bez wiersza różnicy."""
+    """Stan pary sprzed zmiany automatu: samo FK, bez wiersza różnicy. Dziś `dopasuj_wszystkie` z
+    `roznica_w_kpir=True` nie zapisuje takiej pary dla faktury w walucie obcej, tylko oddaje ją do przejrzenia.
+    Taki stan zostaje w danych zapisanych wcześniej, więc test ustawia go wprost, a odmowa ręcznego przelewu
+    ma go chronić."""
     conn.execute(
         "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
         (faktura_id, pozycja_id),
@@ -580,8 +583,8 @@ def _przypisz_jak_automat(conn: sqlite3.Connection, pozycja_id: int, faktura_id:
 
 
 def test_automat_bez_wiersza_roznicy_blokuje_zaplate_w_zlotych_za_ta_sama_fakture(conn):
-    """Automat przypisał parę z rachunku w euro za całe 180,00 EUR, ale bez wiersza różnicy, więc program
-    nie zna tej kwoty. Ręczny przelew 391,50 zł za 90,00 EUR na tę samą fakturę liczyłby koszt 3,60 zł
+    """Para z rachunku w euro za całe 180,00 EUR, zapisana bez wiersza różnicy przez automat sprzed zmiany, więc
+    program nie zna tej kwoty. Ręczny przelew 391,50 zł za 90,00 EUR na tę samą fakturę liczyłby koszt 3,60 zł
     od faktury już zapłaconej. Musi być odmowa, a przypisanie i KPiR zostają bez zmian."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
     automat = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1", opis="Zaplata DA-0001")
@@ -728,7 +731,7 @@ def test_sprzedaz_zaplata_zlotowa_czesciowa_zostawia_reszte_w_walucie_faktury(co
 
 
 def test_zaplata_zlotowa_bez_wiersza_roznicy_zostaje_na_liscie_z_uwaga(conn):
-    """Pozycja z konta w złotych przypisana do faktury w euro bez wiersza różnicy (jak zrobi automat): nie wiadomo,
+    """Pozycja z konta w złotych przypisana do faktury w euro bez wiersza różnicy (stan sprzed zmiany automatu): nie wiadomo,
     ile pokryła, więc faktura zostaje z pełnym brutto i uwagą, a nie znika."""
     faktura_id = _faktura_sprzedazy_zagraniczna(conn)
     pozycja_id = _pozycja(conn, kwota="1050.00", data="2026-09-20", opis="FV/2026/1")

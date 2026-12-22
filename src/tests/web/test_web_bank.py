@@ -1706,10 +1706,10 @@ def test_strona_pokazuje_zaplate_bez_znacznika_mpp_i_ustawia_znacznik(klient, cs
 
 
 @pokrywa_mutacje("uzupelnij_roznice_kursowa")
-def test_strona_uzupelnia_roznice_kursowa_dla_pary_z_automatu_raz(
+def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
-    """Strona: para z automatu w walucie obcej bez wpisu różnicy jest w sekcji. Kurs NBP na rachunku w walucie faktury
+    """Strona: para w walucie obcej zapisana bez wpisu różnicy (stan sprzed zmiany automatu) jest w sekcji. Kurs NBP na rachunku w walucie faktury
     księguje różnicę (jeden wiersz `roznica_kursowa`) i zdejmuje parę z listy. Drugie wysłanie tego samego formularza
     odmawia, bo różnica za tę zapłatę już jest."""
     from types import SimpleNamespace
