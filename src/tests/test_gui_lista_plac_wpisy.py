@@ -28,12 +28,14 @@ def test_dialog_nieobecnosci_zbiera_pola_uslugi(qtbot):
     dialog._do.setText("2026-11-10")
     dialog._przyczyna.setCurrentIndex(1)
     dialog._czas_pracy.setText("2025-11:tak:0,00")
+    dialog._podstawa_przejeta.setText("5500,5")
     assert dialog.dane() == {
         "umowa_id": None,
         "okres_od_tekst": "2026-11-01",
         "okres_do_tekst": "2026-11-10",
         "przyczyna": "brak",
         "czas_pracy_tekst": "2025-11:tak:0,00",
+        "podstawa_przejeta_tekst": "5500,5",
     }
 
 
