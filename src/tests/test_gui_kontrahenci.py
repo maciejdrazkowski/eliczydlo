@@ -30,6 +30,7 @@ from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci, _DodajKontrahent
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kontrahenci.gus import WynikGus
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 from tests.test_kontrahenci_gus import _SID_ATRAPA, _koperta, _mtom, _raport_podmiotu
 from tests.test_kontrahenci_vies import _odpowiedz_wazna
@@ -1228,6 +1229,37 @@ def test_sprawdz_gus_testowy_nie_zmienia_listy(qtbot, watek_gotowy, pomost_zadan
     assert ekran._model.rowCount() == 1
     nipy = {ekran._model.wiersz(i).nip for i in range(ekran._model.rowCount())}
     assert _NIP_GUS not in nipy
+
+
+def test_sprawdz_gus_wysyla_do_adaptera_srodowisko_wybrane_w_oknie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Combo GUS ma wpływ na zlecenie: po wyborze „prod” adapter dostaje `srodowisko="prod"`, a nie na sztywno
+    „test”. Adapter jest podmieniony stubem bez sieci i sekretów; zwraca wynik prod, więc okno pisze „Środowisko: prod.”."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    wywolania: list[str] = []
+
+    def _adapter(cfg_, conn, nip, *, srodowisko, kontekst, client=None):
+        wywolania.append(srodowisko)
+        return WynikGus(nip=nip, srodowisko=srodowisko, znaleziony=False)
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta_gus", _adapter)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.information",
+        lambda parent, tytul, tresc, *a, **k: komunikaty.append(tresc),
+    )
+    ekran._srodowisko_gus.setCurrentText("prod")
+    ekran._pole_nip_gus.setText(_NIP_GUS)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "kontrahenci_sprawdz_gus",
+    ):
+        ekran._przycisk_sprawdz_gus.click()
+
+    assert wywolania == ["prod"]
+    assert komunikaty == ["Środowisko: prod.\nNIP 1111111111: NIEZNALEZIONY w rejestrze REGON (GUS)."]
 
 
 def test_sprawdz_vies_pokazuje_wynik_i_zostawia_dowod_w_dzienniku(
