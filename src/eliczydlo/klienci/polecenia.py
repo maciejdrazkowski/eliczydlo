@@ -533,7 +533,9 @@ def dokoncz_ksiegowanie(
     return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst, gtu=gtu, tp=tp)
 
 
-def lista_zaliczek_bez_przychodu(conn: sqlite3.Connection) -> list[uslugi_faktury.ZaliczkaNierozliczona]:
+def lista_zaliczek_bez_przychodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_faktury.ZaliczkaNierozliczona]:
     """Zaliczki, które czekają na przychód w KPiR: na fakturę ROZ albo na wykonanie zamówienia. Tylko odczyt."""
     return uslugi_faktury.zaliczki_nierozliczone(conn)
 
@@ -2033,8 +2035,10 @@ def wznow_plan_faktury(
                     "RRRR-MM-DD`, a potem wznów plan.",
                     kod="kartoteka.wznow_brak_terminu",
                 )
+            # Faktura offline nie jest w KSeF, więc ani słowo „w KSeF”, ani numer KSeF nie pasują.
+            wyslanie = "jest wystawiona offline" if status == "offline" else f"jest w KSeF (numer {nr_ksef})"
             try:
-                uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
+                wynik_dekretacji = uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
                     cfg,
                     conn,
                     faktura_id,
@@ -2048,8 +2052,6 @@ def wznow_plan_faktury(
                 # przyczyny — jak w torze KPiR niżej (reguła 6: wynik, nie wyjątek).
                 if odmowa.kod != "ksiegi.okres_zamkniety":
                     raise
-                # Faktura offline nie jest w KSeF, więc ani słowo „w KSeF”, ani numer KSeF nie pasują.
-                wyslanie = "jest wystawiona offline" if status == "offline" else f"jest w KSeF (numer {nr_ksef})"
                 return WynikWznowienia(
                     plan_id,
                     "wystawiana",
@@ -2060,6 +2062,19 @@ def wznow_plan_faktury(
                     "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie. Dekret i wiersz rejestru VAT "
                     "dostają datę sprzedaży, więc `faktury dokoncz-ksiegowanie` (także z terminem) "
                     "w tym samym zamkniętym okresie odmówi. Program nie przenosi operacji do innego okresu.",
+                )
+            # Dekret jest zatwierdzony: błąd eksportu po nim wraca w wyniku jak w torze KPiR, a nie jako wyjątek.
+            zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik_dekretacji)
+            if zastrzezenie is not None:
+                return WynikWznowienia(
+                    plan_id,
+                    "wystawiana",
+                    faktura_id,
+                    numer,
+                    f"Faktura {numer} {wyslanie}, ale zapis nie jest pełny. "
+                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie.\n"
+                    f"{zastrzezenie}\n"
+                    f"Gdy przyczyna zniknie, wznów plan poleceniem `faktury plan wznow --id {plan_id}`.",
                 )
         else:
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
@@ -3560,7 +3575,9 @@ def zapisz_wplate(
     )
 
 
-def zaliczki_cit_bez_okresu(conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
+def zaliczki_cit_bez_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
     return uslugi_podatki.zaliczki_cit_bez_okresu(conn)
 
 
@@ -5513,7 +5530,7 @@ def wycofaj_zdarzenie(
 
 
 def zdarzenia_podmiotu_z_id(
-    cfg: Konfiguracja, conn: sqlite3.Connection
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[tuple[int, uslugi_zdarzenia.Zdarzenie], ...]:
     """Zapisane daty zdarzeń z numerem wpisu, do wycofania (okno, strona i CLI `zdarzenia lista`)."""
     return uslugi_zdarzenia.odczytaj_z_id(conn)
@@ -9598,7 +9615,7 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     rejestr dokumentów wskazuje plik na dysku. Adapter zapisuje bajty w
     `20_BIEZACE/{rok}/zalaczniki-roczne/` pod nazwą `{12 znaków SHA-256}-
     {nazwa}` (ta sama treść = ta sama ścieżka, inna treść nigdy nie
-    nadpisze cudzego pliku) i woła `zarejestruj_zalacznik_roczny`. Gdy
+    nadpisze cudzego pliku) i woła `uslugi.dokumenty.zarejestruj_plik`. Gdy
     rejestracja odmówi (duplikat), plik zapisany tym wywołaniem jest
     usuwany. Nazwa to sama nazwa pliku (bez katalogów), a rozszerzenie i
     początek zawartości muszą zgadzać się z `_SYGNATURY_ZALACZNIKOW_ROCZNYCH`."""
@@ -10466,8 +10483,8 @@ def wydruk_dokumentacji_polityki(
 def dzien_dokumentacji_polityki(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> str:
-    """Dzień (RRRR-MM-DD), na który ekran i strona drukują dokumentację polityki: koniec ostatniego
-    okresu obrotowego, jak `na_dzien` w `pobierz_sprawozdanie`. Pusty napis znaczy brak okresu, ten sam
+    """Dzień (RRRR-MM-DD), na który ekran i strona drukują dokumentację polityki: koniec wybranego okresu
+    obrotowego (bez wyboru ostatniego), jak `na_dzien` w `pobierz_sprawozdanie`. Pusty napis znaczy brak okresu, ten sam
     sentynel co w `DaneSprawozdania`.
 
     Sygnatura `(cfg, conn, *, kontekst)` jak u każdego odczytu, który wątek okna i zdalny wątek
@@ -12980,8 +12997,8 @@ def stan_ioss(
             linia_zgloszenia += f", pośrednik {zgloszenie.posrednik_numer_im}"
     if prog is None:
         linia_progu = (
-            f"Próg IOSS na {dzien.year}: brak kursu EBC z {dzien.year - 1}-10-01 (pierwszy dzień roboczy "
-            "października), wpisz go poleceniem `oss kurs-ebc`"
+            f"Próg IOSS na {dzien.year}: brak kursu EBC z {uslugi_oss.dzien_kursu_progu_ioss(dzien.year).isoformat()} "
+            f"(pierwszy dzień roboczy października {dzien.year - 1}), wpisz go poleceniem `oss kurs-ebc`"
         )
     else:
         linia_progu = f"Próg IOSS na {dzien.year}: {prog} zł (150 euro, kurs EBC z października {dzien.year - 1})"
@@ -13477,6 +13494,19 @@ def potwierdz_monitoring(
 # ---------------------------------------------------------------------
 
 
+def _rok_sprawozdania_xml(okres: OkresObrotowy) -> int:
+    """Rok, za który usługa sprawozdania XML i tekstów szuka okresu: ten, który kończy się 31 grudnia.
+    Okres kończący się innego dnia usługa nie obsługuje i nie przypisuje go do roku kalendarzowego, bo wtedy
+    sprawozdanie powstałoby za inny okres niż wybrany (np. za drugą połowę roku)."""
+    if okres.data_do.month != 12 or okres.data_do.day != 31:
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” kończy się {okres.data_do.isoformat()}. e-Sprawozdanie XML i teksty program "
+            "przygotowuje tylko za okres kończący się 31 grudnia. Wybierz taki okres w polu okresu obrotowego.",
+            kod="ksiegi.okres_nie_kalendarzowy",
+        )
+    return okres.data_do.year
+
+
 def zapisz_teksty_sprawozdania(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -13493,7 +13523,7 @@ def zapisz_teksty_sprawozdania(
     uslugi_ksiegi.zapisz_teksty_sprawozdania(
         conn,
         kontekst=kontekst,
-        rok=okres.data_do.year,
+        rok=_rok_sprawozdania_xml(okres),
         uproszczenia=uproszczenia,
         kontynuacja=kontynuacja,
         zagrozenie=zagrozenie,
@@ -13518,7 +13548,7 @@ def eksportuj_sprawozdanie_xml(
     okres = _okres_jawny(conn, okres_id)
     kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
     wynik = uslugi_ksiegi.sprawozdanie_xml(
-        cfg, conn, rok=okres.data_do.year, kurs_eur=kurs, kontekst=kontekst
+        cfg, conn, rok=_rok_sprawozdania_xml(okres), kurs_eur=kurs, kontekst=kontekst
     )
     return WynikXmlSprawozdania(
         sciezka=wynik.sciezka,

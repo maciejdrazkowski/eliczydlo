@@ -399,6 +399,23 @@ def test_wskazowka_zlozenia_niesie_kanal_inny_rok_i_krs() -> None:
     assert "--uwagi 'KRS 0000123456'" in tekst
 
 
+def test_okres_konczacy_sie_w_polowie_roku_nie_daje_sprawozdania_za_rok():
+    """Dwa okresy w 2027 roku: 1.01-30.06 i 1.07-31.12. Sprawozdanie XML i teksty idą za okresem kończącym się
+    31 grudnia, więc wybrany pierwszy okres to odmowa z kodem, a nie sprawozdanie za drugą połowę roku.
+    Bez poprawki adapter przekazywał sam rok i pierwszy okres dostawał sprawozdanie za zły okres."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia
+
+    drugi = SimpleNamespace(nazwa="II półrocze 2027", data_do=date(2027, 12, 31))
+    assert polecenia._rok_sprawozdania_xml(drugi) == 2027
+    pierwszy = SimpleNamespace(nazwa="I półrocze 2027", data_do=date(2027, 6, 30))
+    with pytest.raises(KsiegiError) as blad:
+        polecenia._rok_sprawozdania_xml(pierwszy)
+    assert blad.value.kod == "ksiegi.okres_nie_kalendarzowy"
+    assert "2027-06-30" in str(blad.value)
+
+
 @pytest.mark.parametrize("zalacznik", ["5", "4"])
 def test_p5b_brak_okolicznosci_zagrozenia_to_kod_1(tmp_path: Path, zalacznik: str) -> None:
     # P_5B pyta, czy NIE istnieją okoliczności zagrożenia: brak okoliczności to 1 (XSD, obie wzory).
