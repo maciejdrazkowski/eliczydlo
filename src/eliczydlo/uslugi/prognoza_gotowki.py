@@ -76,6 +76,8 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -954,6 +956,35 @@ def _terminy_bez_kwoty(
     return tuple(wynik)
 
 
+def _platnik_ze_skladkami(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy płatnik ma kogo zgłosić w DRA za `okres`: ta sama reguła co w `uslugi.zus.dra_za_okres`."""
+    return place_kartoteka.czy_platnik_skladek(conn, okres)
+
+
+def _okresy_bez_listy_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date
+) -> tuple[str, ...]:
+    """Miesiące w horyzoncie, za które płatnik ma kogo zgłosić w DRA, a nie ma zatwierdzonej listy płac z wypłatą.
+    Zaliczka PIT-4 i składki pracowników idą tylko z takiej listy (`uslugi.rozliczenie._zobowiazania_platnika`),
+    więc te miesiące nie są w sumach. Prognoza mówi o tym wprost, zamiast milczeć."""
+    zatwierdzone = {
+        lista.data_wyplaty.strftime("%Y-%m")
+        for lista in place_lista.lista_list(conn)
+        if lista.status == place_lista.STATUS_ZATWIERDZONA
+    }
+    return tuple(
+        okres
+        for okres in _okresy_do_prognozy(cfg, na_dzien)
+        if okres not in zatwierdzone and _platnik_ze_skladkami(conn, okres)
+    )
+
+
+def _najwczesniejsza_wplata_platnika(okres: str) -> date:
+    """Najwcześniejszy termin wpłaty z zobowiązań płatnika za `okres`: DRA płatna do 15. dnia następnego miesiąca."""
+    rok, mies = int(okres[:4]), int(okres[5:7])
+    return date(rok + 1, 1, 15) if mies == 12 else date(rok, mies + 1, 15)
+
+
 def _okno(
     etykieta: str,
     na_dzien: date,
@@ -963,6 +994,7 @@ def _okno(
     naleznosci: tuple[NaleznoscPrognozy, ...],
     zakupy: tuple[ZakupNieoplaccony, ...],
     bez_kwoty: tuple[PozycjaBezKwoty, ...],
+    bez_listy: tuple[str, ...],
 ) -> OknoPrognozy:
     """Sumy jednego okna: wpływy z należności z kwotą i terminem w
     oknie, wydatki z wpłat (`pozostalo`, także szacunków i zaległości
@@ -1033,6 +1065,12 @@ def _okno(
         f"(liczba okresów: {len(zaleglosci_skladek_lista)}) poza sumą: składka "
         "po terminie bez wpłaty w ewidencji; mogła być opłacona poza programem"
     )
+    bez_listy_okna = [o for o in bez_listy if _najwczesniejsza_wplata_platnika(o) <= do_dnia]
+    if bez_listy_okna:
+        uzupelnienia.append(
+            "zaliczka PIT-4 i składki pracowników w DRA nieujęte w sumach, brak zatwierdzonej listy płac "
+            "z wypłatą w miesiącu: " + ", ".join(bez_listy_okna)
+        )
     obce_nalezn = [n for n in naleznosci_okna if n.waluta != "PLN"]
     if obce_nalezn:
         uzupelnienia.append(
@@ -1125,6 +1163,7 @@ def prognoza_gotowki(
 
     naleznosci = _naleznosci_prognozy(conn, na_dzien)
     zakupy = _zakupy_prognozy(conn, na_dzien)
+    bez_listy = _okresy_bez_listy_platnika(cfg, conn, na_dzien)
 
     okno_30 = _okno(
         "30 dni",
@@ -1135,6 +1174,7 @@ def prognoza_gotowki(
         naleznosci,
         zakupy,
         bez_kwoty,
+        bez_listy,
     )
     okno_90 = _okno(
         "90 dni",
@@ -1145,6 +1185,7 @@ def prognoza_gotowki(
         naleznosci,
         zakupy,
         bez_kwoty,
+        bez_listy,
     )
 
     uwagi: list[str] = [

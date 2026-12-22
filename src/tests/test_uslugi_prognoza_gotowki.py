@@ -1305,3 +1305,24 @@ def test_rachunek_z_ukosnikiem_w_wyciagu_bierze_walute_z_kartoteki(conn):
     assert razem is None
     assert [s.saldo for s in salda] == [None]
     assert "rachunek w walucie EUR" in salda[0].powod
+
+
+def test_miesiace_bez_zatwierdzonej_listy_platnika_wymienione_w_oknach(tmp_path, conn, monkeypatch):
+    """C206#10: płatnik ma kogo zgłosić w DRA w każdym miesiącu (monkeypatch), a żadnej zatwierdzonej listy płac.
+    Zaliczka PIT-4 i składki pracowników nie idą do sum, więc okna mają o tym mówić. Prognoza z 7.12.2026,
+    horyzont do 7.03.2027: miesiące 2026-11, 2026-12, 2027-01 (2027-02 ma wpłatę po horyzoncie). Najwcześniejsza
+    wpłata to 15. dnia następnego miesiąca: 2026-11 -> 15.12.2026 (w oknie 30, które kończy się 6.01.2027),
+    2026-12 -> 15.01.2027 i 2027-01 -> 15.02.2027 (tylko w oknie 90)."""
+    _zapisz_profil(conn)
+    monkeypatch.setattr(uslugi_prognoza, "_platnik_ze_skladkami", lambda conn_, okres: True)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    tekst = (
+        "zaliczka PIT-4 i składki pracowników w DRA nieujęte w sumach, brak zatwierdzonej listy płac "
+        "z wypłatą w miesiącu: "
+    )
+    assert [u for u in dane.okno_30.uzupelnienia if u.startswith("zaliczka PIT-4")] == [tekst + "2026-11"]
+    assert [u for u in dane.okno_90.uzupelnienia if u.startswith("zaliczka PIT-4")] == [
+        tekst + "2026-11, 2026-12, 2027-01"
+    ]
