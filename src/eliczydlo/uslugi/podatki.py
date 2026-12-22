@@ -3155,8 +3155,7 @@ def zamknij_okres_ubezpieczenia(
     """`Zamknij okres` (CLI `podatki okres-zamknij`, okno, strona): ustanie obowiązku od dnia po
     ostatnim dniu okresu, np. przed zawieszeniem albo po wykreśleniu z KRS. Okres, który trwa,
     dostaje datę końca, a okres z już ustawioną datą dostaje ją poprawioną; następny okres pilnuje baza.
-    Dziennik ma stan przed i po oraz miesiące do korekty DRA."""
-    Zwraca komunikat dla użytkownika."""
+    Dziennik ma stan przed i po oraz miesiące do korekty DRA. Zwraca komunikat dla użytkownika."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_do = _parsuj_date_pola(
         obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Obowiązuje do"
