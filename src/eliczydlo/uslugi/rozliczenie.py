@@ -3218,7 +3218,7 @@ def _zobowiazanie_dra(
     ).get(okres, Decimal("0"))
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzien)
-    except (NieprawidloweDaneError, KonfiguracjaError) as blad:
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS płatnika (DRA)", str(blad), zaplacono
         )

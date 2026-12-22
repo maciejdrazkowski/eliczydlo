@@ -29,7 +29,7 @@ def conn(tmp_path):
 
 
 def _pozycje() -> list[kpir_model.PozycjaRemanentu]:
-    return [kpir_model.PozycjaRemanentu("Towar", Decimal("100"), "szt", Decimal("50.00"))]
+    return [kpir_model.PozycjaRemanentu("Towar", Decimal("100"), "szt", Decimal("50.00"), "remanent")]
 
 
 def test_spis_na_31_grudnia_poprzedniego_roku_wchodzi_jako_remanent_poczatkowy(conn):

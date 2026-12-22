@@ -772,6 +772,16 @@ def test_wsto_bez_stawki_panstwa_odmawia_w_wystawieniu_przed_numerem(
         ustawienia.cfg, baza_ksiegowa, data_rejestracji="2026-01-01", kontekst=kontekst_testowy(reason="test OSS")
     )
     wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    # Brak remanentu odmawia wcześniej, a ten test sprawdza odmowę stawki OSS.
+    polecenia.zapisz_remanent_poczatkowy(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        2026,
+        date(2026, 1, 1),
+        Decimal("0.00"),
+        pozycje=[],
+        kontekst=kontekst_testowy(),
+    )
     html = klient.post(
         "/faktury-sprzedaz/nowa/podsumowanie",
         data=_formularz_oss(csrf_sesji, poz_oss_stawka_panstwa=["", ""], poz_oss_zrodlo_stawki=["", ""]),

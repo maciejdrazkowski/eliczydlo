@@ -212,6 +212,7 @@ def test_zlecenie_nierezydenta_nie_idzie_do_pit4r(tmp_path, conn, kontekst):
     # Zleceniobiorca z DE: 3000 zł idzie ryczałtem 20 % bez KUP i bez składek, czyli 3000 × 20 % = 600 zł
     # (art. 29 ust. 1 pkt 1 PIT). Ten podatek wykazuje IFT, a nie PIT-4R (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT).
     # W PIT-4R za XII zostaje tylko zaliczka pracownika: 291 zł (jak w teście bez zlecenia), a wiersz 3 to 0.
+    # Do wpłaty 290 zł, bo 0,3 % wynagrodzenia płatnika z 291 zł to po zaokrągleniu 1 zł.
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True, kraj_zleceniobiorcy="DE")
     zaliczka, podstawa = conn.execute(
         "SELECT p.zaliczka, p.podstawa_zaliczki FROM pozycja_listy_plac p "
@@ -223,7 +224,7 @@ def test_zlecenie_nierezydenta_nie_idzie_do_pit4r(tmp_path, conn, kontekst):
     pola = _pola(xml)
     assert pola["P_57"] == "0"
     assert pola["P_81"] == "291"
-    assert pola["P_157"] == "290" and pola["P_182"] == "291.00"
+    assert pola["P_157"] == "290" and pola["P_182"] == "290.00"
 
 
 def test_zleceniobiorca_w_grudniu_dodaje_sie_do_sumy_wierszy(tmp_path, conn, kontekst):

@@ -207,6 +207,7 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "waluta"): "PLN",
     ("OssPozycja", "rodzaj"): "wsto",
     ("PozycjaRemanentu", "zbior"): "remanent",
+    ("PozycjaRemanentu", "stawka_vat"): None,
     ("OssPozycja", "stawka_panstwa"): Decimal("19"),
     ("DaneFaktury", "kurs"): None,
     ("DaneFaktury", "kurs_pit"): None,

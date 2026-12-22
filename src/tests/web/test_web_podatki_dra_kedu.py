@@ -24,6 +24,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from tests.conftest import oznacz_profil_vat
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
 
@@ -43,7 +44,9 @@ def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
-def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
+def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1)) -> None:
+    """Okres od rozpoczęcia działalności z configu: składka zdrowotna liczy dochód narastająco od tego dnia,
+    więc miesiąc bez tytułu ubezpieczenia odmawia."""
     oznacz_profil_vat(conn)
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
@@ -52,14 +55,14 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
         conn,
         ubezpieczony_id=uid,
         kod_tytulu=kod_tytulu,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=od,
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
-        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("5000.00")
+        conn, ubezpieczony_id=uid, miesiac_od=od.strftime("%Y-%m"), miesiac_do=None, kwota=Decimal("5000.00")
     )
     conn.commit()
 
@@ -69,7 +72,7 @@ def _plik(cfg):
 
 
 def _platnik_mzp(conn) -> None:
-    """Właściciel na Małym ZUS Plus od 14.07.2026 z podstawą 2 465,76 zł i ulgą maly_zus_plus,
+    """Właściciel na Małym ZUS Plus od 1.01.2025 z podstawą 2 465,76 zł i ulgą maly_zus_plus,
     profil liniowy od 1.01.2025 i rok 2026 zamknięty w KPiR (przychód 100 000,00 zł, dochód 60 000,00 zł)."""
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
@@ -78,7 +81,7 @@ def _platnik_mzp(conn) -> None:
         conn,
         ubezpieczony_id=uid,
         kod_tytulu="05 90 00",
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=None,
@@ -93,7 +96,7 @@ def _platnik_mzp(conn) -> None:
         conn,
         okres_ubezpieczenia_id=okres_id,
         rodzaj="maly_zus_plus",
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
     )
@@ -419,7 +422,9 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
 
 
 def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
-    _platnik(baza_ksiegowa)
+    _platnik(baza_ksiegowa, od=date(2026, 7, 14))
+    baza_ksiegowa.execute(SQL_DANE_OSOBY)
+    baza_ksiegowa.commit()
 
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie", "--rodzaj", "ZUA")
 

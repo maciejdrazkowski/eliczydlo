@@ -214,4 +214,4 @@ def test_zlecenie_ryczaltem_nie_zwalnia_sie_z_pkt_148_u_osoby_do_26_lat(lista_zl
     assert (Decimal(str(zaliczka)), Decimal(str(zwolniony))) == (Decimal("24"), Decimal("0"))
     assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
     _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
-    assert "razem: podatek 24 zł" in wydruk
+    assert "razem: podatek 24.00 zł" in wydruk
