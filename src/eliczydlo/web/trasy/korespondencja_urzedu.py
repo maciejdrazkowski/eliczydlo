@@ -143,7 +143,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "doreczona": i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
                 "stan": podatki_ordynacja.opis_stanu_interpretacji(i),
                 "milczaca": podatki_ordynacja.opis_milczenia(i),
-                "ochrona": i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
+                "ochrona": podatki_ordynacja.opis_ochrony(i),
                 "uniewaznienie": podatki_ordynacja.opis_uniewaznienia(i.uniewazniono, i.powod_uniewazniania),
             }
             for i in interpretacje

@@ -12573,7 +12573,8 @@ def zapisz_zmiane_interpretacji(
     """„Wpisz zmianę interpretacji” (ekran, strona, CLI `ordynacja interpretacja zmiana`): od tej daty
     liczy się ochrona z art. 14k-14m Ordynacji."""
     uslugi_ordynacja.zapisz_zmiane_interpretacji(
-        conn, kontekst, wpis_id=wpis_id, data_zmiany=data_zmiany, rozliczenie=rozliczenie
+        conn, kontekst, wpis_id=wpis_id, data_zmiany=data_zmiany, rozliczenie=rozliczenie,
+        ksiegi_handlowe=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg),
     )
 
 
@@ -12612,7 +12613,9 @@ def lista_interpretacji(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[podatki_ordynacja.Interpretacja, ...]:
     """Rejestr interpretacji indywidualnych (ekran, strona i CLI): czysty odczyt."""
-    return tuple(podatki_ordynacja.lista_interpretacji(conn))
+    return tuple(
+        podatki_ordynacja.lista_interpretacji(conn, uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg))
+    )
 
 
 def zapisz_pismo_organu(

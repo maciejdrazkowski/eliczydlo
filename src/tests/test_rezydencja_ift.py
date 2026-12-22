@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.place import pit11 as place_pit11
@@ -33,10 +34,24 @@ from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 @pytest.fixture
 def spolka(dwa_podmioty_jdg_i_spolka):
+    """Spółka z rokiem kalendarzowym 2026 jako jedynym okresem obrotowym (IFT-2R liczy się po okresie)."""
     wynik = dwa_podmioty_jdg_i_spolka.spolka
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     conn.row_factory = sqlite3.Row
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka_rok_obrotowy_lipiec(dwa_podmioty_jdg_i_spolka):
+    """Spółka z rokiem obrotowym 01.07.2026–30.06.2027 zamiast roku kalendarzowego."""
+    wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
     yield cfg, conn
     conn.close()
 
@@ -892,3 +907,42 @@ def test_wyplata_z_umowy_po_samej_nazwie_zostaje_pytaniem_w_skrzynce(spolka):
         if p.identyfikator == "placowe:ift1r:2026:bez-rezydencji"
     ]
     assert pozostale == []
+
+
+def test_ift2r_idzie_po_okresie_obrotowym_spolki_a_termin_3_miesiace_po_jego_koncu(spolka_rok_obrotowy_lipiec):
+    """Okres 01.07.2026–30.06.2027. Dywidenda 10 000 zł wypłacona 15.07.2026 r. dla spółki z DE: podatek 19 % = 1 900 zł.
+    Wypłata wchodzi do IFT-2R okresu 2026/2027, a nie roku kalendarzowego 2026. Termin to koniec trzeciego miesiąca po
+    30.06.2027 r., czyli 30.09.2027 r. (art. 26 ust. 3a CIT; rok podatkowy to 12 miesięcy, art. 8 ust. 1 CIT). Skrzynka
+    1.08.2027 r. pokazuje ten termin, a nie 31.03.2028 r."""
+    cfg, conn = spolka_rok_obrotowy_lipiec
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka")
+
+    assert uslugi_ift.zestawienie(cfg, conn, 2026).ift2r == ()
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2027)
+    assert [(g.okres.data_od, g.okres.data_do, g.termin) for g in zestawienie.ift2r] == [
+        (date(2026, 7, 1), date(2027, 6, 30), date(2027, 9, 30))
+    ]
+    assert [(w.wspolnik, str(w.kwota), str(w.pit)) for w in zestawienie.ift2r[0].wyplaty] == [
+        ("Spółka Niemiecka", "10000", "1900")
+    ]
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 8, 1))
+    assert [(p.identyfikator, p.termin) for p in pozycje] == [
+        ("placowe:ift2r:2026-07-01:2027-06-30:nierezydent", date(2027, 9, 30))
+    ]
+
+
+def test_osoba_prawna_bez_okresu_obrotowego_dostaje_pytanie_zamiast_ift2r(spolka):
+    """Spółka ma okres 2026. Dywidenda 10 000 zł wypłacona 10.02.2027 r. dla spółki z DE nie ma okresu obejmującego
+    ten dzień, więc nie wiadomo, który rok podatkowy i który IFT-2R. Program nie zgaduje: wypłata trafia do `bez_okresu`,
+    a IFT-2R nie powstaje. Podatek 19 % = 1 900 zł."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", data_wyplaty=date(2027, 2, 10))
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2027)
+    assert zestawienie.ift2r == ()
+    assert [(w.wspolnik, str(w.kwota), str(w.pit)) for w in zestawienie.bez_okresu] == [
+        ("Spółka Niemiecka", "10000", "1900")
+    ]
+    assert "bez okresu obrotowego" in uslugi_ift.linie_zestawienia(zestawienie)[0]

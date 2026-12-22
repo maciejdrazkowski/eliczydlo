@@ -3390,12 +3390,15 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                 )
                 print(f"Zapisano doręczenie interpretacji nr {args.id} z dnia {args.data}.")
             elif args.interpretacja_polecenie == "zmiana":
+                from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
                 uslugi_ordynacja.zapisz_zmiane_interpretacji(
                     conn,
                     _kontekst(cfg, f"ordynacja interpretacja zmiana {args.id}"),
                     wpis_id=args.id,
                     data_zmiany=args.data,
                     rozliczenie=args.rozliczenie,
+                    ksiegi_handlowe=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg),
                 )
                 print(f"Zapisano zmianę interpretacji nr {args.id} z dnia {args.data}.")
             elif args.interpretacja_polecenie == "wydanie":
@@ -3434,10 +3437,14 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                 )
                 print(f"Unieważniono wniosek nr {args.id} z dnia {args.data}: {args.powod}.")
             elif args.interpretacja_polecenie == "lista":
-                for i in podatki_ordynacja.lista_interpretacji(conn):
+                from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+                for i in podatki_ordynacja.lista_interpretacji(conn, uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)):
                     doreczona = i.data_doreczenia.isoformat() if i.data_doreczenia else "brak"
                     wydana = i.data_wydania.isoformat() if i.data_wydania else "brak"
                     ochrona = f", ochrona do {i.ochrona_do.isoformat()}" if i.ochrona_do else ""
+                    if podatki_ordynacja.ochrona_nieustalona(i):
+                        ochrona = ", ochrona nie ustalona"
                     if i.milczaca_od is not None:
                         milczenie = f"interpretacja milcząca od {i.milczaca_od.isoformat()} (art. 14o)"
                     elif podatki_ordynacja.milczenie_nieustalone(i):
