@@ -1277,7 +1277,13 @@ def kod_urzedu_dla_okresu(
         return obowiazujacy_dla_okresu(
             conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
         ).kod_urzedu_skarbowego
-    except PodatkiError:
+    except PodatkiError as blad:
+        # Config to źródło zapasowe wyłącznie wtedy, gdy profil nie obejmuje ŻADNEGO z rozstrzygających dni.
+        # Profil na jeden z nich przy braku drugiego to stan, którego program nie zna, więc odmawia.
+        if blad.kod != "podatki.brak_profilu" or any(
+            na_dzien_albo_brak(conn, dzien) is not None for dzien in (pierwszy_dzien_okresu, data_wytworzenia)
+        ):
+            raise
         kod = cfg.kod_urzedu_skarbowego
         wynik = urzedy.znajdz(kod, wykaz=urzedy.wykaz_dla(cfg))
         if not wynik.znaleziono:
