@@ -35,10 +35,10 @@ brzmieniu z Dz.U. 2026 poz. 592 wymienia tylko składki i kwoty z art. 30f
 ust. 5. Program liczy więc podstawę PRZED odliczeniem straty
 (`podstawa_przed_strata` w PIT-36 i PIT-36L). Od daniny za rok 2027 strata
 pomniejsza podstawę (art. 30h ust. 2 pkt 1 lit. a w brzmieniu z Dz.U. 2026
-poz. 1585, po raz pierwszy do daniny z terminem zapłaty 2.05.2028); wtedy od
-dochodu z działalności odejmuje się `strata_odliczona` z PIT — kwotę już
-sprawdzoną przez `straty.odliczone_w_roku`: wobec ksiąg, limitów i dochodu
-roku. Dochodu z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki
+poz. 1585, po raz pierwszy do daniny z terminem zapłaty 2.05.2028); wtedy strata
+pomniejsza sumę dochodów skali (działalność i PIT-11), tak jak w PIT-36, a na
+liniowym dochodu z działalności: kwotę już sprawdzoną przez
+`straty.odliczone_w_roku`: wobec ksiąg, limitów i dochodu roku. Dochodu z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki
 kontrolowanej (art. 30f) i od daniny za rok 2027 z IP Box (art. 30ca ust. 3)
 program nie prowadzi, więc są w obliczeniu nieobecne — patrz zastrzeżenia.
 
@@ -56,8 +56,10 @@ Program nie zgaduje: brak danych to odmowa, nie zero.
 
 ## Składnik PIT-11 i PIT-36
 
-Dochód z DZIAŁALNOŚCI bierze się z `pit36_roczny.dochod_dzialalnosci` (skala)
-albo `pit36l_roczny.dochod_po_odliczeniu` (liniowy), przed zaokrągleniem.
+Na skali podstawa to `pit36_roczny.podstawa_przed_strata` (2026) albo
+`pit36_roczny.podstawa_opodatkowania` (od 2027), czyli suma z działalności i PIT-11 po
+składkach społecznych (i stracie); część z działalności to ta podstawa minus PIT-11.
+Na liniowym dochodem z działalności jest `pit36l_roczny.dochod_po_odliczeniu`, przed zaokrągleniem.
 Dochód Z PRACY bierze się z `pit37.skladnik_skali`, tego samego miejsca, z
 którego czyta `pit36_roczny.wylicz`. Danina nie ma własnej sumy PIT-11, więc
 nie ma co zsumować dwa razy. Test `test_pit36_roczny_nie_liczy_pracy_podwojnie`
@@ -90,10 +92,10 @@ class DaninaSolidarnosciowa:
     rok: int
     #: Forma opodatkowania DZIAŁALNOŚCI roku: 'skala' albo 'liniowy'.
     forma: str
-    #: Dochód z działalności PRZED zaokrągleniem, nie mniej niż zero:
-    #: `dochod_dzialalnosci` z PIT-36 (skala) albo `dochod_po_odliczeniu` z
-    #: PIT-36L (liniowy, po składce zdrowotnej). Od daniny za rok 2027 PO
-    #: odliczeniu straty z lat ubiegłych (art. 30h ust. 2 pkt 1 lit. a).
+    #: Część podstawy z działalności PRZED zaokrągleniem: na skali podstawa PIT-36
+    #: (po składkach społecznych i, od 2027, po stracie) minus PIT-11, więc może być
+    #: ujemna, gdy składki przewyższają działalność. Na liniowym `dochod_po_odliczeniu`
+    #: z PIT-36L (po składce zdrowotnej), od 2027 pomniejszony o stratę, nie poniżej zera.
     podstawa_dzialalnosci: Decimal
     #: Suma (dochód minus składki społeczne) wpisów PIT-11, PIT-11A i PIT-40A
     #: za rok. Grosze, bez zaokrąglania.
@@ -132,12 +134,17 @@ def wylicz(
 
     formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
     pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
-    podstawa_skali_przed_strata: Decimal | None = None
+    podstawa_skali: Decimal | None = None
     if formy == {"skala"}:
         forma = "skala"
         pit = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
-        podstawa_skali_przed_strata = pit.podstawa_przed_strata
-        podstawa_dzialalnosci = pit.dochod_dzialalnosci
+        # Skala: składki i strata odejmują się od SUMY z działalności i PIT-11, więc podstawę
+        # daje PIT-36 w całości (art. 30h ust. 2 pkt 1 w zw. z art. 9 ust. 1a ustawy o PIT).
+        # Za 2026 strata nie pomniejsza podstawy daniny, więc bierze się podstawę przed stratą.
+        podstawa_skali = (
+            pit.podstawa_przed_strata if rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA else pit.podstawa_opodatkowania
+        )
+        podstawa_dzialalnosci = pit.dochod_dzialalnosci  # nadpisywane niżej, od podstawy skali minus PIT-11
     elif formy == {"liniowy"}:
         forma = "liniowy"
         pit = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
@@ -158,11 +165,11 @@ def wylicz(
     # (art. 30h ust. 2 pkt 1 lit. a w brzmieniu z Dz.U. 2026 poz. 1585); za 2026
     # podstawa jest przed odliczeniem straty, nawet gdy PIT ją odliczył. Kwota
     # jest sprawdzona przez `straty.odliczone_w_roku` wobec ksiąg, limitów i
-    # dochodu roku. Odjęcie dodatkowo obniża się do zera: na liniowym odliczenie
-    # składki zdrowotnej idzie przed stratą, więc suma obu odliczeń jest
-    # ograniczona tak samo jak w `podstawa_zaliczki` (nie poniżej zera).
-    if rok >= ROK_PIERWSZEJ_DANINY_ZE_STRATA:
-        podstawa_dzialalnosci = max(podstawa_dzialalnosci - pit.strata_odliczona, Decimal("0"))
+    # dochodu roku. Na liniowym odejmuje się ją od działalności, bo tam składka
+    # zdrowotna idzie przed stratą; odjęcie obniża się do zera (nie poniżej zera).
+    if podstawa_skali is None:
+        if rok >= ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+            podstawa_dzialalnosci = max(podstawa_dzialalnosci - pit.strata_odliczona, Decimal("0"))
     # Dzień odczytu progu i stawki: 1 grudnia `rok`, ten sam co w
     # `pit36_roczny`/`pit36l_roczny`, żeby nie mieszać dwóch wersji przepisów.
     dzien_odczytu_progow = date(rok, 12, 1)
@@ -171,16 +178,17 @@ def wylicz(
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA, dzien_odczytu_progow
     )
 
-    # Jedno zaokrąglenie sumy do pełnych złotych (art. 63 § 1 Ordynacji).
-    # Zaokrąglanie składników osobno dałoby inny wynik przy groszach z PIT-11.
-    podstawa_zrodlowa = (podstawa_dzialalnosci + podstawa_pit11).quantize(
-        _ZLOTY, rounding=ROUND_HALF_UP
-    )
-    # Na skali składki społeczne odejmuje się od SUMY z działalności i PIT-11 (art. 30h ust. 2 pkt 1 lit. a),
-    # więc za rok bez odliczenia straty podstawę daje PIT-36 (`podstawa_przed_strata`), a nie samo
-    # dodanie PIT-11 do działalności po składkach. Za 2027 i później odliczenie straty pozostaje jak było.
-    if podstawa_skali_przed_strata is not None and rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA:
-        podstawa_zrodlowa = podstawa_skali_przed_strata
+    if podstawa_skali is not None:
+        # Podstawa skali już zaokrąglona raz do pełnych złotych w PIT-36. Część z działalności to
+        # różnica tej podstawy i PIT-11: ujemna, gdy składki przewyższają dochód z działalności.
+        podstawa_zrodlowa = podstawa_skali
+        podstawa_dzialalnosci = podstawa_skali - podstawa_pit11
+    else:
+        # Jedno zaokrąglenie sumy do pełnych złotych (art. 63 § 1 Ordynacji).
+        # Zaokrąglanie składników osobno dałoby inny wynik przy groszach z PIT-11.
+        podstawa_zrodlowa = (podstawa_dzialalnosci + podstawa_pit11).quantize(
+            _ZLOTY, rounding=ROUND_HALF_UP
+        )
     nadwyzka = max(podstawa_zrodlowa - prog, Decimal("0"))
     # Kwota daniny też do pełnych złotych: art. 63 § 1 Ordynacji podatkowej stosowany
     # do daniny odpowiednio przez art. 30i ust. 1 ustawy o PIT („kwoty podatków”). Liczba
@@ -324,7 +332,7 @@ DSF-1 do urzędu. Poniższe dane służą do ręcznego przepisania.
 | Pozycja | Kwota |
 |---|---|
 | Forma opodatkowania działalności | {forma_nazwa} |
-| Dochód z działalności przed zaokrągleniem ({pit36}) | {_grosze(dane.podstawa_dzialalnosci)} zł |
+| Dochód z działalności przed zaokrągleniem, część podstawy ({pit36}, po składkach społecznych) | {_grosze(dane.podstawa_dzialalnosci)} zł |
 | Dochód z PIT-11 po odliczeniu składek społecznych (art. 26 ust. 1 pkt 2) | {_grosze(dane.podstawa_pit11)} zł |
 | Suma przed zaokrągleniem | {_grosze(suma)} zł |
 | Podstawa obliczenia (suma zaokrąglona do pełnych złotych, art. 63 § 1 Ordynacji) | {dane.podstawa_zrodlowa} zł |

@@ -167,11 +167,12 @@ def _whole(kwota: Decimal) -> Decimal:
 
 
 def podatek_skali(podstawa_pelna: Decimal, rok: int) -> Decimal:
-    """Podatek od podstawy w pełnych złotych wg skali 12 % / 32 % (art. 27 ust. 1
-    ustawy o PIT): progi i kwota zmniejszająca z rejestru reguł na 1 grudnia roku,
-    ten sam dzień co w `pit36_roczny`."""
+    """Podatek od podstawy z groszami wg skali 12 % / 32 % (art. 27 ust. 1 ustawy o PIT):
+    progi i kwota zmniejszająca z rejestru reguł na 1 grudnia roku, ten sam dzień co w
+    `pit36_roczny`. Bez zaokrąglenia do złotego: P_296 ma grosze, a P_306 zaokrągla się dopiero
+    po odjęciu ulg."""
     dzien = date(rok, 12, 1)
-    return obliczenia.zaliczka_narastajaco_calkowita_skala(
+    return obliczenia.podatek_skali_z_groszami(
         podstawa_pelna,
         stawka_i=rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_I, dzien),
         stawka_ii=rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_II, dzien),
@@ -313,6 +314,7 @@ def wylicz(
     ulga_m = min(dzieci.przysluguje_malzonek, podatek - ulga_p)
     nadwyzka = (dzieci.przysluguje_podatnik - ulga_p) + (dzieci.przysluguje_malzonek - ulga_m)
     dodatkowy_zwrot = _ZERO
+    skladki_do_zwrotu = _ZERO
     if nadwyzka > _ZERO:
         if malzonek is not None:
             raise _odmowa(
@@ -320,7 +322,8 @@ def wylicz(
                 "dodatkowy zwrot (art. 27f ust. 8–10) wymaga składek obojga małżonków, których "
                 "program nie zna. Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
             )
-        dodatkowy_zwrot = min(nadwyzka, skladki + dane.skladka_zdrowotna_zaplacona_w_roku)
+        skladki_do_zwrotu = skladki + dane.skladka_zdrowotna_zaplacona_w_roku
+        dodatkowy_zwrot = min(nadwyzka, skladki_do_zwrotu)
 
     podatek_po_ulgach = podatek - ulga_p - ulga_m
     podatek_nalezny = _whole(podatek_po_ulgach)
@@ -365,6 +368,10 @@ def wylicz(
     if ulga_m != _ZERO:
         poz["P_303"] = ulga_m
     if dodatkowy_zwrot != _ZERO:
+        # P_418 to suma P_416 (ulga przysługująca minus odliczona) ograniczona do P_414 (składki
+        # z art. 27f ust. 9). Bez tych pozycji zwrot wychodzi bez wykazanej podstawy, a XSD tego wymaga.
+        poz["P_414"] = skladki_do_zwrotu
+        poz["P_416"] = nadwyzka
         poz["P_418"] = dodatkowy_zwrot
     if malzonek is not None:
         poz |= {

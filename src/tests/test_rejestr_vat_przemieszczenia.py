@@ -32,6 +32,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -40,7 +41,7 @@ from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
-from tests.conftest import NIP_TESTOWY, REPO_ROOT, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
@@ -49,12 +50,18 @@ _TNS_VAT_UE = vat_xml.TNS_VAT_UE
 _WYTWORZONO = datetime(2027, 2, 5, 8, 0, 0)
 
 
-@pytest.fixture
-def cfg_i_baza(tmp_path):
+def _baza_z_profilem_vat(tmp_path, status_vat: str):
     cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     oznacz_podmiot(conn)
+    oznacz_profil_vat(conn, status_vat=status_vat)
+    return cfg, conn
+
+
+@pytest.fixture
+def cfg_i_baza(tmp_path):
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
     yield cfg, conn
     conn.close()
 
@@ -76,17 +83,27 @@ def repo(tmp_path):
     return tmp_path
 
 
+def _profil_vat_w_repo(repo) -> None:
+    """Testy CLI zaczynają od katalogu bez bazy, więc profil VAT (czynny) zasiewam przed wywołaniem `main`."""
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_profil_vat(conn)
+    conn.close()
+
+
 def _kontekst():
     return kontekst_testowy()
 
 
-def _wdt(conn, *, data: str = "2027-03-15", wartosc: str = "20000,00", nr: str = "DE123456789"):
+def _wdt(cfg, conn, *, data: str = "2027-03-15", wartosc: str = "20000,00", nr: str = "DE123456789"):
     return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), rodzaj="wdt", data=data, kraj="DE", nr_vat_ue=nr, wartosc=wartosc
     )
 
 
-def _wysylka(conn, **kwargs):
+def _wysylka(cfg, conn, **kwargs):
     domyslne = {
         "nazwa_nabywcy": "Muster GmbH",
         "nr_vat_nabywcy": "DE987654321",
@@ -95,7 +112,7 @@ def _wysylka(conn, **kwargs):
         "data_wprowadzenia": "2027-01-10",
         "wartosc": "15000,00",
     }
-    return uslugi_rejestr_vat.zapisz_call_off(conn, kontekst=_kontekst(), **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_call_off(cfg, conn, kontekst=_kontekst(), **(domyslne | kwargs))
 
 
 def _liczba(conn, tabela: str) -> int:
@@ -115,7 +132,7 @@ def _dzis_2028(monkeypatch):
 def test_wdt_20000_zl_idzie_do_k21_w_jpk_i_do_vat_ue_grupa1(cfg_i_baza):
     cfg, conn = cfg_i_baza
 
-    wynik = _wdt(conn)
+    wynik = _wdt(cfg, conn)
 
     assert wynik.dowod == "WEW/2027/0001"
     assert wynik.podstawa == "art. 13 ust. 3"
@@ -133,7 +150,7 @@ def test_wdt_20000_zl_idzie_do_k21_w_jpk_i_do_vat_ue_grupa1(cfg_i_baza):
 
 def test_wdt_jest_w_xml_vat_ue_i_przechodzi_xsd(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _wdt(conn)
+    _wdt(cfg, conn)
 
     # WDT z 15.03.2027 ma obowiązek 15.04.2027 (art. 20 ust. 1), więc trafia do VAT-UE za kwiecień.
     wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
@@ -146,8 +163,8 @@ def test_wdt_jest_w_xml_vat_ue_i_przechodzi_xsd(cfg_i_baza):
 
 def test_wdt_wlicza_sie_do_limitu_zwolnienia_od_2027_nie_za_2026(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _wdt(conn, data="2026-06-10", wartosc="1000,00")
-    _wdt(conn, data="2027-03-15", wartosc="20000,00")
+    _wdt(cfg, conn, data="2026-06-10", wartosc="1000,00")
+    _wdt(cfg, conn, data="2027-03-15", wartosc="20000,00")
 
     # Rok 2026: przemieszczenie nie wchodzi do wartości sprzedaży (art. 113 ust. 1a dopiero od 2027).
     assert uslugi_zwolnienie_vat._wiersze_roku(conn, 2026) == ()
@@ -161,9 +178,9 @@ def test_wdt_z_grudnia_liczy_sie_w_roku_dokonania_nie_w_okresie_jpk(cfg_i_baza):
     cfg, conn = cfg_i_baza
     # WDT z 20.12.2026 ma okres JPK 2027-01 (obowiązek 15.01.2027), ale czynność wykonano w 2026 r.:
     # limit art. 113 ust. 1a zaczyna się od 2027, więc 50 000 zł nie wchodzi do limitu 2027.
-    _wdt(conn, data="2026-12-20", wartosc="50000,00")
+    _wdt(cfg, conn, data="2026-12-20", wartosc="50000,00")
     # WDT z 10.12.2027 ma okres 2028-01, ale wchodzi do limitu 2027 z dniem przemieszczenia.
-    _wdt(conn, data="2027-12-10", wartosc="30000,00")
+    _wdt(cfg, conn, data="2027-12-10", wartosc="30000,00")
 
     assert uslugi_zwolnienie_vat._wiersze_roku(conn, 2026) == ()
     assert [(w.dzien, w.netto) for w in uslugi_zwolnienie_vat._wiersze_roku(conn, 2027)] == [
@@ -179,6 +196,7 @@ def test_wnt_10000_zl_23_procent_z_pelnym_odliczeniem(cfg_i_baza):
     cfg, conn = cfg_i_baza
 
     wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         rodzaj="wnt",
@@ -212,6 +230,7 @@ def test_wnt_bez_prawa_do_odliczenia_nie_wchodzi_do_k42_k43(cfg_i_baza):
     cfg, conn = cfg_i_baza
 
     wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         rodzaj="wnt",
@@ -236,6 +255,7 @@ def test_przemieszczenie_do_naprawy_nie_jest_wdt_i_ma_ewidencje(cfg_i_baza):
     cfg, conn = cfg_i_baza
 
     wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         rodzaj="wylaczenie",
@@ -265,12 +285,14 @@ def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="24 miesiące"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
             conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
             punkt="8", data_powrotu="2029-11-02",
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
     uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
         punkt="8", data_powrotu="2029-05-02",
     )
@@ -281,6 +303,7 @@ def test_wylaczenie_z_punktem_innym_niz_6_7_8_idzie_fakturą(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="pkt 1"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
             conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00", punkt="1"
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
@@ -305,7 +328,7 @@ def test_przemieszczenie_bez_danych_przepisu_jest_odmowa(cfg_i_baza, kwargs, fra
     cfg, conn = cfg_i_baza
     wejscie = {"kontekst": _kontekst(), "data": "2027-03-15"} | kwargs
     with pytest.raises(NieprawidloweDaneError, match=fragment):
-        uslugi_rejestr_vat.zapisz_przemieszczenie(conn, **wejscie)
+        uslugi_rejestr_vat.zapisz_przemieszczenie(cfg, conn, **wejscie)
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
 
@@ -313,6 +336,7 @@ def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="pelne albo brak"):
         uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
             conn,
             kontekst=_kontekst(),
             rodzaj="wnt",
@@ -327,7 +351,7 @@ def test_wnt_bez_odliczenia_jest_odmowa(cfg_i_baza):
 
 def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _wdt(conn)
+    _wdt(cfg, conn)
     uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
         conn,
         kontekst=_kontekst(),
@@ -350,6 +374,7 @@ def test_lp_zakupu_jest_ciagly_po_wnt_przemieszczenia(cfg_i_baza):
     rv_model.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
     # WNT 20.04 ma obowiązek 15.05, więc trafia w ten sam JPK co zwykły zakup z maja.
     uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=_kontekst(),
         rodzaj="wnt",
@@ -371,7 +396,7 @@ def test_lp_zakupu_jest_ciagly_po_wnt_przemieszczenia(cfg_i_baza):
 
 def test_powrot_zamyka_wysylke_bez_wdt(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)
+    id_wysylki = _wysylka(cfg, conn)
 
     uslugi_rejestr_vat.powrot_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15")
 
@@ -380,7 +405,7 @@ def test_powrot_zamyka_wysylke_bez_wdt(cfg_i_baza):
     assert wiersz.zwrocone == Decimal("15000.00")
     # Po powrocie termin nie daje WDT: rozliczenie odmawia, a JPK za luty 2028 nic nie zalega.
     with pytest.raises(NieprawidloweDaneError, match="zamknięta"):
-        uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
+        uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
     assert rv_przemieszczenia.zaleglosci(conn, "2028-02") == ()
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("0")
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
@@ -388,7 +413,7 @@ def test_powrot_zamyka_wysylke_bez_wdt(cfg_i_baza):
 
 def test_powrot_po_terminie_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)
+    id_wysylki = _wysylka(cfg, conn)
     with pytest.raises(NieprawidloweDaneError, match="Powrót towaru musi być w terminie"):
         uslugi_rejestr_vat.powrot_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2028-01-11")
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta is False
@@ -399,22 +424,22 @@ def test_rozliczenie_z_przyszla_data_jest_odmowa(cfg_i_baza, monkeypatch):
     w marcu 2027 z datą 11.01.2028 zapisałoby WDT z przyszłości i zamknęłoby wysyłkę. Odmowa; gdy dzień
     nadejdzie, to samo rozliczenie przechodzi."""
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł, termin 10.01.2028
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł, termin 10.01.2028
     monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 3, 15))
     with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
-        uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+        uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta is False
 
     monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2028, 1, 11))
-    uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
     # WDT 15 000 zł dnia 11.01.2028, obowiązek 15.02.2028, więc JPK za luty.
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("15000.00")
 
 
 def test_czesciowy_powrot_zostawia_reszte_wysylki_otwarta(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
 
     uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15", wartosc="4000,00"
@@ -428,13 +453,13 @@ def test_czesciowy_powrot_zostawia_reszte_wysylki_otwarta(cfg_i_baza):
     )
     assert [w.id for w in rv_przemieszczenia.otwarte(conn)] == [id_wysylki]
     # Reszta 11 000 zł po terminie jest WDT z art. 13 ust. 3, a nie cała wysyłka 15 000 zł.
-    uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
     assert dane.zbierz(conn, "2028-02").k_21 == Decimal("11000.00")
 
 
 def test_powrot_i_ustanie_nie_przekrocza_pozostalej_wartosci(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
 
     with pytest.raises(NieprawidloweDaneError, match="przekracza"):
         uslugi_rejestr_vat.powrot_call_off(
@@ -442,6 +467,7 @@ def test_powrot_i_ustanie_nie_przekrocza_pozostalej_wartosci(cfg_i_baza):
         )
     with pytest.raises(NieprawidloweDaneError, match="przekracza"):
         uslugi_rejestr_vat.ustanie_call_off(
+            cfg,
             conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata", wartosc="15000,01"
         )
     with pytest.raises(NieprawidloweDaneError, match="większą od zera"):
@@ -455,9 +481,10 @@ def test_powrot_i_ustanie_nie_przekrocza_pozostalej_wartosci(cfg_i_baza):
 
 def test_czesciowe_ustanie_daje_wdt_za_czesc_a_reszta_wraca(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
 
     _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+        cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata", wartosc="1000,00"
     )
 
@@ -478,12 +505,13 @@ def test_czesciowe_ustanie_daje_wdt_za_czesc_a_reszta_wraca(cfg_i_baza):
 
 def test_po_czesciowym_ustaniu_rozliczenie_bierze_tylko_reszte(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
 
     uslugi_rejestr_vat.ustanie_call_off(
+        cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="zbycie", wartosc="1000,00"
     )
-    uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
 
     # Dwa WDT z jednej wysyłki: 1 000 zł za ustanie w październiku 2027 i 14 000 zł za resztę w lutym 2028.
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("1000.00")
@@ -494,9 +522,10 @@ def test_po_czesciowym_ustaniu_rozliczenie_bierze_tylko_reszte(cfg_i_baza):
 
 def test_ustanie_warunkow_daje_wdt_dnia_zdarzenia_i_zamyka_wysylke(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)
+    id_wysylki = _wysylka(cfg, conn)
 
     id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+        cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata"
     )
 
@@ -519,14 +548,15 @@ def test_ustanie_warunkow_daje_wdt_dnia_zdarzenia_i_zamyka_wysylke(cfg_i_baza):
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("15000.00")
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
     with pytest.raises(NieprawidloweDaneError, match="zamknięta"):
-        uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
+        uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
 
 
 def test_ustanie_z_nieznanym_powodem_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)
+    id_wysylki = _wysylka(cfg, conn)
     with pytest.raises(NieprawidloweDaneError, match="nie jest znany"):
         uslugi_rejestr_vat.ustanie_call_off(
+            cfg,
             conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="inny"
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
@@ -534,7 +564,7 @@ def test_ustanie_z_nieznanym_powodem_jest_odmowa(cfg_i_baza):
 
 def test_czesciowe_przejecie_zmniejsza_wartosc_do_rozliczenia(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
 
     uslugi_rejestr_vat.przejecie_call_off(
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-30", wartosc="4000,00"
@@ -549,6 +579,7 @@ def test_czesciowe_przejecie_zmniejsza_wartosc_do_rozliczenia(cfg_i_baza):
 
     # Po terminie rozlicza się tylko pozostałe 11 000 zł (art. 13l ust. 1 dotyczy towaru nieprzejętego).
     _id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+        cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
     )
     assert dowod == "WEW/2028/0001"
@@ -557,20 +588,21 @@ def test_czesciowe_przejecie_zmniejsza_wartosc_do_rozliczenia(cfg_i_baza):
 
 def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)
+    id_wysylki = _wysylka(cfg, conn)
     wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
     assert wiersz.termin == date(2028, 1, 10)
     assert wiersz.konwersja == date(2028, 1, 11)
 
     # Termin jeszcze trwa: rozliczenie przed końcem terminu to odmowa.
     with pytest.raises(NieprawidloweDaneError, match="2028-01-10"):
-        uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-10")
+        uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-10")
 
     # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK za luty odmawia, za styczeń jeszcze nie.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
         dane.zbierz(conn, "2028-02")
 
     id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+        cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
     )
     assert dowod == "WEW/2028/0001"
@@ -595,7 +627,7 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
 
 def test_wysylka_za_styczen_2027_jest_w_vat_ue_grupa4_bez_kwoty(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    _wysylka(conn)
+    _wysylka(cfg, conn)
 
     assert vat_dane.zbierz(conn, "2027-01").pozycje == {("CO", "DE", "987654321", 1): 1}
     # W 2027 nie ma WDT z tej wysyłki, JPK za styczeń 2027 jest bez K_21.
@@ -611,7 +643,7 @@ def test_wysylka_za_styczen_2027_jest_w_vat_ue_grupa4_bez_kwoty(cfg_i_baza):
 
 def test_powrot_towaru_jest_w_vat_ue_grupa4_z_p_cd_2_w_miesiacu_powrotu(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # wysyłka 10.01.2027
+    id_wysylki = _wysylka(cfg, conn)  # wysyłka 10.01.2027
     uslugi_rejestr_vat.powrot_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15")
 
     # Sierpień: powrót to pozycja grupy 4 z P_Cd = 2 (art. 100 ust. 3 pkt 2). Wysyłka zostaje w styczniu z P_Cd = 1.
@@ -630,13 +662,13 @@ def test_powrot_towaru_jest_w_vat_ue_grupa4_z_p_cd_2_w_miesiacu_powrotu(cfg_i_ba
 
 def test_przejecie_w_terminie_zamyka_wysylke_i_blokuje_rozliczenie(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn, data_wysylki="2027-02-01", data_wprowadzenia="2027-02-01")
+    id_wysylki = _wysylka(cfg, conn, data_wysylki="2027-02-01", data_wprowadzenia="2027-02-01")
 
     uslugi_rejestr_vat.przejecie_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-30")
 
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).przejete == Decimal("15000.00")
     with pytest.raises(NieprawidloweDaneError, match="zamknięta"):
-        uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
+        uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-03-01")
     # Przejęta wysyłka nie zalega w okresie konwersji.
     assert rv_przemieszczenia.zaleglosci(conn, "2028-02") == ()
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
@@ -644,7 +676,7 @@ def test_przejecie_w_terminie_zamyka_wysylke_i_blokuje_rozliczenie(cfg_i_baza):
 
 def test_przejecie_po_terminie_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn, data_wysylki="2027-03-01", data_wprowadzenia="2027-03-01")
+    id_wysylki = _wysylka(cfg, conn, data_wysylki="2027-03-01", data_wprowadzenia="2027-03-01")
 
     with pytest.raises(NieprawidloweDaneError, match="Termin przejęcia minął"):
         uslugi_rejestr_vat.przejecie_call_off(
@@ -655,13 +687,13 @@ def test_przejecie_po_terminie_jest_odmowa(cfg_i_baza):
 def test_wysylka_bez_numeru_nabywcy_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="numer VAT UE nabywcy"):
-        _wysylka(conn, nr_vat_nabywcy="")
+        _wysylka(cfg, conn, nr_vat_nabywcy="")
     assert _liczba(conn, "rejestr_vat_call_off") == 0
 
 
 def test_skrzynka_pokazuje_wysylke_po_terminie(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)
+    id_wysylki = _wysylka(cfg, conn)
 
     assert uslugi_skrzynka._pozycje_call_off(conn, date(2028, 1, 10)) == ()
     pozycje = uslugi_skrzynka._pozycje_call_off(conn, date(2028, 1, 11))
@@ -672,7 +704,7 @@ def test_skrzynka_pokazuje_wysylke_po_terminie(cfg_i_baza):
 
 def test_skrzynka_po_czesciowym_przejeciu_podaje_pozostala_wartosc(cfg_i_baza):
     cfg, conn = cfg_i_baza
-    id_wysylki = _wysylka(conn)  # 15 000 zł
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
     uslugi_rejestr_vat.przejecie_call_off(
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-06-30", wartosc="4000,00"
     )
@@ -693,6 +725,7 @@ def test_skrzynka_po_czesciowym_przejeciu_podaje_pozostala_wartosc(cfg_i_baza):
 
 
 def test_cli_call_off_dodaj_i_wdt_po_terminie(repo):
+    _profil_vat_w_repo(repo)
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
@@ -710,6 +743,7 @@ def test_cli_call_off_dodaj_i_wdt_po_terminie(repo):
 
 
 def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo, capsys):
+    _profil_vat_w_repo(repo)
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
@@ -731,6 +765,7 @@ def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo
 
 
 def test_cli_przejecie_wypisuje_polskie_slowo(repo, capsys):
+    _profil_vat_w_repo(repo)
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
@@ -742,6 +777,7 @@ def test_cli_przejecie_wypisuje_polskie_slowo(repo, capsys):
 
 
 def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
+    _profil_vat_w_repo(repo)
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
@@ -759,6 +795,7 @@ def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
 
 
 def test_cli_przemieszczenie_wdt_zapisuje_wiersz(repo):
+    _profil_vat_w_repo(repo)
     assert main(
         [
             "--config", str(repo / "config.toml"), "rejestr-vat", "przemieszczenie",
@@ -772,5 +809,97 @@ def test_cli_przemieszczenie_wdt_zapisuje_wiersz(repo):
             "WEW/2027/0001",
             "20000.00",
         )
+    finally:
+        conn.close()
+
+
+# --- status VAT przy WDT, WNT i call-off (art. 13 ust. 6 ustawy o VAT) ------------------------
+
+
+def test_wdt_firmy_zwolnionej_z_art_113_jest_odmowa_bez_zapisu(tmp_path):
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "zwolniony")
+    try:
+        with pytest.raises(
+            NieprawidloweDaneError,
+            match="Przemieszczenie WDT na 2027-03-15 wymaga statusu czynnego VAT, a firma ma status zwolniony",
+        ):
+            _wdt(cfg, conn)
+        assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+    finally:
+        conn.close()
+
+
+def test_wnt_firmy_zwolnionej_jest_odmowa_nawet_z_prawem_do_odliczenia(tmp_path):
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "zwolniony")
+    try:
+        with pytest.raises(NieprawidloweDaneError, match="Przemieszczenie WNT na 2027-03-15 wymaga statusu czynnego VAT"):
+            uslugi_rejestr_vat.zapisz_przemieszczenie(
+                cfg,
+                conn,
+                kontekst=_kontekst(),
+                rodzaj="wnt",
+                data="2027-03-15",
+                kraj="DE",
+                nr_vat_ue="DE123456789",
+                wartosc="10000,00",
+                stawka="23",
+                odliczenie="tak",
+            )
+        assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+    finally:
+        conn.close()
+
+
+def test_wylaczenie_firmy_zwolnionej_zostaje_zapisane(tmp_path):
+    """Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status VAT go nie blokuje."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "zwolniony")
+    try:
+        wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wylaczenie",
+            data="2027-03-15",
+            kraj="DE",
+            wartosc="5000,00",
+            punkt="6",
+        )
+        assert wynik.rodzaj == "wylaczenie"
+        assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+    finally:
+        conn.close()
+
+
+def test_wysylka_call_off_firmy_zwolnionej_jest_odmowa_bez_zapisu(tmp_path):
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "zwolniony")
+    try:
+        with pytest.raises(NieprawidloweDaneError, match="Wysyłka call-off na 2027-01-10 wymaga statusu czynnego VAT"):
+            _wysylka(cfg, conn)
+        assert _liczba(conn, "rejestr_vat_call_off") == 0
+    finally:
+        conn.close()
+
+
+def test_rozliczenie_call_off_sprawdza_status_na_dzien_konwersji(tmp_path):
+    """Wysyłka 10.01.2027 jest za czynnego. Termin 10.01.2028, WDT z art. 13 ust. 3 dnia 11.01.2028.
+    Od 1.01.2028 firma jest zwolniona, więc WDT tego dnia jest odmową, a rozliczenie nie zapisuje wiersza."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
+    try:
+        id_wysylki = _wysylka(cfg, conn)
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2028, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+        with pytest.raises(NieprawidloweDaneError, match="na 2028-01-11 wymaga statusu czynnego VAT, a firma ma status zwolniony"):
+            uslugi_rejestr_vat.rozlicz_call_off(
+                cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
+            )
+        assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
     finally:
         conn.close()

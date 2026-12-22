@@ -31,7 +31,10 @@ _RODZAJE = {"ZAL": "faktura zaliczkowa", "ROZ": "faktura rozliczeniowa"}
 
 
 def _fraza(srodowisko: str, nip: str) -> str:
-    return f"WYSLIJ {srodowisko.upper()} {nip}"
+    """Fraza wysyłki z NIP nabywcy bez myślników i spacji, jak każe etykieta formularza. Pole bywa z myślnikami,
+    więc fraza bierze z niego same cyfry; zgodność z tym, co człowiek wpisze, sprawdza `sprawdz_potwierdzenie`."""
+    cyfry = "".join(znak for znak in nip if znak.isdigit())
+    return f"WYSLIJ {srodowisko.upper()} {cyfry}".rstrip()
 
 
 @router.get(EKRAN.sciezka)

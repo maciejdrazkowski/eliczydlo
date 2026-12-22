@@ -290,9 +290,13 @@ POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
         ("firma", "adres"),
         ("faktura", "logo"),
         ("faktura", "znak_wodny"),
+        ("podatnik", "imie"),
+        ("podatnik", "nazwisko"),
         ("podatnik", "data_urodzenia"),
         ("podatnik", "email"),
         ("podatnik", "adres_zamieszkania"),
+        ("dzialalnosc", "data_rozpoczecia"),
+        ("dzialalnosc", "status_vat"),
         ("jpk", "kwota_przychodu_2024"),
         ("jpk", "kod_urzedu_skarbowego"),
         ("zus", "rachunek_skladkowy"),
@@ -347,6 +351,19 @@ def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
     serwer_bez = {k: v for k, v in serwer.items() if k not in uzupelniane}
     wzor_bez = {k: v for k, v in wzor.items() if k not in uzupelniane}
     assert serwer_bez == wzor_bez
+
+
+def test_wzor_serwera_nie_nosi_cudzych_danych_urzedu_i_firmy(cfg_serwera):
+    # Imię, nazwisko, data rozpoczęcia i status VAT we wzorze są puste: program odmawia, zamiast wysłać do urzędu
+    # dane z przykładowego configu (AGENTS.md, reguła 5).
+    with pytest.raises(core_config.KonfiguracjaError, match="imie"):
+        cfg_serwera.podatnik_imie
+    with pytest.raises(core_config.KonfiguracjaError, match="nazwisko"):
+        cfg_serwera.podatnik_nazwisko
+    with pytest.raises(core_config.KonfiguracjaError, match="data_rozpoczecia"):
+        cfg_serwera.data_rozpoczecia
+    with pytest.raises(core_config.KonfiguracjaError, match="status_vat"):
+        cfg_serwera.status_vat
 
 
 @pytest.mark.parametrize("sekcja, klucz", sorted(POLA_UZUPELNIANE_NA_SERWERZE))
@@ -461,7 +478,7 @@ def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
     """Caddy odrzuca żądanie przed aplikacją, więc jego limit trasy nie może być mniejszy od
     limitu aplikacji: pliku z `Ekran.limity_wgrywania` plus narzut multipart.
 
-    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 448 KiB i musi mieścić się w 9 MiB (9 216 KiB);
+    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 256 KiB i musi mieścić się w 9 MiB (9 216 KiB);
     wyciąg albo umowa to 1 MiB + 64 KiB = 1 088 KiB, pod 2 MiB. Przed poprawką `/vat-jpk/podglad-plik`,
     `/bank/csv` i `/dokumenty/umowa` szły pod ogólnym 1 MiB i Caddy odrzucał pliki, które aplikacja przyjmuje.
     """
@@ -474,7 +491,7 @@ def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
     for sciezka, limit in limity_aplikacji.items():
         wymagany = limit + limity.NARZUT_MULTIPART
         assert _limit_caddy_dla(sciezka, limity_caddy) >= wymagany, sciezka
-    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8448 * 1024
+    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8256 * 1024
     assert _limit_caddy_dla("/vat-jpk/podglad-plik", limity_caddy) == 9 * 1024 * 1024
 
 
