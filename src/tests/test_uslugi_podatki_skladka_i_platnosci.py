@@ -20,11 +20,17 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
-def _cfg(tmp_path, *, kod_urzedu: str | None = None, data_zakonczenia: date | None = None) -> Konfiguracja:
+def _cfg(
+    tmp_path,
+    *,
+    kod_urzedu: str | None = None,
+    data_zakonczenia: date | None = None,
+    data_rozpoczecia: date = date(2026, 7, 14),
+) -> Konfiguracja:
     jpk: dict[str, str] = {}
     if kod_urzedu is not None:
         jpk["kod_urzedu_skarbowego"] = kod_urzedu
-    dzialalnosc: dict[str, date] = {"data_rozpoczecia": date(2026, 7, 14)}
+    dzialalnosc: dict[str, date] = {"data_rozpoczecia": data_rozpoczecia}
     if data_zakonczenia is not None:
         dzialalnosc["data_zakonczenia"] = data_zakonczenia
     return Konfiguracja(
@@ -236,6 +242,53 @@ def test_dane_skladki_zdrowotnej_miesiac_zakonczenia_jeszcze_zostaje(tmp_path, c
 
     assert dane.miesiac == "2026-09"
     assert "2026-10" not in [w.miesiac for w in dane.miesiace]
+
+
+def test_tytul_kwartalnej_zaliczki_za_miesiac_startu_w_miesiacu_kwartalnym(tmp_path, conn):
+    # Działalność rusza 14.09.2026 z zaliczkami kwartalnymi. Wrzesień kończy kwartał, więc tytuł to okres
+    # kwartału (26K03), a nie miesięczny (26M09). Sposób rozstrzyga dzień startu, nie 1.09, który jest przed startem.
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 9, 14))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 9, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="kwartalne",
+    )
+
+    tytul = uslugi_podatki.tytul_zaliczki_pit(cfg, conn, "2026-09", "1122003017")
+
+    assert "26K03" in tytul
+    assert "26M09" not in tytul
+
+
+def test_ewidencja_oznacza_zaliczke_za_miesiac_startu_na_ryczalcie(tmp_path, conn):
+    # Ryczałt od 14.07.2026, zaliczka PIT wpisana za lipiec. Lipiec startu bierze formę z dnia 14.07,
+    # więc zaliczka da się przeklasyfikować na ryczałtową. Bez tego predykat czytał 1.07, przed startem.
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 8, 20), okres="2026-07", kwota=Decimal("100.00")
+    )
+
+    (wiersz,) = uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2026).pozycje
+
+    assert wiersz.przeklasyfikowalna is True
 
 
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):

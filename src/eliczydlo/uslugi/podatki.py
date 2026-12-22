@@ -349,8 +349,12 @@ def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, 
     funkcji QR i krok 6 mogłyby złożyć tytuł różnie."""
     symbol = symbol_zaliczki_pit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
+    # Sposób zaliczek rozstrzyga ten sam dzień co forma (`dzien_profilu_w_okresie`), więc miesiąc startu
+    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6.
     kwartalna = (
-        podatki_zaliczki_sposob.sposob_na_dzien(conn, date(rok, miesiac, 1))
+        podatki_zaliczki_sposob.sposob_na_dzien(
+            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+        )
         == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
     )
     return podatki_mikrorachunek.tytul_zaliczki(
@@ -409,10 +413,12 @@ def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     )
 
 
-def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy `okres` (RRRR-MM) ma profil ryczałtu na swój pierwszy dzień. Ten sam predykat, którym
+def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> bool:
+    """Czy `okres` (RRRR-MM) ma profil ryczałtu w dniu, którym rozstrzyga się forma miesiąca
+    (`dzien_profilu_w_okresie`: pierwszy dzień, a w miesiącu startu dzień startu). Ten sam predykat, którym
     PIT-28 odmawia zaliczki PIT za miesiąc na ryczałcie (`ryczalt._zaliczki_pit_na_ryczalcie`)."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, od_dzialalnosci)
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
     return profil is not None and profil.forma_opodatkowania == "ryczalt"
 
 
@@ -469,7 +475,10 @@ def dane_ewidencji_wplat(
                 rodzaj_nazwa=w.rodzaj_nazwa,
                 uwagi=w.uwagi or "",
                 kwota_dec=w.kwota,
-                przeklasyfikowalna=w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT and _miesiac_na_ryczalcie(conn, w.okres),
+                przeklasyfikowalna=(
+                    w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+                    and _miesiac_na_ryczalcie(conn, w.okres, cfg.data_rozpoczecia)
+                ),
                 okres_obrotowy=okres_opis,
                 wymaga_okresu=wymaga,
             )
@@ -867,7 +876,8 @@ def _zeznanie_obejmujace_wplate(
     Każdy rodzaj liczy się do innego zeznania, zgodnie z sumami w `podatki/wplaty.py`.
     Składka zdrowotna odlicza się kasowo w roku daty wpłaty, w PIT-36L i w PIT-28 (zeznanie
     skalowe jej nie odlicza). Zaliczka PIT liczy się per okres w roku okresu i wchodzi do
-    PIT-36L, PIT-36 albo PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
+    PIT-36L, PIT-36 albo PIT-28. Zaliczka ryczałtu (poz. 236 PIT-28) liczy się per okres w roku okresu
+    i wchodzi tylko do PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
     obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
     `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`. Zaliczka CIT z podanym
     `okres_obrotowy_id` idzie do roku tego okresu (miesiąc graniczny), a bez niego do roku okresu,
@@ -887,6 +897,9 @@ def _zeznanie_obejmujace_wplate(
             (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
             (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
         )
+    elif rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU:
+        rok = int(okres[:4])
+        kandydaci = ((zlozenia_model.WARUNEK_PIT28, "PIT-28"),)
     elif rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
         # Zaliczka za miesiąc graniczny idzie do roku okresu, który właściciel wskazał; bez
         # wskazania pierwszy dzień miesiąca, jak dla każdego miesiąca w jednym okresie.
@@ -1122,7 +1135,7 @@ def przeklasyfikuj_zaliczke_na_ryczalt(
                 f"Wpłata {id_wplaty} ma rodzaj „{wplata.rodzaj}”. Zmienić można tylko zaliczkę PIT na zaliczkę ryczałtu.",
                 kod="podatki.przeklasyfikowanie_rodzaju",
             )
-        if not _miesiac_na_ryczalcie(conn, wplata.okres):
+        if not _miesiac_na_ryczalcie(conn, wplata.okres, cfg.data_rozpoczecia):
             raise NieprawidloweDaneError(
                 f"Wpłata {id_wplaty} jest za {wplata.okres}, a ten miesiąc nie jest na ryczałcie, więc nie jest "
                 "zaliczką ryczałtu.",
