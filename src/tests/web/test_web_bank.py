@@ -799,6 +799,9 @@ def test_rozdzial_wplaty_na_strone_zapisuje_przydzialy_w_groszach_i_odmawia_zlej
     (123000 i 12300). Suma różna od wpłaty to odmowa, która nie zostawia żadnego przydziału."""
     from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 
+    # Walutę wyciągu program bierze z kartoteki rachunku, więc rachunek PL0 musi istnieć.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+
     fv1 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
     fv2 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2", pozycje=(("23", "100.00", "23.00"),))
     wplata = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1353.00"), opis="przelew za dwie faktury")
@@ -839,6 +842,9 @@ def test_cofniecie_przypisania_na_stronie_zdejmuje_fk_i_przydzialy(klient, csrf_
     a pozycja wraca do nierozliczonych."""
     from eliczydlo.bank import dopasowanie as dop
     from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+
+    # Walutę wyciągu program bierze z kartoteki rachunku, więc rachunek PL0 musi istnieć.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
 
     fv1 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
     fv2 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2", pozycje=(("23", "100.00", "23.00"),))
