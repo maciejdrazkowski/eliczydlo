@@ -1046,6 +1046,17 @@ def _sprawdz_dekret_przed_numerem(
     Lustro `_zadekretuj_fakture`: te same schematy, kwoty, daty operacji i NIP-y, ale bez zapisu. Zamknięty
     okres odmawia tym samym predykatem co `dziennik.zaksieguj` (`wymagaj_okres_otwarty`), a brak konta albo NIP-u
     przy analityce odmawia `zbuduj_pozycje` (czysta). Konto spoza planu kont sprawdza dopiero zapis."""
+    # Rozrachunek FV i ROZ otwiera się na dacie sprzedaży. `rozrachunki.otworz_rozrachunek` odmawia
+    # termin wcześniejszego, ale dopiero PO wysłaniu do KSeF, więc odmowa idzie tutaj, przed numerem.
+    if termin is not None and seria in ("FV", "ROZ") and termin < dane.data_sprzedazy:
+        raise KsiegiError(
+            f"Termin płatności ({termin.isoformat()}) jest wcześniejszy niż data sprzedaży "
+            f"({dane.data_sprzedazy.isoformat()}) — dług byłby wymagalny, zanim powstał. "
+            "Nic nie zostało wysłane.\n"
+            "CO ZROBIĆ: popraw termin płatności (w oknie: pole `Termin płatności`; "
+            "w wierszu poleceń: `--termin RRRR-MM-DD`).",
+            kod="ksiegi.termin_przed_sprzedaza",
+        )
     netto_zaliczek = sum((z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00"))
     kwoty_dokumentu = KwotyDokumentu(
         netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
