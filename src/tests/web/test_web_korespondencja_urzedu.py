@@ -5,8 +5,6 @@ Skutek sprawdzany w bazie. Terminy w odpowiedzi liczone ręcznie z przepisu (kom
 
 from __future__ import annotations
 
-import re
-
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
@@ -241,9 +239,9 @@ def test_mdr_otrzymano_uzupelnia_wpis_bez_daty(klient, konto, csrf_sesji, ustawi
 
 @pokrywa_mutacje("zapisz_mdr_otrzymano")
 def test_mdr_otrzymano_dwa_kolejne_zapisy_z_innymi_danymi(klient, konto, csrf_sesji, ustawienia):
-    # Dwa wpisy sprzed migracji 0428, obu brak daty otrzymania. Pierwszy zapis zużywa token formularza. Odpowiedź
-    # niesie nowy token w ukrytym polu tok-wynik-mdr-otrzymano (hx-swap-oob), więc drugi zapis z innymi danymi
-    # to nowa operacja, a nie powtórka pierwszego wyniku.
+    # Dwa wpisy sprzed migracji 0428, obu brak daty otrzymania. Pierwszy zapis przeładowuje widok (HX-Refresh),
+    # bo pozycja znika z listy braków. Drugi zapis bierze token z ponownie wczytanej strony, jak przeglądarka po
+    # przeładowaniu, więc to nowa operacja, a nie powtórka pierwszego wyniku.
     conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
         for _ in range(2):
@@ -254,17 +252,18 @@ def test_mdr_otrzymano_dwa_kolejne_zapisy_z_innymi_danymi(klient, konto, csrf_se
         conn.commit()
     finally:
         conn.close()
-    token_1 = operacje.nowy_token()
+    token_1 = token_formularza(klient.get(EKRAN).text, f"{EKRAN}/mdr/otrzymano")
     odp_1 = klient.post(
         f"{EKRAN}/mdr/otrzymano",
         data={"csrf": csrf_sesji, "token_operacji": token_1, "wpis_id": "1", "data_otrzymania": "2027-05-10"},
     )
     assert odp_1.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 1." in odp_1.text
-    nowy = re.search(r'id="tok-wynik-mdr-otrzymano" name="token_operacji" value="([^"]+)"', odp_1.text)
-    assert nowy is not None and nowy.group(1) != token_1
+    assert odp_1.headers.get("HX-Refresh") == "true"
+    token_2 = token_formularza(klient.get(EKRAN).text, f"{EKRAN}/mdr/otrzymano")
+    assert token_2 != token_1
     odp_2 = klient.post(
         f"{EKRAN}/mdr/otrzymano",
-        data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "wpis_id": "2", "data_otrzymania": "2027-05-12"},
+        data={"csrf": csrf_sesji, "token_operacji": token_2, "wpis_id": "2", "data_otrzymania": "2027-05-12"},
     )
     assert odp_2.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 2." in odp_2.text
     assert "wcześniejszego wysyłania" not in odp_2.text

@@ -259,15 +259,13 @@ def korespondencja_urzedu(request: Request) -> Response:
 
 def _uruchom_zapis(
     request: Request, token: str, operacja: str, tytul: str, wykonaj: Callable[[KontekstEkranu], str],
-    *, odnow_token: str = "",
+    *, odswiez_sam: bool = False,
 ) -> Response:
     # Każdy zapis tej trasy to jedna transakcja usługi, a odmowa pada przed INSERT-em, więc odmowa zwalnia token:
     # poprawiony formularz z tym samym tokenem wykonuje się, zamiast wracać ze starą odmową.
-    # `odnow_token` (id ukrytego pola `token_operacji`) dostaje nowy token po każdej odpowiedzi, więc kolejny zapis
-    # z innymi danymi to nowa operacja, a nie powtórka poprzedniego wyniku.
     return uruchom(
         request, EKRAN, operacja=operacja, tytul=tytul, token=token, wykonaj=wykonaj, odswiez=EKRAN.sciezka,
-        odmowa_zwalnia_token=True, odnow_token=odnow_token,
+        odswiez_sam=odswiez_sam, odmowa_zwalnia_token=True,
     )
 
 
@@ -611,9 +609,9 @@ def otrzymano_mdr(
         )
         return f"Zapisano datę otrzymania informacji MDR nr {wpis_id}."
 
+    # Po zapisie pozycja znika z listy braków daty, więc widok przeładowuje się sam (jak w innych trasach strony).
     return _uruchom_zapis(
-        request, token_operacji, "mdr_otrzymano", "Data otrzymania informacji MDR", wykonaj,
-        odnow_token="tok-wynik-mdr-otrzymano",
+        request, token_operacji, "mdr_otrzymano", "Data otrzymania informacji MDR", wykonaj, odswiez_sam=True,
     )
 
 
