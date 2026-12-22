@@ -516,9 +516,10 @@ def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: 
     return wiersz[0]
 
 
-def okres_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str | None:
-    """Okres, za który dostawa z aktywnym dowodem wywozu jest wykazana (0 %, także korektą). None, gdy faktura
-    nie ma wykazania w rejestrze albo dowodu. Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
+def okresy_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[str, ...]:
+    """Okresy, w których dostawa z aktywnym dowodem wywozu jest wykazana: okres z dowodem (0 %, także korektą)
+    i okres, do którego wraca ze stawką krajową po wycofaniu dowodu (`wykazania(..., dowod=None)`). Puste, gdy
+    faktura nie ma wykazania w rejestrze albo dowodu. Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
     wiersz = conn.execute(
         "SELECT w.okres, w.k_21 IS NOT NULL, d.rodzaj, d.data_otrzymania "
         "FROM rejestr_vat_sprzedaz w "
@@ -527,11 +528,14 @@ def okres_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: in
         (faktura_sprzedazy_id,),
     ).fetchone()
     if wiersz is None:
-        return None
+        return ()
     okres: str = wiersz[0]
     rodzaj = "WDT" if wiersz[1] else "EKS"
     dowod = date.fromisoformat(wiersz[3]) if wiersz[2] == rodzaj and wiersz[3] is not None else None
-    return wykazania(rodzaj, okres, kwartalny=okres_kwartalny(conn, okres), dowod=dowod)[0].okres
+    kwartalny = okres_kwartalny(conn, okres)
+    z_dowodem = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)[0].okres
+    po_wycofaniu = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=None)[0].okres
+    return tuple(dict.fromkeys((z_dowodem, po_wycofaniu)))
 
 
 def wycofaj_dowod(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, uzasadnienie: str) -> str:

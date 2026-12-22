@@ -218,7 +218,7 @@ def zapisz_raport_kasy(
     )
 
 
-def _jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
+def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
     """Czy urząd przyjął JPK_V7M za `miesiac` albo JPK_V7K za kwartał, w którym ten miesiąc leży.
     Złożenie kwartalne bywa zapisane na dowolnym miesiącu kwartału, więc sprawdza się cały zakres."""
     pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
@@ -254,7 +254,7 @@ def anuluj_dokument_wewnetrzny(
             miesiac = conn.execute(
                 "SELECT okres FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
     komunikat = f"Anulowano {numer}. Poprawny dokument wystaw od nowa."
     if jpk_zlozony:
         komunikat += (
@@ -322,7 +322,7 @@ def storno_raportu_kasy(
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             _, numer_storna = raport_kasy.storno(conn, numer, dzien)
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres_raportu)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, okres_raportu)
     komunikat = (
         f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_storna}. "
         f"Raport {numer} zostaje w rejestrze, a storno go równoważy."
@@ -636,7 +636,7 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowo
             okres = conn.execute(
                 "SELECT okres FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
     return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
 
 
@@ -649,7 +649,7 @@ def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id
             miesiac = conn.execute(
                 "SELECT substr(data_wysylki, 1, 7) FROM rejestr_vat_call_off WHERE id = ?", (call_off_id,)
             ).fetchone()[0]
-            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
     return _komunikat_anulowania(f"Anulowano wysyłkę call-off {call_off_id}.", jpk_zlozony)
 
 
@@ -662,7 +662,7 @@ def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, z
             rodzaj, data = conn.execute(
                 "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie WHERE id = ?", (zdarzenie_id,)
             ).fetchone()
-            jpk_zlozony = rodzaj == "powrot" and _jpk_zlozony_za_okres(conn, data[:7])
+            jpk_zlozony = rodzaj == "powrot" and jpk_zlozony_za_okres(conn, data[:7])
     return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)
 
 

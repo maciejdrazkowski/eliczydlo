@@ -16,9 +16,9 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.jpk.dane import WARUNEK_JPK
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -181,7 +181,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
                 "bez korekty. Zmiana idzie korektą VAT-UEK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
-        if _jpk_zlozony(conn, okres):
+        if uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres):
             raise NieprawidloweDaneError(
                 f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
@@ -190,14 +190,9 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
         return okres
 
 
-def _jpk_zlozony(conn: sqlite3.Connection, okres: str) -> bool:
-    return (
-        conn.execute(
-            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
-            (okres,),
-        ).fetchone()
-        is not None
-    )
+def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc, V7K za kwartał, w którym miesiąc leży."""
+    return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
 
 
 def wycofaj_nabycie(
@@ -212,7 +207,7 @@ def wycofaj_nabycie(
     korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
-        zlozone = uslugi_vat_ue.zlozona(conn, okres) or _jpk_zlozony(conn, okres)
+        zlozone = _zlozono(conn, okres)
     tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
     if zlozone:
         tekst += (
@@ -231,19 +226,20 @@ def wycofaj_dowod(
 ) -> str:
     """Wycofuje aktywny dowód wywozu faktury z uzasadnieniem i śladem w dzienniku. Faktura wraca do stanu bez
     dowodu: brak pokazuje się do terminu deklaracji, a nowy dowód wpisuje się poleceniem `dowod-wdt`. Złożony plik
-    za okres wykazania dostaje komunikat o korekcie, bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
+    za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie,
+    bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        okres = rv_nabycie.okres_wykazania_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        okresy = rv_nabycie.okresy_wykazania_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
-        zlozone = okres is not None and (uslugi_vat_ue.zlozona(conn, okres) or _jpk_zlozony(conn, okres))
+        zlozone = [okres for okres in okresy if _zlozono(conn, okres)]
     tekst = (
         f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu dostawa nie wejdzie jako 0 %, "
         "tylko ze stawką krajową (bez stawki program wskaże brak). Brak dowodu program pokazuje tylko do terminu "
         "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."
     )
-    if zlozone and okres is not None:
+    for okres in zlozone:
         tekst += (
             f" Za {okres} złożono już VAT-UE albo JPK: zmiana dotrze do pliku dopiero korektą, "
             "którą składa się ręcznie; program jej nie wysyła."

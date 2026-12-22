@@ -1492,3 +1492,81 @@ def test_wycofanie_dowodu_bez_zlozenia_nie_mowi_o_korekcie_i_opisuje_brak(cfg_i_
     assert "złożono" not in komunikat
     assert "pokazuje tylko do terminu" in komunikat
     assert "wskaże brak w rejestrze" not in komunikat
+
+
+def test_wycofanie_dowodu_mowi_o_korekcie_takze_za_okres_z_23_procent(cfg_i_baza):
+    # WDT 1000 z 15.09.2026, dowód 20.10.2026 przed terminem za wrzesień (26.10): 0 % w 09/2026. Po wycofaniu
+    # dostawa wraca ze stawką krajową do 11/2026 (art. 42 ust. 12 pkt 2 ustawy o VAT). Złożony JPK za 11/2026
+    # niesie ją z 23 %, więc komunikat ma wskazać ten okres. Za 09/2026 nic nie złożono.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7m', 'JPKV7M', '2026-11', '2026-12-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "Za 2026-11 złożono już VAT-UE albo JPK" in komunikat
+    assert "Za 2026-09 złożono" not in komunikat
+
+
+def test_wycofanie_dowodu_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
+    # WDT jak wyżej, dowód 20.10.2026: 0 % w 09/2026. JPK_V7K za III kwartał 2026 (zapisany na 07/2026) obejmuje
+    # wrzesień, więc zmiana dotrze do pliku dopiero korektą i komunikat ma to powiedzieć.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7k', 'JPKV7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
+
+
+def test_wycofanie_nabycia_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
+    # WNT z 10.09.2026 (okres 09/2026) objęty JPK_V7K za III kwartał 2026: wycofanie zostawia wpis ze śladem,
+    # a zmiana w pliku idzie korektą, co komunikat ma powiedzieć.
+    _cfg, conn = cfg_i_baza
+    pierwszy = _wnt(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7k', 'JPKV7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id, uzasadnienie="pomyłka w kwocie"
+    )
+
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+
+
+def test_usuniecie_nabycia_odmawia_gdy_v7k_za_kwartal_zlozony(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    pierwszy = _wnt(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7k', 'JPKV7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id)
+    assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
