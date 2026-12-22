@@ -119,6 +119,31 @@ def termin_ift2r(okres: ksiegi_model.OkresObrotowy) -> date:
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
+def lata_wyplat(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata (rosnąco) z wypłatami wchodzącymi do IFT: wspólników (tylko spółka) i zatwierdzonych list z umów.
+    Czyta te same tabele co `zestawienie`, więc rok z wypłatą nie znika z Skrzynki po zmianie roku, dopóki IFT-1R
+    za ten rok nie został odnotowany."""
+    lata: set[int] = set()
+    if prowadzi_ksiegi_handlowe(cfg):
+        lata.update(
+            int(w[0])
+            for w in conn.execute(
+                "SELECT substr(data_wyplaty, 1, 4) FROM dywidenda UNION SELECT substr(data_wyplaty, 1, 4) FROM odsetki_wspolnika"
+            )
+        )
+    rodzaje = ", ".join(f"'{rodzaj}'" for rodzaj in lista_plac.RODZAJE_RYCZALTU_NIEREZYDENTA)
+    lata.update(
+        int(w[0])
+        for w in conn.execute(
+            "SELECT substr(l.data_wyplaty, 1, 4) FROM pozycja_listy_plac p "
+            "JOIN lista_plac l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
+            f"WHERE l.status = 'zatwierdzona' AND u.rodzaj IN ({rodzaje})"
+        )
+    )
+    return tuple(sorted(lata))
+
+
 def zestawienie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> ZestawienieIft:
     okresy_2r = tuple(o for o in ksiegi_model.okresy(conn) if o.data_do.year == rok)
     # Wypłaty dla IFT-2R mogą leżeć w roku poprzednim (lipiec–grudzień w okresie kończącym się w `rok`), więc okno jest szersze.

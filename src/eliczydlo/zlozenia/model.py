@@ -75,6 +75,7 @@ _RODZAJE_ROCZNE: dict[str, str] = {
     "PIT8AR": "PIT-8AR",
     "PIT11": "PIT-11",
     "PIT4R": "PIT-4R",
+    "IFT1R": "IFT-1R",
 }
 
 
@@ -389,6 +390,10 @@ WARUNEK_PIT8AR = f"{_KLUCZ_RODZAJU} = 'PIT8AR'"
 WARUNEK_PIT11 = f"{_KLUCZ_RODZAJU} = 'PIT11'"
 #: Roczna deklaracja PIT-4R o zaliczkach płatnika (art. 38 ust. 1a ustawy o PIT), okres roczny.
 WARUNEK_PIT4R = f"{_KLUCZ_RODZAJU} = 'PIT4R'"
+#: Roczna informacja IFT-1R o wypłatach dla nierezydenta osoby fizycznej (art. 42 ust. 2 pkt 2 PIT), okres roczny.
+WARUNEK_IFT1R = f"{_KLUCZ_RODZAJU} = 'IFT1R'"
+#: Informacja IFT-2R za okres obrotowy spółki (art. 26 ust. 3 pkt 2 i ust. 3a CIT), okres to rok początku okresu.
+WARUNEK_IFT2R = f"{_KLUCZ_RODZAJU} = 'IFT2R'"
 #: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
 WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
 #: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.
