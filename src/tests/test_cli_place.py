@@ -646,7 +646,8 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
     assert "ODMOWA" in capsys.readouterr().out
 
     monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(bez=("kod_zawodu",))) == 1
+    # Pominięte pole zostaje z kartoteki, więc brak kodu zawodu wpisuje się jawnie jako pusty tekst (wyczyszczenie).
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(bez=("kod_zawodu",)), "--kod-zawodu", "") == 1
     wyjscie = capsys.readouterr().out
     assert "Brak: Kod wykonywanego zawodu" in wyjscie
     assert "place osoba dane" in wyjscie
