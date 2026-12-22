@@ -1649,6 +1649,27 @@ def test_wycofanie_jednego_z_dwoch_dowodow_mowi_o_drugim(cfg_i_baza):
     assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("600.00")
 
 
+def test_drugi_dowod_w_tym_samym_okresie_nie_zmienia_zlozonego_pliku(cfg_i_baza):
+    # Dowód jest i na fakturze (10.10.2026), i na jej korekcie (12.10.2026), obie przed terminem za wrzesień (26.10). Po
+    # wycofaniu dowodu z faktury najwcześniejszy dowód to 12.10, więc 0 % zostaje w 09/2026 i wykazanie się nie zmienia.
+    # Złożony JPK za wrzesień nie wymaga korekty, więc komunikat o korekcie milczy, a nazywa drugi dowód.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),))
+    korekta = _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "600.00"),), typ=2,
+    )
+    _dowod(conn, korzen, "WDT", date(2026, 10, 10))
+    _dowod(conn, korekta, "WDT", date(2026, 10, 12))
+    _zloz_jpk_v7m(conn, _OKRES)
+
+    tekst = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=korzen, uzasadnienie="Dokument innej wysyłki"
+    )
+    assert f"id={korekta}" in tekst
+    assert "złożono" not in tekst
+
+
 def _mieszana_eksport_i_usluga(conn) -> int:
     """Faktura PLN z 15.09.2026: eksport 0 EX 10 000,00 zł i usługa 23 % 1000,00 zł na jednym wierszu rejestru."""
     return _faktura(

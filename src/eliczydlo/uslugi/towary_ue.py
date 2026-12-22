@@ -311,14 +311,18 @@ def wycofaj_dowod(
     za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie,
     bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        okresy = rv_nabycie.okresy_wykazania_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
         inna = rv_nabycie.faktura_z_dowodem_lancucha(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, rodzaj=rodzaj
         )
-        zlozone = [okres for okres in okresy if _zlozono(conn, okres)]
+        # Plik zmienia się tylko za okres, którego wykazanie (okres i 0 %) wycofanie przesunęło. Drugi aktywny dowód
+        # w tym samym okresie nic nie przesuwa, więc nie ma czego korygować.
+        po = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        zmienione = sorted({okres for okres, _zerowa in set(przed) ^ set(po)})
+        zlozone = [okres for okres in zmienione if _zlozono(conn, okres)]
     tekst = (
         f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Ta sama dostawa ma jeszcze aktywny dowód na fakturze "
         f"id={inna}, więc dalej liczy się według niego. Jeśli i on jest błędny, wycofaj go osobno."

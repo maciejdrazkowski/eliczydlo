@@ -802,23 +802,23 @@ def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: 
     return wiersz[0]
 
 
-def okresy_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[str, ...]:
-    """Okresy, w których łańcuch dostawy z dowodem wywozu jest wykazany: okresy z dowodem (0 %, także korektą)
-    i okresy, do których wraca ze stawką krajową po wycofaniu dowodu (dowód `None`). Liczy się dla łańcucha, do którego
-    należy faktura: wycofanie dowodu zmienia dowód całego łańcucha. Puste, gdy faktura nie jest w łańcuchu z K_21 albo K_22.
-    Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
+def wykazanie_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[tuple[str, bool], ...]:
+    """Wykazanie łańcucha dostawy z dowodem wywozu: pary (okres, czy 0 %) dla dowodu tego łańcucha i dla jego braku
+    (dowód `None`, czyli powrót do stawki krajowej). Liczy się dla łańcucha, do którego należy faktura: wycofanie
+    dowodu zmienia dowód całego łańcucha. Puste, gdy faktura nie jest w łańcuchu z K_21 albo K_22. Liczy się przed
+    wycofaniem i po nim, żeby porównać, co się zmieniło."""
     for lancuch in _lancuchy(conn):
         if faktura_sprzedazy_id not in lancuch.czlonkowie:
             continue
-        okresy: list[str] = []
+        wykazanie: list[tuple[str, bool]] = []
         for ogniwo in lancuch.ogniwa:
             rodzaj = _rodzaj_wiersza(ogniwo)
             dowod = lancuch.dowody.get(rodzaj)
             if dowod is None:
                 continue
             for wariant in (dowod, None):
-                okresy.extend(okres for okres, _zerowa in _umiejscowienia(conn, lancuch, ogniwo, wariant))
-        return tuple(dict.fromkeys(okresy))
+                wykazanie.extend(_umiejscowienia(conn, lancuch, ogniwo, wariant))
+        return tuple(dict.fromkeys(wykazanie))
     return ()
 
 
