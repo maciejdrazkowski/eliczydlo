@@ -834,6 +834,7 @@ def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_d
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
         zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
     )
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)

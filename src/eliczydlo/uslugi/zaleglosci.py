@@ -967,6 +967,8 @@ def _zaleglosci_ryczaltu(
         if termin.data > wczoraj:
             return
         if kwartalna:
+            # Rozjazd daty końca (`KpirError`) trafia do `nie_sprawdzono`: bez daty nie wiadomo, czy kwartał ma zaliczkę.
+            uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
             rok = int(okres[:4])
             # Limit 200 000 euro (art. 21 ust. 1b) liczy się kursem potwierdzonym na rok, a nie z pytania przy wyliczeniu.
             kurs = uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)

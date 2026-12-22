@@ -47,6 +47,8 @@ def zapisz_profil(
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc_jpk,
         zaliczki_sposob=zaliczki_sposob,
+        # Bramka art. 22k ust. 11: kwartalne w roku startu 2026 wymagają odpowiedzi o wcześniejszej działalności.
+        wczesniejsza_dzialalnosc=False if zaliczki_sposob == "kwartalne" else None,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",

@@ -2523,6 +2523,8 @@ def _profil_jdg(conn, *, zaliczki_sposob, status_vat="niezarejestrowany", czesto
         czestotliwosc_jpk=czestotliwosc_jpk,
         metoda_kasowa=False,
         zaliczki_sposob=zaliczki_sposob,
+        # Kwartalne w roku startu 2026 wymagają odpowiedzi o wcześniejszej działalności (art. 22k ust. 11).
+        wczesniejsza_dzialalnosc=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",

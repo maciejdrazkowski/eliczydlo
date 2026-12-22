@@ -200,6 +200,7 @@ def test_zaliczka_za_niepelny_kwartal_jest_w_miesiacu_3_kwartalu_i_wynosi_950_zl
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
         zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
     )
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     for miesiac, dzien in ("2026-04", date(2026, 4, 15)), ("2026-05", date(2026, 5, 15)):

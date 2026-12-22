@@ -62,6 +62,7 @@ def _profil(
     forma: str,
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki: str | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> None:
     podatki_profil.zapisz(
         conn,
@@ -75,6 +76,7 @@ def _profil(
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -418,7 +420,8 @@ def test_koniec_w_maju_zaliczka_za_niepelny_kwartal_ma_termin_20_lipca(tmp_path,
     20. dnia miesiąca po kwartale: 20.07.2026 (poniedziałek). Kwota 950 zł (19 % z 5 000 zł) jest w widoku
     czerwca, termin jej nie niesie."""
     cfg = _cfg_koniec_w_maju(tmp_path)
-    _profil(conn, od=date(2026, 1, 1), forma="liniowy", zaliczki="kwartalne")
+    # Rok startu 2026: kwartalne wymagają odpowiedzi o wcześniejszej działalności (art. 22k ust. 11).
+    _profil(conn, od=date(2026, 1, 1), forma="liniowy", zaliczki="kwartalne", wczesniejsza_dzialalnosc=False)
 
     opisy = _pary(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 15)))
 
