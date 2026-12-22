@@ -127,7 +127,9 @@ python -m eliczydlo ksef rozstrzygnij-recznie --proba ID \
   wypadek niedostępnego KSeF przy napiętym terminie. Wymaga jawnego `--potwierdzam` i
   `--uzasadnienie`. W dzienniku zdarzeń ląduje jako osobna operacja
   `faktura_proba_rozstrzygnieta_recznie` (automatyczna to `faktura_proba_rozstrzygnieta`), z polem
-  `sposob: "reczny"` — decyzja człowieka jest odróżnialna od ustalenia programu.
+  `sposob: "reczny"` — decyzja człowieka jest odróżnialna od ustalenia programu. Przy `--doszla`
+  numer musi mieć 35 znaków, NIP sprzedawcy faktury na początku i poprawną sumę kontrolną CRC-8
+  (`ksef/numer.py`, `blad_numeru_ksef`); inaczej odmowa przed zapisem, z podaniem powodu.
 
 Testy: `tests/test_ksef_rozstrzygnij.py`.
 
