@@ -305,12 +305,6 @@ def wskaz_fakture(conn: sqlite3.Connection, rodzaj: Literal["zakup", "sprzedaz"]
     return int(wiersze[0][0])
 
 
-def _koniec_miesiaca(dzien: date) -> date:
-    """Ostatni dzień miesiąca, w którym dzień wypada."""
-    nastepny = (dzien.replace(day=28) + timedelta(days=4)).replace(day=1)
-    return nastepny - timedelta(days=1)
-
-
 def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     """Terminy VAT-26 dla pojazdów z obowiązkiem informacji: 25. dzień miesiąca po pierwszym wydatku,
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
@@ -350,7 +344,15 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
         "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja'"
     ).fetchall():
         dzien = date.fromisoformat(w["data_zmiany"])
-        zdarzenia.append((dzien, w["numer_pojazdu"], w["faktura_zakupu_id"], w["dowod_zakupu"], _koniec_miesiaca(dzien)))
+        zdarzenia.append(
+            (
+                dzien,
+                w["numer_pojazdu"],
+                w["faktura_zakupu_id"],
+                w["dowod_zakupu"],
+                _koniec_miesiaca(_okres_dnia(dzien)),
+            )
+        )
     wynik: list[TerminVat26] = []
     pojazdy_z_terminem: set[str] = set()
     for _, numer, faktura_id, dowod, termin in sorted(zdarzenia, key=lambda z: (z[0], z[2])):
