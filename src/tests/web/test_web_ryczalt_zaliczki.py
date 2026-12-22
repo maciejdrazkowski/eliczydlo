@@ -16,6 +16,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
 
@@ -156,7 +157,16 @@ def test_skladka_zdrowotna_miesieczna_z_przychodu_narastajaco(klient, csrf_sesji
 
 
 def test_rozliczenie_roczne_zdrowotnej_pokazuje_dopłate(klient, csrf_sesji, baza_ksiegowa):
+    # Ręcznie: przychód 10 000 zł, składka roczna 5 980,16 zł (jak w docstringu pliku), zapłacono 1 000,00 zł
+    # za styczeń, dopłata 5 980,16 minus 1 000,00 = 4 980,16 zł. Fragmenty z separatorem tysięcy i walutą.
     _przychod_2026(baza_ksiegowa, kwota="10000")
+    wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 2, 20),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
     odp = klient.post(
         "/ryczalt/zdrowotna-roczna",
         data={
@@ -167,7 +177,9 @@ def test_rozliczenie_roczne_zdrowotnej_pokazuje_dopłate(klient, csrf_sesji, baz
         },
     )
     assert odp.status_code == 200
-    assert "980,16" in odp.text
+    assert "składka roczna 5\u202f980,16 zł" in odp.text
+    assert "zapłacono w roku 1\u202f000,00 zł" in odp.text
+    assert "dopłata 4\u202f980,16 zł" in odp.text
 
 
 def test_zaliczka_zla_miesiac_pokazuje_odmowe_bez_500(klient, csrf_sesji):
