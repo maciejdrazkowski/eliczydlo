@@ -2,7 +2,7 @@
 
 Odwrócenie powstaje w dniu wpłaty, która domyka należne DRA po terminie (`uslugi.place`,
 `_odwroc_nkup_po_wplacie`). Gdy tej wpłaty nie ma, składki nie są zapłacone w całości, więc
-koszt z nkup wraca do kosztów CIT: odwrócenie zdejmuje się razem z wpłatą. Odwrócenie zostaje,
+koszt zostaje w nkup, a odwrócenie zdejmuje się razem z wpłatą. Odwrócenie zostaje,
 gdy wpłaty tej DRA do dnia odwrócenia nadal domykają należne, bo wtedy wpłata go nie wywołała.
 """
 
