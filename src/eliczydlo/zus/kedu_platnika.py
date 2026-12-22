@@ -163,7 +163,8 @@ class OsobaRca:
     budzet_rentowe: Decimal = _ZERO
     budzet_chorobowe: Decimal = _ZERO
     budzet_wypadkowe: Decimal = _ZERO
-    #: III.C i ubezpieczenie zdrowotne: raport z kodem wakacyjnym jej nie niesie (idzie w raporcie właściciela).
+    #: III.C: raport z kodem wakacyjnym jej nie niesie (idzie w raporcie właściciela). Osoba bez wypłaty w miesiącu
+    #: (zerowy blok) nie ma składki zdrowotnej do wykazania, więc też bez III.C.
     ma_zdrowotna: bool = True
 
     def skladki_spoleczne(self) -> Decimal:

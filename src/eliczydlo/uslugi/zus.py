@@ -164,11 +164,14 @@ def termin_dra(cfg: Konfiguracja, okres: str) -> date:
 def dra_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` jest DRA z należnością: płatnik ma kogo zgłosić w tym miesiącu i albo jest JDG,
     której właściciel płaci składki za siebie w każdym miesiącu (art. 46 ust. 1 u.s.u.s.), także bez wypłaty,
-    albo jest zatwierdzona lista z wypłatą w tym miesiącu. Spółka bez takiej listy składek do zapłaty nie
-    ma — `uslugi.zus` odmawia takiej DRA tak samo."""
+    albo jest zatwierdzona lista z wypłatą w tym miesiącu, albo spółka potwierdziła brak wypłat przy umowie w tym
+    miesiącu. Spółka bez takiej listy i bez potwierdzenia składek do zapłaty nie ma — `uslugi.zus` odmawia takiej DRA tak samo."""
     if not place_kartoteka.czy_platnik_skladek(conn, okres):
         return False
     if cfg.forma_prawna == "jdg":
+        return True
+    # Spółka z potwierdzonym brakiem wypłat ma DRA z zerowymi blokami osób z umową (`potwierdz_brak_wyplat`).
+    if brak_wyplat_potwierdzony(conn, okres):
         return True
     return any(
         lista.data_wyplaty.strftime("%Y-%m") == okres
@@ -1044,6 +1047,9 @@ class PlikDraRcaKedu:
     zwrot_roczny: Decimal = _ZERO
     #: ZUSRCA2 (RCA cz. II) w tym pliku; `None`, gdy właściciel w tym miesiącu go nie niesie.
     cz2: kedu.DaneDraCz2 | None = None
+    #: Osoby z umową w okresie bez pozycji na zatwierdzonej liście: zerowy blok RCA. Liczba bez nazwisk, żeby płatnik
+    #: zauważył brakującą listę przed złożeniem.
+    osob_bez_wyplaty: int = 0
 
 
 @dataclass
@@ -1086,6 +1092,9 @@ class _ZbiorOsoby:
     kod_budzetowy: str = ""
     #: Wakacje: E i R obcięte rocznym limitem 30-krotności, więc raport z budżetem niesie III.B p2 (art. 19 ust. 3 u.s.u.s.).
     budzet_przekroczenie_limitu: bool = False
+    #: Osoba z umową w miesiącu DRA bez pozycji i bez nieobecności: zerowy blok RCA bez III.C, bo nie ma składki
+    #: do wykazania. Dla pracownika z pozycją False.
+    zerowy: bool = False
 
 
 def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
@@ -1273,6 +1282,37 @@ def _zbierz_osoby(
             kod="zus.dra_rca_student",
         )
     return zbiory, fp_fs, fgsp
+
+
+def _dodaj_osoby_bez_wyplaty(
+    conn: sqlite3.Connection,
+    okres: str,
+    zbiory: dict[tuple[str, str], _ZbiorOsoby],
+    zatwierdzone: list[place_lista.ListaPlac],
+) -> None:
+    """Osoba z umową z obowiązkiem w `okres`, bez pozycji na zatwierdzonych listach i bez nieobecności w tej DRA,
+    dostaje blok RCA z zerowymi podstawami i składkami. Imienny raport dotyczy osoby podlegającej ubezpieczeniom
+    w miesiącu kalendarzowym (art. 4 pkt 6 i art. 41 ust. 1 u.s.u.s.), a osoba z umową od 1 grudnia podlega w grudniu.
+    Osoba cały czas na zasiłku ZUS za `okres` bloku nie ma: jej zasiłek niesie RSA DRA miesiąca następnego. Jeden blok
+    na parę (PESEL, kod tytułu), więc dwie umowy z tym samym tytułem to jeden blok. Zera idą z definicji, nic się nie liczy."""
+    absencje = {n.umowa_id for lista in zatwierdzone for n in place_lista.nieobecnosci_listy(conn, lista.id)}
+    for umowa in _umowy_z_obowiazkiem(conn, okres):
+        if umowa.kod_tytulu is None or umowa.id in absencje:
+            continue
+        if _caly_aktywny_czas_na_zasilku(conn, umowa, okres):
+            continue
+        pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+        kod = place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, umowa.kod_tytulu, okres)
+        if (pesel, kod) in zbiory:
+            continue
+        zbiory[(pesel, kod)] = _ZbiorOsoby(
+            nazwisko=umowa.nazwisko,
+            imie=umowa.imie,
+            pesel=pesel,
+            kod=kod,
+            wymiar=_wymiar_dra(umowa),
+            zerowy=True,
+        )
 
 
 #: Kod raportu z budżetem za wakacje składkowe dla kodu zwykłego właściciela (poradnik ZUS RCA i zwolnienie.txt,
@@ -1742,19 +1782,69 @@ def _zatwierdzone_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> list[pla
     ]
 
 
+def brak_wyplat_potwierdzony(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy właściciel potwierdził, że za `okres` nie było wypłat (wpis `potwierdz_brak_wyplat` w dzienniku).
+    Program tego nie wnioskuje z kartoteki ani z braku listy: bez wpisu potwierdzenia nie ma."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat' "
+            "AND json_extract(dane_po, '$.okres') = ? LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
+
+
 def _brak_listy_dozwolony(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, miesiac: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    miesiac: str,
+    *,
+    brak_wyplat_potwierdzony: bool,
 ) -> bool:
     """Czy DRA za `okres` może pójść bez zatwierdzonej listy z wypłatą. Umowy z obowiązkiem za miesiąc należności
-    (`miesiac`) i za miesiąc DRA (`okres`) muszą być cały czas na zasiłku ZUS. Bez żadnej takiej umowy zgodzić się może
-    tylko JDG: jej właściciel płaci za siebie, a nie ma czego zgłosić z wypłat. Społka odmawia."""
-    for m in (miesiac, okres):
-        for umowa in _umowy_z_obowiazkiem(conn, m):
-            if not _caly_aktywny_czas_na_zasilku(conn, umowa, m):
+    (`miesiac`) muszą być cały czas na zasiłku ZUS. Umowy za miesiąc DRA (`okres`) też, chyba że właściciel potwierdził
+    brak wypłat w `okres`: bez potwierdzenia program nie wie, czy płaca wypadła. Po potwierdzeniu osoby z tymi umowami
+    idą do RCA jako zerowe bloki (`_dodaj_osoby_bez_wyplaty`), także w spółce. Bez żadnej takiej umowy zgodzić się
+    może tylko JDG: jej właściciel płaci za siebie. Spółka bez umowy odmawia."""
+    for umowa in _umowy_z_obowiazkiem(conn, miesiac):
+        if not _caly_aktywny_czas_na_zasilku(conn, umowa, miesiac):
+            return False
+    if not brak_wyplat_potwierdzony:
+        for umowa in _umowy_z_obowiazkiem(conn, okres):
+            if not _caly_aktywny_czas_na_zasilku(conn, umowa, okres):
                 return False
-    return cfg.forma_prawna == "jdg" or any(
-        _umowy_z_obowiazkiem(conn, m) for m in (miesiac, okres)
+    return cfg.forma_prawna == "jdg" or any(_umowy_z_obowiazkiem(conn, m) for m in (miesiac, okres))
+
+
+def _odmowa_bez_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    miesiac: str,
+    *,
+    potwierdzony: bool,
+) -> str:
+    """Treść odmowy DRA bez zatwierdzonej listy. Gdy potwierdzenie braku wypłat wystarczyłoby, podaje jego polecenie;
+    gdy potwierdzenie już jest, a umowa za miesiąc należności nie jest na zasiłku, mówi to wprost."""
+    if potwierdzony:
+        return (
+            f"Za {okres} potwierdzono brak wypłat, ale umowa z obowiązkiem za miesiąc należności {miesiac} "
+            "nie jest cały czas na zasiłku ZUS. Program nie zgaduje, czy jej płaca za ten miesiąc wypadła "
+            f"w {okres}, więc DRA nie powstaje."
+        )
+    poczatek = (
+        f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami zgłoszonymi nie ma czego zgłosić."
     )
+    if _brak_listy_dozwolony(cfg, conn, okres, miesiac, brak_wyplat_potwierdzony=True):
+        return (
+            poczatek
+            + f" Jeśli w {okres} nie było wypłat, potwierdź to poleceniem "
+            f"`zus potwierdz-brak-wyplat --okres {okres}`; wtedy DRA płatnika niesie osoby bez wypłaty w zerowych "
+            "blokach. Program nie zgaduje wypłaty."
+        )
+    return poczatek
 
 
 def _dane_platnika(
@@ -1763,7 +1853,8 @@ def _dane_platnika(
     """Dane DRA z zatwierdzonych list o wypłacie w `okres`. Odmowa, gdy: lista za
     ten miesiąc jest robocza (jej pozycje wypadłyby z sum), nie ma zatwierdzonej
     listy, a osoba z umową za miesiąc należności nie jest cały czas na zasiłku (JDG bez takiej umowy
-    składa DRA z samym blokiem właściciela), albo stopy nie ma na koniec miesiąca wypłaty. Stopa idzie
+    składa DRA z samym blokiem właściciela), albo stopy nie ma na koniec miesiąca wypłaty. Umowa za miesiąc DRA
+    przechodzi bez listy tylko po potwierdzeniu braku wypłat (`potwierdz_brak_wyplat`). Stopa idzie
     z miesiąca wypłaty (okresu DRA). Listy z różnych miesięcy należności wchodzą do jednej DRA, a każdy
     miesiąc sprawdza swoje umowy. Program nie zgaduje stopy. Dla JDG w sumach jest też właściciel
     (`_platnik_jdg`); płatnikiem jest zawsze nazwa skrócona z configu (II.p6), także dla JDG. Zwraca dane i zdanie
@@ -1786,16 +1877,17 @@ def _dane_platnika(
     if zatwierdzone:
         miesiace = tuple(sorted({lista.miesiac_naleznosci for lista in zatwierdzone}))
     else:
-        # Bez listy DRA powstaje tylko wtedy, gdy każda osoba z umową za miesiąc należności
-        # jest na zasiłku ZUS przez cały swój czas: wynagrodzenia nie ma, więc listy nie ma.
-        # JDG bez takiej umowy (pierwszy miesiąc zatrudnienia przy płacy z dołu) nie ma czego zgłosić
-        # z wypłat, a własne składki płaci za każdy miesiąc (art. 46 ust. 1 u.s.u.s.), więc DRA idzie
-        # z samym blokiem właściciela. Spółka bez takiej umowy odmawia jak dotąd.
+        # Bez listy DRA powstaje tylko wtedy, gdy każda osoba z umową za miesiąc należności jest na zasiłku ZUS
+        # przez cały swój czas: wynagrodzenia nie ma, więc listy nie ma. Umowa z obowiązkiem za miesiąc DRA
+        # (pierwszy miesiąc zatrudnienia przy płacy z dołu) idzie bez listy tylko z potwierdzeniem właściciela
+        # braku wypłat w tym miesiącu: bez niego program nie wie, czy płaca wypadła w `okres`, i odmawia.
+        # Po potwierdzeniu JDG składa DRA z blokiem właściciela (art. 46 ust. 1 u.s.u.s.), a osoba z umową bez
+        # wypłaty dostaje zerowy blok (`_dodaj_osoby_bez_wyplaty`). Spółka bez umowy odmawia.
         miesiac = miesiac_naleznosci_dla_dra(okres)
-        if not _brak_listy_dozwolony(cfg, conn, okres, miesiac):
+        potwierdzony = brak_wyplat_potwierdzony(conn, okres)
+        if not _brak_listy_dozwolony(cfg, conn, okres, miesiac, brak_wyplat_potwierdzony=potwierdzony):
             raise NieprawidloweDaneError(
-                f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
-                "zgłoszonymi nie ma czego zgłosić.",
+                _odmowa_bez_listy(cfg, conn, okres, miesiac, potwierdzony=potwierdzony),
                 kod="zus.dra_rca_brak_listy",
             )
         miesiace = (miesiac,)
@@ -1814,6 +1906,8 @@ def _dane_platnika(
         conn, date(int(okres[:4]), int(okres[5:7]), 1), dolicz_wlasciciela=cfg.forma_prawna == "jdg"
     ) * 100
     zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiace, zatwierdzone)
+    # Osoba z umową w `okres` bez pozycji i bez nieobecności wchodzi jako zerowy blok, a nie znika z RCA po cichu.
+    _dodaj_osoby_bez_wyplaty(conn, okres, zbiory, zatwierdzone)
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
     # Zatwierdzona lista ma pozycje (pusta nie przechodzi zatwierdzenia), a `_zbierz_osoby` pomija tylko
@@ -1868,6 +1962,7 @@ def _dane_platnika(
             zdrowotna=z.zdrowotna,
             roczna=z.roczna,
             zdrowotna_e=z.zdrowotna_e,
+            ma_zdrowotna=not z.zerowy,
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
@@ -2028,17 +2123,53 @@ def liczba_stanowisk_fep_z_tekstu(tekst: str) -> int | None:
     return int(czysty)
 
 
+def potwierdz_brak_wyplat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> None:
+    """Zapisuje w dzienniku, że za `okres` nie było wypłat. To jedyna droga do DRA płatnika z umową w tym miesiącu,
+    gdy zatwierdzonej listy z wypłatą jeszcze nie ma: osoba bez wypłaty wchodzi do RCA jako zerowy blok (JDG dodatkowo
+    z blokiem właściciela). Nic nie wylicza i niczego nie wysyła.
+
+    Odmawia bez zapisu: dla spółki bez umowy z obowiązkiem w `okres`, gdy za `okres` jest lista płac z datą wypłaty w tym
+    miesiącu (każdy status: program nie ma podstaw, żeby zaprzeczać liście), gdy potwierdzenie już jest."""
+    kedu.sprawdz_format_okresu(okres)
+    if cfg.forma_prawna != "jdg" and not _umowy_z_obowiazkiem(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Spółka nie ma w {okres} osoby z umową z obowiązkiem: potwierdzenie braku wypłat nie ma czego zgłosić.",
+            kod="zus.brak_wyplat_bez_umowy",
+        )
+    if any(lista.data_wyplaty.strftime("%Y-%m") == okres for lista in place_lista.lista_list(conn)):
+        raise NieprawidloweDaneError(
+            f"Za wypłaty w {okres} jest lista płac z tą datą wypłaty. Brak wypłat nie da się potwierdzić, "
+            "bo to sprzeczne z listą.",
+            kod="zus.brak_wyplat_jest_lista",
+        )
+    if brak_wyplat_potwierdzony(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Brak wypłat za {okres} jest już potwierdzony w dzienniku.",
+            kod="zus.brak_wyplat_juz_potwierdzony",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="brak_wyplat_potwierdzony",
+            encja="zus_brak_wyplat",
+            dane_po={"okres": okres},
+        )
+
+
 def dra_rca_kedu_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, stanowiska_fep_tekst: str = ""
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
     zatwierdzonych list): ZUSDRA z sumami, ZUSRCA z blokiem III na każdą parę osoba + kod
-    tytułu z pozycją na liście (osoba tylko na zasiłku ZUS jest w RSA) i ZUSRSA, gdy są
-    nieobecności. Płatnik to spółka albo JDG; właściciel JDG wchodzi
+    tytułu z pozycją na liście, a osoba z umową bez pozycji i bez nieobecności z zerowym blokiem (osoba tylko na
+    zasiłku ZUS jest w RSA) i ZUSRSA, gdy są nieobecności. Płatnik to spółka albo JDG; właściciel JDG wchodzi
     do sum jako osoba za siebie. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
     `kedu_platnika.buduj_xml` względem RCA.
 
-    Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
+    Bez zatwierdzonej listy z wypłatą odmawia, chyba że właściciel JDG potwierdził brak wypłat w `okres`
+    (`potwierdz_brak_wyplat`). Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
     configu, niezgodność z XSD). Złożony plik jest nietykalny jak w
     `dra_kedu`; wcześniejszy plik tego okresu dostaje `….nieaktualny`."""
     kedu.sprawdz_format_okresu(okres)
@@ -2080,6 +2211,8 @@ def dra_rca_kedu_platnika(
         liczba_stanowisk_fep=dane.liczba_stanowisk_fep,
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
+        # Raport wakacyjny bez III.C jest w `osoby_budzetowe`, więc brak zdrowotnej tutaj znaczy tylko zerowy blok.
+        osob_bez_wyplaty=len({o.pesel for o in dane.osoby if not o.ma_zdrowotna}),
         skladki_spoleczne=skladki,
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
         fp_fs_fgsp=fp_fgsp,
@@ -2103,6 +2236,14 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
         (
             f"ZUS DRA 01 za {wynik.okres} z osobami zgłoszonymi (KEDU 5.7): "
             f"osób {wynik.liczba_osob}",
+            *(
+                (
+                    f"UWAGA: osoby z umową bez wypłaty w {wynik.okres}: {wynik.osob_bez_wyplaty}. Mają zerowy blok RCA. "
+                    "Jeśli któraś miała wypłatę, najpierw zatwierdź jej listę płac i zapisz plik ponownie.",
+                )
+                if wynik.osob_bez_wyplaty
+                else ()
+            ),
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
             f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł, w tym dopłata z rocznego rozliczenia "
             f"(III.F): {wynik.doplata_roczna:.2f} zł",
