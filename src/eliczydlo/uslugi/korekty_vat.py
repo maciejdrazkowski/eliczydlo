@@ -712,6 +712,7 @@ class WyjasnienieKorekty:
         "proporcja_roku_nieznana",
         "srodek_pojazd",
         "srodek_nabycia",
+        "pojazd_86a_bez_wiersza",
     ]
     strona: Literal["sprzedaz", "zakup", "nabycie"]
     faktura_id: int
@@ -2689,9 +2690,13 @@ def _zdanie_po_uzupelnieniu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
                 " Udziału pojazdu przy tym wierszu nie zapisano, więc korekta roczna art. 91 ust. 1 go nie liczy i "
                 "pokazuje w wyjaśnieniach w okresie korekty."
             )
+        if conn.execute(
+            "SELECT 1 FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone():
+            return zdanie + " Udział pojazdu jest w wierszu pojazdu, więc korekta roczna art. 91 ust. 1 liczy go z tego wiersza."
         return zdanie + (
-            " Korekty rocznej art. 91 ust. 1 program dla tego zakupu nie liczy: przy wierszu nie ma udziału pojazdu, "
-            "więc nie wchodzi do K_45 ani do wyjaśnień. Przy sprzedaży zwolnionej sprawdź tę korektę ręcznie."
+            " Bez wiersza pojazdu program nie ma kwoty korekty rocznej: zakup trafia do wyjaśnień w pierwszym okresie roku "
+            "następnego, z powodem."
         )
     kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
     if podstawa == "prewspolczynnik_86_2a":
@@ -3299,17 +3304,18 @@ def czy_korekty_zle_dlugi_w_okresie(conn: sqlite3.Connection, okres: str) -> boo
 
 
 def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
-    """Zakupy z częściowym odliczeniem bez źródła proporcji (sprzed migracji 0407) i z prewspółczynnikiem z art. 86
-    ust. 2a, także środki trwałe. Nie wchodzą do K_45 ani do K_44 z proporcji, bo program nie liczy ich korekty (art. 90c):
-    idą do wyjaśnień w pierwszym okresie roku następnego po roku zakupu. Źródło `pojazd_86a` takiego wyjaśnienia nie ma.
-    Bez profilu z metodą JPK odmowa, bo nie wiadomo, który to okres."""
+    """Zakupy z częściowym odliczeniem bez źródła proporcji (sprzed migracji 0407), z prewspółczynnikiem z art. 86 ust. 2a
+    i z źródłem `pojazd_86a` bez wiersza pojazdu (zakup bez środka trwałego). Nie wchodzą do K_45 ani do K_44 z proporcji,
+    bo program nie zna ich kwoty korekty (art. 90c, art. 91 ust. 1 i 2): idą do wyjaśnień w pierwszym okresie roku
+    następnego po roku zakupu, z powodem. Bez profilu z metodą JPK odmowa, bo nie wiadomo, który to okres."""
     if okres[5:7] not in ("01", "03"):
         return
     rok = int(okres[:4]) - 1
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.podstawa_czesciowego FROM rejestr_vat_zakup r "
         "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
-        "AND (r.podstawa_czesciowego IS NULL OR r.podstawa_czesciowego = 'prewspolczynnik_86_2a') "
+        "AND (r.podstawa_czesciowego IS NULL OR r.podstawa_czesciowego = 'prewspolczynnik_86_2a' "
+        "OR (r.podstawa_czesciowego = 'pojazd_86a' AND r.srodek_trwaly = 0)) "
         # Zakup bez środka trwałego z nieznanym udziałem pojazdu zgłasza już korekta roczna (`udzial_nieznany`).
         # Środków ona nie czyta, więc te zostają tutaj.
         "AND NOT (r.srodek_trwaly = 0 AND COALESCE(r.udzial_pojazdu, '') = 'nieznany') "
@@ -3330,12 +3336,20 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
         return
     for faktura_id, podstawa in wiersze:
         faktura_id = int(faktura_id)
+        rodzaj = "podstawa_nieznana"
         if podstawa is None:
             powod = (
                 "Brak źródła proporcji przy częściowym odliczeniu: korekta nie jest policzona. "
                 f"Wpisz źródło poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup {faktura_id} --podstawa ŹRÓDŁO`, "
                 "gdzie źródło to art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a; "
                 "lista zakupów bez źródła: `korekty-vat zrodlo lista`."
+            )
+        elif podstawa == "pojazd_86a":
+            rodzaj = "pojazd_86a_bez_wiersza"
+            powod = (
+                "Zakup z połową VAT z art. 86a ust. 1 bez wiersza pojazdu: program nie ma udziału pojazdu do obliczenia "
+                "korekty, więc K_45 i K_44 tego zakupu nie zawierają kwoty. Sprawdź, czy wykorzystanie pojazdu w roku "
+                "zakupu się nie zmieniło (art. 90b), i rozlicz korektę ręcznie."
             )
         else:
             powod = (
@@ -3344,7 +3358,7 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
         wyjasnienia.append(
             WyjasnienieKorekty(
                 okres=okres,
-                rodzaj="podstawa_nieznana",
+                rodzaj=rodzaj,
                 strona="zakup",
                 faktura_id=faktura_id,
                 dowod=_dowod(conn, "zakup", faktura_id),

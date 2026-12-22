@@ -3023,6 +3023,25 @@ def test_srodek_ze_zrodlem_pojazd_86a_idzie_do_wyjasnien(conn):
     assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [("srodek_pojazd", faktura, Decimal("230.00"))]
 
 
+def test_zakup_pojazd_86a_bez_wiersza_pojazdu_idzie_do_wyjasnien_a_nie_cicho(conn):
+    # Zakup 1000 zł netto, VAT 230 zł, odliczenie częściowe ze źródłem pojazd_86a (połowa VAT, art. 86a ust. 1), bez wiersza
+    # pojazdu i bez środka trwałego. Program nie zna udziału pojazdu, więc K_45 i K_44 nie mają kwoty. Zamiast ciszy zakup
+    # idzie do wyjaśnień w 01.2027 z VAT 230,00 zł i powodem (art. 90b, wykorzystanie pojazdu).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="pojazd_86a",
+        srodek_trwaly=False,
+    )
+
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
+    assert korekty_vat.wiersze_okresu(conn, "2027-01")[1] == ()
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2027-01")
+    assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [("pojazd_86a_bez_wiersza", faktura, Decimal("230.00"))]
+    assert "art. 90b" in pozycje[0].powod
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-02") == ()
+
+
 def test_zmiana_bez_zmiany_prawa_to_odmowa(conn):
     # Pojazd już w pełnym odliczeniu z ewidencją; zmiana na pełne z tą samą podstawą nie zmienia niczego.
     faktura = _dodaj_fakture_zakupu(conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20")
