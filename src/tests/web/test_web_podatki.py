@@ -339,6 +339,48 @@ def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, c
     assert brak.status_code == 200
 
 
+@pytest.mark.parametrize(("kwota_drugi", "zapisow", "komunikat"), [
+    ("200,00", 2, "Zapisano wpłatę"),
+    ("100,50", 1, "nic nie zapisano drugi raz"),
+])
+def test_skrot_danych_wplaty_inne_dane_to_zapis_a_te_same_to_powtorka(
+    klient, csrf_sesji, baza_ksiegowa, kwota_drugi, zapisow, komunikat
+):
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji)).status_code == 200
+    drugi = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty=kwota_drugi))
+    assert drugi.status_code == 200
+    assert komunikat in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(zapisow,)]
+
+
+def test_usuniecie_nieistniejacej_wplaty_zwalnia_token_i_poprawka_usuwa_wplate(klient, csrf_sesji, baza_ksiegowa):
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
+    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
+    token = TOKEN + "u2"
+    brak = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": "99999"})
+    assert "Usunięto wpłatę" not in brak.text
+    odp = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": str(id_wplaty)})
+    assert "Usunięto wpłatę" in odp.text, odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+
+
+def test_okres_nieistniejacej_wplaty_zwalnia_token_i_poprawka_ustala_okres(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
+    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
+    token = TOKEN + "o2"
+    brak = klient.post(
+        "/podatki/wplata/okres",
+        data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": "99999", "okres_obrotowy": "1"},
+    )
+    assert "Nie ma wpłaty" in brak.text, brak.text
+    odp = klient.post(
+        "/podatki/wplata/okres",
+        data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": str(id_wplaty), "okres_obrotowy": "1"},
+    )
+    assert "Wskazano okres nr 1" in odp.text, odp.text
+    assert liczba_dziennika(ustawienia, "wplata_okres_ustalony") == 1
+
+
 def test_skladki_spoleczne_wlasciciela_sa_na_stronie_i_zapisuja_sie_jak_w_cli(klient, csrf_sesji, baza_ksiegowa):
     """Nowy rodzaj jest w wyborze strony (pole `rodzaj` z listy domeny) i zapis idzie tą samą
     usługą co CLI i okno: wiersz z kwotą w postaci dziesiętnej, a nie napisu z formularza."""

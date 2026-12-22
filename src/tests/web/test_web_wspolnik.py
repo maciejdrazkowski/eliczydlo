@@ -54,6 +54,71 @@ def _post(klient, csrf, sciezka, token=TOKEN, **pola):
     return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
 
 
+def test_zla_data_wpisu_zwalnia_token_i_poprawiony_wpis_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    odmowa = _post(klient, csrf_sesji, "/podatki/wspolnik/okres", token=TOKEN_2, obowiazuje_od="2027-13-45", obowiazuje_do="")
+    assert "Zapisano wpis" not in tekst_strony(odmowa)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/okres", token=TOKEN_2, obowiazuje_od="2027-03-01", obowiazuje_do="")
+    assert "Zapisano wpis wspólnika do KRS" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 1
+
+
+def test_zly_tytul_skladek_zwalnia_token_i_poprawny_tytul_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    odmowa = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="oba")
+    assert "nie istnieje" in tekst_strony(odmowa)
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="wspolnik")
+    assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
+
+
+def test_zla_odpowiedz_o_chorobowa_zwalnia_token_i_poprawna_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    odmowa = _post(klient, csrf_sesji, "/podatki/wspolnik/chorobowa", token=TOKEN_2, chorobowa="może")
+    assert "Zapisano odpowiedź o chorobową" not in tekst_strony(odmowa)
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/chorobowa", token=TOKEN_2, chorobowa="tak")
+    assert "Zapisano odpowiedź o chorobową w okresie wspólnika" in tekst_strony(odp)
+
+
+def test_zla_data_wykreslenia_zwalnia_token_i_poprawka_zapisuje_wykreslenie(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    odmowa = _post(klient, csrf_sesji, "/podatki/wspolnik/zamknij", token=TOKEN_2, obowiazuje_do="2027-13-45")
+    assert "Zapisano wykreślenie" not in tekst_strony(odmowa)
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/zamknij", token=TOKEN_2, obowiazuje_do="2027-06-30")
+    assert "Zapisano wykreślenie wspólnika z KRS" in tekst_strony(odp)
+
+
+def test_zla_data_poprawy_okresu_zwalnia_token_i_poprawka_zapisuje_okres(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
+    odmowa = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
+        okres_id=str(numer), obowiazuje_od="2027-13-45", obowiazuje_do="",
+    )
+    assert "Poprawiono okres wspólnika" not in tekst_strony(odmowa)
+    odp = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+    )
+    assert "Poprawiono okres wspólnika nr" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT obowiazuje_od FROM okres_wspolnika").fetchone()[0] == "2027-04-01"
+
+
+def test_usuniecie_nieistniejacego_okresu_zwalnia_token_i_poprawka_usuwa_okres(klient, csrf_sesji, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
+    odmowa = _post(klient, csrf_sesji, "/podatki/wspolnik/usun", token=TOKEN_2, okres_id="99999")
+    assert "Usunięto okres wspólnika" not in tekst_strony(odmowa)
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/usun", token=TOKEN_2, okres_id=str(numer))
+    assert "Usunięto okres wspólnika nr" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+
+
 def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, csrf_sesji):
     odp = klient.get("/podatki?karta=skladka")
 
