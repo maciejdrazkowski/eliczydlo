@@ -433,6 +433,35 @@ def test_nadwyzka_ulgi_na_dzieci_wraca_jako_dodatkowy_zwrot_do_skladek(
     assert not korzen.findall(f".//{NS_PIT36}P_434")
 
 
+def test_pozycje_zaliczek_wplat_i_dochodu_w_zeznaniu(conn: sqlite3.Connection):
+    # Dochód 35 000 zł (przychód w styczniu, bez składek). Zaliczka PIT za marzec wpłacona 500 zł.
+    # Ręcznie: P_330 (zapłacona w marcu) = 500, P_328 (zapłacona w styczniu) = 0, P_361 (suma wpłat) = 500,
+    # P_419 (wpłaty łącznie, bez małżonka) = 500, P_210 (dochód po składkach) = 35 000. Bez wpłat składek
+    # społecznych nie ma odliczenia, więc P_208 nie jest wpisywane. P_312 to należna za marzec z tego samego
+    # źródła co zaliczki w zeznaniu, a P_340 to suma należnych miesięcy.
+    _rok_z_przychodem(conn, "35000.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("500"),
+    )
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    marzec = next(z for z in zaliczki if z.miesiac == 3)
+
+    xml = _xml(conn, None)
+
+    assert Decimal(_pozycja(xml, "P_312")) == marzec.nalezna
+    assert Decimal(_pozycja(xml, "P_330")) == Decimal("500")
+    assert Decimal(_pozycja(xml, "P_328")) == Decimal("0")
+    assert Decimal(_pozycja(xml, "P_361")) == Decimal("500")
+    assert Decimal(_pozycja(xml, "P_419")) == Decimal("500")
+    assert Decimal(_pozycja(xml, "P_210")) == Decimal("35000")
+    assert Decimal(_pozycja(xml, "P_340")) == sum((z.nalezna for z in zaliczki), Decimal("0"))
+    assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_208")
+
+
 def test_ulga_na_dzieci_powyzej_progu_56000_nie_jest_wpisywana(conn: sqlite3.Connection):
     # Dochód 60 000 zł przekracza 56 000 zł przy braku małżonka, a podatnik nie wychowuje dziecka
     # samotnie, a dziecko nie ma orzeczenia: ulgi nie ma, więc nie ma PIT/O.
