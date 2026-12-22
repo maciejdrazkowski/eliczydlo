@@ -1798,6 +1798,23 @@ def test_po_zakonczeniu_nie_ma_dra_ani_skladek_za_marzec_do_maja(tmp_path, baza,
     assert [(n.obowiazek, n.okres) for n in wynik.nie_sprawdzono if n.okres in MIESIACE_PO_KONCU] == []
 
 
+def test_osoba_w_kartotece_po_koncu_dzialalnosci_zostawia_zlozenie_dra(tmp_path, baza, monkeypatch):
+    # Umowa osoby trwa jeszcze w marcu, po końcu działalności 28.02.2026. Płatnik składa za nią DRA za marzec,
+    # a za kwiecień i maj, bez osób, już nie. Składek właściciela za marzec nie ma.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    _profil_jdg(baza, zaliczki_sposob=None)
+    _zasiej_wlasciciela_do(baza, koniec_tytulu=date(2026, 2, 28))
+    monkeypatch.setattr(
+        uslugi_zaleglosci.place_kartoteka, "czy_platnik_skladek", lambda _conn, okres: okres == "2026-03"
+    )
+    monkeypatch.setattr(uslugi_zus, "dra_za_okres", lambda *_a, **_k: False)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    po_koncu = [(z.obowiazek, z.czego_brak, z.okres) for z in wynik.pozycje if z.okres in MIESIACE_PO_KONCU]
+    assert po_koncu == [("ZUS DRA", "złożenie", "2026-03")]
+
+
 def test_vat_kwartalny_za_marzec_jest_raz_po_koncu(tmp_path, baza, monkeypatch):
     # Wpłata VAT za kwartał jest jedna, za marzec. P_51 ręcznie: 500 zł. Rachunek VAT jest podmieniony, bo
     # sprzedaż nie jest przedmiotem tego testu.

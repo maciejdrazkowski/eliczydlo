@@ -28,9 +28,10 @@ widok widzi JPK wysłane przez program (`jpk_v7m_wysylka`), a
 `zlozenia.model.czy_zlozono` czyta samą tabelę. Status `odrzucone` nie
 jest złożeniem — dokument wrócił i obowiązek trwa.
 
-Miesiąc po końcu działalności (`[dzialalnosc] data_zakonczenia`) nie ma DRA, składki zdrowotnej, zaliczki
-ani składek społecznych właściciela, więc nie daje pozycji ani „nie sprawdzono”. Jedynym wyjątkiem jest kwartalna
-zaliczka PIT za 3. miesiąc kwartału zakończenia, płatna w swoim terminie. Zaległa zaliczka z wcześniejszych miesięcy
+Miesiąc po końcu działalności (`[dzialalnosc] data_zakonczenia`) nie ma DRA właściciela, składki zdrowotnej, zaliczki
+ani składek społecznych właściciela, więc nie daje pozycji ani „nie sprawdzono”. Wyjątki są dwa: kwartalna
+zaliczka PIT za 3. miesiąc kwartału zakończenia, płatna w swoim terminie, i DRA płatnika, który ma jeszcze osoby
+w kartotece. Zaległa zaliczka z wcześniejszych miesięcy
 zostaje w liście, a zeznanie roczne za rok zakończenia nie zmienia się.
 
 Wpłata liczy się kwotą: zaległość jest wtedy, gdy suma wpłat ZA okres
@@ -721,8 +722,6 @@ def _zalegle_dra_platnika(
     Płatnik bez osób nie składa DRA (art. 4 pkt 2 u.s.u.s.), więc miesiąc bez nich nie ma pozycji."""
     pozycje: list[Zaleglosc] = []
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if podatki_skladki_spoleczne.po_zakonczeniu(okres, cfg.data_zakonczenia):
-            continue
         if not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
@@ -855,9 +854,9 @@ def zaleglosci(
                 # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
                 continue
             po_koncu = podatki_skladki_spoleczne.po_zakonczeniu(okres, cfg.data_zakonczenia)
-            if po_koncu and okres != platny_po_koncu:
-                continue
-            if not po_koncu and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
+            # Osoba z umową po końcu działalności dalej jest zgłoszona, więc płatnik składa za nią DRA.
+            dra_nalezna = not po_koncu or place_kartoteka.czy_platnik_skladek(conn, okres)
+            if dra_nalezna and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
                         "ZUS DRA",
@@ -868,6 +867,8 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
+            if po_koncu and okres != platny_po_koncu:
+                continue
             try:
                 wynik = uslugi_podatki.dane_zaliczki(
                     cfg, conn, okres, zaliczka_kwartalna_po_koncu=po_koncu
@@ -1073,8 +1074,10 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        # Po zakończeniu działalności DRA za miesiąc nie ma, nawet gdy kartoteka jeszcze ma osoby.
-        if podatki_skladki_spoleczne.po_zakonczeniu(okres, cfg.data_zakonczenia):
+        # Po zakończeniu działalności zostaje tylko DRA płatnika z osobami w kartotece.
+        if podatki_skladki_spoleczne.po_zakonczeniu(
+            okres, cfg.data_zakonczenia
+        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
         if podatki_profil.zawieszony_caly_okres(
