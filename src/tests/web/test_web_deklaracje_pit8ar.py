@@ -7,6 +7,8 @@ jest podstawiony na datę przed końcem roku, żeby test nie zależał od dnia u
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 
 from eliczydlo.klienci import polecenia
@@ -137,13 +139,16 @@ def test_wpis_pit8ar_wiersz_6_przy_liscie_z_ryczaltem_to_odmowa(
 def test_zapis_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
     klient, konto, csrf_sesji, ustawienia, monkeypatch
 ):
+    # Przychód za 2026 jest, więc odmowę daje koniec roku, a nie brak wpisów.
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2026", wiersz="17", miesiac="3", kwota="126,32")
     monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2025")
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2026")
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "się nie skończył" in tekst_widoczny(odp.text)
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))
-    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
     assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 0
 
 
@@ -151,13 +156,34 @@ def test_zapis_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
 def test_pobranie_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
     klient, konto, csrf_sesji, ustawienia, monkeypatch
 ):
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2026", wiersz="17", miesiac="3", kwota="126,32")
     monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    odp = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2026")
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "się nie skończył" in tekst_widoczny(odp.text)
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))
-    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
+def test_zapis_pit8ar_po_koncu_roku_zostawia_plik_i_wpis_dziennika(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(odp.text)
+    pliki = list(ustawienia.cfg.sciezka("biezace").glob("2025/pit8ar/*-PIT-8AR_2025.xml"))
+    assert len(pliki) == 1
+    xml = pliki[0].read_bytes()
+    wpisy = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit8ar_zapisany'")
+    assert [json.loads(w[0])["sha256"] for w in wpisy] == [hashlib.sha256(xml).hexdigest()]
 
 
 @pokrywa_mutacje("zapisz_pit8ar")
