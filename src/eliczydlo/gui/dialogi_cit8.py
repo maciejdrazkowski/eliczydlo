@@ -81,6 +81,9 @@ class PanelCit8(QGroupBox):
 
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8")
         self._pole = QComboBox()
+        # Pozycje pytań są długie: bez tego limitu lista ciągnęłaby szerokość całego wiersza odpowiedzi.
+        self._pole.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._pole.setMinimumContentsLength(20)
         for pole, etykieta in polecenia.ETYKIETY_ODPOWIEDZI_CIT8.items():
             self._pole.addItem(etykieta, pole)
         self._wartosc = QComboBox()
