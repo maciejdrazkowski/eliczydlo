@@ -1,0 +1,203 @@
+"""Domknięcie księgowania po ponowieniu wysyłki szkicu z zamkniętą próbą (K-3).
+
+Ponowienie (`faktury.wystaw.ponow_wysylke_zapisanej`) wysyła ten sam XML i zostawia księgi nietknięte. Przy JDG
+brakuje wtedy wpisu KPiR i wiersza rejestru VAT, a `faktury dokoncz-ksiegowanie` je dopisuje bez ponownej wysyłki.
+Plan cykliczny w `wystawiana` po przyjęciu domyka `faktury plan wznow` (bez wysyłki), a ponowienie to wskazuje
+w wyniku. KSeF jest atrapą: uwierzytelnienie i wysyłka podstawione, sieci nie ma.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.bledy import FakturyError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import fa3 as faktury_fa3
+from eliczydlo.faktury import kartoteka as fak_kartoteka
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.kontrahenci import bialalista
+from eliczydlo.klienci import polecenia
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+
+_NR_KSEF = "1122003017-260825-ABCDEF123456-01"
+
+
+class _ProcesZabityWTrakcieZadania(RuntimeError):
+    """Atrapa za zerwane połączenie po zapisie zamiaru wysyłki, przed poznaniem wyniku."""
+
+
+@pytest.fixture(autouse=True)
+def _biala_lista_bez_sieci(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _bez_zapytania(nip: str, na_dzien: date, client: object = None):
+        return bialalista.WynikWeryfikacji(
+            nip=nip,
+            data_sprawdzenia=na_dzien,
+            znaleziony=False,
+            status_vat=None,
+            nazwa=None,
+            adres=None,
+            rachunki=(),
+            blad="test offline",
+        )
+
+    monkeypatch.setattr(bialalista, "sprawdz", _bez_zapytania)
+
+
+@pytest.fixture(autouse=True)
+def _zegar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zegar programu stoi na jednym dniu, żeby numer i miesiąc KPiR były stałe."""
+    rzeczywisty = datetime
+
+    class _Zegar(type):
+        @classmethod
+        def now(cls, tz=None):
+            return rzeczywisty(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "baza.db")
+    db.migruj(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def wysylki(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """Pierwsze żądanie wysyłki pada zerwaniem, kolejne przyjmuje KSeF."""
+    zapisane: list[bytes] = []
+    monkeypatch.setattr(
+        ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
+    )
+
+    def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
+        zapisane.append(xml_bytes)
+        if len(zapisane) == 1:
+            raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
+        return ksef_wyslij.WynikWysylki(
+            session_ref="SESJA-1", nr_ksef=_NR_KSEF, upo_ref=None, upo_xml=None, status_kod=200, status_opis="OK"
+        )
+
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    return zapisane
+
+
+def _dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),),
+    )
+
+
+def _szkic_z_zamknieta_proba(cfg: Konfiguracja, conn) -> int:
+    """Pierwsza wysyłka pada bez wyniku, człowiek zamyka próbę jako nie doszła. Zwraca id faktury."""
+    with pytest.raises(_ProcesZabityWTrakcieZadania):
+        faktury_wystaw.wystaw(
+            cfg, conn, _dane, rok=2026, nabywca_nip="1111111111", tryb="online", srodowisko="test"
+        )
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+    ksef_rozstrzygnij.rozstrzygnij_recznie(
+        conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
+    )
+    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+
+
+def _liczba(conn, zapytanie: str, *parametry) -> int:
+    return conn.execute(zapytanie, parametry).fetchone()[0]
+
+
+def test_jdg_po_ponowieniu_dokoncz_dopisuje_kpir_i_vat_bez_drugiej_wysylki(cfg, conn, wysylki):
+    faktura_id = _szkic_z_zamknieta_proba(cfg, conn)
+    # Szkic przyjęty ponowieniem nie ma wpisu KPiR ani wiersza rejestru VAT: domknięcie ma co dopisać.
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id) == 0
+
+    faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
+    assert wynik.kpir_wpis_id is not None
+    assert wynik.rejestr_vat_id is not None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id) == 1
+
+    # Drugie domknięcie nic nie dopisuje i nie wysyła.
+    with pytest.raises(FakturyError) as drugie:
+        uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
+    assert drugie.value.kod == "faktury.brak_niedokonczonego_ksiegowania"
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 1
+    assert len(wysylki) == 2
+
+
+def test_plan_cykliczny_w_wystawianie_zglasza_wznowienie_i_wznowienie_nie_wysyla(cfg, conn, wysylki):
+    faktura_id = _szkic_z_zamknieta_proba(cfg, conn)
+    plan_id = fak_kartoteka.wstaw_plan(
+        conn,
+        zrodlo="cykliczna",
+        szablon_id=None,
+        numer_zrodlowy=None,
+        termin=date(2026, 8, 25),
+        nabywca_nip="1111111111",
+        pola={},
+        pozycje=[],
+        termin_platnosci_dni=14,
+        gtu="",
+        tp=False,
+        usluga_budowlana=False,
+    )
+    # Plan przeszedł do `wystawiana` przed wysyłką: tak zostawia go przerwane wystawienie z planu.
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "zaktualizowano_ts = '2026-08-25T07:00:00Z' WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.commit()
+
+    wynik = faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    assert wynik.plan_do_wznowienia == plan_id
+    assert len(wysylki) == 2
+
+    wznowienie = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst_testowy())
+    assert wznowienie.stan == "wystawiona"
+    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "wystawiona"
+    assert len(wysylki) == 2, "wznowienie planu nie wysyła faktury ponownie"

@@ -1417,6 +1417,9 @@ class WynikPonowienia:
     sciezka_upo: Path | None
     ostrzezenie_pliku_upo: str | None
     ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
+    #: Plan cykliczny, który wciąż stoi w `wystawiana` na tej fakturze (wysyłka poszła poza przejściem planu).
+    #: Plan domyka się wznowieniem (`faktury plan wznow`) bez wysyłki; inne wystawienie z planu go nie wystawi.
+    plan_do_wznowienia: int | None = None
 
 
 def ponow_wysylke_zapisanej(
@@ -1466,6 +1469,9 @@ def ponow_wysylke_zapisanej(
         ponowienie=True,
     )
 
+    plan = conn.execute(
+        "SELECT id FROM plan_faktury WHERE faktura_id = ? AND status = 'wystawiana'", (faktura_id,)
+    ).fetchone()
     return WynikPonowienia(
         faktura_id=faktura_id,
         numer=numer,
@@ -1475,4 +1481,5 @@ def ponow_wysylke_zapisanej(
         sciezka_upo=wynik.sciezka_upo,
         ostrzezenie_pliku_upo=wynik.ostrzezenie_pliku_upo,
         ostrzezenia_bezpieczenstwa=wynik.ostrzezenia_bezpieczenstwa,
+        plan_do_wznowienia=None if plan is None else int(plan[0]),
     )

@@ -7023,6 +7023,11 @@ def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
     if wynik.nr_ksef:
         print(f"  numer KSeF: {wynik.nr_ksef}")
     print("  księgowanie domknij: `python -m eliczydlo faktury dokoncz-ksiegowanie`.")
+    if wynik.plan_do_wznowienia is not None:
+        print(
+            f"  plan cykliczny nr {wynik.plan_do_wznowienia} stoi w `wystawiana`: "
+            f"`python -m eliczydlo faktury plan wznow --id {wynik.plan_do_wznowienia}` domknie go bez wysyłki."
+        )
     return 0
 
 
