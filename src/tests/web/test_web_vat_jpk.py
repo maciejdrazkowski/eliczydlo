@@ -1096,3 +1096,56 @@ def test_zapisany_plik_pobiera_sie_z_trasy_i_jest_bajt_w_bajt_z_generacji(
     assert odp.content == Path(sciezka).read_bytes()
     # Brak deklaracji V7K za ten okres: trasa odmawia komunikatem, nie plikiem.
     assert klient.get(f"/vat-jpk/pobierz?okres={OKRES}&rodzaj=JPK_V7K").status_code == 409
+
+
+@pytest.mark.parametrize(("okres", "z_deklaracja", "pobranie"), [("2026-07", False, True), ("2026-09", True, False)])
+def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch, okres, z_deklaracja, pobranie
+):
+    """Kwartalnik ma WDT z odmową w sierpniu. Plik za lipiec (nie ostatni miesiąc kwartału) niesie tylko ewidencję
+    lipca, więc odmowa sierpnia do niego nie należy i strona oddaje plik. Plik za wrzesień niesie deklarację całego
+    kwartału, więc odmowa zostaje na stronie razem z linkiem do zapisanego pliku."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    katalog = ustawienia.cfg.sciezka("biezace")
+    katalog.mkdir(parents=True, exist_ok=True)
+    plik = katalog / f"JPK_V7K_{okres}_test.xml"
+    plik.write_bytes(b"<JPK_V7K/>")
+    odmowa_sierpnia = "WDT z sierpnia 2026 bez stawki krajowej, poza JPK."
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7k",
+        lambda *_a, **_k: SimpleNamespace(
+            sciezka_xml=plik,
+            dane=SimpleNamespace(
+                z_deklaracja=z_deklaracja,
+                miesiac=SimpleNamespace(odmowy_pozycji=()),
+                kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,)),
+            ),
+        ),
+    )
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres=okres))
+
+    assert odp.status_code == 200
+    if pobranie:
+        assert "Content-Disposition" in odp.headers
+        assert odp.content == b"<JPK_V7K/>"
+    else:
+        assert "Content-Disposition" not in odp.headers
+        assert odmowa_sierpnia in odp.text
+        assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
