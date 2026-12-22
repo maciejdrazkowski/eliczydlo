@@ -103,7 +103,8 @@ def test_zapis_numeru_ex_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, u
     ]
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_zapisane") == przed + 1
 
-    # Ten sam token to ten sam wynik: drugi POST z innym numerem nie zmienia zapisu.
+    # Ten sam token z innymi danymi to nowa próba, a nie powtórka. Zwolnienie jest czynne, więc usługa odmawia zmiany
+    # numeru i nic nie zapisuje.
     powtorka = _post(klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN, numer_ex="PL999999EX", panstwa="DE", od="2026-01-01")
     assert powtorka.status_code == 200
     assert wiersze(ustawienia, "SELECT numer_ex FROM zwolnienie_sme") == [(NUMER_EX,)]
