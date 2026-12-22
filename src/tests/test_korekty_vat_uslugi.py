@@ -2166,7 +2166,7 @@ def test_odmowa_proporcja_art90_nie_radzi_opcji_ktora_tez_odmawia(conn):
     assert "prewspółczynnik" not in komunikat
 
 
-def test_odmowa_pojazdu_bez_proporcji_mowi_o_zakupie_nie_o_pojezdzie(conn):
+def test_odmowa_bez_proporcji_mowi_o_zakupie(conn):
     # Ten sam komunikat idzie z WNT i importu usług, więc nie może mówić, że „pojazd” nie zostanie wpisany.
     _sprzedaz_roku(conn, 2026, netto="10000.00", vat="2300.00", zwolnione="10000.00")
     with pytest.raises(NieprawidloweDaneError) as blad:
