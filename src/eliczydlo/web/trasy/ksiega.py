@@ -66,6 +66,7 @@ def szczegoly_wiersza(wiersz: Any) -> list[tuple[str, str]]:
         ("Zakup towarów", kwota(wiersz.kol12_zakup_towarow)),
         ("Koszty uboczne zakupu", kwota(wiersz.kol13_koszty_uboczne_zakupu)),
         ("Wynagrodzenia", kwota(wiersz.kol14_wynagrodzenia)),
+        ("w tym w naturze", kwota(wiersz.wynagrodzenie_natura)),
         ("Pozostałe wydatki", kwota(wiersz.kol15_pozostale_wydatki)),
         ("Razem wydatki", kwota(wiersz.kol16_razem_wydatki)),
         ("Koszty B+R", kwota(wiersz.kol18_koszty_br)),

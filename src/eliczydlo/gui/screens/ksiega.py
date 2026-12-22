@@ -151,6 +151,7 @@ def _szczegoly_wiersza(wiersz: WierszKpir) -> list[tuple[str, str]]:
         ("Zakup towarów", f"{formatuj_kwote(wiersz.kol12_zakup_towarow)} zł"),
         ("Koszty uboczne zakupu", f"{formatuj_kwote(wiersz.kol13_koszty_uboczne_zakupu)} zł"),
         ("Wynagrodzenia", f"{formatuj_kwote(wiersz.kol14_wynagrodzenia)} zł"),
+        ("w tym w naturze", f"{formatuj_kwote(wiersz.wynagrodzenie_natura)} zł"),
         ("Pozostałe wydatki", f"{formatuj_kwote(wiersz.kol15_pozostale_wydatki)} zł"),
         ("Razem wydatki", f"{formatuj_kwote(wiersz.kol16_razem_wydatki)} zł"),
         ("Koszty B+R", f"{formatuj_kwote(wiersz.kol18_koszty_br)} zł"),
