@@ -134,7 +134,7 @@ def uzupelnij_kurs_zakupu(
     try:
         wiersz = conn.execute(
             "SELECT numer_faktury, waluta, netto, data_wystawienia, data_wykonania, data_zaplaty, "
-            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, data_obowiazku, usluga_zwolniona "
+            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, data_obowiazku "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
@@ -160,9 +160,7 @@ def uzupelnij_kurs_zakupu(
         date.fromisoformat(wiersz["data_zaplaty"]) if wiersz["data_zaplaty"] else None,
     )
     pit_potrzebny = not pit_zapisany
-    # Usługa zwolniona z importu nie ma VAT do przeliczenia: kurs VAT jej nie dotyczy, a zapis kursu zmieniłby
-    # dzień obowiązku, którego zapłata nie przesuwa przy zerowym VAT.
-    vat_potrzebny = rv_model.kurs_vat_brakuje(wiersz) and wiersz["usluga_zwolniona"] != 1
+    vat_potrzebny = rv_model.kurs_vat_brakuje(wiersz)
     if reczny_vat and not vat_potrzebny:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} nie potrzebuje kursu VAT: "

@@ -212,6 +212,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "faktura_zakupu_id": "int",
         "kurs": "str?",
         "tabela": "str?",
+        "kurs_vat": "str?",
+        "tabela_vat": "str?",
         "z_nbp": "bool?",
     },
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.

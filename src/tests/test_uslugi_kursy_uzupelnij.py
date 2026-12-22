@@ -231,14 +231,13 @@ def test_reczny_kurs_vat_bez_kursu_pit_w_fakturze_dopisuje_tylko_vat(conn):
     assert tuple(wiersz) == ("4,31", "431.00", "4,30")
 
 
-def test_kurs_vat_uslugi_zwolnionej_nie_jest_dopisywany(conn):
-    """Import usługi spoza KSeF z usługą zwolnioną nie ma VAT do przeliczenia. Ręczny kurs VAT jest odmową bez
-    zapisu: nie dopisuje kursu VAT i nie zmienia dnia obowiązku."""
+
+def test_reczny_kurs_vat_bez_potrzeby_jest_odmowa_bez_zapisu(conn):
+    """Wykonanie i wystawienie tego samego dnia: dzień tabeli VAT to dzień tabeli PIT, więc kurs VAT nie jest
+    potrzebny i ręczny wpis go nie dopisuje. Nie zmienia to ręcznego kursu PIT, bo tu go nie podano."""
     fid = _faktura_zakupu(
-        conn, nr="EUR-ZWOLN", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07"
+        conn, nr="EUR-VAT-ZBEDNY", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-08"
     )
-    conn.execute("UPDATE faktura_zakupu SET usluga_zwolniona = 1 WHERE id = ?", (fid,))
-    conn.commit()
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_kursy.uzupelnij_kurs_zakupu(
@@ -253,5 +252,5 @@ def test_kurs_vat_uslugi_zwolnionej_nie_jest_dopisywany(conn):
         )
 
     assert blad.value.kod == "kurs.vat_niepotrzebny"
-    wiersz = conn.execute("SELECT kurs_nbp, kurs_vat, data_obowiazku FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
-    assert tuple(wiersz) == (None, None, None)
+    wiersz = conn.execute("SELECT kurs_nbp, kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == (None, None)
