@@ -221,7 +221,7 @@ def test_wstaw_rachunek_z_iban_juz_nieaktywnym_reaktywuje_zamiast_dublowac(conn)
     drugi_id = rachunki.wstaw_rachunek(
         conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
         wlasciciel_nazwa="Nowa nazwa", iban=_IBAN_OK_1, nazwa_banku="Nowy Bank",
-        waluta="EUR", zrodlo="recznie", domyslny=False,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
     )
     conn.commit()
 
@@ -232,7 +232,7 @@ def test_wstaw_rachunek_z_iban_juz_nieaktywnym_reaktywuje_zamiast_dublowac(conn)
         "FROM rachunek_bankowy WHERE id = ?",
         (pierwszy_id,),
     ).fetchone()
-    assert wiersz == ("Nowa nazwa", "Nowy Bank", "EUR", 1, None)
+    assert wiersz == ("Nowa nazwa", "Nowy Bank", "PLN", 1, None)
 
 
 def test_wstaw_rachunek_reaktywacja_dziala_tez_ze_spacjami_w_iban(conn):
@@ -334,3 +334,124 @@ def test_dezaktywuj_rachunek_jest_idempotentna(conn):
         (rachunek_id,),
     ).fetchone()
     assert wiersz == (0, "Drugi powod")
+
+
+def test_reaktywacja_w_innej_walucie_odmawia_i_nie_rusza_wiersza(conn):
+    """Znanej waluty nie zmienia się przy reaktywacji (C003#5). Rachunek EUR dodany ponownie w PLN
+    (dawniej domyślne PLN z CLI, usługi i okna) nie może zostać rachunkiem PLN: odmowa, wiersz bez zmian."""
+    pierwszy_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="EUR", zrodlo="recznie", domyslny=False,
+    )
+    rachunki.dezaktywuj_rachunek(conn, pierwszy_id, powod="Zamknięty")
+    conn.commit()
+
+    with pytest.raises(BankError, match="walutę EUR"):
+        rachunki.wstaw_rachunek(
+            conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+            wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+            waluta="PLN", zrodlo="recznie", domyslny=False,
+        )
+    conn.commit()
+
+    wiersz = conn.execute(
+        "SELECT waluta, aktywny FROM rachunek_bankowy WHERE id = ?", (pierwszy_id,)
+    ).fetchone()
+    assert wiersz == ("EUR", 0)
+
+
+def test_reaktywacja_ustawia_walute_nieznana_zamiast_zgadywac(conn):
+    """Waluta NULL (rachunek z wyciągu CSV) jest nieznana, nie PLN: reaktywacja podaje ją jawnie."""
+    pierwszy_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    rachunki.dezaktywuj_rachunek(conn, pierwszy_id, powod="Zamknięty")
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL WHERE id = ?", (pierwszy_id,))
+    conn.commit()
+
+    drugi_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="EUR", zrodlo="recznie", domyslny=False,
+    )
+    conn.commit()
+
+    assert drugi_id == pierwszy_id
+    assert conn.execute(
+        "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (pierwszy_id,)
+    ).fetchone() == ("EUR",)
+
+
+#: Ten sam numer co `_IBAN_OK_1`, ale ze spacjami niełamliwymi, jak wkleja się je ze strony banku.
+_IBAN_Z_NBSP = "PL61\u00a01090\u00a01014\u00a00000\u00a00712\u00a01981\u00a02874"
+
+
+def test_wstaw_rachunek_zapisuje_iban_w_postaci_kanonicznej(conn):
+    """Kartoteka trzyma same litery i cyfry (C003#6). Klucz dopasowania bez prefiksu PL to 26 cyfr."""
+    rachunek_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_Z_NBSP, nazwa_banku=None,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    conn.commit()
+
+    wiersz = conn.execute(
+        "SELECT iban, iban_znormalizowany FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
+    ).fetchone()
+    assert wiersz == (_IBAN_OK_1, "61109010140000071219812874")
+
+
+def test_wstaw_rachunek_z_iban_ze_spacja_niełamliwa_trafia_w_ten_sam_wiersz(conn):
+    """Ten sam rachunek wpisany drugi raz ze spacją niełamliwą to powrót, nie drugi wiersz (C003#6)."""
+    pierwszy_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    rachunki.dezaktywuj_rachunek(conn, pierwszy_id, powod="Zamknięty")
+    conn.commit()
+
+    drugi_id = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_Z_NBSP, nazwa_banku=None,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    conn.commit()
+
+    assert drugi_id == pierwszy_id
+    assert conn.execute("SELECT COUNT(*) FROM rachunek_bankowy").fetchone()[0] == 1
+
+
+def test_wstaw_rachunek_odmawia_drugiego_aktywnego_z_inna_postacia_iban(conn):
+    """Aktywny rachunek nie dubluje się, nawet gdy drugi zapis ma spacje niełamliwe (C003#6)."""
+    rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+        wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
+        waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    with pytest.raises(BankError, match="AKTYWNY"):
+        rachunki.wstaw_rachunek(
+            conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+            wlasciciel_nazwa="Testowa", iban=_IBAN_Z_NBSP, nazwa_banku=None,
+            waluta="PLN", zrodlo="recznie", domyslny=False,
+        )
+
+
+def test_wstaw_rachunek_odrzuca_znak_spoza_liter_i_cyfr_bez_zapisu(conn):
+    """Ukośnik nie jest spacją ani myślnikiem: odmowa, a nie cicha zamiana na poprawny numer (C003#6)."""
+    with pytest.raises(BankError, match="spoza liter i cyfr"):
+        rachunki.wstaw_rachunek(
+            conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
+            wlasciciel_nazwa="Testowa", iban="PL61/" + _IBAN_OK_1[4:], nazwa_banku=None,
+            waluta="PLN", zrodlo="recznie", domyslny=False,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM rachunek_bankowy").fetchone()[0] == 0
+
+
+def test_kanoniczny_iban_odrzuca_znak_ktory_upper_zamienia_w_ascii():
+    """`ß`.upper() daje `SS`, więc walidacja musi iść przed `upper()`, inaczej znak przepisałby się po cichu (C003#6)."""
+    with pytest.raises(BankError, match="spoza liter i cyfr"):
+        rachunki.kanoniczny_iban("PLß1090101400000712198128")

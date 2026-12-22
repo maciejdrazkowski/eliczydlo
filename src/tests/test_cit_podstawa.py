@@ -32,6 +32,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
@@ -741,3 +742,19 @@ def test_zamkniecie_nie_zawyza_przychodu_roku_obrotowego(spolka_rok_obrotowy) ->
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     assert ewidencja.stawka == Decimal("0.09")
     assert ewidencja.podatek_nalezny == Decimal("630000")
+
+
+def test_zaliczki_cit_bez_okresu_pokazuja_wplate_do_wskazania_i_znikaja_po_wskazaniu(spolka_likwidacja) -> None:
+    """Zaliczka 10 000 zł za wrzesień 2027, zapisana przed podziałem okresów, leży w miesiącu granicy.
+    Lista zaliczek czekających na okres pokazuje ją z obiema możliwymi okresami; po wskazaniu listy nie ma.
+    Ta lista zasila ekran CIT (strona i okno), bo tylko spółka ma takie wpłaty."""
+    cfg, conn, ids = spolka_likwidacja
+    przed, likwidacja = ids["przed likwidacją"], ids["likwidacja"]
+    wplata_id = _wplata_za_wrzesien_bez_okresu(conn)
+
+    czekajace = uslugi_podatki.zaliczki_cit_bez_okresu(conn)
+    assert [z.id for z in czekajace] == [wplata_id]
+    assert [numer for numer, _ in czekajace[0].okresy] == [przed, likwidacja]
+
+    wplaty.ustal_okres_zaliczki_cit(conn, id_wplaty=wplata_id, okres_obrotowy_id=likwidacja)
+    assert uslugi_podatki.zaliczki_cit_bez_okresu(conn) == ()
