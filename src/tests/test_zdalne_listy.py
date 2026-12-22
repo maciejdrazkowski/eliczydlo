@@ -72,6 +72,7 @@ ZAPISY_OKNA = frozenset(
         "odlicz_strate",
         "odnotuj_zlozenie",
         "odnotuj_zlozenie_dra_kedu",
+        "odepnij_zastepowana_od_szkicu",
         "zmien_status_zlozenia",
         "oznacz_bez_dopasowania",
         "oznacz_dokument_duplikatem",
@@ -350,7 +351,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 124
+    assert len(ZAPISY_OKNA) == 125
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

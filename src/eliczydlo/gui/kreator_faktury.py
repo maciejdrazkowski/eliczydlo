@@ -862,6 +862,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _pokaz_wznowienie(self, szkic) -> None:
         if szkic is None:
+            self._przycisk_odepnij.setVisible(False)
             return
         self._numer_wznawiany = szkic.numer
         self._banner_wznowienie.setText(
