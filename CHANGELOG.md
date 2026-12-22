@@ -9,6 +9,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Faktury 0 WDT i 0 EX do nabywcy z UE albo spoza UE odtwarzają się z XML, więc da się je skorygować, wystawić plan i odtworzyć PDF. Nabywca bierze się z `KodUE`+`NrVatUE` albo `KodKraju`+`NrID`, a faktura w walucie obcej waluty i kursy z bazy. Brak kursu w bazie to odmowa z powodem. Korekta faktury w walucie obcej nadal odmawia, przed numerem i wysyłką.
 - Poprawka danych środka przy złożonym JPK: kontrola sprawdza pełny okres RRRR-MM, więc poprawka przechodzi, gdy złożony JPK jest za wcześniejszy okres, a odmawia dla okresu korekty z komunikatem, który go podaje (wcześniej odmawiała zawsze).
 - Zakup z połową VAT z pojazdu i udziałem 50 % zapisanym przy wierszu liczy się w korekcie rocznej K_45 i nie idzie już do wyjaśnień jako pojazd bez wiersza.
 - Pojazd z wpisem i prawem `brak` (proporcja 0 %) dostaje korektę z proporcji na plus w K_44 (art. 91 ust. 1), a jego zbycie idzie do wyjaśnień.

@@ -1915,7 +1915,7 @@ def _przygotuj_korekte(
     conn.row_factory = sqlite3.Row
     f = conn.execute(
         "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a, "
-        "waluta, nabywca_kod_kraju, faktura_do_paragonu FROM faktura_sprzedazy WHERE numer = ?",
+        "waluta, faktura_do_paragonu FROM faktura_sprzedazy WHERE numer = ?",
         (numer_korygowanej,),
     ).fetchone()
     if f is None:
@@ -1956,15 +1956,14 @@ def _przygotuj_korekte(
             f"a korekta szłaby do {docelowe!r}. Korekta idzie tam, gdzie faktura korygowana: podaj "
             f"--srodowisko {przyjeta_w['srodowisko']}.",
             kod="faktury.korekta_niedozwolona")
-    # Odtworzenie treści z XML nie czyta waluty ani identyfikatora nabywcy
-    # zagranicznego, więc stan „przed” byłby zbudowany z PLN i polskiego NIP-u.
-    # Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
-    if f["waluta"] != "PLN" or f["nabywca_kod_kraju"] != "PL":
+    # Korekta nie niesie waluty ani kursu NBP faktury korygowanej (`faktury.korekta` nie przenosi ich z korygowanej),
+    # a `DaneFaktury` odmawia korekty w walucie obcej. Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
+    # Nabywca spoza Polski odtwarza się z XML (`odtworz_z_bazy`), więc nie jest powodem odmowy.
+    if f["waluta"] != "PLN":
         raise FakturyError(
-            f"Korekta faktury {numer_korygowanej} w walucie {f['waluta']!r} albo dla "
-            f"nabywcy spoza Polski ({f['nabywca_kod_kraju']!r}) nie jest jeszcze "
-            "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
-            "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
+            f"Korekta faktury {numer_korygowanej} w walucie {f['waluta']!r} nie jest jeszcze obsługiwana: "
+            "korekta nie niesie waluty ani kursu NBP faktury korygowanej. "
+            "Nic nie zostało wysłane ani zarezerwowane.",
             kod="faktury.korekta_niedozwolona")
     # Korekta idzie do KSeF w tym samym wywołaniu, więc jej data wystawienia to dzień wysyłki. Data z innego dnia
     # wsteczna albo przyszła: wysyłka i rozliczenie w okresie VAT (art. 29a ust. 13c ustawy o VAT) by się rozjechały.
