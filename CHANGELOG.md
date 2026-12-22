@@ -47,6 +47,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Limit zwolnienia z VAT: ta sama niepewność za rok poprzedni daje stan nieustalony z powodem, a nie twardy wynik utraty, gdy suma bez takich faktur mieści się w limicie, a z nimi go przekracza.
 - VAT-UE: pozycja call-off ma obecność zamiast liczby wysyłek. Druga wysyłka do tego samego nabywcy w miesiącu nie wymaga VAT-UEK i nie blokuje innych korekt. Zapisane wcześniej stany z liczbą większą od 1 nie dają fałszywej korekty.
 - Wydruk kontrolny VAT-UE: powrót z call-off jest opisany jako „Powrót z call-off”, a nie jako wysyłka.
+- Środki trwałe: likwidacja samochodu (każdego, nie tylko osobowego) wymaga odpowiedzi, czy był objęty ubezpieczeniem dobrowolnym (art. 23 ust. 1 pkt 48 ustawy o PIT). Bez odpowiedzi program odmawia; przy „nie” koszt wynosi 0 z ostrzeżeniem. Pole jest w poleceniu `srodki-trwale zbycie --ubezpieczony-dobrowolnie`, w oknie i na stronie.
+- Środki trwałe: plan odpisów przy zawieszeniu nie przesuwa już stawki roku ani wyrównania grudniowego na inny rok. Rata wypada w miesiącu, w którym faktycznie jest odpis; zaksięgowane odpisy się nie zmieniają.
+- Środki trwałe: KŚT 745 zawsze wymaga kategorii samochodu osobowego albo „nie_osobowy”, także przy stawce 14 %.
+- Środki trwałe: przy likwidacji z przychodem z podstawy składki zdrowotnej wyłącza się tylko przychód; koszt likwidacji w niej zostaje.
+- Środki trwałe: storno odpisu za miesiąc sprzed zbycia jest odmawiane z podaniem drogi wyjścia, bo zbycie policzyło koszt z tym odpisem.
+- Środki trwałe: stawka obniżona działa dla symbolu z dwiema stawkami w Wykazie (745) i liczy się od pozycji, do której należy składnik.
+- Środki trwałe: ewidencja pokazuje ratę bieżącego miesiąca albo pierwszą niezaksięgowaną, a nie pierwszą ratę planu.
 - Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
 - Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
 - Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.

@@ -1183,6 +1183,22 @@ def _zbierz_osoby(
 _KOD_WAKACYJNY = {"051000": "051400", "057000": "057400", "059000": "059400"}
 
 
+def _tozsamosc_platnika_jdg(
+    cfg: Konfiguracja, platnik: podatki_ubezpieczenie.Ubezpieczony
+) -> kedu_platnika.PlatnikOsoba:
+    """Płatnik JDG jako osoba fizyczna w bloku II DRA i RCA: PESEL z kartoteki, nazwisko, imię i data urodzenia
+    z `[podatnik]`. Zostaje też w miesiącu zawieszenia, bo zawieszenie zdejmuje składki właściciela, a nie płatnika."""
+    if not platnik.pesel:
+        raise NieprawidloweDaneError(
+            "Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu"
+        )
+    imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
+    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    return kedu_platnika.PlatnikOsoba(
+        pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
+    )
+
+
 def _platnik_jdg(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, *, do_pliku: bool = True
 ) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal, kedu.DaneDraCz2 | None, str]:
@@ -1196,13 +1212,9 @@ def _platnik_jdg(
     do wyceny (`do_pliku=False`); przy `do_pliku=True` odmowa rocznego wychodzi wyjątkiem."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
-    imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
+    imie, nazwisko, _ = _dane_podatnika(cfg)
     platnik = _platnik(conn)
-    if not platnik.pesel:
-        raise NieprawidloweDaneError(
-            "Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu"
-        )
-    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    tozsamosc = _tozsamosc_platnika_jdg(cfg, platnik)
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
         conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
     )
@@ -1231,9 +1243,6 @@ def _platnik_jdg(
                 kod="zus.dra_wakacje_rca",
             )
         kod_wakacyjny = _KOD_WAKACYJNY[tryb.kod_tytulu]
-    tozsamosc = kedu_platnika.PlatnikOsoba(
-        pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
-    )
     wlasciciel = _ZbiorOsoby(
         nazwisko=nazwisko,
         imie=imie,
@@ -1727,9 +1736,10 @@ def _dane_platnika(
     uwaga_roczna = ""
     if cfg.forma_prawna == "jdg" and _jdg_zawieszona_bez_wspolnika(conn, okres):
         # JDG zawieszona w całym miesiącu nie płaci składek za siebie (art. 36a ust. 3 u.s.u.s.), więc blok
-        # właściciela (zdrowotna z minimum, FP, FGŚ, blok II) nie wchodzi do DRA. Program nie wylicza zdrowotnej
-        # z minimum dla miesięca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
-        platnik_osoba = None
+        # właściciela w RCA (zdrowotna z minimum, FP, FGŚ) nie wchodzi do DRA. Płatnik zostaje w bloku II jako osoba
+        # fizyczna: bez niego plik nie przejdzie `zus.dra_rca_platnik`. Program nie wylicza zdrowotnej z minimum dla
+        # miesiąca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
+        platnik_osoba = _tozsamosc_platnika_jdg(cfg, _platnik(conn))
     elif cfg.forma_prawna == "jdg":
         platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2, uwaga_roczna = _platnik_jdg(
             cfg, conn, okres, dzis, do_pliku=do_pliku
