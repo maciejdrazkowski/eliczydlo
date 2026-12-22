@@ -932,16 +932,25 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
     return False
 
 
-def _sprawdz_fakture_dopasowania(conn: sqlite3.Connection, typ: str, faktura_id: int, kwota: Decimal) -> None:
+def _sprawdz_fakture_dopasowania(
+    conn: sqlite3.Connection,
+    typ: str,
+    faktura_id: int,
+    kwota: Decimal,
+    pozycja_id: int,
+    waluta_rachunku: str | None,
+) -> None:
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
-    Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę."""
+    Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
+    nie zamyka się płatnością z rachunku w innej walucie (automat wymaga tej samej waluty) i nie
+    przyjmuje drugiej płatności: program uznaje taką fakturę za opłaconą, a nie sumuje wpłat."""
     if typ == "sprzedaz":
         faktura = conn.execute(
-            "SELECT numer, brutto, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT numer, brutto, status, waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
         ).fetchone()
     else:
         faktura = conn.execute(
-            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status "
+            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status, waluta "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
@@ -958,6 +967,23 @@ def _sprawdz_fakture_dopasowania(conn: sqlite3.Connection, typ: str, faktura_id:
             f"Pozycja wyciągu na {kwota} to {'wpływ' if kwota > 0 else 'wypłata'}, a faktura {faktura['numer']} "
             f"wymaga {'wpływu' if wplyw else 'wypłaty'}. Sprawdź numer faktury.",
             kod="bank.kierunek_platnosci",
+        )
+    if faktura["waluta"] == "PLN" and waluta_rachunku not in (None, "PLN"):
+        raise BankError(
+            f"Faktura {faktura['numer']} jest w złotych, a wyciąg idzie z rachunku w walucie {waluta_rachunku}. "
+            "Przypisanie nie zostało zapisane.",
+            kod="bank.waluta_nie_zgadza",
+        )
+    kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
+    oplacona = conn.execute(
+        f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
+        (faktura_id, pozycja_id),
+    ).fetchone()
+    if faktura["waluta"] == "PLN" and oplacona is not None:
+        raise BankError(
+            f"Faktura {faktura['numer']} w złotych ma już przypisaną pozycję wyciągu id={oplacona[0]}. "
+            "Druga płatność za nią nie jest modelowana, więc przypisanie nie zostało zapisane.",
+            kod="bank.faktura_juz_oplacona",
         )
 
 
@@ -998,7 +1024,14 @@ def zatwierdz_dopasowanie(
 
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
-        _sprawdz_fakture_dopasowania(conn, typ, faktura_id, _dec(pozycja["kwota"]))
+        _sprawdz_fakture_dopasowania(
+            conn,
+            typ,
+            faktura_id,
+            _dec(pozycja["kwota"]),
+            pozycja_id,
+            waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+        )
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
