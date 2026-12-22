@@ -156,6 +156,33 @@ def test_eksport_rejestru_sprzedazy_oddaje_csv_z_dysku(klient, konto, zegar, ust
     assert "FV/2026/1" in plik.read_text(encoding="utf-8")
 
 
+def test_eksport_rejestru_z_tym_samym_tokenem_liczy_kazdy_rok_osobno(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Jeden token strony na dwa lata: rok bez pozycji (odmowa), potem rok z pozycjami.
+    Przed poprawką klucz operacji nie niosł roku, więc drugi POST dostawał zapamiętaną odmowę za
+    pierwszy rok, a plik za rok z pozycjami nie szedł do pobrania. Za 2025 nie ma sprzedaży (odmowa), za 2026
+    jest jedna faktura FV/2026/1 z `_zasiej_sprzedaz`: netto 1000,00 zł, VAT 230,00 zł."""
+    _zasiej_sprzedaz(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    bez_pozycji = klient.post(
+        "/vat-jpk/rejestr-eksport",
+        data=_dane(csrf, token=TOKEN + "-rok", rodzaj="sprzedaz", rok=str(ROK - 1)),
+    )
+    assert bez_pozycji.status_code == 400
+    assert f"za {ROK - 1} nie ma pozycji" in bez_pozycji.text
+
+    z_pozycjami = klient.post(
+        "/vat-jpk/rejestr-eksport",
+        data=_dane(csrf, token=TOKEN + "-rok", rodzaj="sprzedaz", rok=str(ROK)),
+    )
+    assert z_pozycjami.status_code == 200, z_pozycjami.text
+    plik = ustawienia.cfg.sciezka("eksport") / f"rejestr-vat-sprzedaz-{ROK}.csv"
+    assert z_pozycjami.content == plik.read_bytes()
+    assert "FV/2026/1" in plik.read_text(encoding="utf-8")
+
+
 def test_eksport_wyciagow_oddaje_csv_z_dysku(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Ten sam zasiew co pozycja wyciągu w `test_web_bank`: rachunek PL0 i pozycja z 2026-09.
     _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("500.00"), opis="przelew za fakture eksport")

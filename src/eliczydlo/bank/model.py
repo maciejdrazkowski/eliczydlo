@@ -122,6 +122,7 @@ class WyciagBankowy:
     data_zamkniecia: str | None  # 'YYYY-MM-DD'
     pozycje: tuple[PozycjaWyciagu, ...]
     zrodlo_pliku: str  # nazwa pliku, z którego wyciąg przyszedł (audyt pochodzenia)
+    waluta: str | None = None  # waluta salda z :60F:/:62F: (kod ISO); None, gdy wyciąg nie ma salda otwarcia
 
 
 @dataclass(frozen=True)

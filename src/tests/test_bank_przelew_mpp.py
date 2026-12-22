@@ -161,6 +161,30 @@ def test_dwie_faktury_ksef_w_jednym_przelewie_ostrzegaja_i_nie_sa_pewne(conn, tm
     assert "art. 108g" in kandydat.powod
 
 
+def test_zakup_mpp_bez_vat_w_opisie_nie_jest_pewny_w_automacie(conn, tmp_path):
+    """Faktura z P_18A = 1 i brutto 24 600,00 zł (powyżej progu) zapłacona zwykłym przelewem z numerem faktury
+    w tytule, bez /VAT/. Automat nie uznaje dopasowania za pewne, więc znacznik MPP zostaje NULL i rozstrzyga
+    człowiek (`bank rozstrzygnij`). Bez tego zapłata poszłaby do KPiR bez sankcji i bez kosztu do wyłączenia."""
+    faktura = _zakup(
+        conn, nr_ksef="KSEF-M", numer="FZ/MPP", sciezka=_xml(tmp_path, "mpp.xml", "1"), data="2027-01-04"
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-24600.00"), opis="Przelew za FZ/MPP", data_waluty="2027-01-05"
+    )
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    do_przejrzenia = [w for w in raport.do_przejrzenia if w.pozycja_id == pozycja_id]
+    assert len(do_przejrzenia) == 1
+    assert do_przejrzenia[0].kandydat is not None and do_przejrzenia[0].kandydat.faktura_id == faktura
+    assert "podlega MPP" in do_przejrzenia[0].kandydat.powod
+    wiersz = conn.execute(
+        "SELECT faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert wiersz[0] is None and wiersz[1] is None
+
+
 def test_dostawca_zwolniony_bez_ostrzezenia_108g(conn):
     faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/5", brutto="1230.00", vat="230.00")
     _status_dostawcy(conn, "Zwolniony")
@@ -342,6 +366,14 @@ def test_faktura_w_euro_przekracza_prog_w_zlotych(conn, tmp_path):
     lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
 
     assert [f.faktura_zakupu_id for f in lista] == [faktura]
+
+
+def test_licznik_bialej_listy_w_miesiacu_liczy_prog_w_zlotych(conn, tmp_path):
+    # Ta sama faktura co wyżej: 3 700,00 EUR × 4,2000 = 15 540,00 zł, czyli w grudniu 2026 jedna faktura ponad próg.
+    # Nie sprawdzona, więc (sprawdzone, ostrzeżenie, niesprawdzone) = (0, 0, 1).
+    _zakup_w_euro(conn, tmp_path, numer="FZ/E5", netto="3000.00", vat="700.00", brutto="3700.00", kurs="4,2000")
+
+    assert uslugi_kontrahenci.liczniki_bialej_listy(conn, okres="2026-12") == (0, 0, 1)
 
 
 def test_faktura_w_euro_bez_kursu_zostaje_na_liscie_sprawdzenia(conn, tmp_path):

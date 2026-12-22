@@ -39,7 +39,7 @@ def spolka(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def _osoba(repo: Path, monkeypatch: pytest.MonkeyPatch) -> int:
-    monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112349\n"))
     assert _uruchom(
         repo, "podatki", "profil-ubezpieczonego",
         "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
@@ -122,7 +122,7 @@ def test_podstawa_etatu_dla_spolki_zapisuje_okno_przez_cli(spolka: tuple[Path, P
     plik, sciezka_bazy = spolka
     conn = db.polacz(sciezka_bazy)
     osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
-        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112345", rola="pracownik"
+        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112349", rola="pracownik"
     )
     conn.commit()
     conn.close()

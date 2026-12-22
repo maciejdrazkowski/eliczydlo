@@ -23,7 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil
+from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
@@ -399,6 +399,67 @@ def test_jedno_dziecko_caly_rok_daje_1112_04_i_odlicza_sie_od_podatku(conn: sqli
     assert _pit_o_pozycja(xml, "P_57") == "1112.04"
     assert _pit_o_pozycja(xml, "P_E7") == "1112.04"
     assert _pit_o_pozycja(xml, "P_E5") == "12"
+
+
+@pytest.mark.parametrize(
+    ("zdrowotna", "zwrot"),
+    [("1000", "512.04"), ("300", "300.00")],
+    ids=["limit_nieprzekroczony", "limit_zdrowotnej_obcina"],
+)
+def test_nadwyzka_ulgi_na_dzieci_wraca_jako_dodatkowy_zwrot_do_skladek(
+    conn: sqlite3.Connection, zdrowotna: str, zwrot: str
+):
+    # Dochód 35 000 zł: podatek 35 000 × 12 % − 3 600 = 600 zł. Ulga na dziecko przez 12 miesięcy
+    # 1 112,04 zł (art. 27f ust. 2 pkt 1), w podatku mieści się 600 zł (P_302), nadwyżka 512,04 zł.
+    # Dodatkowy zwrot (art. 27f ust. 8–9) to min(nadwyżka, składki 0 zł + zdrowotna zapłacona w roku):
+    # 512,04 zł przy 1 000 zł składki zdrowotnej, 300,00 zł przy 300 zł. Podatek do zapłaty 0 zł,
+    # więc łączny zwrot (P_436) równa się dodatkowemu zwrotowi, a P_433 i P_434 nie występują.
+    _rok_z_przychodem(conn, "35000.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 2, 20),
+        okres="2026-01",
+        kwota=Decimal(zdrowotna),
+    )
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(),)))
+
+    korzen = etree.fromstring(xml)
+    assert Decimal(_pozycja(xml, "P_302")) == Decimal("600")
+    assert Decimal(_pozycja(xml, "P_418")) == Decimal(zwrot)
+    assert Decimal(_pozycja(xml, "P_436")) == Decimal(zwrot)
+    assert not korzen.findall(f".//{NS_PIT36}P_433")
+    assert not korzen.findall(f".//{NS_PIT36}P_434")
+
+
+def test_pozycje_zaliczek_wplat_i_dochodu_w_zeznaniu(conn: sqlite3.Connection):
+    # Dochód 35 000 zł (przychód w styczniu, bez składek). Zaliczka PIT za marzec wpłacona 500 zł.
+    # Ręcznie: P_330 (zapłacona w marcu) = 500, P_328 (zapłacona w styczniu) = 0, P_361 (suma wpłat) = 500,
+    # P_419 (wpłaty łącznie, bez małżonka) = 500, P_210 (dochód po składkach) = 35 000. Bez wpłat składek
+    # społecznych nie ma odliczenia, więc P_208 nie jest wpisywane. P_312 to należna za marzec z tego samego
+    # źródła co zaliczki w zeznaniu, a P_340 to suma należnych miesięcy.
+    _rok_z_przychodem(conn, "35000.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("500"),
+    )
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    marzec = next(z for z in zaliczki if z.miesiac == 3)
+
+    xml = _xml(conn, None)
+
+    assert Decimal(_pozycja(xml, "P_312")) == marzec.nalezna
+    assert Decimal(_pozycja(xml, "P_330")) == Decimal("500")
+    assert Decimal(_pozycja(xml, "P_328")) == Decimal("0")
+    assert Decimal(_pozycja(xml, "P_361")) == Decimal("500")
+    assert Decimal(_pozycja(xml, "P_419")) == Decimal("500")
+    assert Decimal(_pozycja(xml, "P_210")) == Decimal("35000")
+    assert Decimal(_pozycja(xml, "P_340")) == sum((z.nalezna for z in zaliczki), Decimal("0"))
+    assert not etree.fromstring(xml).findall(f".//{NS_PIT36}P_208")
 
 
 def test_ulga_na_dzieci_powyzej_progu_56000_nie_jest_wpisywana(conn: sqlite3.Connection):
@@ -948,3 +1009,22 @@ def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
 
     with pytest.raises(PodatkiError, match="16956 zł"):
         pit36_ulgi.ikze_do_odliczenia(ulgi, ROK)
+
+
+def test_wplaty_ikze_2027_maja_limit_18059_40():
+    # Limit 2027 z obwieszczenia MRPiPS (M.P. 2026 poz. 1062, pkt 2): 18 059,40 zł. Wpłata 17 500,00 zł mieści
+    # się w limicie, a 18 059,41 zł przekracza go o grosz. Limit z 2026 (16 956 zł) odmówiłby obu.
+    ulgi = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2027, 3, 1), kwota=Decimal("17500.00")),))
+    assert pit36_ulgi.ikze_do_odliczenia(ulgi, 2027) == Decimal("17500.00")
+
+    ponad = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2027, 3, 1), kwota=Decimal("18059.41")),))
+    with pytest.raises(PodatkiError, match="18059.40 zł"):
+        pit36_ulgi.ikze_do_odliczenia(ponad, 2027)
+
+
+def test_wplaty_ikze_po_2027_bez_reguly_odmawiaja():
+    # Okno limitu kończy się 31.12.2027: na 2028 program nie przenosi kwoty z 2027, tylko odmawia.
+    ulgi = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2028, 3, 1), kwota=Decimal("1000.00")),))
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ikze_do_odliczenia(ulgi, 2028)
+    assert blad.value.kod == "podatki.brak_reguly"

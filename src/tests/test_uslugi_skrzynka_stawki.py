@@ -99,7 +99,13 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     assert "ustawy budżetowej" in pozycja.zdanie
     assert "program odmawia" in pozycja.zdanie
     assert sylwester.identyfikator == pozycja.identyfikator
-    assert skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026) == ()
+    # Lista płac społki czyta FP i FS tak samo jak osoby fizycznej (`place/obliczenia.py`), więc społka z
+    # pracownikami też dostaje ostrzeżenie. Bez tego FP i FS kończą się w 2026 i lista płac w styczniu odmawia.
+    (pozycja_spolki,) = skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026)
+    assert pozycja_spolki.identyfikator == "stawki:2027"
+    assert pozycja_spolki.tytul == "Niekompletne stawki na 2027 r. dla spółki"
+    assert "fp_stawka" in pozycja_spolki.zdanie
+    assert "fs_stawka" in pozycja_spolki.zdanie
 
 
 def test_listopad_nie_ostrzega_grudzien_ostrzega_o_roku_nastepnym(

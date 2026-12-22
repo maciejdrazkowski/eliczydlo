@@ -10,6 +10,9 @@ Model faktury sprzedaży, numeracja ciągła, generator FA(3) XML, wizualizacja 
   `FV/{rok}/{nn}` — nie trzeba nią obejmować żadnej wcześniejszej, ręcznie wystawionej faktury.
 - Parametry `data_rozpoczecia` i `pierwsza_sprzedaz_wystawiona` są w `config.toml`
   (`[dzialalnosc]`), nie jako stałe w kodzie.
+- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie (każda seria, przed rezerwacją numeru) odmawia
+  z kodem `faktury.numeracja_przed_programem`: program nie zna ostatniego numeru faktury z poprzedniego
+  programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
 
 ## Adnotacje i wybory przy wystawieniu
 
@@ -31,8 +34,8 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 
 ## Model sprzedaży: B2B/B2G i sprzedaż konsumentom
 
-Klienci to przede wszystkim firmy i instytucje publiczne (`config.toml`: `[dzialalnosc].model_sprzedazy
-= "B2B_B2G"`). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
+Klienci to przede wszystkim firmy i instytucje publiczne (model B2B/B2G; program nie ma osobnego ustawienia
+modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.

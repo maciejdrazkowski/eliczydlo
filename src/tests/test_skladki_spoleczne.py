@@ -916,6 +916,9 @@ def test_wakacje_pelny_zus_podstawa_60_procent_z_budzetu(tmp_path: Path):
     assert wynik.rentowe == Decimal("452.16")
     assert wynik.budzet_emerytalne == Decimal("1103.27")
     assert wynik.budzet_rentowe == Decimal("452.16")
+    assert wynik.suma == Decimal("0.00")
+    assert wynik.odliczenie_pit == Decimal("0.00")
+    assert wynik.fp_fs == Decimal("0.00")
 
 
 def test_odliczenie_miesiaca_z_wakacjami_ma_flage_i_zero(tmp_path: Path):
@@ -928,9 +931,6 @@ def test_odliczenie_miesiaca_z_wakacjami_ma_flage_i_zero(tmp_path: Path):
     conn.close()
     assert odliczenie.wakacje is True
     assert odliczenie.odliczenie_pit == Decimal("0")
-    assert wynik.suma == Decimal("0.00")
-    assert wynik.odliczenie_pit == Decimal("0.00")
-    assert wynik.fp_fs == Decimal("0.00")
 
 
 def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
@@ -1447,6 +1447,36 @@ def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path)
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
     conn.close()
     assert blad.value.kod == "podatki.preferencja_24_miesiace"
+
+
+def test_preferencja_od_15_dnia_liczy_24_od_nastepnego_miesiaca(tmp_path: Path):
+    """C065#6: ulga od 15.03.2025 (start w trakcie miesiąca). Marzec 2025 nie jest pełnym miesiącem z limitu,
+    więc miesiąc nr 1 to kwiecień 2025, a miesiąc nr 24 to marzec 2027. Marzec 2027 przechodzi: podstawa
+    1 485,00 zł = 30% minimalnego 2027 (4 950 zł x 30%), E 1 485,00 x 19,52% = 289,87 zł, R 1 485,00 x 8% = 118,80 zł.
+    Kwiecień 2027 to miesiąc nr 25 i odmowa przed kwotami. Start 1.03.2025 daje odwrotnie: luty 2027 to miesiąc 24,
+    marzec 2027 to miesiąc 25."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 3, 15), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 3, 15), do=None)
+
+    marzec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25") as kwiecien:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-04")
+    conn.close()
+    assert (marzec.podstawa, marzec.emerytalne, marzec.rentowe) == (
+        Decimal("1485.00"), Decimal("289.87"), Decimal("118.80"),
+    )
+    assert kwiecien.value.kod == "podatki.preferencja_24_miesiace"
+
+    (tmp_path / "pierwszy").mkdir()
+    conn, uid = _baza(tmp_path / "pierwszy")
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 3, 1), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 3, 1), do=None)
+    luty = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-02")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    conn.close()
+    assert luty.podstawa == Decimal("1485.00")
 
 
 def test_podzial_okresu_preferencyjnego_ciagnie_ulge_i_24_miesiace(tmp_path: Path):
@@ -2023,3 +2053,26 @@ def test_wakacje_przy_skladkach_preferencyjnych_z_budzetu(tmp_path: Path):
     assert wynik.podstawa == Decimal("1441.80")
     assert (wynik.budzet_emerytalne, wynik.budzet_rentowe) == (Decimal("281.44"), Decimal("115.34"))
     assert (wynik.suma, wynik.fp_fs) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_wyliczenie_dwoch_miesiecy_wakacji_w_roku_odmawia(tmp_path: Path):
+    """C064#9: wpisy wakacji za marzec i listopad 2026 sprzed kontroli zapisu (wstawione wprost do bazy)
+    za pełny ZUS 05 10 00, podstawa 5 652 zł. Marzec i listopad odmawiają, zanim zwolnienie trafi na budżet.
+    Luty 2026 bez wakacji liczy się normalnie: E 5 652,00 x 19,52% = 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    for od, do in ((date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 11, 1), date(2026, 11, 30))):
+        conn.execute(
+            "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+            "podstawa_prawna, byly_pracodawca) VALUES (?, 'wakacje_skladkowe', ?, ?, 'test', NULL)",
+            (okres, od.isoformat(), do.isoformat()),
+        )
+
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11") as marzec:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    luty = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-02")
+    conn.close()
+    assert marzec.value.kod == "podatki.ulga_wakacje_drugi_miesiac"
+    assert (luty.podstawa, luty.emerytalne) == (Decimal("5652.00"), Decimal("1103.27"))
