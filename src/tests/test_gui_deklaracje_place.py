@@ -33,7 +33,9 @@ from eliczydlo.podatki import pcc, pit4r, urzedy
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.place import WierszPit11, WynikPit11, WynikWystawieniaPit11, ZablokowanaPit11
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
@@ -227,6 +229,42 @@ def test_adres_pit11_z_polami_opcjonalnymi_pustymi_daje_none(qtbot):
     assert dane["nr_lokalu"] is None
 
 
+def test_pokaz_wystawione_wymienia_pominiete_osoby_z_powodem(qtbot, watek):
+    cfg, kolejka, _sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wystawione(
+        WynikWystawieniaPit11(
+            wyniki=(WynikPit11(ubezpieczony_id=1, sciezka=Path("PIT-11.xml"), sha256="abc"),),
+            pominiete=(
+                WierszPit11(
+                    ubezpieczony_id=3,
+                    imie="Ola",
+                    nazwisko="Próbna",
+                    pesel_zamaskowany="900******",
+                    adres_wpisany=True,
+                    kod_urzedu="1001",
+                    wydana=True,
+                ),
+            ),
+            zablokowane=(
+                ZablokowanaPit11(
+                    ubezpieczony_id=2,
+                    imie="Ewa",
+                    nazwisko="Testowa",
+                    pesel_zamaskowany="850******",
+                    powod="PIT-11 za 2026 r. dla tej osoby nie powstaje: dzieło z przeniesieniem praw autorskich",
+                ),
+            ),
+        )
+    )
+    tekst = ekran._werdykt_wyniku.text()
+    assert "Wystawiono PIT-11: 1 plik(ów)." in tekst
+    assert "PIT-11.xml, SHA-256 abc" in tekst
+    assert "Pominięto Ola Próbna (PESEL 900******): informacja już wydana." in tekst
+    assert "Nie wystawiono PIT-11 dla Ewa Testowa (PESEL 850******): PIT-11 za 2026 r. dla tej osoby" in tekst
+
+
 def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     conn = db.polacz(sciezka_bazy)
@@ -254,6 +292,38 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     assert len(pliki) == 1
     assert [Path(p).name for p in panel[-1]] == [pliki[0].name]
     assert ekran._tabela_pit11.item(0, 4).text() == "tak"
+
+
+def test_zaznaczenie_wiersza_pit11_wybiera_osobe_do_zapisu(qtbot, watek, monkeypatch):
+    # Przycisk zapisu PIT-11 bierze osobę z zaznaczonego wiersza. Przy NoSelection wiersza nie dało się zaznaczyć,
+    # więc przycisk zawsze odmawiał „Zaznacz osobę”.
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    _czekaj(qtbot, ekran)
+    assert ekran._tabela_pit11.rowCount() == 1
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+    ekran._zapisz_plik_pit11()
+    assert ostrzezenia == ["Zaznacz osobę w tabeli PIT-11."]
+
+    ekran._tabela_pit11.selectRow(0)
+    assert ekran._tabela_pit11.currentRow() == 0
+    wysylki: list[dict] = []
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, opis="", **kw: wysylki.append({"polecenie": polecenie, **kw})
+    )
+    ekran._zapisz_plik_pit11()
+    assert len(wysylki) == 1
+    assert wysylki[0]["ubezpieczony_id"] == ekran._stan[0].ubezpieczony_id
 
 
 def test_wystaw_pit11_w_oknie_pokazuje_zablokowana_osobe_obok_wystawionej(qtbot, watek, monkeypatch):
@@ -336,6 +406,7 @@ def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek,
     tekst = ekran._werdykt_wyniku.text()
     assert "podatek 19 % 1900 zł" in tekst
     assert "wpłata do 20.08.2027" in tekst
+    assert "wpis nr 1" in tekst
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT pit_grosze FROM dywidenda").fetchall()
@@ -549,7 +620,7 @@ def test_dywidenda_bez_roku_obrotowego_odmawia_przed_zapisem(qtbot, watek, monke
 
     ekran._dywidenda()
 
-    assert avisy == ["Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
+    assert avisy == ["Rok, w którym kończy się rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
     assert ekran._zajety is False
     conn = db.polacz(sciezka_bazy)
     try:
@@ -803,6 +874,127 @@ def test_jdg_rezydencja_zleceniobiorcy_w_oknie_i_zestawienie_ift(qtbot, watek, m
     tekst = ekran._werdykt_wyniku.text()
     assert "IFT-1R za 2026 r." in tekst
     assert "kraj DE" in tekst
+
+
+def _dywidenda_10000_zl(cfg, sciezka_bazy) -> int:
+    """Dywidenda 10 000 zł z wypłatą 15.07.2027 (PIT 19 % = 1 900 zł), zapisana tą samą usługą co okno."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        polecenia.zapisz_dywidende(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dywidenda w oknie"),
+            rodzaj="dywidenda",
+            wspolnik="Wspólnik Pierwszy",
+            rok_obrotowy=2026,
+            uchwala=date(2027, 6, 30),
+            dzien_dywidendy=date(2027, 7, 1),
+            kwota=Decimal("10000"),
+            data_wyplaty=date(2027, 7, 15),
+        )
+        return conn.execute("SELECT id FROM dywidenda").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_cofnij_dywidende_w_oknie_kasuje_wpis_i_zapisuje_dziennik_z_kwotami(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    nr = _dywidenda_10000_zl(cfg, sciezka_bazy)
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (str(nr), True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    ekran._cofnij_dywidende()
+    _czekaj(qtbot, ekran)
+
+    assert "Dywidenda cofnięta" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT count(*) FROM dywidenda").fetchone()[0] == 0
+        przed = json.loads(
+            conn.execute("SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'").fetchone()[0]
+        )
+    finally:
+        conn.close()
+    # Kwota 10 000 zł to 1 000 000 gr; PIT 19 % to 1 900 zł, czyli 190 000 gr. Tyle wraca w dzienniku.
+    assert przed["kwota_grosze"] == 1000000
+    assert przed["pit_grosze"] == 190000
+
+
+def test_cofnij_dywidende_w_zlozonym_pit8ar_pokazuje_odmowe_i_nic_nie_zmienia(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    nr = _dywidenda_10000_zl(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zlozenia_model.zapisz(
+            conn, kanal="inny", rodzaj="PIT-8AR", okres="2027", zlozono="2028-01-20", status="przyjete"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (str(nr), True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._cofnij_dywidende()
+    _czekaj(qtbot, ekran)
+
+    assert len(bledy) == 1
+    assert "złożonego PIT-8AR za 2027" in bledy[0]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT count(*) FROM dywidenda").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cofnij_dywidende_bez_potwierdzenia_nic_nie_zmienia(qtbot, watek, monkeypatch):
+    """Pytanie przed cofnięciem pokazuje wspólnika, kwotę i datę wypłaty. Odpowiedź „Nie” nie zleca zapisu."""
+    cfg, kolejka, sciezka_bazy = watek
+    nr = _dywidenda_10000_zl(cfg, sciezka_bazy)
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (str(nr), True))
+    pytania: list[str] = []
+
+    def nie(_rodzic, _tytul, tekst, *a, **k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", nie)
+
+    ekran._cofnij_dywidende()
+    _czekaj(qtbot, ekran)
+
+    assert len(pytania) == 1
+    assert f"Cofnąć wpis nr {nr}: wspólnik Wspólnik Pierwszy, kwota 10000 zł, wypłata 15.07.2027?" in pytania[0]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT count(*) FROM dywidenda").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_cofnij_dywidende_bez_liczby_odmawia_bez_odczytu(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    _dywidenda_10000_zl(cfg, sciezka_bazy)
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("siedem", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst)
+    )
+
+    ekran._cofnij_dywidende()
+
+    assert ostrzezenia == ["Podaj numer wpisu dywidendy z zapisu, np. 7."]
+    assert not ekran._zajety
 
 
 def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):

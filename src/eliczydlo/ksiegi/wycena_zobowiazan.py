@@ -254,6 +254,7 @@ def wycen(
                 kod="ksiegi.wycena_juz_wyceniona",
             )
 
+        kompletne: dict[str, tuple[Decimal, str, date]] = {}
         for waluta in sorted({w for _, w, _ in do_wyceny}):
             kurs = kursy.get(waluta)
             if kurs is None:
@@ -269,13 +270,14 @@ def wycen(
                     "wycena wymaga kursu z numerem tabeli i datą publikacji.",
                     kod="ksiegi.wycena_brak_kursu",
                 )
+            kompletne[waluta] = (kurs.kurs, kurs.tabela, kurs.data_publikacji)
         wymagaj_okresu_nastepnego(conn, dzien=dzien)
 
         wyceny: list[Wycena] = []
         for r, waluta, kwota_faktury in do_wyceny:
-            kurs = kursy[waluta]
+            kurs_nbp, tabela_nbp, data_publikacji = kompletne[waluta]
             kwota_w = kwota_otwarta_w_walucie(r, kwota_faktury)
-            bilansowa = przelicz_na_zlote(kwota_w, kurs.kurs)
+            bilansowa = przelicz_na_zlote(kwota_w, kurs_nbp)
             roznica = na_grosze(bilansowa) - na_grosze(r.pozostalo)
 
             dekret_wyceny_id: int | None = None
@@ -328,9 +330,9 @@ def wycen(
                     dzien.isoformat(),
                     waluta,
                     str(kwota_w),
-                    str(kurs.kurs),
-                    kurs.tabela,
-                    kurs.data_publikacji.isoformat(),
+                    str(kurs_nbp),
+                    tabela_nbp,
+                    data_publikacji.isoformat(),
                     na_grosze(r.pozostalo),
                     na_grosze(bilansowa),
                     roznica,
@@ -349,8 +351,8 @@ def wycen(
                     "dzien": dzien.isoformat(),
                     "waluta": waluta,
                     "kwota_waluty": str(kwota_w),
-                    "kurs": str(kurs.kurs),
-                    "tabela_nbp": kurs.tabela,
+                    "kurs": str(kurs_nbp),
+                    "tabela_nbp": tabela_nbp,
                     "roznica": str(z_groszy(roznica)),
                 },
             )

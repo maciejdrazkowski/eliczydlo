@@ -76,6 +76,7 @@ def _biala_lista(request: httpx.Request) -> httpx.Response:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -397,10 +398,12 @@ def test_blad_kolumny_3_nadrabia_nastepna_dosylka(baza_ksiegowa, ustawienia, mon
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(None,)]
 
     monkeypatch.setattr(kpir_zamkniecie, "uzupelnij_nr_ksef", oryginalny)
-    (nadrobiona,) = uslugi_ksef.dosylka_i_eksportuj(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    # Udane nadrobienie nie daje pozycji wyniku: wynik niesie tylko błędy nadrabiania, a CLI wypisuje
+    # pozycję z `nadrobienie` jako BŁĄD. Dowodem nadrobienia jest kolumna 3 niżej.
+    assert (
+        uslugi_ksef.dosylka_i_eksportuj(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test")
+        == []
     )
-    assert nadrobiona.nadrobienie and nadrobiona.blad_domkniecia is None
     assert wiersze(baza_ksiegowa, "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ?", faktura_id) == [(_NR_KSEF,)]
 
 
@@ -520,6 +523,22 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_srodowisko_offline_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Środowisko spoza test/prod to odmowa przed zapisem: poprawione środowisko tym samym tokenem zapisuje się."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    adres = f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline"
+    token = "srodowisko-zwolnienie-0001"
+
+    klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "staging"})
+
+    poprawna = klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "prod"})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [
+        ("prod",)
+    ]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wiersz sprzed migracji 0277 nie ma środowiska: strona zapisuje je i dokłada wpis do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
@@ -568,19 +587,39 @@ def test_podsumowanie_dosylki_pokazuje_pominiete_faktury():
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu), a błąd da się poprawić,
-    dopóki faktura czeka na dosyłkę. Strona zapisuje 'prod' i wpis idzie do dziennika."""
+    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu). Zmiana na 'prod' wymaga potwierdzenia:
+    bez napisu strona odmawia 400 i pokazuje stare i nowe środowisko, nic nie zapisuje. Z napisem zapis idzie
+    i wpis idzie do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+
+    bez_napisu = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+    )
+    assert bez_napisu.status_code == 400
+    assert "stare test, nowe prod" in tekst_widoczny(bez_napisu.text)
+    assert f"ZMIEN ŚRODOWISKO {numer} Z test NA prod" in tekst_widoczny(bez_napisu.text)
+    assert wiersze(
+        baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("test",)]
 
     odp = klient.post(
         f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod",
+            "potwierdzenie": f"ZMIEN ŚRODOWISKO {numer} Z test NA prod",
+        },
     )
     assert odp.status_code == 200
     assert "zapisano środowisko prod" in tekst_widoczny(odp.text)
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("prod",)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'",
+    ) == [(1,)]
 
 
 def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_sesji, ustawienia, baza_ksiegowa):

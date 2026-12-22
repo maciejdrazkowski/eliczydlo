@@ -241,8 +241,7 @@ Księga zostaje jedna, na serwerze:
   poleceń. Zapis niesie znacznik kopii, na której zapadła decyzja: serwer z nowszymi danymi odmawia,
   a okno pobiera nową kopię. Po udanym zapisie okno najpierw pobiera nową kopię, potem pokazuje wynik.
   Ten sam identyfikator polecenia serwer wykonuje najwyżej raz.
-- **Potwierdzenie przed wysyłką do urzędu.** Wystawienie faktury z wysyłką do KSeF, wysyłka JPK_V7M,
-  zamknięcie miesiąca i roku oraz ręczne rozstrzygnięcie próby KSeF serwer wykonuje tylko z jawnym
+- **Potwierdzenie przed krokiem nieodwracalnym.** Między innymi wystawienie faktury z wysyłką do KSeF, dosyłka do KSeF, wysyłka JPK_V7M i JPK_V7K, wysyłka e-mailem, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF, storna i usunięcia serwer wykonuje tylko z jawnym
   potwierdzeniem z dialogu okna; bez niego odmawia. Potwierdzenie chroni przed pomyłką w oknie, nie
   przed kimś, kto ma klucz okna: posiadacz klucza ustawia je sam.
 - **Bez sieci tylko odczyt.** Gdy serwer jest nieosiągalny, okno wstaje z ostatniej zapisanej kopii
@@ -341,6 +340,8 @@ tego nie zamyka, a ta sama klasa ryzyka dotyczy `www.googleapis.com` na liście.
 po stronie proxy, czyli zmiany poza tym wdrożeniem.
 
 ## Aktualizacja
+
+Polecenia z tej sekcji, także powrót do starszej wersji, używają zmiennej `NIP` z punktu 4. W nowej sesji ustaw ją najpierw poleceniem z końca punktu 4: `NIP="$(sed -n 's/^nip = "\([0-9]\{10\}\)"$/\1/p' /var/lib/eliczydlo/config.toml)"`. Bez niej nazwy timerów wyjdą z pustym NIP-em i `systemctl` nie znajdzie jednostek.
 
 Z wydania 0.1.0 zacznij od kopii w starym programie, zanim przestawisz checkout: `eliczydlo backup zrzut` (polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma).
 

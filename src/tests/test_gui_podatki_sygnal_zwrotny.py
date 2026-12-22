@@ -26,6 +26,8 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
@@ -33,10 +35,13 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.podatki import (
+    _POL_EDEKLARACJE_STATUS,
+    _POL_EDEKLARACJE_WYSLIJ,
+    _POL_OS_PODATKOW,
     _POL_PIT36L,
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
-    _POL_WPLATA_OKRES,
+    _POL_WPLATA_PRZEKLASYFIKUJ,
     _POL_WPLATA_USUN,
     _POL_WPLATA_ZAPISZ,
     _POL_WPLATY_LISTA,
@@ -45,6 +50,7 @@ from eliczydlo.gui.screens.podatki import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.edeklaracje import WynikWyslania
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -159,35 +165,94 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     )
 
 
-def test_zapisz_i_usun_wplate_tez_wracaja_do_zycia(ekran, okno_z_powloka, okna):
-    """Te dwa przyciski mutujące ewidencję wpłat mają ten sam kształt
-    zlecenia co cztery odczytowe wyżej — osobny test, bo wymagają
-    przygotowania (wybór rodzaju wpłaty / zaznaczony wiersz) zanim
-    kliknięcie w ogóle coś zleci."""
+def _przygotuj_zapis_wplaty(ekran):
     ekran._pokaz_ewidencje_wplat(
-        type("D", (), {"rodzaje": (("zaliczka_pit", "Zaliczka PIT"),), "pozycje": (), "okresy": ()})()
+        SimpleNamespace(rodzaje=(("zaliczka_pit", "Zaliczka PIT"),), pozycje=(), okresy=(), podsumowanie="")
     )
     ekran._pole_kwota_wplaty.setText("100,00")
-    ekran._przycisk_zapisz_wplate.click()
-    assert ekran._przycisk_zapisz_wplate.isEnabled() is False
+
+
+def _przygotuj_wybrana_wplate(ekran):
+    """Ewidencja z jedną wpłatą (id 7) i zaznaczonym wierszem: usuwanie i zmiana rodzaju
+    biorą wpłatę z zaznaczonego wiersza, bez zaznaczenia kończą się ostrzeżeniem."""
+    wplata = SimpleNamespace(
+        id=7,
+        data_wplaty="2026-08-20",
+        okres="2026-07",
+        kwota="100,00 zł",
+        rodzaj_nazwa="Zaliczka PIT",
+        uwagi="",
+        okres_obrotowy="",
+    )
+    ekran._pokaz_ewidencje_wplat(
+        SimpleNamespace(
+            rodzaje=(("zaliczka_pit", "Zaliczka PIT"),),
+            pozycje=(wplata,),
+            okresy=((1, "rok 2026"),),
+            podsumowanie="",
+        )
+    )
+    ekran._tabela_wplat.setCurrentCell(0, 0)
+
+
+def _przygotuj_os(ekran):
+    ekran._pole_rok_os.setText("2026")
+
+
+@pytest.mark.parametrize(
+    ("id_polecenia", "przycisk", "przygotuj", "pyta_o_potwierdzenie"),
+    [
+        (_POL_WPLATA_ZAPISZ, "_przycisk_zapisz_wplate", _przygotuj_zapis_wplaty, False),
+        (_POL_WPLATA_USUN, "_przycisk_usun_wplate", _przygotuj_wybrana_wplate, True),
+        (_POL_WPLATA_PRZEKLASYFIKUJ, "_przycisk_na_ryczalt", _przygotuj_wybrana_wplate, True),
+        (_POL_OS_PODATKOW, "_przycisk_os", _przygotuj_os, False),
+    ],
+)
+def test_zalegla_odpowiedz_wraca_do_zycia_dla_kazdego_przycisku_zlecenia(
+    ekran, okno_z_powloka, okna, monkeypatch, id_polecenia, przycisk, przygotuj, pyta_o_potwierdzenie
+):
+    """Każdy przycisk, który wyłącza się na czas zlecenia, wraca po przełączeniu podmiotu, także gdy odpowiedź
+    jest zaległa. Dwa przypadki (usuń wpłatę, zmiana na ryczałt) pytają najpierw o potwierdzenie, więc
+    potwierdzenie „Tak” jest tu podmienione, a komunikaty nie mogą się pojawić.
+
+    MUTACJA: usuń z `_podmiot_zmieniony` (`gui/screens/podatki.py`) linię `setEnabled(True)` dla tego przycisku:
+    czerwienieje tylko ten przypadek."""
+    if pyta_o_potwierdzenie:
+        monkeypatch.setattr(
+            QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+        )
+    przygotuj(ekran)
+    getattr(ekran, przycisk).click()
+    assert getattr(ekran, przycisk).isEnabled() is False
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
-    ekran._wynik_gotowy(_POL_WPLATA_ZAPISZ, object())
+    ekran._wynik_gotowy(id_polecenia, object())
 
     assert okna == []
-    assert ekran._przycisk_zapisz_wplate.isEnabled() is True
+    assert getattr(ekran, przycisk).isEnabled() is True
 
 
-def test_wskazanie_okresu_wplaty_wraca_do_zycia_po_odmowie(ekran):
-    """Odmowa wskazania okresu (np. numer spoza miesiąca wpłaty) idzie przez `RouterBledow` do
-    ekranu, który wysłał polecenie. Bez rejestracji `_POL_WPLATA_OKRES` błąd trafiał do
-    domyślnego odbiorcy, a przycisk „Wskaż okres” zostawał wyłączony do restartu programu.
-    MUTACJA: usuń `router.zarejestruj(_POL_WPLATA_OKRES, ...)` z `EkranPodatki.__init__`."""
-    ekran._przycisk_uzupelnij_okres.setEnabled(False)
+def test_przeklasyfikacja_na_ryczalt_wraca_do_zycia_po_odmowie(ekran):
+    """Odmowa zmiany rodzaju wpłaty na zaliczkę ryczałtu idzie przez `RouterBledow` do ekranu, który
+    wysłał polecenie. Bez rejestracji `_POL_WPLATA_PRZEKLASYFIKUJ` błąd nie miał właściciela, a przycisk
+    „Zmień na zaliczkę ryczałtu…” zostawał wyłączony do restartu programu.
+    MUTACJA: usuń `router.zarejestruj(_POL_WPLATA_PRZEKLASYFIKUJ, ...)` z `EkranPodatki.__init__`."""
+    ekran._przycisk_na_ryczalt.setEnabled(False)
 
-    ekran._watek.router_bledow.obsluz(_POL_WPLATA_OKRES, RuntimeError("odmowa okresu"))
+    ekran._watek.router_bledow.obsluz(_POL_WPLATA_PRZEKLASYFIKUJ, RuntimeError("odmowa przeklasyfikowania"))
 
-    assert ekran._przycisk_uzupelnij_okres.isEnabled() is True
+    assert ekran._przycisk_na_ryczalt.isEnabled() is True
+
+
+def test_zmiana_podmiotu_odblokowuje_przeklasyfikacje_wplaty(ekran):
+    """Przycisk przeklasyfikowania jest przyciskiem ewidencji wpłat, więc po przełączeniu podmiotu ma wrócić
+    do życia tak jak „Zapisz wpłatę” i „Usuń”, a nie zostać wyłączony po zleceniu z poprzedniego podmiotu.
+    MUTACJA: usuń linię `setEnabled(True)` tego przycisku z `_podmiot_zmieniony`."""
+    ekran._przycisk_na_ryczalt.setEnabled(False)
+
+    ekran._podmiot_zmieniony(NIP_B)
+
+    assert ekran._przycisk_na_ryczalt.isEnabled() is True
 
 
 def test_pit36l_wraca_do_zycia(ekran, okno_z_powloka, okna, monkeypatch):
@@ -258,3 +323,35 @@ def test_zapisy_wydrukow_zostaja_wylaczone_swiadomie_a_nie_przez_zapomnienie(
     assert ekran._przycisk_zapisz_pit36l.isEnabled() is False
     assert ekran._przycisk_zapisz_skladke.isEnabled() is False
     assert okna == []
+
+
+def _wynik_bramki(ref_id: str) -> WynikWyslania:
+    """Odpowiedź bramki „w toku”: numer jest, dokumentu jeszcze nie przyjęto."""
+    return WynikWyslania(
+        srodowisko="test",
+        ref_id=ref_id,
+        status=100,
+        status_opis="w toku",
+        przyjete=False,
+        odrzucone=False,
+        sciezka_upo=None,
+        odnotowano_zlozenie=False,
+        w_trakcie=True,
+    )
+
+
+def test_status_numeru_w_toku_zostaje_przy_swoim_dokumencie(ekran):
+    """Numer w toku należy do zeznania A za 2026. Ostatnia wysyłka dotyczyła innego pliku, B za 2025, więc
+    `_edeklaracje_plik` wskazuje B. Odpowiedź na status A ma zapamiętać A z okresem 2026, a nie B. Druga część
+    sprawdza, że wysyłka B zapamiętuje B.
+    MUTACJA: w `_wynik_gotowy` przekaż `self._edeklaracje_plik` także dla `_POL_EDEKLARACJE_STATUS` (zamiast
+    `self._edeklaracje_w_toku`) — test czerwienieje, bo status A zapamięta plik B."""
+    plik_a, plik_b = Path("zeznanie-2026.xml"), Path("zeznanie-2025.xml")
+    ekran._edeklaracje_w_toku = ("REF-A", plik_a, "2026")
+    ekran._edeklaracje_plik = (plik_b, "2025")
+
+    ekran._wynik_gotowy(_POL_EDEKLARACJE_STATUS, _wynik_bramki("REF-A"))
+    assert ekran._edeklaracje_w_toku == ("REF-A", plik_a, "2026")
+
+    ekran._wynik_gotowy(_POL_EDEKLARACJE_WYSLIJ, _wynik_bramki("REF-B"))
+    assert ekran._edeklaracje_w_toku == ("REF-B", plik_b, "2025")

@@ -49,7 +49,7 @@ from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
-from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -61,19 +61,70 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
-#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza: dostawy towarów z załącznika nr 15
-#: powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców (art. 99 ust. 3a pkt 4 i ust. 3e),
-#: o którym program nie ma danych. Sprawdzane przed generacją: import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`)
-#: oraz sprzedaż roku do drugiego miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`). Zdanie pokazuje ekran VAT i
+#: Zdanie o wyłączeniach z metody kwartalnej: co program sprawdza, a czego NIE. Nie sprawdza naruszenia obowiązku
+#: z art. 19a ustawy Prawo przedsiębiorców (art. 99 ust. 3a pkt 4 i ust. 3e), o którym nie ma danych.
+#: Sprawdzane przed generacją: import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`), sprzedaż roku do drugiego
+#: miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`) i próg towarów z załącznika nr 15
+#: (`uslugi.jpk._wymagaj_progu_towarow_zal15`). Zdanie pokazuje ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
 #: 2026 poz. 1263, art. 99 ust. 3a-3e, 4b, 5.
 WYKLUCZENIA_KWARTALNE = (
-    "Przed generacją program sprawdza import na zasadach art. 33a ust. 1 (art. 99 ust. 3a pkt 3, 3d i 4a) oraz "
-    "sprzedaż roku powyżej limitu do drugiego miesiąca kwartału (art. 99 ust. 5). NIE sprawdza dostaw towarów "
-    "z załącznika nr 15 powyżej 50 000 zł w miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT) ani "
-    "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 3a pkt 4 i ust. 3e), o którym program nie "
-    "ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
+    "Przed generacją program sprawdza import na zasadach art. 33a ust. 1 (art. 99 ust. 3a pkt 3, 3d i 4a), "
+    "sprzedaż roku powyżej limitu do drugiego miesiąca kwartału (art. 99 ust. 5) oraz próg 50 000 zł z dostaw "
+    "towarów z załącznika nr 15 (art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT): liczy go z pozycji oznaczonych "
+    "jako towary i odmawia też, gdy pozycje bez oznaczenia towar/usługa mogłyby go przekroczyć. NIE sprawdza "
+    "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 3a pkt 4 i ust. 3e), o którym "
+    "program nie ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
 )
+
+#: Próg z art. 99 ust. 3a pkt 2 ustawy o VAT: dostawy towarów z załącznika nr 15 bez kwoty podatku
+#: w żadnym miesiącu kwartału i 4 poprzedzających kwartałów nie mogą przekroczyć tej kwoty.
+PROG_TOWARY_ZAL15_NETTO = Decimal("50000.00")
+
+
+@dataclass(frozen=True)
+class NaruszenieProguZal15:
+    miesiac: str
+    towary: Decimal
+    nieznane: Decimal
+    #: `True`: towary oznaczone jawnie przekraczają próg. `False`: przekracza go dopiero
+    #: suma z pozycji bez rozstrzygniętego rodzaju, a program ich nie zgaduje.
+    pewne: bool
+    #: Pierwszy miesiąc kwartału, od którego rozliczenia są miesięczne, jako `RRRR-MM` (art. 99 ust. 3c).
+    od_miesiaca: str
+
+
+def pierwszy_miesiac_rozliczen_miesiecznych(miesiac: str) -> str:
+    """Art. 99 ust. 3c: przekroczenie w 1. albo 2. miesiącu kwartału zaczyna rozliczenia miesięczne od tego
+    kwartału, w 3. miesiącu od następnego. Zwraca pierwszy miesiąc tego kwartału jako `RRRR-MM`."""
+    indeks = int(miesiac[:4]) * 12 + int(miesiac[5:7]) - 1
+    if indeks % 3 == 2:
+        indeks += 1
+    poczatek = indeks - indeks % 3
+    return f"{poczatek // 12:04d}-{poczatek % 12 + 1:02d}"
+
+
+def opis_kwartalu(miesiac: str) -> str:
+    """Kwartał, w którym leży `miesiac` (`RRRR-MM`), jak w komunikacie: „2. kwartału 2026 r.”."""
+    return f"{(int(miesiac[5:7]) - 1) // 3 + 1}. kwartału {miesiac[:4]} r."
+
+
+def przekroczenie_progu_zal15(
+    sumy: Mapping[str, tuple[Decimal, Decimal]],
+) -> NaruszenieProguZal15 | None:
+    """Pierwszy miesiąc w `sumy`, którego przekroczenie zamyka kwartalną metodę, albo `None`.
+    `sumy`: miesiąc: (towary jawnie, pozycje bez rodzaju), obie kwoty netto, liczy je wołający. Wołający podaje okno
+    kwartału od 4 poprzedzających kwartałów do 2. miesiąca kwartału, którego dotyczy plik. 3. miesiąc tego kwartału
+    w oknie nie leży: przekroczenie w nim nie blokuje jego deklaracji kwartalnej, tylko następny kwartał (art. 99 ust. 3c
+    pkt 2 ustawy o VAT). 3. miesiąc kwartału poprzedzającego wchodzi do okna, bo przekroczenie w nim zamyka kwartał wołającego."""
+    for miesiac in sorted(sumy):
+        towary, nieznane = sumy[miesiac]
+        od = pierwszy_miesiac_rozliczen_miesiecznych(miesiac)
+        if towary > PROG_TOWARY_ZAL15_NETTO:
+            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=True, od_miesiaca=od)
+        if nieznane > 0 and towary + nieznane > PROG_TOWARY_ZAL15_NETTO:
+            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=False, od_miesiaca=od)
+    return None
 
 
 def ostrzezenie_kwartalne(
@@ -98,22 +149,19 @@ def ostrzezenie_kwartalne(
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
     dzien = max(pierwszy, od_dzialalnosci)
-    try:
-        profil = podatki_profil.obowiazujacy(conn, dzien)
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_profilu":
-            raise
+    kartoteka = kartoteka_vat.na_dzien(conn, dzien)
+    if kartoteka is None:
         return (
-            f"UWAGA: żaden profil podatkowy nie obejmuje dnia {dzien.isoformat()}, "
+            f"UWAGA: żadna kartoteka VAT nie obejmuje dnia {dzien.isoformat()}, "
             "więc program nie może sprawdzić, czy 12 miesięcy od rejestracji jako "
             "czynny podatnik VAT minęło (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. "
             "Dz.U. 2026 poz. 1263). Uzupełnij profil albo sprawdź datę rejestracji "
             "w CEIDG lub w urzędzie skarbowym."
         )
-    if profil.status_vat != "czynny":
+    if kartoteka.status_vat != "czynny":
         return (
-            f"UWAGA: profil obejmujący dzień {dzien.isoformat()} nie ma statusu "
-            f"czynnego podatnika VAT (status: {profil.status_vat}). Program nie wie, od "
+            f"UWAGA: kartoteka VAT obejmująca dzień {dzien.isoformat()} nie ma statusu "
+            f"czynnego podatnika VAT (status: {kartoteka.status_vat}). Program nie wie, od "
             "kiedy podatnik jest czynny, więc nie może sprawdzić, czy 12 miesięcy od "
             "rejestracji (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) "
             "minęło. Sprawdź datę rejestracji w CEIDG albo w urzędzie skarbowym."
@@ -123,11 +171,11 @@ def ostrzezenie_kwartalne(
     # 12 miesięcy po miesiącu początku wiersza profilu. Porównanie dzienne byłoby
     # błędne: rejestracja 15.10.2025 nie jest "przed" 1.10.2025 z punktu widzenia miesiąca.
     przed_12 = date(rok - 1, pierwszy_miesiac_kwartalu, 1)
-    if profil.obowiazuje_od.replace(day=1) <= przed_12:
+    if kartoteka.obowiazuje_od.replace(day=1) <= przed_12:
         return ""
     return (
-        f"UWAGA: wiersz profilu czynnego obejmujący dzień {dzien.isoformat()} zaczyna się "
-        f"{profil.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
+        f"UWAGA: wiersz kartoteki czynnego podatnika obejmujący dzień {dzien.isoformat()} zaczyna się "
+        f"{kartoteka.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
         f"dniem kwartału ({pierwszy.isoformat()}). Profil to deklaracja podatnika, a nowy "
         "wiersz profilu powstaje też przy zmianie profilu (np. urzędu), więc to może "
         "nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "

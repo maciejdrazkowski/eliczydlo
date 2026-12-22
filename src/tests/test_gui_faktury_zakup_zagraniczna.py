@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -307,6 +307,7 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
         "odliczenie": "brak",
         "rodzaj_zmiany": None,
         "vat_zaksiegowany": None,
+        "proporcja_szacunkowa": None,
     }
 
 
@@ -344,6 +345,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
         "odliczenie": "pelne",
         "rodzaj_zmiany": "poprawa_bledu",
         "vat_zaksiegowany": "178,43",
+        "proporcja_szacunkowa": None,
     }
 
 
@@ -374,6 +376,8 @@ def test_dialog_zakupu_zagranicznego_niesie_adres_dostawcy_albo_brak(qtbot, wate
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._adres.setText("")
     assert dialog.parametry()["adres_dostawcy"] is None
     dialog._adres.setText("  Ermou 10, 10563 Athens  ")
     assert dialog.parametry()["adres_dostawcy"] == "Ermou 10, 10563 Athens"
@@ -649,6 +653,9 @@ def test_przycisk_magazynu_call_off_zapisuje_wysylke(
         self._data_wysylki.setText("2027-01-10")
         self._data_wprowadzenia.setText("2027-01-10")
         self._wartosc.setText("15000,00")
+        self._adres_magazynu.setText("Lager 4, 20-001 Lublin")
+        self._opis.setText("Części zamienne")
+        self._ilosc.setText("120 sztuk")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_ksef_modul.CallOffDialog, "exec", _exec)
@@ -725,3 +732,15 @@ def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(
     z_znacznikiem.accept()
     assert z_znacznikiem.result() == QDialog.DialogCode.Accepted
     assert komunikaty == []
+
+
+def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek_gotowy):
+    """Opis okna mówi, że podatek liczy się stawką wybraną w formularzu (23, 8 albo 5 %), a nie zapowiada stałej
+    23 %. Stawki nie wolno podać za właściciela: import usług i dostawa towaru z art. 17 wymagają wyboru."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    opis = " ".join(etykieta.text() for etykieta in dialog.findChildren(QLabel) if "Import usług" in etykieta.text())
+
+    assert "stawką wybraną niżej" in opis
+    assert "23" not in opis

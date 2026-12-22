@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import pytest
 
+from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
@@ -112,6 +114,35 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
     assert "KpirError" not in ponowne.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
 
+
+@pokrywa_mutacje("domknij_miesiac")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_domkniecia_bez_okresu_zwalnia_token_i_ten_sam_formularz_sie_domyka(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
+):
+    # Spółka bez otwartego okresu obrotowego: domknięcie odmawia przed zapisem i zwalnia token. Ten sam formularz
+    # (ten sam miesiąc, ta sama fraza, ten sam token) ma się domknąć po otwarciu okresu, a nie oddać zapamiętaną odmowę.
+    przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
+
+    odmowa = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
+
+    assert odmowa.status_code == 200
+    assert "Nie można zamknąć miesiąca" in odmowa.text and "RozliczenieError" not in odmowa.text
+    assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "ksiegi", "okres", "otworz", "--nazwa", "2026", "--od", "2026-01-01", "--do", "2026-12-31"
+    )
+    uruchom_cli(podmiot_web, capsys, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-01-01")
+    assert kod == 0, wyjscie
+
+    poprawione = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
+
+    assert poprawione.status_code == 200
+    assert "To NIE jest pieczęć" in tekst_strony(poprawione)
+    assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed + 1
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
+
 @pokrywa_mutacje("domknij_miesiac")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_miesiaca_ksiegi_handlowe_zostawia_wpis_w_dzienniku(
@@ -157,6 +188,28 @@ def test_zly_okres_albo_token_zamkniecia_to_400(klient, csrf_sesji):
     assert _zamknij(klient, csrf_sesji, "ZAMKNIJ x", okres="x").status_code == 400
     assert _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token="krotki").status_code == 400
     assert klient.post("/zamkniecie/zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN}).status_code == 400
+
+def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_nieodwracalnosci(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Furtka w torze KPiR zamyka miesiąc nieodwracalnie: strona nazywa ją „Zamknij mimo ostrzeżeń” i przed
+    przyciskiem podaje to samo ostrzeżenie co zwykłe zamknięcie. Podsumowanie z furtką jest prawdziwym odczytem
+    z podmienionymi polami blokad, bo miesiąc z duplikatem dokumentu buduje się w osobnym teście.
+
+    MUTACJA-DOWOD: szablon z jednym napisem „Domknij mimo ostrzeżeń” i bez zdania o nieodwracalności czerwieni asercje."""
+    prawdziwe = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    obchodzalny = SimpleNamespace(opis="Dwa dokumenty z tym samym numerem.")
+    podmienione = replace(
+        prawdziwe,
+        mozna_zamknac=False,
+        powod_odmowy="Ostrzeżenie: duplikat dokumentu.",
+        furtka=True,
+        problemy_obchodzalne=(obchodzalny,),
+    )
+    monkeypatch.setattr(polecenia, "pobierz_podsumowanie_zamkniecia", lambda *a, **k: podmienione)
+    tekst = tekst_strony(klient.get(f"/zamkniecie?okres={OKRES}"))
+    assert "Zamknij mimo ostrzeżeń" in tekst
+    assert "Domknij mimo ostrzeżeń" not in tekst
+    assert f"Zamknięcie miesiąca {OKRES} jest NIEODWRACALNE." in tekst
+
 
 def test_pobranie_artefaktu_oddaje_plik_z_adaptera_a_nie_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)

@@ -72,6 +72,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
@@ -114,9 +115,13 @@ _POL_OKRESY = "zamkniecia_okresy"
 _POL_OTWORZ_OKRES = "zamkniecia_otworz_okres"
 _POL_ZAMKNIJ_OKRES = "zamkniecia_zamknij_okres"
 _POL_ROZLICZ_WYNIK = "zamkniecia_rozlicz_wynik"
+_POL_POPRAW_OKRES = "zamkniecia_popraw_okres"
+_POL_USUN_OKRES = "zamkniecia_usun_okres"
 _POL_WYCEN_ZOBOWIAZANIA = "zamkniecia_wycen_zobowiazania"
 _POL_WYCENY = "zamkniecia_wyceny"
 _POL_COFNIJ_WYCENE = "zamkniecia_cofnij_wycene"
+#: Odczyty danych ekranu zamknięć (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
+_ODCZYTY_ZAMKNIEC = frozenset({_POL_GOTOWOSC_ROKU, _POL_OKRESY, _POL_REMANENT_POCZATKOWY, _POL_REMANENT_KONCOWY, _POL_WYCENY})
 
 _NAPIS_BRAK_OKRESU = "— wybierz okres —"
 _KONTA_PODZIALU_WYNIKU = (("820 Rozliczenie wyniku finansowego", "820"), ("801 Kapitał zapasowy", "801"))
@@ -814,6 +819,11 @@ class EkranZamkniecia(QWidget):
 
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i odśwież ekran, a dane zamknięcia wrócą z serwera.",
+            parent=self,
+        )
+        uklad.addWidget(self._banner_polaczenia)
         # Miesiąc i rok to KPiR (`kpir.model`, `kpir.zamkniecie_roku`). Spółka z o.o. ich nie ma: bez
         # chowania tych sekcji przycisk remanentu świeci, a odmowa `wymagaj_ksiege_podatkowej` przychodzi
         # dopiero po wpisaniu spisu i potwierdzeniu. Predykat ten sam co sekcja okresu obrotowego.
@@ -857,6 +867,8 @@ class EkranZamkniecia(QWidget):
         router.zarejestruj(_POL_OTWORZ_OKRES, self._blad)
         router.zarejestruj(_POL_ZAMKNIJ_OKRES, self._blad)
         router.zarejestruj(_POL_ROZLICZ_WYNIK, self._blad)
+        router.zarejestruj(_POL_POPRAW_OKRES, self._blad)
+        router.zarejestruj(_POL_USUN_OKRES, self._blad)
         router.zarejestruj(_POL_WYCEN_ZOBOWIAZANIA, self._blad)
         router.zarejestruj(_POL_COFNIJ_WYCENE, self._blad)
         router.zarejestruj(_POL_WYCENY, self._blad)
@@ -912,6 +924,7 @@ class EkranZamkniecia(QWidget):
         self._selektor_miesiaca.blockSignals(False)
         self._combo_okres.clear()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._wyczysc_pola_okresu()
         self._ustaw_stan_przyciskow()
 
     # --- routing wyników ---
@@ -919,6 +932,8 @@ class EkranZamkniecia(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Odpowiedź serwera znaczy, że połączenie wróciło: baner o braku połączenia znika.
+        self._banner_polaczenia.hide()
         if id_polecenia == _POL_MIESIACE_ROKU:
             self._pokaz_miesiace(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_STAN_MIESIACA:
@@ -956,6 +971,15 @@ class EkranZamkniecia(QWidget):
         elif id_polecenia == _POL_ROZLICZ_WYNIK:
             self._ustaw_zajety(False)
             self._pokaz_rozliczenie_wyniku(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_POPRAW_OKRES:
+            self._ustaw_zajety(False)
+            self._pokaz_poprawe_okresu()
+            self._wyczysc_pola_okresu()
+            self.odswiez()
+        elif id_polecenia == _POL_USUN_OKRES:
+            self._ustaw_zajety(False)
+            self._pokaz_usuniecie_okresu()
             self.odswiez()
         elif id_polecenia == _POL_WYCEN_ZOBOWIAZANIA:
             self._ustaw_zajety(False)
@@ -1134,6 +1158,9 @@ class EkranZamkniecia(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        # Odczyt danych zamknięcia bez połączenia to baner, nie okno błędu. Zapisy zostają oknem.
+        if id_polecenia in _ODCZYTY_ZAMKNIEC and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---
@@ -1309,6 +1336,9 @@ class EkranZamkniecia(QWidget):
 
         self._combo_okres = QComboBox()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._combo_okres.currentIndexChanged.connect(self._wypelnij_z_okresu)
+        # Dane wybranego okresu do wypełnienia poprawy; klucz to identyfikator okresu z listy.
+        self._wiersze_okresow: dict[int, WierszOkresuObrotowego] = {}
         self._przycisk_wycen = QPushButton("Wyceń zobowiązania walutowe…")
         self._przycisk_wycen.clicked.connect(self._wycen_zobowiazania)
         self._przycisk_cofnij_wycene = QPushButton("Cofnij wycenę…")
@@ -1324,13 +1354,23 @@ class EkranZamkniecia(QWidget):
         pasek_zamkniecia.addWidget(self._przycisk_zamknij_okres)
 
         self._pole_nazwa_okresu = QLineEdit()
-        self._pole_nazwa_okresu.setMaxLength(40)
         self._pole_od = PoleDatyBezWartosciPoczatkowej()
         self._pole_do = PoleDatyBezWartosciPoczatkowej()
         self._pole_podstawa_okresu = QLineEdit()
         self._pole_podstawa_okresu.setPlaceholderText("podstawa, gdy okres > 12 miesięcy")
+        self._combo_podstawa_zamkniecia = QComboBox()
+        self._combo_podstawa_zamkniecia.addItem("— brak —", None)
+        for kod, opis in polecenia.PODSTAWY_ZAMKNIECIA_OKRESU.items():
+            self._combo_podstawa_zamkniecia.addItem(opis, kod)
+        self._combo_podstawa_zamkniecia.setToolTip(
+            "Koniec w połowie miesiąca wymaga przyczyny zamknięcia ksiąg (art. 12 ust. 2 pkt 2–6 UoR). "
+            "Bez niej okres kończy się ostatniego dnia miesiąca."
+        )
         self._pole_pierwszy_po_zmianie = QCheckBox("pierwszy po zmianie roku obrotowego (do 23 miesięcy)")
         self._pole_poczatek_roku = PoleDatyBezWartosciPoczatkowej()
+        self._przycisk_wyczysc_poczatek = QPushButton("Wyczyść")
+        self._przycisk_wyczysc_poczatek.setToolTip("Bez początku roku obrotowego okres zaczyna się 1 stycznia.")
+        self._przycisk_wyczysc_poczatek.clicked.connect(self._wyczysc_poczatek_roku)
         self._przycisk_otworz_okres = QPushButton("Otwórz okres")
         self._przycisk_otworz_okres.clicked.connect(self._otworz_okres)
         pasek_otwarcia = QHBoxLayout()
@@ -1342,11 +1382,29 @@ class EkranZamkniecia(QWidget):
         pasek_otwarcia.addWidget(self._pole_do)
         pasek_otwarcia.addWidget(QLabel("Podstawa:"))
         pasek_otwarcia.addWidget(self._pole_podstawa_okresu)
+        pasek_otwarcia.addWidget(QLabel("Podstawa zamknięcia ksiąg:"))
+        pasek_otwarcia.addWidget(self._combo_podstawa_zamkniecia)
         pasek_otwarcia.addWidget(self._pole_pierwszy_po_zmianie)
         pasek_otwarcia.addWidget(QLabel("Początek roku obrotowego:"))
         pasek_otwarcia.addWidget(self._pole_poczatek_roku)
+        pasek_otwarcia.addWidget(self._przycisk_wyczysc_poczatek)
         pasek_otwarcia.addStretch()
         pasek_otwarcia.addWidget(self._przycisk_otworz_okres)
+
+        self._przycisk_popraw_okres = QPushButton("Popraw wybrany okres")
+        self._przycisk_popraw_okres.clicked.connect(self._popraw_okres)
+        self._przycisk_usun_okres = QPushButton("Usuń wybrany okres…")
+        self._przycisk_usun_okres.clicked.connect(self._usun_okres)
+        pasek_poprawy = QHBoxLayout()
+        pasek_poprawy.addWidget(
+            QLabel(
+                "Wybór okresu na liście wypełnia pola Otwórz okres jego danymi; poprawa zapisuje to, co w polach. "
+                "Pusty początek roku obrotowego to 1 stycznia."
+            )
+        )
+        pasek_poprawy.addStretch()
+        pasek_poprawy.addWidget(self._przycisk_popraw_okres)
+        pasek_poprawy.addWidget(self._przycisk_usun_okres)
 
         self._pole_data_uchwaly = PoleDatyBezWartosciPoczatkowej()
         self._combo_konto = QComboBox()
@@ -1372,6 +1430,7 @@ class EkranZamkniecia(QWidget):
         uklad.addWidget(naglowek)
         uklad.addLayout(pasek_zamkniecia)
         uklad.addLayout(pasek_otwarcia)
+        uklad.addLayout(pasek_poprawy)
         uklad.addLayout(pasek_wyniku)
 
         # Wyceny okresu: wiersz wskazuje wycenę do cofnięcia, numeru nie trzeba znać z konsoli.
@@ -1389,16 +1448,68 @@ class EkranZamkniecia(QWidget):
         return sekcja
 
     def _pokaz_okresy(self, okresy: tuple[WierszOkresuObrotowego, ...]) -> None:
+        # Odświeżona lista wraca na „— wybierz okres —” bez sygnału, więc sama nie czyści pól: robi to tutaj.
+        byl_wybrany = isinstance(self._combo_okres.currentData(), int)
         self._combo_okres.blockSignals(True)
         self._combo_okres.clear()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._wiersze_okresow = {okres.okres_id: okres for okres in okresy}
         for okres in okresy:
             self._combo_okres.addItem(okres.etykieta, okres.okres_id)
         self._combo_okres.blockSignals(False)
+        if byl_wybrany:
+            self._wyczysc_pola_okresu()
+
+    def _wypelnij_z_okresu(self, _indeks: int) -> None:
+        """Wybór okresu z listy kopiuje jego nazwę, daty, podstawę zamknięcia i pola roku obrotowego do pól poprawy.
+        Pole Podstawa (tekst) jest czyszczone, bo lista okresów nie niesie jej wartości. Wybór „— wybierz okres —”
+        czyści wszystkie pola okresu, bo nie ma już okresu, do którego należały."""
+        self._wyczysc_pola_okresu()
+        identyfikator = self._combo_okres.currentData()
+        okres = self._wiersze_okresow.get(identyfikator) if isinstance(identyfikator, int) else None
+        if okres is None:
+            return
+        self._pole_nazwa_okresu.setText(okres.nazwa)
+        self._pole_od.setDate(QDate(okres.data_od.year, okres.data_od.month, okres.data_od.day))
+        self._pole_do.setDate(QDate(okres.data_do.year, okres.data_do.month, okres.data_do.day))
+        self._pole_pierwszy_po_zmianie.setChecked(okres.pierwszy_po_zmianie_roku)
+        self._combo_podstawa_zamkniecia.setCurrentIndex(
+            0 if okres.podstawa_zamkniecia is None else self._combo_podstawa_zamkniecia.findData(okres.podstawa_zamkniecia)
+        )
+        if okres.poczatek_roku_obrotowego is None:
+            self._pole_poczatek_roku.wyczysc_wybor()
+        else:
+            poczatek = okres.poczatek_roku_obrotowego
+            self._pole_poczatek_roku.setDate(QDate(poczatek.year, poczatek.month, poczatek.day))
+
+    def _wyczysc_pola_okresu(self) -> None:
+        """Jedno miejsce, które czyści pola okresu obrotowego: nazwę, daty, Podstawę (tekst), podstawę zamknięcia ksiąg,
+        flagę i początek roku. Wołane przy zmianie podmiotu, po udanej poprawie i gdy lista wraca na „— wybierz okres —”,
+        żeby dane jednej spółki nie zostały w polach drugiej."""
+        self._pole_nazwa_okresu.clear()
+        self._pole_od.wyczysc_wybor()
+        self._pole_do.wyczysc_wybor()
+        self._pole_podstawa_okresu.clear()
+        self._combo_podstawa_zamkniecia.setCurrentIndex(0)
+        self._pole_pierwszy_po_zmianie.setChecked(False)
+        self._pole_poczatek_roku.wyczysc_wybor()
+
+    def _wyczysc_poczatek_roku(self) -> None:
+        self._pole_poczatek_roku.wyczysc_wybor()
 
     def _pokaz_otwarcie_okresu(self, okres_id: int) -> None:
         QMessageBox.information(
             self, "Okres otwarty", f"Okres obrotowy otwarty (identyfikator {okres_id})."
+        )
+
+    def _pokaz_poprawe_okresu(self) -> None:
+        QMessageBox.information(
+            self, "Okres poprawiony", "Okres obrotowy poprawiony. Stan przed i po jest w dzienniku zdarzeń."
+        )
+
+    def _pokaz_usuniecie_okresu(self) -> None:
+        QMessageBox.information(
+            self, "Okres usunięty", "Okres obrotowy usunięty. Stan przed usunięciem jest w dzienniku zdarzeń."
         )
 
     def _pokaz_pieczec_okresu(self, wynik: WynikZamknieciaOkresu) -> None:
@@ -1431,7 +1542,7 @@ class EkranZamkniecia(QWidget):
             "Otwórz okres",
             f"Okres „{nazwa}” obejmuje od {data_od.isoformat()} do {data_do.isoformat()}, "
             f"czyli {miesiace} miesięcy.\n\n"
-            "Okresu obrotowego nie da się potem usunąć ani poprawić. Otworzyć?",
+            "Okres bez dekretów i powiązań można potem poprawić albo usunąć; z dekretami nie. Otworzyć?",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
@@ -1446,7 +1557,61 @@ class EkranZamkniecia(QWidget):
             podstawa=self._pole_podstawa_okresu.text().strip() or None,
             pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
             poczatek_roku_obrotowego=self._pole_poczatek_roku.wartosc(),
+            podstawa_zamkniecia=self._combo_podstawa_zamkniecia.currentData(),
             opis=f"Otwarcie okresu {nazwa}.",
+        )
+
+    def _popraw_okres(self) -> None:
+        okres_id = self._combo_okres.currentData()
+        nazwa = self._pole_nazwa_okresu.text().strip()
+        data_od = self._pole_od.wartosc()
+        data_do = self._pole_do.wartosc()
+        if okres_id is None or not nazwa or data_od is None or data_do is None:
+            QMessageBox.warning(
+                self, "Popraw okres", "Wybierz okres z listy, a w polach Otwórz okres podaj jego nazwę i obie daty."
+            )
+            return
+        # Pola wypełnione z okresu są pełnym wyborem: zdjęta flaga, wyczyszczony początek i „brak” podstawy zamknięcia idą jako zmiana.
+        poczatek = self._pole_poczatek_roku.wartosc()
+        podstawa_zamkniecia = self._combo_podstawa_zamkniecia.currentData()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW_OKRES,
+            polecenia.popraw_okres_obrotowy,
+            okres_id,
+            nazwa,
+            data_od,
+            data_do,
+            podstawa=self._pole_podstawa_okresu.text().strip() or None,
+            pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
+            poczatek_roku_obrotowego=poczatek,
+            bez_poczatku_roku_obrotowego=poczatek is None,
+            podstawa_zamkniecia=podstawa_zamkniecia,
+            bez_podstawy_zamkniecia=podstawa_zamkniecia is None,
+            opis=f"Poprawa okresu {okres_id}.",
+        )
+
+    def _usun_okres(self) -> None:
+        okres_id = self._combo_okres.currentData()
+        if okres_id is None:
+            QMessageBox.warning(self, "Usuń okres", "Wybierz okres obrotowy z listy.")
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usuń okres",
+            f"Okres „{self._combo_okres.currentText()}” zostanie usunięty. Stan przed usunięciem zostanie "
+            "w dzienniku zdarzeń. Okres z dekretami albo zamknięty nie zostanie usunięty.\n\nUsunąć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_OKRES,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_okres_obrotowy),
+            okres_id,
+            opis=f"Usunięcie okresu {okres_id}.",
         )
 
     def _zamknij_okres(self) -> None:

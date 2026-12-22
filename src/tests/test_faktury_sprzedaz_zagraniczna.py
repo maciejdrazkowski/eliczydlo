@@ -98,6 +98,7 @@ def _faktura(
     # Przy np I wskazanie, kto rozlicza podatek, jest obowiązkowe; test podaje je jawnie.
     np_i = any(p.stawka_vat == "np I" for p in pozycje)
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=data,
         data_sprzedazy=data if data_sprzedazy is None else data_sprzedazy,
@@ -153,6 +154,10 @@ def test_pdf_faktury_wdt_w_eur_powstaje_z_numerem_vat_ue(tmp_path):
     assert tresc[:5] == b"%PDF-"
     assert tresc.rstrip().endswith(b"%%EOF")
     assert sciezka.stat().st_size > 1000
+    # Nabywca z UE ma na PDF etykietę „NR VAT UE” i numer z prefiksem kraju (jak KodUE + NrVatUE).
+    # Sam numer bez prefiksu albo etykieta „NIP” to błąd, który ten test ma złapać.
+    assert b"NR VAT UE" in _tresc_pdf(sciezka)
+    assert b"DE123456789" in _tresc_pdf(sciezka)
 
 
 def test_kurs_nbp_odrzuca_pln_i_zly_numer_tabeli():
@@ -313,7 +318,7 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         data_publikacji_pit="2026-08-24",
     )
     domyslne.update(nadpisania)
-    return PolaFaktury(**domyslne)
+    return PolaFaktury(jst="nie", gv="nie", **domyslne)
 
 
 def _pozycje_wdt() -> tuple[PozycjaFaktury, ...]:

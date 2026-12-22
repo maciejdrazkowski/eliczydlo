@@ -494,6 +494,9 @@ class EkranRemanenty(QWidget):
         oba czytałyby się jako odpowiedź na TO pytanie."""
         self._dane = None
         self._tabela.setRowCount(0)
+        # Lista remanentów miesięcznych z poprzedniego odczytu nie może czekać na odpowiedź: wybór
+        # wycofania wskazywałby remanent, którego ten rok już nie pokazuje.
+        self._wybor_miesieczny.clear()
         self._wyczysc_panel()
         self._kafel_poczatkowy.setText(_tekst_kafla("", 0))
         self._kafel_koncowy.setText(_tekst_kafla("", 0))
@@ -679,6 +682,7 @@ class EkranRemanenty(QWidget):
             self._kafel_poczatkowy.setText(_tekst_kafla("", 0))
             self._kafel_koncowy.setText(_tekst_kafla("", 0))
             self._etykieta_blokad.setText("")
+            self._wybor_miesieczny.clear()
             self._komunikat.setText("Nie udało się wczytać remanentów.")
             # Bitmapa jest zarezerwowana dla czterech sytuacji
             # (`gui/zasoby.py`) — błąd odczytu lokalnej bazy nie

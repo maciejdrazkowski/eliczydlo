@@ -1075,13 +1075,14 @@ def test_dialog_forma_status_i_jpk_startuja_bez_wyboru(qtbot):
 
 def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     """OK przy pustych formie, statusie VAT i JPK to odmowa „Uzupełnij” z nazwami tych trzech pól, bez zapisu.
-    Urząd i adres są wypełnione, więc komunikat nie wymienia nic więcej.
+    Urząd, adres i data „Obowiązuje od” są wypełnione, więc komunikat nie wymienia nic więcej.
 
     MUTACJA-DOWOD: bez `setCurrentIndex(-1)` dialog przechodzi z domyślnymi wartościami, nie ma ostrzeżenia."""
     dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
     qtbot.addWidget(dialog)
     dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
     dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    dialog._obowiazuje_od.setText("2026-01-01")
     ostrzezenia: list[str] = []
     monkeypatch.setattr(
         QMessageBox,
@@ -1091,6 +1092,37 @@ def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     dialog._sprobuj_zaakceptowac()
     assert ostrzezenia == ["Uzupełnij: forma opodatkowania, status VAT, częstotliwość JPK."]
     assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_dialog_bez_daty_obowiazuje_od_odmawia_i_zostaje_otwarty(qtbot, monkeypatch):
+    """Nowy profil i zaplanowana zmiana wymagają daty „Obowiązuje od”. Bez niej OK zostawia dialog otwarty
+    z wpisanymi polami; wcześniej dialog się zamykał, a dopiero usługa odmawiała i pola przepadały.
+
+    MUTACJA-DOWÓD: usunięcie warunku na `_obowiazuje_od` przepuszcza pustą datę: brak ostrzeżenia, asercja czerwieni się."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._forma.setCurrentIndex(dialog._forma.findData("liniowy"))
+    dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("czynny"))
+    dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("miesieczna"))
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Uzupełnij: obowiązuje od."]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.forma_opodatkowania() == "liniowy"
+
+    dialog._obowiazuje_od.setText("2026-01-01")
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
 
 
 def test_zawieszenie_z_ekranu_przekazuje_urlopy_pracownikow(qtbot, watek_gotowy, monkeypatch):
@@ -1334,6 +1366,59 @@ def test_korekta_zwolnionego_z_brakiem_wylaczen_pokazuje_brak(qtbot, watek_gotow
     assert dialog.wylaczenia_art113() == ()
 
 
+@pytest.mark.parametrize(("wyczysc", "oczekiwany"), [(False, "1234567890"), (True, None)])
+def test_zaplanowana_zmiana_z_okna_przejmuje_nip_a_zaznaczenie_go_czysci(
+    qtbot, watek_gotowy, monkeypatch, wyczysc, oczekiwany
+):
+    """Puste pole NIP w oknie zmiany przejmuje NIP z zastępowanego profilu, a zaznaczenie „Wyczyść NIP urzędu”
+    zakłada nowy profil bez niego. Poprzedni profil zachowuje swój NIP."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy testowy",
+        adres_urzedu="ul. Testowa 1",
+        nip_urzedu="1234567890",
+    )
+    conn.close()
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    def zatwierdz(dialog) -> QDialog.DialogCode:
+        # Prawdziwe zaznaczenie w oknie zmiany, a nie podmieniony getter.
+        dialog._wyczysc_nip.setChecked(wyczysc)
+        return QDialog.DialogCode.Accepted
+
+    _monkeypatch_dialog(
+        monkeypatch,
+        wynik=QDialog.DialogCode.Accepted,
+        obowiazuje_od_tekst="2027-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=None,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy testowy",
+        adres_urzedu="ul. Testowa 1",
+        nip_urzedu=None,
+    )
+    monkeypatch.setattr(_ProfilDialog, "exec", zatwierdz)
+
+    ekran._zaplanuj_zmiane()
+    qtbot.waitUntil(lambda: ekran._tabela_profili.rowCount() == 2, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    wiersze = conn.execute("SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od").fetchall()
+    conn.close()
+    assert [tuple(w) for w in wiersze] == [("2026-01-01", "1234567890"), ("2027-01-01", oczekiwany)]
+
+
 def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem(qtbot, watek_gotowy):
     """Korekta pokazuje zapisaną metodę kasową (przed poprawką pola nie było w korekcie),
     a wyczyszczenie NIP to osobne zaznaczenie, nie pusty tekst. Puste pole NIP zostawia zapisany NIP."""
@@ -1361,3 +1446,63 @@ def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem
     assert dialog.wyczysc_nip() is False
     dialog._wyczysc_nip.setChecked(True)
     assert dialog.wyczysc_nip() is True
+
+
+def test_korekta_pokazuje_podstawe_przejscia_bez_wyboru(qtbot, watek_gotowy):
+    """Korekta ma pole „Podstawa przejścia” (przed poprawką go nie było). Bez wyboru to „nie podano”, czyli `None`,
+    który idzie do usługi jako brak podstawy."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
+
+    dialog = _ProfilDialog("Popraw profil", None, podatki_urzedy.WYKAZ, korekta=profil)
+    qtbot.addWidget(dialog)
+    assert dialog._podstawa_przejscia.isVisibleTo(dialog)
+    assert dialog.podstawa_przejscia() is None
+
+
+def test_korekta_z_okna_przekazuje_podstawe_przejscia_do_powrotu(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Powrót z kwartalnych na miesięczne przed 4 kwartałami odmawia bez podstawy. Korekta z okna z podstawą progu
+    załącznika nr 15 przechodzi, bo pole idzie do `popraw_profil_podatkowy` tak samo jak w CLI."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_2025 = _zapisz_profil_wprost(
+        conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    id_2026 = _zapisz_profil_wprost(
+        conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    conn.close()
+
+    def wybierz_podstawe_i_zatwierdz(self):
+        self._podstawa_przejscia.setCurrentIndex(self._podstawa_przejscia.findData("prog_zal15"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_ProfilDialog, "exec", wybierz_podstawe_i_zatwierdz)
+    monkeypatch.setattr(_ProfilDialog, "czestotliwosc_jpk", lambda self: "miesieczna")
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    wiersz_2026 = next(
+        r for r in range(ekran._tabela_profili.rowCount()) if ekran._tabela_profili.item(r, 1).text() == "2026-01-01"
+    )
+    ekran._tabela_profili.selectRow(wiersz_2026)
+    assert ekran._przycisk_popraw.isEnabled()
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_POPRAW, _POL_DANE):
+        ekran._przycisk_popraw.click()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze_profili = conn.execute(
+            "SELECT id, obowiazuje_od, czestotliwosc_jpk FROM profil_podatkowy ORDER BY obowiazuje_od"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze_profili] == [
+        (id_2025, "2025-07-01", "kwartalna"),
+        (id_2026, "2026-01-01", "miesieczna"),
+    ]

@@ -262,14 +262,19 @@ def test_zalacznik_roczny_z_laptopa_idzie_jako_bajty_bez_sciezki_laptopa(qtbot, 
     zalacznik.write_bytes(PDF + b" umowa")
 
     rodzaj, wynik = _wyslij(
-        okno, qtbot, "z1", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(zalacznik, ROK)
+        okno, qtbot, "z1", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(zalacznik), ROK, f"{ROK}-03-15"
     )
 
     assert rodzaj == "wynik", wynik
     ostatnie = okno.lacze.wywolania[-1]
     assert ostatnie[1] == "zarejestruj_zalacznik_roczny_z_bajtow"
     assert ostatnie[2] == ()
-    assert ostatnie[3] == {"rok": ROK, "nazwa": "umowa.pdf", "zawartosc": PDF + b" umowa"}
+    assert ostatnie[3] == {
+        "rok": ROK,
+        "data_dokumentu": f"{ROK}-03-15",
+        "nazwa": "umowa.pdf",
+        "zawartosc": PDF + b" umowa",
+    }
     _nie_ma_sciezki_laptopa(okno, laptop)
     zapisane = list((okno.tmp / "biezace" / str(ROK) / "zalaczniki-roczne").glob("*-umowa.pdf"))
     assert len(zapisane) == 1
@@ -413,7 +418,7 @@ def test_zalacznik_roczny_ze_zwykla_sciezka_jest_odmowa_przed_polaczeniem(qtbot,
 
 def test_brak_pliku_na_laptopie_jest_odmowa_przed_polaczeniem(qtbot, okno, laptop):
     rodzaj, blad = _wyslij(
-        okno, qtbot, "z3", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(laptop / "brak.pdf", ROK)
+        okno, qtbot, "z3", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(laptop / "brak.pdf")
     )
 
     assert rodzaj == "blad" and isinstance(blad, OknoError)
@@ -551,6 +556,28 @@ def test_zrzut_do_wyslania_jest_podany_nazwa_a_serwer_dokłada_katalog(qtbot, ok
 
 
 # --- argumenty dokładane przez serwer -------------------------------------------
+
+
+def test_wydruk_daniny_zdalny_podaje_nazwe_i_pobiera_plik(qtbot, okno, otwarte, zapadka_okien_bledu):
+    """Wydruk daniny z okna zdalnego: komunikat podaje nazwę pliku „na serwerze”, bez ścieżki serwera,
+    a przycisk obok pobiera plik z serwera i otwiera go programem systemu."""
+    from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
+
+    wydruk = _plik_serwera(okno, "2026", "deklaracje", "2026-danina-solidarnosciowa.md", tresc=b"# Danina")
+    ekran = EkranPit11Danina(okno.cfg, okno.watek)
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wydruk(wydruk)
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu.statyczne) == 1, timeout=5000)
+    komunikat = zapadka_okien_bledu.statyczne[0]
+    assert komunikat.tytul == "Wydruk zapisany"
+    assert komunikat.tekst == "Plik: 2026-danina-solidarnosciowa.md (na serwerze)"
+    assert str(wydruk) not in komunikat.tekst
+
+    ekran._panel_wydruku._przyciski[0].click()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=60000)
+    assert okno.lacze.pobrania_plikow == [str(wydruk)]
+    assert Path(otwarte[0]).name == "2026-danina-solidarnosciowa.md"
 
 
 def test_klient_http_okna_nie_przechodzi_przez_lacze():

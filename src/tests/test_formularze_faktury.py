@@ -41,6 +41,7 @@ _WIERSZ = WierszPozycji(nazwa="Usługa", ilosc="1", jm="szt", cena_netto="1 000,
 
 def _pola(**zmiany: object) -> PolaFaktury:
     pola = PolaFaktury(
+        jst="nie", gv="nie",
         data_wystawienia="2027-03-10",
         data_sprzedazy="2027-03-10",
         miejsce_wystawienia="Gdańsk",
@@ -144,6 +145,32 @@ def test_przygotuj_buduje_dane_z_napisow() -> None:
     assert dane.nabywca.nip == "1111111111"
     assert dane.pozycje == pozycje
 
+def test_usluga_okresowa_bez_jawnej_daty_sprzedazy_odmawia_przed_numerem() -> None:
+    """Przychód w KPiR usługi okresowej powstaje na koniec okresu: pusta data to odmowa, a nie dzisiejsza data."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    for pusta in (None, "", "  "):
+        with pytest.raises(BladFormularzaFakturyError, match="wymaga jawnej daty sprzedaży"):
+            przygotuj_dane_faktury(
+                _pola(data_sprzedazy=pusta, usluga_okresowa=True), pozycje, rok_rozpoczecia_dzialalnosci=2027
+            )
+
+def test_zwykla_faktura_bez_daty_sprzedazy_ma_date_wystawienia() -> None:
+    """Zwykła faktura: pusta data sprzedaży to data wystawienia (jak w CLI), a nie odmowa."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    dane = przygotuj_dane_faktury(
+        _pola(data_sprzedazy=None), pozycje, rok_rozpoczecia_dzialalnosci=2027
+    )("FS/1/2027")
+    assert dane.data_sprzedazy == date(2027, 3, 10)
+    assert dane.usluga_okresowa is False
+
+def test_usluga_okresowa_z_jawna_data_sprzedazy_przechodzi() -> None:
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    dane = przygotuj_dane_faktury(
+        _pola(data_sprzedazy="2027-03-31", usluga_okresowa=True), pozycje, rok_rozpoczecia_dzialalnosci=2027
+    )("FS/2/2027")
+    assert dane.data_sprzedazy == date(2027, 3, 31)
+    assert dane.usluga_okresowa is True
+
 def test_termin_pusty_albo_brak_to_brak_terminu_a_nie_dzis() -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
     for termin in (None, "", "  "):
@@ -215,7 +242,7 @@ _NAGLOWEK_CLI = (
     "--adres-l2", "80-002 Gdańsk",
     "--pozycja", "Roboty:2:godz:80.00:23:tak",
     "--pozycja", "Materiał:1:kpl:5000.50:23",
-    "--tryb-vat", "vat",
+    "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--usluga-budowlana",
     "--tryb", "offline",
 )
@@ -359,3 +386,57 @@ def test_cli_zly_termin_to_zdanie_nie_slad_stosu(przechwyt, capsys) -> None:
     with pytest.raises(AssertionError):  # nie doszło do kompozycji: odmowa wcześniej
         przechwyt("--termin", "24.03.2027")
     assert "RRRR-MM-DD" in capsys.readouterr().out
+
+
+def test_rodzaj_zal15_z_formularza_trafia_do_pozycji_albo_zostaje_nieznany():
+    """Towar i usługa z załącznika nr 15 wybrane w formularzu wchodzą do pozycji; brak wyboru to `None`,
+    a nie zgadywanie. Wartość 60 000,00 zł netto (2 x 30 000,00) jest sprawdzana przez bramkę JPK_V7K."""
+    from eliczydlo.klienci import formularze_faktury
+
+    pozycje = formularze_faktury.pozycje_z_wierszy(
+        [
+            formularze_faktury.WierszPozycji(
+                nazwa="Stal", ilosc="2", jm="szt", cena_netto="30000,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="towar",
+            ),
+            formularze_faktury.WierszPozycji(
+                nazwa="Montaż", ilosc="1", jm="usł", cena_netto="100,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="usluga",
+            ),
+            formularze_faktury.WierszPozycji(
+                nazwa="Papier", ilosc="1", jm="szt", cena_netto="10,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="",
+            ),
+        ]
+    )
+    assert [p.towar_zal15 for p in pozycje] == [True, False, None]
+    assert pozycje[0].wartosc_netto == Decimal("60000.00")
+
+
+@pytest.mark.parametrize(
+    ("zalacznik_15", "towar_zal15"),
+    [
+        ("nie", "towar"),  # rodzaj bez załącznika nr 15
+        ("tak", "hurtowa"),  # wartość spoza towar/usluga
+    ],
+)
+def test_rodzaj_zal15_odmawia_bez_zalacznika_i_nieznanej_wartosci(zalacznik_15, towar_zal15):
+    from eliczydlo.klienci import formularze_faktury
+
+    with pytest.raises(BladFormularzaFakturyError):
+        formularze_faktury.pozycje_z_wierszy(
+            [
+                formularze_faktury.WierszPozycji(
+                    nazwa="Stal", ilosc="1", jm="szt", cena_netto="10,00", stawka_vat="23",
+                    zalacznik_15=zalacznik_15, towar_zal15=towar_zal15,
+                )
+            ]
+        )
+
+
+def test_pozycja_faktury_nie_przyjmuje_rodzaju_bez_zalacznika_nr_15():
+    with pytest.raises(ValueError):
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("10.00"),
+            stawka_vat="23", zalacznik_15=False, towar_zal15=True,
+        )

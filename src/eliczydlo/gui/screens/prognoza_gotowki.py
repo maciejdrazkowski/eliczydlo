@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -146,9 +147,15 @@ class EkranPrognozaGotowki(QWidget):
         przycisk_pusty_cta.clicked.connect(self.odswiez)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad oknem, potem odśwież prognozę.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addWidget(self._baner)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._karta_podsumowanie)
@@ -188,6 +195,7 @@ class EkranPrognozaGotowki(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_PROGNOZA:
+            self._banner_polaczenia.hide()
             self._dane = wynik  # type: ignore[assignment]
             self._pokaz_prognoze(wynik)  # type: ignore[arg-type]
             self._ustaw_zajety(False)
@@ -295,6 +303,9 @@ class EkranPrognozaGotowki(QWidget):
         self._wyczysc_wyniki()
         self._etykieta_uwagi.setText("NIE WIADOMO — błąd wczytywania prognozy.")
         self._ustaw_zajety(False)
+        # Odczyt bez połączenia nie jest czynnością użytkownika: baner mówi, czego brakuje, bez okna błędu.
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

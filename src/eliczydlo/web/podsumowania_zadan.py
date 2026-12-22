@@ -104,6 +104,7 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie += [f"KONFLIKT {opis}" for opis in konflikty]
     linie += [f"NAPRAWIONA {numer}" for numer in naprawione]
     linie += [f"SKRÓT {opis}" for opis in skrot_niezgodny]
+    linie += [f"NAPRAWA BŁĄD {opis}" for opis in _lista(wynik.get("naprawa_bledy"))]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
     return linie
@@ -437,6 +438,27 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
     return linie
 
 
+def _ksef_ponow_wysylke(wynik: Any) -> list[str]:
+    """Ponowiona wysyłka szkicu: ta sama treść, numer KSeF i status, jak w CLI `faktury ponow-wysylke`."""
+    if not isinstance(wynik, dict):
+        return []
+    linie = [
+        f"Faktura {tekst(wynik.get('numer'))}: wysłano zapisaną treść bez zmian, status "
+        f"{tekst(wynik.get('status'))}, numer KSeF: {tekst(wynik.get('nr_ksef')) or '(brak)'}.",
+        "Księgowanie domknij: `faktury dokoncz-ksiegowanie` (JDG: wpis KPiR, spółka: dekret, z --termin).",
+    ]
+    if wynik.get("ostrzezenie_pliku_upo"):
+        linie.append(f"UWAGA: UPO nie zapisano do pliku: {tekst(wynik.get('ostrzezenie_pliku_upo'))}")
+    linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
+    plan = wynik.get("plan_do_wznowienia")
+    if plan is not None:
+        linie.append(
+            f"Plan cykliczny nr {plan} stoi w „wystawiana”: domknij go poleceniem "
+            f"`python -m eliczydlo faktury plan wznow --id {plan}` (bez wysyłki)."
+        )
+    return linie
+
+
 PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
@@ -453,6 +475,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "kontrahent_vies_sprawdz": _kontrahent_vies_sprawdz,
     "rachunek_dostawcy_sprawdz": _rachunek_dostawcy_sprawdz,
     "ksef_dosylka": _ksef_dosylka,
+    "ksef_ponow_wysylke": _ksef_ponow_wysylke,
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,

@@ -125,7 +125,11 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 {
                     "nr": str(p.id),
                     "osoba": f"{u.imie} {u.nazwisko}" if u is not None else f"umowa nr {p.umowa_id}",
-                    "rodzaj": _etykieta(_RODZAJE, u.rodzaj) if u is not None else "—",
+                    "rodzaj": (
+                        _etykieta(_RODZAJE, p.rodzaj_umowy)
+                        if p.rodzaj_umowy is not None
+                        else f"brak (wpisz), pozycja nr {p.id}"
+                    ),
                     "kod": p.kod_tytulu or "—",
                     "brutto": formaty.kwota_do_przelewu(p.brutto),
                     "zdrowotna": formaty.kwota_do_przelewu(p.zdrowotna),
@@ -180,6 +184,8 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_zatwierdz": operacje.nowy_token(),
             "token_usun": operacje.nowy_token(),
             "token_pozycja_usun": operacje.nowy_token(),
+            "token_pozycja_rodzaj": operacje.nowy_token(),
+            "token_pozycja_autorskie": operacje.nowy_token(),
             "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "samochod_do_60kw": rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, kon.teraz.date()),
@@ -527,6 +533,71 @@ def usun_pozycje(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/pozycja-rodzaj")
+def ustaw_rodzaj_pozycji(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+    rodzaj: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        pid = _id(pozycja_id, "pozycja listy płac")
+        uzupelnij({"rodzaj umowy": rodzaj})
+        polecenia.ustaw_rodzaj_pozycji_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: rodzaj umowy pozycji listy płac nr {pid}"),
+            pozycja_id=pid,
+            rodzaj=rodzaj,
+        )
+        return f"Wpisano rodzaj umowy pozycji listy płac nr {pid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_pozycja_rodzaj",
+        tytul="Rodzaj umowy pozycji listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozycja-autorskie")
+def ustaw_autorskie_pozycji(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        pid = _id(pozycja_id, "pozycja listy płac")
+        uzupelnij({"brutto z praw autorskich": kwota})
+        polecenia.ustaw_autorskie_pozycji_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: brutto z praw autorskich pozycji listy płac nr {pid}"),
+            pozycja_id=pid,
+            kwota_tekst=kwota,
+        )
+        return f"Wpisano brutto z praw autorskich pozycji listy płac nr {pid}: {kwota.strip()} zł."
+
+    # Wynik niesie kwotę, więc przeprowadzenie strony byłoby jego utratą: wynik zostaje przy formularzu (`skrot_danych`).
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_pozycja_autorskie",
+        tytul="Brutto z praw autorskich pozycji listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/zaksieguj")
 def zaksieguj_liste(
     request: Request,
@@ -551,4 +622,5 @@ def zaksieguj_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
+        odmowa_zwalnia_token=True,
     )

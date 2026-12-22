@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from eliczydlo import __version__
 from eliczydlo.core.config import FORMY_PRAWNE, Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.bledy import OknoError
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
@@ -685,6 +686,7 @@ class OknoGlowne(QMainWindow):
             else ((cfg.firma_nip, f"NIP {cfg.firma_nip}"),),
             stan.ksef_srodowisko,
             stan.rok_podatkowy,
+            rok_rozpoczecia=cfg.data_rozpoczecia.year,
         )
         self._naglowek.podmiot_wybrany.connect(self._podmiot_wybrany_w_naglowku)
         self._naglowek.rok_zmieniony.connect(self._rok_z_naglowka)
@@ -1607,6 +1609,13 @@ class OknoGlowne(QMainWindow):
         # tuż po przełączeniu podmiotu wskazywałoby palcem na podmiot,
         # który z tą awarią nie ma nic wspólnego.
         if not self.kontekst_powloki.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PULPIT and isinstance(wyjatek, OknoError) and wyjatek.kod == "okno.brak_polaczenia":
+            # Bez połączenia pulpit liczy się z kopii laptopa: zaległości VAT bez XML zakupu idą do `nie_sprawdzono`.
+            # Bez okna błędu i bez stanu 5, bo brak połączenia to nie awaria odczytu.
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_PULPIT, polecenia.pobierz_dane_pulpitu_z_kopii, self._stan.rok_podatkowy
+            )
             return
         if id_polecenia == _POL_PULPIT:
             # Stan 5: bez

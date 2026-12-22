@@ -235,7 +235,7 @@
 
 <section aria-labelledby="naglowek-stawka-krajowa">
   <div class="karta-naglowek"><h2 id="naglowek-stawka-krajowa">Stawka krajowa (dostawa bez dowodu w terminie)</h2></div>
-  <p class="podtytul">Gdy dowód wywozu nie przyszedł w terminie, dostawa idzie do JPK ze stawką krajową towaru. Program jej nie zna: wpisz stawkę dla każdej pozycji 0 WDT albo 0 EX, albo jedną dla całej faktury. Bez stawki dla każdej pozycji dostawa nie wejdzie do JPK.</p>
+  <p class="podtytul">Gdy dowód wywozu nie przyszedł w terminie, dostawa idzie do JPK ze stawką krajową towaru. Program jej nie zna: wpisz stawkę dla każdej pozycji 0 WDT albo 0 EX, albo jedną dla całej faktury. Bez stawki dla każdej pozycji JPK za okres, w którym dostawa wchodzi ze stawką krajową, się nie złoży.</p>
   <form method="get" action="/vat-ue">
     <input type="hidden" name="okres" value="{{ okres }}">
     <label for="pozycje-faktura">Id faktury, której pozycje pokazać</label>

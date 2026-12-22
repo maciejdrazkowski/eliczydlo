@@ -379,6 +379,83 @@ def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg
         watek.wait()
 
 
+def test_lista_pozycji_pokazuje_opis_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Lista pozycji ryczałtu pokazuje opis, tak jak CLI `estonski zestawienie`. Dwa ukryte zyski z tego samego dnia
+    i w tej samej kwocie różnią się tylko opisem, więc bez niego użytkownik nie wie, który numer wpisać przy usuwaniu albo
+    wpłacie. Przed poprawką linia pozycji kończyła się terminem wpłaty."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        # Zestawienie bierze pozycje po roku daty (2027), a ekran domyślnie pokazuje bieżący rok kalendarzowy.
+        # Bez przestawienia roku pozycja nie trafia na listę i test zależy od zegara, więc rok ustawiamy jawnie.
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2027)
+            ekran.odswiez_stan()
+        ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("podzielony_zysk"))
+        ekran._data_podstawy.setText("2027-06-30")
+        ekran._kwota.setText("100000,00")
+        ekran._rok_zysku.setText("2026")
+        ekran._opis.setText("Uchwała nr 1/2027")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_PODSTAWA, timeout=10000):
+            ekran._przycisk_podstawa.click()
+        qtbot.waitUntil(lambda: "Uchwała nr 1/2027" in ekran._wynik.toPlainText(), timeout=10000)
+        linie = [
+            linia for linia in ekran._wynik.toPlainText().splitlines() if linia.endswith(", Uchwała nr 1/2027")
+        ]
+        assert len(linie) == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ostrzezenie_pozycji_znika_po_zmianie_roku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Ostrzeżenie dodanej pozycji nie zostaje na ekranie po przełączeniu roku. Przed poprawką doklejało się do
+    każdego zestawienia, także za inny rok. Ostrzeżenie o podziale z 2026 bez ksiąg jest warunkiem wstępnym."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("podzielony_zysk"))
+        ekran._data_podstawy.setText("2027-06-30")
+        ekran._kwota.setText("100000,00")
+        ekran._rok_zysku.setText("2026")
+        ekran._opis.setText("Uchwała nr 1/2027")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_PODSTAWA, timeout=10000):
+            ekran._przycisk_podstawa.click()
+        qtbot.waitUntil(lambda: "zysku netto nie sprawdzono z bilansu" in ekran._wynik.toPlainText(), timeout=10000)
+
+        nowy_rok = ekran._rok.value() + 1
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, timeout=10000):
+            ekran._rok.setValue(nowy_rok)
+        qtbot.waitUntil(lambda: f"{nowy_rok} r." in ekran._wynik.toPlainText(), timeout=10000)
+        assert "zysku netto nie sprawdzono z bilansu" not in ekran._wynik.toPlainText()
+        assert ekran._ostrzezenia == ()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zapis_inny_niz_dodanie_zdejmuje_ostrzezenie_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Po usunięciu albo wpłacie ostrzeżenie pozycji nie wraca na listę. Odpowiedź zapisu, który nie dopisuje
+    pozycji, zeruje ostrzeżenia. Dopisanie nowej pozycji je zastępuje (to sprawdza test z dodaniem podziału)."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._ostrzezenia = ("Podział zysku bez ksiąg: zysku netto nie sprawdzono z bilansu.",)
+        monkeypatch.setattr(ekran, "odswiez_stan", lambda: None)
+
+        ekran._wynik_gotowy(estonski_modul._POL_USUN, None)
+
+        assert ekran._ostrzezenia == ()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_ostrzezenie_zysku_widac_w_oknie_po_dodaniu_podzialu(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     # Podział 100 000 zł z roku 2026 bez ksiąg: usługa ostrzega, że zysku netto nie sprawdzono z bilansu.
     # Ostrzeżenie ma być widoczne w oknie, tak jak w CLI i na stronie, a nie tylko w wyniku usługi.

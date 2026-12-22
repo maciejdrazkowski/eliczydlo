@@ -1013,9 +1013,11 @@ def test_dochod_osi_za_zamkniety_rok_rowny_silnikowi_zaliczki(tmp_path, conn):
     # Skala 2026, cały rok zamknięty (odczyt 2027-02-10). Każdy miesiąc: przychód 20 000 zł, bez kosztów.
     # Pełny ZUS właściciela 1 788,29 zł za miesiąc, zapłacony poza czerwcem. Odlicza się składka ZAPŁACONA
     # (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT): 11 × 1 788,29 = 19 671,19 zł, nie 12 należnych (21 459,48 zł).
-    # Spis remanentu w czerwcu 40 000 zł ponad początkowy 0 zł: korekta 40 000 zł wchodzi do dochodu czerwca.
-    # Dochód roku: 12 × 20 000 − 19 671,19 + 40 000 = 260 328,81 zł. Silnik zaliczki (`wylicz_narastajaco`)
-    # liczy tę samą kwotę; pozycja skali pokazuje ją zaokrągloną do pełnych złotych: 260 329 zł.
+    # Spis remanentu w czerwcu 40 000 zł ponad początkowy 0 zł: korekta 40 000 zł wchodzi do dochodu czerwca,
+    # a w lipcu, który nie ma spisu, wraca z minusem 40 000 zł (`roznica_narastajaco`, reguła:
+    # różnica wchodzi tylko za miesiąc ze spisem). Spisu na 31.12 w tym teście nie ma, więc korekta nie zostaje
+    # w dochodzie roku. Dochód roku: 12 × 20 000 − 19 671,19 + 40 000 − 40 000 = 220 328,81 zł. Silnik zaliczki
+    # (`wylicz_narastajaco`) liczy tę samą kwotę; pozycja skali pokazuje ją zaokrągloną do pełnych złotych: 220 329 zł.
     _profil(conn, forma="skala", status_vat="zwolniony")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
@@ -1033,9 +1035,9 @@ def test_dochod_osi_za_zamkniety_rok_rowny_silnikowi_zaliczki(tmp_path, conn):
 
     dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(2027, 2, 10))
 
-    assert _pozycja(dane, "skali").uzycie == Decimal("260329.00")
+    assert _pozycja(dane, "skali").uzycie == Decimal("220329.00")
     silnik = podatki_deklaracja.wylicz_narastajaco(conn, f"{ROK}-01", f"{ROK}-12")
-    assert silnik.dochod_narastajaco == Decimal("260328.81")
+    assert silnik.dochod_narastajaco == Decimal("220328.81")
 
 
 def test_nieoplacona_skladka_nie_zmniejsza_dochodu_osi_skali(tmp_path, conn):

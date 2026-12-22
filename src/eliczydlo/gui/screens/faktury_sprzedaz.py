@@ -32,6 +32,7 @@ from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
     DokonczenieKsiegowaniaDialog,
     PotwierdzenieDosylkiDialog,
+    PotwierdzeniePonowieniaDialog,
     PrzypadekOfflineDialog,
     RaportKasyDialog,
     ZadekretujFaktureSprzedazyDialog,
@@ -73,8 +74,10 @@ _POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
 _POL_USUN_RAPORT_KASY = "faktury_sprzedazy_usun_raport_kasy"
 _POL_STORNO_RAPORT_KASY = "faktury_sprzedazy_storno_raportu_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
+_POL_PONOW = "faktury_sprzedazy_ponow_wysylke"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
+_POL_RODZAJ_ZAL15 = "faktury_sprzedazy_rodzaj_zal15"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 _POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
 _POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
@@ -162,11 +165,18 @@ class EkranFakturySprzedazy(QWidget):
             "Dosyła do KSeF wszystkie faktury wystawione offline, które czekają na dosyłkę, "
             "w środowisku z ustawień okna. Potwierdzenie pokazuje środowisko przed wysyłką."
         )
+        self._przycisk_ponow = QPushButton("Ponów wysyłkę…")
+        self._przycisk_ponow.setEnabled(False)
+        self._przycisk_ponow.setToolTip(
+            "Dla zaznaczonego szkicu, którego próba wysyłki została zamknięta jako nie doszła: wysyła do KSeF "
+            "dokładnie tę samą treść XML, bez formularza. Potwierdzenie pokazuje środowisko próby przed wysyłką."
+        )
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
         self._przycisk_srodowisko = QPushButton("Środowisko offline…")
         self._przycisk_srodowisko.setToolTip(
-            "Dla zaznaczonej faktury offline bez zapisanego środowiska KSeF (sprzed migracji 0277): "
-            "wybierasz, w którym środowisku ją wystawiono. Program nie zgaduje, a zapisanego nie zmienia."
+            "Dla zaznaczonej faktury offline: wybierasz, w którym środowisku KSeF ją wystawiono, a dosyłka wysyła "
+            "ją tylko tam. Program nie zgaduje. Zapisane środowisko okno pokazuje przed wyborem. Poprawić je można "
+            "tylko przed pierwszą próbą wysyłki, po potwierdzeniu starego i nowego środowiska."
         )
         self._przycisk_przypadek.setEnabled(False)
         self._przycisk_przypadek.setToolTip(
@@ -176,6 +186,11 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_zaplaty_kasowe = QPushButton("Zapłaty kasowe…")
         self._przycisk_zaplaty_kasowe.setToolTip(
             "Lista zapłat spoza wyciągu wpisanych ręcznie (sprzedaż i zakup) z cofnięciem błędnej zapłaty."
+        )
+        self._przycisk_rodzaj_zal15 = QPushButton("Rodzaj z załącznika 15…")
+        self._przycisk_rodzaj_zal15.setToolTip(
+            "Dla zaznaczonej faktury wystawionej: wskazujesz numer pozycji z załącznikiem nr 15 i czy to towar, czy usługa. "
+            "Bez tego rodzaju kwartalny JPK_V7K nie rozstrzygnie progu 50 000 zł. Zmienia tylko ten rodzaj, nie XML faktury."
         )
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -271,8 +286,10 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_usun_raport_kasy)
         pasek.addWidget(self._przycisk_storno_raportu_kasy)
         pasek.addWidget(self._przycisk_dosylka)
+        pasek.addWidget(self._przycisk_ponow)
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
+        pasek.addWidget(self._przycisk_rodzaj_zal15)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_zaplaty_kasowe)
         pasek.addStretch()
@@ -331,8 +348,10 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_usun_raport_kasy.clicked.connect(self._usun_raport_kasy)
         self._przycisk_storno_raportu_kasy.clicked.connect(self._storno_raportu_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
+        self._przycisk_ponow.clicked.connect(self._ponow_wysylke)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
+        self._przycisk_rodzaj_zal15.clicked.connect(self._rodzaj_zal15)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_zaplaty_kasowe.clicked.connect(self._lista_zaplat_kasowych)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
@@ -352,6 +371,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_PRZYGOTUJ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PONOW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_LISTA_ZAPLAT, self._blad)
@@ -360,6 +380,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_USUN_RAPORT_KASY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_STORNO_RAPORT_KASY, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_SRODOWISKO, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_RODZAJ_ZAL15, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
@@ -463,6 +484,9 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_DOSYLKA:
             self._pokaz_wynik_dosylki(wynik)
             self.odswiez()
+        if id_polecenia == _POL_PONOW:
+            self._pokaz_wynik_ponowienia(wynik)
+            self.odswiez()
         if id_polecenia == _POL_PRZYPADEK:
             self._pokaz_wynik_przypadku(wynik)
             self.odswiez()
@@ -484,6 +508,45 @@ class EkranFakturySprzedazy(QWidget):
                 "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń.",
             )
             self.odswiez()
+
+    def _ponow_wysylke(self) -> None:
+        """Ponowienie wysyłki szkicu z zamkniętą próbą: ta sama funkcja co `faktury ponow-wysylke` i strona
+        (`polecenia.ponow_wysylke_zapisanej`). Okno przekazuje tylko id faktury, a treść bierze z zapisanego XML.
+        Akcja istnieje wyłącznie dla wiersza z `ponowienie_mozliwe`; dialog pokazuje środowisko próby przed wysyłką."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.ponowienie_mozliwe:
+            return
+        srodowisko = wiersz.srodowisko_proby or ""
+        dialog = PotwierdzeniePonowieniaDialog(wiersz.numer, srodowisko, parent=self)
+        if dialog.exec() != PotwierdzeniePonowieniaDialog.DialogCode.Accepted:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PONOW,
+            potwierdzone_w_dialogu(self._watek, polecenia.ponow_wysylke_zapisanej),
+            opis=f"Ponowienie wysyłki faktury {wiersz.numer} ({srodowisko})",
+            faktura_id=wiersz.id,
+        )
+
+    def _pokaz_wynik_ponowienia(self, wynik) -> None:
+        """Wynik ponowienia wysyłki: status i numer KSeF jak w CLI. Księgowanie domyka osobno, jak po każdej przyjętej fakturze."""
+        linie = [f"Faktura {wynik.numer}: wysłano zapisaną treść bez zmian, status {wynik.status}."]
+        if wynik.nr_ksef:
+            linie.append(f"Numer KSeF: {wynik.nr_ksef}.")
+        if wynik.ostrzezenie_pliku_upo:
+            linie.append(f"UWAGA: UPO nie zapisano do pliku: {wynik.ostrzezenie_pliku_upo}")
+        linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in wynik.ostrzezenia_bezpieczenstwa]
+        linie.append("Księgowanie domknij przyciskiem „Dokończ księgowanie”.")
+        if wynik.plan_do_wznowienia is not None:
+            linie.append(
+                f"Plan cykliczny nr {wynik.plan_do_wznowienia} stoi w „wystawiana”: "
+                f"domknij go poleceniem `python -m eliczydlo faktury plan wznow --id {wynik.plan_do_wznowienia}` (bez wysyłki)."
+            )
+        QMessageBox.information(
+            self, "Ponowienie wysyłki", "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
+        )
 
     def _doslij_do_ksef(self) -> None:
         """Dosyłka wszystkich faktur offline: ta sama funkcja co `ksef dosylka`
@@ -589,15 +652,17 @@ class EkranFakturySprzedazy(QWidget):
     def _srodowisko_offline(self) -> None:
         """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
         Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
-        też nic nie zapisuje. Zapis można poprawić, dopóki faktura nie została wysłana."""
+        też nic nie zapisuje. Zmiana już zapisanego środowiska wymaga potwierdzenia starego i nowego; zapis
+        można poprawić tylko przed pierwszą próbą wysyłki (potem usługa odmawia)."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or wiersz.status != "offline":
             return
         srodowisko, ok = QInputDialog.getItem(
             self,
             "Środowisko offline",
-            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić, "
-            "dopóki faktura nie została wysłana.",
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? "
+            f"Obecnie zapisane środowisko: {wiersz.srodowisko_offline or 'brak'}. "
+            "Zapis można poprawić tylko przed pierwszą próbą wysyłki.",
             ["(wybierz środowisko)", "test", "prod"],
             0,
             False,
@@ -609,6 +674,19 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Środowisko offline", "Nic nie zapisano. Wybierz test albo prod."
             )
             return
+        zapisane = wiersz.srodowisko_offline
+        zmiana = zapisane is not None and zapisane != srodowisko
+        if zmiana:
+            odpowiedz = QMessageBox.question(
+                self,
+                "Zmiana środowiska offline",
+                f"Faktura {wiersz.numer} ma już zapisane środowisko.\n\n"
+                f"Stare: {zapisane}\nNowe: {srodowisko}\n\n"
+                "Dosyłka wyśle fakturę tylko do nowego środowiska. Jeśli faktura miała już próbę wysyłki, "
+                "program zmiany nie zapisze.",
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                return
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -618,6 +696,52 @@ class EkranFakturySprzedazy(QWidget):
             faktura_id=wiersz.id,
             opis=f"Środowisko offline faktury {wiersz.numer}",
             srodowisko=srodowisko,
+            potwierdzono_zmiane=zmiana,
+        )
+
+    def _rodzaj_zal15(self) -> None:
+        """Rodzaj (towar albo usługa) pozycji z załącznikiem nr 15 zaznaczonej faktury wystawionej: ta sama funkcja co
+        `faktury rodzaj-zal15`. Numer pozycji i rodzaj wpisuje człowiek, bez wartości domyślnych; anulowanie nic nie
+        zapisuje, a odmowę (pozycja bez załącznika nr 15, faktura niewystawiona) pokazuje usługa."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        lp, ok = QInputDialog.getInt(
+            self,
+            "Rodzaj z załącznika nr 15",
+            f"Numer pozycji (lp) na fakturze {wiersz.numer}:",
+            0,
+            0,
+            9999,
+        )
+        if not ok:
+            return
+        if lp == 0:
+            QMessageBox.information(self, "Rodzaj z załącznika nr 15", "Nic nie zapisano. Podaj numer pozycji.")
+            return
+        rodzaj, ok = QInputDialog.getItem(
+            self,
+            "Rodzaj z załącznika nr 15",
+            f"Czy pozycja {lp} faktury {wiersz.numer} to towar, czy usługa? Program nie zgaduje.",
+            ["(wybierz rodzaj)", "towar", "usluga"],
+            0,
+            False,
+        )
+        if not ok:
+            return
+        if rodzaj not in ("towar", "usluga"):
+            QMessageBox.information(self, "Rodzaj z załącznika nr 15", "Nic nie zapisano. Wybierz towar albo usługę.")
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RODZAJ_ZAL15,
+            polecenia.ustaw_rodzaj_zal15_faktury,
+            faktura_id=wiersz.id,
+            opis=f"Rodzaj pozycji {lp} z załącznika nr 15, faktura {wiersz.numer}",
+            lp=lp,
+            rodzaj=rodzaj,
         )
 
     def _pokaz_wynik_przypadku(self, wynik) -> None:
@@ -845,6 +969,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_dokoncz.setEnabled(
             not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
         )
+        self._przycisk_ponow.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.ponowienie_mozliwe
+        )
         self._przycisk_kurs.setEnabled(
             not self._zajety and wiersz is not None and wiersz.potrzebuje_kursu
         )
@@ -858,6 +985,9 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_srodowisko.setEnabled(
             not self._zajety and wiersz is not None and wiersz.status == "offline"
+        )
+        self._przycisk_rodzaj_zal15.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.status in ("wyslana", "przyjeta", "offline")
         )
         self._przycisk_zaplata_kasowa.setEnabled(not self._zajety and wiersz is not None)
 

@@ -51,6 +51,37 @@ def _wsto(conn, nr: int, *, data: str = "2027-02-10", netto: str = "2000.00") ->
     return faktura_id
 
 
+_FORMULARZE_ZAPISU = (
+    ("/oss/rejestracja", "wynik-oss-rejestracja"),
+    ("/oss/korekta", "wynik-oss-korekta"),
+    ("/oss/przelicz-wiersze", "wynik-oss-przelicz"),
+    ("/oss/kurs-ebc", "wynik-oss-kurs"),
+    ("/oss/zloz", "wynik-oss-zloz"),
+    ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
+    ("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj"),
+    ("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun"),
+    ("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy"),
+    ("/oss/ioss-brak-sprzedazy-cofnij", "wynik-oss-ioss-brak-sprzedazy-cofnij"),
+    ("/oss/ioss-zloz", "wynik-oss-ioss-zloz"),
+)
+
+
+def test_formularze_zapisu_oss_ida_przez_htmx_do_wyniku_na_stronie(klient, konto, zegar):
+    """Zwykły POST zwraca sam fragment `_wynik.html` bez menu i stylów. Każdy formularz zapisu idzie przez
+    HTMX do własnego pola wyniku, a token operacji (`tok-<cel>`) jest w formularzu do odnowienia."""
+    zaloguj(klient, zegar)
+    tekst = klient.get("/oss").text
+    for sciezka, cel in _FORMULARZE_ZAPISU:
+        assert f'hx-post="{sciezka}" hx-target="#{cel}"' in tekst, sciezka
+        assert f'id="{cel}"' in tekst, cel
+        assert f'id="tok-{cel}"' in tekst, cel
+
+
+def _rejestracja_w_bazie(baza_ksiegowa, data: str = "2026-12-01") -> None:
+    baza_ksiegowa.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)", (data,))
+    baza_ksiegowa.commit()
+
+
 def test_strona_oss_pokazuje_prog_i_wszystkie_formularze(klient, konto, zegar):
     zaloguj(klient, zegar)
     odp = klient.get("/oss")
@@ -67,17 +98,91 @@ def test_rejestracja_zapisuje_date_i_drugi_raz_odmawia(klient, konto, zegar, ust
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/rejestracja",
-        data={"csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01"},
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-12-01",
+        },
     )
     assert "Rejestracja w OSS od 2026-12-01 zapisana." in odp.text
     assert baza_ksiegowa.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2026-12-01",)]
 
     odp = klient.post(
         "/oss/rejestracja",
-        data={"csrf": csrf, "token_operacji": "token-oss-drugi-0123456789", "data_rejestracji": "2027-01-01"},
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-drugi-0123456789", "data_rejestracji": "2027-01-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2027-01-01",
+        },
     )
     assert "Podatnik jest już zarejestrowany w OSS" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_rejestracja").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zarejestruj_oss")
+def test_rejestracja_bez_potwierdzenia_odmawia_i_poprawiona_wykonuje_sie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Brak potwierdzenia i potwierdzenie z inną datą to odmowa bez zapisu. Ta sama operacja (ten sam token)
+    po poprawieniu wykonuje się: odmowa nie zamyka tokenu."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/rejestracja",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2027-01-01", "potwierdzenie": ""},
+    )
+    assert "Potwierdzenie nie zgadza się" in odp.text
+    odp = klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2027-01-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-01-01",
+        },
+    )
+    assert "Potwierdzenie nie zgadza się" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_rejestracja").fetchone()[0] == 0
+    odp = klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2027-01-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2027-01-01",
+        },
+    )
+    assert "Rejestracja w OSS od 2027-01-01 zapisana." in odp.text
+    assert baza_ksiegowa.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2027-01-01",)]
+
+
+@pokrywa_mutacje("korekta_rejestracji_oss")
+def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-12-01",
+        },
+    )
+    odp = klient.post(
+        "/oss/korekta",
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-korekta-0123456789",
+            "data_rejestracji": "2027-01-01", "data_zakonczenia": "2027-07-01",
+            "potwierdzenie": "POPRAW REJESTRACJE OSS",
+        },
+    )
+    assert "Data rejestracji i zakończenia w OSS poprawiona." in odp.text
+    assert baza_ksiegowa.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+        ("2027-01-01", "2027-07-01")
+    ]
+
+
+@pokrywa_mutacje("przelicz_wiersze_oss")
+def test_przelicz_wiersze_na_stronie_bez_zmian_gdy_rejestr_zgodny(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/przelicz-wiersze",
+        data={"csrf": csrf, "token_operacji": "token-oss-przelicz-0123456789"},
+    )
+    assert odp.status_code == 200
+    assert "Wiersze rejestru VAT zgadzają się z datami rejestracji OSS: nic do przeliczenia." in odp.text
 
 
 @pokrywa_mutacje("ustaw_kurs_ebc_oss")
@@ -109,9 +214,38 @@ def test_kurs_ebc_bez_zrodla_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, us
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kurs_ebc").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("ustaw_kurs_ebc_oss")
+def test_kurs_ebc_odmowa_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Po odmowie (brak źródła) poprawiony formularz z tym samym tokenem zapisuje kurs, a nie zwraca starą
+    odmowę."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/kurs-ebc",
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-kurs-poprawka-01", "dzien": "2027-03-31",
+            "kurs": "4,25", "zrodlo": " ",
+        },
+    )
+    assert "Kurs EBC wymaga źródła" in odp.text
+    odp = klient.post(
+        "/oss/kurs-ebc",
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-kurs-poprawka-01", "dzien": "2027-03-31",
+            "kurs": "4,25", "zrodlo": "EBC, kurs referencyjny",
+        },
+    )
+    assert "Kurs EBC z 2027-03-31 zapisany." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kurs_ebc").fetchone()[0] == 1
+
+
 @pokrywa_mutacje("zloz_viu_do")
 def test_zlozenie_odnotowuje_viu_do_za_kwartal(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony za koniec kwartału i po złożeniu (20.04.2027): inaczej złożenie jest z przyszłości i odmawia.
+    zegar.teraz = datetime(2027, 4, 25, 10, 0, 0, tzinfo=UTC)
     csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
     odp = klient.post(
         "/oss/zloz",
         data={
@@ -126,6 +260,48 @@ def test_zlozenie_odnotowuje_viu_do_za_kwartal(klient, konto, zegar, ustawienia,
     assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r.: wpis rejestru złożeń id=" in odp.text
     wiersz = baza_ksiegowa.execute("SELECT rodzaj, okres, kanal FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()
     assert tuple(wiersz) == ("VIU-DO", "2027-03", "inny")
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_z_przyszlosci_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony 25.04.2027: złożenie z 26.04.2027 jest z przyszłości. Odmowa z komunikatem, zapisu nie ma.
+    zegar.teraz = datetime(2027, 4, 25, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-przyszlosc-0123456789",
+            "rok": "2027",
+            "kwartal": "1",
+            "zlozono": "2027-04-26",
+            "identyfikator": "",
+        },
+    )
+    assert "Złożenie 2027-04-26 jest późniejsze niż dziś (2027-04-25)." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_przed_koncem_kwartalu_odmawia_wg_zegara_strony(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony 15.03.2027: kwartał trwa do 31.03, więc złożenie nie jest odnotowywane, zanim się skończy.
+    zegar.teraz = datetime(2027, 3, 15, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-przed-koncem-0123456789",
+            "rok": "2027",
+            "kwartal": "1",
+            "zlozono": "2027-04-01",
+            "identyfikator": "",
+        },
+    )
+    assert "Okres kwartału kończy się 2027-03-31, a dziś jest 2027-03-15." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("zloz_viu_do")
@@ -164,8 +340,27 @@ def test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, usta
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_bez_rejestracji_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-bez-rejestracji-0123",
+            "rok": "2027",
+            "kwartal": "1",
+            "zlozono": "2027-04-20",
+            "identyfikator": "",
+        },
+    )
+    assert "Podatnik nie jest zarejestrowany w OSS" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
 def test_deklaracja_pokazuje_kwoty_w_euro_z_faktury_wsto(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
     _wsto(baza_ksiegowa, 1)
     odp = klient.get("/oss?rok=2027&kwartal=1")
     assert odp.status_code == 200
@@ -193,6 +388,7 @@ def test_zla_data_stanu_to_odmowa_na_stronie(klient, konto, zegar, ustawienia, b
 
 @pokrywa_mutacje("zarejestruj_ioss")
 def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Potwierdzenie to napis z numerem IM i dniem, wpisany tak samo jak w polach: bez tego zgłoszenie nie idzie.
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/ioss-zgloszenie",
@@ -202,12 +398,50 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
             "numer_im": "im123456789k",
             "data_zgloszenia": "2026-12-01",
             "posrednik": "",
+            "potwierdzenie": "ZGŁOS IOSS IM123456789K OD 2026-12-01",
         },
     )
     assert "Zgłoszenie IOSS z numerem IM IM123456789K zapisane." in odp.text
     assert baza_ksiegowa.execute("SELECT numer_im, data_zgloszenia FROM ioss_rejestracja").fetchall() == [
         ("IM123456789K", "2026-12-01")
     ]
+
+
+@pokrywa_mutacje("zarejestruj_ioss")
+@pytest.mark.parametrize(
+    "potwierdzenie",
+    ["", "ZGŁOS IOSS IM123456789K OD 2026-12-02", "ZGŁOS IOSS IM999999999Z OD 2026-12-01"],
+)
+def test_zgloszenie_ioss_bez_zgodnej_frazy_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, potwierdzenie
+):
+    # Zgłoszenia nie da się zmienić ani powtórzyć, więc brak frazy albo fraza z innym numerem lub dniem to odmowa
+    # przed zapisem. Odmowa wraca w fragmencie strony (jak przy korekcie i rejestracji), a nie jako 400.
+    # MUTACJA: usuń wywołanie `potwierdz` z `ioss_zgloszenie` — test czerwienieje.
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/ioss-zgloszenie",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "numer_im": "IM123456789K",
+            "data_zgloszenia": "2026-12-01",
+            "posrednik": "",
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+    assert "Potwierdzenie nie zgadza się z wymaganym napisem. Wpisz dokładnie: ZGŁOS IOSS IM123456789K OD 2026-12-01" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
+def test_strona_oss_bez_domyslnego_miesiaca_ioss(klient, konto, zegar, ustawienia):
+    # Wiersz miesiąca bez wyboru: pierwsza pozycja listy jest pusta, a nie "1". Program nie zgaduje miesiąca deklaracji.
+    # MUTACJA: przywróć `ioss_miesiac: str = "1"` w `oss()` albo usuń pustą opcję z selectu — test czerwienieje.
+    zaloguj(klient, zegar)
+    odp = klient.get("/oss")
+    assert odp.status_code == 200
+    assert re.search(r'<select id="ioss-miesiac" name="ioss_miesiac">\s*<option value="">', odp.text)
+    assert not re.search(r'<option value="1"[^>]*selected', odp.text)
 
 
 @pokrywa_mutacje("zloz_ioss")
@@ -439,6 +673,45 @@ def test_zapis_ioss_bez_miesiaca_odmawia_i_nic_nie_zapisuje(
     odp = klient.post(adres, data={"csrf": csrf, "token_operacji": TOKEN, **dane})
     assert "Wybierz miesiąc (1-12)." in odp.text
     assert baza_ksiegowa.execute(zapytanie).fetchone()[0] == oczekiwane
+
+
+@pokrywa_mutacje("ustaw_kurs_ebc_oss")
+def test_kurs_ebc_ten_sam_token_inne_dane_daja_nowy_zapis(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Skrót danych formularza w kluczu operacji: ten sam token z innym kursem to nowy zapis, a nie powtórka."""
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "dzien": "2027-03-31", "zrodlo": "EBC, kurs referencyjny"}
+    klient.post("/oss/kurs-ebc", data={**dane, "kurs": "4,25"})
+    assert baza_ksiegowa.execute("SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = '2027-03-31'").fetchone()[0] == "4.25"
+    klient.post("/oss/kurs-ebc", data={**dane, "kurs": "4,30"})
+    assert baza_ksiegowa.execute("SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = '2027-03-31'").fetchone()[0] == "4.30"
+
+
+@pokrywa_mutacje("ustaw_kurs_ebc_oss")
+def test_kurs_ebc_ten_sam_token_te_same_dane_to_powtorka_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Ten sam token i te same dane to powtórka wyniku pierwszego wysłania: drugi POST nic nie zapisuje."""
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "dzien": "2027-03-31", "kurs": "4,25", "zrodlo": "EBC, kurs referencyjny"}
+    klient.post("/oss/kurs-ebc", data=dane)
+    baza_ksiegowa.execute("UPDATE oss_kurs_ebc SET kurs_pln = '4.99' WHERE dzien = '2027-03-31'")
+    baza_ksiegowa.commit()
+    klient.post("/oss/kurs-ebc", data=dane)
+    assert baza_ksiegowa.execute("SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = '2027-03-31'").fetchone()[0] == "4.99"
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_po_odmowie_poprawione_dane_z_tym_samym_tokenem_zapisuja_sie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Odmowa bez roku zwalnia token: poprawiony formularz z tym samym tokenem odnotowuje złożenie."""
+    csrf = zaloguj(klient, zegar)
+    token = "token-oss-zloz-po-odmowie-0123"
+    dane = {"csrf": csrf, "token_operacji": token, "kwartal": "1", "zlozono": "2027-04-20", "identyfikator": ""}
+    odp = klient.post("/oss/zloz", data={**dane, "rok": ""})
+    assert "Podaj rok deklaracji VIU-DO" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+    odp = klient.post("/oss/zloz", data={**dane, "rok": "2027"})
+    assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 1
 
 
 def test_formularze_zapisu_ioss_zaczynaja_sie_od_pustego_wyboru_miesiaca(klient, konto, zegar, ustawienia):

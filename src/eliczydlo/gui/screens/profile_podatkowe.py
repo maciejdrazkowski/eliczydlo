@@ -171,6 +171,14 @@ _SPOSOBY_ZALICZEK: tuple[tuple[str, str], ...] = (
     ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
 )
 _TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
+# Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT); kody jak w `podatki.profil`.
+_PODSTAWY_PRZEJSCIA: tuple[tuple[str, str], ...] = (
+    ("dobrowolny", "Dobrowolnie po 4 kwartałach (art. 99 ust. 4)"),
+    ("prog_zal15", "Próg załącznika nr 15 (art. 99 ust. 3c)"),
+    ("import_33a", "Import z art. 33a (art. 99 ust. 3d)"),
+    ("brak_terminala", "Brak terminala płatniczego (art. 99 ust. 3e)"),
+    ("limit_sprzedazy", "Przekroczenie progu sprzedaży (art. 99 ust. 5 i 6 pkt 2)"),
+)
 
 
 def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> None:
@@ -231,6 +239,12 @@ class _ProfilDialog(QDialog):
         self._posrednik = QComboBox()
         _wypelnij_combo(self._posrednik, _TAK_NIE)
         self._posrednik.setCurrentIndex(-1)
+        # Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT). Pole ma sens tylko
+        # przy zaplanowaniu zmiany; w „Dodaj profil” zostaje puste i nie trafia do zapisu.
+        self._podstawa_przejscia = QComboBox()
+        self._podstawa_przejscia.addItem("— nie podano —", userData=None)
+        _wypelnij_combo(self._podstawa_przejscia, _PODSTAWY_PRZEJSCIA)
+        self._podstawa_przejscia.setCurrentIndex(0)
         if zmiana:
             # Przy zmianie profilu brak wyboru zostawia obecną odpowiedź.
             self._wplaty_ryczaltu.setCurrentIndex(-1)
@@ -271,15 +285,18 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
+        if zmiana or korekta is not None:
+            uklad_formularza.addRow("Podstawa przejścia (powrót z kwartalnych na miesięczne):", self._podstawa_przejscia)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
         uklad_formularza.addRow("NIP urzędu:", self._nip_urzedu)
         uklad_formularza.addRow("Wyłączenia z art. 113 ust. 13:", self._wylaczenia_art113)
-        # Wyczyszczenie NIP i odpowiedzi o wyłączenia to jawny wybór: pusty tekst zostawia zapisane.
+        # Wyczyszczenie NIP i odpowiedzi o wyłączenia to jawny wybór: pusty tekst zostawia zapisane
+        # (w zmianie przejmuje je z zastępowanego profilu).
         self._wyczysc_nip: QCheckBox | None = None
         self._wyczysc_wylaczenia_art113: QCheckBox | None = None
-        if korekta is not None:
+        if zmiana or korekta is not None:
             self._wyczysc_nip = QCheckBox("Wyczyść NIP urzędu")
             self._wyczysc_wylaczenia_art113 = QCheckBox("Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13")
             uklad_formularza.addRow(self._wyczysc_nip)
@@ -335,6 +352,9 @@ class _ProfilDialog(QDialog):
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
         # tutaj.
         brakujace = []
+        # Data początku profilu nie ma wartości domyślnej, więc bez niej nie ma czego zapisać ani zaplanować.
+        if self._korekta is None and not self._obowiazuje_od.text().strip():
+            brakujace.append("obowiązuje od")
         if self._forma.currentData() is None:
             brakujace.append("forma opodatkowania")
         if self._status_vat.currentData() is None:
@@ -418,6 +438,10 @@ class _ProfilDialog(QDialog):
         # Przepis wymaga odpowiedzi tylko przy zwolnieniu. Przy innym statusie pole jest
         # nieaktywne i nic nie wysyła, więc usługa nie dostaje odpowiedzi, o którą nikt nie pyta.
         self._wylaczenia_art113.setEnabled(self.status_vat() == "zwolniony")
+
+    def podstawa_przejscia(self) -> str | None:
+        # `None` = nie podano; czy podstawa jest potrzebna, rozstrzyga usługa (powrót przed 4 kwartałami).
+        return self._podstawa_przejscia.currentData()
 
     def wylaczenia_art113(self) -> tuple[str, ...] | None:
         if not self._wylaczenia_art113.isEnabled():
@@ -513,6 +537,8 @@ class EkranProfilePodatkowe(QWidget):
         self._dane: DaneProfiliPodatkowych | None = None
         #: Rok ostatniego odczytu kursu albo podstawy: komunikat o braku wpisu musi podać, za który rok.
         self._rok_odczytu: int | None = None
+        #: Rok ostatniego zlecenia zerowej sprzedaży VAT: odpowiedź nie niesie roku, a komunikat ma go podać.
+        self._rok_zerowej: int = 0
 
         self._naglowek = naglowek_ekranu("Kartoteki — Profile podatkowe")
 
@@ -788,11 +814,18 @@ class EkranProfilePodatkowe(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (_POL_DODAJ, _POL_ZAPLANUJ, _POL_POPRAW):
             self._ustaw_zajety(False)
+            # Zmiany wylicza usługa i niesie je tylko zaplanowanie; okno pokazuje je razem z ostrzeżeniami.
             if wynik.ostrzezenia:  # type: ignore[attr-defined]
                 QMessageBox.warning(
                     self,
                     "Profil zapisany — sprawdź ostrzeżenia",
-                    "\n\n".join(wynik.ostrzezenia),  # type: ignore[attr-defined]
+                    "\n\n".join((*wynik.zmiany, *wynik.ostrzezenia)),  # type: ignore[attr-defined]
+                )
+            elif wynik.zmiany:  # type: ignore[attr-defined]
+                QMessageBox.information(
+                    self,
+                    "Zaplanowano zmianę profilu",
+                    "\n\n".join(wynik.zmiany),  # type: ignore[attr-defined]
                 )
             self._pokaz()
         elif id_polecenia == _POL_HISTORIA:
@@ -805,11 +838,25 @@ class EkranProfilePodatkowe(QWidget):
             _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_PODMIOT_POWIAZANY,
-            _POL_ZEROWA,
-            _POL_ZEROWA_COFNIJ,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
+        elif id_polecenia == _POL_ZEROWA:
+            self._ustaw_zajety(False)
+            self._pokaz()
+            QMessageBox.information(
+                self,
+                "Zerowa sprzedaż VAT",
+                f"Zerowa sprzedaż VAT za {self._rok_zerowej} r. zapisana. Rozliczenie kwartalne liczy ją jako zero.",
+            )
+        elif id_polecenia == _POL_ZEROWA_COFNIJ:
+            self._ustaw_zajety(False)
+            self._pokaz()
+            QMessageBox.information(
+                self,
+                "Zerowa sprzedaż VAT",
+                f"Potwierdzenie zerowej sprzedaży za {self._rok_zerowej} r. cofnięte.",
+            )
         elif id_polecenia == _POL_KURS:
             self._ustaw_zajety(False)
             assert isinstance(wynik, KursMalego)
@@ -1218,11 +1265,14 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
+            wyczysc_wylaczenia_art113=dialog.wyczysc_wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
     def _popraw_profil(self) -> None:
@@ -1262,6 +1312,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
     def _potwierdz_kurs(self) -> None:
@@ -1340,6 +1391,7 @@ class EkranProfilePodatkowe(QWidget):
         )
         if not zatwierdzono:
             return
+        self._rok_zerowej = rok
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1356,6 +1408,7 @@ class EkranProfilePodatkowe(QWidget):
         )
         if not zatwierdzono:
             return
+        self._rok_zerowej = rok
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

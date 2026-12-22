@@ -161,6 +161,35 @@
   </details>
   {% endif %}
 
+  {% if wybrana %}
+  <details class="sekcja">
+    <summary>Wpisz rodzaj umowy pozycji</summary>
+    <p class="przytlumiony">Dla pozycji bez rodzaju (sprzed migracji 0343 albo z rodzajem zmienionym na karcie po naliczeniu) albo do poprawy rodzaju wpisanego tym poleceniem. Rodzaju z chwili naliczenia nie zmienia. Numer pozycji z pierwszej kolumny tabeli. Kwot pozycji nie zmienia, także na zatwierdzonej liście.</p>
+    {% call formularz("/lista-plac/pozycja-rodzaj", "wynik-pozycja-rodzaj", token_pozycja_rodzaj, "Wpisz rodzaj") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="rodzaj-") }}
+      <p class="pole"><label for="pozycja-rodzaj">Rodzaj umowy</label>
+      <select id="pozycja-rodzaj" name="rodzaj" required>
+        <option value="">— wybierz —</option>
+        <option value="umowa_o_prace">umowa o pracę</option>
+        <option value="umowa_zlecenia">umowa zlecenia</option>
+        <option value="powolanie">powołanie</option>
+        <option value="umowa_o_dzielo">umowa o dzieło</option>
+      </select></p>
+    {% endcall %}
+  </details>
+  {% endif %}
+
+  {% if wybrana %}
+  <details class="sekcja">
+    <summary>Wpisz brutto z praw autorskich pozycji</summary>
+    <p class="przytlumiony">Dla pozycji z KUP twórcy sprzed migracji 0343, która ma KUP z praw autorskich, a kwoty brutto z tych praw nie ma w programie. Kwoty nie wylicza z KUP: wpisz ją z dokumentów. Numer pozycji z pierwszej kolumny tabeli. Kwoty wynagrodzenia pozycji to nie zmienia; nie może być większa od brutto pozycji.</p>
+    {% call formularz("/lista-plac/pozycja-autorskie", "wynik-pozycja-autorskie", token_pozycja_autorskie, "Wpisz kwotę") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="autorskie-") }}
+      {{ pole("kwota", "Brutto z praw autorskich (zł)", podpowiedz="np. 2000,00", prefiks="autorskie-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+
   {% if wybrana and wybrana.zatwierdzona %}
   <details class="sekcja">
     <summary>Przekazanie wpłat PPK</summary>

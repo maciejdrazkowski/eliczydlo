@@ -19,6 +19,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
@@ -346,6 +347,22 @@ def test_wniosek_pit11_po_koncu_roku_jest_przyjety_z_terminem_od_daty_wniosku(
 
 
 @pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_bez_rodzaju_pozycji_odmawia_z_poleceniem(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Jedyna osoba ma pozycję bez rodzaju umowy, więc nie zostaje nikt do wystawienia: odmowa z poleceniem, bez pliku.
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+    _adres_pracownika(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+    baza_ksiegowa.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert "place lista pozycja-rodzaj --id" in odp.text
+    assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
+
+
+@pokrywa_mutacje("wystaw_pit11")
 def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
@@ -391,6 +408,7 @@ def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_se
     tekst = tekst_widoczny(odp.text)
     assert "podatek 19 % 1900 zł" in tekst
     assert "wpłata do 20.08.2027" in tekst
+    assert "wpis nr 1" in tekst
     assert "komunikat-blad" not in odp.text
     assert wiersze(ustawienia, "SELECT pit_grosze, termin_wplaty FROM dywidenda") == [(190000, "2027-08-20")]
 
@@ -476,6 +494,44 @@ def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_se
     assert "komunikat-blad" in odp.text, odp.text
     assert "Brak daty wypłaty" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+@pokrywa_mutacje("cofnij_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_cofniecie_dywidendy_ze_strony_kasuje_wpis_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    # Dywidenda 10 000 zł z wypłatą 15.07.2027 (PIT 1 900 zł), potem cofnięta ze strony po jej numerze.
+    _post(
+        klient, csrf_sesji, "/dywidenda/zapisz", rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026", uchwala="2027-06-30", dzien_dywidendy="2027-07-01", kwota="10000", wyplata="2027-07-15",
+    )
+    (nr,) = wiersze(ustawienia, "SELECT id FROM dywidenda")
+
+    odp = _post(klient, csrf_sesji, "/dywidenda/cofnij", token="token-cofnij-dywidende-0123456789", nr=str(nr[0]))
+
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM dywidenda") == []
+    assert len(wiersze(ustawienia, "SELECT id FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'")) == 1
+
+
+@pokrywa_mutacje("cofnij_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_cofniecie_w_zlozonym_pit8ar_to_odmowa_bez_zmiany(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # PIT-8AR za 2027 złożony: wypłata z 2027 roku nie może zniknąć ze strony, a odmowa idzie komunikatem.
+    _post(
+        klient, csrf_sesji, "/dywidenda/zapisz", rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026", uchwala="2027-06-30", dzien_dywidendy="2027-07-01", kwota="10000", wyplata="2027-07-15",
+    )
+    zlozenia_model.zapisz(
+        baza_ksiegowa, kanal="inny", rodzaj="PIT-8AR", okres="2027", zlozono="2028-01-20", status="przyjete"
+    )
+    baza_ksiegowa.commit()
+    (nr,) = wiersze(ustawienia, "SELECT id FROM dywidenda")
+
+    odp = _post(klient, csrf_sesji, "/dywidenda/cofnij", token="token-cofnij-dywidende-0123456789", nr=str(nr[0]))
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "złożonego PIT-8AR za 2027" in tekst_widoczny(odp.text)
+    assert len(wiersze(ustawienia, "SELECT id FROM dywidenda")) == 1
 
 
 @pokrywa_mutacje("usun_wpis_wspolnika")

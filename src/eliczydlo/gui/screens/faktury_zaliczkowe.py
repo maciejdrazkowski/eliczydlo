@@ -30,7 +30,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
@@ -87,6 +87,15 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_stawka = QLineEdit()
         # Bez wartości z góry: stawka i tryb VAT decydują o JPK, więc program nie wybiera ich za użytkownika.
         self._tryb_vat = QComboBox()
+        # Znaczniki JST i GV bez domyślnej wartości: pusty wybór odmawia przed numeracją (klienci.formularze_faktury).
+        self._combo_jst = QComboBox()
+        self._combo_jst.addItems(["", "tak", "nie"])
+        self._pole_jst_nip = QLineEdit()
+        self._pole_jst_nazwa = QLineEdit()
+        self._combo_gv = QComboBox()
+        self._combo_gv.addItems(["", "tak", "nie"])
+        self._pole_gv_nip = QLineEdit()
+        self._pole_gv_nazwa = QLineEdit()
         self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
         self._stawka_zaliczki = QLineEdit()
@@ -130,6 +139,12 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("", self._usluga_okresowa)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
+        formularz.addRow("Jednostka podrzędna JST (JST)", self._combo_jst)
+        formularz.addRow("NIP jednostki JST (przy tak)", self._pole_jst_nip)
+        formularz.addRow("Nazwa jednostki JST (przy tak)", self._pole_jst_nazwa)
+        formularz.addRow("Faktura dotyczy członka grupy VAT (GV)", self._combo_gv)
+        formularz.addRow("NIP członka grupy VAT (przy tak)", self._pole_gv_nip)
+        formularz.addRow("Nazwa członka grupy VAT (przy tak)", self._pole_gv_nazwa)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
@@ -257,6 +272,12 @@ class EkranFakturyZaliczkowej(QWidget):
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._usluga_okresowa.isChecked(),
+            "jst": self._combo_jst.currentText(),
+            "jst_nip": self._pole_jst_nip.text(),
+            "jst_nazwa": self._pole_jst_nazwa.text(),
+            "gv": self._combo_gv.currentText(),
+            "gv_nip": self._pole_gv_nip.text(),
+            "gv_nazwa": self._pole_gv_nazwa.text(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
@@ -351,6 +372,9 @@ class EkranFakturyZaliczkowej(QWidget):
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_terminu,
         ]
+        # Faktura jest już w KSeF, a zapis UPO padł: okno mówi to samo co kreator i CLI.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(f"Plik UPO nie zapisany (wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
         # Termin zapisu w KPiR pilnuje tylko wynik z wpisem KPiR; bez wpisu pole jest puste (`uslugi.faktury`).
         ostrzezenie_zapisu = getattr(wynik, "ostrzezenie_zapisu", None)
         if ostrzezenie_zapisu:
@@ -385,6 +409,12 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
+        self._combo_jst.setCurrentIndex(0)
+        self._pole_jst_nip.clear()
+        self._pole_jst_nazwa.clear()
+        self._combo_gv.setCurrentIndex(0)
+        self._pole_gv_nip.clear()
+        self._pole_gv_nazwa.clear()
         self._forma_zaplaty.setCurrentIndex(0)
         for pole_wyboru in (
             self._zalacznik_15,
@@ -438,6 +468,20 @@ class EkranFakturyZaliczkowej(QWidget):
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        self._przycisk_wystaw.setEnabled(True)
-        self._przycisk_wykonanie.setEnabled(True)
+        # Przycisk wystawienia wraca tylko po błędzie podglądu albo samego wystawienia. Błąd innego polecenia tego
+        # ekranu go nie włącza, bo wysyłka może już być w KSeF. Wynik nierozstrzygnięty zostawia przycisk wyłączony:
+        # zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
+        nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
+        if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
+            self._przycisk_wystaw.setEnabled(False)
+            self._komunikat.setText(
+                "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
+                "dopóki nie sprawdzisz w liście faktur sprzedaży, czy już istnieje."
+            )
+        elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
+            self._przycisk_wystaw.setEnabled(True)
+        if id_polecenia == _POL_WYKONANIE and nierozstrzygniety:
+            self._przycisk_wykonanie.setEnabled(False)
+        elif id_polecenia == _POL_WYKONANIE:
+            self._przycisk_wykonanie.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)

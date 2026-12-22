@@ -111,6 +111,7 @@ def generuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        odmowa_zwalnia_token=True,
         skrot_danych=True,
     )
 
@@ -195,7 +196,7 @@ def nabycie_wnt(
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
+            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}.{wynik.uwaga_jpk}"
         ]
 
     # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
@@ -243,7 +244,7 @@ def nabycie_import(
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
-            f"{wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
+            f"{wynik.opis_odliczenia}. Id nabycia: {wynik.id}.{wynik.uwaga_jpk}"
         ]
 
     # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.

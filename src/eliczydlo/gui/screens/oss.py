@@ -10,6 +10,7 @@ Ekran niczego nie liczy: stan, rejestracja, kurs, wydruk i złożenie idą przez
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -28,6 +29,8 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_STAN = "oss_stan"
 _POL_REJESTRACJA = "oss_rejestracja"
+_POL_KOREKTA = "oss_korekta_rejestracji"
+_POL_PRZELICZ = "oss_przelicz_wiersze"
 _POL_KURS = "oss_kurs_ebc"
 _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
@@ -63,10 +66,29 @@ def _kwartaly_zlozenia() -> QComboBox:
     return wybor
 
 
+_NAPIS_WYBIERZ_MIESIAC = "— wybierz —"
+
+
 def _miesiace() -> QComboBox:
+    """Lista miesięcy IOSS: pierwsza pozycja to „— wybierz —”, bez wartości domyślnej. Program nie zgaduje
+    miesiąca deklaracji, więc bez wyboru nie idzie żadne zlecenie."""
     wybor = QComboBox()
-    wybor.addItems([str(m) for m in range(1, 13)])
+    wybor.addItem(_NAPIS_WYBIERZ_MIESIAC, None)
+    for m in range(1, 13):
+        wybor.addItem(str(m), m)
     return wybor
+
+
+def _rok_i_miesiac_ioss(rok_tekst: str, miesiac: QComboBox) -> tuple[int, int] | str:
+    """Rok i miesiąc IOSS z pól okna. Zwraca krotkę albo komunikat, który mówi, czego brakuje.
+    Brak miesiąca i brak roku to dwa różne komunikaty, żeby właściciel wiedział, co wpisać."""
+    rok = rok_tekst.strip()
+    if not rok.isdigit():
+        return "Podaj rok deklaracji IOSS (liczbę, np. 2027)."
+    numer = miesiac.currentData()
+    if numer is None:
+        return "Wybierz miesiąc deklaracji IOSS z listy (1-12)."
+    return int(rok), int(numer)
 
 
 class EkranOss(QWidget):
@@ -100,18 +122,51 @@ class EkranOss(QWidget):
 
         self._dzien_rejestracji = QLineEdit()
         self._dzien_rejestracji.setPlaceholderText("RRRR-MM-DD")
+        self._potwierdz_zamkniete_rejestracja = QCheckBox("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
         self._przycisk_rejestracja = QPushButton("Zarejestruj w OSS")
         self._przycisk_rejestracja.clicked.connect(self.zarejestruj)
         pasek_rejestracja = QHBoxLayout()
         pasek_rejestracja.addWidget(QLabel("Od dnia"))
         pasek_rejestracja.addWidget(self._dzien_rejestracji)
+        pasek_rejestracja.addWidget(self._potwierdz_zamkniete_rejestracja)
         pasek_rejestracja.addWidget(self._przycisk_rejestracja)
         pasek_rejestracja.addStretch()
         self._karta_rejestracja = Karta("Zgłoszenie do procedury")
         self._karta_rejestracja.dodaj(QLabel(
-            "Jedna rejestracja na podmiot. Program niczego nie wysyła: zgłoszenie składa się w e-Urzędzie Skarbowym."
+            "Jedna otwarta rejestracja na podmiot; po zakończeniu identyfikacji można zarejestrować kolejny okres. "
+            "Program niczego nie wysyła: zgłoszenie składa się w e-Urzędzie Skarbowym."
         ))
         self._karta_rejestracja.dodaj(_kontener(pasek_rejestracja))
+
+        self._korekta_rejestracji = QLineEdit()
+        self._korekta_rejestracji.setPlaceholderText("RRRR-MM-DD, puste bez zmiany")
+        self._korekta_zakonczenia = QLineEdit()
+        self._korekta_zakonczenia.setPlaceholderText("RRRR-MM-DD, puste bez zmiany")
+        self._przycisk_korekta = QPushButton("Popraw w OSS")
+        self._przycisk_korekta.clicked.connect(self.popraw_rejestracje)
+        pasek_korekta = QHBoxLayout()
+        pasek_korekta.addWidget(QLabel("Rejestracja od"))
+        pasek_korekta.addWidget(self._korekta_rejestracji)
+        pasek_korekta.addWidget(QLabel("Zakończenie"))
+        self._korekta_usun_zakonczenie = QCheckBox("Usuń zakończenie")
+        pasek_korekta.addWidget(self._korekta_zakonczenia)
+        pasek_korekta.addWidget(self._korekta_usun_zakonczenie)
+        self._korekta_potwierdz_zamkniete = QCheckBox("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
+        pasek_korekta.addWidget(self._korekta_potwierdz_zamkniete)
+        pasek_korekta.addWidget(self._przycisk_korekta)
+        pasek_korekta.addStretch()
+        self._karta_korekta = Karta("Korekta rejestracji")
+        self._karta_korekta.dodaj(QLabel(
+            "Poprawka daty rejestracji i daty zakończenia identyfikacji (pierwszy dzień bez rejestracji). "
+            "Zmiana idzie do dziennika zdarzeń i przelicza wiersze rejestru VAT."
+        ))
+        self._karta_korekta.dodaj(_kontener(pasek_korekta))
+        self._przycisk_przelicz = QPushButton("Przelicz wiersze rejestru VAT")
+        self._przycisk_przelicz.clicked.connect(self.przelicz_wiersze)
+        pasek_przelicz = QHBoxLayout()
+        pasek_przelicz.addWidget(self._przycisk_przelicz)
+        pasek_przelicz.addStretch()
+        self._karta_korekta.dodaj(_kontener(pasek_przelicz))
 
         # --- kurs EBC ---
         self._dzien_kursu = QLineEdit()
@@ -318,6 +373,7 @@ class EkranOss(QWidget):
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._karta_stan)
         uklad.addWidget(self._karta_rejestracja)
+        uklad.addWidget(self._karta_korekta)
         uklad.addWidget(self._karta_kurs)
         uklad.addWidget(self._karta_deklaracja)
         uklad.addWidget(self._karta_zlozenie)
@@ -331,6 +387,8 @@ class EkranOss(QWidget):
         for pol in (
             _POL_STAN,
             _POL_REJESTRACJA,
+            _POL_KOREKTA,
+            _POL_PRZELICZ,
             _POL_KURS,
             _POL_DEKLARACJA,
             _POL_ZLOZENIE,
@@ -370,8 +428,8 @@ class EkranOss(QWidget):
             f"Zarejestrować w OSS od {tekst}?",
             podtytul="Od tej daty sprzedaż WSTO i TBE do konsumentów w innych państwach UE idzie w kraju konsumenta.",
             skutki=(
-                "Rejestracji nie da się w programie zmienić ani usunąć. Zgłoszenie do procedury składa się "
-                "w e-Urzędzie Skarbowym; program niczego nie wysyła."
+                "Drugiej otwartej rejestracji program nie przyjmuje, a datę poprawia korekta poniżej. Zgłoszenie do procedury "
+                "składa się w e-Urzędzie Skarbowym; program niczego nie wysyła."
             ),
         ):
             return
@@ -382,7 +440,49 @@ class EkranOss(QWidget):
             _POL_REJESTRACJA,
             polecenia.zarejestruj_oss,
             data_rejestracji=tekst,
+            potwierdz_zamkniete=self._potwierdz_zamkniete_rejestracja.isChecked(),
             opis="Rejestracja w OSS",
+        )
+
+    def popraw_rejestracje(self) -> None:
+        rejestracja = self._korekta_rejestracji.text().strip()
+        zakonczenie = self._korekta_zakonczenia.text().strip()
+        usun = self._korekta_usun_zakonczenie.isChecked()
+        if not rejestracja and not zakonczenie and not usun:
+            self._wynik.setPlainText(
+                "Podaj datę rejestracji, datę zakończenia albo zaznacz usunięcie zakończenia (RRRR-MM-DD)."
+            )
+            return
+        # Zmiana dat przelicza wiersze rejestru VAT, więc idzie do potwierdzenia przed zapisem (jak na stronie).
+        if not potwierdz_nieodwracalne(
+            self,
+            "Poprawić rejestrację w OSS?",
+            podtytul="Zmiana dat przelicza wiersze rejestru VAT sprzedaży.",
+            skutki=(
+                "Wiersz w okresie złożonego JPK albo VIU-DO się nie zmieni. Program odmówi i poda listę takich faktur, "
+                "a przy zaznaczonym zapisie mimo zamkniętego okresu zapisze daty i wypisze te wiersze."
+            ),
+        ):
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOREKTA,
+            polecenia.korekta_rejestracji_oss,
+            data_rejestracji=rejestracja,
+            data_zakonczenia=zakonczenie,
+            usun_zakonczenie=usun,
+            potwierdz_zamkniete=self._korekta_potwierdz_zamkniete.isChecked(),
+            opis="Korekta rejestracji w OSS",
+        )
+
+    def przelicz_wiersze(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZELICZ,
+            polecenia.przelicz_wiersze_oss,
+            opis="Przeliczenie wierszy rejestru VAT OSS",
         )
 
     def zapisz_kurs(self) -> None:
@@ -445,29 +545,44 @@ class EkranOss(QWidget):
         )
 
     def zarejestruj_ioss(self) -> None:
+        numer = self._numer_im.text().strip().upper()
+        dzien = self._dzien_zgloszenia_ioss.text().strip()
+        # Zgłoszenia nie da się w programie zmienić ani powtórzyć, więc numer IM i dzień idą do potwierdzenia
+        # przed zapisem. Ten sam tekst, który usługa zapisze, pokazuje się właścicielowi.
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Zgłosić IOSS z numerem IM {numer} od {dzien}?",
+            podtytul="Zgłoszenie do procedury importu IOSS jest jedno na podmiot.",
+            skutki=(
+                "Zgłoszenia nie da się w programie zmienić ani powtórzyć. Zgłoszenie do procedury składa się "
+                "w e-Urzędzie Skarbowym; program niczego nie wysyła."
+            ),
+        ):
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZGLOSZENIE,
             polecenia.zarejestruj_ioss,
-            numer_im=self._numer_im.text().strip(),
-            data_zgloszenia=self._dzien_zgloszenia_ioss.text().strip(),
+            numer_im=numer,
+            data_zgloszenia=dzien,
             posrednik_numer_im=self._posrednik_ioss.text().strip() or None,
             opis="Zgłoszenie IOSS",
         )
 
     def pokaz_ioss_deklaracje(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok deklaracji IOSS (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_DEKLARACJA,
             polecenia.wydruk_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             opis="Deklaracja IOSS",
         )
 
@@ -486,49 +601,52 @@ class EkranOss(QWidget):
         )
 
     def odnotuj_ioss_zlozenie(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok deklaracji IOSS, którą odnotować (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZLOZENIE,
             polecenia.zloz_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             zlozono=self._dzien_zlozenia_ioss.text().strip(),
             identyfikator=self._identyfikator_ioss.text().strip() or None,
             opis="Złożenie VIOSS-DO",
         )
 
     def pokaz_ioss_zestawienie(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok zestawienia IOSS (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZESTAWIENIE_LISTA,
             polecenia.lista_zestawienia_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             opis="Zestawienie miesięczne IOSS",
         )
 
     def dodaj_ioss_zestawienie(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok wpisu do zestawienia IOSS (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZESTAWIENIE_DODAJ,
             polecenia.zapisz_zestawienie_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             kraj=self._kraj_ioss.text().strip(),
             stawka_panstwa=self._stawka_ioss.text().strip(),
             netto=self._netto_ioss.text().strip(),
@@ -552,33 +670,35 @@ class EkranOss(QWidget):
         )
 
     def potwierdz_ioss_brak_sprzedazy(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok miesiąca, którego brak sprzedaży potwierdzasz (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_BRAK_SPRZEDAZY,
             polecenia.potwierdz_brak_sprzedazy_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             potwierdzono=self._dzien_braku_ioss.text().strip(),
             opis="Potwierdzenie braku sprzedaży IOSS",
         )
 
     def cofnij_ioss_brak_sprzedazy(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok miesiąca, którego potwierdzenie cofasz (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_BRAK_COFNIECIE,
             polecenia.cofnij_brak_sprzedazy_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             opis="Cofnięcie potwierdzenia braku sprzedaży IOSS",
         )
 
@@ -610,7 +730,18 @@ class EkranOss(QWidget):
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
             self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
         elif id_polecenia == _POL_REJESTRACJA:
-            self._wynik.setPlainText(f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.")
+            # Zgoda na zamknięty okres dotyczy jednego zapisu: po udanym zapisie pole się odznacza, więc następny zapis
+            # bez zgody dostaje odmowę z listą wierszy.
+            self._potwierdz_zamkniete_rejestracja.setChecked(False)
+            # Tekst wymienia wiersze przeliczone i zostawione w zamkniętym okresie; pusty, gdy zmiana żadnego nie dotknęła.
+            self._wynik.setPlainText(
+                f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.\n{wynik}".rstrip()
+            )
+        elif id_polecenia == _POL_KOREKTA:
+            self._korekta_potwierdz_zamkniete.setChecked(False)
+            self._wynik.setPlainText(f"Data rejestracji i zakończenia w OSS poprawiona.\n{wynik}".rstrip())
+        elif id_polecenia == _POL_PRZELICZ:
+            self._wynik.setPlainText(str(wynik))
         elif id_polecenia == _POL_KURS:
             self._wynik.setPlainText("Kurs EBC zapisany.")
         elif id_polecenia == _POL_ZLOZENIE:
@@ -633,6 +764,8 @@ class EkranOss(QWidget):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_stan.setEnabled(not zajety)
         self._przycisk_rejestracja.setEnabled(not zajety)
+        self._przycisk_korekta.setEnabled(not zajety)
+        self._przycisk_przelicz.setEnabled(not zajety)
         self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_deklaracja.setEnabled(not zajety)
         self._przycisk_zlozenie.setEnabled(not zajety)

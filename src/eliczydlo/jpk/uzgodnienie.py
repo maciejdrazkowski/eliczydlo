@@ -8,7 +8,8 @@ i dostawy z art. 17. Faktura do paragonu (FP) jest poza sumami, bo sprzedaż jes
 
 Raporty kasy RO i przychód bez faktury w KPiR (`zrodlo_id` pusty) nie mają wiersza faktury, więc zestawia się je
 w jednej puli. Zaliczki (ZAL) są w JPK w miesiącu wystawienia, a w KPiR dopiero jako pełne netto zamówienia
-w fakturze ROZ.
+w fakturze ROZ. Sprzedaż w procedurze OSS jest poza JPK (w VIU-DO), a w KPiR: tę część faktury czyta się
+z `oss_netto` wiersza rejestru.
 
 `jpk` jest czystym konsumentem — ten moduł tylko czyta `kpir_wpis`, rejestr VAT i ewidencję JPK, niczego nie zapisuje."""
 
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk.dane import WierszSprzedazy
@@ -77,6 +78,7 @@ _KOLUMNY_PODSTAWY_JPK = _KOLUMNY_PODSTAWY + ("k_27", "k_29", "k_31")
 _KOLUMNY_IMPORT_USLUG = ("k_27", "k_28", "k_29", "k_30")
 _KOLUMNY_ART17 = ("k_31", "k_32")
 _KOLUMNY_NABYCIA_TOWAROW = ("k_23", "k_24", "k_25", "k_26")
+_GROSZ = Decimal("0.01")
 
 
 def _podstawa(wiersz: sqlite3.Row) -> Decimal:
@@ -85,6 +87,31 @@ def _podstawa(wiersz: sqlite3.Row) -> Decimal:
 
 def _netto_jpk(wiersz: WierszSprzedazy) -> Decimal:
     return sum((wiersz.kwoty.get(k, Decimal("0")) for k in _KOLUMNY_PODSTAWY_JPK), Decimal("0"))
+
+
+def _netto_pozycji(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
+    """Netto faktury w walucie z pozycji, ze znakiem wiersza. Korekta ma wiersze „przed” (`stan_przed`) i „po”, a
+    sumy faktury są różnicą „po minus przed” (jak w `faktury.model`), więc wiersz „przed” idzie na minus."""
+    return sum(
+        (-_dec(w[0]) if w[1] else _dec(w[0]) for w in conn.execute(
+            "SELECT wartosc_netto, stan_przed FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
+        ).fetchall()),
+        Decimal("0"),
+    )
+
+
+def _oss_w_kpir(f: _Faktura) -> Decimal:
+    """Część netto faktury w procedurze OSS, w złotych jak w KPiR. Przy walucie obcej udział liczy się z netto
+    w złotych po kursie PIT z faktury (`netto_pln_kpir`), bo tą kwotą KPiR księguje całość. Kurs VAT dotyczy
+    tylko części z JPK."""
+    # Zero netto w walucie (korekta, w której różnica wynosi zero) nie ma udziału OSS do policzenia.
+    if f.oss_netto == 0 or f.netto_waluty == 0:
+        return Decimal("0")
+    if f.waluta == "PLN":
+        return f.oss_netto.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    # Wiersz niesie złote po kursie VAT faktury, więc udział w walucie wraca tym kursem.
+    oss_waluta = f.oss_netto / (f.kurs_vat or Decimal("1"))
+    return (f.pit * oss_waluta / f.netto_waluty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
 def _podstawa_zaliczek(conn: sqlite3.Connection, rozliczenie_id: int) -> Decimal:
@@ -121,11 +148,11 @@ def _przesuniecie_okresu(
         return None
     if kwota_z_kpir:
         for w in conn.execute(
-            "SELECT okres AS okres_inny, k_10, k_11, k_13, k_15, k_17, k_19, k_21, k_22 "
+            "SELECT okres AS okres_inny, k_10, k_11, k_13, k_15, k_17, k_19, k_21, k_22, oss_netto "
             "FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ? AND okres != ?",
             (faktura_id, okres),
         ).fetchall():
-            if _podstawa(w) == kwota:
+            if _podstawa(w) + _dec(w["oss_netto"]) == kwota:
                 return _opis_przesuniecia(faktura, kpir=okres, rejestr=w["okres_inny"])
         return None
     for w in conn.execute(
@@ -152,9 +179,16 @@ class _Faktura:
     waluta: str
     #: `netto_pln_kpir`: kwota przychodu w KPiR po kursie PIT zapisanym na fakturze.
     pit: Decimal
-    #: Netto faktury z jej wierszy rejestru. Przy metodzie kasowej wiersz niesie całą fakturę.
+    #: Netto faktury z jej wierszy rejestru, razem z częścią OSS wyjętą z kolumn K. Przy metodzie kasowej wiersz
+    #: niesie całą fakturę.
     netto_rejestru: Decimal
-    #: Wiersz bez ani jednej kwoty K to sprzedaż zwolniona SME: poza JPK, ale w KPiR.
+    #: Netto w złotych pozycji w procedurze OSS, wyjęte z JPK (kolumna `oss_netto` wiersza). KPiR ma całą fakturę.
+    oss_netto: Decimal
+    #: Kurs VAT faktury (`kurs_nbp`), którym wiersz przeliczył kwoty; `None` dla faktury w złotych.
+    kurs_vat: Decimal | None
+    #: Netto całej faktury w walucie faktury (suma pozycji).
+    netto_waluty: Decimal
+    #: Wiersz bez ani jednej kwoty K to sprzedaż zwolniona SME albo w procedurze OSS: poza JPK, ale w KPiR.
     bez_kwot: bool
     #: ZAL albo korekta ZAL (FK wskazująca ZAL): zaliczka nie jest przychodem w KPiR.
     zaliczkowa: bool
@@ -171,7 +205,7 @@ class _Faktura:
 def _faktura(conn: sqlite3.Connection, faktura_id: int) -> _Faktura | None:
     dane = conn.execute(
         "SELECT f.numer, f.seria, kor.seria AS seria_korygowanej, f.waluta, f.netto_pln_kpir, "
-        "f.faktura_do_paragonu FROM faktura_sprzedazy AS f "
+        "f.faktura_do_paragonu, f.kurs_nbp FROM faktura_sprzedazy AS f "
         "LEFT JOIN faktura_sprzedazy AS kor ON kor.id = f.koryguje_fakture_id WHERE f.id = ?",
         (faktura_id,),
     ).fetchone()
@@ -180,11 +214,15 @@ def _faktura(conn: sqlite3.Connection, faktura_id: int) -> _Faktura | None:
     wiersze = conn.execute(
         "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
     ).fetchall()
+    oss_netto = sum((_dec(w["oss_netto"]) for w in wiersze), Decimal("0"))
     return _Faktura(
         numer=dane["numer"],
         waluta=dane["waluta"],
         pit=_dec(dane["netto_pln_kpir"]),
-        netto_rejestru=sum((_podstawa(w) for w in wiersze), Decimal("0")),
+        netto_rejestru=sum((_podstawa(w) for w in wiersze), Decimal("0")) + oss_netto,
+        oss_netto=oss_netto,
+        kurs_vat=None if dane["kurs_nbp"] is None else _dec(dane["kurs_nbp"]),
+        netto_waluty=_netto_pozycji(conn, faktura_id),
         bez_kwot=bool(wiersze)
         and not any(any(w[k] is not None for k in _KOLUMNY_PODSTAWY) for w in wiersze),
         zaliczkowa=dane["seria"] == "ZAL" or (dane["seria"] == "FK" and dane["seria_korygowanej"] == "ZAL"),
@@ -247,14 +285,15 @@ def _wyjasnij_tylko_kpir(
     if f.bez_kwot:
         if kpir == f.pit:
             wyjasnienia.append(
-                f"faktura_sprzedazy_id={faktura_id} (SME, bez kwot w JPK): KPiR {kpir} zł, bez kwot w JPK "
-                "(zwolnienie SME poza K_10, K_11 i K_21, art. 86 ust. 8 pkt 1 ustawy o VAT) — wyjaśnione."
+                f"faktura_sprzedazy_id={faktura_id}: KPiR {kpir} zł, bez kwot w JPK (zwolnienie SME poza "
+                "K_10, K_11 i K_21, art. 86 ust. 8 pkt 1 ustawy o VAT, albo sprzedaż w procedurze OSS, która "
+                "jest w VIU-DO) — wyjaśnione."
             )
             return kpir
         _niewyjasniona(
             wyjasnienia,
             niewyjasnione,
-            f"faktura_sprzedazy_id={faktura_id} (SME, bez kwot w JPK): KPiR {kpir} zł nie zgadza się "
+            f"faktura_sprzedazy_id={faktura_id} (bez kwot w JPK): KPiR {kpir} zł nie zgadza się "
             f"z kwotą faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA.",
         )
         return Decimal("0")
@@ -337,7 +376,8 @@ def _wyjasnij_tylko_jpk(
                 f"faktura {f.numer} ({powod}): {jpk} zł w JPK za {okres}, przychód w KPiR za {miesiac} — wyjaśnione."
             )
             return -jpk
-    przesuniecie = _przesuniecie_okresu(conn, faktura_id, okres, jpk, kwota_z_kpir=False)
+    # Wpis KPiR w innym miesiącu ma całą fakturę, także część OSS, której JPK nie wykazuje.
+    przesuniecie = _przesuniecie_okresu(conn, faktura_id, okres, jpk + _oss_w_kpir(f), kwota_z_kpir=False)
     if przesuniecie is not None:
         wyjasnienia.append(przesuniecie)
         return -jpk
@@ -361,6 +401,7 @@ def _wyjasnij_obie(
     niewyjasnione: list[str],
 ) -> Decimal:
     """Faktura w KPiR i w JPK za ten okres. Zwraca część różnicy (KPiR minus JPK) wyjaśnioną nazwanym powodem."""
+    oss = _oss_w_kpir(f)
     if f.waluta == "PLN":
         if f.rozliczeniowa:
             # ROZ: KPiR ma pełne netto zamówienia, rejestr resztę. Różnica to zaliczki rozliczone tą fakturą.
@@ -385,14 +426,19 @@ def _wyjasnij_obie(
                 f"w {okres} — reszta wejdzie z późniejszymi zapłatami, wyjaśnione."
             )
             return kpir - jpk
-        if kpir != jpk:
+        if kpir - oss != jpk:
             _niewyjasniona(
                 wyjasnienia,
                 niewyjasnione,
                 f"faktura_sprzedazy_id={faktura_id} ({f.numer}): KPiR {kpir} zł, JPK {jpk} zł — "
                 "różnica NIEWYJAŚNIONA.",
             )
-        return Decimal("0")
+        if oss != 0:
+            wyjasnienia.append(
+                f"faktura_sprzedazy_id={faktura_id} ({f.numer}): {oss} zł netto w procedurze OSS, poza JPK "
+                "(VIU-DO) — wyjaśnione."
+            )
+        return oss
     # Faktura w walucie obcej: KPiR liczy przychód po kursie PIT (art. 11a ust. 1 ustawy o PIT), rejestr po kursie
     # VAT (art. 31a ust. 1 i 2 ustawy o VAT). Różnica to skutek dwóch kursów, ale tylko wtedy, gdy KPiR ma kwotę
     # z kursu PIT zapisanego na fakturze. Inna kwota w KPiR to błąd zapisu i zostaje niewyjaśniona.
@@ -405,10 +451,15 @@ def _wyjasnij_obie(
         )
         return Decimal("0")
     zaliczki = _podstawa_zaliczek(conn, faktura_id) if f.rozliczeniowa else Decimal("0")
-    roznica_kursowa = kpir - jpk - zaliczki
+    if oss != 0:
+        wyjasnienia.append(
+            f"faktura_sprzedazy_id={faktura_id} ({f.numer}): część w procedurze OSS {oss} zł (kurs PIT), "
+            "poza JPK i w VIU-DO — wyjaśnione."
+        )
+    roznica_kursowa = kpir - oss - jpk - zaliczki
     zaliczki_opis = f", rozliczone zaliczki {zaliczki} zł" if f.rozliczeniowa else ""
     wyjasnienia.append(
-        f"faktura_sprzedazy_id={faktura_id} w walucie {f.waluta}: KPiR {kpir} zł (kurs PIT), "
+        f"faktura_sprzedazy_id={faktura_id} w walucie {f.waluta}: KPiR {kpir - oss} zł (kurs PIT), "
         f"JPK {jpk} zł (kurs VAT){zaliczki_opis}, różnica kursowa {roznica_kursowa} zł."
     )
     return kpir - jpk
@@ -537,6 +588,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             suma_wyjasniona += _wyjasnij_obie(
                 conn, faktura_id, f, kpir, jpk, okres, wyjasnienia, niewyjasnione
             )
+
 
     roznica = suma_kpir - suma_jpk
     roznica_niewyjasniona = roznica - suma_wyjasniona

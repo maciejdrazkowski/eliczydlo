@@ -279,3 +279,19 @@ def test_zmiana_podmiotu_po_kopii_czysci_pola_formularza_wspolnika(ekran_wspolni
     assert ekran._udzial.text() == "", "zmiana podmiotu zostawiła udział wspólnika poprzedniego podmiotu"
     assert ekran._od.text() == "", "zmiana podmiotu zostawiła datę od poprzedniego podmiotu"
     assert ekran._do.text() == "", "zmiana podmiotu zostawiła datę do poprzedniego podmiotu"
+
+
+def test_zmiana_podmiotu_czysci_okres_i_przyczyne_w_zgloszeniu_zus(panel_zgloszen, okno_z_powloka):
+    """Numer okresu ZWUA i kod przyczyny z poprzedniego podmiotu nie zostają w panelu nowego."""
+    panel = panel_zgloszen
+    _zwiaz(panel)
+    panel._wybor_rodzaju.setCurrentIndex(panel._wybor_rodzaju.findData("ZWUA"))
+    panel._okres_id.setValue(3)
+    panel._wybor_przyczyny.setCurrentIndex(1)
+    assert panel._okres_id.value() == 3, "kontrola pozytywna: numer okresu nie został wpisany"
+    assert panel._wybor_przyczyny.currentIndex() == 1, "kontrola pozytywna: kod przyczyny nie został wybrany"
+
+    okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+
+    assert panel._okres_id.value() == 0, "zmiana podmiotu zostawiła numer okresu ZWUA poprzedniego podmiotu"
+    assert panel._wybor_przyczyny.currentIndex() == 0, "zmiana podmiotu zostawiła kod przyczyny poprzedniego podmiotu"

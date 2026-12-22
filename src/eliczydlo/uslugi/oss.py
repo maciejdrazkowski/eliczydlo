@@ -1,7 +1,8 @@
 """Procedura OSS, warstwa usług. CLI, okno i strona wołają te same funkcje przez `klienci.polecenia`.
 
 * `zarejestruj` zapisuje rejestrację w procedurze unijnej (art. 130b ustawy o VAT); od tego dnia
-  każda sprzedaż WSTO/TBE idzie w kraju konsumenta.
+  każda sprzedaż WSTO/TBE idzie w kraju konsumenta, a do dnia zakończenia.
+* `korekta_rejestracji` poprawia datę rejestracji i datę zakończenia, z wpisem w dzienniku.
 * `ustaw_kurs_ebc` wpisuje kurs EBC z ostatniego dnia kwartału do przeliczenia kwot VIU-DO.
 * `zloz_deklaracje` odnotowuje złożenie VIU-DO w rejestrze złożeń. Program niczego nie wysyła.
 * `deklaracja` i `stan` tylko czytają.
@@ -10,17 +11,20 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from eliczydlo.bledy import NieprawidloweDaneError, OssError
+from eliczydlo.bledy import NieprawidloweDaneError, OssError, VatJpkError
 from eliczydlo.core import dziennik
+from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
-from eliczydlo.oss.model import czy_numer_im, koniec_miesiaca, zaokr
+from eliczydlo.oss.model import czy_numer_im, koniec_kwartalu, koniec_miesiaca, zaokr
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -40,19 +44,349 @@ def _zwolnienie_art_113(conn: sqlite3.Connection, dzien: date) -> bool:
     return okres is not None and okres.status_vat in ("zwolniony", "niezarejestrowany")
 
 
-def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date) -> None:
-    """Rejestracja w OSS od `data_rejestracji`. Jedna rejestracja na podmiot: druga to odmowa."""
+def zarejestruj(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date, potwierdz_zamkniete: bool = False
+) -> WynikZmianyDat:
+    """Rejestracja w OSS od `data_rejestracji`. Ponowna rejestracja po zakończeniu to osobny okres, od dnia nie
+    wcześniej niż zakończenie poprzedniego. Drugi otwarty okres to odmowa. Nowy okres przelicza wiersze rejestru VAT."""
     with operacja(conn, kontekst), transakcja(conn):
-        if sprzedaz.rejestracja(conn) is not None:
+        okresy = sprzedaz.okresy(conn)
+        if okresy and okresy[-1][1] is None:
             raise OssError(
-                "Podatnik jest już zarejestrowany w OSS. Zmiana państwa identyfikacji nie wchodzi "
-                "w tej wersji programu.",
+                f"Podatnik jest już zarejestrowany w OSS od {okresy[-1][0].isoformat()}. Kolejny okres można "
+                "zarejestrować dopiero po zakończeniu tego (`oss korekta`).",
                 kod="oss.juz_zarejestrowany",
             )
-        conn.execute(
-            "INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)",
+        poprzedni_koniec = okresy[-1][1] if okresy else None
+        if poprzedni_koniec is not None and data_rejestracji < poprzedni_koniec:
+            raise OssError(
+                f"Nowy okres rejestracji nie może zacząć się przed zakończeniem poprzedniego "
+                f"({poprzedni_koniec.isoformat()}).",
+                kod="oss.rejestracja_przed_zakonczeniem",
+            )
+        przed_zmiana = _snapshot(conn)
+        cursor = conn.execute(
+            "INSERT INTO oss_rejestracja (data_rejestracji) VALUES (?)",
             (data_rejestracji.isoformat(),),
         )
+        id_okresu = wymagany_lastrowid(cursor)
+        dziennik.zapisz(
+            conn,
+            operacja="oss_rejestracja_zapisana",
+            encja="oss_rejestracja",
+            encja_id=id_okresu,
+            dane_po={"data_rejestracji": data_rejestracji.isoformat()},
+        )
+        return _przelicz_po_zmianie_dat(conn, przed=przed_zmiana, potwierdzone=potwierdz_zamkniete)
+
+
+def korekta_rejestracji(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_rejestracji: date | None = None,
+    data_zakonczenia: date | None = None,
+    usun_zakonczenie: bool = False,
+    potwierdz_zamkniete: bool = False,
+) -> WynikZmianyDat:
+    """Poprawia daty ostatniego okresu rejestracji w OSS: datę rejestracji, datę zakończenia (pierwszy dzień bez
+    rejestracji) albo usuwa zakończenie, wtedy identyfikacja znowu trwa. Zmiana idzie do dziennika z wartościami przed
+    i po. Zmiana dat przelicza wiersze rejestru VAT; gdy któryś leży w złożonym okresie, korekta jest odmawiana z listą."""
+    if data_zakonczenia is not None and usun_zakonczenie:
+        raise OssError(
+            "Datę zakończenia podaje się albo usuwa, nie jedno i drugie.", kod="oss.korekta_sprzeczna"
+        )
+    if data_rejestracji is None and data_zakonczenia is None and not usun_zakonczenie:
+        raise OssError(
+            "Podaj datę rejestracji, datę zakończenia albo usunięcie zakończenia.", kod="oss.korekta_pusta"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        okresy = sprzedaz.okresy(conn)
+        if not okresy:
+            raise OssError(
+                "Podatnik nie jest zarejestrowany w OSS, więc nie ma czego poprawiać. Najpierw `oss zarejestruj`.",
+                kod="oss.brak_rejestracji",
+            )
+        poczatek, koniec = okresy[-1]
+        id_okresu = conn.execute(
+            "SELECT id FROM oss_rejestracja ORDER BY data_rejestracji DESC LIMIT 1"
+        ).fetchone()[0]
+        nowy_poczatek = data_rejestracji or poczatek
+        nowy_koniec = None if usun_zakonczenie else (data_zakonczenia or koniec)
+        poprzedni_koniec = okresy[-2][1] if len(okresy) > 1 else None
+        if poprzedni_koniec is not None and nowy_poczatek < poprzedni_koniec:
+            raise OssError(
+                f"Rejestracja nie może zacząć się przed zakończeniem poprzedniego okresu ({poprzedni_koniec.isoformat()}).",
+                kod="oss.rejestracja_przed_zakonczeniem",
+            )
+        if nowy_koniec is not None and nowy_koniec <= nowy_poczatek:
+            raise OssError(
+                f"Zakończenie identyfikacji ({nowy_koniec.isoformat()}) musi być późniejsze niż rejestracja "
+                f"({nowy_poczatek.isoformat()}).",
+                kod="oss.zakonczenie_przed_rejestracja",
+            )
+        przed = {"data_rejestracji": poczatek.isoformat(), "data_zakonczenia": _iso_lub_brak(koniec)}
+        po = {"data_rejestracji": nowy_poczatek.isoformat(), "data_zakonczenia": _iso_lub_brak(nowy_koniec)}
+        przed_zmiana = _snapshot(conn)
+        conn.execute(
+            "UPDATE oss_rejestracja SET data_rejestracji = ?, data_zakonczenia = ? WHERE id = ?",
+            (po["data_rejestracji"], po["data_zakonczenia"], id_okresu),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="oss_rejestracja_skorygowana",
+            encja="oss_rejestracja",
+            encja_id=id_okresu,
+            dane_przed=przed,
+            dane_po=po,
+        )
+        return _przelicz_po_zmianie_dat(conn, przed=przed_zmiana, potwierdzone=potwierdz_zamkniete)
+
+
+def _iso_lub_brak(dzien: date | None) -> str | None:
+    return None if dzien is None else dzien.isoformat()
+
+
+@dataclass(frozen=True)
+class ZmianaWiersza:
+    """Wiersz rejestru VAT sprzedaży, którego zapisany stan nie zgadza się z tym, co zasilenie zapisze dla bieżących dat
+    rejestracji (kwoty K_xx, flagi, okres, netto OSS). `zamkniety` to powód, dla którego program go nie rusza (złożony JPK,
+    wysyłka bez wyniku, a przy zmianie dat także złożony VIU-DO); `None` znaczy, że przeliczy."""
+
+    faktura_id: int
+    numer: str
+    okres: str
+    oss_procedura_przed: bool
+    oss_procedura_po: bool
+    zamkniety: str | None
+
+
+@dataclass(frozen=True)
+class WynikZmianyDat:
+    """Co zmiana dat rejestracji zrobiła z wierszami rejestru VAT. `przeliczone` zasilono od nowa. `zostawione` leżą
+    w zamkniętym okresie i zostały bez zmian (tylko po potwierdzeniu); są też w dzienniku."""
+
+    przeliczone: tuple[ZmianaWiersza, ...] = ()
+    zostawione: tuple[ZmianaWiersza, ...] = ()
+
+
+def _powod_viu_do(conn: sqlite3.Connection, dzien: date) -> str | None:
+    """Czy VIU-DO za kwartał, w którym leży dzień sprzedaży wiersza, jest już złożona. VIU-DO liczy się po dacie
+    sprzedaży, więc kwartał bierze się z niej, a nie z okresu wiersza."""
+    kwartal = (dzien.month - 1) // 3 + 1
+    if uslugi_zlozenia.czy_zlozono(
+        conn, kanal="inny", rodzaj=RODZAJ_ZLOZENIA, okres=sprzedaz.okres_viu_do(dzien.year, kwartal)
+    ):
+        return f"za {kwartal}. kwartał {dzien.year} złożono VIU-DO"
+    return None
+
+
+def _powod_zamkniecia(conn: sqlite3.Connection, wiersz: sqlite3.Row, *, z_viu_do: bool) -> str | None:
+    """Dlaczego wiersz nie przelicza się sam: złożono JPK, który go niesie, albo wysyłka JPK nie ma wyniku. Przy zmianie
+    dat rejestracji dochodzi jeszcze VIU-DO za kwartał sprzedaży: zmiana dat zmienia procedurę, a VIU-DO liczy się z
+    faktur, więc zmiana wiersza rejestru zmieniłaby złożoną deklarację. Przeliczenie wiersza VIU-DO nie rusza.
+    Daty sprzedaży są w fakturze, nie w wierszu rejestru."""
+    powod = rv_model.powod_zamkniecia_okresu(conn, wiersz["okres"])
+    if powod is not None or not z_viu_do:
+        return powod
+    daty = conn.execute(
+        "SELECT data_sprzedazy, data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (wiersz["faktura_sprzedazy_id"],)
+    ).fetchone()
+    dzien = date.fromisoformat(daty[0] or daty[1])
+    return _powod_viu_do(conn, dzien)
+
+
+#: Kolumny rozliczenia wiersza poza K_xx, po których porównuje się zapisany wiersz z zasileniem.
+_KOLUMNY_ROZLICZENIA = ("okres", "oss_procedura", "wsto_ee", "oss_netto")
+
+
+def _porownywane(wiersz: sqlite3.Row) -> dict[str, object]:
+    """Kolumny rozliczenia wiersza (K_xx, flagi, okres, netto OSS) do dziennika i do porównania."""
+    return {kolumna: wiersz[kolumna] for kolumna in wiersz.keys() if kolumna.startswith("k_") or kolumna in _KOLUMNY_ROZLICZENIA}
+
+
+def _do_porownania(kolumna: str, wartosc: object) -> object:
+    """Kwoty porównuje się jako liczby: `1000.00` i `1000.0` to ta sama kwota. Brak wartości to `None`."""
+    if wartosc is None:
+        return None
+    if kolumna.startswith("k_") or kolumna == "oss_netto":
+        return Decimal(str(wartosc))
+    return wartosc
+
+
+def _rozni_sie(wiersz: sqlite3.Row, wynik: dict[str, object]) -> bool:
+    """Czy zapisany wiersz różni się od wyniku zasilenia w którejś z kolumn rozliczenia."""
+    return any(
+        _do_porownania(kolumna, wiersz[kolumna]) != _do_porownania(kolumna, wynik.get(kolumna))
+        for kolumna in _porownywane(wiersz)
+    )
+
+
+def _wiersze_oss(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Zapisane wiersze rejestru VAT faktur z pozycją OSS: tylko one zmienia się regułą dat rejestracji."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id IN "
+        "(SELECT faktura_id FROM pozycja_faktury_sprzedazy WHERE oss_rodzaj IS NOT NULL) "
+        "ORDER BY faktura_sprzedazy_id"
+    ).fetchall()
+
+
+def _wynik_wiersza(
+    conn: sqlite3.Connection, wiersz: sqlite3.Row
+) -> tuple[dict[str, object] | None, str | None]:
+    """Wiersz, jaki zasilenie zapisze dla faktury tego wiersza przy bieżących datach, albo powód, czemu się nie da.
+    GTU i TP biorą się z faktury, a gdy jej brakuje (sprzed migracji 0316), z zapisanego wiersza."""
+    gtu, tp = rv_model.gtu_i_tp_wiersza(wiersz)
+    faktura_id = wiersz["faktura_sprzedazy_id"]
+    try:
+        gtu, tp = rv_model.gtu_i_tp_faktury(conn, faktura_id, gtu=gtu, tp=tp)
+        return rv_model.wynik_zasilenia_sprzedaz(conn, faktura_id, gtu=gtu, tp=tp), None
+    except VatJpkError as blad:
+        return None, str(blad)
+
+
+def _snapshot(conn: sqlite3.Connection) -> dict[int, tuple[sqlite3.Row, dict[str, object] | None, str | None]]:
+    """Wynik zasilenia każdego wiersza OSS przy bieżących datach. Wołane przed zmianą dat i po niej: wiersz, którego
+    wynik się zmienił, zmiana dotyczy; reszta zostaje jak jest, nawet gdy różni się od zasilenia."""
+    return {
+        wiersz["faktura_sprzedazy_id"]: (wiersz, *_wynik_wiersza(conn, wiersz)) for wiersz in _wiersze_oss(conn)
+    }
+
+
+def _zmiana(
+    conn: sqlite3.Connection, wiersz: sqlite3.Row, wynik: dict[str, object] | None, *, z_viu_do: bool
+) -> ZmianaWiersza:
+    """Zmiana wiersza: flagi przed i po oraz powód zamknięcia. Gdy zasilenie po zmianie nie wychodzi, flaga po zostaje
+    z wiersza, a takiego wiersza nie przelicza się wcale (wołający odmawia)."""
+    return ZmianaWiersza(
+        faktura_id=wiersz["faktura_sprzedazy_id"],
+        numer=_numer_faktury(conn, wiersz["faktura_sprzedazy_id"]),
+        okres=wiersz["okres"],
+        oss_procedura_przed=bool(wiersz["oss_procedura"]),
+        oss_procedura_po=bool(wynik["oss_procedura"]) if wynik is not None else bool(wiersz["oss_procedura"]),
+        zamkniety=_powod_zamkniecia(conn, wiersz, z_viu_do=z_viu_do),
+    )
+
+
+def _numer_faktury(conn: sqlite3.Connection, faktura_id: int) -> str:
+    return str(conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+
+
+def plan_przeliczenia(conn: sqlite3.Connection) -> tuple[ZmianaWiersza, ...]:
+    """Wiersze rejestru VAT, których zapisany stan nie zgadza się z wynikiem zasilenia dla bieżących dat rejestracji
+    (kwoty K_xx, flagi, okres, netto OSS). Wiersz, którego zasilenie nie przechodzi, też jest na liście, z powodem.
+    Tylko odczyt."""
+    zmiany: list[ZmianaWiersza] = []
+    for wiersz in _wiersze_oss(conn):
+        wynik, blad = _wynik_wiersza(conn, wiersz)
+        if blad is None and wynik is not None and not _rozni_sie(wiersz, wynik):
+            continue
+        zmiana = _zmiana(conn, wiersz, wynik, z_viu_do=False)
+        zmiany.append(
+            zmiana if blad is None else replace(zmiana, zamkniety=f"nie da się przeliczyć: {blad}")
+        )
+    return tuple(zmiany)
+
+
+def _przelicz_wiersz(conn: sqlite3.Connection, zmiana: ZmianaWiersza) -> None:
+    """Wiersz rejestru VAT zasila się od nowa z faktury (ta sama funkcja co przy wystawieniu), a zastępowany idzie do
+    dziennika z kwotami przed i po. GTU i TP zostają z zastępowanego wiersza, gdy faktura ich nie ma."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zmiana.faktura_id,)
+    ).fetchone()
+    przed = _porownywane(wiersz)
+    gtu, tp = rv_model.gtu_i_tp_wiersza(wiersz)
+    gtu, tp = rv_model.gtu_i_tp_faktury(conn, zmiana.faktura_id, gtu=gtu, tp=tp)
+    conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE id = ?", (wiersz["id"],))
+    rv_model.zasilanie_sprzedaz(conn, zmiana.faktura_id, gtu=gtu, tp=tp)
+    po = _porownywane(
+        conn.execute(
+            "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zmiana.faktura_id,)
+        ).fetchone()
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat_sprzedaz_przeliczona_oss",
+        encja="faktura_sprzedazy",
+        encja_id=zmiana.faktura_id,
+        dane_przed={"numer": zmiana.numer, **przed},
+        dane_po={"numer": zmiana.numer, **po},
+    )
+
+
+def _przelicz_po_zmianie_dat(
+    conn: sqlite3.Connection,
+    *,
+    przed: dict[int, tuple[sqlite3.Row, dict[str, object] | None, str | None]],
+    potwierdzone: bool,
+) -> WynikZmianyDat:
+    """Po zmianie dat rejestracji przelicza wiersze, których zmiana dotyka: wynik zasilenia przed zmianą i po niej jest inny.
+    Reszta zostaje jak jest. Wiersz w złożonym okresie zmiana zostawia i odmawia, chyba że zmianę potwierdzono: wtedy
+    zostaje bez zmian, z powodem w wyniku i w dzienniku. Wiersz, którego zasilenie po zmianie nie przechodzi, odmawia zawsze."""
+    po = _snapshot(conn)
+    zmienione = [
+        (wiersz, wynik, blad)
+        for faktura_id, (wiersz, wynik, blad) in po.items()
+        if (wynik, blad) != przed.get(faktura_id, (None, None, None))[1:]
+    ]
+    niezasilalne = [f"{wiersz['okres']} {wiersz['faktura_sprzedazy_id']}: {blad}" for wiersz, _, blad in zmienione if blad]
+    if niezasilalne:
+        raise OssError(
+            "Daty nie zmieniono: po zmianie wiersz rejestru VAT nie daje się zasilić: "
+            + "; ".join(niezasilalne),
+            kod="oss.wiersz_nie_do_przeliczenia",
+        )
+    zmiany = [(_zmiana(conn, wiersz, wynik, z_viu_do=True), wiersz) for wiersz, wynik, _ in zmienione]
+    zamkniete = [zmiana for zmiana, _ in zmiany if zmiana.zamkniety is not None]
+    if zamkniete and not potwierdzone:
+        opisy = "; ".join(f"{z.numer} ({z.zamkniety})" for z in zamkniete)
+        raise OssError(
+            f"Daty nie zmieniono: wiersze rejestru VAT w zamkniętych okresach nie przeliczą się same: {opisy}. "
+            "Korekta tych wierszy idzie poza programem. Gdy zmiana ma pójść mimo to, potwierdź ją: wiersze "
+            "zostaną bez zmian i wypiszą się w wyniku i w dzienniku.",
+            kod="oss.wiersze_w_zamknietym_okresie",
+        )
+    for zmiana, _ in zmiany:
+        if zmiana.zamkniety is not None:
+            dziennik.zapisz(
+                conn,
+                operacja="rejestr_vat_sprzedaz_zostawiona_zamknieta",
+                encja="faktura_sprzedazy",
+                encja_id=zmiana.faktura_id,
+                dane_przed={"numer": zmiana.numer, **_porownywane(_wiersz_faktury(conn, zmiana.faktura_id))},
+                dane_po={"numer": zmiana.numer, "powod": zmiana.zamkniety},
+            )
+    for zmiana, _ in zmiany:
+        if zmiana.zamkniety is None:
+            _przelicz_wiersz(conn, zmiana)
+    return WynikZmianyDat(
+        przeliczone=tuple(zmiana for zmiana, _ in zmiany if zmiana.zamkniety is None),
+        zostawione=tuple(zmiana for zmiana, _ in zmiany if zmiana.zamkniety is not None),
+    )
+
+
+def _wiersz_faktury(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
+    conn.row_factory = sqlite3.Row
+    wiersz: sqlite3.Row = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()
+    return wiersz
+
+
+def przelicz_wiersze(
+    conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[ZmianaWiersza, ...], tuple[ZmianaWiersza, ...]]:
+    """Przelicza wiersze rejestru VAT, których flaga OSS nie zgadza się z datami rejestracji (stare wiersze sprzed
+    migracji 0343 i wiersze po zmianie dat). Wiersze w okresach złożonych zostają: zwraca (przeliczone, pominięte)."""
+    with operacja(conn, kontekst), transakcja(conn):
+        plan = plan_przeliczenia(conn)
+        przeliczone = tuple(zmiana for zmiana in plan if zmiana.zamkniety is None)
+        pominiete = tuple(zmiana for zmiana in plan if zmiana.zamkniety is not None)
+        for zmiana in przeliczone:
+            _przelicz_wiersz(conn, zmiana)
+        return przeliczone, pominiete
 
 
 def ustaw_kurs_ebc(
@@ -74,11 +408,89 @@ def ustaw_kurs_ebc(
     if not zrodlo.strip():
         raise OssError("Kurs EBC wymaga źródła (np. adres publikacji EBC).", kod="oss.kurs_ebc_zrodlo")
     with operacja(conn, kontekst), transakcja(conn):
+        stary = conn.execute(
+            "SELECT kurs_pln, zrodlo FROM oss_kurs_ebc WHERE dzien = ?", (dzien.isoformat(),)
+        ).fetchone()
         conn.execute(
             "INSERT INTO oss_kurs_ebc (dzien, kurs_pln, zrodlo) VALUES (?, ?, ?) "
             "ON CONFLICT(dzien) DO UPDATE SET kurs_pln = excluded.kurs_pln, zrodlo = excluded.zrodlo",
             (dzien.isoformat(), str(kurs_pln), zrodlo.strip()),
         )
+        # Kurs z dnia wchodzi do złożonej VIU-DO, więc każda zmiana zostaje w dzienniku z wartością przed i po.
+        dziennik.zapisz(
+            conn,
+            operacja="oss_kurs_ebc_zapisany" if stary is None else "oss_kurs_ebc_skorygowany",
+            encja="oss_kurs_ebc",
+            dane_przed=None if stary is None else {
+                "dzien": dzien.isoformat(), "kurs_pln": stary[0], "zrodlo": stary[1],
+            },
+            dane_po={"dzien": dzien.isoformat(), "kurs_pln": str(kurs_pln), "zrodlo": zrodlo.strip()},
+        )
+
+
+def _sprawdz_czas_zlozenia(*, koniec: date, zlozono: date, dzisiaj: date, prefiks: str, okres: str) -> None:
+    """Złożenie odnotowuje się dopiero po końcu okresu i nie później niż dziś wg zegara programu. Data z formularza
+    nie jest dowodem: złożenie z przyszłości wygasza pozycję „nie złożony” w skrzynce, a złożenie przed końcem okresu nie ma
+    czego potwierdzać."""
+    if dzisiaj <= koniec:
+        raise OssError(
+            f"Okres {okres} kończy się {koniec.isoformat()}, a dziś jest {dzisiaj.isoformat()}. "
+            "Złożenia nie odnotowuje się, zanim okres się skończy.",
+            kod=f"{prefiks}.okres_nieskonczony",
+        )
+    if zlozono > dzisiaj:
+        raise OssError(
+            f"Złożenie {zlozono.isoformat()} jest późniejsze niż dziś ({dzisiaj.isoformat()}). "
+            "Data złożenia nie może być z przyszłości.",
+            kod=f"{prefiks}.zlozenie_z_przyszlosci",
+        )
+
+
+def _opis_okresow(okresy: tuple[tuple[date, date | None], ...]) -> str:
+    """Okresy rejestracji do komunikatu odmowy, np. „od 01.01.2026, zakończenie 01.02.2026; od 01.07.2026, trwa”."""
+    return "; ".join(
+        f"od {poczatek:%d.%m.%Y}, zakończenie {zakonczenie:%d.%m.%Y}"
+        if zakonczenie is not None
+        else f"od {poczatek:%d.%m.%Y}, trwa"
+        for poczatek, zakonczenie in okresy
+    )
+
+
+def _sprawdz_zlozenie_viu_do(
+    conn: sqlite3.Connection, *, koniec: date, zlozono: date, dzisiaj: date
+) -> None:
+    """VIU-DO odnotowuje się tylko po rejestracji, za kwartał, który nie kończy się przed nią, i po końcu tego
+    kwartału (art. 130c ustawy o VAT). Program nie zgaduje, za który kwartał i kiedy składa się deklarację."""
+    okresy = sprzedaz.okresy(conn)
+    if not okresy:
+        raise OssError(
+            "Podatnik nie jest zarejestrowany w OSS, więc nie ma VIU-DO do odnotowania. Najpierw `oss zarejestruj`.",
+            kod="oss.brak_rejestracji",
+        )
+    if koniec < okresy[0][0]:
+        raise OssError(
+            f"Kwartał kończy się {koniec.isoformat()}, przed rejestracją w OSS od {okresy[0][0].isoformat()}. "
+            "Za taki kwartał nie ma VIU-DO.",
+            kod="oss.kwartal_przed_rejestracja",
+        )
+    # Kwartał musi zacząć się przed końcem okresu rejestracji: pierwszy dzień kwartału równy zakończeniu to już
+    # dzień bez rejestracji, więc VIU-DO za taki kwartał nie istnieje.
+    pierwszy_dzien = date(koniec.year, koniec.month - 2, 1)
+    if not any(
+        poczatek <= koniec and (zakonczenie is None or pierwszy_dzien < zakonczenie) for poczatek, zakonczenie in okresy
+    ):
+        raise OssError(
+            f"Kwartał od {pierwszy_dzien.isoformat()} nie leży w żadnym okresie rejestracji w OSS "
+            f"({_opis_okresow(okresy)}). Za taki kwartał nie ma VIU-DO.",
+            kod="oss.kwartal_po_zakonczeniu",
+        )
+    if zlozono <= koniec:
+        raise OssError(
+            f"Złożenie {zlozono.isoformat()} nie jest późniejsze niż koniec kwartału ({koniec.isoformat()}). "
+            "VIU-DO składa się po zakończeniu kwartału, którego dotyczy.",
+            kod="oss.zlozenie_przed_koncem_kwartalu",
+        )
+    _sprawdz_czas_zlozenia(koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj, prefiks="oss", okres="kwartału")
 
 
 def zloz_deklaracje(
@@ -88,11 +500,16 @@ def zloz_deklaracje(
     rok: int,
     kwartal: int,
     zlozono: date,
+    dzisiaj: date,
     identyfikator: str | None = None,
 ) -> int:
-    """Odnotowuje złożenie VIU-DO za kwartał (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
+    """Odnotowuje złożenie VIU-DO za kwartał (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu.
+
+    `dzisiaj` to dzień z zegara programu, a nie data wpisana w formularzu (patrz `_sprawdz_czas_zlozenia`)."""
     okres = sprzedaz.okres_viu_do(rok, kwartal)
+    koniec = koniec_kwartalu(rok, kwartal)
     with operacja(conn, kontekst), transakcja(conn):
+        _sprawdz_zlozenie_viu_do(conn, koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj)
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,

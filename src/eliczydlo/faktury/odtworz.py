@@ -71,6 +71,7 @@ from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
     RodzajIdentyfikatora,
     KLUCZ_NR_VAT_UE_OSTATNIEGO,
+    KRAJE_UE,
     PODSTAWA_ZWOLNIENIA_SME,
     PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
@@ -79,6 +80,7 @@ from eliczydlo.faktury.model import (
     DaneKorekty,
     DaneZaliczki,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
     RodzajKorygowanej,
     StawkaZaliczki,
@@ -87,7 +89,7 @@ from eliczydlo.faktury.model import (
     TypKorekty,
     ZaliczkaRozliczana,
 )
-from eliczydlo.oss.model import STAWKA_VAT_POZA_KRAJEM, OssPozycja
+from eliczydlo.oss.model import STAWKA_VAT_POZA_KRAJEM, OssPozycja, czy_konsument_z_ue
 
 _NS: dict[str, str] = {"f": _NS_MAIN}
 
@@ -156,22 +158,51 @@ def _zwolnienie_sme_z_fa(zwolnienie: etree._Element) -> tuple[str, str] | None:
     return dopasowanie.group("kraj"), dopasowanie.group("ex")
 
 
-def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
+def _znacznik_z_xml(rodzic: etree._Element, sciezka: str) -> bool:
+    """Odwrotność `faktury.fa3._znacznik_xml`: „1” to Tak, „2” to Nie. Inna wartość to dokument,
+    którego program nie wystawia, więc odmowa."""
+    wartosc = _tekst(rodzic, sciezka)
+    if wartosc == "1":
+        return True
+    if wartosc == "2":
+        return False
+    raise ValueError(f"XML FA(3): znacznik {sciezka} ma wartość {wartosc!r}; dozwolone są 1 i 2.")
+
+
+def _podmiot3_z_xml(element: etree._Element) -> PodmiotTrzeci:
+    """Odwrotność `faktury.fa3._podmiot3`. Podmiot3 z innym identyfikatorem niż NIP, z adresem albo z rolą
+    spoza 8 i 10 to dokument, którego program nie odtwarza: odmowa, nie zgadywanie."""
+    dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "Podmiot3/DaneIdentyfikacyjne")
+    if dane_id.find("f:NIP", _NS) is None:
+        raise ValueError("XML FA(3): Podmiot3 bez NIP (ID-Wew, NrID albo VAT UE) nie jest odtwarzany przez program.")
+    return PodmiotTrzeci(
+        rola=int(_tekst(element, "f:Rola")),
+        nip=_tekst(dane_id, "f:NIP"),
+        nazwa=_tekst(dane_id, "f:Nazwa"),
+    )
+
+
+def _podmiot(element: etree._Element, nip_opcjonalny: bool = False, konsument_oss: bool = False) -> Podmiot:
     """Strona dokumentu. `nip_opcjonalny` dotyczy wyłącznie nabywcy: w FA(3)
     nabywca bez NIP ma zamiast elementu `NIP` jeden z wyborów `BrakID`,
     `NrID` albo `KodUE`+`NrVatUE`, więc brak elementu oznacza pusty NIP,
     a nie uszkodzony dokument. Pusty element `<NIP/>` zostaje błędem.
-    Sprzedawca zawsze musi mieć NIP."""
+    Sprzedawca zawsze musi mieć NIP. `konsument_oss` mówi, że faktura niesie sprzedaż OSS, bo wtedy
+    konsument z UE dostaje `BrakID` i kod kraju inny niż PL."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
     rodzaj_id: RodzajIdentyfikatora = "nip"
     if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
-        # Nabywca bez NIP odtwarza się tylko jako krajowy BrakID. Numer VAT UE i NrID nie są
+        # Nabywca bez NIP odtwarza się jako krajowy BrakID albo jako konsument z UE przy sprzedaży OSS (ta
+        # sprzedaż wymaga oznaczenia OSS na każdej pozycji, `oss.sprzedaz`). Numer VAT UE i NrID nie są
         # odtwarzane: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
-        if dane_id.find("f:BrakID", _NS) is None or _tekst(adres, "f:KodKraju") != "PL":
+        kraj = _tekst(adres, "f:KodKraju")
+        if dane_id.find("f:BrakID", _NS) is None or not (
+            kraj == "PL" or (konsument_oss and czy_konsument_z_ue(kraj, "brak_id", KRAJE_UE))
+        ):
             raise ValueError(
-                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID (numer VAT UE albo NrID). "
-                "Odtworzenie PDF takiej faktury nie jest obsługiwane."
+                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID albo konsument z UE przy sprzedaży OSS "
+                "(numer VAT UE albo NrID). Odtworzenie PDF takiej faktury nie jest obsługiwane."
             )
         nip = ""
         rodzaj_id = "brak_id"
@@ -325,6 +356,7 @@ def dane_z_fa3(
     rachunek_bank: str | None = None,
     faktura_do_paragonu: bool = False,
     rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = (),
+    towar_zal15_wierszy: Sequence[bool | None] | None = None,
     oss_wierszy: Sequence[OssPozycja | None] | None = None,
     sumy_zapisane_z_xml: bool = False,
 ) -> DaneFaktury:
@@ -389,6 +421,7 @@ def dane_z_fa3(
             cena_netto=Decimal(_tekst(wiersz, f"f:P_9A{sufiks}")),
             stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, f"f:P_12{sufiks}")),
             zalacznik_15=zalacznik_15_wierszy[i],
+            towar_zal15=None if towar_zal15_wierszy is None else towar_zal15_wierszy[i],
             stan_przed=_tekst_opcjonalny(wiersz, f"f:StanPrzed{sufiks}") == "1",
             oss=None if oss_wierszy is None else oss_wierszy[i],
         )
@@ -417,6 +450,19 @@ def dane_z_fa3(
     sme = _zwolnienie_sme_z_fa(zwolnienie)
     metoda_kasowa = _tekst(adnotacje, "f:P_16") == "1"
     podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" and sme is None else None
+    # Znaczniki i Podmiot3 niesie tylko XML (bez migracji): program czyta je stąd, nie z bazy.
+    jst = _znacznik_z_xml(podmiot2, "f:JST")
+    gv = _znacznik_z_xml(podmiot2, "f:GV")
+    podmiot3 = tuple(_podmiot3_z_xml(p) for p in root.findall("f:Podmiot3", _NS))
+    # Sprzedaż OSS (oznaczona w bazie na pozycjach) dla konsumenta z UE: waluta i kurs nie są odtwarzane z XML,
+    # więc faktura walutowa to odmowa, a nie PDF bez kursu.
+    oss_sprzedaz = oss_wierszy is not None and any(oss is not None for oss in oss_wierszy)
+    nabywca = _podmiot(podmiot2, nip_opcjonalny=True, konsument_oss=oss_sprzedaz)
+    if oss_sprzedaz and fa.find("f:FaWiersz/f:KursWaluty", _NS) is not None:
+        raise ValueError(
+            "XML FA(3): sprzedaż OSS w walucie obcej (KursWaluty). Program nie odtwarza waluty ani kursu z XML, "
+            "więc takiej faktury nie odtwarza."
+        )
     return DaneFaktury(
         metoda_kasowa=metoda_kasowa,
         numer=_tekst(fa, "f:P_2"),
@@ -424,7 +470,7 @@ def dane_z_fa3(
         data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia=_tekst(fa, "f:P_1M"),
         sprzedawca=_podmiot(podmiot1),
-        nabywca=_podmiot(podmiot2, nip_opcjonalny=True),
+        nabywca=nabywca,
         tryb_vat=tryb_vat,
         pozycje=pozycje,
         termin_platnosci=termin_platnosci,
@@ -443,6 +489,9 @@ def dane_z_fa3(
         zwolnienie_ust_9=podstawa == PODSTAWA_ZWOLNIENIA_UST_9,
         zwolnienie_sme_kraj=sme[0] if sme is not None else None,
         zwolnienie_sme_ex=sme[1] if sme is not None else None,
+        jst=jst,
+        gv=gv,
+        podmiot3=podmiot3,
         sumy_zapisane=_sumy_zapisane_z_fa(fa) if sumy_zapisane_z_xml else None,
     )
 
@@ -471,6 +520,19 @@ def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> Zalic
     return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
 
 
+def zaliczki_rozliczenia_ids(conn: sqlite3.Connection, rozliczenie_id: int) -> tuple[int, ...]:
+    """Id zaliczek rozliczonych fakturą ROZ albo KOR_ROZ, w kolejności wstawienia (`rowid`). Ta kolejność
+    jest kolejnością `FakturaZaliczkowa` w XML tej faktury, z którego odtworzenie paruje wiersze. Korekta ROZ
+    kopiuje zaliczki z tej samej kolejności, bo inaczej jej pary przestawiłyby się względem XML."""
+    return tuple(
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
+            (rozliczenie_id,),
+        ).fetchall()
+    )
+
+
 def _zaliczki_rozliczone(
     conn: sqlite3.Connection, faktura_id: int, root: etree._Element
 ) -> tuple[ZaliczkaRozliczana, ...]:
@@ -483,10 +545,7 @@ def _zaliczki_rozliczone(
     Pary wiążą się po kolejności wstawienia (`rowid`): `faktury.wystaw` zapisuje zaliczki
     w kolejności, w jakiej składa z nich `FakturaZaliczkowa`. Rozjazd liczby albo numeru
     to odmowa, nie zgadywanie."""
-    wiersze = conn.execute(
-        "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
-        (faktura_id,),
-    ).fetchall()
+    wiersze = zaliczki_rozliczenia_ids(conn, faktura_id)
     elementy = root.findall("f:Fa/f:FakturaZaliczkowa", _NS)
     if len(wiersze) != len(elementy):
         raise ValueError(
@@ -494,8 +553,8 @@ def _zaliczki_rozliczone(
             f"{len(elementy)} FakturaZaliczkowa. Nie wiadomo, która zaliczka to która."
         )
     wynik: list[ZaliczkaRozliczana] = []
-    for wiersz, element in zip(wiersze, elementy):
-        bazowa = zaliczka_do_rozliczenia(conn, wiersz[0])
+    for zaliczka_id, element in zip(wiersze, elementy):
+        bazowa = zaliczka_do_rozliczenia(conn, zaliczka_id)
         nr_ksef = _tekst_opcjonalny(element, "f:NrKSeFFaZaliczkowej")
         if nr_ksef is None:
             if _tekst(element, "f:NrKSeFZN") != "1":
@@ -532,11 +591,12 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         )
 
     wiersze_pozycji = conn.execute(
-        "SELECT zalacznik_15, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki FROM pozycja_faktury_sprzedazy "
+        "SELECT zalacznik_15, towar_zal15, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki FROM pozycja_faktury_sprzedazy "
         "WHERE faktura_id = ? ORDER BY lp",
         (faktura_id,),
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
+    towar_zal15_wierszy = tuple(None if w["towar_zal15"] is None else bool(w["towar_zal15"]) for w in wiersze_pozycji)
     oss_wierszy = tuple(
         None
         if w["oss_rodzaj"] is None
@@ -561,6 +621,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
+        towar_zal15_wierszy=towar_zal15_wierszy,
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(naglowek["usluga_okresowa"]),

@@ -201,8 +201,9 @@ def test_umowa_skoryguj_bez_opcji_zostawia_reszte_pol(repo, monkeypatch):
 
 
 def test_skoryguj_naleznosc_nieokreslona_przez_cli_czysci_kwote(repo, monkeypatch):
-    """Zlecenie z kwotą należności 600,00 w umowie. `--naleznosc-nieokreslona` w korekcie zastępuje kwotę
-    odpowiedzią „nieokreślona”: kod 0 i wiersz z (None, 1). Okno i strona wołają tę samą usługę."""
+    """Zlecenie z kwotą należności 600,00 w umowie. Korekta bez flag należności zostawia kwotę, a
+    `--naleznosc-nieokreslona` zastępuje ją odpowiedzią „nieokreślona”: kod 0 i wiersz z (None, 1).
+    Okno i strona wołają tę samą usługę."""
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
@@ -210,6 +211,8 @@ def test_skoryguj_naleznosc_nieokreslona_przez_cli_czysci_kwote(repo, monkeypatc
         "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "600,00",
     ) == 0
     sql = "SELECT CAST(naleznosc_umowy AS REAL), naleznosc_nieokreslona FROM umowa_placowa"
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(600.0, 0)]
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--kup", "brak") == 0
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [(600.0, 0)]
 
     assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--naleznosc-nieokreslona") == 0
@@ -522,6 +525,37 @@ def test_pit2_platnikow_bez_oswiadczenia_odmawia(repo, monkeypatch, capsys):
     assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
 
 
+def test_skoryguj_pit2_tak_bez_platnikow_odmawia_przed_zapisem(repo, monkeypatch, capsys):
+    """Umowa bez PIT-2 ma w zapisie 1 płatnika jako wartość domyślną. Włączenie PIT-2 bez `--pit2-platnikow`
+    odmawia tym samym komunikatem co `place umowa dodaj` i nie zmienia wiersza, bo zapis po cichu dawałby 1/12."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    sql = "SELECT pit2, pit2_platnikow FROM umowa_placowa"
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(0, 1)]
+
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--pit2", "tak") == 1
+    assert "BŁĄD: przy --pit2 tak podaj --pit2-platnikow 1, 2 albo 3" in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(0, 1)]
+
+
+def test_pomoc_numeru_umowy_odsyla_do_istniejacego_polecenia(repo, capsys):
+    # Pomoc ma wskazywać polecenie, które istnieje: listę umów to `place umowa lista`, a `place umowy` nie ma.
+    for argv in (
+        ("place", "fep", "ustaw"),
+        ("place", "fep", "zakoncz"),
+        ("place", "zasilek-zus", "wniosek-wyrownania"),
+    ):
+        with pytest.raises(SystemExit):
+            _uruchom(repo, *argv, "--help")
+        wyjscie = " ".join(capsys.readouterr().out.split())
+        assert "place umowa lista" in wyjscie, argv
+        assert "place umowy" not in wyjscie, argv
+
+
 def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, capsys):
     """Natura 300 zł i samochód do 60 kW przez 10 dni (250 × 10 / 30 = 83,33), udział autorski 1000 zł."""
     assert _dodaj_umowe(
@@ -646,7 +680,8 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
     assert "ODMOWA" in capsys.readouterr().out
 
     monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(bez=("kod_zawodu",))) == 1
+    # Pominięte pole zostaje z kartoteki, więc brak kodu zawodu wpisuje się jawnie jako pusty tekst (wyczyszczenie).
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(bez=("kod_zawodu",)), "--kod-zawodu", "") == 1
     wyjscie = capsys.readouterr().out
     assert "Brak: Kod wykonywanego zawodu" in wyjscie
     assert "place osoba dane" in wyjscie

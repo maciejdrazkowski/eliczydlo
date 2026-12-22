@@ -93,8 +93,15 @@ def wykonanie(
                 f"{wynik.netto} zł netto."
             }
 
+        # Odmowa usługi pada przed pierwszym zapisem albo w transakcji, która się cofa, więc token wolno zwolnić.
+        # Eksport po zapisie wychodzi jako BazaError i ten wyjątek token zostawia zajęty.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            f"zaliczka_wykonanie:{klucz}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
 
@@ -133,6 +140,12 @@ def wystaw(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju, potwierdzenia i danych
@@ -161,6 +174,12 @@ def wystaw(
             "usluga_budowlana": usluga_budowlana == "tak",
             "usluga_art19a_5pkt4": usluga_art19a_5pkt4 == "tak",
             "usluga_okresowa": usluga_okresowa == "tak",
+            "jst": jst.strip(),
+            "jst_nip": jst_nip.strip(),
+            "jst_nazwa": jst_nazwa.strip(),
+            "gv": gv.strip(),
+            "gv_nip": gv_nip.strip(),
+            "gv_nazwa": gv_nazwa.strip(),
         }
         pozycje = [
             {

@@ -20,15 +20,17 @@ import pytest
 from lxml import etree
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import NieprawidloweDaneError, VatUeError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError, VatUeError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k
 from eliczydlo.jpk import v7m
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
@@ -472,18 +474,41 @@ def test_zmiana_z_miesiecznej_na_kwartalna_dostawa_bez_dowodu_wypada_raz_w_grudn
     assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("0")
 
 
-def test_wdt_bez_stawki_krajowej_odmawia_tylko_pozycji(cfg_i_baza):
+def test_wdt_bez_stawki_krajowej_zostaje_odmowa_pozycji_z_numerem_i_komenda(cfg_i_baza):
+    # WDT 1000,00 z 15.09.2026 bez dowodu wchodzi ze stawką krajową za listopad (art. 42 ust. 12 pkt 2).
+    # Bez stawki dostawa nie znika po cichu: dane za listopad niosą odmowę z numerem i komendą, a pliku nie tworzy się.
     cfg, conn = cfg_i_baza
-    _wdt_wrzesien(conn)
+    faktura = _wdt_wrzesien(conn)
     _faktura(conn, 2, data="2026-11-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    numer = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0]
     dane = jpk_dane.zbierz(conn, "2026-11")
-    # Pozostała sprzedaż za listopad wchodzi do JPK; odmowa dotyczy tylko WDT bez stawki.
+    # Pozostała sprzedaż za listopad zostaje w danych; odmowa dotyczy tylko WDT bez stawki.
     assert dane.k_19 == Decimal("500.00")
     assert len(dane.odmowy_pozycji) == 1
-    assert "rejestr-vat stawka-krajowa" in dane.odmowy_pozycji[0]
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
-    pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
-    assert pola["P_19"] == "500"
+    assert "rejestr-vat stawka-krajowa --faktura" in dane.odmowy_pozycji[0]
+    assert numer in dane.odmowy_pozycji[0]
+    # VAT-UE za listopad nie niesie stawki krajowej, więc tam brak stawki nie odmawia.
+    assert vat_dane.zbierz(conn, "2026-11") is not None
+    # Stawka 23 % dla pozycji: listopad to dostawa 1000,00 (VAT 230,00) i sprzedaż 500,00 (VAT 115,00).
+    # SC1: bez stawki usługa JPK odmawia przed zapisem. Pliku nie ma, więc nie powstaje wiersz deklaracji za listopad.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="miesieczna")
+    deklaracje_przed = conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-11",)
+    ).fetchone()[0]
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-11", kontekst=kontekst_testowy())
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert numer in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-11",)
+    ).fetchone()[0] == deklaracje_przed
+
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    dane = jpk_dane.zbierz(conn, "2026-11")
+    assert (dane.k_19, dane.k_20) == (Decimal("1500.00"), Decimal("345.00"))
+    assert dane.odmowy_pozycji == ()
 
 
 def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
@@ -737,10 +762,11 @@ def test_lista_pozycji_dla_faktury_bez_dostawy_odmawia(cfg_i_baza):
     assert blad.value.kod == "rejestr_vat.stawka_krajowa_faktura"
 
 
-def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_baza):
+def test_stawka_do_potwierdzenia_eksportu_odmawia_jpk_i_nie_wchodzi_do_vat_ue(cfg_i_baza):
     # Stan po migracji 0285: stara jedna stawka 23 przeszła na dwie pozycje 0 EX z flagą do potwierdzenia.
-    # Dopóki właściciel jej nie potwierdzi, dostawa nie wchodzi do JPK i stoi w skrzynce. Dostawa 2 x 1000 zł
-    # na 23 %: po potwierdzeniu K_19 = 2000 zł, K_20 = 460 zł.
+    # Dopóki nie jest potwierdzona, JPK za okres odmawia z poleceniem potwierdzenia: bez tej dostawy podatek
+    # należny byłby zaniżony. Eksport nie wchodzi do VAT-UE (art. 100 ust. 1 ustawy o VAT), więc VAT-UE o nim
+    # nie wspomina. Dostawa 2 x 1000 zł na 23 %: po potwierdzeniu K_19 = 2000 zł, K_20 = 460 zł.
     _cfg, conn = cfg_i_baza
     faktura = _faktura(
         conn,
@@ -758,6 +784,11 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
     assert dane.k_19 == Decimal("0")
     assert len(dane.odmowy_pozycji) == 1
     assert "nie potwierdzisz" in dane.odmowy_pozycji[0]
+    assert f"--faktura {faktura} --stawka 23" in dane.odmowy_pozycji[0]
+
+    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-10", dla_jpk=False)
+    assert wywoz == ()
+    assert uwagi_vat_ue == ()
     oczekuje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
     assert [p.termin for p in oczekuje] == [date(2026, 11, 25)]
     assert "--stawka 23" in oczekuje[0].naprawa
@@ -767,6 +798,99 @@ def test_stawka_do_potwierdzenia_blokuje_jpk_i_stoi_w_skrzynce_do_wpisu(cfg_i_ba
     assert (dane.k_19, dane.k_20) == (Decimal("2000.00"), Decimal("460.00"))
     assert dane.odmowy_pozycji == ()
     assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+
+
+def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_i_baza):
+    # WDT 1000 zł z 15.09.2026 bez dowodu wchodzi ze stawką krajową za listopad (art. 42 ust. 12 pkt 2). Stawka
+    # przeniesiona migracją 0285 nie jest potwierdzona: JPK za listopad ma odmowę z poleceniem potwierdzenia, a VAT-UE
+    # za listopad niesie uwagę o WDT, bo VAT-UE nie niesie stawki krajowej (art. 100 ust. 1 pkt 1 ustawy o VAT).
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+
+    odmowy = jpk_dane.zbierz(conn, "2026-11").odmowy_pozycji
+    assert len(odmowy) == 1
+    assert "nie potwierdzisz" in odmowy[0]
+
+    wywoz, uwagi_vat_ue = nabycie.wywoz_do_okresu(conn, "2026-11", dla_jpk=False)
+    assert wywoz == ()
+    assert len(uwagi_vat_ue) == 1
+    assert "nie wchodzi do informacji VAT-UE za 2026-11" in uwagi_vat_ue[0]
+    assert "JPK" not in uwagi_vat_ue[0]
+
+
+def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baza):
+    # Eksport 2000,00 zł z 15.09.2026, bez dowodu, stawka do potwierdzenia. Kwartalnie dostawa bez dowodu wchodzi ze
+    # stawką krajową w następnym kwartale, czyli za grudzień (`wykazania`). Plik za październik i listopad niesie tylko
+    # własną ewidencję, w której eksportu nie ma, więc powstaje. Plik za grudzień niesie deklarację kwartalną, a ta
+    # sumuje cały kwartał, więc niesie odmowę z poleceniem potwierdzenia. VAT-UE za grudzień nie wspomina eksportu.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+    dowod = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0]
+
+    # Po jednej krajowej sprzedaży 500,00 zł w październiku i listopadzie: ewidencja każdego pliku ma własny wiersz.
+    _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    _faktura(conn, 5, data="2026-11-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    for okres in ("2026-10", "2026-11"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
+        wynik = v7k.generuj(conn, cfg, okres, data_wytworzenia=datetime(2027, 1, 20, 8, 0, 0))
+        assert WalidatorXSD(_XSD / "JPK_V7K(3)_schemat.xsd").waliduj(wynik.xml_bytes).ok is True
+        assert wynik.z_deklaracja is False
+        assert wynik.dane.miesiac.k_19 == Decimal("500.00")
+        assert wynik.dane.miesiac.k_22 == Decimal("0")
+        assert wynik.dane.odmowy_pliku == ()
+
+    odmowy = jpk_dane.zbierz_kwartal(conn, "2026-12", cfg=cfg).odmowy_pliku
+    assert len(odmowy) == 1
+    assert dowod in odmowy[0]
+    assert "nie potwierdzisz" in odmowy[0]
+
+    # SC1: plik za grudzień z odmową nie powstaje. Usługa zatrzymuje się przed zapisem, więc wiersz deklaracji za
+    # grudzień nie przybywa.
+    deklaracje_przed = conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)
+    ).fetchone()[0]
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst_testowy())
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert dowod in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)
+    ).fetchone()[0] == deklaracje_przed
+
+    stan = vat_dane.zbierz(conn, "2026-12")
+    assert not any(dowod in o for o in stan.ostrzezenia)
+
+
+def test_wysylka_v7k_bez_stawki_krajowej_odmawia_przed_proba(cfg_i_baza):
+    # SD5: plik V7K za grudzień powstaje z całą sprawą (WDT ze stawką), a potem dopisuje się eksport bez stawki.
+    # Wysyłka odmawia kodem `jpk.brak_stawki_krajowej` przed wierszem próby i przed bramką: nie ma śladów próby ani wysyłki.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst_testowy())
+    # Eksport dopisany po wygenerowaniu: stawki nie ma, więc plik za grudzień nie może wyjść.
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+    przed_proba = conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0]
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-12", srodowisko="test", kontekst=kontekst_testowy())
+
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == przed_proba
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka").fetchone()[0] == 0
 
 
 def _bez_migracji_0285(_katalog, nazwy):
@@ -2049,6 +2173,50 @@ def test_wycofanie_nabycia_z_korekta_odmawia_az_do_wycofania_korekty(cfg_i_baza)
             conn, kontekst=kontekst_testowy(), nabycie_id=nabycie_id, uzasadnienie="pomyłka"
         )
     assert nabycie.wiersze_okresu(conn, _OKRES) == ()
+
+
+def _wywozy_faktury_w_roku(conn, rok: int, faktura_id: int) -> list[tuple[str, dict[str, Decimal]]]:
+    """Okresy roku, w których `wywoz_do_okresu` (JPK i VAT-UE) wykazuje dostawę faktury, z kwotami K."""
+    wynik: list[tuple[str, dict[str, Decimal]]] = []
+    for miesiac in range(1, 13):
+        okres = f"{rok}-{miesiac:02d}"
+        wiersze, _odmowy = nabycie.wywoz_do_okresu(conn, okres)
+        wynik.extend((okres, kwoty) for w, kwoty in wiersze if w["faktura_sprzedazy_id"] == faktura_id)
+    return wynik
+
+
+def test_wdt_ze_stycznia_bez_dowodu_kwartalny_wchodzi_raz_w_czerwcu(cfg_i_baza):
+    # SA2: metoda (miesiąc albo kwartał) z okresu obowiązku dostawy, nie z okresu, w którym sprawdza się JPK. WDT
+    # 20 000 zł z 15.01.2027 bez dowodu, stawka krajowa 23 %. Styczeń jest w kwartale I 2027 (profil kwartalny do
+    # 31.03.2027), więc 0 % wypada w deklaracji za I kwartał, a bez dowodu stawka krajowa idzie w następnym kwartale:
+    # za czerwiec 2027 (art. 42 ust. 12 pkt 2). Od 1.04.2027 metoda to miesiąc, która nie może tej dostawy wpisać
+    # drugi raz. Kwoty: 23 % z 20 000 zł = 4 600 zł (liczone ręcznie).
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(
+        conn, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 3, 31)
+    )
+    oznacz_profil_vat(conn, czestotliwosc_jpk="miesieczna", obowiazuje_od=date(2027, 4, 1))
+    faktura = _faktura(conn, 1, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    assert _wywozy_faktury_w_roku(conn, 2027, faktura) == [
+        ("2027-06", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
+
+
+def test_wdt_ze_stycznia_bez_dowodu_miesieczny_wchodzi_raz_w_marcu(cfg_i_baza):
+    # SA2, druga strona: ta sama dostawa, styczeń 2027 w profilu miesięcznym (do 31.03.2027), kwartalny od 1.04.2027.
+    # Miesięczna metoda z okresu obowiązku wykazuje stawkę krajową za marzec (styczeń + 2 miesiące). Kwartalna metoda
+    # od kwietnia nie może wpisać jej drugi raz w czerwcu. Kwoty jak wyżej: 4 600 zł.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(
+        conn, czestotliwosc_jpk="miesieczna", obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 3, 31)
+    )
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 4, 1))
+    faktura = _faktura(conn, 1, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    assert _wywozy_faktury_w_roku(conn, 2027, faktura) == [
+        ("2027-03", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
+    ]
 
 
 def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | None]]:

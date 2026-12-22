@@ -23,7 +23,7 @@ from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
-from tests.test_ksiegi_sprawozdanie_zal5 import _dekrety_wtym_2027, _ksieguj_2026, _ksieguj_2027
+from tests.test_ksiegi_sprawozdanie_zal5 import _dekret, _dekrety_wtym_2027, _ksieguj_2026, _ksieguj_2027
 
 _START_2026 = date(2026, 1, 1)
 _KONIEC_2026 = date(2026, 12, 31)
@@ -62,13 +62,14 @@ def _zaloz(
     aktywa: Decimal = Decimal("5000.00"),
     zatrudnienie: Decimal = Decimal("3"),
     siedziba: bool = True,
+    data_rozpoczecia: date = _START_2026,
 ):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=_START_2026,
+        data_rozpoczecia=data_rozpoczecia,
         forma_prawna="sp_zoo",
     )
     conn = db.polacz(wynik.sciezka_bazy)
@@ -253,7 +254,8 @@ def _wstrzyknij_rozmiary(monkeypatch: pytest.MonkeyPatch, dane_biezacy: DaneProg
 #: Rozmiary z uwagi E089 (sumy 1,5 i 2,5 mln zł, przychody 3 i 5 mln zł, 8 etatów). Ręcznie względem
 #: progów mikro 2 mln / 4 mln / 10 i małej 33 mln / 66 mln / 50: rok 2027 przekracza dwa progi mikro (aktywa,
 #: przychody), a rok 2026 żadnego. Utrata mikro wymaga dwóch kolejnych lat, więc mikro zostaje; mała nie
-#: przekracza żadnego progu w żadnym roku.
+#: przekracza żadnego progu w żadnym roku. Testy nieznanego statusu zakładają spółkę z 2025 r. bez ksiąg za 2025:
+#: wtedy status roku 2026 trzeba podać (`ksiegi status-roku`), a bez niego program go nie zgaduje.
 _E089_BIEZACY = DaneProgow(Decimal("2500000"), Decimal("5000000"), Decimal("8"))
 _E089_POPRZEDNI = DaneProgow(Decimal("1500000"), Decimal("3000000"), Decimal("8"))
 
@@ -285,6 +287,40 @@ def test_e089_zal4_daje_xml_mikro(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert wynik.rodzaj == "mikro"
     assert wynik.wzor == "SFJMIZ(2)"
     assert wynik.sciezka.exists()
+    conn.close()
+
+
+def test_e089_status_nieznany_mala_pewna_zal5_daje_xml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Spółka od 1.01.2025, księgi od 2026 i statusu nie podano: status 2027 jest nieznany, ale progi małej nie są
+    # przekroczone w żadnym z dwóch lat, więc zał. 5 (dla mikro i małej) ma pewną podstawę.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5", data_rozpoczecia=date(2025, 1, 1))
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    _wstrzyknij_rozmiary(monkeypatch, _E089_BIEZACY, _E089_POPRZEDNI)
+
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+
+    assert wynik.rodzaj == "mala"
+    assert wynik.sciezka.name == "e-sprawozdanie-SFJMAZ-2027.xml"
+    assert wynik.sciezka.exists()
+    conn.close()
+
+
+def test_e089_status_nieznany_zal4_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Te same dane przy zał. 4 (dla mikro): status 2027 nieznany, mikro niepewne, więc odmowa bez pliku.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "4", data_rozpoczecia=date(2025, 1, 1))
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    _wstrzyknij_rozmiary(monkeypatch, _E089_BIEZACY, _E089_POPRZEDNI)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+
+    assert blad.value.kod == "ksiegi.xml_status_nieustalony"
+    assert "mała jest pewna, mikro nie" in str(blad.value)
+    assert not list(cfg.sciezka("eksport").glob("e-sprawozdanie-*"))
     conn.close()
 
 
@@ -507,6 +543,33 @@ def test_kredyt_krotkoterminowy_i_kapital_rezerwowy_maja_swoje_pozycje(tmp_path:
     conn.close()
 
 
+def test_pozycja_spoza_wzoru_to_odmowa_a_nie_plik_bez_niej(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pasywa A.III nie ma w wzorze, więc builder by ją po cichu zgubił. Bilans w programie się zgadza (aktywa +100,
+    # pasywa +100 jako A.III), a suma pasywów w pliku wyszłaby 100 zł za mała. Ręcznie: plik ma 100 zł różnicy.
+    from dataclasses import replace
+
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    oryginalne = uslugi_ksiegi.ksiegi_sprawozdanie.sporzadz
+
+    def z_pozycja_spoza_wzoru(*args: object, **kwargs: object) -> object:
+        spr = oryginalne(*args, **kwargs)
+        pierwsza = next(w for w in spr.aktywa if " w tym" not in w.pozycja)
+        aktywa = tuple(replace(w, kwota=w.kwota + Decimal("100.00")) if w is pierwsza else w for w in spr.aktywa)
+        dodatkowa = uslugi_ksiegi.ksiegi_sprawozdanie.WierszSprawozdania(
+            "A.III", "Kapitał z aktualizacji wyceny", Decimal("100.00"), None
+        )
+        return replace(spr, aktywa=aktywa, pasywa=spr.pasywa + (dodatkowa,))
+
+    monkeypatch.setattr(uslugi_ksiegi.ksiegi_sprawozdanie, "sporzadz", z_pozycja_spoza_wzoru)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    assert blad.value.kod == "ksiegi.xml_pozycja_poza_wzorem"
+    conn.close()
+
+
 def test_xml_za_rok_ktory_sie_nie_skonczyl_to_odmowa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 6, 1))
@@ -535,4 +598,50 @@ def test_mala_xml_niesie_wiersze_wtym_bilansu(tmp_path: Path) -> None:
     assert _kwota(dokument, "Pasywa_B_II_1") == "1500.00"
     assert _kwota(dokument, "Pasywa_B_III_B") == "792.00"
     assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    conn.close()
+
+
+@pytest.mark.parametrize("zalacznik", ["5", "4"])
+def test_naleznosc_kapitalu_i_odpis_sa_w_obu_wzorach(tmp_path: Path, zalacznik: str) -> None:
+    # Ręcznie (rok 2027, po zamknięciu 2026): należna wpłata 1 000 (Wn 246, Ma 800) to Aktywa_C 1 000;
+    # odpis 500 (Wn 821, Ma 130) to A.VII −500. Mikro nie ma osobnego elementu A.VII, więc −500 wchodzi
+    # do sumy Pasywa_A: bez tego suma pasywów pliku byłaby o 500 zł większa niż aktywa.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, zalacznik)
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _dekret(conn, kontekst, date(2027, 6, 1), "Należna wpłata na kapitał", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 6, 2), "Zaliczka na dywidendę", [
+        ("821", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert _kwota(dokument, "Aktywa_C") == "1000.00"
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    if zalacznik == "5":
+        assert _kwota(dokument, "Pasywa_A_VII") == "-500.00"
+    conn.close()
+
+
+def test_xml_p8_tak_gdy_rok_poprzedni_ponad_dwa_progi_badania(tmp_path: Path) -> None:
+    # Obowiązek badania (art. 64 ust. 1 pkt 4) liczy się z roku poprzedniego (2026) przy kursie 4,2500:
+    # aktywa 2026 = 13 999 172 zł ≥ 3 125 000 euro × 4,25 = 13 281 250 zł (tak); przychody 2026 = 1 700 zł
+    # < 6 250 000 euro × 4,25 = 26 562 500 zł (nie); zatrudnienie 2026 = 50 ≥ 50 (tak). Dwa z trzech: P_8 = 1.
+    # Aktywa 2026 ręcznie: bilans 2026 z testu zał. 5 daje 4172 przy A = 5000, czyli A − 828 = 13 999 172 przy A = 14 000 000.
+    # Zatrudnienie 50 w obu latach: mikro traci status (aktywa i zatrudnienie ponad progiem w obu latach),
+    # mała trwa (w każdym roku przekroczony najwyżej jeden próg małej: zatrudnienie 50 równe progowi), więc
+    # kategoria to „mala” i sprawozdanie przechodzi.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(
+        tmp_path, "5", aktywa=Decimal("14000000.00"), zatrudnienie=Decimal("50")
+    )
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert wynik.rodzaj == "mala"
+    assert _kwota(dokument, "Aktywa", "KwotaB") == "13999172.00"
+    assert dokument.xpath("//*[local-name()='P_8']/text()") == ["1"]
     conn.close()

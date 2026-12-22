@@ -30,15 +30,20 @@ from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
-from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -787,7 +792,14 @@ def _dopisz_uwage(tekst: str, uwaga: str | None) -> str:
 
 
 def _wymagaj_otwartego_miesiaca(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, sprawa: str, *, jpk: bool, vat_ue: bool
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    sprawa: str,
+    *,
+    jpk: bool,
+    vat_ue: bool,
+    wycofanie: bool = False,
 ) -> None:
     """Zapis albo anulowanie wpisu WEW lub przemieszczenia w zamkniętym miesiącu zmieniłoby rozliczony rejestr VAT,
     więc program odmawia tak jak przy raporcie kasy i podaje drogę wyjścia. `sprawa` to opis po polsku. Odmowa
@@ -795,17 +807,20 @@ def _wymagaj_otwartego_miesiaca(
     if not czy_miesiac_zamkniety(cfg, conn, okres):
         return
     droga: list[str] = []
+    # Wycofanie usuwa wpis z JPK, więc poza programem wpis z JPK się usuwa, a nie dopisuje.
+    poprawka_jpk = "usuń ją z tego JPK poza programem" if wycofanie else "dopisz ją do tego JPK poza programem"
+    poprawka_korekty = "usuń ją w korekcie poza programem" if wycofanie else "wpisz ją w korekcie poza programem"
     if jpk:
         if jpk_zlozony_za_okres(conn, okres):
             droga.append(
                 f"JPK za {okres} jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
                 "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprawy, bo zamknięty miesiąc "
-                "nie przyjmuje zapisu: wpisz ją w korekcie poza programem."
+                f"nie przyjmuje zapisu: {poprawka_korekty}."
             )
         else:
             droga.append(
                 f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprawy, bo zamknięty miesiąc "
-                "nie przyjmuje zapisu: dopisz ją do tego JPK poza programem, przed złożeniem."
+                f"nie przyjmuje zapisu: {poprawka_jpk}, przed złożeniem."
             )
     if vat_ue and uslugi_vat_ue.zlozona(conn, okres):
         droga.append(
@@ -873,6 +888,245 @@ def zapisz_stawke_przemieszczenia(
         with transakcja(conn):
             rv_przemieszczenia.zapisz_stawke(conn, numer=numer, stawka_vat=stawka_vat)
     return f"Zapisano stawkę krajową {stawka_vat} % dla przemieszczenia {numer.strip()}."
+
+
+def _rozepnij_zaplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_zakupu_id: int, numer: str, dzien: date
+) -> tuple[tuple[tuple[int, str, str], ...], tuple[date, ...]]:
+    """Rozpina zapłaty wycofywanej dostawy. Program nie ma innej drogi do rozpięcia przypisania faktury zakupu z pozycją
+    wyciągu: `bank propozycje cofnij` odpina tylko wpłaty podatkowe, a przypisanie z `bank dopasuj` zostaje. Pozycje
+    wracają do nierozliczonych, a różnica kursowa każdej zapłaty stornuje się wpisem KPiR w miesiącu późniejszej z dat:
+    wycofania albo zapłaty, bo różnica powstaje przy zapłacie (art. 24c). Gdy ten miesiąc jest zamknięty, odmawia cała
+    operacja, zanim cokolwiek zapisze. Wołający ma otwartą transakcję, więc wszystko cofa się razem.
+
+    Zwraca (pozycje wyciągu jako (id, data waluty, kwota), daty stornowanych różnic kursowych)."""
+    pozycje = tuple(
+        (r[0], r[1], r[2])
+        for r in conn.execute(
+            "SELECT id, data_waluty, kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ? ORDER BY id",
+            (faktura_zakupu_id,),
+        ).fetchall()
+    )
+    roznice = conn.execute(
+        "SELECT id, pozycja_id, kpir_wpis_id, data_platnosci FROM roznica_kursowa WHERE faktura_zakupu_id = ? "
+        "ORDER BY id",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    # Daty storn liczymy i sprawdzamy przed pierwszym zapisem, żeby zamknięty miesiąc odmówił całej operacji,
+    # a nie zostawił część storn w KPiR.
+    dni_storn = {
+        roznica_id: max(dzien, date.fromisoformat(data_platnosci))
+        for roznica_id, _, wpis_id, data_platnosci in roznice
+        if wpis_id is not None
+    }
+    for dzien_storna in dni_storn.values():
+        miesiac = dzien_storna.strftime("%Y-%m")
+        if czy_miesiac_zamkniety(cfg, conn, miesiac):
+            raise NieprawidloweDaneError(
+                f"Różnica kursowa z zapłaty stornuje się w miesiącu {miesiac}, a ten miesiąc w KPiR jest "
+                "zamknięty. Nic nie wycofano.",
+                kod="kpir.miesiac_zamkniety",
+            )
+    daty_storn: list[date] = []
+    for roznica_id, pozycja_id, wpis_id, _ in roznice:
+        if wpis_id is not None:
+            dzien_storna = dni_storn[roznica_id]
+            kol10, kol15 = conn.execute(
+                "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)
+            ).fetchone()
+            zero = Decimal("0")
+            # Koszt storna dzieli pulę kosztów miesiąca ze storno zakupu, więc nie schodzi poniżej zera.
+            kpir_model.zaksieguj_storno_roznicy_kursowej(
+                conn,
+                rok=dzien_storna.year,
+                miesiac=dzien_storna.strftime("%Y-%m"),
+                data_zdarzenia=dzien_storna,
+                numer_dowodu=numer,
+                opis=f"Storno różnicy kursowej wpisu {wpis_id}: dostawa wycofana",
+                kol10=zero - Decimal(kol10),
+                koszt=Decimal(kol15),
+            )
+            daty_storn.append(dzien_storna)
+        # Wiersz różnicy ma unikatowe `pozycja_id`, więc zostaje usunięty, a nie zostawiony przy nierozliczonej pozycji.
+        conn.execute("DELETE FROM roznica_kursowa WHERE id = ?", (roznica_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="roznica_kursowa_usunieta_przy_wycofaniu",
+            encja="roznica_kursowa",
+            encja_id=roznica_id,
+            dane_przed={"pozycja_id": pozycja_id, "kpir_wpis_id": wpis_id, "faktura_zakupu_id": faktura_zakupu_id},
+        )
+    for pozycja_id, _, _ in pozycje:
+        conn.execute(
+            "UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL, pewnosc_dopasowania = NULL, zaplata_mpp = NULL, "
+            "data_zlecenia = NULL "
+            "WHERE id = ?",
+            (pozycja_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="wyciag_pozycja_rozpieta_przy_wycofaniu",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"faktura_zakupu_id": faktura_zakupu_id},
+            dane_po={"faktura_zakupu_id": None},
+        )
+    return pozycje, tuple(daty_storn)
+
+
+def _opis_rozpietych_zaplat(
+    pozycje: tuple[tuple[int, str, str], ...], gotowka: tuple[tuple[int, str, str], ...]
+) -> str:
+    """Zdania o zapłatach dostawy, które po wycofaniu trzeba zapisać od nowa, z datą i kwotą. Pozycje wyciągu wracają
+    do nierozliczonych i przypisuje się je do nowej faktury w banku. Zapłaty gotówkowe bez rachunku
+    (`zaplata_bez_rachunku`) zostają przy wycofanej fakturze, więc zapisuje się je przy nowej. Kwota z wyciągu jest
+    ujemna dla wydatku, stąd `abs`; kwota gotówkowa jest dodatnia."""
+    zdania: list[str] = []
+    if pozycje:
+        wpisy = "; ".join(
+            f"{data}, {formatuj_kwote(abs(Decimal(kwota)))} zł (pozycja wyciągu id {pozycja_id})"
+            for pozycja_id, data, kwota in pozycje
+        )
+        zdania.append(
+            f"Pozycje wyciągu wracają do nierozliczonych: {wpisy}. Przypisz je do nowej faktury: "
+            "`bank rozstrzygnij --pozycja ID --faktura-zakup ID`."
+        )
+    if gotowka:
+        wpisy = "; ".join(
+            f"{data}, {formatuj_kwote(Decimal(kwota))} zł (zapłata bez rachunku id {zaplata_id})"
+            for zaplata_id, data, kwota in gotowka
+        )
+        zdania.append(
+            f"Zapłaty gotówkowe bez rachunku zostają przy wycofanej fakturze: {wpisy}. "
+            "Zapisz je przy nowej fakturze: "
+            "`kontrahenci zaplata-bez-rachunku --faktura ID --kwota KWOTA --data RRRR-MM-DD`."
+        )
+    return "".join(f" {zdanie}" for zdanie in zdania)
+
+
+def wycofaj_dostawe_art17(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    data_storna: str,
+    powod: str,
+) -> str:
+    """Wycofuje dostawę towaru z art. 17 ust. 1 pkt 5 po zapisie, po id faktury zakupu. Dwa skutki w jednej
+    transakcji: oba wiersze rejestru VAT i faktura dostają znacznik anulowania (z powodem i datą), a KPiR
+    dostaje storno kosztu w miesiącu `data_storna`. Przypisane pozycje wyciągu wracają do nierozliczonych
+    (`_rozepnij_zaplaty`), a różnice kursowe z nich stornują się w KPiR w miesiącu późniejszej z dat: wycofania
+    albo zapłaty. Po zapisie
+    eksport zakupu za rok dostawy i za rok storna jest zapisany od nowa. Ta sama funkcja co
+    `rejestr-vat dostawa-art17-anuluj`, okno i strona.
+
+    Odmowy, bez zapisu: pusty powód, zła data, faktura, która nie jest dostawą z art. 17, dostawa już wycofana,
+    data przed wystawieniem faktury, zamknięty miesiąc storna albo storna różnicy kursowej, zamknięty miesiąc
+    obowiązku VAT dostawy, faktura w ewidencji środków trwałych.
+    Złożony JPK za okres dostawy nie blokuje wycofania: tak jak przy anulowaniu przemieszczenia komunikat mówi,
+    że trzeba wysłać korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."""
+    from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+    from eliczydlo.ksef import pull as ksef_pull
+
+    powod_tekst = (powod or "").strip()
+    if not powod_tekst:
+        raise NieprawidloweDaneError(
+            "Podaj powód wycofania dostawy: wpis trafi do rejestru VAT i do dziennika zdarzeń.",
+            kod="rejestr_vat.dostawa_art17_anulowanie",
+        )
+    try:
+        dzien = date.fromisoformat(data_storna.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data wycofania {data_storna!r} nie ma postaci RRRR-MM-DD.",
+            kod="rejestr_vat.dostawa_art17_anulowanie",
+        ) from None
+    okres_storna = okres_miesieczny(dzien)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = conn.execute(
+                "SELECT numer_faktury, data_wystawienia, data_obowiazku, art17_dostawa, anulowano_data "
+                "FROM faktura_zakupu WHERE id = ?",
+                (faktura_zakupu_id,),
+            ).fetchone()
+            if wiersz is None or wiersz[3] != 1:
+                raise NieprawidloweDaneError(
+                    f"Faktura zakupu id={faktura_zakupu_id} nie jest dostawą z art. 17 ust. 1 pkt 5. Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            numer, wystawiona, obowiazek, _, anulowano = wiersz
+            if anulowano is not None:
+                raise NieprawidloweDaneError(
+                    f"Dostawa z faktury {numer} jest już wycofana (od {anulowano}). Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            if dzien < date.fromisoformat(wystawiona):
+                raise NieprawidloweDaneError(
+                    f"Data wycofania {dzien.isoformat()} jest przed wystawieniem faktury {numer} ({wystawiona}). "
+                    "Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            if czy_miesiac_zamkniety(cfg, conn, okres_storna):
+                raise NieprawidloweDaneError(
+                    f"Miesiąc {okres_storna} w KPiR jest zamknięty, więc storno kosztu nie może się w nim wpisać. "
+                    "Program nie otwiera zamkniętego miesiąca. Omyłkę koryguje się w miesiącu zakupu, "
+                    "nie wycofaniem z inną datą. Nic nie wycofano.",
+                    kod="kpir.miesiac_zamkniety",
+                )
+            # Wycofanie to omyłka w ewidencji, a omyłkę koryguje się w jej miesiącu: wiersze rejestru leżą w miesiącu
+            # obowiązku VAT, więc zamknięty miesiąc odmawia tak jak przy dokumencie WEW.
+            _wymagaj_otwartego_miesiaca(
+                cfg, conn, obowiazek[:7], "Wycofanie dostawy z art. 17", jpk=True, vat_ue=False, wycofanie=True
+            )
+            if conn.execute(
+                "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
+            ).fetchone():
+                raise NieprawidloweDaneError(
+                    f"Faktura {numer} jest w ewidencji środków trwałych, a program nie stornuje odpisów "
+                    "amortyzacyjnych. Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            pozycje, daty_storn = _rozepnij_zaplaty(
+                cfg, conn, faktura_zakupu_id=faktura_zakupu_id, numer=numer, dzien=dzien
+            )
+            gotowka = tuple(
+                (r[0], r[1], r[2])
+                for r in conn.execute(
+                    "SELECT id, data, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? ORDER BY id",
+                    (faktura_zakupu_id,),
+                ).fetchall()
+            )
+            kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura_zakupu_id, data_zdarzenia=dzien)
+            towar_art17.anuluj_dostawe(conn, faktura_zakupu_id=faktura_zakupu_id, powod=powod_tekst, data=dzien)
+            # Indeks faktur zakupu pokazuje wycofaną fakturę w polu stanu, więc idzie w tej samej transakcji.
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="faktura_zakupu_wycofana_art17",
+                encja="faktura_zakupu",
+                encja_id=faktura_zakupu_id,
+                sciezka=ksef_pull.sciezka_csv(cfg),
+                bajty=ksef_pull.csv_faktur_zakupu(cfg, conn),
+                dane_po={"anulowany_powod": powod_tekst, "anulowano_data": dzien.isoformat()},
+            )
+            okres_vat = obowiazek[:7]
+            uwaga = _uwaga_korekt(conn, okres_vat, jpk=True, vat_ue=False)
+        # Wycofany wiersz znika z eksportu zakupu (`anulowany_powod IS NULL`), więc plik za rok dostawy i za rok
+        # storna trzeba zapisać od nowa, zanim wołający dostanie komunikat.
+        for rok in sorted({int(obowiazek[:4]), dzien.year, *(d.year for d in daty_storn)}):
+            eksportuj_po_zmianie(cfg, conn, rok)
+        # Rozpięta pozycja wyciągu ma wyzerowane `faktura_zakupu_id` i `pewnosc_dopasowania`, a obie kolumny są w
+        # `wyciagi-{rok}.csv`. Każda mutacja `wyciag_pozycja` kończy się regeneracją tego pliku.
+        if pozycje:
+            uslugi_bank.eksportuj_wyciagi(cfg, conn)
+    zaplaty = _opis_rozpietych_zaplat(pozycje, gotowka)
+    if daty_storn:
+        zaplaty += f" Różnica kursowa z zapłaty stornowana w KPiR: {len(daty_storn)} wpis(y)."
+    return _dopisz_uwage(
+        f"Wycofano dostawę z faktury {numer}: wiersze rejestru VAT za {okres_vat} oznaczone, "
+        f"storno kosztu w KPiR w {okres_storna}.{zaplaty}",
+        uwaga,
+    )
 
 
 def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:

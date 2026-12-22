@@ -29,7 +29,13 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import (
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
+    DaneFaktury,
+    PozycjaFaktury,
+    podmioty_znacznika,
+)
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -72,6 +78,7 @@ def dodaj_pozycje(
     stawka_vat: str,
     zalacznik_15: bool,
     kontekst: Kontekst,
+    towar_zal15: str | None = None,
 ) -> int:
     """Nowa definicja pozycji + wpis w dzienniku zdarzeń."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -82,6 +89,7 @@ def dodaj_pozycje(
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
             zalacznik_15=zalacznik_15,
+            towar_zal15=towar_zal15,
         )
         dziennik.zapisz(
             conn,
@@ -94,6 +102,7 @@ def dodaj_pozycje(
                 "cena_netto": cena_netto,
                 "stawka_vat": stawka_vat,
                 "zalacznik_15": zalacznik_15,
+                "towar_zal15": towar_zal15,
             },
         )
     return pozycja_id
@@ -188,6 +197,39 @@ def suma_planu(
 # ---------------------------------------------------------------------
 
 
+def _wiersze_planu_z_pozycji(pozycje: tuple[PozycjaFaktury, ...]) -> list[dict[str, object]]:
+    """Pozycje faktury źródłowej jako wiersze planu w kształcie formularza. Rodzaj towar/usługa z załącznika
+    nr 15 idzie razem z pozycją, bo bramka V7K liczy próg z towarów; `None` zostaje „nie podano”."""
+    return [
+        {
+            "nazwa": p.nazwa,
+            "ilosc": str(p.ilosc),
+            "jm": p.jm,
+            "cena_netto": str(p.cena_netto),
+            "stawka_vat": p.stawka_vat,
+            "zalacznik_15": p.zalacznik_15,
+            "towar_zal15": None if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
+        }
+        for p in pozycje
+    ]
+
+
+def _znacznik_planu(
+    znacznik: str, tak: bool | None, nip: str | None, nazwa: str | None, rola: int, opis: str
+) -> tuple[bool, str | None, str | None]:
+    """Odpowiedź na JST albo GV planu „podobnej” z tą samą regułą co formularz i szablon (`podmioty_znacznika`).
+    `None` to brak odpowiedzi: odmowa przed numerem i przed zapisem planu, bo plan bez odpowiedzi
+    nie dałby się wystawić, a program nie zgaduje „nie” ze starej faktury."""
+    try:
+        podmioty = podmioty_znacznika(tak, nip or "", nazwa or "", rola, opis)
+    except ValueError as e:
+        kod = "kartoteka.znaczniki_brak" if tak is None else "kartoteka.zle_dane"
+        raise NieprawidloweDaneError(f"Znacznik {znacznik}: {e}", kod=kod) from e
+    if not podmioty:
+        return False, None, None
+    return True, podmioty[0].nip, podmioty[0].nazwa
+
+
 def _plan_z_danych(
     dane: DaneFaktury,
     *,
@@ -200,7 +242,8 @@ def _plan_z_danych(
     „podobna” kopiuje treść, nie daty. Państwo zwolnienia SME też przechodzi ze źródła:
     numer EX dopisuje wystawienie z planu, a bez państwa plan wystawiłby podstawę krajową.
     NIP i nazwa sprzedawcy nie są w planie wcale, bo formularz zawsze bierze je z configu
-    podmiotu przy wystawieniu."""
+    podmiotu przy wystawieniu. Odpowiedzi JST i GV NIE przechodzą ze źródła: w starym XML program wpisywał
+    „nie” bez pytania, więc odpowiedź podaje właściciel przy zapisie planu (`plan_podobnej`)."""
     return {
         "data_wystawienia": data_wystawienia.isoformat(),
         "data_sprzedazy": data_sprzedazy.isoformat(),
@@ -237,6 +280,12 @@ def plan_podobnej(
     data_sprzedazy: date,
     gtu: str = "",
     tp: bool = False,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Przygotowuje plan faktury „podobnej” do `numer_zrodlowy`: wiersz
@@ -249,7 +298,9 @@ def plan_podobnej(
     — to decyzje księgowe pod kolejną wysyłkę; podaje je właściciel już
     przy zapisie planu; a kody GTU sprawdza ten sam czytnik co przy
     wystawieniu (`rejestr_vat.model.kody_gtu`) — zła lista to odmowa
-    zapisu planu; nie cisza w rejestrze VAT. `usluga_budowlana` przeciwnie:
+    zapisu planu; nie cisza w rejestrze VAT. JST i GV tak samo NIE przechodzą
+    ze źródła: podaje je właściciel przy zapisie, a brak odpowiedzi to odmowa
+    przed numerem i przed planem (jak przy szablonie cyklicznym). `usluga_budowlana` przeciwnie:
     przechodzi ze źródła (cecha usługi), bo decyduje o obowiązku VAT z
     art. 19a ust. 5 ustawy o VAT — trafia i do kolumny podglądu, i do
     `pola`, z których formularz buduje fakturę."""
@@ -262,6 +313,12 @@ def plan_podobnej(
             f"Kody GTU: {e}", kod="kartoteka.zle_dane"
         ) from e
     gtu_zapis = ",".join(sorted(kody))
+    jst_tak, jst_nip_planu, jst_nazwa_planu = _znacznik_planu(
+        "JST", jst, jst_nip, jst_nazwa, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST"
+    )
+    gv_tak, gv_nip_planu, gv_nazwa_planu = _znacznik_planu(
+        "GV", gv, gv_nip, gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT"
+    )
 
     with operacja(conn, kontekst):
         faktura_id = uslugi_faktury.faktura_po_numerze(conn, numer_zrodlowy)
@@ -310,8 +367,23 @@ def plan_podobnej(
             if dane.termin_platnosci is None
             else (dane.termin_platnosci - dane.data_wystawienia).days
         )
+        if gv_tak and gv_nip_planu == dane.nabywca.nip:
+            # Ta sama reguła co `DaneFaktury`: plan z takim członkiem nie dałby się wystawić.
+            raise NieprawidloweDaneError(
+                "Znacznik GV: przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: "
+                "NIP członka nie może być NIP nabywcy.",
+                kod="kartoteka.zle_dane",
+            )
         pola = _plan_z_danych(
             dane, data_wystawienia=data_wystawienia, data_sprzedazy=data_sprzedazy
+        )
+        pola.update(
+            jst=jst_tak,
+            jst_nip=jst_nip_planu,
+            jst_nazwa=jst_nazwa_planu,
+            gv=gv_tak,
+            gv_nip=gv_nip_planu,
+            gv_nazwa=gv_nazwa_planu,
         )
         with transakcja(conn):
             # Ponowienie tego samego polecenia dałoby drugi plan na tę samą
@@ -338,17 +410,7 @@ def plan_podobnej(
                 termin=None,
                 nabywca_nip=dane.nabywca.nip,
                 pola=pola,
-                pozycje=[
-                    {
-                        "nazwa": p.nazwa,
-                        "ilosc": str(p.ilosc),
-                        "jm": p.jm,
-                        "cena_netto": str(p.cena_netto),
-                        "stawka_vat": p.stawka_vat,
-                        "zalacznik_15": p.zalacznik_15,
-                    }
-                    for p in dane.pozycje
-                ],
+                pozycje=_wiersze_planu_z_pozycji(dane.pozycje),
                 termin_platnosci_dni=termin_dni,
                 gtu=gtu_zapis,
                 tp=tp,
@@ -363,7 +425,7 @@ def plan_podobnej(
                 encja="plan_faktury",
                 encja_id=plan_id,
                 dane_po={"zrodlo": "podobna", "numer_zrodlowy": numer_zrodlowy,
-                         "gtu": gtu_zapis, "tp": tp},
+                         "gtu": gtu_zapis, "tp": tp, "jst": jst_tak, "gv": gv_tak},
             )
     return plan_id
 
@@ -411,9 +473,15 @@ def dodaj_szablon(
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     kontekst: Kontekst,
 ) -> int:
-    """Nowy szablon cykliczny + wpis w dzienniku. Kody GTU sprawdzane
+    """Nowy szablon cykliczny + wpis w dzienniku. Odpowiedzi JST i GV są wymagane (brak to odmowa). Kody GTU sprawdzane
     tym samym czytnikiem co przy wystawieniu (`rejestr_vat.model
     .kody_gtu`) — zła lista to odmowa zapisu, nie cisza w rejestrze."""
     try:
@@ -445,6 +513,12 @@ def dodaj_szablon(
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
+            jst=jst,
+            jst_nip=jst_nip,
+            jst_nazwa=jst_nazwa,
+            gv=gv,
+            gv_nip=gv_nip,
+            gv_nazwa=gv_nazwa,
         )
         dziennik.zapisz(
             conn,
@@ -462,9 +536,76 @@ def dodaj_szablon(
                 "usluga_budowlana": usluga_budowlana,
                 "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
                 "usluga_okresowa": usluga_okresowa,
+                "jst": jst,
+                "gv": gv,
             },
         )
     return szablon_id
+
+
+def ustaw_znaczniki_szablonu(
+    conn: sqlite3.Connection,
+    szablon_id: int,
+    *,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+    kontekst: Kontekst,
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Ta sama usluga dla CLI,
+    okna i strony; odmowa, gdy brakuje odpowiedzi albo podmiotu przy „tak”."""
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = _szablon_lub_odmowa(conn, szablon_id)
+        fak_kartoteka.ustaw_znaczniki(
+            conn,
+            szablon_id,
+            jst=jst,
+            jst_nip=jst_nip,
+            jst_nazwa=jst_nazwa,
+            gv=gv,
+            gv_nip=gv_nip,
+            gv_nazwa=gv_nazwa,
+        )
+        # „po” czytane z bazy po zapisie, nie z argumentów: wpis pokazuje to, co zostało w szablonie.
+        po = _szablon_lub_odmowa(conn, szablon_id)
+        dziennik.zapisz(
+            conn,
+            operacja="szablon_cykliczny_znaczniki",
+            encja="szablon_cykliczny",
+            encja_id=szablon_id,
+            dane_przed=_znaczniki_do_dziennika(przed),
+            dane_po=_znaczniki_do_dziennika(po),
+        )
+        return po
+
+
+def _znaczniki_do_dziennika(szablon: fak_kartoteka.SzablonCykliczny) -> dict[str, Any]:
+    return {
+        "jst": szablon.jst,
+        "jst_nip": szablon.jst_nip,
+        "jst_nazwa": szablon.jst_nazwa,
+        "gv": szablon.gv,
+        "gv_nip": szablon.gv_nip,
+        "gv_nazwa": szablon.gv_nazwa,
+    }
+
+
+def znaczniki_planu(
+    conn: sqlite3.Connection, szablon_id: int, pola: dict[str, Any]
+) -> dict[str, Any]:
+    """Nagłówek planu z odpowiedziami JST i GV. Plan zapisuje je przy przygotowaniu; gdy wtedy szablon ich jeszcze
+    nie miał (szablon sprzed uzupełnienia), wziąć je z szablonu w chwili wystawienia. Nic nie zgaduje: brak w obu
+    miejscach zostaje `None`, a odmawia wołający."""
+    szablon = _szablon_lub_odmowa(conn, szablon_id)
+    wynik = dict(pola)
+    if wynik.get("jst") is None:
+        wynik.update(jst=szablon.jst, jst_nip=szablon.jst_nip, jst_nazwa=szablon.jst_nazwa)
+    if wynik.get("gv") is None:
+        wynik.update(gv=szablon.gv, gv_nip=szablon.gv_nip, gv_nazwa=szablon.gv_nazwa)
+    return wynik
 
 
 def zatrzymaj_szablon(
@@ -608,6 +749,13 @@ def przygotuj_plany_cykliczne(
                             "usluga_budowlana": szablon.usluga_budowlana,
                             "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
                             "usluga_okresowa": szablon.usluga_okresowa,
+                            # Odpowiedzi na JST i GV z szablonu; brak (`None`) odmawia wystawienia planu.
+                            "jst": szablon.jst,
+                            "jst_nip": szablon.jst_nip,
+                            "jst_nazwa": szablon.jst_nazwa,
+                            "gv": szablon.gv,
+                            "gv_nip": szablon.gv_nip,
+                            "gv_nazwa": szablon.gv_nazwa,
                             # Szablon cykliczny jest krajowy (tryb_vat zna tylko
                             # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
                             # ma te same wartości, które `faktury wystaw`

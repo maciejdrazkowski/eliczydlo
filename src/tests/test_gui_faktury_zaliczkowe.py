@@ -22,7 +22,7 @@ from decimal import Decimal
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -113,6 +113,9 @@ def _wypelnij_zaliczke(ekran: EkranFakturyZaliczkowej) -> None:
     ekran._kwota_zaplaty.setText("1230,00")
     ekran._stawka_zaliczki.setText("23")
     ekran._data_otrzymania.setText("2026-08-25")
+    # Znaczniki JST i GV dostają odpowiedź „nie” (indeks 2), żeby jedyną przyczyną odmowy był tryb VAT albo JST z testu.
+    ekran._combo_jst.setCurrentIndex(2)
+    ekran._combo_gv.setCurrentIndex(2)
 
 
 def test_pusty_tryb_vat_odmawia_w_oknie_przed_numerem(
@@ -129,6 +132,21 @@ def test_pusty_tryb_vat_odmawia_w_oknie_przed_numerem(
     assert "tryb VAT" in zapadka_okien_bledu[0].tekst
     assert ekran._przycisk_wystaw.isEnabled() is True
     # Odmowa pada przed `zarezerwuj_numer`, więc w bazie nie ma żadnego wiersza faktury.
+    assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_pusty_jst_odmawia_w_oknie_przed_numerem(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """C025#4: znacznik JST bez odpowiedzi odmawia w oknie przed rezerwacją numeru, a komunikat mówi, o który znacznik chodzi."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._combo_jst.setCurrentIndex(0)
+    assert ekran._combo_jst.currentText() == ""
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert "JST" in zapadka_okien_bledu[0].tekst
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
 
 
@@ -304,6 +322,7 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
         ostrzezenia_bezpieczenstwa=[],
         ostrzezenia_limitu_vat=[],
         ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo=None,
     )
     wynik = SimpleNamespace(
         wystawienie=wystawienie,
@@ -329,6 +348,35 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
     assert ekran._tryb_vat.currentText() == ""
 
 
+def test_wystawienie_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """ZAL przyjęta w KSeF, a zapis UPO na dysk nie wyszedł. Okno ma to pokazać jak kreator FV i CLI,
+    bo bez tego użytkownik nie wie, że UPO nie ma. Przed poprawką lista ostrzeżeń pomijała to pole."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    monkeypatch.setattr(ekran, "_odswiez_zaliczki", lambda: None)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/4",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000DD",
+        ostrzezenia_bialej_listy=[],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo="Brak miejsca na dysku.",
+    )
+    wynik = SimpleNamespace(wystawienie=wystawienie, odmowa_kpir=None, nie_dokonczono=None, ostrzezenie_zapisu=None)
+
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+
+    assert [(o.metoda, o.tytul) for o in zapadka_okien_bledu.statyczne] == [
+        ("warning", "Faktura wystawiona: ostrzeżenia")
+    ]
+    assert "Plik UPO nie zapisany (wystawienie zostaje): Brak miejsca na dysku." in zapadka_okien_bledu.statyczne[0].tekst
+
+
 def test_po_wystawieniu_zaliczki_lista_bez_przychodu_sie_odswieza(
     qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
 ):
@@ -350,6 +398,7 @@ def test_po_wystawieniu_zaliczki_lista_bez_przychodu_sie_odswieza(
         ostrzezenia_bezpieczenstwa=[],
         ostrzezenia_limitu_vat=[],
         ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo=None,
     )
     wynik = SimpleNamespace(wystawienie=wystawienie, odmowa_kpir=None, nie_dokonczono=None, ostrzezenie_zapisu=None)
 
@@ -370,6 +419,62 @@ def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadk
     assert ekran._komunikat.text() == ""
     assert ekran._przycisk_wystaw.isEnabled() is False
     assert len(zapadka_okien_bledu) == 0
+
+
+def test_blad_listy_nie_zdejmuje_blokady_po_wysylce_z_niepelnym_zapisem(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """ZAL poszła do KSeF, a zapis nie jest pełny (`nie_dokonczono`), więc „Wystaw dokument” zostaje wyłączony.
+    Lista zaliczek zlecana po wysyłce kończy się błędem. Wcześniej `_blad` włączał przycisk po każdym błędzie,
+    a drugie kliknięcie wysłało drugą fakturę z nowym numerem."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    ekran._przycisk_wystaw.setEnabled(False)
+    monkeypatch.setattr(ekran, "_odswiez_zaliczki", lambda: None)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/3",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000CC",
+        ostrzezenia_bialej_listy=[],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+        ostrzezenie_pliku_upo=None,
+    )
+    wynik = SimpleNamespace(
+        wystawienie=wystawienie,
+        odmowa_kpir=None,
+        nie_dokonczono="Eksport nie dokończony.",
+        ostrzezenie_zapisu=None,
+    )
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+    assert ekran._przycisk_wystaw.isEnabled() is False
+
+    ekran._blad(ekran_modul._POL_LISTA, FakturyError("Lista zaliczek bez przychodu nie wczytała się."))
+
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert len(zapadka_okien_bledu) >= 1
+
+
+def test_wynik_nierozstrzygniety_wystawienia_zostawia_przycisk_wylaczony(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Okno zdalne: `WynikNierozstrzygniety` po zleceniu ZAL zostawia „Wystaw dokument” wyłączony, jak w
+    kreatorze faktury, bo zapis mógł dojść do serwera. Błąd podglądu (bez zapisu) nadal przycisk włącza."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_wystaw.setEnabled(False)
+
+    ekran._blad(
+        ekran_modul._POL_WYSTAW,
+        WynikNierozstrzygniety("Brak odpowiedzi serwera.", command_id="cmd-1", podmiot="1122003017", nazwa="wystaw"),
+    )
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert "NIE WIADOMO" in ekran._komunikat.text()
+
+    ekran._blad(ekran_modul._POL_PODGLAD, FakturyError("Podgląd kwot nie powiódł się."))
+    assert ekran._przycisk_wystaw.isEnabled() is True
 
 
 def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
@@ -521,6 +626,8 @@ def _zaliczka_w_bazie(cfg, sciezka_bazy) -> None:
                     "nabywca_adres_l2": "00-002 Testowo",
                     "tryb_vat": "vat",
                     "usluga_budowlana": False,
+                    "jst": False,
+                    "gv": False,
                 },
                 pozycje=[
                     {

@@ -784,6 +784,9 @@ def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
     Nadpłata 1 453,08 − 1 297,62 = 155,46 zł. Liczone do grudnia: 6 × 432,54 = 2 595,24 zł, fałszywa
     dopłata 1 142,16 zł."""
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 7, 1))
+    # Forma liczy się od dnia rozpoczęcia (14.07), nie od 1.07: bez profilu na ten dzień rozliczenie odmawia
+    # `podatki.brak_profilu`, a profil zaczyna się właśnie w dniu startu.
+    _profil(conn, obowiazuje_od=date(2026, 7, 14), forma_opodatkowania="liniowy")
     try:
         # Remanent końcowy na dzień zakończenia (30.09), tak jak wymaga config; remanent 31.12 przy
         # dacie zakończenia w configu to rozjazd, który rozliczenie odmawia (`_zgodnosc_konca_roku`).

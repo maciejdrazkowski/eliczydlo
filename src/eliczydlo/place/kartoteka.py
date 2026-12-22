@@ -556,15 +556,18 @@ def ryczalt_wedlug_umowy(
     *,
     umowa_id: int,
     miesiac_naleznosci: str,
-    brutto: Decimal,
+    przychod: Decimal,
+    gotowka: Decimal,
 ) -> bool | None:
     """Predykat ryczałtu 12 % (art. 30 ust. 1 pkt 5a) z kwotą należności z UMOWY, nie z pozycji (pozycja może być
-    jedną z rat). Osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu. `brutto` to
-    wynagrodzenie pozycji w gotówce, bez natury; 12 % liczy się od całego przychodu z naturą.
+    jedną z rat). Osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu. `przychod` to cały
+    przychód pozycji z naturą, od niego liczy się 12 %. `gotowka` to wynagrodzenie bez natury i tylko ono porównuje
+    się z kwotą z umowy.
 
-    `None` to brak rozstrzygnięcia: zlecenie albo dzieło z wynagrodzeniem dodatnim, a powołanie z wynagrodzeniem
-    w progu, bez kwoty i bez odpowiedzi „nieokreślona”. Program nie wybiera wtedy stawki za użytkownika; wołający
-    decyduje, czy odmówić (dodanie pozycji) czy uznać zapis pozycji sprzed migracji (zatwierdzenie).
+    `None` to brak rozstrzygnięcia: zlecenie albo dzieło z przychodem dodatnim, a powołanie z przychodem dodatnim
+    i wynagrodzeniem w progu, bez kwoty i bez odpowiedzi „nieokreślona”. Program nie wybiera wtedy stawki za
+    użytkownika; wołający decyduje, czy odmówić (dodanie pozycji) czy uznać zapis pozycji sprzed migracji
+    (zatwierdzenie).
 
     Wynagrodzenie większe od kwoty z umowy, która mieści się w progu, to odmowa i przy dodaniu, i przy
     zatwierdzeniu: kwota jest nieaktualna, a od niej zależy ryczałt."""
@@ -583,21 +586,23 @@ def ryczalt_wedlug_umowy(
         naleznosc is None
         and not int(nieokreslona)
         and not pracownik
-        and brutto > Decimal("0")
-        and (rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") or (rodzaj == "powolanie" and brutto <= prog))
+        and przychod > Decimal("0")
+        and (rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") or (rodzaj == "powolanie" and gotowka <= prog))
     ):
         return None
-    if not pracownik and naleznosc is not None and naleznosc <= prog and brutto > naleznosc:
+    if not pracownik and naleznosc is not None and naleznosc <= prog and gotowka > naleznosc:
         raise NieprawidloweDaneError(
-            f"Wynagrodzenie pozycji {brutto} zł przekracza kwotę należności z umowy nr {umowa_id} "
+            f"Wynagrodzenie pozycji {gotowka} zł przekracza kwotę należności z umowy nr {umowa_id} "
             f"({naleznosc} zł), a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 % "
             "(art. 30 ust. 1 pkt 5a ustawy o PIT). Kwota z umowy jest nieaktualna: program nie wybiera między nią "
             f"a pozycją. Popraw kwotę należności (`place umowa skoryguj --id {umowa_id} --naleznosc KWOTA`, "
-            "w oknie albo na stronie) i dopiero potem dodaj pozycję; gdy już jest na liście, zatwierdź listę ponownie.",
+            "w oknie albo na stronie) i dopiero potem dodaj pozycję; gdy już jest na liście, zatwierdź listę ponownie. "
+            "Albo błędna jest pozycja: `place lista pozycja-usun --id NUMER` (numer z `place lista pozycje`), "
+            "a potem dodaj ją ponownie.",
             kod="place.naleznosc",
         )
     return obliczenia.czy_ryczalt_zlecenia(
-        rodzaj, brutto, naleznosc, prog, pracownik_platnika=pracownik
+        rodzaj, przychod, naleznosc, prog, pracownik_platnika=pracownik
     )
 
 
@@ -606,12 +611,13 @@ def pozycja_idzie_ryczaltem(
     *,
     umowa_id: int,
     miesiac_naleznosci: str,
-    brutto: Decimal,
+    przychod: Decimal,
+    gotowka: Decimal,
 ) -> bool:
     """Predykat ryczałtu przy DODANIU pozycji. Brak rozstrzygnięcia z `ryczalt_wedlug_umowy` (umowa bez kwoty
     i bez odpowiedzi „nieokreślona”) odmawia z komunikatem: program nie wybiera stawki za użytkownika."""
     wynik = ryczalt_wedlug_umowy(
-        conn, umowa_id=umowa_id, miesiac_naleznosci=miesiac_naleznosci, brutto=brutto
+        conn, umowa_id=umowa_id, miesiac_naleznosci=miesiac_naleznosci, przychod=przychod, gotowka=gotowka
     )
     if wynik is None:
         raise NieprawidloweDaneError(
@@ -724,8 +730,9 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
 
     Pozycja z samym przychodem PPK po ustaniu umowy (`przychod_ppk_po_ustaniu_umowy`) nie czyni płatnikiem.
     Listy robocze liczą się tylko z `z_roboczymi=True`: tak liczy termin DRA w Skrzynce i odmowę DRA z powodem,
-    że lista jest robocza. Kwoty, zaległości i stopa idą z zatwierdzonych list, więc reszta wołających zostaje
-    przy domyślnym `False`.
+    że lista jest robocza. Kod tytułu na pozycji wstawia dopiero zatwierdzenie, więc na roboczej liście bierze się
+    z umowy. Kwoty, zaległości i stopa idą z zatwierdzonych list, więc reszta wołających zostaje przy domyślnym
+    `False`.
 
     Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
@@ -744,7 +751,8 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "LEFT JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        f"WHERE l.status IN ({', '.join('?' * len(stany))}) AND p.kod_tytulu IS NOT NULL "
+        f"WHERE l.status IN ({', '.join('?' * len(stany))}) "
+        "AND (p.kod_tytulu IS NOT NULL OR (l.status = 'roboczy' AND u.kod_tytulu IS NOT NULL)) "
         "AND substr(l.data_wyplaty, 1, 7) = ?",
         (*stany, okres),
     ).fetchall()

@@ -218,6 +218,22 @@ def test_brak_platnika_to_409_z_powodem(klient, csrf_sesji, ustawienia):
 
 
 @pokrywa_mutacje("odnotuj_zlozenie_dra_kedu")
+def test_zly_sha256_zwalnia_token_i_poprawny_wpis_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _platnik(baza_ksiegowa)
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES).status_code == 200
+    sha = hashlib.sha256(_plik(ustawienia.cfg).read_bytes()).hexdigest()
+    pola = {"okres": OKRES, "zlozono": "2026-10-15", "identyfikator": "ePlatnik-1"}
+
+    odmowa = _post(klient, csrf_sesji, "/podatki/dra-kedu/odnotuj", token=TOKEN_2, sha256="0" * 64, **pola)
+    assert "Wpis nie powstał" in odmowa.text, odmowa.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zlozenie").fetchone() == (0,)
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu/odnotuj", token=TOKEN_2, sha256=sha, **pola)
+    assert "Odnotowano złożenie ZUS DRA" in tekst_strony(odp), odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zlozenie").fetchone() == (1,)
+
+
+@pokrywa_mutacje("odnotuj_zlozenie_dra_kedu")
 def test_odnotowanie_zapisuje_wpis_z_sha256_pliku_raz_na_token(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, web_db
 ):

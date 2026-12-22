@@ -583,13 +583,13 @@ class EkranVatUe(QWidget):
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
                 f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}.{w.uwaga_jpk}"
+                f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_IMPORT:
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
                 f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}.{w.uwaga_jpk}"
+                f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_DOWOD:
             self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")

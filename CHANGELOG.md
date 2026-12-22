@@ -9,6 +9,111 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
+- Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
+- Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
+- Okno zdalne: zasiew planu kont idzie z potwierdzeniem z dialogu, więc nie kończy się odmową przed połączeniem.
+- Okno zdalne: zapis z plikiem z laptopa (e-Deklaracje testowe) idzie ze znacznikiem kopii pobranej po wgraniu pliku, a nie ze sprzed wgrania. Dotychczas kończył się odmową „Kopia nieaktualna”.
+- VIES: `userError` inny niż puste, VALID i INVALID to błąd usługi (np. MS_UNAVAILABLE), a nie brak rejestracji VAT UE kontrahenta.
+- Bramka JPK: odpowiedź 2xx bez obiektu JSON w InitUpload kończy się kodem „nie zgłoszono”, a nie surowym błędem dekodowania.
+- Zakończenie działalności: dla spółki cywilnej przycisk zapisu daty jest nieaktywny, a podpowiedź wskazuje config.toml, bo PIT płacą wspólnicy.
+- Pulpit bez połączenia z serwerem liczy się z kopii laptopa. Zaległości VAT, których XML zakupu nie ma na tym komputerze, są zgłoszone jako „nie sprawdzono” z powodem, a nie jako kwota wpłaty.
+- Odczyty ekranów bez połączenia (ile odłożyć, płatności miesiąca, wyliczenia, wysyłki, zamknięcia, prognoza gotówki, SME) pokazują baner „Wymaga połączenia z serwerem” zamiast okna błędu i nie pokazują starego wyniku jako aktualnego. Zapisy dalej pokazują okno.
+- Baner ekranów bez połączenia rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`. Wcześniej każdy błąd okna chował się za banerem zamiast pokazać okno.
+- Dokumentacja KPiR: program nie ma sprawdzonej stawki degresywnej sprzed 2026. Wcześniej README podawał datę 2,0 jako pewną.
+- Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
+- Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
+- VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
+- Strona VAT RR: zmiana rolnika działa jak w oknie. Pusty rachunek zostawia zapisany NRB, a jego usunięcie wymaga zaznaczenia. Wcześniej pusty rachunek kasował numer po cichu.
+- Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
+- Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.
+- Bank: błąd odczytu pominiętych propozycji wraca do ekranu Banku, a lista pominiętych zeruje się przy zmianie okresu.
+- Selektor roku w pasku i w Ustawieniach zaczyna się od roku rozpoczęcia firmy. Firma od 2018 r. widzi lata 2018 i 2019.
+- Rezydencja odbiorcy wypłat: osoba nie ma domyślnej pozycji („(bez wyboru)”), a pusta lista mówi to samo co CLI.
+- Tabela PIT-11 w deklaracjach płacowych pozwala zaznaczyć osobę, dla której przycisk zapisu wystawia plik.
+- CIT: po zmianie firmy znikają pola art. 18f (rozrachunek, potwierdzenie, koszt, dzień zeznania). Odmowa kreatora nkupu samochodu zostaje pod przyciskiem.
+- Ryczałt od dochodów spółek (ekran estoński): lista pozycji pokazuje opis pozycji, tak jak `estonski zestawienie`, bo pozycje o tym samym dniu i kwocie różnią się tylko opisem. Ostrzeżenie dodanej pozycji znika po zmianie roku i po zapisie, który nie dopisuje pozycji. Wcześniej doklejało się do każdego zestawienia.
+- Korekta faktury: po korekcie z niepełnym zapisem „Wystaw korektę” wraca dopiero po wpisaniu numeru innej faktury, a nie po restarcie okna. Ponowna korekta tej samej faktury nadal jest zablokowana. Wynik nierozstrzygnięty w oknie zdalnym też zostawia przycisk wyłączony, jak w kreatorze faktury.
+- Faktury sprzedaży, środowisko offline: okno pokazuje przed wyborem środowisko zapisane przy fakturze albo „brak”. Wcześniej wybierało się w ciemno.
+- Faktura VAT RR w oknie i na stronie: po zapłacie komunikat podaje prawo do odliczenia, powód i zwrot wpisany do KPiR, jak CLI. Po korekcie podaje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie, że różnica czeka na rozliczenie. Wcześniej komunikaty mówiły tylko numer faktury.
+- Faktura zaliczkowa, korekta i `faktury koryguj`: gdy faktura jest już w KSeF, a zapis pliku UPO na dysk nie wyszedł, okno i wydruk pokazują ostrzeżenie o UPO, tak jak przy wystawieniu faktury. Wcześniej zaliczka i korekta przyjmowały to bez słowa.
+- Faktura zaliczkowa: po wysyłce do KSeF z niepełnym zapisem przycisk „Wystaw dokument” zostaje wyłączony, także gdy błąd dotyczy listy zaliczek. Wynik nierozstrzygnięty w oknie zdalnym też go wyłącza, jak w kreatorze faktury. Wcześniej błąd listy go włączał, więc drugie kliknięcie wysyłało drugą fakturę z nowym numerem.
+- Dokończenie księgowania faktury sprzedaży na stronie przyjmuje „Faktura bez GTU” przy pustym polu kodów GTU. Wcześniej strona odmawiała, więc taką fakturę dało się domknąć tylko w oknie albo w CLI.
+- Wznowiony szkic przerwanej faktury offline24 otwiera kreator z trybem offline24 zaznaczonym. Wcześniej wracał jako online, więc „Dalej” i potwierdzenie wysłałyby fakturę do KSeF.
+- Zapis wpłaty podatku i wskazanie okresu obrotowego zaliczki CIT po odmowie przyjmują poprawione dane tym samym formularzem. Wcześniej poprawiony formularz dostawał starą odmowę i wpłaty nie zapisywał.
+- Składki wspólnika spółki cywilnej zapisują się za każdym razem, gdy zmienisz miesiąc albo kwotę w tym samym formularzu. Wynik zostaje na stronie z odsyłaczem do miesiąca. Miesiąc w adresie, np. `2027-13`, daje komunikat na stronie zamiast pustego odczytu.
+- Poprawa kartoteki statusu VAT spółki i zmiana przeznaczenia środka po odmowie przyjmują poprawione dane tym samym formularzem. Harmonogram K_44 po zapisanej zmianie pokazuje treść odmowy, a nie błąd strony.
+- Zmiana wpłaty PIT na zaliczkę ryczałtu w oknie Podatki: odmowa programu wraca do ekranu, a przyciski wpłat wracają do życia po zmianie podmiotu. Wcześniej błąd trafiał do domyślnego okna i przycisk zostawał wyłączony do restartu.
+- Miesiąc IOSS w oknie i na stronie nie ma wartości domyślnej. Bez wybrania miesiąca program odmawia z komunikatem o miesiącu, a brak roku ma własny komunikat.
+- Zgłoszenie IOSS pyta o potwierdzenie z numerem IM i datą, zanim zapisze. Zgłoszenia nie da się w programie zmienić ani powtórzyć. Strona wymaga wpisania frazy `ZGŁOS IOSS <numer IM> OD <dzień>` w polu potwierdzenia.
+- Podatki lokalne: zaznaczenie „Korekta” znika po zmianie roku, rodzaju podatku, dokumentu albo podmiotu. Zmiana podatku lub dokumentu od razu odświeża stan decyzji.
+- e-Deklaracja: status numeru w toku pokazuje i zapamiętuje plik oraz okres tego numeru, a nie ostatnio wysłanego zeznania. Wcześniej po wysyłce innego zeznania status starego numeru odpytywał bramkę o zły dokument.
+- Ekran CIT w oknie (zakładka Zaliczka) pokazuje zaliczki CIT czekające na okres obrotowy, z tą samą listą co strona, i wskazuje ich okres z listy okresów tej wpłaty. Wskazanie idzie tą samą funkcją co strona i `podatki wplata uzupelnij-okres`. Program nie wybiera okresu sam. Zmiana podmiotu czyści listę. Usunięto z ekranu Podatki i ze strony `/podatki` pole okresu obrotowego przy zapisie wpłaty oraz przycisk „Wskaż okres”, które przy JDG były martwe, bo lista okresów dla JDG jest pusta.
+- Listy płac, pozycje sprzed migracji 0343 z KUP twórcy: PIT-11 tej osoby nie powstaje, dopóki nie wpisze się brutto z praw autorskich poleceniem `place lista pozycja-autorskie --id N --kwota K` (okno „Brutto z praw autorskich…” i strona). Program nie wylicza tej kwoty z KUP. Umowa o dzieło z takim KUP też odmawia. Pozostałe osoby w partii wychodzą.
+- Listy płac, rodzaj umowy wpisany poleceniem `place lista pozycja-rodzaj` można poprawić, a zapis idzie do dziennika ze starą i nową wartością. Rodzaju z chwili naliczenia to polecenie nadal nie zmienia. Umowa o pracę nie dostaje pozycji z ryczałtem 12 % ani 20 %.
+- PIT-8AR: rok z podatkiem zryczałtowanym dostaje roczny termin, także gdy jego jedyny miesiąc ma pozycję bez rodzaju.
+- Rozliczenie miesiąca: wspólny wiersz „Zaliczka PIT-4 i PIT-8AR” sumuje wpłaty obu rodzajów.
+- Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
+- Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
+- Sprawozdanie: zmiana okresu albo podmiotu czyści kurs EUR. Zmiana okresu czyści też tabele i wynik poprzedniego okresu, także gdy nowy okres odmówi.
+- Środki trwałe: „Storno odpisu…” nie jest widoczne dla spółki na księgach handlowych. Storno dekretu robi ekran Dziennika.
+- VAT JPK: nadwyżka z P_39 czyszczona po zmianie okresu i po zapisie. Komunikat o zapisie podaje okres oraz poprzednią i nową kwotę. Przyciski „Generuj JPK” i „Podgląd JPK” włączają się dopiero po rozstrzygnięciu metody. Gdy padnie też odczyt stanu prób, pokazuje się także pierwotny błąd wysyłki.
+- VAT UE: po zapisie WNT i importu okno i strona podają id nabycia, potrzebne do wycofania albo usunięcia wpisu.
+- Remanenty: lista remanentów miesięcznych jest czyszczona przy ponownym wczytaniu roku i po błędzie odczytu. Wcześniej pokazywała pozycje poprzedniego roku, a przycisk wycofania mógł je wskazywać.
+- Profil ubezpieczeniowy: „Popraw podstawę okresu” otwiera się z obecną podstawą okresu. Pusta podstawa przy zadeklarowanej nie kasuje deklaracji po samym OK: trzeba zaznaczyć „Usuń zadeklarowaną podstawę”.
+- Profil podatkowy: po zapisaniu i po cofnięciu zerowej sprzedaży VAT okno mówi, za który rok, tak jak CLI.
+- Bank: dialog „Dodaj rachunek” wymaga waluty w postaci trzech wielkich liter (np. PLN). Pusta albo zapisana małymi literami waluta zatrzymuje dialog z komunikatem, zamiast zamykać go i odrzucać zapis.
+- Profil podatkowy: nowy profil i zaplanowana zmiana bez daty „Obowiązuje od” nie zamykają już dialogu. Dialog wskazuje brakującą datę i zostaje otwarty z wpisanymi polami.
+- Profil ubezpieczeniowy: przycisk „Usuń ulgę…” jest aktywny tylko przy zaznaczonej uldze. Wcześniej zapalał się przy samym okresie i po kliknięciu nic nie robił.
+- Profil ubezpieczeniowy: rok w „Podstawa Małego ZUS Plus na rok” musi mieć cztery cyfry. Zapis z dopiskiem (np. „2027 r.”) nie blokuje już ekranu, dialog pokazuje ostrzeżenie i zostaje otwarty z wpisanymi danymi.
+- Skrzynka: komunikat po otwarciu likwidacji mówi, czy okres przed otwarciem jest nadal otwarty (wtedy wskazuje przycisk „Zamknij okres…”), i podaje liczbę dekretów przeniesionych do okresu likwidacji, tak jak CLI.
+- Skrzynka: pytanie przed zapisem zdarzenia podmiotu mówi, jak wycofać datę (przyciski „Pokaż zapisane daty” i „Wycofaj wybraną datę”), zamiast twierdzić, że z okna się jej nie cofnie.
+- Skrzynka: po „Pokaż zapisane daty” napis nad tabelą dalej opisuje bieżącą skrzynkę, a nie zostaje na „Ładowanie…”.
+- Kartoteka płacowa: odmowa odczytu „Dane do zgłoszenia ZUS” wraca do okna i odblokowuje przycisk. Wcześniej okno zostawało zasłonięte do ponownego wejścia na ekran.
+- Kartoteka płacowa: „ZFŚS na wniosek” wymaga jawnego wyboru „tak” albo „nie”, a OK bez wyboru nic nie zapisuje. Odznaczone pole nie wyłącza już funduszu.
+- Kartoteka płacowa: po dodaniu, zamknięciu i usunięciu znacznika niepełnosprawności okno pokazuje numer wpisu i tabelę znaczników z numerami, a zapis ZFŚS mówi, jaki wybór poszedł do bazy.
+- Do zapłaty: zapłata nieustalona (zapłata z rachunku w innej walucie bez kursu) ma w oknie, na stronie i w CLI tekst „nie ustalono zapłaty”, a nie „brak numeru KSeF”, bo numer KSeF jest w bazie.
+- JPK_KR_PD: zmiana okresu albo podmiotu zdejmuje przycisk „Otwórz plik” i zaznaczenie korekty. Wcześniej plik i korekta przechodziły na inny okres.
+- Osoba odpowiedzialna w oknie i na stronie dziennika zapisuje się od początku okresu wybranego na liście, a nie od początku ostatniego okresu.
+- Lista płac: tabela pozycji ma numer pozycji, zaznaczenie jest pojedyncze, „Usuń pozycję…” działa tylko przy zaznaczonej pozycji, a potwierdzenie podaje osobę i brutto.
+- Obroty i salda: nieudany odczyt wybranego okresu czyści tabelę, panel szczegółów i etykietę po poprzednim okresie.
+- Zakup zagraniczny: opis okna nie zapowiada już stawki 23 %. Podatek należny i naliczony liczy się stawką wybraną w formularzu (23, 8 albo 5 %), także przy dostawie towaru z art. 17.
+- Dokończenie księgowania faktury KSeF bez oznaczeń GTU: sam przecinek w polu kodów to odmowa, a nie odpowiedź „bez GTU”. Okno zostaje otwarte, dopóki nie wpisano kodu albo nie zaznaczono „Faktura bez GTU”.
+- Plany faktur: po odrzuceniu planu okno pisze, który plan odrzucono, zamiast surowego zapisu obiektu.
+- Rachunek VAT: odmowa usunięcia wpisu obniżenia (np. gdy wpis usunięto już w CLI albo na stronie) pokazuje się w oknie z komunikatem „Nie wykonano.”, a nie w oknie głównym.
+- Plany faktur: gdy faktura z planu jest w KSeF, a zapis po wysyłce nie dopełnił się, okno nie pisze „Plan zatwierdzony” ani nie podaje pustej linii PDF.
+- Plany faktur: w trakcie wysyłki planu zmiana zaznaczenia na inny plan nie odblokowuje przycisków, więc wznowienie drugiego planu nie startuje przed końcem wysyłki.
+- Plany faktur: po wystawieniu z planu okno pokazuje ostrzeżenie o niezapisanym pliku UPO, tak jak kreator i CLI.
+- Kreator faktury: przy usłudze rozliczanej w okresach okno i strona odmawiają przed wysyłką, dopóki nie wpisano daty sprzedaży, tak jak CLI. Dzisiejsza data nie wchodzi już za właściciela. Na stronie pusta data sprzedaży to data wystawienia dla zwykłej faktury.
+- Kreator faktury: gdy KPiR odmówił wpisu po wysyłce do KSeF, a okno zdalne straciło odpowiedź, sprawdzenie stanu polecenia mówi, że faktury nie ma w KPiR, a nie pokazuje zwykłego sukcesu.
+- Kreator faktury: ostrzeżenie o niezapisanym pliku UPO pokazuje się również w księgach spółki, a nie tylko w KPiR.
+- KSeF: odpowiedź 440 (duplikat) zostawia próbę otwartą, a nowe polecenie `ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadnienie "..."` (okno: „Numer zajęty przez inny dokument”, strona: przerwane wysyłki) zamyka ją, gdy pod numerem jest inny dokument. Faktura dostaje status odrzucona i można wystawić zastępczą. Dotyczy tylko próby z 440, a jedna taka faktura w dosyłce nie zatrzymuje partii.
+- KSeF: automatyczne rozstrzygnięcie uznaje fakturę za doszłą tylko wtedy, gdy skrót `invoiceHash` z metadanych zgadza się ze skrótem naszego XML. Brak pola, brak pliku albo różny skrót dają wynik nierozstrzygnięty z numerem KSeF do ręcznego sprawdzenia; sam numer nie wystarcza.
+- KSeF: naprawa skrótu w pobraniu nie przerywa pobierania nowych faktur. Błąd jednego wiersza trafia do listy z powodem, a naprawa przelicza datę wykonania z nowego XML.
+- KSeF: zmiana już zapisanego środowiska offline wymaga potwierdzenia pokazującego stare i nowe środowisko (CLI `--potwierdzam`, okno pyta, strona wymaga napisu) i jest odmawiana po każdej próbie wysyłki.
+- Rachunek VAT: wnioski o przekazanie środków i obniżenia wpłat z rachunku VAT działają dla spółki z o.o. (`podatki rachunek-vat`). Wcześniej brama PIT odmawiała spółce, choć VAT płaci każda forma prawna.
+- Postępowania podatkowe: `podatki postepowanie anuluj-zakonczenie` cofa zakończenie wpisu i zapisuje powód w dzienniku. Wcześniej polecenie drukowało pomoc i kończyło się kodem 0, a wpis zostawał zakończony.
+- Polecenia `ksef dosylka`, `faktury wykonanie-zaliczki`, `jpk zamknij-probe`, `kpir remanent-miesieczny`, `ordynacja` i `place znacznik ustaw`, `place zfss` zwracają błąd z kodem różnym od 0 albo odmowę zamiast śladu stosu albo cichego sukcesu. Nierozpoznane polecenie kończy się błędem; samo `eliczydlo` drukuje pomoc z kodem 0.
+- Spółka cywilna: `spolka zaliczki lista --miesiac` odmawia kodem 1 przy miesiącu spoza formatu RRRR-MM (np. `2027-1`). Wcześniej wypisywało „brak zapisanych zaliczek” z kodem 0. Komunikat `spolka wspolnik dodaj` ma poprawne słowo „udział”.
+- Zastępcza zaliczki i rozliczenia przyjmuje `--potwierdzam-zmiane-daty-sprzedazy`, a odmowa dla zaliczki wskazuje `--data-otrzymania`. Ostrzeżenie o pliku UPO wraca w wystawieniu faktury w księgach spółki i w korekcie.
+- Okno zdalne: dane środka do korekty VAT z proporcji (rok i miesiąc oddania, nieruchomość) zapisują się z laptopa, tak jak w CLI i na stronie. Wcześniej zapis kończył się odmową, bo polecenie nie było na liście wywołań zdalnych.
+- Korekty VAT, źródło proporcji: numer faktury zakupu podany w oknie jest szukany po numerze z dokumentu albo po numerze w programie, tak jak w pojeździe i w danych środka. Numer pasujący do dwóch faktur odmawia bez zapisu, zamiast wpisać źródło do faktury o takim numerze w programie.
+- Okno CIT-8: przycisk „Otwórz plik” znika po zmianie roku i po zmianie podmiotu, a pytanie o nadpisanie pliku dotyczy roku, za który zlecono eksport, nawet gdy selektor roku zmienił się w trakcie pytania.
+- Okno DRA i RCA: podstawa przejęta od płatnika nie przechodzi na następnego pracownika. Pole czyści się po dopisaniu zasiłku, po wyborze innego pracownika i po przełączeniu podmiotu.
+- Faktury: `faktury wystaw-z-planu` drukuje wszystkie ostrzeżenia z wystawienia (VAT UE, termin wystawienia, limit zwolnienia z VAT, plik UPO), tak jak `faktury wystaw`, i każde tylko raz.
+- Place: `place umowa skoryguj --pit2 tak` na umowie bez PIT-2 odmawia bez `--pit2-platnikow`, tak jak `place umowa dodaj`. Wcześniej po cichu zapisywał 1/12 zamiast podanej liczby płatników.
+- Place: pomoc `--umowa` w `place fep ustaw`, `place fep zakoncz` i `place zasilek-zus wniosek-wyrownania` wskazuje `place umowa lista`, a nie nieistniejące `place umowy`. Pomoc `place pit11-adres`, `place pit11-wniosek`, `place osoba status` i `place osoba dane` mówi, że PESEL czyta się z wejścia standardowego.
+- Podatki, rachunek VAT: `podatki rachunek-vat obnizenie-lista` podaje numer wpisu, którego używa `obnizenie-usun --id`.
+- Podatki, wpłaty: `podatki wplata dodaj --rodzaj skladki_zus_platnika` z `--okres-obrotowy` odmawia, zamiast zapisać wpłatę i po cichu pominąć okres. Składki płatnika nie mają okresu obrotowego CIT.
+- Bank: faktura w walucie obcej w KPiR nie przypisuje się automatycznie jako pewna. Pozycja idzie do rozstrzygnięcia z kursem NBP, a para zapisana wcześniej dostaje różnicę kursową poleceniem `bank roznica-kursowa uzupelnij`, raz.
+- Bank: znacznik MPP ustawia się w oknie i na stronie (lista zapłat za faktury zakupu bez znacznika) albo poleceniem `bank mpp --tak` albo `bank mpp --nie`; wypisuje je `bank bez-znacznika-mpp`.
+- Bank: druga częściowa płatność za korektę z ujemnym brutto przechodzi, zarówno przy sprzedaży, jak i przy zakupie.
+- Bank: ręczne przypisanie odmawia, gdy waluta rachunku jest nieznana, i wskazuje dodanie rachunku albo ustawienie waluty.
+- Bank: profil CSV z konfiguracji wymaga w nagłówku każdej nazwanej kolumny, a separator ma jeden znak.
+- Bank: wyciąg bez waluty sprzed migracji nie rozdziela łańcucha sald. Ucięty wyciąg z pełnym odpowiednikiem znika z rozjazdów, a opis rozjazdu podaje polecenie rozstrzygnięcia.
+- Faktury cykliczne: szablon z ceną albo ilością o trzech miejscach po przecinku (np. 6,459) zapisuje się.
+- Wiersz poleceń: odmowa kwoty w argumencie pokazuje treść odmowy zamiast „invalid value”.
+- Kopia bazy: nazwa pliku roboczego zrzutu jest losowa, więc dwa zrzuty w tej samej sekundzie nie kasują sobie pliku.
 - Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę. Zapłata wpisana po wycenie, z datą przed dniem bilansowym, zmienia resztę na ten dzień: zamknięcie odmawia, aż wycena zostanie cofnięta i wyceniona ponownie.
 - Wycena zobowiązań ze strony idzie przez kolejkę do workera, bo kursy NBP pobiera worker. Kursy są pobierane przed transakcją zapisu, więc baza nie czeka na NBP. Okno i strona pokazują listę wycen wybranego okresu i cofają wycenę wybraną z listy.
 - Sprawozdanie: własne konto syntetyczne można przypisać jak każde konto wzorcowe, także 130, 010, 200 czy 730, które mają wiersz „w tym”. Kwota trafia i do pozycji, i do wiersza „w tym”, także w roku poprzednim, więc konto z zamkniętego roku nie blokuje sprawozdania za następny.
@@ -265,7 +370,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
 - PIT-11: wniosek pracownika złożony po końcu roku (np. w stycznia) jest przyjmowany, a 14 dni z art. 39 ust. 2 liczy się od jego daty. Wcześniejszy termin z art. 42g pozostaje widoczny w skrzynce.
 - Księgi: wynagrodzenie wypłacone w późniejszym roku niż dekret trafia do korekty K_6 z rokiem ujęcia w księgach (koszt lat ubiegłych), a nie do K_8, w JPK_KR_PD.
-- Płace: o ryczałcie 12 % od zlecenia i dzieła decyduje kwota należności określona w umowie (art. 30 ust. 1 pkt 5a ustawy o PIT), a nie brutto pozycji, więc rata do 200 zł z większej umowy idzie skalą. Kwotę albo odpowiedź, że w umowie nie jest określona, wpisujesz przy umowie (`place umowa dodaj|skoryguj --naleznosc KWOTA` albo `--naleznosc-nieokreslona`, w oknie i na stronie w Kartotece płacowej). Bez tej odpowiedzi program nie dodaje do listy pozycji zlecenia ani dzieła rezydenta, który nie jest pracownikiem płatnika; pozycje policzone wcześniej zachowują zapisaną stawkę (migracja 0333).
+- Płace: o ryczałcie 12 % od zlecenia, dzieła i powołania decyduje kwota należności określona w umowie (art. 30 ust. 1 pkt 5a ustawy o PIT), a nie brutto pozycji, więc rata do 200 zł z większej umowy idzie skalą. Kwotę albo odpowiedź, że w umowie nie jest określona, wpisujesz przy umowie (`place umowa dodaj|skoryguj --naleznosc KWOTA` albo `--naleznosc-nieokreslona`, w oknie i na stronie w Kartotece płacowej). Bez tej odpowiedzi program nie dodaje do listy pozycji zlecenia, dzieła ani powołania rezydenta, który nie jest pracownikiem płatnika; pozycje policzone wcześniej zachowują zapisaną stawkę (migracja 0333). Wynagrodzenie pozycji w gotówce większe od kwoty z umowy, gdy ta kwota mieści się w 200 zł, to odmowa przy dodaniu i przy zatwierdzeniu listy. 12 % liczy się od przychodu z naturą, a z kwotą z umowy porównuje się wynagrodzenie bez natury.
 - Płace: ryczałt 12 % zlecenia i dzieła jest zapisany przy pozycji w chwili liczenia listy. Umowa o pracę dopisana później nie przenosi już pobranego podatku z PIT-8AR do PIT-4R ani do PIT-11 (migracja 0404).
 - Płace: zatwierdzenie listy nie odmawia już z powodu progu skali, gdy osoba ma zlecenie albo dzieło obok jednej umowy o pracę; do progu liczą się tylko umowy o pracę.
 - Zmiana odpowiedzi o dobrowolną chorobową wspólnika obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (art. 14 ust. 1 ustawy o systemie ubezpieczeń społecznych); miesiące wcześniejsze zostają przy poprzedniej odpowiedzi. Data przeszła wymaga potwierdzenia, że to dzień z wniosku, a zmiana w środku miesiąca jest odmawiana, bo program nie liczy chorobowej za część miesiąca. Zmiana przelicza opłacone albo zgłoszone w DRA miesiące tylko po potwierdzeniu korekty DRA, a program wymienia te miesiące (`podatki wspolnik-okres --chorobowa tak|nie --chorobowa-od RRRR-MM-DD`). Migracja 0406.
@@ -338,6 +443,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_KR_PD: zakres, którego program nie wykrywa (jednostka z Załącznika nr 3), jest na stronie podpisany pełnym zdaniem jak w oknie, a nie surowym kodem.
 - Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
 - JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
+- KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
+- Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
+- Sprzedaż OSS dla konsumenta z UE: PDF da się odtworzyć i uzupełnić o numer KSeF. Wcześniej nabywca z `BrakID` i kodem kraju innym niż PL kończył się odmową. Faktury OSS w walucie obcej program nadal nie odtwarza i mówi to wprost, bo nie czyta z XML waluty ani kursu.
+- OSS: `oss przelicz-wiersze` nie zamyka już wiersza rejestru VAT za kwartał ze złożonym VIU-DO. Wiersz zostaje na liście tylko przy złożonym JPK za jego okres albo przy wysyłce bez wyniku.
+- JPK_V7M i JPK_V7K za otwarty okres nie powstają, dopóki wiersz OSS z poprzednią datą rejestracji czeka na przeliczenie. Program podaje wiersze i polecenie `oss przelicz-wiersze`; wcześniej plik wykazywał sprzedaż z procedury OSS w K_11.
+- Uzgodnienie KPiR z JPK: część OSS w korekcie faktury w walucie obcej liczy się ze znakiem wiersza. Korekta 1000 na 900 EUR przy kursach 4,30 i 4,20 daje -430,00 zł zamiast 22,63 zł.
+- Okno OSS: zgoda na zmianę dat przy zamkniętym okresie odznacza się po udanym zapisie, więc następny zapis bez zgody dostaje odmowę z listą wierszy.
+- PIT-36: dziennik zmian zeznania nie zawiera już adresu zamieszkania, tylko znacznik zmiany adresu. Wpis niesie polecenie, z którego pochodzi (źródło i powód).
+- PIT-36: wyczyszczenie wszystkich pól małżonka przy sposobie zaliczek równym zapisanemu zapisuje rozliczenie indywidualne zamiast odmowy.
 
 ## 0.2.0 (2026-12-XX)
 

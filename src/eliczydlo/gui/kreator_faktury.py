@@ -87,6 +87,7 @@ from eliczydlo.bledy import (
     FakturyError,
     NieprawidloweDaneError,
     OknoError,
+    OssError,
     PodatkiError,
     WynikNierozstrzygniety,
 )
@@ -102,7 +103,7 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.gui import polecenia, powloka, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_faktury import Modal9aDialog, ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -141,6 +142,14 @@ _OPERACJE_NIEDOKONCZONEGO_ZAPISU = (
     "faktura_zaksiegowanie.nie_dokonczono",
     "faktura_dekretacja.nieudana",
     "faktura_dekretacja.nie_dokonczono",
+)
+#: Odmowa wpisu KPiR po wysyłce (`uslugi.faktury._zapisz_odmowe_kpir`): faktura jest w KSeF, a w KPiR jej nie ma.
+_OPERACJA_ODMOWY_KPIR = "faktura_zaksiegowanie.odmowa_kpir"
+_ZDANIE_ODMOWA_KPIR = (
+    "Faktura JEST w KSeF, ale wpisu w KPiR NIE MA: KPiR odmówił przychodu po wysyłce. "
+    "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
+    "CO ZROBIĆ: przyczyna odmowy jest w dzienniku zdarzeń (`faktura_zaksiegowanie.odmowa_kpir`). "
+    "Sposób domknięcia zależy od tej przyczyny. Nie wpisuj przychodu ręcznie do innego miesiąca."
 )
 _ZDANIE_NIEDOKONCZONY_ZAPIS = (
     "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
@@ -193,9 +202,10 @@ class _OpakowanieZaznaczenia(QWidget):
     wystarczy zwężenie typu zwróconego przez `cellWidget` (patrz
     `cast` w miejscach użycia)."""
 
-    def __init__(self, checkbox: QCheckBox) -> None:
+    def __init__(self, checkbox: QCheckBox, towar: QComboBox) -> None:
         super().__init__()
         self.checkbox = checkbox
+        self.towar = towar
 
 
 def _data_z_pola(pole: QDateEdit) -> date:
@@ -373,6 +383,23 @@ class KreatorFakturyDialog(QDialog):
         formularz_kontrahent.addRow("Nabywca rozlicza podatek (np I):", self._combo_rozlicza_podatek)
         formularz_kontrahent.addRow("Pośrednik w trójstronnej procedurze (WDT):", self._combo_posrednik)
         formularz_kontrahent.addRow("VAT UE ostatniego w kolejności:", self._pole_vat_ue_ostatni)
+        # Znaczniki JST i GV (Podmiot2) bez domyślnej wartości: pusty wybór odmawia przed rezerwacją numeru.
+        self._combo_jst = QComboBox()
+        self._combo_jst.addItems(["", "tak", "nie"])
+        self._combo_jst.setToolTip("Tak, gdy faktura dotyczy jednostki podrzędnej JST. Wybierz, program nie zgaduje.")
+        self._pole_jst_nip = QLineEdit()
+        self._pole_jst_nazwa = QLineEdit()
+        self._combo_gv = QComboBox()
+        self._combo_gv.addItems(["", "tak", "nie"])
+        self._combo_gv.setToolTip("Tak, gdy faktura dotyczy członka grupy VAT (nabywcą jest wtedy grupa). Wybierz, program nie zgaduje.")
+        self._pole_gv_nip = QLineEdit()
+        self._pole_gv_nazwa = QLineEdit()
+        formularz_kontrahent.addRow("Jednostka podrzędna JST (JST):", self._combo_jst)
+        formularz_kontrahent.addRow("NIP jednostki JST (przy tak):", self._pole_jst_nip)
+        formularz_kontrahent.addRow("Nazwa jednostki JST (przy tak):", self._pole_jst_nazwa)
+        formularz_kontrahent.addRow("Faktura dotyczy członka grupy VAT (GV):", self._combo_gv)
+        formularz_kontrahent.addRow("NIP członka grupy VAT (przy tak):", self._pole_gv_nip)
+        formularz_kontrahent.addRow("Nazwa członka grupy VAT (przy tak):", self._pole_gv_nazwa)
         formularz_kontrahent.addRow("", self._etykieta_weryfikacji)
         formularz_kontrahent.addRow("Nazwa:", self._pole_nazwa)
         formularz_kontrahent.addRow("Adres, linia 1:", self._pole_adres_l1)
@@ -386,6 +413,12 @@ class KreatorFakturyDialog(QDialog):
         self._data_wystawienia.setCalendarPopup(True)
         self._data_sprzedazy = QDateEdit(QDate.currentDate())
         self._data_sprzedazy.setCalendarPopup(True)
+        # Dzisiejsza data to tylko podpowiedź. Usługa okresowa wymaga, żeby właściciel ją ustawił sam,
+        # więc pamiętamy, czy ją ruszył (ręcznie albo przez szkic).
+        self._data_sprzedazy_ustawiona = False
+        self._data_sprzedazy.userDateChanged.connect(self._data_sprzedazy_zmieniona)
+        # Wybór dzisiejszego dnia nie zmienia daty w polu, więc liczy się samo kliknięcie w kalendarzu.
+        self._data_sprzedazy.calendarWidget().clicked.connect(self._data_sprzedazy_zmieniona)
         # Termin płatności startuje PUSTY w obu torach. Dzisiejsza data
         # byłaby odpowiedzią za właściciela (reguła 5) i trafiałaby do FA(3)
         # i do KSeF jako „płatne natychmiast”, czego nie da się cofnąć.
@@ -475,7 +508,8 @@ class KreatorFakturyDialog(QDialog):
         )
         self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
         self._checkbox_okresowa.setToolTip(
-            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia)."
+            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). "
+            "Datę sprzedaży wybierz w kalendarzu, także gdy to dzień dzisiejszy."
         )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
@@ -650,9 +684,14 @@ class KreatorFakturyDialog(QDialog):
         self._poszerz_kolumne_stawki(combo_stawka)
 
         checkbox_zal15 = QCheckBox()
-        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15)
+        combo_towar = QComboBox()
+        combo_towar.addItem("nie podano", "")
+        combo_towar.addItem("towar", "towar")
+        combo_towar.addItem("usługa", "usluga")
+        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15, combo_towar)
         uklad_checkbox = QHBoxLayout(opakowanie)
         uklad_checkbox.addWidget(checkbox_zal15)
+        uklad_checkbox.addWidget(combo_towar)
         uklad_checkbox.setAlignment(checkbox_zal15, Qt.AlignmentFlag.AlignCenter)
         uklad_checkbox.setContentsMargins(0, 0, 0, 0)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
@@ -696,6 +735,7 @@ class KreatorFakturyDialog(QDialog):
         cena_netto: str,
         stawka_vat: str,
         zalacznik_15: bool,
+        towar_zal15: bool | None,
         oss: OssPozycja | None,
     ) -> None:
         self._dodaj_pozycje()
@@ -726,6 +766,7 @@ class KreatorFakturyDialog(QDialog):
             _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
         )
         opakowanie.checkbox.setChecked(zalacznik_15)
+        opakowanie.towar.setCurrentIndex({None: 0, True: 1, False: 2}[towar_zal15])
         # Wznowienie szkicu przywraca oznaczenie OSS, bo bez niego wiersz wyszedłby jako poza OSS.
         item_oss_stawka = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_STAWKA)
         item_oss_zrodlo = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_ZRODLO)
@@ -786,6 +827,7 @@ class KreatorFakturyDialog(QDialog):
                     cena_netto=item_cena.text(),
                     stawka_vat=combo.currentText(),
                     zalacznik_15=opakowanie.checkbox.isChecked(),
+                    towar_zal15=opakowanie.towar.currentData() or None,
                     oss_rodzaj=combo_oss.currentData() or "",
                     oss_stawka_panstwa=item_oss_stawka.text(),
                     oss_zrodlo_stawki=item_oss_zrodlo.text(),
@@ -802,7 +844,7 @@ class KreatorFakturyDialog(QDialog):
         return przygotuj_dane_faktury(
             PolaFaktury(
                 data_wystawienia=_data_z_pola(self._data_wystawienia),
-                data_sprzedazy=_data_z_pola(self._data_sprzedazy),
+                data_sprzedazy=self._data_sprzedazy_zlecenia(),
                 miejsce_wystawienia=self._pole_miejsce.text(),
                 sprzedawca_nip=sprzedawca_nip,
                 sprzedawca_nazwa=sprzedawca_nazwa,
@@ -829,6 +871,12 @@ class KreatorFakturyDialog(QDialog):
                 nabywca_rozlicza_podatek=self._combo_rozlicza_podatek.currentText(),
                 vat_ue_posrednik=self._combo_posrednik.currentText(),
                 vat_ue_ostatni=self._pole_vat_ue_ostatni.text(),
+                jst=self._combo_jst.currentText(),
+                jst_nip=self._pole_jst_nip.text(),
+                jst_nazwa=self._pole_jst_nazwa.text(),
+                gv=self._combo_gv.currentText(),
+                gv_nip=self._pole_gv_nip.text(),
+                gv_nazwa=self._pole_gv_nazwa.text(),
                 faktura_do_paragonu=self._checkbox_fp.isChecked(),
                 zwolnienie_sme_kraj=self._pole_zwolnienie_sme.text().strip(),
             ),
@@ -901,6 +949,7 @@ class KreatorFakturyDialog(QDialog):
             self._data_wystawienia.setDate(QDate.fromString(szkic.data_wystawienia, "yyyy-MM-dd"))
         if szkic.data_sprzedazy:
             self._data_sprzedazy.setDate(QDate.fromString(szkic.data_sprzedazy, "yyyy-MM-dd"))
+            self._data_sprzedazy_ustawiona = True
         if szkic.waluta:
             self._pole_waluta.setText(szkic.waluta)
         if szkic.nabywca_kod_kraju:
@@ -935,6 +984,7 @@ class KreatorFakturyDialog(QDialog):
                     str(pozycja.cena_netto).replace(".", ","),
                     pozycja.stawka_vat,
                     pozycja.zalacznik_15,
+                    pozycja.towar_zal15,
                     pozycja.oss,
                 )
 
@@ -967,6 +1017,16 @@ class KreatorFakturyDialog(QDialog):
         )
 
     # --- wystawienie ---
+
+    def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
+        self._data_sprzedazy_ustawiona = True
+
+    def _data_sprzedazy_zlecenia(self) -> date | None:
+        """Data sprzedaży do formularza. Usługa okresowa bez daty ustawionej przez właściciela to `None`:
+        formularz odmawia przed numerem (ta sama reguła co CLI). Zwykła faktura bierze datę z pola jak dotąd."""
+        if self._checkbox_okresowa.isChecked() and not self._data_sprzedazy_ustawiona:
+            return None
+        return _data_z_pola(self._data_sprzedazy)
 
     def _termin_wybrany(self) -> date | None:
         """Termin płatności z formularza albo `None`, gdy pole nie ma wyboru (jak `--termin` w CLI)."""
@@ -1062,8 +1122,11 @@ class KreatorFakturyDialog(QDialog):
         # Nie zużywamy id przy wysyłce: nieudana próba mogła mimo to dotrzeć do serwera, a nowy id zdubluje fakturę.
         self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a, command_id=self._ponow_command_id)
 
-    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool, command_id: str | None = None) -> None:
-        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
+    def _wyslij_ostatnia(
+        self, *, potwierdzono_9a: bool, command_id: str | None = None,
+        potwierdzono_przesuniecie_progu_oss: bool = False,
+    ) -> None:
+        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a albo modalu progu OSS idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę.
         `command_id` nie należy do zlecenia: niesie go ponowienie po `brak` (i kolejne próby tej wysyłki). Po każdej
@@ -1080,6 +1143,7 @@ class KreatorFakturyDialog(QDialog):
             opis=zlecenie.opis,
             command_id=command_id,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             **zlecenie.kwargs,
         )
 
@@ -1125,7 +1189,7 @@ class KreatorFakturyDialog(QDialog):
         i nazwa sprzedawcy idą z configu serwera, NIP nabywcy i termin osobno."""
         return {
             "data_wystawienia": _data_z_pola(self._data_wystawienia).isoformat(),
-            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat(),
+            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat() if self._data_sprzedazy_ustawiona else "",
             "miejsce_wystawienia": self._pole_miejsce.text(),
             "sprzedawca_adres_l1": self._pole_sprzedawca_adres_l1.text(),
             "sprzedawca_adres_l2": self._pole_sprzedawca_adres_l2.text(),
@@ -1148,6 +1212,12 @@ class KreatorFakturyDialog(QDialog):
             "nabywca_rozlicza_podatek": self._combo_rozlicza_podatek.currentText(),
             "vat_ue_posrednik": self._combo_posrednik.currentText(),
             "vat_ue_ostatni": self._pole_vat_ue_ostatni.text(),
+            "jst": self._combo_jst.currentText(),
+            "jst_nip": self._pole_jst_nip.text(),
+            "jst_nazwa": self._pole_jst_nazwa.text(),
+            "gv": self._combo_gv.currentText(),
+            "gv_nip": self._pole_gv_nip.text(),
+            "gv_nazwa": self._pole_gv_nazwa.text(),
             "zwolnienie_sme_kraj": self._pole_zwolnienie_sme.text().strip(),
             "faktura_do_paragonu": self._checkbox_fp.isChecked(),
         }
@@ -1308,8 +1378,14 @@ class KreatorFakturyDialog(QDialog):
             wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
             odrzucenie = next((w for w in wpisy if w.get("operacja") == _OPERACJA_ODRZUCENIA), None)
             niedokonczony = any(w.get("operacja") in _OPERACJE_NIEDOKONCZONEGO_ZAPISU for w in wpisy)
-            if wystawienie is not None and niedokonczony:
-                self._pokaz_niedokonczony_zapis()
+            odmowa_kpir = any(w.get("operacja") == _OPERACJA_ODMOWY_KPIR for w in wpisy)
+            if wystawienie is not None and (niedokonczony or odmowa_kpir):
+                zdania = []
+                if odmowa_kpir:
+                    zdania.append(_ZDANIE_ODMOWA_KPIR)
+                if niedokonczony:
+                    zdania.append(_ZDANIE_NIEDOKONCZONY_ZAPIS)
+                self._pokaz_niedokonczony_zapis("\n\n".join(zdania))
             elif wystawienie is not None:
                 # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
                 # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
@@ -1340,12 +1416,12 @@ class KreatorFakturyDialog(QDialog):
                 # albo wynik jest nieznany. Nie mówimy „wystawiona”, a formularz zostaje zablokowany.
                 self._etykieta_siec.setText(_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU)
 
-    def _pokaz_niedokonczony_zapis(self) -> None:
+    def _pokaz_niedokonczony_zapis(self, zdanie: str) -> None:
         """Faktura jest w KSeF (serwer ma wpis o wystawieniu), a zapis po wysyłce nie został
         dokończony. Numer i ostrzeżenia z wyniku nie wracają tą drogą, więc okno mówi to, co
         po `nie_dokonczono` z wyniku: nie wysyłać drugi raz i dokończyć księgowanie."""
         self._nierozstrzygniete = None
-        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", _ZDANIE_NIEDOKONCZONY_ZAPIS)
+        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", zdanie)
         self.faktura_wystawiona.emit()
         self.accept()
 
@@ -1595,7 +1671,8 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona: termin zapisu w KPiR",
                 wynik.ostrzezenie_zapisu,
             )
-        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.wystawienie.ostrzezenie_pliku_upo:
+        # Plik UPO nie zależy od torów: KPiR i księgi (`WynikWystawieniaIZadekretowania`) niosą to samo pole.
+        if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
             QMessageBox.warning(
                 self,
                 "Faktura wystawiona: plik UPO nie zapisany",
@@ -1681,6 +1758,13 @@ class KreatorFakturyDialog(QDialog):
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
                 self._wyslij_ostatnia(potwierdzono_9a=True)
+            return
+
+        if isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            # Odmowa przed numerem: zlecenie wraca do formularza, a potwierdzenie idzie tymi samymi danymi.
+            modal_progu = ModalProguOssDialog(str(wyjatek), parent=self)
+            if modal_progu.exec() == QDialog.DialogCode.Accepted:
+                self._wyslij_ostatnia(potwierdzono_9a=False, potwierdzono_przesuniecie_progu_oss=True)
             return
 
         if isinstance(wyjatek, (FakturyError, NieprawidloweDaneError)):

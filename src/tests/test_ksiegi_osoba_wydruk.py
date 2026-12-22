@@ -212,6 +212,16 @@ def test_tekst_wydruku_oznacza_pierwsza_i_ostatnia_strone(
     assert "Suma ciągła za rok obrotowy: obroty Wn 4400.00, Ma 4400.00" in strony[2]
     assert "Data sporządzenia: 2028-01-10" in strony[0]
 
+    # Strona 2 niesie sumę przeniesioną z poprzedniej (20 dekretów) i przenoszoną dalej (40 dekretów),
+    # a jej pierwszy zapis to dekret 21, Wn 200: obroty Wn 2000 + 100 = 2100, Ma 2000.
+    linie_strony_2 = strony[1].splitlines()
+    assert "Suma przeniesiona z poprzedniej strony: Wn 2000.00, Ma 2000.00" in linie_strony_2
+    assert "Suma przenoszona na następną stronę: Wn 4000.00, Ma 4000.00" in linie_strony_2
+    assert (
+        "21 | 2027-03-01 | 2027-03-01 | 200 | Wn | 100.00 | dekret 21 | Anna Testowa |  |  |  |  | 2100.00 | 2000.00"
+        in linie_strony_2
+    )
+
 
 def test_pusty_okres_daje_jedna_strone(conn: sqlite3.Connection, okres: model.OkresObrotowy):
     wydruk = eksport.przygotuj_wydruk_dziennika(
@@ -225,3 +235,20 @@ def test_pusty_okres_daje_jedna_strone(conn: sqlite3.Connection, okres: model.Ok
     assert wydruk.suma_wn == Decimal("0")
     tekst = eksport.tekst_wydruku_dziennika(wydruk)
     assert "Strona 1 z 1, pierwsza strona, ostatnia strona" in tekst
+
+
+def test_osoba_wybiera_dzien_zaksiegowania_a_nie_dzien_operacji(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """R108#2: operacja z 20.06.2027 zaksięgowana 5.07.2027 dostaje osobę obowiązującą od 1.07.2027 (dzień
+    zaksięgowania). Gdyby kod brał datę operacji, dostałby Annę Testową, której zmiana dotyczy dopiero lipca."""
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
+    osoba.ustal(conn, nazwa="Jan Próbny", od=date(2027, 7, 1))
+    dekret = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 6, 20),
+        data_zaksiegowania=date(2027, 7, 5),
+        opis="czerwcowa operacja zaksięgowana w lipcu",
+        pozycje=_sprzedaz(),
+    )
+    assert dziennik.dekret(conn, dekret)["osoba_odpowiedzialna"] == "Jan Próbny"

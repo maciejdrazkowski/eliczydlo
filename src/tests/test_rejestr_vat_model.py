@@ -146,6 +146,7 @@ def zapisz_xml_sme(
     """XML FA(3) faktury ze zwolnieniem SME (P_19C z numerem EX i państwem DE) pod `sciezka_xml`, tak jak
     po wystawieniu. Kraj nabywcy w bazie to DE, bo tak zapisuje się sprzedaż SME."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=dzien,
         data_sprzedazy=dzien,

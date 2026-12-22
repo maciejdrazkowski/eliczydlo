@@ -414,7 +414,8 @@ def pkd_potwierdz(request: Request, token_operacji: str = Form("")) -> Response:
             return {"tekst": f"Kod PKD {potwierdzenie.pkd} potwierdzony."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_potwierdz_pkd", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_potwierdz_pkd", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -446,7 +447,8 @@ def rachunek_wniosek_dodaj(
             return {"tekst": f"Zapisano wniosek nr {nowy}."}
 
         odpowiedz, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_rachunek_wniosek_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_rachunek_wniosek_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(odpowiedz)
 
@@ -479,7 +481,8 @@ def rachunek_wniosek_postanowienie(
             return {"tekst": f"Zapisano postanowienie do wniosku nr {numer}."}
 
         odpowiedz, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_rachunek_postanowienie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_rachunek_postanowienie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(odpowiedz)
 
@@ -515,7 +518,8 @@ def rachunek_obnizenie_dodaj(
             return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {okres_vat})."}
 
         odpowiedz, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(odpowiedz)
 
@@ -544,7 +548,8 @@ def rachunek_obnizenie_usun(
             return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie."}
 
         odpowiedz, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(odpowiedz)
 
@@ -587,7 +592,8 @@ def zdarzenie_dodaj(
             return {"tekst": f"Zapisano zdarzenie {zdarzenie.rodzaj} z dnia {zdarzenie.data.isoformat()}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -617,7 +623,8 @@ def zdarzenie_wycofaj(
             return {"tekst": f"Zdarzenie nr {wpis_id} wycofane."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_zdarzenie_wycofanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_zdarzenie_wycofanie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -657,7 +664,8 @@ def likwidacja_otworz(
             return {"tekst": f"Otwarto likwidację od dnia {data}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_likwidacja", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_likwidacja", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -701,7 +709,8 @@ def likwidacja_ogloszenie(
             }
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_ogloszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_ogloszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -743,7 +752,8 @@ def zawieszenie_dodaj(
             return {"tekst": f"Zapisano zawieszenie od dnia {od.strip()}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -779,7 +789,8 @@ def przeksztalcenie_data(
             }
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_przeksztalcenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_przeksztalcenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -815,7 +826,8 @@ def przeksztalcenie_korekta(
             }
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_przeksztalcenie_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_przeksztalcenie_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -845,7 +857,8 @@ def zawieszenie_usun(
             return {"tekst": f"Usunięto zawieszenie nr {numer}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_usun_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_usun_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -942,7 +955,8 @@ def decyzja_dodaj(
             return {"tekst": f"Zapisano decyzję nr {nowa}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_decyzja_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_decyzja_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -976,7 +990,8 @@ def decyzja_zaplac(
             return {"tekst": f"Zapisano wpłatę raty nr {numer_raty} decyzji nr {numer_decyzji}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_decyzja_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_decyzja_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
@@ -998,6 +1013,7 @@ def decyzja_usun(request: Request, token_operacji: str = Form(""), decyzja_id: s
             return {"tekst": f"Usunięto decyzję nr {numer}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_decyzja_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "skrzynka_decyzja_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)

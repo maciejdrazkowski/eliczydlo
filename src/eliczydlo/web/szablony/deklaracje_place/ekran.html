@@ -94,7 +94,7 @@
   {% endcall %}
 
   <h3>Wystaw PIT-11</h3>
-  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem nie wychodzi. Za rok, który jeszcze trwa, informacja wychodzi tylko na wniosek osoby. Korekta wymaga PESEL-u i zmienionych danych.</p>
+  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem adresu albo urzędu nie wychodzi. Osoba z pozycją bez rodzaju umowy albo dziełem z prawami autorskimi jest pomijana i wymieniona w wyniku. Za rok, który jeszcze trwa, informacja wychodzi tylko na wniosek osoby. Korekta wymaga PESEL-u i zmienionych danych.</p>
   {% call formularz("/deklaracje-place/pit11/wystaw", "wynik-pit11-wystaw", token_wystaw, "Wystaw PIT-11") %}
     <input type="hidden" name="rok" value="{{ rok }}">
     {{ pole("pesel", "PESEL jednej osoby (pusty = wszystkie)", wymagane=False, prefiks="wystaw-") }}
@@ -159,10 +159,16 @@
   <p class="przypis">Wypłaty wspólnikom z datą w {{ rok }} r. (numer wpisu do usunięcia):</p>
   <ul>{% for opis in opisy_wplat_wspolnikow %}<li>{{ opis }}</li>{% endfor %}</ul>
   {% endif %}
-  <p class="przypis">Błędny wpis usuwa się z zostawieniem śladu w dzienniku. Nie usuwa się wpisu z zamkniętego miesiąca ani wcześniejszego wpisu z podziału, do którego są późniejsze wypłaty. Zmianę kwoty robi się przez usunięcie i zapisanie wypłaty na nowo.</p>
+  <p class="przypis">Błędny wpis usuwa się z zostawieniem śladu w dzienniku. Nie usuwa się wpisu z zamkniętego miesiąca, wpisu ze złożonego PIT-8AR albo IFT-1R ani wcześniejszego wpisu z podziału, do którego są późniejsze wypłaty. Zmianę kwoty robi się przez usunięcie i zapisanie wypłaty na nowo.</p>
   {% call formularz("/deklaracje-place/wyplata/usun", "wynik-usun-wyplate", token_usun_wyplate, "Usuń wpis wypłaty") %}
     {{ pole("tabela", "Rejestr", podpowiedz="dywidenda albo odsetki", prefiks="usun-") }}
     {{ pole("wpis", "Numer wpisu", podpowiedz="z listy powyżej", prefiks="usun-") }}
+  {% endcall %}
+
+  <h3>Cofnij dywidendę</h3>
+  <p class="przypis">Kasuje wpis dywidendy albo zaliczki o numerze z zapisu, z wpisem w dzienniku. Wypłata znika z PIT-8AR i IFT-1R. Odmowa, gdy miesiąc wypłaty jest zamknięty, wypłata jest już w złożonym PIT-8AR albo IFT-1R za rok wypłaty albo z tego samego podziału są późniejsze wpisy.</p>
+  {% call formularz("/deklaracje-place/dywidenda/cofnij", "wynik-cofnij-dywidende", token_cofnij_dywidende, "Cofnij dywidendę") %}
+    {{ pole("nr", "Numer wpisu dywidendy", podpowiedz="z zapisu, np. 7", prefiks="cofnij-dyw-") }}
   {% endcall %}
 
   <h3>Odsetki od pożyczki wspólnika</h3>

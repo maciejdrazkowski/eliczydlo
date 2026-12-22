@@ -196,6 +196,8 @@ def test_zakup_reeksport_na_zadanie_bez_nowej_mutacji(repo, capsys):
             "1",
             "--miesiac",
             "2026-08",
+            "--kolumna",
+            "15",
             "--odliczenie",
             "pelne",
             # Kolumna KPIR to decyzja ksiegowa, bez domyślnej: test wskazuje 15 (pozostałe wydatki) wprost.

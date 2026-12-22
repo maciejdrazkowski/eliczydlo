@@ -93,6 +93,104 @@ def test_powtorne_wyslanie_tego_samego_tokenu_nie_dopisuje_drugi_raz(klient, csr
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
 
 
+@pytest.mark.parametrize(("kwota_drugi", "zapisow", "komunikat"), [
+    ("500,00", 2, "Zapisano przychód"),
+    ("1000,00", 1, "nic nie zapisano drugi raz"),
+])
+def test_skrot_danych_przychodu_inne_dane_to_zapis_a_te_same_to_powtorka(
+    klient, csrf_sesji, baza_ksiegowa, kwota_drugi, zapisow, komunikat
+):
+    _przychod(klient, csrf_sesji)
+    drugi = _przychod(klient, csrf_sesji, kwota=kwota_drugi)
+    assert komunikat in drugi.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == zapisow
+
+
+def test_odmowa_punktu_zwalnia_token_i_poprawny_wpis_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    token = "token-przychod-zwolnienie-0001"
+    odmowa = _przychod(klient, csrf_sesji, punkt="8", token=token)
+    assert "Punkt 8" in odmowa.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 0
+    odp = _przychod(klient, csrf_sesji, punkt="1", token=token)
+    assert "Zapisano przychód" in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
+
+
+def test_odmowa_korekty_zwalnia_token_i_poprawiona_korekta_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _przychod(klient, csrf_sesji, kwota="1000,00")
+    nr = _liczba(baza_ksiegowa, "SELECT id FROM ryczalt_przychod")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN_KOREKTY, "nr": str(nr), "data": "2026-03-05", "dowod": "KFV/2026/1"}
+    odmowa = klient.post("/ryczalt/korekta", data={**dane, "kwota": "1000,01"})
+    assert "przekracza to, co zostało z wpisu" in odmowa.text
+    odp = klient.post("/ryczalt/korekta", data={**dane, "kwota": "250,00"})
+    assert "Zapisano korektę" in odp.text
+    assert (
+        _liczba(
+            baza_ksiegowa,
+            f"SELECT count(*) FROM ryczalt_przychod WHERE kwota = '-250.00' AND korygowany_id = {nr}",
+        )
+        == 1
+    )
+
+
+def test_brak_cechy_najmu_zwalnia_token_i_poprawiona_cecha_sie_ustala(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("1000"),
+        punkt="4",
+        numer_dowodu="FV/N/1",
+        data_wpisu=date(2026, 3, 2),
+        dzisiaj=date(2027, 1, 10),
+        najem_prywatny=True,
+    )
+    baza_ksiegowa.execute("UPDATE ryczalt_przychod SET najem_prywatny = NULL")
+    dane = {"csrf": csrf_sesji, "token_operacji": "token-najem-zwolnienie-0001", "nr": "1"}
+    odmowa = klient.post("/ryczalt/najem", data={**dane, "najem_prywatny": ""})
+    assert "Wybierz, czy to najem prywatny" in odmowa.text
+    odp = klient.post("/ryczalt/najem", data={**dane, "najem_prywatny": "nie"})
+    assert "Ustalono cechę najmu wpisu nr 1: działalność." in odp.text
+
+
+def test_zly_numer_wpisu_zwalnia_token_i_poprawka_ustala_kontrahenta(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("1000"),
+        punkt="1",
+        numer_dowodu="FV/1",
+        data_wpisu=date(2026, 3, 2),
+        dzisiaj=date(2027, 1, 10),
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": "token-kontrahent-zwolnienie-0001",
+        "nr_ksef": "5260000000-20260115-0123AB-456CDE-7F",
+        "kraj": "PL",
+        "identyfikator": "5260000000",
+        "bez_kontrahenta": "",
+    }
+    odmowa = klient.post("/ryczalt/kontrahent", data={**dane, "nr": "99"})
+    assert "Zapisano dane wpisu" not in odmowa.text
+    odp = klient.post("/ryczalt/kontrahent", data={**dane, "nr": "1"})
+    assert "Zapisano dane wpisu nr 1: kontrahent PL 5260000000." in odp.text
+
+
+def test_zly_rok_pit28_zwalnia_token_i_poprawny_wydruk_sie_pokazuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Punkt 2b (12 %), jak w teście wydruku PIT-28 wyżej: 10 000 zł × 12 % = 1 200 zł.
+    token = "token-pit28-zwolnienie-0001"
+    _przychod(klient, csrf_sesji, punkt="2b", kwota="10000,00", token=token)
+    zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
+    odmowa = klient.post("/ryczalt/pit28", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "x"})
+    assert "musi być liczbą" in odmowa.text
+    odp = klient.post("/ryczalt/pit28", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"})
+    assert "suma 12 miesięcy: 1200,00 zł" in odp.text
+
+
 @pokrywa_mutacje("zapisz_jpk_ewp")
 def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     wpis = uslugi_ryczalt.dodaj_przychod(
@@ -359,6 +457,23 @@ def test_zaliczka_pit_za_miesiac_ryczaltu_zmienia_rodzaj_dopiero_po_potwierdzeni
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_przeklasyfikowana'") == 1
 
 
+def test_przeklasyfikowanie_bez_potwierdzenia_zwalnia_token_i_potwierdzenie_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa):
+    id_wplaty = wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("1000"),
+    )
+    baza_ksiegowa.commit()
+    dane = {"csrf": csrf_sesji, "token_operacji": "token-przeklasyfikuj-zwolnienie-0001", "id_wplaty": str(id_wplaty)}
+    odmowa = klient.post("/podatki/wplata/przeklasyfikuj", data=dane)
+    assert "wymaga potwierdzenia" in odmowa.text
+    odp = klient.post("/podatki/wplata/przeklasyfikuj", data={**dane, "potwierdzam": "on"})
+    assert odp.status_code == 200, odp.text
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT rodzaj FROM wplata")] == [("zaliczka_ryczaltu",)]
+
+
 def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Bez podmiany usługi: przychód 100 000 zł w pkt 2b (12 %), składki społeczne z kartoteki 12 × 1 788,29 zł
     # = 21 459,48 zł. (100 000 − 21 459,48) × 12 % = 9 424,86 zł, poz. 232 w pełnych złotych = 9 425 zł.
@@ -374,6 +489,12 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
         dzisiaj=date(2027, 1, 10),
     )
     zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
+    # Bez adresu jest odmowa. Adres wpisuje się na innym ekranie, a ten sam formularz ma potem zadziałać.
+    bez_adresu = klient.post(
+        "/ryczalt/pit28-xml",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},
+    )
+    assert "Wpisz go w danych zeznania PIT-36 za 2026 na ekranie Podatki" in bez_adresu.text
     uslugi_podatki.zapisz_dane_pit36(ustawienia.cfg, baza_ksiegowa, 2026, adres=_ADRES, malzonek=None)
 
     odp = klient.post(
@@ -395,6 +516,7 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
 def test_strona_pokazuje_do_zaplaty_po_wplacie_zaliczki_ryczaltu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Ta sama ewidencja co wyżej: ryczałt 9 425 zł. Wpłacone 6 000 zł za marzec, do zapłaty 9 425 − 6 000 = 3 425 zł.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),

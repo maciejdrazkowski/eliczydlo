@@ -22,6 +22,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -53,6 +54,10 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: 
     cfg = _cfg(tmp_path)
     # Dane osoby fizycznej z `[podatnik]` (DRA bierze je z configu), data zgodna z PESEL-em.
     cfg.dane_surowe["podatnik"].update(imie="Jan", nazwisko="Testowy", data_urodzenia=date(1975, 3, 15))
+    # Płatnik DRA musi mieć nazwę skróconą (II.p6) także jako JDG, a zasiłek wypłacany przez płatnika wymaga
+    # jawnej decyzji o wynagrodzeniu (V.02). Program tych wartości nie zgaduje, więc fikstura podaje je wprost.
+    # Żaden test tego okna nie asertuje kwoty V.02, więc wartość `true` nie zmienia oczekiwań.
+    cfg.dane_surowe["zus"] = {"nazwa_skrocona_platnika": "Testowa JDG", "platnik_pobiera_wynagrodzenie": True}
     sciezka_bazy = tmp_path / "test.db"
     # Kopia potwierdzenia leży obok bazy (`cfg.katalog_zalacznikow`), więc konfiguracja zna jej ścieżkę.
     cfg.dane_surowe["sciezki"]["baza_danych"] = str(sciezka_bazy)
@@ -659,3 +664,35 @@ def test_po_udanej_wplacie_kwota_znika_i_drugi_klik_jest_odmowa(
     finally:
         conn.close()
     assert [Decimal(k[0]) for k in kwoty] == [Decimal("4876.67")]
+
+
+def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Podstawa przejęta od płatnika (art. 31 kontynuacja bez zapisanej podstawy) dotyczy jednej niezdolności jednej
+    osoby. Po dopisaniu zasiłku i po wyborze innego pracownika pole jest puste, więc kolejny zasiłek nie dostaje cudzej
+    kwoty. Dopisanie idzie na atrapie usługi: test sprawdza pole okna i argument, a nie wyliczenie zasiłku."""
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+
+    przekazane: list[str | None] = []
+
+    def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
+        przekazane.append(argumenty["podstawa_przejeta_tekst"])
+        return 7
+
+    monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
+
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._zasilek_podstawa_przejeta.setText("5500,00")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text().startswith("Dopisano"), timeout=10000)
+    assert przekazane == ["5500,00"]
+    assert panel._zasilek_podstawa_przejeta.text() == ""
+
+    panel._zasilek_podstawa_przejeta.setText("4000,00")
+    panel._zasilek_umowa.setCurrentIndex(0)
+    assert panel._zasilek_podstawa_przejeta.text() == ""

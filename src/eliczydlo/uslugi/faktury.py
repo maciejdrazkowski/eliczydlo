@@ -1414,6 +1414,7 @@ def wystaw_i_zaksieguj(
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
     potwierdzono_zmiane_daty: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     seria: Seria = "FV",
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
@@ -1461,6 +1462,7 @@ def wystaw_i_zaksieguj(
             potwierdzono_9a=potwierdzono_9a,
             zastepuje_fakture_id=zastepuje_fakture_id,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             seria=seria,
             gtu=gtu,
             tp=tp,
@@ -2136,15 +2138,11 @@ def _przygotuj_korekte(
             kod="faktury.korekta_niedozwolona")
 
     # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
+    # Kolejność wierszy to kolejność `FakturaZaliczkowa` w XML korygowanej; korekta ją zachowuje, bo
+    # odtworzenie KOR_ROZ paruje wiersze z XML po pozycji.
     zaliczki_ids: tuple[int, ...] = ()
     if f["seria"] == "ROZ":
-        zaliczki_ids = tuple(
-            wiersz["zaliczka_id"]
-            for wiersz in conn.execute(
-                "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
-                (f["id"],),
-            ).fetchall()
-        )
+        zaliczki_ids = faktury_odtworz.zaliczki_rozliczenia_ids(conn, f["id"])
     return _PlanKorekty(
         korygowana_id=f["id"],
         nabywca_nip=korygowana.nabywca.nip,
@@ -2519,6 +2517,75 @@ def _pozycje_zamowienia(pozycje: tuple[PozycjaFaktury, ...]) -> PozycjeZamowieni
     """Pozycje zamówienia do porównania zestawu zaliczek: nazwa, ilość, jednostka, cena netto, stawka VAT i
     załącznik 15. Kolejność odpada, bo o zamówieniu decyduje zestaw pozycji, a nie kolejność na wydruku."""
     return tuple(sorted((p.nazwa, p.ilosc, p.jm, p.cena_netto, p.stawka_vat, p.zalacznik_15) for p in pozycje))
+
+
+#: Rodzaj pozycji z załącznika nr 15 na wystawionej fakturze: napis z CLI, okna i strony -> wartość kolumny.
+_RODZAJE_ZAL15 = {"towar": 1, "usluga": 0}
+#: Statusy faktury wystawionej, jak w rejestrze sprzedaży i w bramce JPK_V7K.
+_STATUSY_WYSTAWIONE_ZAL15 = ("wyslana", "przyjeta", "offline")
+
+
+def _napis_rodzaju_zal15(wartosc: int | None) -> str | None:
+    if wartosc is None:
+        return None
+    return "towar" if wartosc == 1 else "usluga"
+
+
+def ustaw_rodzaj_zal15(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    lp: int,
+    rodzaj: str,
+) -> None:
+    """Oznacza pozycję wystawionej faktury z załącznika nr 15 jako towar albo usługę. Próg JPK_V7K (art. 99 ust. 3a
+    pkt 2 ustawy o VAT) liczy się tylko z towarów, więc bez tego oznaczenia bramka odmawia kwartalnej deklaracji.
+    Jedna droga dla CLI, okna i strony.
+
+    Odmowa, gdy rodzaj jest spoza towar/usluga, pozycja nie jest z załącznika nr 15 albo faktura nie jest wystawiona.
+    Zmienia tylko `towar_zal15`: XML faktury zostaje bez zmian. Poprzednia i nowa wartość idą do dziennika zdarzeń."""
+    if rodzaj not in _RODZAJE_ZAL15:
+        raise NieprawidloweDaneError(
+            f"Rodzaj pozycji z załącznika nr 15 to towar albo usluga, otrzymano {rodzaj!r}.",
+            kod="faktury.zal15_rodzaj",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT f.numer, f.status, p.zalacznik_15, p.towar_zal15, p.id "
+            "FROM pozycja_faktury_sprzedazy AS p JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+            "WHERE p.faktura_id = ? AND p.lp = ?",
+            (faktura_id, lp),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Faktura id={faktura_id} nie ma pozycji nr {lp}.", kod="faktury.pozycja_brak"
+            )
+        numer, status, zalacznik_15, przed, pozycja_id = wiersz
+        if status not in _STATUSY_WYSTAWIONE_ZAL15:
+            raise FakturyError(
+                f"Faktura {numer} ma status {status!r}: rodzaj pozycji z załącznika nr 15 oznacza się tylko na "
+                "fakturze wystawionej (wysłanej, przyjętej albo offline).",
+                kod="faktury.zal15_nie_wystawiona",
+            )
+        if not zalacznik_15:
+            raise FakturyError(
+                f"Pozycja {lp} faktury {numer} nie jest z załącznika nr 15: rodzaj towar albo usługa dotyczy "
+                "tylko takiej pozycji.",
+                kod="faktury.zal15_bez_zalacznika",
+            )
+        conn.execute(
+            "UPDATE pozycja_faktury_sprzedazy SET towar_zal15 = ? WHERE id = ?",
+            (_RODZAJE_ZAL15[rodzaj], pozycja_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_rodzaj_zal15",
+            encja="faktura_sprzedazy",
+            dane_przed={"lp": lp, "towar_zal15": _napis_rodzaju_zal15(przed)},
+            dane_po={"lp": lp, "towar_zal15": rodzaj},
+            encja_id=faktura_id,
+        )
 
 
 def zaksieguj_wykonanie_zaliczki(

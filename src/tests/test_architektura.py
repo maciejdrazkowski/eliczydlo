@@ -1367,6 +1367,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg,
         conn,
         2027,
+        kontekst=kontekst_testowy("zeznanie PIT-36 w teście"),
         wojewodztwo="mazowieckie",
         powiat="Warszawa",
         gmina="Warszawa",
@@ -2159,6 +2160,7 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
     "powod_po_zakonczeniu": "odczyt: zdanie, dlaczego wpis po dniu zakończenia nie wejdzie do księgi; nic nie zapisuje",
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
+    "powod_trwania_roku": "odczyt: zdanie, dlaczego rok jeszcze trwa, z daty i konfiguracji; nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
     "eksportuj_remanenty": "zrzut istniejących wierszy do dane/eksport/",
@@ -2188,6 +2190,9 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "uzupełnia kartotekę środka trwałego — ta sama ewidencja wspólna"
     ),
     "opis_kosztu_zakupu": "czysta funkcja: zdanie o koszcie z wyniku, nic nie czyta ani nie zapisuje",
+    "samochod_zakupu_z_pol": (
+        "czysta funkcja: składa dane limitu samochodu (pkt 46, 46a, 47) z pól formularza, nic nie czyta ani nie zapisuje"
+    ),
     "leasing_samochodu_z_pol": (
         "czysta funkcja: składa dane limitu leasingu z pól formularza, nic nie czyta ani nie zapisuje"
     ),
@@ -2257,6 +2262,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`"
     ),
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
+    "odepnij_zastepowana_od_szkicu": (
+        "zdejmuje ze szkicu wskazanie zastępowanej faktury; nie dotyka KPiR ani ksiąg, a szkic i numer są "
+        "wspólne dla obu torów"
+    ),
     "odswiez_wizualizacje": "PDF faktury; wystawienie jest wspólne dla obu form",
     "zaksieguj_przychod_z_faktury": (
         "krok WEWNĘTRZNY kompozycji `wystaw_i_zaksieguj`, która bramę ma; "
@@ -4392,6 +4401,7 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         kwota=Decimal("5000"),
         data_wyplaty=date(2027, 3, 10),
     ),
+    "dywidenda.wpis_dywidendy": lambda cfg, conn: uslugi_dywidenda.wpis_dywidendy(cfg, conn, 1),
     "dywidenda.stan_ryczaltu": lambda cfg, conn: uslugi_dywidenda.stan_ryczaltu(
         cfg, conn, na_dzien=date(2027, 7, 15), rok=2027
     ),

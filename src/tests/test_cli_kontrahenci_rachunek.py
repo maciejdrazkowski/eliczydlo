@@ -14,6 +14,7 @@ w `test_biala_lista_rachunek.py`)."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -21,6 +22,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 _NIP_DOSTAWCY = "1111111111"
@@ -91,6 +93,25 @@ def _odpowiedz_mf(odpowiedz: str) -> httpx.MockTransport:
 def _awaria_sieci() -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("brak łączności z wykazpodatnikowvat.mf.gov.pl", request=request)
+
+    return httpx.MockTransport(handler)
+
+
+def _transport_liczacy(zapytania: list[httpx.Request]) -> httpx.MockTransport:
+    """Odpowiedź TAK, ale każde żądanie do wykazu trafia też do `zapytania`: test widzi, czy MF w ogóle pytano."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "accountAssigned": "TAK",
+                    "requestId": _REQUEST_ID,
+                    "requestDateTime": "27-08-2026 09:15:00",
+                }
+            },
+        )
 
     return httpx.MockTransport(handler)
 
@@ -197,16 +218,20 @@ def test_do_zaplaty_podaje_tytul_przelewu_z_numerem_ksef(repo, capsys):
     # Firma nie ma kartoteki statusu VAT w tej bazie, więc program nie wie, czy art. 108g obowiązuje.
     assert "Nie wiadomo, czy art. 108g ustawy o VAT obowiązuje" in wyjscie
 
-def test_do_zaplaty_pomija_faktury_ponizej_progu(repo, capsys):
+def test_do_zaplaty_oznacza_fakture_ponizej_progu(repo, capsys):
+    """Faktura 14 999,99 zł jest na liście bez obowiązku sprawdzenia: próg 15 000 zł to tylko oznaczenie,
+    bo art. 108g ustawy o VAT progu nie ma, a `do_zaplaty` nie odsiewa faktur po kwocie."""
     _zasiej_fakture_zakupu(repo, brutto="14999.99", numer="FZ/2")
 
     assert _uruchom(repo, "kontrahenci", "do-zaplaty") == 0
-    assert "nie ma dziś czego sprawdzać" in capsys.readouterr().out
+    wyjscie = capsys.readouterr().out
+    assert "FZ/2" in wyjscie
+    assert "Do 15 000 zł: sprawdzenie rachunku nieobowiązkowe" in wyjscie
 
 
 def test_sprawdzenie_z_numerem_faktury_zdejmuje_ja_z_listy(repo, capsys, monkeypatch):
     """Pełna droga właściciela: `do-zaplaty` -> sprawdzenie -> `do-zaplaty`.
-    Dowód zostaje w bazie, więc lista sama się skraca — bez żadnego
+    Dowód zostaje w bazie: lista sprawdzeń się skraca, a `do-zaplaty` pokazuje datę sprawdzenia — bez żadnego
     znacznika „odhaczone" wpisywanego ręcznie."""
     id_faktury = _zasiej_fakture_zakupu(repo)
     _bez_sieci(monkeypatch, _odpowiedz_mf("TAK"))
@@ -220,9 +245,10 @@ def test_sprawdzenie_z_numerem_faktury_zdejmuje_ja_z_listy(repo, capsys, monkeyp
     capsys.readouterr()
 
     assert _uruchom(repo, "kontrahenci", "do-zaplaty") == 0
-    assert "nie ma dziś czego sprawdzać" in capsys.readouterr().out
+    assert f"ostatnie pozytywne sprawdzenie rachunku {date.today().isoformat()}" in capsys.readouterr().out
 
-    conn = sqlite3.connect(repo / "dane" / "k.db")
+    conn = db.polacz(repo / "dane" / "k.db")
+    assert [f.faktura_zakupu_id for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)] == []
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT * FROM weryfikacja_rachunku").fetchone()
     conn.close()
@@ -232,13 +258,44 @@ def test_sprawdzenie_z_numerem_faktury_zdejmuje_ja_z_listy(repo, capsys, monkeyp
 
 def test_niepoprawna_kwota_nie_udaje_sprawdzenia(repo, capsys, monkeypatch):
     """Literówka w kwocie ma zatrzymać polecenie PRZED zapytaniem — inaczej
-    dowód sprawdzenia zapisałby się z kwotą, której nikt nie podał."""
-    _bez_sieci(monkeypatch, _odpowiedz_mf("TAK"))
+    dowód sprawdzenia zapisałby się z kwotą, której nikt nie podał. Transport liczy żądania: przy złej kwocie
+    wykaz nie jest pytany, a `weryfikacja_rachunku` nie dostaje wiersza."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    zapytania: list[httpx.Request] = []
+    _bez_sieci(monkeypatch, _transport_liczacy(zapytania))
 
     kod = _uruchom(
         repo, "kontrahenci", "sprawdz-rachunek",
-        "--nip", _NIP_DOSTAWCY, "--rachunek", _RACHUNEK, "--kwota", "osiemnaście",
+        "--nip", _NIP_DOSTAWCY, "--rachunek", _RACHUNEK, "--faktura", str(id_faktury), "--kwota", "osiemnaście",
     )
 
     assert kod == 1
     assert "Niepoprawna kwota" in capsys.readouterr().err
+    assert zapytania == []
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    liczba = conn.execute("SELECT COUNT(*) FROM weryfikacja_rachunku").fetchone()[0]
+    conn.close()
+    assert liczba == 0
+
+
+def test_rachunek_innego_dostawcy_odmawia_bez_zapytania_i_zapisu(repo, capsys, monkeypatch):
+    """Scenariusz z recenzji: `--nip` innego dostawcy przy fakturze FZ/1 dostawcy 1111111111. Przed poprawką wykaz
+    odpowiadał TAK, kod wyjścia 0, a dowód zdejmował fakturę z listy. Teraz kod 1, komunikat z NIP-em sprzedawcy,
+    zero zapytań do wykazu i zero wierszy."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    zapytania: list[httpx.Request] = []
+    _bez_sieci(monkeypatch, _transport_liczacy(zapytania))
+
+    kod = _uruchom(
+        repo, "kontrahenci", "sprawdz-rachunek",
+        "--nip", "2222222222", "--rachunek", _RACHUNEK,
+        "--faktura", str(id_faktury), "--kwota", "18450.00", "--data", "2026-08-27",
+    )
+
+    assert kod == 1
+    assert "NIP 2222222222 nie jest sprzedawcą faktury" in capsys.readouterr().out
+    assert zapytania == []
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    liczba = conn.execute("SELECT COUNT(*) FROM weryfikacja_rachunku").fetchone()[0]
+    conn.close()
+    assert liczba == 0

@@ -804,6 +804,7 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
         self._data_zbycia.setDate(QDate(2026, 8, 20))
         self._przyczyna.setCurrentIndex(self._przyczyna.findData("S"))
         self._pole_dokument.setText("Faktura sprzedaży nr FV/2026/4")
+        self._pole_przychod.setText("3000,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
@@ -1167,6 +1168,39 @@ def test_dane_samochodu_nie_wisza_w_kpir(qtbot, watek_gotowy):
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     assert ekran._przycisk_samochod.isHidden()
+
+
+def test_storno_odpisu_nie_wisi_na_ksiegach_handlowych(qtbot, tmp_path):
+    """Spółka na księgach handlowych nie widzi „Storno odpisu…”: storno odpisu to tor KPiR, a usługa na spółce
+    zawsze odmawia. Storno dekretu robi ekran Dziennika. Przyciski, które są tylko w spółce, zostają widoczne.
+
+    MUTACJA-DOWOD: usunięcie `setVisible(not prowadzi_ksiegi_handlowe(...))` przy `_przycisk_storno` zostawia
+    przycisk widoczny i asercja o `isHidden` czerwieni się."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki dla ekranu"),
+        nip=NIP_TESTOWY,
+        nazwa="Okno sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranSrodkiTrwale(cfg, watek)
+        qtbot.addWidget(ekran)
+        assert ekran._przycisk_storno.isHidden()
+        assert not ekran._przycisk_samochod.isHidden()
+        assert ekran._przycisk_wyposazenie.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_model_pokazuje_kolumne_zbycia_z_data_i_przyczyna(qtbot):

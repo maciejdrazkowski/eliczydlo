@@ -1,22 +1,25 @@
 {#- : formularze wspólnika jednoosobowej spółki z o.o. (kod 05 43 00) na karcie „Składka zdrowotna” ekranu Podatki.
     Każdy formularz to POST do usługi z CLI `podatki wspolnik-*`. Daty wpisuje człowiek, składkę liczy program
-    z rejestru reguł. Osoba to właściciel z kartoteki JDG, więc formularz nie podaje osoby. -#}
+    z rejestru reguł. Osoba to właściciel z kartoteki JDG, więc formularz nie podaje osoby.
+    Formularze idą przez htmx do własnego pola wyniku: trasa zwraca sam fragment `_wynik.html`, bez układu strony. -#}
 <div class="wspolnik">
   <h3>Wspólnik jednoosobowej spółki z o.o.</h3>
-  <form method="post" action="/podatki/wspolnik/okres">
+  <form method="post" action="/podatki/wspolnik/okres" hx-post="/podatki/wspolnik/okres" hx-target="#wynik-wspolnik-okres">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_okres }}">
     <label>Wpis spółki do KRS <input type="date" name="obowiazuje_od" required></label>
     <label>Wykreślenie z KRS (puste, gdy spółka istnieje) <input type="date" name="obowiazuje_do"></label>
     <button type="submit">Zapisz wpis do KRS</button>
   </form>
-  <form method="post" action="/podatki/wspolnik/zamknij">
+  <div id="wynik-wspolnik-okres" aria-live="polite"></div>
+  <form method="post" action="/podatki/wspolnik/zamknij" hx-post="/podatki/wspolnik/zamknij" hx-target="#wynik-wspolnik-zamknij">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_zamknij }}">
     <label>Wykreślenie z KRS <input type="date" name="obowiazuje_do" required></label>
     <button type="submit">Zapisz wykreślenie z KRS</button>
   </form>
-  <form method="post" action="/podatki/wspolnik/tytul">
+  <div id="wynik-wspolnik-zamknij" aria-live="polite"></div>
+  <form method="post" action="/podatki/wspolnik/tytul" hx-post="/podatki/wspolnik/tytul" hx-target="#wynik-wspolnik-tytul">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_tytul }}">
     <label>Tytuł składek przy zbiegu z JDG
@@ -27,7 +30,8 @@
     </label>
     <button type="submit">Zapisz tytuł składek</button>
   </form>
-  <form method="post" action="/podatki/wspolnik/chorobowa">
+  <div id="wynik-wspolnik-tytul" aria-live="polite"></div>
+  <form method="post" action="/podatki/wspolnik/chorobowa" hx-post="/podatki/wspolnik/chorobowa" hx-target="#wynik-wspolnik-chorobowa">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_chorobowa }}">
     <label>Dobrowolna chorobowa (art. 11 ust. 2)
@@ -43,7 +47,8 @@
     <label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza</label>
     <button type="submit">Zapisz odpowiedź o chorobową</button>
   </form>
-  <form method="post" action="/podatki/wspolnik/popraw">
+  <div id="wynik-wspolnik-chorobowa" aria-live="polite"></div>
+  <form method="post" action="/podatki/wspolnik/popraw" hx-post="/podatki/wspolnik/popraw" hx-target="#wynik-wspolnik-popraw">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_popraw }}">
     <label>Okres wspólnika do poprawki
@@ -55,7 +60,8 @@
     <label>Poprawione wykreślenie (puste, gdy okres trwa) <input type="date" name="obowiazuje_do"></label>
     <button type="submit">Popraw okres wspólnika</button>
   </form>
-  <form method="post" action="/podatki/wspolnik/usun">
+  <div id="wynik-wspolnik-popraw" aria-live="polite"></div>
+  <form method="post" action="/podatki/wspolnik/usun" hx-post="/podatki/wspolnik/usun" hx-target="#wynik-wspolnik-usun">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_usun }}">
     <label>Okres wspólnika wpisany przez pomyłkę
@@ -65,10 +71,12 @@
     </label>
     <button type="submit">Usuń okres wspólnika</button>
   </form>
-  <form method="post" action="/podatki/wspolnik/skladka">
+  <div id="wynik-wspolnik-usun" aria-live="polite"></div>
+  <form method="post" action="/podatki/wspolnik/skladka" hx-post="/podatki/wspolnik/skladka" hx-target="#wynik-wspolnik-skladka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Miesiąc składki (RRRR-MM) <input type="text" name="miesiac" pattern="[0-9]{4}-[0-9]{2}" required></label>
     <button type="submit">Pokaż składkę zdrowotną wspólnika</button>
   </form>
+  <div id="wynik-wspolnik-skladka" aria-live="polite"></div>
   <p class="przytlumiony">Składka zdrowotna wspólnika jest odrębna od składki JDG. Program nie wysyła niczego do ZUS; zgłoszenia ZUA, ZZA i ZWUA robi sekcja „Zgłoszenia ZUS” na ekranie Osoby i umowy (osoba: wspólnik).</p>
 </div>

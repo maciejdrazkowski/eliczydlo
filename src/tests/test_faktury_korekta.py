@@ -33,7 +33,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import buduj_fa3
 
-from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PodmiotTrzeci, PozycjaFaktury
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -156,6 +156,7 @@ def cfg(tmp_path) -> Konfiguracja:
 
 def _fv(numer: str, *, nabywca: Podmiot, netto: str, dzien: date, termin: date) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=dzien,
         data_sprzedazy=dzien,
@@ -260,6 +261,7 @@ def _dane_korekty(numer: str = "FK/2026/1") -> DaneFaktury:
     przed = _fv("x", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
                 termin=date(2026, 10, 17)).pozycje[0]
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 10, 19),
         data_sprzedazy=date(2026, 10, 10),
@@ -311,6 +313,37 @@ def test_faktura_podstawowa_bez_zmian_rodzaj_vat_i_bez_stanprzed():
     assert b"<RodzajFaktury>VAT</RodzajFaktury>" in xml
     assert b"StanPrzed" not in xml and b"PrzyczynaKorekty" not in xml
 
+def test_korekta_fv_dziedziczy_znaczniki_jst_gv_i_podmiot3():
+    """C025#4 (luka r10): korekta FV niesie JST, GV i oba Podmiot3 z korygowanej, bo dotyczy tej samej sprzedaży
+    i tego samego odbiorcy. Ręcznie: korekta 600,00 zł netto do 900,00 zł netto (+300,00 zł netto); znaczniki zostają."""
+    podmioty = (
+        PodmiotTrzeci(rola=8, nip="1234567890", nazwa="Szkoła Podstawowa Testowa"),
+        PodmiotTrzeci(rola=10, nip="9876543210", nazwa="Członek Grupy Testowej"),
+    )
+    korygowana = replace(
+        _fv("FV/2026/2", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+        jst=True,
+        gv=True,
+        podmiot3=podmioty,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_FV2,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2026, 10, 19),
+        termin_platnosci=date(2026, 10, 23),
+    )
+    dane = zbuduj("FK/2026/1")
+    assert (dane.jst, dane.gv) == (True, True)
+    assert dane.podmiot3 == podmioty
+    xml = etree.fromstring(buduj_fa3(dane))
+    assert xml.find(".//f:Podmiot2/f:JST", _NS).text == "1"
+    assert xml.find(".//f:Podmiot2/f:GV", _NS).text == "1"
+    assert len(xml.findall(".//f:Podmiot3", _NS)) == 2
+
+
 def test_model_stan_przed_tylko_w_korekcie():
     pozycja = _dane_korekty().pozycje[0]
     with pytest.raises(ValueError, match="wyłącznie"):
@@ -323,6 +356,7 @@ def test_model_stan_przed_tylko_w_korekcie():
 def test_korekta_faktury_sme_niesie_p_19c_z_numerem_ex_i_panstwem():
     # Ręcznie: faktura SME 5 000,00 zł netto, korekta obniża cenę do 4 500,00 zł (TypKorekty=2).
     korygowana = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=date(2027, 3, 10),
         data_sprzedazy=date(2027, 3, 10),
@@ -890,6 +924,45 @@ def wywolania(monkeypatch) -> list[dict]:
     monkeypatch.setattr(uslugi_faktury, "koryguj_i_zaksieguj", falszywa)
     return zapisane
 
+def test_cli_koryguj_drukuje_ostrzezenie_pliku_upo(tmp_path, monkeypatch, capsys):
+    """Korekta przyjęta w KSeF, a zapis UPO nie wyszedł: `faktury koryguj` ma wypisać to ostrzeżenie jak
+    `faktury wystaw`, a kod wyjścia zostaje 0, bo korekta jest w KSeF i zaksięgowana. Przed poprawką wydruk pomijał
+    pole `ostrzezenie_pliku_upo`. Kwoty nie dotyczą tego testu."""
+    from types import SimpleNamespace
+
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+
+    def sukces(cfg, conn, **kwargs):
+        wystawienie = SimpleNamespace(
+            faktura_id=1,
+            numer="FK/2026/1",
+            status="przyjeta",
+            nr_ksef="TEST-KSEF-0001",
+            sciezka_upo=None,
+            ostrzezenia_bialej_listy=[],
+            ostrzezenia_bezpieczenstwa=[],
+            ostrzezenia_vat_ue=[],
+            ostrzezenia_terminu=[],
+            ostrzezenie_pliku_upo="Brak miejsca na dysku.",
+        )
+        return WynikWystawieniaIZaksiegowania(
+            wystawienie=wystawienie,
+            dane=None,
+            sciezka_pdf=None,
+            kpir_wpis_id=None,
+            rejestr_vat_id=None,
+            eksport=[],
+            ostrzezenie_zapisu=None,
+        )
+
+    monkeypatch.setattr(uslugi_faktury, "koryguj_i_zaksieguj", sukces)
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 0
+    assert "  OSTRZEŻENIE (plik UPO, wystawienie zostaje): Brak miejsca na dysku." in capsys.readouterr().out
+
+
 def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys):
     from eliczydlo.__main__ import main
 
@@ -1250,6 +1323,8 @@ def test_cena_korekty_zaokraglona_do_8_miejsc_przechodzi_gdy_netto_zgadza_sie_do
     # Ręcznie: 3 szt. po 100,00 zł netto (300,00). Korekta do 200,00 zł netto: cena 200 / 3 = 66,66666667
     # (8 miejsc, zaokrąglenie połówkowe w górę), 3 × 66,66666667 = 200,00000001, po zaokrągleniu do grosza 200,00.
     korygowana = DaneFaktury(
+        jst=False,
+        gv=False,
         numer="FV/2026/3",
         data_wystawienia=date(2026, 10, 10),
         data_sprzedazy=date(2026, 10, 10),

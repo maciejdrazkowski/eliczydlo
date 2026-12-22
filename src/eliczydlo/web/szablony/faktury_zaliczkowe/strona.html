@@ -35,6 +35,18 @@
     {{ pole("pozycja_cena_netto", "Cena netto zamówienia", tryb="decimal") }}
     {{ pole("pozycja_stawka_vat", "Stawka VAT") }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="zalacznik_15" value="tak"> Towar albo usługa z załącznika nr 15 (powyżej 15 000 zł brutto obowiązkowa podzielona płatność)</label></p>
+    <p class="pole"><label for="jst">Jednostka podrzędna JST (wybierz tak albo nie; program nie zgaduje)</label>
+      <select id="jst" name="jst"><option value="">(wybierz)</option><option value="tak">tak (faktura dla jednostki JST)</option><option value="nie">nie</option></select></p>
+    <p class="pole"><label for="jst_nip">NIP jednostki JST (przy tak; Podmiot3, rola 8)</label>
+      <input type="text" id="jst_nip" name="jst_nip" inputmode="numeric"></p>
+    <p class="pole"><label for="jst_nazwa">Nazwa jednostki JST (przy tak)</label>
+      <input type="text" id="jst_nazwa" name="jst_nazwa"></p>
+    <p class="pole"><label for="gv">Faktura dotyczy członka grupy VAT (wybierz tak albo nie; program nie zgaduje)</label>
+      <select id="gv" name="gv"><option value="">(wybierz)</option><option value="tak">tak (faktura dla członka grupy VAT)</option><option value="nie">nie</option></select></p>
+    <p class="pole"><label for="gv_nip">NIP członka grupy VAT (przy tak; Podmiot3, rola 10)</label>
+      <input type="text" id="gv_nip" name="gv_nip" inputmode="numeric"></p>
+    <p class="pole"><label for="gv_nazwa">Nazwa członka grupy VAT (przy tak)</label>
+      <input type="text" id="gv_nazwa" name="gv_nazwa"></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_budowlana" value="tak"> Usługa budowlana lub budowlano-montażowa</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_art19a_5pkt4" value="tak"> Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_okresowa" value="tak"> Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży (koniec okresu)</label></p>

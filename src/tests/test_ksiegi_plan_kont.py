@@ -203,3 +203,25 @@ def test_znacznik_nieznanego_konta_odmawia(zasiany: sqlite3.Connection):
     with pytest.raises(KsiegiError) as exc:
         plan_kont.ustaw_znacznik_jpk_kr(zasiany, numer="999", znacznik="Cokolwiek")
     assert exc.value.kod == "ksiegi.konto_nieznane"
+
+
+def test_zapis_na_koncie_zamknietym_odmawia_w_ksiegowaniu(zasiany: sqlite3.Connection):
+    """R108#4: konto 100 zamknięte 30.06.2027. Zapis z 1.07.2027 odmawia w `dziennik.zaksieguj` (droga
+    księgowania, nie sama czynność planu) i nie zostawia ani dekretu, ani zapisu."""
+    model.otworz_okres(zasiany, nazwa="2027", data_od=_START, data_do=date(2027, 12, 31))
+    osoba.ustal(zasiany, nazwa="Anna Testowa", od=_START)
+    plan_kont.zamknij_konto(zasiany, numer="100", obowiazuje_do=date(2027, 6, 30))
+    with pytest.raises(KsiegiError) as exc:
+        dziennik.zaksieguj(
+            zasiany,
+            data_operacji=date(2027, 7, 1),
+            data_zaksiegowania=date(2027, 7, 1),
+            opis="wpłata po zamknięciu konta",
+            pozycje=[
+                dziennik.PozycjaDekretu("100", "Wn", Decimal("100.00")),
+                dziennik.PozycjaDekretu("700", "Ma", Decimal("100.00")),
+            ],
+        )
+    assert exc.value.kod == "ksiegi.konto_zamkniete"
+    assert zasiany.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert zasiany.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0

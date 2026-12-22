@@ -55,6 +55,8 @@ def _formularz_zal(csrf: str, **zmiany: str) -> dict[str, str]:
         "miejsce": "Warszawa",
         "data_wystawienia": "2026-08-25",
         "tryb_vat": "vat",
+        "jst": "nie",
+        "gv": "nie",
         "pozycja_nazwa": "Projekt",
         "pozycja_ilosc": "1",
         "pozycja_jm": "szt",
@@ -289,15 +291,20 @@ def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, ustawienia, forma_prawna):
+def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
     """ROZ z pustym polem terminu (opcjonalnym poza spółką) zleca zadanie, a nie odmawia napisem
-    „ma mieć typ str, a ma ''”. Pusty termin nie trafia do zadania, więc adapter czyta go jako brak."""
+    „ma mieć typ str, a ma ''”. Pusty termin nie trafia do zadania, więc adapter czyta go jako brak.
+    Zaliczka jest prawdziwa: numer nieistniejącej odmawia przed kolejką (`844e04dbf`)."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(
         csrf_sesji,
         rodzaj="ROZ",
         potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
-        zaliczki="ZAL/2026/1",
+        zaliczki=numer,
         termin="",
     )
 
@@ -307,8 +314,27 @@ def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, u
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(r, s) for r, s, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
     parametry = json.loads(zadania[0][2])
-    assert parametry["rodzaj"] == "ROZ" and parametry["zaliczki"] == "ZAL/2026/1"
+    assert parametry["rodzaj"] == "ROZ" and parametry["zaliczki"] == numer
     assert "termin" not in parametry
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_brak_odpowiedzi_na_jst_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """C025#4: pusty wybór JST nie dostaje wartości z góry. Zadanie niesie pusty znacznik, worker odmawia
+    przed rezerwacją numeru, więc zero faktur i zadanie w stanie `blad`."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", jst="")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadanie[0])["pola"]["jst"] == ""
+    zadanie_bledu = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie_bledu is not None and zadanie_bledu.stan == "blad", zadanie_bledu
+    assert "JST" in zadanie_bledu.wynik["blad"], zadanie_bledu.wynik
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
@@ -342,7 +368,10 @@ def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_
 
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca_nip: str = NIP) -> int:
     """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
-    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    # Domyślny rachunek jest tylko jeden (unikalny indeks `uq_rachunek_bankowy_domyslny`), więc drugie wywołanie
+    # w tej samej bazie go nie wstawia.
+    if baza_ksiegowa.execute("SELECT 1 FROM rachunek_bankowy WHERE domyslny = 1").fetchone() is None:
+        wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
     if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
         kpir_model.zapisz_remanent_poczatkowy(
             baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
@@ -350,6 +379,7 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca
 
     def dane(numer: str) -> DaneFaktury:
         return DaneFaktury(
+            jst=False, gv=False,
             numer=numer,
             data_wystawienia=date(2026, 8, 25),
             data_sprzedazy=date(2026, 8, 25),
@@ -604,6 +634,45 @@ def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(
 
     assert "nie pokryła całości" in odp.text, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+
+@pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
+def test_odmowa_zestawu_zwalnia_token_i_ten_sam_zestaw_pod_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Zaliczka w statusie roboczym odmawia przed zapisem, więc token zostaje zwolniony. Przyczynę usuwa się w bazie
+    # między wysyłkami (status wraca do pierwotnego), a ten sam zestaw pod tym samym tokenem ma zapisać przychód
+    # dwa razy po 500,00 zł netto, a nie oddać zapamiętaną odmowę.
+    pierwsza = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    druga = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    status_drugiej = baza_ksiegowa.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (druga,)).fetchone()[0]
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET status = 'robocza' WHERE id = ?", (druga,))
+    baza_ksiegowa.commit()
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "zaliczka": [str(pierwsza), str(druga)],
+        "data_wykonania": "2026-09-10",
+    }
+
+    odmowa = klient.post("/faktury-zaliczkowe/wykonanie", data=dane)
+
+    assert "tylko dla zaliczki wysłanej do KSeF" in odmowa.text, odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET status = ? WHERE id = ?", (status_drugiej, druga))
+    baza_ksiegowa.commit()
+
+    poprawiona = klient.post("/faktury-zaliczkowe/wykonanie", data=dane)
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "1000.00 zł netto" in poprawiona.text, poprawiona.text
+    wpisy = (
+        "SELECT zrodlo_id, miesiac, kol11_razem_przychod FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY zrodlo_id"
+    )
+    assert wiersze(ustawienia, wpisy) == [(pierwsza, "2026-09", "500.00"), (druga, "2026-09", "500.00")]
 
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")

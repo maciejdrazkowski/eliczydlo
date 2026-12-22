@@ -37,6 +37,12 @@ _KOLUMNY_KOSZTU = set(kolumny.KOLUMNY_KOSZTU)
 #: Korekta zakupu ma koszt w miesiącu otrzymania, a nie zakupu (art. 22 ust. 7c).
 RODZAJE_KOREKTY_ZAKUPU = frozenset({"KOR", "KOR_ZAL", "KOR_ROZ"})
 
+#: Przyczyna korekty zakupu z KSeF, którą wybiera człowiek (art. 22 ust. 7c ustawy o PIT).
+#: `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka, koszt wraca do miesiąca, w którym
+#: poniesiono koszt pierwotny. `pozostale`: korekta wchodzi w miesiącu otrzymania. Program nie
+#: wybiera żadnej z nich sam.
+PRZYCZYNY_KOREKTY_ZAKUPU = ("blad_rachunkowy", "pozostale")
+
 #: Sprzedawca syntetycznej faktury testowej trwale obecnej na
 # api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
 #: trafić do KPIR — odfiltruj ją jawnie i przetestuj, że jest
@@ -574,6 +580,9 @@ class WynikKsiegowaniaFaktury:
     #: Przychód z nadwyżki korekty kosztu ponad koszty miesiąca (art. 22 ust. 7d
     #: ustawy o PIT). Zero poza korektą zmniejszającą koszt.
     przychod_w_kpir: Decimal = Decimal("0")
+    #: Miesiąc kosztu pierwotnego (zamknięty) i kwota zmiany kosztu, której program w nim nie zapisał. `None`, gdy
+    #: korekta nie dotyczy zamkniętego miesiąca. Kwota ujemna to zmniejszenie kosztu.
+    poprawa_pierwotnego: tuple[str, Decimal] | None = None
 
 
 def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
@@ -583,7 +592,15 @@ def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
 def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
     """Opis wpisu KPiR mieści się w `MAKS_OPIS_KPIR` znakach: skracana jest
     tylko nazwa kontrahenta. Prefiks i ogon (dopisek o progu, przeliczenie
-    kursu) zostają w całości."""
+    kursu) zostają w całości, więc gdy one same nie mieszczą się w limicie,
+    odmowa przed zapisem zamiast opisu za długiego dla pliku JPK."""
+    if len(prefiks) + len(ogon) > MAKS_OPIS_KPIR:
+        raise KpirError(
+            f"Opis wpisu KPiR bez nazwy sprzedawcy ma {len(prefiks) + len(ogon)} znaków, a limit pola to "
+            f"{MAKS_OPIS_KPIR}. Dopiski (kurs, VAT, próg, reprezentacja, korekta) program zostawia w całości, "
+            "więc wpis nie zostaje zaksięgowany.",
+            kod="kpir.opis_za_dlugi",
+        )
     wolne = MAKS_OPIS_KPIR - len(prefiks) - len(ogon)
     if len(nazwa) > wolne:
         # Przy `wolne <= 0` nawet samo „…” nie mieści się w limicie: nazwa znika w całości.
@@ -601,6 +618,8 @@ def zaksieguj_fakture_zakupu(
     vat_nieodliczony: Decimal = Decimal("0"),
     ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
     opis_poza_ksef: str = "Import usług — ",
+    korekta_bledu: bool = False,
+    miesiac_pierwotny_zamkniety: str | None = None,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -624,6 +643,15 @@ def zaksieguj_fakture_zakupu(
     ustawy o PIT). Miesiąc otrzymania liczy warstwa usług, bo to podatkowy moment
     z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
     ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
+
+    `korekta_bledu`: korekta z błędu rachunkowego albo oczywistej omyłki wchodzi w miesiącu,
+    w którym poniesiono koszt pierwotny, a nie w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT
+    tej korekty nie obejmuje). Wołający podaje ten miesiąc i sprawdza go wobec faktury pierwotnej.
+    Opis wpisu mówi, że to korekta błędu. Przy zwykłej fakturze flaga odmawia.
+
+    `miesiac_pierwotny_zamkniety`: miesiąc kosztu pierwotnego, gdy jest zamknięty. Wtedy wpis idzie w `miesiac`
+    (miesiąc otrzymania) z kosztem zero, a zmiana kosztu wraca w `poprawa_pierwotnego`, bo program nie zmienia
+    zamkniętego miesiąca. Bez `korekta_bledu` flaga odmawia.
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
     wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
@@ -656,6 +684,8 @@ def zaksieguj_fakture_zakupu(
     # razem z netto), ale środek z korektą nie ma wartości początkowej do policzenia.
     if srodek_trwaly and vat_nieodliczony < 0:
         raise ValueError(f"VAT nieodliczony nie może być ujemny: {vat_nieodliczony}")
+    if miesiac_pierwotny_zamkniety is not None and not korekta_bledu:
+        raise ValueError("miesiac_pierwotny_zamkniety dotyczy tylko korekty z błędu rachunkowego")
 
     # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
     # miesiąca czytają stan bazy — poza transakcją dwa równoległe wywołania
@@ -688,6 +718,8 @@ def zaksieguj_fakture_zakupu(
             return None
 
         korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
+        if korekta_bledu and not korekta:
+            raise ValueError("korekta_bledu dotyczy tylko korekty zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ)")
         # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
         wymagaj_format_miesiaca(miesiac)
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
@@ -765,8 +797,16 @@ def zaksieguj_fakture_zakupu(
                     kod="kpir.ograniczenie_korekta_nieobslugiwana",
                 )
             kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
+        # Korekta błędu przy zamkniętym miesiącu kosztu pierwotnego: program tego miesiąca nie zmienia, więc wpis
+        # w miesiącu otrzymania ma koszt zero, a zmiana kosztu wraca w wyniku (`poprawa_pierwotnego`).
+        poprawa_pierwotnego: tuple[str, Decimal] | None = None
+        if miesiac_pierwotny_zamkniety is not None:
+            poprawa_pierwotnego = (miesiac_pierwotny_zamkniety, kwota_kosztu)
+            kwota_kosztu = zero
         przychod_z_korekty = zero
-        if korekta and kwota_kosztu < zero:
+        # Przychód z ust. 7d dotyczy korekty z ust. 7c. Błąd rachunkowy wraca do miesiąca pierwotnego i zostaje
+        # w pełnej kwocie, bez przychodu.
+        if korekta and not korekta_bledu and kwota_kosztu < zero:
             # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,
             # idzie do przychodu (art. 22 ust. 7d ustawy o PIT).
             koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
@@ -792,8 +832,20 @@ def zaksieguj_fakture_zakupu(
             else ""
         )
         ogon_korekty = ""
-        if korekta:
-            ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+        if korekta and poprawa_pierwotnego is not None:
+            # Wpis stoi w miesiącu otrzymania, więc opis nie mówi, że korekta jest w miesiącu kosztu pierwotnego.
+            # Zostaje jeden krótki ogon: miesiąc i kwota do poprawy w PIT. Pełne zdanie idzie w wyniku dla użytkownika.
+            ogon_korekty = (
+                f", korekta błędu, zmiana kosztu {formatuj_kwote(poprawa_pierwotnego[1])} zł "
+                f"do poprawy w PIT za {poprawa_pierwotnego[0]}"
+            )
+        elif korekta:
+            ogon_korekty = (
+                ", korekta z błędu rachunkowego lub oczywistej omyłki w miesiącu kosztu pierwotnego "
+                "(art. 22 ust. 7c ustawy o PIT wyłącza błąd z zasady miesiąca otrzymania)"
+                if korekta_bledu
+                else ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+            )
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
@@ -887,6 +939,7 @@ def zaksieguj_fakture_zakupu(
         wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
         wartosc_powyzej_progu=wartosc_powyzej_progu,
         przychod_w_kpir=przychod_z_korekty,
+        poprawa_pierwotnego=poprawa_pierwotnego,
     )
 
 
@@ -1142,6 +1195,112 @@ def zaksieguj_korekte_kosztu_vat(
             },
         )
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
+
+
+def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zdarzenia: date) -> int:
+    """Storno kosztu wycofanego zakupu (np. dostawa z art. 17). Wpis idzie w miesiącu `data_zdarzenia`,
+    a pierwotny wpis zostaje w księdze. Wpis storna ma `zrodlo_typ = 'dowod_wewnetrzny'` i wskazuje fakturę
+    zakupu w `storno_faktury_zakupu_id`, więc nie wygląda na księgowanie zakupu.
+
+    Kwota storna to koszt pierwotnego wpisu. Zmniejsza koszty miesiąca `data_zdarzenia` najwyżej do ich
+    wysokości; nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Przykład: zakup
+    10 000 zł w marcu i storno w maju bez kosztów w maju daje kol. 10 = 10 000 zł. Kol. 4 i 5 biorą się
+    z pierwotnego wpisu. Zwraca id wpisu storna.
+
+    Odmowy: `KpirError` (brak wpisu zakupu, zamknięty miesiąc, brak remanentu, koszt w kilku kolumnach,
+    drugie storno tej samej faktury)."""
+    miesiac = data_zdarzenia.strftime("%Y-%m")
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        pierwotny = conn.execute(
+            "SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if pierwotny is None:
+            raise KpirError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma wpisu w KPiR, więc nie ma czego stornować.",
+                kod="kpir.brak_wpisu_zakupu",
+            )
+        rok = data_zdarzenia.year
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        zero = Decimal("0")
+        # Koszt zakupu leży w jednej kolumnie kosztu, tak jak zapisał go `zaksieguj_fakture_zakupu`.
+        kolumny_kosztu = (
+            "kol12_zakup_towarow", "kol13_koszty_uboczne_zakupu", "kol14_wynagrodzenia", "kol15_pozostale_wydatki",
+        )
+        niezerowe = [k for k in kolumny_kosztu if _dec(pierwotny[k]) != zero]
+        if len(niezerowe) > 1:
+            raise KpirError(
+                f"Wpis zakupu id={pierwotny['id']} ma koszt w kilku kolumnach KPiR, a storno rozdziela kwotę "
+                "tylko w jednej. Program tego nie zgaduje.",
+                kod="kpir.storno_wiele_kolumn",
+            )
+        juz_stornowany = conn.execute(
+            "SELECT id FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if juz_stornowany is not None:
+            raise KpirError(
+                f"Koszt faktury zakupu id={faktura_zakupu_id} jest już stornowany w KPiR (wpis id={juz_stornowany[0]}).",
+                kod="kpir.storno_juz_zaksiegowane",
+            )
+        koszt = sum((_dec(pierwotny[k]) for k in kolumny_kosztu), zero)
+        # Art. 22 ust. 7c i 7d: storno zmniejsza koszty miesiąca najwyżej do ich wysokości, nadwyżka to przychód.
+        koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+        redukcja = min(koszt, koszty_miesiaca)
+        przychod = koszt - redukcja
+        kol12 = zero - redukcja if "kol12_zakup_towarow" in niezerowe else zero
+        kol13 = zero - redukcja if "kol13_koszty_uboczne_zakupu" in niezerowe else zero
+        kol14 = zero - redukcja if "kol14_wynagrodzenia" in niezerowe else zero
+        kol15 = zero - redukcja if "kol15_pozostale_wydatki" in niezerowe else zero
+        kol16 = kol14 + kol15
+        kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+        kolumny.waliduj_razem_przychod(zero, przychod, przychod)
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id, storno_faktury_zakupu_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny', NULL, ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                pierwotny["kol4_nr_dowodu"],
+                pierwotny["kol5_id_podatkowy_kraj"],
+                f"Storno wpisu {pierwotny['id']}: dostawa wycofana",
+                _fmt(zero),
+                _fmt(przychod),
+                _fmt(przychod),
+                _fmt(kol12),
+                _fmt(kol13),
+                _fmt(kol14),
+                _fmt(kol15),
+                _fmt(kol16),
+                _fmt(zero),
+                faktura_zakupu_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="storno_zakupu_kpir",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={
+                "storno_wpisu_id": pierwotny["id"],
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "redukcja_kosztu": _fmt(redukcja),
+                "przychod_z_storna": _fmt(przychod),
+            },
+        )
+    return wpis_id
 
 
 def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
@@ -1467,6 +1626,36 @@ def zaksieguj_roznice_kursowa(
         zrodlo_id=None,
         operacja="ksiegowanie_roznicy_kursowej_kpir",
         dane_dziennika={"kol10": _fmt(kol10), "kol15": _fmt(kol15)},
+    )
+
+
+def zaksieguj_storno_roznicy_kursowej(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol10: Decimal,
+    koszt: Decimal,
+) -> int:
+    """Storno różnicy kursowej wycofanej dostawy. `kol10` (ze znakiem) stornuje przychód wpisu jak dotąd. `koszt` to
+    dodatnia kosztowa część różnicy, którą storno zdejmuje z kol. 15. Zmniejszenie kosztów miesiąca liczy się razem
+    z późniejszym stornem zakupu i nie schodzi poniżej zera: najwyżej do wysokości kosztów miesiąca, a nadwyżka idzie
+    do kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Przykład: koszty miesiąca 0, storno różnicy 15 zł: kol. 15 = 0,
+    kol. 10 = 15 zł. Zwraca id wpisu storna."""
+    zero = Decimal("0")
+    redukcja = min(koszt, max(suma_kosztow_do_dochodu(conn, miesiac), zero))
+    return zaksieguj_roznice_kursowa(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol10=kol10 + (koszt - redukcja),
+        kol15=zero - redukcja,
     )
 
 

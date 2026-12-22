@@ -712,3 +712,94 @@ def test_zlecenie_dla_innego_podmiotu_odmawia_zamiast_trafic_w_baze(lacze_bez_wa
         lacze.pobierz_kopie(obcy)
     assert blad.value.kod == KOD_PODMIOT
 
+
+
+# --- zapis z plikiem z laptopa ------------------------------------------------
+
+_WGRANIE_PLIKU = "zapisz_testowy_z_bajtami"
+_ZAPIS_Z_PLIKIEM = "zapis_testowy_z_plikiem"
+_WGRANIA: list[tuple[str, bytes]] = []
+_ZAPISY_Z_PLIKIEM: list[str] = []
+
+
+def zapisz_testowy_z_bajtami(cfg: Any, conn: Any, rok: int, nazwa: str, zawartosc: bytes, *, kontekst: Any) -> str:
+    """Zastępca wgrania: serwer zapisuje bajty i oddaje swoją ścieżkę. Zapis w dzienniku zmienia znacznik kopii."""
+    _WGRANIA.append((nazwa, zawartosc))
+    return f"biezace/{rok}/{nazwa}"
+
+
+def zapis_testowy_z_plikiem(cfg: Any, conn: Any, sciezka: str, *, kontekst: Any) -> str:
+    """Właściwy zapis: dostaje ścieżkę, którą zwrócił wgrany plik."""
+    _ZAPISY_Z_PLIKIEM.append(sciezka)
+    return "zapisano"
+
+
+@pytest.fixture
+def zapis_z_plikiem(monkeypatch):
+    _WGRANIA.clear()
+    _ZAPISY_Z_PLIKIEM.clear()
+    monkeypatch.setattr(klienci_polecenia, _WGRANIE_PLIKU, zapisz_testowy_z_bajtami)
+    monkeypatch.setattr(klienci_polecenia, _ZAPIS_Z_PLIKIEM, zapis_testowy_z_plikiem)
+    opisy = {
+        **zdalne.ZAPISY,
+        _ZAPIS_Z_PLIKIEM: zdalne.OpisZapisu(
+            pliki=(zdalne.ArgumentPlikowy("sciezka", zdalne.BAJTY_PRZEZ_ZAPIS, _WGRANIE_PLIKU),)
+        ),
+        _WGRANIE_PLIKU: zdalne.OpisZapisu(),
+    }
+    monkeypatch.setattr(zdalne, "ZAPISY", opisy)
+    return opisy
+
+
+def test_zapis_z_plikiem_idzie_ze_znacznikiem_kopii_pobranej_po_wgraniu(stanowisko, zapis_z_plikiem, tmp_path):
+    """Wgranie zmienia bazę serwera, więc właściwy zapis dostaje znacznik kopii z chwili PO wgraniu. Ze znacznikiem
+    sprzed wgrania serwer odmawiałby jako „Kopia nieaktualna”, a plik leżałby już na serwerze."""
+    watek = stanowisko.uruchom()
+    plik = tmp_path / "wyciag.xml"
+    plik.write_bytes(b"<Faktura/>")
+
+    rodzaj, wynik = stanowisko.zlec(watek, zapis_testowy_z_plikiem, modul_watku_zdalnego.PlikZLaptopa(plik, ROK))
+
+    assert rodzaj == "wynik", wynik
+    assert wynik == "zapisano"
+    assert _WGRANIA == [("wyciag.xml", b"<Faktura/>")]
+    assert _ZAPISY_Z_PLIKIEM == [f"biezace/{ROK}/wyciag.xml"]
+
+
+def test_brak_odswiezenia_kopii_po_wgraniu_to_odmowa_bez_zapisu(stanowisko, zapis_z_plikiem, monkeypatch, tmp_path):
+    """Gdy kopii po wgraniu nie da się pobrać, właściwy zapis nie idzie na starym znaczniku: okno mówi to wprost."""
+    watek = stanowisko.uruchom()
+    plik = tmp_path / "wyciag.xml"
+    plik.write_bytes(b"<Faktura/>")
+
+    def bez_kopii(self):
+        raise OSError("test: kopii nie da się pobrać")
+
+    monkeypatch.setattr(modul_watku_zdalnego.WatekZdalny, "_przeladuj_kopie", bez_kopii)
+    rodzaj, blad = stanowisko.zlec(watek, zapis_testowy_z_plikiem, modul_watku_zdalnego.PlikZLaptopa(plik, ROK))
+
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
+    assert blad.kod == "okno.kopia_po_wgraniu"
+    assert _WGRANIA == [("wyciag.xml", b"<Faktura/>")]
+    assert _ZAPISY_Z_PLIKIEM == []
+
+
+def test_znacznik_kopii_nie_zeruje_sie_podczas_pobierania_nowej(stanowisko, monkeypatch):
+    """Znacznik trzymany osobno: w trakcie pobierania nowej kopii zlecenie zapisu nadal zna wersję, na której
+    ekran pracuje, a nie dostaje pustego znacznika (wcześniej znacznik był czytany z kopii, która w tym czasie znika)."""
+    watek = stanowisko.uruchom()
+    przed = watek._wersja_kopii_zlecenia()
+    widziane: list[str | None] = []
+    oryginalne = watek._lacze.pobierz_kopie
+
+    def pobierz_kopie(podmiot, *args, **kwargs):
+        widziane.append(watek._wersja_kopii_zlecenia())
+        return oryginalne(podmiot, *args, **kwargs)
+
+    monkeypatch.setattr(watek._lacze, "pobierz_kopie", pobierz_kopie)
+    odswiezenia = stanowisko.zapis.odswiezenia
+    watek.odswiez_kopie()
+    stanowisko.qtbot.waitUntil(lambda: stanowisko.zapis.odswiezenia > odswiezenia, timeout=60000)
+
+    assert przed is not None
+    assert widziane == [przed]

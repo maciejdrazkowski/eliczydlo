@@ -580,7 +580,8 @@ def test_przekazanie_z_literowka_w_roku_odmowa(jdg, rejestr_2027):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _przekaz(cfg, conn, grudzien, "2036-01-15")
     assert blad.value.kod == "place.ppk"
-    assert conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone() == (None,)
+    wiersz = conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()
+    assert tuple(wiersz) == (None,)
 
 
 def test_wydruk_pokazuje_nature_i_wlacza_ja_do_sumy(jdg, rejestr_2027):
