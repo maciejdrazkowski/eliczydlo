@@ -61,7 +61,8 @@ def test_ekran_pokazuje_profil_brak_kursu_i_limit(klient, konto, csrf_sesji, ust
     strona = klient.get(ADRES)
     assert strona.status_code == 200
     assert NUMER_EX in strona.text
-    assert "CZ, DE" in strona.text
+    assert "CZ: zwolnienie bez końca" in strona.text
+    assert "DE: zwolnienie bez końca" in strona.text
     assert "Brak kursu euro EBC na ten rok" in strona.text
     # Limit obrotu UE z rejestru reguł: 100 000 euro (art. 113a ust. 1 pkt 1), z separatorem jak na stronie.
     assert "100\u202f000,00 euro" in strona.text
