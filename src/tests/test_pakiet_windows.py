@@ -365,3 +365,27 @@ def test_test_instalatora_sprawdza_licencje_w_katalogu_programu() -> None:
         "'shiboken6'",
     ):
         assert fragment in ps1
+
+
+def test_wydanie_czeka_na_zielony_tests_yml_dla_tego_commita() -> None:
+    """Brak: tag nie uruchamia `tests.yml` (biegnie na push do main), a zadanie
+    `wydanie` szło po samym teście instalatora, więc czerwony albo anulowany bieg
+    testów mogł trafić do wydania `latest`.
+
+    MUTACJA-DOWOD: usunięcie bramki z zadania `wydanie` czerwieni ten test."""
+    wydanie = WORKFLOW.split("\n  wydanie:\n", 1)[1]
+    assert "actions: read" in wydanie.split("    steps:", 1)[0]
+    assert wydanie.index("tests.yml/runs?head_sha=$GITHUB_SHA") < wydanie.index(
+        "- name: Pobranie repozytorium"
+    )
+
+
+def test_instalacja_na_wierzch_czysci_internal_z_migracjami() -> None:
+    """Brak sekcji [InstallDelete]: instalacja na wierzch zostawia w {app}\\_internal
+    migracje SQL poprzedniej albo nowszej wersji, a starszy program uznaje wtedy
+    bazę za znaną i zapisuje do schematu, którego nie rozumie.
+
+    MUTACJA-DOWOD: usunięcie sekcji [InstallDelete] czerwieni ten test."""
+    assert "[InstallDelete]" in SKRYPT_ISS, "instalator.iss nie ma sekcji [InstallDelete]"
+    tresc = SKRYPT_ISS.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
+    assert 'Type: filesandordirs; Name: "{app}\\_internal"' in tresc

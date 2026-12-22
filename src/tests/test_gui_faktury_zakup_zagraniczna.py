@@ -78,6 +78,7 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
     dialog._dostawca.setText("Dostawca Alfa Ireland, Limited")
     dialog._kraj.setText("IE")
     dialog._nr_vat.setText("IE1234567FA")
+    dialog._adres.setText("Testowa 1, Dublin")
     dialog._data_wystawienia.setDate(QDate(2026, 9, 8))
     dialog._data_zaplaty.setDate(QDate(2026, 9, 8))
     dialog._data_wykonania.setDate(QDate(2026, 9, 8))

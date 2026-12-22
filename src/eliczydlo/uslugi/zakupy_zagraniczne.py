@@ -622,6 +622,30 @@ def _dodaj_towar_art17(
     )
 
 
+def uzupelnij_adres_dostawcy(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str
+) -> None:
+    """Zapisuje adres dostawcy (K_5B w JPK_PKPiR) fakturze spoza KSeF, która go nie ma.
+
+    Program nie zgaduje adresu: JPK_PKPiR odmawia wiersza bez niego i wskazuje tę funkcję. Faktura z KSeF
+    nie jest tu celem, bo jej adres kontrahenta nie wpisuje się ręcznie. Odmowy: `rejestr_vat.zakup_poza_ksef`."""
+    adres_n = (adres or "").strip()
+    if not adres_n:
+        raise NieprawidloweDaneError(
+            "Podaj adres dostawcy: ulicę, kod i miejscowość (K_5B).", kod="rejestr_vat.zakup_poza_ksef"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute("SELECT zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_id}.", kod="rejestr_vat.zakup_poza_ksef")
+        if wiersz[0] != "poza_ksef":
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_id} pochodzi z KSeF, a adres takiej faktury nie wpisuje się ręcznie.",
+                kod="rejestr_vat.zakup_poza_ksef",
+            )
+        conn.execute("UPDATE faktura_zakupu SET sprzedawca_adres = ? WHERE id = ?", (adres_n, faktura_id))
+
+
 def dodaj_i_zaksieguj_zakup_zagraniczny(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -631,7 +655,6 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     nazwa_dostawcy: str,
     kraj_dostawcy: str,
     nr_vat_dostawcy: str,
-    adres_dostawcy: str | None = None,
     data_wystawienia: str,
     data_wykonania: str,
     data_zaplaty: str,
@@ -651,6 +674,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    adres_dostawcy: str | None = None,
     potwierdzam_art_28b: bool = False,
 ) -> WynikZakupuZagranicznego:
     """Dodaje fakturę zakupu spoza KSeF i księguje ją (KPiR + rejestr VAT).
@@ -686,11 +710,12 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `KpirError` (kody `kpir.miesiac_zamkniety`, `kpir.remanent_wymagany`),
     `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
     wymagaj_ksiege_podatkowej(cfg)
-    # JPK_PKPiR (K_6A, K_7) bierze nazwę i adres kontrahenta zagranicznego z faktury zakupu.
-    # Adresu nie zgaduje się z numeru VAT, więc brak adresu to odmowa przed zapisem.
+    # JPK_PKPiR (K_5A, K_5B) bierze nazwę i adres kontrahenta zagranicznego z faktury zakupu.
+    # Adresu nie zgaduje się z numeru VAT, więc brak adresu to odmowa przed zapisem. Faktury
+    # zapisane bez adresu uzupełnia `uzupelnij_adres_dostawcy`.
     if kraj_dostawcy.strip().upper() != "PL" and not (adres_dostawcy or "").strip():
         raise NieprawidloweDaneError(
-            f"Dostawca z kraju {kraj_dostawcy.strip().upper()!r} wymaga adresu (K_7 w JPK_PKPiR). "
+            f"Dostawca z kraju {kraj_dostawcy.strip().upper()!r} wymaga adresu (K_5B w JPK_PKPiR). "
             "Podaj adres dostawcy, np. `--adres-dostawcy`.",
             kod="zakup_zagraniczny.brak_adresu_dostawcy",
         )

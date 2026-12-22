@@ -56,6 +56,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -278,6 +279,7 @@ def dane_z_fa3(
     usluga_budowlana: bool,
     rachunek_iban: str | None = None,
     rachunek_bank: str | None = None,
+    faktura_do_paragonu: bool = False,
     rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = (),
     oss_wierszy: Sequence[OssPozycja | None] | None = None,
 ) -> DaneFaktury:
@@ -386,6 +388,7 @@ def dane_z_fa3(
         rachunek_bank=rachunek_bank,
         korekta=_korekta_z_fa(fa),
         zaliczka=_zaliczka_z_fa(fa),
+        faktura_do_paragonu=faktura_do_paragonu,
         rozliczone_zaliczki=rozliczone_zaliczki,
         nabywca_rozlicza_podatek=nabywca_rozlicza,
         vat_ue_posrednik=vat_ue_posrednik,
@@ -420,26 +423,54 @@ def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> Zalic
     return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
 
 
-def _zaliczki_rozliczone(conn: sqlite3.Connection, faktura_id: int) -> tuple[ZaliczkaRozliczana, ...]:
-    """Zaliczki, które rozlicza faktura `faktura_id` (ROZ, KOR_ROZ), w stanie z
-    `zaliczka_do_rozliczenia`. Pusta krotka dla pozostałych faktur."""
-    return tuple(
-        zaliczka_do_rozliczenia(conn, wiersz[0])
-        for wiersz in conn.execute(
-            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
-            (faktura_id,),
-        ).fetchall()
-    )
+def _zaliczki_rozliczone(
+    conn: sqlite3.Connection, faktura_id: int, root: etree._Element
+) -> tuple[ZaliczkaRozliczana, ...]:
+    """Zaliczki, które rozlicza faktura `faktura_id` (ROZ, KOR_ROZ). Identyfikację każdej
+    zaliczki (`NrKSeFFaZaliczkowej` albo `NrKSeFZN` z `NrFaZaliczkowej`) bierze z jej
+    `FakturaZaliczkowa` w XML tej faktury, bo tak została wystawiona: zaliczka mogła dostać
+    numer KSeF już po wystawieniu ROZ, a odtworzenie z bazy dałoby inny dokument. Z bazy idą
+    tylko kwoty (`zaliczka_do_rozliczenia`). Pusta krotka dla pozostałych faktur.
+
+    Pary wiążą się po kolejności wstawienia (`rowid`): `faktury.wystaw` zapisuje zaliczki
+    w kolejności, w jakiej składa z nich `FakturaZaliczkowa`. Rozjazd liczby albo numeru
+    to odmowa, nie zgadywanie."""
+    wiersze = conn.execute(
+        "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
+        (faktura_id,),
+    ).fetchall()
+    elementy = root.findall("f:Fa/f:FakturaZaliczkowa", _NS)
+    if len(wiersze) != len(elementy):
+        raise ValueError(
+            f"Faktura #{faktura_id} rozlicza {len(wiersze)} zaliczek w bazie, a XML niesie "
+            f"{len(elementy)} FakturaZaliczkowa. Nie wiadomo, która zaliczka to która."
+        )
+    wynik: list[ZaliczkaRozliczana] = []
+    for wiersz, element in zip(wiersze, elementy):
+        bazowa = zaliczka_do_rozliczenia(conn, wiersz[0])
+        nr_ksef = _tekst_opcjonalny(element, "f:NrKSeFFaZaliczkowej")
+        if nr_ksef is None:
+            if _tekst(element, "f:NrKSeFZN") != "1":
+                raise ValueError(
+                    f"FakturaZaliczkowa faktury #{faktura_id} nie niesie ani NrKSeFFaZaliczkowej, ani NrKSeFZN=1."
+                )
+            numer = _tekst(element, "f:NrFaZaliczkowej")
+            if numer != bazowa.numer:
+                raise ValueError(
+                    f"XML faktury #{faktura_id} rozlicza zaliczkę {numer}, a w rozliczeniu jest {bazowa.numer}."
+                )
+        wynik.append(replace(bazowa, nr_ksef=nr_ksef))
+    return tuple(wynik)
 
 
 def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     """Odtwarza `DaneFaktury` faktury `faktura_id`, czytając jej XML z
     `faktura_sprzedazy.sciezka_xml` i uzupełniając to, czego XML nie
     niesie (`zalacznik_15` per pozycja — migracja 0011, `usluga_budowlana`
-    — migracja 0017) z bazy."""
+    — migracja 0017, znacznik FP `faktura_do_paragonu` — migracja 0141) z bazy."""
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
-        "SELECT sciezka_xml, usluga_budowlana, rachunek_bankowy_iban, "
+        "SELECT sciezka_xml, usluga_budowlana, faktura_do_paragonu, rachunek_bankowy_iban, "
         "rachunek_bankowy_bank FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
@@ -468,9 +499,6 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         for w in wiersze_pozycji
     )
 
-    # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): z tabeli, w stanie po korekcie
-    # KOR_ZAL, jeśli zaliczka była korygowana (`zaliczka_do_rozliczenia`).
-    zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id)
     sciezka = Path(naglowek["sciezka_xml"])
     if not sciezka.is_file():
         raise ValueError(
@@ -478,6 +506,9 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
             "więc nie ma z czego jej odtworzyć."
         )
     xml_bytes = sciezka.read_bytes()
+    # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): identyfikacja z ich XML, kwoty z bazy
+    # (w stanie po korekcie KOR_ZAL, jeśli była, `zaliczka_do_rozliczenia`).
+    zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id, etree.fromstring(xml_bytes))
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
@@ -485,6 +516,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         oss_wierszy=oss_wierszy,
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
+        faktura_do_paragonu=bool(naglowek["faktura_do_paragonu"]),
         rozliczone_zaliczki=zaliczki_rozliczane,
     )
 

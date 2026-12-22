@@ -57,7 +57,7 @@ class ZakupTowaruArt17:
     numer_faktury: str
     nazwa_dostawcy: str
     dostawca: Dostawca
-    #: Adres dostawcy zagranicznego (K_7 w JPK_PKPiR). Wymagany, bo dostawca towaru z art. 17 jest spoza PL.
+    #: Adres dostawcy zagranicznego (K_5B w JPK_PKPiR). Wymagany, bo dostawca towaru z art. 17 jest spoza PL.
     adres_dostawcy: str | None
     data_wystawienia: date
     data_dostawy: date
@@ -327,7 +327,7 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
                 prawo_do_odliczenia_importu, proporcja_odliczenia_importu,
-                art17_dostawa, art17_stawka, dostawca_adres
+                art17_dostawa, art17_stawka, sprzedawca_adres
             ) VALUES (
                 ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?,
                 '0', ?, ?, '', 'poza_ksef', ?, ?, ?, ?, ?, ?,

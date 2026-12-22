@@ -1135,7 +1135,7 @@ class ZakupZagranicznyDialog(QDialog):
         self._nr_vat = QLineEdit()
         self._nr_vat.setPlaceholderText("np. IE1234567T")
         self._adres = QLineEdit()
-        self._adres.setPlaceholderText("wymagany, gdy kraj nie jest PL (K_7 w JPK_PKPiR)")
+        self._adres.setPlaceholderText("wymagany, gdy kraj nie jest PL (K_5B w JPK_PKPiR)")
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._data_wykonania = PoleDatyBezWartosciPoczatkowej()

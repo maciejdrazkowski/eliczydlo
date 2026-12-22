@@ -176,7 +176,8 @@ def test_import_uslug_bez_zaplaty_to_odmowa_bez_zapisu(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="Podaj datę zapłaty"):
         zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
             cfg, conn, kontekst=_kontekst(), numer_faktury="US-1", nazwa_dostawcy="Vendor Inc",
-            kraj_dostawcy="US", nr_vat_dostawcy="US123456789", data_wystawienia="2026-10-05",
+            kraj_dostawcy="US", nr_vat_dostawcy="US123456789", adres_dostawcy="Gamma Street 1, Austin TX",
+            data_wystawienia="2026-10-05",
             data_wykonania="2026-10-05", data_zaplaty="", waluta="PLN", kwota_netto="1000,00",
         )
     assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0

@@ -196,8 +196,6 @@ class ZakupPozaKSeF:
     numer_faktury: str
     nazwa_dostawcy: str
     dostawca: Dostawca
-    #: Adres dostawcy zagranicznego (K_7 w JPK_PKPiR). Wymagany, gdy kraj dostawcy nie jest PL.
-    adres_dostawcy: str | None
     data_wystawienia: date
     data_zaplaty: date
     data_wykonania: date
@@ -229,6 +227,8 @@ class ZakupPozaKSeF:
     proporcja_odliczenia: Decimal | None
     #: VAT wchodzący do K_43 po prawie do odliczenia; `None` przy zwolnieniu i przy 'brak'.
     vat_do_odliczenia_pln: Decimal | None
+    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy go nie podano. Usługa wymaga go dla kraju innego niż PL.
+    adres_dostawcy: str | None = None
 
     @property
     def brutto(self) -> Decimal:
@@ -295,6 +295,7 @@ def przygotuj(
     to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
+    adres = (adres_dostawcy or "").strip() or None
     if not numer:
         raise NieprawidloweDaneError("Podaj numer faktury usługodawcy.", kod="rejestr_vat.zakup_poza_ksef")
     if not nazwa:
@@ -424,9 +425,9 @@ def przygotuj(
     )
     return ZakupPozaKSeF(
         numer_faktury=numer,
+        adres_dostawcy=adres,
         nazwa_dostawcy=nazwa,
         dostawca=dostawca,
-        adres_dostawcy=(adres_dostawcy or "").strip() or None,
         data_wystawienia=d_wyst,
         data_zaplaty=d_zapl,
         data_wykonania=d_wykon,
@@ -526,7 +527,7 @@ def zapisz_fakture(
                 data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
-                prawo_do_odliczenia_importu, proporcja_odliczenia_importu, dostawca_adres
+                prawo_do_odliczenia_importu, proporcja_odliczenia_importu, sprzedawca_adres
             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '',
                       'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
