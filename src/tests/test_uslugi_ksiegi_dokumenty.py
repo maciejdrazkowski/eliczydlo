@@ -38,7 +38,6 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import (
     BazaError,
-    BladFormularzaFakturyError,
     FakturyError,
     KonfiguracjaError,
     KsefError,

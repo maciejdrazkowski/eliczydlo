@@ -3534,13 +3534,8 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
-#: Od ilu dni przed końcem ważności certyfikatu KSeF pozycja trafia do skrzynki. Nowy
-#: certyfikat wymaga wniosku i czasu na obsługę, a po wygaśnięciu uwierzytelnienie się nie uda.
-DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
-
-
 def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
+    """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `uslugi_diagnostyka.DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
     dni. Brak certyfikatu w sekretach to brak pozycji, nie zgadywany termin. Config bez sekcji
     `[ksef]` oznacza, że program nie korzysta z KSeF, więc nie ma czego pilnować."""
     try:
@@ -3551,22 +3546,37 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
     pozycje: list[PozycjaSkrzynki] = []
     if stan.certyfikat_wygasa_tekst:
         wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+        if stan.certyfikat_srodowisko == "prod":
+            # Dla prod program nie składa wniosku, a polecenie `ksef certyfikat-wniosek` tam zawsze odmawia.
+            zdanie = (
+                f"Certyfikat KSeF środowiska prod wygasa {wygasa.isoformat()}; "
+                "nowy certyfikat trzeba złożyć w aplikacji KSeF przed tym dniem."
+            )
+            naprawa = uslugi_diagnostyka.CERTYFIKAT_PROD_CO_ZROBIC
+        else:
+            zdanie = (
+                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
+                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+            )
+            naprawa = "python -m eliczydlo ksef certyfikat-wniosek"
         pozycje.extend(
             _pozycja_wygasania_certyfikatu(
                 identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
                 tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
-                zdanie=(
-                    f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
-                    f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
-                ),
+                zdanie=zdanie,
                 wygasa=wygasa,
                 dzisiaj=dzisiaj,
-                naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+                naprawa=naprawa,
             )
         )
     if stan.offline_wygasa_tekst:
         # Certyfikat offline podpisuje KOD II. Sam uwierzytelniający go nie pokrywa, bo to inny plik.
         wygasa = date.fromisoformat(stan.offline_wygasa_tekst)
+        naprawa = (
+            _OFFLINE_PROD_CO_ZROBIC
+            if srodowisko == "prod"
+            else "python -m eliczydlo ksef certyfikat-wniosek --typ offline"
+        )
         pozycje.extend(
             _pozycja_wygasania_certyfikatu(
                 identyfikator=f"certyfikat-ksef-offline:{srodowisko}",
@@ -3578,10 +3588,19 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
                 ),
                 wygasa=wygasa,
                 dzisiaj=dzisiaj,
-                naprawa="python -m eliczydlo ksef certyfikat-wniosek --typ offline",
+                naprawa=naprawa,
             )
         )
     return tuple(pozycje)
+
+
+#: Certyfikat offline dla prod też nie powstaje przez program (`SRODOWISKA_WNIOSKU` to test i demo).
+_OFFLINE_PROD_CO_ZROBIC = (
+    "Program nie składa wniosku o certyfikat dla prod, także offline. Nowy certyfikat offline złóż w aplikacji KSeF "
+    "i wgraj go do sekretów tego podmiotu jako ksef-offline-prod.p12, bez hasła. Jeżeli aplikacja da osobno klucz (.key) "
+    "i certyfikat (.crt), złóż je w jeden plik .p12: openssl pkcs12 -export -inkey plik.key -in plik.crt "
+    "-out ksef-offline-prod.p12 -passout pass:"
+)
 
 
 def _pozycja_wygasania_certyfikatu(
@@ -3589,7 +3608,7 @@ def _pozycja_wygasania_certyfikatu(
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Pozycja o certyfikacie, który wygasa w oknie `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`; poza oknem brak."""
     dni = (wygasa - dzisiaj).days
-    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+    if dni > uslugi_diagnostyka.DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
         return ()
     return (
         PozycjaSkrzynki(

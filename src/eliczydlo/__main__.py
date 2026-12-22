@@ -4845,6 +4845,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             termin=termin,
             gtu=kody_gtu,
             tp=args.tp,
+            forma_zaplaty=getattr(args, "forma_zaplaty", None),
             potwierdzono_9a=args.potwierdz_9a,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
@@ -15102,6 +15103,7 @@ def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
             wspolnik=args.wspolnik,
             data=args.data,
             kwota=args.kwota,
+            podatnik_vat=None if args.podatnik_vat is None else args.podatnik_vat == "tak",
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -20362,6 +20364,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
     zaliczka_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp: VAT na 131, reszta na 130)",
+    )
+    zaliczka_parser.add_argument(
         "--kwota-zaplaty", required=True, metavar="BRUTTO", help="otrzymana zapłata brutto, np. 1230.00"
     )
     zaliczka_parser.add_argument("--stawka", required=True, help="stawka VAT zaliczki, np. 23")
@@ -23564,7 +23570,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
-        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika, a dla wspólnika 0,5 %% płaci wspólnik (PCC art. 4 pkt 7)",
+        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika; dla wspólnika zwolniona, gdy spółka jest podatnikiem VAT, a w pozostałych przypadkach 0,5 %% płaci wspólnik (PCC art. 2 pkt 4 lit. b, art. 4 pkt 7)",
     )
     place_pozyczka.add_argument(
         "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
@@ -23573,6 +23579,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pozyczka.add_argument("--wspolnik", required=True, metavar="NAZWA")
     place_pozyczka.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
     place_pozyczka.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_pozyczka.add_argument(
+        "--podatnik-vat", choices=["tak", "nie"], default=None,
+        help="wymagane przy dla_wspolnika: czy spółka udziela pożyczki jako podatnik VAT",
+    )
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8C: program jej nie wystawia, podaje, gdzie złożyć"
     )

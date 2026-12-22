@@ -166,6 +166,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota_zaplaty": "str?",
         "stawka": "str?",
         "data_otrzymania": "str?",
+        "forma_zaplaty": "str?",
         "zaliczki": "str?",
         "termin": "str?",
         "gtu": "str?",
