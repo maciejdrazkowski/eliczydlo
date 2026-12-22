@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
-from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika
+from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika, rachunek_do_zapisu
 
 
 class RolnikRRDialog(QDialog):
@@ -412,9 +412,7 @@ class ZmienRolnikaRRDialog(QDialog):
         self._usun_rachunek.setChecked(False)
 
     def _rachunek_do_zapisu(self) -> str | None:
-        if self._usun_rachunek.isChecked():
-            return None
-        return self._rachunek.text().strip() or self._zapisany_rachunek
+        return rachunek_do_zapisu(self._zapisany_rachunek, self._rachunek.text(), self._usun_rachunek.isChecked())
 
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.zmien_rolnika_rr` bez kontekstu i konfiguracji."""

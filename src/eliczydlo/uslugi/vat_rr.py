@@ -212,6 +212,16 @@ def dodaj_rolnika(
         return int(cursor.lastrowid or 0)
 
 
+def rachunek_do_zapisu(zapisany: str | None, wpisany: str, usun: bool) -> str | None:
+    """Rachunek rolnika, który idzie do `zmien_rolnika`. Okno i strona biorą go tą samą regułą.
+
+    Pusty wpis zostawia zapisany numer. Usunięcie wymaga osobnego wyboru (`usun`), więc pusty zapis nie kasuje
+    rachunku po cichu. Wynik `None` znaczy usunięcie."""
+    if usun:
+        return None
+    return wpisany.strip() or zapisany
+
+
 def zmien_rolnika(
     conn: sqlite3.Connection,
     *,
