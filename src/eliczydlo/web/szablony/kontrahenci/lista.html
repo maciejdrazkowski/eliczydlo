@@ -22,7 +22,7 @@
 <section aria-labelledby="naglowek-nip">
   <div class="karta-naglowek"><h2 id="naglowek-nip">Sprawdź NIP</h2></div>
   <p class="przytlumiony">Sprawdzenie idzie przez worker (strona nie ma łączności z Ministerstwem Finansów); wynik pojawi się poniżej. Pozostałe dane tego ekranu pochodzą z lokalnej bazy i nie zależą od MF.</p>
-  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" class="w-wierszu">
+  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" class="w-wierszu" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_nip }}">
     <div class="pole"><label for="nip">NIP</label>

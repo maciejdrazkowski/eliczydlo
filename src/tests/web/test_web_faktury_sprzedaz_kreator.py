@@ -794,3 +794,42 @@ def test_wsto_bez_stawki_panstwa_odmawia_w_wystawieniu_przed_numerem(
     assert "brak stawki VAT państwa konsumenta (DE)" in zadanie.wynik["blad"]
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
+
+@DWA_TORY
+def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_sesji, ustawienia, forma_prawna):
+    """WDT (stawka „0 WDT” na wierszu `stawka_<id>`): dostawa 30.10.2026, faktura 05.11.2026 w EUR. Obowiązek VAT
+    powstaje z chwilą wystawienia (art. 20 ust. 1 ustawy o VAT), więc kurs VAT jest z 05.11.2026 (art. 31a ust. 1 i 2),
+    a zlecenie niesie `na_dzien` 2026-11-05. Bez poprawki trasa czytała listę `poz_stawka_vat`, której kreator nie
+    wysyła, więc WDT nie było i zlecenie miało 2026-10-30."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_kurs_nbp": "token-kurs-nbp-0123456789",
+        "rodzaj": "vat",
+        "waluta": "EUR",
+        "data_wystawienia": "2026-11-05",
+        "data_sprzedazy": "2026-10-30",
+        "usluga_budowlana": "nie",
+        "poz_id": ["a"],
+        "stawka_a": "0 WDT",
+    }
+    odp = klient.post("/faktury-sprzedaz/kurs-nbp", data=dane)
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry == {"waluta": "EUR", "na_dzien": "2026-11-05"}
+
+
+@DWA_TORY
+def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
+    """Drugie sprawdzenie NIP na tym samym ekranie idzie z nowym tokenem. Kolejka odmawia tego samego tokenu przy
+    innych danych (`kolejka.konflikt_tokenu`, 409), więc bez odswieżenia drugi NIP dostawał odmowę. Formularz niesie
+    `data-nowy-token`, a `ui.js` podstawia nowy token po odpowiedzi htmx."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    formularz = re.search(r'<form method="post" action="/kontrahenci/sprawdz-nip"[^>]*>', html)
+    assert formularz is not None and "data-nowy-token" in formularz.group(0)
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'addEventListener("htmx:afterRequest"' in ui_js
+
