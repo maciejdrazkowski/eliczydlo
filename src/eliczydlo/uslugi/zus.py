@@ -1100,23 +1100,29 @@ def _blok_e_wlasciciela(
     )
 
 
-def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> bool:
-    """Czy rok składkowy nie ma rocznego rozliczenia składki zdrowotnej (blok XII, art. 81 ust. 2 ustawy o świadczeniach):
-    nie było w nim działalności (żaden miesiąc roku składkowego nie jest po `cfg.data_rozpoczecia` i przed końcem),
-    albo każdy jego miesiąc jest na ryczałcie lub karcie, czyli poza art. 27, 30c i 30ca. Rozliczenie idzie wtedy
-    w ogóle nie powstaje, więc to brak obowiązku, a nie odmowa. Miesiąc bez profilu zostaje przy rozliczeniu."""
+def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> set[str] | None:
+    """Formy opodatkowania miesięcy roku składkowego, w których była działalność (od `cfg.data_rozpoczecia` do końca
+    działalności z configu). Zbiór pusty, gdy działalności w tym roku nie było; `None`, gdy któryś miesiąc nie ma
+    profilu, bo wtedy program nie wie, czy rozliczenie jest."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
     koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
-    if not miesiace:
-        return True
     formy: set[str] = set()
     for miesiac in miesiace:
         profil = podatki_profil.na_dzien_albo_brak(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
         if profil is None:
-            return False
+            return None
         formy.add(profil.forma_opodatkowania)
-    return formy <= {"ryczalt", "karta"}
+    return formy
+
+
+def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> bool:
+    """Czy rok składkowy nie ma rocznego rozliczenia składki zdrowotnej (blok XII): nie było w nim działalności albo
+    cały był na karcie podatkowej. Ryczałt ma roczne rozliczenie (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach),
+    więc rok na ryczałcie nie jest tu zwolniony. Brak obowiązku to `True`, a nie odmowa. Miesiąc bez profilu zostaje
+    przy rozliczeniu."""
+    formy = _formy_roku_skladkowego(cfg, conn, rok_skladkowy)
+    return formy is not None and formy <= {"karta"}
 
 
 def _roczne_rozliczenie_wlasciciela(
@@ -1143,6 +1149,14 @@ def _roczne_rozliczenie_wlasciciela(
             "zdrowotna tego tytułu nie jest składką z działalności, więc program nie liczy jej rocznego "
             "rozliczenia. Plik nie powstał.",
             kod="zus.dra_rca_roczne_kod",
+        )
+    formy = _formy_roku_skladkowego(cfg, conn, int(okres[:4]) - 1)
+    if formy is not None and "ryczalt" in formy:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres} nie powstaje: rok składkowy {int(okres[:4]) - 1}/{int(okres[:4])} był na ryczałcie, a "
+            "jego roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach) ma "
+            "być w bloku XII. Program tego rozliczenia jeszcze nie liczy, więc bez niego plik zaniżałby dopłatę.",
+            kod="zus.dra_roczne_ryczalt",
         )
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
