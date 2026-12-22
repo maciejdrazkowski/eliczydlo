@@ -979,7 +979,7 @@ class EkranKontrahenci(QWidget):
                 self, "Za mało faktur", "Zaznacz co najmniej dwie faktury jednego dostawcy."
             )
             return
-        if len({p.faktura.sprzedawca_nip for p in pozycje}) != 1:
+        if len({p.sprzedawca_nip for p in pozycje}) != 1:
             QMessageBox.warning(
                 self,
                 "Różni dostawcy",
@@ -991,7 +991,7 @@ class EkranKontrahenci(QWidget):
             self,
             "Identyfikator zbiorczy KSeF",
             f"Wygenerować identyfikator zbiorczy dla {len(pozycje)} faktur dostawcy "
-            f"{pozycje[0].faktura.sprzedawca_nazwa} w KSeF ({srodowisko})?\n"
+            f"{pozycje[0].sprzedawca_nazwa} w KSeF ({srodowisko})?\n"
             "Wysyłka do KSeF jest nieodwracalna.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
@@ -1001,7 +1001,7 @@ class EkranKontrahenci(QWidget):
             self._watek,
             _POL_IDENTYFIKATOR_ZBIORCZY,
             potwierdzone_w_dialogu(self._watek, polecenia.wykonaj_ksef_identyfikator_zbiorczy),
-            faktury_zakupu_ids=tuple(p.faktura.faktura_zakupu_id for p in pozycje),
+            faktury_zakupu_ids=tuple(p.faktura_zakupu_id for p in pozycje),
             srodowisko=srodowisko,
             opis=f"Identyfikator zbiorczy KSeF dla {len(pozycje)} faktur ({srodowisko})",
         )

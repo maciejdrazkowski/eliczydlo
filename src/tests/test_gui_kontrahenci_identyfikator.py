@@ -16,7 +16,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QItemSelectionModel
-from PySide6.QtWidgets import QAbstractItemView, QMessageBox, QTableWidget
+from PySide6.QtWidgets import QAbstractItemView, QLabel, QMessageBox, QTableWidget
 
 import eliczydlo.gui.screens.kontrahenci as ekran_kontrahentow
 from eliczydlo.bank.dopasowanie import Obowiazek108g
@@ -44,13 +44,17 @@ def _platnosc(faktura_id: int, numer: str, nip: str) -> PlatnoscDoZaplaty:
 
 @pytest.fixture
 def okno(qtbot, monkeypatch):
-    tabela = QTableWidget(0, 7)
+    tabela = QTableWidget(0, 8)
     tabela.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     qtbot.addWidget(tabela)
     wyslane: list[tuple[tuple, dict]] = []
     atrapa = SimpleNamespace(
         _pozycje_do_zaplaty=[],
+        _platnosci_do_zaplaty=[],
         _tabela_do_zaplaty=tabela,
+        _werdykt_kosztu=QLabel(),
+        _werdykt_do_zaplaty=QLabel(),
+        _etykieta_zbiorcze=QLabel(),
         _cfg=SimpleNamespace(ksef_srodowisko_domyslne="test"),
         _kontekst=SimpleNamespace(wyslij=lambda *a, **k: wyslane.append((a, k))),
         _watek=SimpleNamespace(),
@@ -63,8 +67,8 @@ def okno(qtbot, monkeypatch):
 
 
 def _zaznacz(okno, pozycje: list[PlatnoscDoZaplaty]) -> None:
-    okno._pozycje_do_zaplaty = pozycje
-    okno._tabela_do_zaplaty.setRowCount(len(pozycje))
+    # Ta sama droga co w oknie: lista „Do zapłaty” wypełnia tabelę i `_pozycje_do_zaplaty` przez `_ustaw_do_zaplaty`.
+    EkranKontrahenci._ustaw_do_zaplaty(okno, pozycje)
     model = okno._tabela_do_zaplaty.selectionModel()
     for wiersz in range(len(pozycje)):
         indeks = okno._tabela_do_zaplaty.model().index(wiersz, 0)
