@@ -916,16 +916,14 @@ def _zakup_bez_mk_w_kpir(conn, tmp_path: Path, cfg) -> int:
     zapisany PRZED regułą MK (`dokument_zakupu` NULL, `kasowa` 0), a zakup zaksięgowany w KPiR.
 
     Ręcznie: netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł; zapłata 615,00 zł w grudniu = połowa brutto, więc
-    K_42 = 1000 × 615 / 1230 = 500,00 zł i K_43 = 230 × 615 / 1230 = 115,00 zł."""
+    K_42 = 1000 × 615 / 1230 = 500,00 zł i K_43 = 230 × 615 / 1230 = 115,00 zł.
+
+    Rejestr VAT zasila tylko zaksięgowanie KPiR, tak jak w zwykłym zakupie. Stan sprzed reguły MK powstaje dopiero po
+    nim: zasilenie wiersza drugi raz z `kasowa` 1 i MK zmieniałoby go przy istniejącym wierszu, a to jest odmowa."""
     _profil_miesieczny(conn)
     # KPiR roku zaczyna się remanentem początkowym (pozycja 1), bez niego zakup się nie zaksięguje.
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
     faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
-    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
-    conn.execute(
-        "UPDATE rejestr_vat_zakup SET kasowa = 0, dokument_zakupu = NULL WHERE faktura_zakupu_id = ?", (faktura_id,)
-    )
-    conn.commit()
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
@@ -936,6 +934,10 @@ def _zakup_bez_mk_w_kpir(conn, tmp_path: Path, cfg) -> int:
         odliczenie="pelne",
         srodek_trwaly=False,
     )
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET kasowa = 0, dokument_zakupu = NULL WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )
+    conn.commit()
     return faktura_id
 
 
