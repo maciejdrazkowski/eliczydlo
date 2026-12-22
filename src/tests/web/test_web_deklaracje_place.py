@@ -513,6 +513,42 @@ def test_odsetki_wspolnika_zapisuja_19_procent(klient, konto, csrf_sesji, ustawi
     assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika") == [(95000,)]
 
 
+@pokrywa_mutacje("zapisz_odsetki_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odsetki_od_odbiorcy_z_certyfikatem_pokazuja_ostrzezenie_o_stawce_z_umowy(
+    klient, konto, csrf_sesji, ustawienia
+):
+    # Certyfikat 10.01.2026 do 9.01.2027 obejmuje wypłatę 15.07.2026: stawkę z umowy ustala człowiek.
+    odp_rezydencji = _post(
+        klient,
+        csrf_sesji,
+        "/rezydencja/zapisz",
+        token=TOKEN + "r",
+        odbiorca="Wspólnik Pierwszy",
+        osoba="fizyczna",
+        kraj="DE",
+        cert_data="2026-01-10",
+        cert_wazny_do="2027-01-09",
+    )
+    assert odp_rezydencji.status_code == 200, odp_rezydencji.text
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/odsetki/zapisz",
+        token=TOKEN + "o",
+        wspolnik="Wspólnik Pierwszy",
+        kwota="5000",
+        wyplata="2026-07-15",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "UWAGA: Odbiorca Wspólnik Pierwszy ma certyfikat rezydencji z kraju DE" in tekst
+    assert "program liczy ustawową stawkę 19 %" in tekst
+
+
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
