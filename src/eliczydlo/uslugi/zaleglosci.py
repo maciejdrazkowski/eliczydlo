@@ -700,7 +700,7 @@ def _zalegle_zgloszenia_zus(
 
     Termin liczy się jak w Skrzynce: ustawowy (7 dni), przesunięty na dzień roboczy. Złożenie to wpis w rejestrze
     złożeń z identyfikatorem zgłoszenia albo plik wytworzony przez program (`uslugi.zus.zgloszenie_zlozone`).
-    Umowy sprzed `cfg.data_rozpoczecia` odpadają: ich zgłoszenia były poza programem, zanim ten zaczął działać.
+    Umowy sprzed `cfg.data_rozpoczecia` (data rozpoczęcia działalności) odpadają: ich zgłoszenia były poza programem, zanim działalność się zaczęła.
     Zgłoszenie złożone poza programem zostaje na liście, dopóki nie zostanie odnotowane, więc pozycja nie znika
     przez sam upływ czasu. Okres pozycji to `RRRR-MM` miesiąca, w którym przypada obowiązek."""
     wynik: list[Zaleglosc] = []

@@ -171,7 +171,7 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
   z tym samym identyfikatorem i `--plik-zlozony <ścieżka>`: sam identyfikator nie chroni pliku przed nadpisaniem.
   Korekta daty umowy albo zmiana kodu tytułu (0110 na 0411) daje inny identyfikator, więc zgłoszenie trzeba złożyć od nowa;
   złożenie innego pliku jej nie zdejmuje.
-  Umowy sprzed `[dzialalnosc] data_rozpoczecia` programu nie są pilnowane. Umowy bez kodu tytułu (nieodpłatne
+  Umowy sprzed `[dzialalnosc] data_rozpoczecia` (data rozpoczęcia działalności) nie są pilnowane. Umowy bez kodu tytułu (nieodpłatne
   powołanie, umowa o dzieło) nie mają ZUA ani ZZA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
   przez wpis do CEIDG.
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`

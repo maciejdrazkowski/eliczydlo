@@ -328,8 +328,8 @@ def test_powolanie_z_wynagrodzeniem_ma_zza_zamiast_zua(tmp_path, conn, kontekst)
     assert zalegle_umowy() == []
 
 
-def test_umowa_sprzed_startu_programu_nie_ma_zaleglosci(tmp_path, conn, kontekst):
-    """Umowa z 4.03.2019 zgłoszona w Płatniku jest sprzed `data_rozpoczecia` programu (1.01.2026): program jej nie
+def test_umowa_sprzed_rozpoczecia_dzialalnosci_nie_ma_zaleglosci(tmp_path, conn, kontekst):
+    """Umowa z 4.03.2019 zgłoszona w Płatniku jest sprzed `[dzialalnosc] data_rozpoczecia`, czyli daty rozpoczęcia działalności (1.01.2026): program jej nie
     pilnuje, więc nie ma zaległości ZUA, mimo że plik nigdy nie był w rejestrze złożeń."""
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2019-03-04")
@@ -340,7 +340,7 @@ def test_umowa_sprzed_startu_programu_nie_ma_zaleglosci(tmp_path, conn, kontekst
 
 
 def test_zgloszenie_zlozone_poza_programem_zdejmuje_zaleglosc(tmp_path, conn, kontekst):
-    """Umowa od 5.01.2026 (po starcie programu) zgłoszona w Płatniku: program nie ma pliku, więc odnotowanie idzie bez
+    """Umowa od 5.01.2026 (po dacie rozpoczęcia działalności) zgłoszona w Płatniku: program nie ma pliku, więc odnotowanie idzie bez
     pliku, z identyfikatorem `umowa-<id>-2026-01-05-011000`. Termin 5.01 + 7 dni = 12.01.2026 (poniedziałek). Przed wpisem zaległość jest,
     po wpisie znika."""
     cfg = _cfg(tmp_path)
