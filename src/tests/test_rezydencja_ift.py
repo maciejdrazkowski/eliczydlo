@@ -319,6 +319,59 @@ def test_odsetki_od_pozyczki_z_certyfikatem_daja_notke(spolka):
     assert any("wymaga decyzji człowieka" in tekst for tekst in wynik.ostrzezenia)
 
 
+def test_dywidenda_zostaje_z_rezydencja_z_dnia_wyplaty(spolka):
+    """Dywidenda 10 000 zł dla wspólnika z DE w 2026 r.: podatek 19 % = 1 900 zł. Wspólnik przenosi się do PL,
+    kartoteka dostaje PL. Zestawienie za 2026 r. nadal ma tę wypłatę w IFT-1R z DE; przed poprawką znikała (`continue`)."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+    _ustaw(cfg, conn, kraj="PL")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.wspolnik, str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [
+        ("Wspólnik Niemiec", "10000", "1900", "DE")
+    ]
+    assert zestawienie.bez_rezydencji == ()
+
+
+def test_wyplata_bez_rezydencji_dostaje_wpisana_i_zostaje_przy_zmianie(spolka):
+    """Dywidenda 10 000 zł zapisana przed wpisaniem rezydencji: zestawienie pyta o nią (`bez_rezydencji`). Wpis DE
+    uzupełnia wypłatę (1 900 zł). Późniejsza zmiana kraju na PL nie przenosi jej do innej deklaracji."""
+    cfg, conn = spolka
+    _dywidenda(cfg, conn)
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [w.wspolnik for w in zestawienie.bez_rezydencji] == ["Wspólnik Niemiec"]
+
+    _ustaw(cfg, conn)
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.bez_rezydencji == ()
+    assert [(str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [("10000", "1900", "DE")]
+
+    _ustaw(cfg, conn, kraj="PL")
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [("10000", "1900", "DE")]
+
+
+def test_odsetki_zostaja_z_rezydencja_z_dnia_wyplaty(spolka):
+    """Odsetki 1 000 zł od pożyczki wspólnika z DE: 19 % = 190 zł. Zmiana kraju na PL nie usuwa ich z IFT-1R za 2026 r."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odsetki", nip=NIP_TESTOWY_SPOLKA),
+        wspolnik="Wspólnik Niemiec",
+        kwota=Decimal("1000"),
+        data_wyplaty=date(2026, 7, 15),
+    )
+    _ustaw(cfg, conn, kraj="PL")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.rodzaj, str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [
+        ("odsetki", "1000", "190", "DE")
+    ]
+
+
 def test_odsetki_bez_certyfikatu_nie_maja_notki(spolka):
     cfg, conn = spolka
     wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(

@@ -26,6 +26,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.gui.screens import deklaracje_place as modul_ekranu
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace, _AdresDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pcc, pit4r
 from eliczydlo.uslugi import place as uslugi_place
@@ -148,6 +149,27 @@ def test_odnotowanie_zapisuje_wpis_w_rejestrze_zlozen(qtbot, watek, monkeypatch)
     finally:
         conn.close()
     assert [tuple(w) for w in wpisy] == [("PIT-4R", "2026", "recznie")]
+
+
+def test_odnotowanie_pit4r_w_trybie_zdalnym_wysyla_plik_jako_plik_z_laptopa(qtbot, watek, monkeypatch, tmp_path):
+    cfg, kolejka, _sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    plik = tmp_path / "PIT-4R_2026.xml"
+    plik.write_bytes(b"<x/>")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(plik), ""))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("2027-01-20 10:15", True))
+    monkeypatch.setattr(ekran._watek, "tryb_zdalny", True)
+    wyslano: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslano.append(k))
+
+    ekran._odnotuj_pit4r()
+
+    # Serwer nie widzi ścieżki laptopa: zwykła ścieżka w trybie zdalnym odmawiałaby w wykonawcy.
+    assert len(wyslano) == 1
+    przeslany = wyslano[0]["plik"]
+    assert isinstance(przeslany, PlikZLaptopa) and przeslany.sciezka == plik
 
 
 def test_adres_pit11_bez_wymaganego_pola_nie_akceptuje(qtbot, monkeypatch):

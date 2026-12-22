@@ -24,7 +24,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
+from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -132,6 +132,24 @@ def test_wplata_w_zeznaniu_zlozonym_jest_blokowana_jak_zdrowotna(tmp_path: Path)
     )
     conn.close()
     assert zeznanie == ("PIT-36L", 2027)
+
+
+def test_zaliczka_odlicza_skladke_zaplacona_a_nie_nalezna(tmp_path: Path):
+    """Składka za styczeń (1 788,29 zł) zapłacona 20.01, za luty bez wpłaty. Przychód 10 000 zł w każdym
+    miesiącu, bez kosztów. Zaliczka za styczeń: 10 000 − 1 788,29 = 8 211,71 zł, podstawa 8 212 zł,
+    19 % = 1 560,28 zł, czyli 1 560 zł. Zaliczka za luty: narastająco 20 000 − 1 788,29 = 18 211,71 zł,
+    podstawa 18 212 zł, 19 % = 3 460,28 zł, czyli 3 460 zł; minus 1 560 zł = 1 900 zł. Gdyby za luty
+    odliczano należną składkę (1 788,29 zł), narastająco wyszłoby 16 423,42 zł, podstawa 16 423 zł,
+    19 % = 3 120,37 zł, czyli 3 120 zł, a zaliczka za luty 1 560 zł."""
+    conn = _baza(tmp_path)
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "10000", 1)
+    _zaksieguj_przychod(conn, "2026-02", "10000", 2)
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2026, 1, 20))
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", rok=2026, od_dzialalnosci=date(2020, 1, 1))
+    conn.close()
+    assert wynik.zaliczka_biezaca == Decimal("1900")
 
 
 # --- zeznanie roczne: PIT-36L i PIT-36 ------------------------------------------
