@@ -233,7 +233,7 @@ def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Fo
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-pit4r-zapisz",
     )
 
 
@@ -351,7 +351,7 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-pit8ar-zapisz",
     )
 
 
@@ -506,7 +506,7 @@ def zapisz_wniosek_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-pit11-wniosek",
     )
 
 
@@ -547,7 +547,7 @@ def wystaw_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-pit11-wystaw",
     )
 
 
@@ -636,7 +636,7 @@ def zapisz_dywidende(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-dywidenda",
     )
 
 
@@ -651,7 +651,7 @@ def zapisz_pozyczke_wspolnika(
     podatnik_vat: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota, "podatnik VAT": podatnik_vat})
+        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
         wynik = polecenia.zapisz_pozyczke_wspolnika(
             kon.cfg,
             kon.conn,
@@ -676,7 +676,7 @@ def zapisz_pozyczke_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-pozyczka",
     )
 
 
@@ -717,7 +717,7 @@ def zapisz_rezydencje_odbiorcy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-rezydencja",
     )
 
 
@@ -755,5 +755,5 @@ def zapisz_odsetki_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-odsetki",
     )

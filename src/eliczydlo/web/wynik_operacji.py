@@ -72,13 +72,14 @@ def odpowiedz_operacji(
     stan: StanOperacji,
     *,
     klucz_tekstu: str = "wynik",
-    odswiez_widok: bool = True,
+    odswiez_widok: bool = False,
     odnow_token: str = "",
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
     operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
-    Po udanym wykonaniu widok przeładowuje się przez `HX-Refresh`: formularz dostaje nowy token,
-    a ze starym wracałby wynik pierwszego wykonania. `odnow_token` (id ukrytego pola `token_operacji`
+    `odswiez_widok` (domyślnie wyłączone) przeładowuje widok przez `HX-Refresh` po udanym wykonaniu; trasa
+    włącza go tylko wtedy, gdy wynik jest samym potwierdzeniem. Bez przeładowania formularz dostaje nowy token
+    przez `odnow_token`, a ze starym tokenem wracałby wynik pierwszego wykonania. `odnow_token` (id ukrytego pola `token_operacji`
     w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez `hx-swap-oob`,
     więc także bez przeładowania (odmowa, powtórka) kolejny zapis z innymi danymi jest nowym zapisem."""
     blad = "blad" in wynik

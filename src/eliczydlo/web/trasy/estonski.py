@@ -122,7 +122,7 @@ def oswiadczenia(
     return uruchom(
         request, EKRAN, operacja="estonski_oswiadczenia", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-estonski-oswiadczenia",
     )
 
 
@@ -203,7 +203,7 @@ def podstawa(
     return uruchom(
         request, EKRAN, operacja="estonski_podstawa", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-estonski-podstawa",
     )
 
 
@@ -249,7 +249,7 @@ def zaplata(
     return uruchom(
         request, EKRAN, operacja="estonski_zaplata", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        odnow_token="tok-wynik-estonski-zaplata",
     )
 
 
@@ -275,6 +275,7 @@ def wplata_cofnij(
     return uruchom(
         request, EKRAN, operacja="estonski_wplata_cofnij", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-estonski-wplata-cofnij",
     )
 
 

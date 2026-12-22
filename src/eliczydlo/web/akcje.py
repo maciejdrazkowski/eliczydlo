@@ -96,18 +96,17 @@ def uruchom(
     token: str,
     wykonaj: Callable[[KontekstEkranu], str | Sequence[str] | Wynik],
     odswiez: str = "",
-    odswiez_sam: bool = True,
+    odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
     odnow_token: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
     a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
-    `odswiez_sam` (domyślnie, po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
-    zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
-    Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
-    jest nowym zapisem, a nie powtórką pierwszego (ze starym tokenem wracałby wynik pierwszego). Nie zależy to
-    od `odswiez`: formularz stoi na tym samym ekranie także wtedy, gdy trasa nie podaje adresu widoku.
+    `odswiez_sam` (domyślnie wyłączone) przeładowuje widok sam, przez `HX-Refresh`, zamiast linku, ale tylko
+    po udanej zmianie, gdy trasa podaje też `odswiez`. Trasa włącza je wtedy, gdy wynik jest samym potwierdzeniem:
+    z kwotą, plikiem, skrótem albo ostrzeżeniem przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi.
+    Taka trasa dostaje nowy token przez `odnow_token`, a nie przez przeładowanie.
     `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
     a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu, np. `tok-<cel>`)
@@ -138,7 +137,7 @@ def uruchom(
         },
         status_code=409 if stan == "w_toku" else 200,
     )
-    if odswiez_sam and "blad" not in wynik and stan == "wykonano":
+    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano":
         odpowiedz.headers["HX-Refresh"] = "true"
     return odpowiedz
 
