@@ -107,7 +107,7 @@ def test_okno_lokalne_kopiuje_zalacznik_jak_strona(tmp_path, konto, ustawienia, 
     zrodlo.parent.mkdir()
     zrodlo.write_bytes(PDF)
     polecenia.zarejestruj_zalacznik_roczny(
-        ustawienia.cfg, baza_ksiegowa, str(zrodlo), f"{ROK}-03-15", kontekst=kontekst_testowy("okno")
+        ustawienia.cfg, baza_ksiegowa, str(zrodlo), ROK, f"{ROK}-03-15", kontekst=kontekst_testowy("okno")
     )
     zrodlo.unlink()
     pliki = _pliki(ustawienia)

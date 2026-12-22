@@ -12,9 +12,8 @@ Załącznik roczny: `QFileDialog` zastąpiony wgrywaniem pliku. Limit
 formularza; Caddy ma osobny `handle` z 12 MiB), rozszerzenia z
 `polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH`; bajty i nazwę oddajemy
 adapterowi `zarejestruj_zalacznik_roczny_z_bajtow`, który decyduje, gdzie
-plik ląduje i czy zawartość zgadza się z rozszerzeniem. Jak w oknie:
-dokument wchodzi do rejestru bez daty, więc na liście roku się nie
-pojawia (otwarta kwestia projektowa opisana w ekranie okna).
+plik ląduje i czy zawartość zgadza się z rozszerzeniem. Dokument dostaje
+podaną w formularzu datę z wybranego roku, więc pojawia się na liście „Załączniki roczne” tego roku.
 """
 
 from __future__ import annotations

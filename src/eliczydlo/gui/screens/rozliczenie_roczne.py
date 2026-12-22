@@ -54,6 +54,14 @@ wyłącznie z «Zamknięć», które jako jedyne mają dziś ten dialog. Jeżeli
 z dwóch, dialog trzeba wyciągnąć ze `screens/zamkniecia.py` do wspólnego
 modułu (jedna implementacja, dwa wejścia).
 
+## Załącznik dodany tym ekranem wraca na listę roku
+
+Ekran pyta o datę dokumentu, a `polecenia.zarejestruj_zalacznik_roczny` kopiuje
+plik do katalogu roku i rejestruje go z tą `data_dokumentu`. Data spoza roku
+ekranu to odmowa. `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku
+po `data_dokumentu`, więc plik dodany tym ekranem widzi panel „Załączniki roczne”
+tego roku.
+
 ## Dziewięć stanów
 
 Każdy stan ma tu nazwany nośnik w kodzie:
@@ -697,10 +705,8 @@ class EkranRozliczenieRoczne(QWidget):
             QMessageBox.information(
                 self,
                 "Załącznik zarejestrowany",
-                "Plik wszedł do rejestru dokumentów. Na liście „Załączniki "
-                "roczne” się NIE pojawi: został zarejestrowany bez daty "
-                "dokumentu, a lista roku przypisuje dokumenty wyłącznie po "
-                "niej.",
+                "Plik skopiowano do katalogu roku i wpisano do rejestru dokumentów z podaną datą. "
+                "Pojawi się na liście „Załączniki roczne”.",
             )
             self._odswiez_po_mutacji()
 
@@ -869,7 +875,8 @@ class EkranRozliczenieRoczne(QWidget):
                 self._watek,
                 _POL_ZALACZNIK,
                 polecenia.zarejestruj_zalacznik_roczny,
-                PlikZLaptopa(Path(sciezka), dane.rok),
+                PlikZLaptopa(Path(sciezka)),
+                dane.rok,
                 data,
                 opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
             )
@@ -879,6 +886,7 @@ class EkranRozliczenieRoczne(QWidget):
             _POL_ZALACZNIK,
             polecenia.zarejestruj_zalacznik_roczny,
             sciezka,
+            dane.rok,
             data,
             opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
         )

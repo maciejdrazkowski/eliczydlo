@@ -14,6 +14,7 @@ Liczby policzone ręcznie z przepisu:
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -261,3 +262,22 @@ def test_zaplata_po_dniu_bilansowym_nie_zamyka_zobowiazania_na_ten_dzien(spolka)
         (rozrachunek_id, Decimal("5301.30"), Decimal("0")),
     ]
     assert ksiegi_rozrachunki.rozrachunki(conn, na_dzien=_KONIEC, tylko_otwarte=True) == []
+
+
+def test_bramka_walutowa_przepuszcza_zaplate_przed_dniem_bilansowym(spolka) -> None:
+    """R109#1: zapłata 20.03.2027 przed dniem bilansowym 31.12.2027 zdejmuje zobowiązanie ze stanu na ten dzień,
+    więc bramka zamknięcia je przepuszcza. Ten sam okres z dniem bilansowym 15.03.2027 (przed zapłatą) to odmowa:
+    1230,00 EUR x 4,3100 = 5301,30 zł jest tam otwarte w pełnej kwocie. Bramka działa na tym samym okresie,
+    który dostaje `zamknij_okres`: test sprawdza sam warunek, bez uruchamiania całego zamknięcia."""
+    cfg, conn = spolka
+    faktura_id, _ = _zadekretuj(cfg, conn)
+    _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+
+    ksiegi_zamkniecie._wymagaj_brak_zobowiazan_walutowych(conn, okres)
+
+    przed_zaplata = replace(okres, data_do=date(2027, 3, 15))
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_zamkniecie._wymagaj_brak_zobowiazan_walutowych(conn, przed_zaplata)
+    assert blad.value.kod == "ksiegi.zamkniecie_waluta"

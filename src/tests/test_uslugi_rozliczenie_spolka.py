@@ -942,6 +942,46 @@ def test_domkniecie_wbrew_ostrzezeniom_zapisuje_wbrew_czemu(spolka) -> None:
     assert [w["kod"] for w in dane_po["wbrew_czemu"]] == ["duplikat_dokumentu"]
     assert "ta sama faktura" in dane_po["uzasadnienie"]
 
+def test_krok7_spolki_daje_furtke_tylko_przy_blokadach_obchodzalnych(spolka) -> None:
+    """Krok 7 ma pokazać furtkę „Domknij mimo ostrzeżeń”, gdy spółka ma WYŁĄCZNIE blokady obchodzalne
+    (miękki duplikat). Bez flagi ekran okna i strony nie ma skąd jej wziąć, a `mozna_zamknac` zostaje
+    `False`, więc miesiąca nie domknie się poza wierszem poleceń.
+
+    Dwa dokumenty z tym samym numerem po dekretacji to jedna obchodzalna blokada, więc furtka jest.
+    Faktura bez dekretu to blokada NIEobchodzalna (`obchodzalna=False`), więc furtki nie ma.
+
+    Bez poprawki `PodsumowanieZamkniecia` nie ma pola `furtka` (AttributeError), test jest czerwony."""
+    for numer in ("FV/2026/1", "FV/2026/2"):
+        faktura_id = _wstaw_fakture_sprzedazy(spolka.conn, numer=numer)
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            spolka.cfg,
+            spolka.conn,
+            faktura_id,
+            kontekst=kontekst_testowy(f"dekretacja {numer}"),
+            termin=_TERMIN,
+        )
+    spolka.conn.execute(
+        "UPDATE dokument SET numer_dokumentu = 'FV/2026/1' WHERE numer_dokumentu = 'FV/2026/2'"
+    )
+    spolka.conn.commit()
+
+    podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(spolka.cfg, spolka.conn, _OKRES)
+    assert podsumowanie.mozna_zamknac is False
+    assert podsumowanie.furtka is True
+    assert [p.kod for p in podsumowanie.problemy_obchodzalne] == ["duplikat_dokumentu"]
+
+    _wstaw_fakture_sprzedazy(spolka.conn, numer="FV/2026/3")
+    nieobchodzalne = [
+        p
+        for p in uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES).problemy
+        if p.blokuje_zamkniecie and not p.obchodzalna
+    ]
+    assert nieobchodzalne, "warunek wstępny: faktura bez dekretu ma dać blokadę nieobchodzalną"
+    podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(spolka.cfg, spolka.conn, _OKRES)
+    assert podsumowanie.furtka is False
+    assert podsumowanie.problemy_obchodzalne == ()
+
+
 def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
     """Jednoosobowa działalność ma zamknięcie miesiąca PRAWDZIWE — z
     pieczęcią i sumą kontrolną. Druga, słabsza droga o tej samej nazwie

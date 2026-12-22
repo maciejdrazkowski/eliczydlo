@@ -247,8 +247,9 @@ def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
     program twierdziłby „to jest załącznik roku 2026”, nie mając na to
     danych.
 
-    To jest dokładnie ten dokument, który powstaje z `gui.polecenia
-    .zarejestruj_zalacznik_roczny` (rejestruje bez `data_dokumentu`)."""
+    Dokument bez daty da się dostać tylko przez rejestrację bez
+    `data_dokumentu`; załącznik roczny z okna i ze strony takiej daty zawsze
+    dostaje (`klienci.polecenia.zarejestruj_zalacznik_roczny_z_bajtow`)."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj(conn, _plik(tmp_path, "bez-daty.pdf", b"C"), data_dokumentu=None)
 

@@ -588,9 +588,11 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     odświeżenia zostaje na 1 i `waitUntil` kończy się realnym
     `TimeoutError`, a nie cichym przejściem.
 
-    Załącznik dodany przyciskiem „Dodaj załącznik” dostaje datę dokumentu z pytania okna,
-    więc po rejestracji wchodzi na listę roku ekranu (`uslugi.dokumenty.zalaczniki_roku`
-    przypisuje dokument do roku wyłącznie po `data_dokumentu`)."""
+    Po rejestracji plik ma wiersz w panelu „Załączniki roczne” tego
+    roku: załącznik dostaje datę dokumentu z pytania okna, a
+    `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku wyłącznie po
+    `data_dokumentu`. Bez daty panel zostawałby pusty, a ponowne dodanie
+    kończyłoby się odmową duplikatu."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia

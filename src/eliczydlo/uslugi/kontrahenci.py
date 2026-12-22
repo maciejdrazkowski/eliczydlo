@@ -607,7 +607,7 @@ def sprawdz_vies(
     datą sprawdzenie formalnie się nie odbyło, więc zapisywana jest
     także odpowiedź odmowna i nieudane zapytanie."""
     with operacja(conn, kontekst):
-        wynik = vies.sprawdz(kod_vat, client=client)
+        wynik = vies.sprawdz(kod_vat, nip_pytajacego=cfg.firma_nip, client=client)
         dziennik.zapisz(
             conn,
             operacja="sprawdzenie_vies",

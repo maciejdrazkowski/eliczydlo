@@ -468,22 +468,23 @@ def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _remanent_koncowy_i_zamkniecie_roku_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remanent końcowy na 31.12 roku z testu to spis z przyszłości dla zegara CI, który jeszcze nie minął, a bramka
+    roku (`uslugi.kpir.powod_trwania_roku`) odmawia zamknięcia roku przed 31.12. Zegar `uslugi.kpir` stoi po końcu
+    roku. Odmowy sprawdzają `test_zapisz_remanent_koncowy_odmawia_daty_przyszlej` w test_kpir_zamkniecie_roku,
+    `test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla` i `test_zamkniecie_roku_w_trakcie_roku_odmawia_i_nie_zapisuje`."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
 def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zaliczki wspólników liczą się po końcu miesiąca, a testy liczą miesiące 2027 r., które dla zegara CI
     jeszcze trwają. Odmowę za trwający miesiąc sprawdza `test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki`."""
     from eliczydlo.uslugi import spolka_cywilna
 
     monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
-
-@pytest.fixture(autouse=True)
-def _zamkniecie_roku_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Bramka roku (`uslugi.kpir.powod_trwania_roku`) odmawia zamknięcia roku przed 31.12, więc testy zamykające
-    lata, które dla zegara CI jeszcze trwają, dostałyby odmowę. Zegar stoi po końcu roku. Odmowę przed końcem roku
-    sprawdzają `test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla` i `test_zamkniecie_roku_w_trakcie_roku_odmawia`."""
-    from eliczydlo.uslugi import kpir
-
-    monkeypatch.setattr(kpir, "_dzis", lambda: date.max)
-
 
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
