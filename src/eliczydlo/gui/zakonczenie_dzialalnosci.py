@@ -538,6 +538,6 @@ def _tekst_wykazu(skladniki: tuple[WierszWykazu, ...], wyplacone_wspolnikom_zl: 
     ] or ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
     if wyplacone_wspolnikom_zl is not None:
         linie.append(
-            f"Wypłacone środki pieniężne należe wspólnikom na dzień zakończenia: {wyplacone_wspolnikom_zl}."
+            f"Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: {wyplacone_wspolnikom_zl}."
         )
     return "\n".join(linie)

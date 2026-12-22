@@ -47,7 +47,7 @@
   {% endif %}
   {% if zakonczenie.wykaz_gotowy %}
   {{ tabela(zakonczenie.kolumny_wykazu, zakonczenie.wykaz, "Brak składników majątku na dzień zakończenia.", "wykaz-zakonczenia") }}
-  {% if zakonczenie.wyplacone_wspolnikom %}<p>Wypłacone środki pieniężne należe wspólnikom na dzień zakończenia: {{ zakonczenie.wyplacone_wspolnikom }}.</p>{% endif %}
+  {% if zakonczenie.wyplacone_wspolnikom %}<p>Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: {{ zakonczenie.wyplacone_wspolnikom }}.</p>{% endif %}
   {% endif %}
   {% endif %}
   {% else %}

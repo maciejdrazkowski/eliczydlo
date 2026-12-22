@@ -298,7 +298,7 @@ def test_wykaz_spolki_pyta_o_wyplate_wspolnikom_i_wypisuje_kwote(
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == [
         "Na dzień zakończenia nie ma składników majątku w ewidencji.\n"
-        "Wypłacone środki pieniężne należe wspólnikom na dzień zakończenia: 250,50 zł."
+        "Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: 250,50 zł."
     ]
 
 
