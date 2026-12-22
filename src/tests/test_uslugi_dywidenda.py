@@ -888,7 +888,7 @@ def test_ta_sama_zaliczka_wpisana_raz_jako_2026_raz_jako_2027_to_duplikat(spolka
 def test_dwa_okresy_konczace_sie_w_2026_maja_osobne_limity_zaliczek(spolka):
     """Okres 1.07.2025 do 30.06.2026 i okres 1.07.2026 do 31.12.2026, podstawa każdego 20 000 zł, połowa 10 000 zł.
     Zaliczka 10 000 zł z uchwałą 1.03.2026 mieści się w pierwszym, zaliczka 10 000 zł z uchwałą 1.10.2026 w drugim:
-    przechodzą obie, bo każda ma swój limit. Zaliczka 0,01 zł z uchwałą 2.10.2026 dokłada się do drugiej okresu:
+    przechodzą obie, bo każda ma swój limit. Zaliczka 0,01 zł z uchwałą 2.10.2026 dokłada się do drugiego okresu:
     10 000,01 zł ponad 10 000 zł, to odmowa. Przed poprawką wszystkie trzy liczono razem jako rok 2026."""
     cfg, conn = spolka
     _zasiej_okres(conn, nazwa="2025/2026", od=date(2025, 7, 1), do=date(2026, 6, 30))
@@ -920,7 +920,8 @@ def test_dwa_okresy_konczace_sie_w_2026_maja_osobne_limity_zaliczek(spolka):
 
 def test_bez_ksiag_suma_zaliczek_idzie_po_wpisanym_roku(spolka):
     """Bez ksiąg koniec roku to 31.12 wpisanego roku, więc suma idzie po numerze roku. Zaliczka 10 000 zł za 2026
-    przechodzi, 0,01 zł więcej za 2026 odmawia (razem 10 000,01 zł, a połowa podstawy 20 000 zł to 10 000 zł), a 10 000 zł za 2027 przechodzi,
+    przechodzi, 0,01 zł więcej za 2026 odmawia (razem 10 000,01 zł, a połowa podstawy 20 000 zł to
+    10 000 zł), a 10 000 zł za 2027 przechodzi,
     bo to inny rok. Odmowa nie dopisuje zdania o okresie, bo okresu nie ma."""
     cfg, conn = spolka
     zaliczka = dict(
