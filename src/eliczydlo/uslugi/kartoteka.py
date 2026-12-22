@@ -681,6 +681,7 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     i woła te same funkcje co `kpir.model.zaksieguj_przychod`.
     Wołana PRZED rezerwacją numeru i przed oznaczeniem planu."""
     from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.ksiegi import model as ksiegi_model
     from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
     from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
     from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
@@ -696,6 +697,9 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
                 "w okresie bieżącym.",
                 kod="kartoteka.plan_okres_zamkniety",
             )
+        # Brak okresu obejmującego datę nie jest „zamkniętym” (`czy_miesiac_zamkniety` daje wtedy False),
+        # a dekretacja i tak odmówi po wysyłce. Odmowa `okres_nieznany` stoi więc przed numerem.
+        ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
         return
     dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia)
     wymagaj_przed_zakonczeniem(cfg, conn, dzien)

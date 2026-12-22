@@ -117,6 +117,8 @@ _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
+_POL_ZDARZENIA_WPISANE = "skrzynka_zdarzenia_wpisane"
+_POL_WYCOFANIE = "skrzynka_zdarzenie_wycofanie"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
 _POL_ZAWIESZENIA = "skrzynka_zawieszenia"
@@ -424,6 +426,8 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_OGLOSZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZDARZENIA_WPISANE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_WYCOFANIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIA, self._blad_zawieszen)
         self._watek.router_bledow.zarejestruj(_POL_USUN_ZAWIESZENIE, self._blad_potwierdzenia)
 
@@ -657,6 +661,12 @@ class EkranSkrzynka(QWidget):
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAWIESZENIA:
             self._pokaz_zawieszenia(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZDARZENIA_WPISANE:
+            self._ustaw_zajety(False)
+            self._pokaz_liste_zdarzen(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_WYCOFANIE:
+            self._potwierdzono()
+            self._pokaz_zapisane_zdarzenia()
         elif id_polecenia in (
             _POL_POTWIERDZ,
             _POL_PKD,
@@ -987,6 +997,15 @@ class EkranSkrzynka(QWidget):
         self._przycisk_zdarzenie = QPushButton("Zapisz datę")
         self._przycisk_zdarzenie.clicked.connect(self._zapisz_zdarzenie)
         formularz.addRow(self._przycisk_zdarzenie)
+        self._wycofanie_wybor = QComboBox()
+        self._przycisk_daty = QPushButton("Pokaż zapisane daty")
+        self._przycisk_daty.clicked.connect(self._pokaz_zapisane_zdarzenia)
+        self._przycisk_wycofaj = QPushButton("Wycofaj wybraną datę")
+        self._przycisk_wycofaj.setEnabled(False)
+        self._przycisk_wycofaj.clicked.connect(self._wycofaj_zdarzenie)
+        formularz.addRow("Zapisana data", self._wycofanie_wybor)
+        formularz.addRow(self._przycisk_daty)
+        formularz.addRow(self._przycisk_wycofaj)
         return grupa
 
     def _zapisz_zdarzenie(self) -> None:
@@ -1024,6 +1043,29 @@ class EkranSkrzynka(QWidget):
             udzial=self._zdarzenie_udzial.text(),
             oplaty=self._zdarzenie_oplaty.text(),
             bilans_tekst=self._zdarzenie_bilans.text(),
+        )
+
+    def _pokaz_zapisane_zdarzenia(self) -> None:
+        """Lista zapisanych dat z numerami wpisów: ta sama funkcja co CLI `zdarzenia lista` i strona."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_ZDARZENIA_WPISANE, polecenia.zdarzenia_podmiotu_z_id)
+
+    def _pokaz_liste_zdarzen(self, wynik: object) -> None:
+        self._wycofanie_wybor.clear()
+        for wpis_id, zdarzenie in wynik:  # type: ignore[attr-defined]
+            self._wycofanie_wybor.addItem(f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}", wpis_id)
+        self._przycisk_wycofaj.setEnabled(self._wycofanie_wybor.count() > 0)
+
+    def _wycofaj_zdarzenie(self) -> None:
+        """Wycofuje wybraną datę: ta sama funkcja co CLI `zdarzenia wycofaj` i strona."""
+        if self._zajety or self._wycofanie_wybor.currentData() is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFANIE,
+            polecenia.wycofaj_zdarzenie,
+            wpis_id=int(self._wycofanie_wybor.currentData()),
         )
 
     def _blad_zdarzenia(self, id_polecenia: object, wyjatek: BaseException) -> None:
