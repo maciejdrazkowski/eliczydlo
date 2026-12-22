@@ -8,6 +8,8 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
@@ -377,11 +379,39 @@ def test_zaksieguj_robocza_lista_to_odmowa_bez_dekretu_i_wpisu(klient, konto, cs
     )
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "jest robocza" in odp.text, odp.text
     assert wiersze(
         ustawienia,
         "SELECT dekret_id, kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
         (lista_id,),
     ) == [(None, None, None)]
+
+
+@pokrywa_mutacje("zaksieguj_liste_plac")
+def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto, csrf_sesji, ustawienia):
+    """Udane księgowanie ze strony w torze KPiR (`forma_prawna` = jdg). Pracownik 6000,00 z wypłatą 2026-12-10
+    mieści się w terminie, więc wpis idzie na miesiąc należności (art. 22 ust. 6ba u.p.d.o.f.), z datą
+    2026-11-30. Kol. 14 to brutto pozycji: 6000,00, bez liczenia. Zły argument adaptera nie zapisałby tego wiersza."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(
+        f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
+    )
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+
+    odp = klient.post(
+        f"{URL}/zaksieguj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zk", "lista_id": str(lista_id)},
+    )
+
+    assert "Zaksięgowano listę płac" in odp.text, odp.text
+    assert "komunikat-blad" not in odp.text
+    wpisy = wiersze(
+        ustawienia,
+        "SELECT k.data_zdarzenia, k.kol14_wynagrodzenia FROM lista_plac AS l "
+        "JOIN kpir_wpis AS k ON k.id = l.kpir_wpis_pracownikow_id WHERE l.id = ?",
+        (lista_id,),
+    )
+    assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
 
 
 def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
