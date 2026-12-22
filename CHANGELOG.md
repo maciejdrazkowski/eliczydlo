@@ -34,6 +34,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK: `jpk przenies-upo` przenosi testowe UPO z wysyłki V7K tak samo jak z V7M.
 - JPK_KR_PD: korekta zapisuje się obok złożonego pliku (`_korekta`, `_korekta2`) i nie nadpisuje go. Flaga nadpisania dotyczy tylko pliku złożenia.
 - JPK_V7M: WNT z częściowym prawem do odliczenia trafia do ewidencji zakupu, a kod kraju Grecji w JPK to EL.
+- Płatności: gdy kwota VAT, PIT albo składki za miesiąc jest nieznana, „Do zapłaty razem” i „Po terminie razem” pokazują „—” z nazwą nieznanej kwoty, a nie sumę reszty, która wyglądała na pełną. Spółka cywilna liczy w sumie tylko VAT.
 - Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
