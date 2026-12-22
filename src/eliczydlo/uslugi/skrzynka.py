@@ -5640,7 +5640,7 @@ def _pozycje_podatkow_lokalnych(
 # --- salda wyciągów bankowych (migracja 0059) ------------------------------
 
 
-def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Terminy z rejestrów korespondencji z organem (Ordynacja podatkowa): pełnomocnictwo przed końcem,
     pismo od organu do odebrania albo bez odpowiedzi w terminie, interpretacja milcząca po terminie
     (art. 14o) i informacja MDR do przekazania. Wpisy liczy `podatki.ordynacja` z dat w bazie."""
@@ -5670,7 +5670,7 @@ def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Po
                 ),
             )
         )
-    for i in podatki_ordynacja.lista_interpretacji(conn):
+    for i in podatki_ordynacja.lista_interpretacji(conn, uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)):
         if i.uniewazniono is not None or i.zamkniecie is not None:
             continue
         if i.stan_wydania == podatki_ordynacja_terminy.NIEZNANE:
@@ -6048,7 +6048,7 @@ def skrzynka_pracy(
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
         ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
-        ("Korespondencja z urzędem", lambda: _pozycje_korespondencji(conn, dzisiaj)),
+        ("Korespondencja z urzędem", lambda: _pozycje_korespondencji(cfg, conn, dzisiaj)),
         ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
         ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
     )
