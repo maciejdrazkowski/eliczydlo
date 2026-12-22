@@ -1285,3 +1285,25 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pi
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "8000.00"
     assert _wartosc(xml, "P_58") is None
+
+
+def test_dzielo_z_prawami_autorskimi_odmawia_pit11_tej_osoby_z_wzorem_wiersza_9(tmp_path, conn, kontekst):
+    # Dzieło 8000,00 z 2000,00 z praw autorskich. Prawa z art. 18 ustawy o PIT wykazuje wiersz 9 schematu (XSD PIT-11),
+    # a program nie dzieli zaliczki ani KUP między wiersz 6 a 9. PIT-11 tej osoby nie powstaje, z komunikatem; nie ma
+    # po cichu wpisu do wiersza 6 (dawniej wpisywał tam przychód z praw autorskich bez P_34).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert "wiersza 9" in str(blad.value)
+    assert not (tmp_path / "pit11").exists() or not any((tmp_path / "pit11").iterdir())

@@ -6399,6 +6399,7 @@ def _informacja(
     podstawy_152_154: set[str] = set()
     bez_rodzaju: list[place_pit11.PozycjaRoku] = []
     bez_podzialu: list[place_pit11.PozycjaRoku] = []
+    bez_wiersza_9: list[place_pit11.PozycjaRoku] = []
     autorski_przychod = Decimal(0)
     autorski_kup = Decimal(0)
     for p in pozycje:
@@ -6412,6 +6413,11 @@ def _informacja(
             # Wpis sprzed 0267, którego podziału nie wynika z kwot. Odmowa zbiorcza po pętli wymienia wszystkie.
             bez_podzialu.append(p)
             continue
+        if p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+            # Dzieło z przeniesieniem praw autorskich: przychód z art. 18 ustawy o PIT idzie do wiersza 9 schematu.
+            # Program nie zna podziału zaliczki i KUP między wiersz 6 a wiersz 9, więc odmawia tej osoby, nie wpisuje do wiersza 6.
+            bez_wiersza_9.append(p)
+            continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
                 f"{imie} {nazwisko}: zasiłki na liście za {rok} r. nie zgadzają się z kartoteką "
@@ -6419,8 +6425,8 @@ def _informacja(
                 kod="place.pit11",
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
-        # P_34 i P_35 są tylko w wierszu 1 (stosunek pracy). Zlecenie i dzieło z KUP twórcy tych pól nie mają, ale ich
-        # KUP już jest w `p.kup` (wiersz 6: P_59), a przychód w P_58. Nie odmawiamy, nie chowamy kwoty.
+        # P_34 i P_35 są tylko w wierszu 1 (stosunek pracy). Zlecenie z KUP twórcy idzie do wiersza 6 bez P_34 i P_35:
+        # przychód w P_58, a KUP (także z praw autorskich) w `p.kup` (P_59). Dzieło z praw autorskich odmówiono wyżej.
         if numer == podatki_pit11.NUMER_WIERSZA_PRACY:
             autorski_przychod += _autorski_opodatkowany(p)
             autorski_kup += p.kup_autorski
@@ -6474,6 +6480,14 @@ def _informacja(
             "a w RSA za ten miesiąc nie ma zasiłku macierzyńskiego z kwotą na tyle. Co zrobić: sprawdź zasiłki "
             "tej umowy w RSA za ten miesiąc. Zatwierdzonej listy program nie poprawia, więc jak wpisać podział, "
             "rozstrzyga właściciel.",
+            kod="place.pit11",
+        )
+    if bez_wiersza_9:
+        wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_wiersza_9)
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dzieło z przeniesieniem praw autorskich idzie do "
+            f"wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9: "
+            f"{wykaz}. Program tego wiersza nie wykazuje, więc rozliczenie tej osoby trzeba przygotować ręcznie.",
             kod="place.pit11",
         )
     # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
