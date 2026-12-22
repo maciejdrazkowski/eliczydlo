@@ -2070,6 +2070,21 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
 
 
+def test_pojazd_do_15000_zmiana_w_5_miesiacu_liczy_okres_12_miesiecy(conn):
+    # Netto 10 000 zł, VAT 2 300 zł, wartość początkowa 11 150 zł (z VAT nieodliczonym 1 150 zł): pojazd do 15 000 zł
+    # (art. 90b ust. 6). Zakup 4.01.2026, odliczone 50 %, zmiana na pełne 15.06.2026, czyli po 5 miesiącach. Zostaje
+    # 12 - 5 = 7 miesięcy okresu korekty: K_44 = 2 300 x 0,5 x 7/12 = 670,83 zł. Liczenie z 60 miesięcy dałoby 1 054,17 zł.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-01-04", przyjecie_ksef="2026-01-04")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("670.83")}
+
+
 def _sprzedaz_2026_proporcja_60(conn):
     # Rok 2026: 60 000 zł netto z prawem (K_19, VAT 13 800 zł) i 40 000 zł zwolnione (K_10): proporcja roku 60 %.
     faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "60000.00", "13800.00"),), data="2026-06-10")

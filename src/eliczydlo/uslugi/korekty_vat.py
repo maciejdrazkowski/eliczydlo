@@ -1226,14 +1226,15 @@ def _zwolnione_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
 def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, Decimal]:
     """K_44 z art. 90b: zmiana wykorzystania pojazdu w ciągu 60 miesięcy od miesiąca nabycia.
     Korekta to różnica udziału VAT (np. 50 % na 100 %) razy VAT faktury, w kwocie proporcjonalnej
-    do pozostałego okresu korekty (ust. 4): `pozostalo / 60`. Pojazd o wartości początkowej do 15 000 zł
-    koryguje się tylko przy zmianie w ciągu 12 miesięcy od miesiąca nabycia (ust. 6). Klucz to miesiąc
-    zmiany `RRRR-MM`, bo korekta idzie w deklaracji za ten okres."""
+    do pozostałego okresu korekty (ust. 4): `pozostalo / okres`. Pojazd o wartości początkowej do 15 000 zł
+    koryguje się tylko przy zmianie w ciągu 12 miesięcy od miesiąca nabycia (ust. 6), a jego okres korekty
+    to te same 12 miesięcy. Klucz to miesiąc zmiany `RRRR-MM`, bo korekta idzie w deklaracji za ten okres."""
     m0 = date.fromisoformat(zakup["data_zakupu"])
-    okres_korekty = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
+    okres_60 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
     okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
     maly = _wartosc_poczatkowa(conn, zakup) <= prog
+    okres_korekty = okres_ust6 if maly else okres_60
     vat = _zaokr(_vat_zakupu_pln(conn, zakup))
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
