@@ -412,6 +412,7 @@ def _strona(
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
     widok["token_zrodlo"] = operacje.nowy_token()
+    widok["zrodla_proporcji"] = list(polecenia.OPISY_ZRODEL_PROPORCJI.items())
     widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):

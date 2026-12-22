@@ -4483,6 +4483,11 @@ def wpisz_pojazd_vat(
     return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
 
 
+#: Źródła proporcji zakupu z częściowym odliczeniem i ich opisy. Jedno miejsce to `rejestr_vat.model`; okno, strona
+#: i CLI czytają je stamtąd, a strona nie importuje modułów z sqlite3.
+OPISY_ZRODEL_PROPORCJI: dict[str, str] = rv_model.OPISY_PODSTAW_CZESCIOWEGO
+
+
 def zdania_zakupow_bez_zrodla_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[str, ...]:

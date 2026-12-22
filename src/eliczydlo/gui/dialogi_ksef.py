@@ -77,6 +77,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu
 from eliczydlo.ksef.widok import WierszFakturyZakupu
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.model import OPISY_PODSTAW_CZESCIOWEGO
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
@@ -126,13 +127,8 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
 _BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
 #: Wartość pierwszej pozycji „— wybierz —” w kolumnie kosztu zakupu. Program nie wybiera kolumny za człowieka.
 _BEZ_WYBORU_KOLUMNA = "bez-wyboru"
-#: Źródła proporcji przy częściowym odliczeniu (migracja 0407): te same kody co `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`.
-_ZRODLA_PROPORCJI: tuple[tuple[str, str], ...] = (
-    ("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"),
-    ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)"),
-    ("pojazd_86a", "pojazd, połowa VAT (art. 86a)"),
-    ("prewspolczynnik_86_2a", "prewspółczynnik z art. 86 ust. 2a"),
-)
+#: Źródła proporcji przy częściowym odliczeniu (migracja 0407): kody i opisy z `rejestr_vat.model`, jedno miejsce.
+_ZRODLA_PROPORCJI: tuple[tuple[str, str], ...] = tuple(OPISY_PODSTAW_CZESCIOWEGO.items())
 
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (

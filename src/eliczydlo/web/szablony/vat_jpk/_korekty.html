@@ -62,7 +62,7 @@
     <div id="wynik-korekty-zrodlo-lista" aria-live="polite"></div>
     {% call formularz("/vat-jpk/korekty/zrodlo", "wynik-korekty-zrodlo", token_zrodlo, "Uzupełnij źródło") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer z listy powyżej", prefiks="korekty-zrodlo-") }}
-      {{ wybor("podstawa", "Źródło proporcji", [("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"), ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)")], pusta="wybierz", radio_do=0, prefiks="korekty-zrodlo-") }}
+      {{ wybor("podstawa", "Źródło proporcji", zrodla_proporcji, pusta="wybierz", radio_do=0, prefiks="korekty-zrodlo-") }}
     {% endcall %}
     <div id="wynik-korekty-zrodlo" aria-live="polite"></div>
   </details>

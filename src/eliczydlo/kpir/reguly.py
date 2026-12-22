@@ -29,7 +29,12 @@ from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
 from eliczydlo.kpir.kolumny import KOLUMNY_KOSZTU
 from eliczydlo.kpir.model import PROG_SRODKA_TRWALEGO
-from eliczydlo.rejestr_vat.model import PODSTAWY_CZESCIOWEGO, PodstawaCzesciowego, PrawoDoOdliczenia
+from eliczydlo.rejestr_vat.model import (
+    OPISY_PODSTAW_CZESCIOWEGO,
+    PODSTAWY_CZESCIOWEGO,
+    PodstawaCzesciowego,
+    PrawoDoOdliczenia,
+)
 
 #: Kolumny kosztu KPiR pochodzą z `kolumny.KOLUMNY_KOSZTU` — te same
 #: cztery wartości, które przyjmuje `kolumna_kosztu` w `kpir.model
@@ -49,13 +54,6 @@ ETYKIETY_ODLICZENIA: dict[PrawoDoOdliczenia, str] = {
     "brak": "brak prawa do odliczenia",
 }
 
-#: Etykiety źródła proporcji w opisie decyzji. Te same kody co `PodstawaCzesciowego`.
-ETYKIETY_PODSTAWY: dict[PodstawaCzesciowego, str] = {
-    "art90": "art. 90 ust. 4 (proporcja roku poprzedniego)",
-    "szacunek_ust8": "szacunek z art. 90 ust. 8",
-    "pojazd_86a": "połowa VAT z pojazdu (art. 86a)",
-    "prewspolczynnik_86_2a": "prewspółczynnik z art. 86 ust. 2a",
-}
 
 
 def opis_decyzji(
@@ -77,7 +75,7 @@ def opis_decyzji(
         czesci.append(f"proporcja {formatuj_procent(proporcja)}")
     if prawo_do_odliczenia == "czesciowe":
         czesci.append(
-            f"źródło proporcji: {ETYKIETY_PODSTAWY[podstawa_czesciowego]}"
+            f"źródło proporcji: {OPISY_PODSTAW_CZESCIOWEGO[podstawa_czesciowego]}"
             if podstawa_czesciowego is not None
             else "źródło proporcji: nie podano w regule, wybierz je przy księgowaniu"
         )

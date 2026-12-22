@@ -28,6 +28,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.model import OPISY_PODSTAW_CZESCIOWEGO
 from eliczydlo.uslugi.korekty_vat import ZDANIE_BRAKU_TERMINOW_VAT26, TerminVat26, zdanie_terminu_vat26
 
 _MIEJSCE = "korekty_vat"
@@ -146,10 +147,7 @@ class PanelKorektVat(QGroupBox):
         self._zrodlo_podstawa = QComboBox()
         self._zrodlo_podstawa.setObjectName("korekty_zrodlo_podstawa")
         self._zrodlo_podstawa.addItem("źródło: wybierz", "")
-        for podstawa, napis in (
-            ("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"),
-            ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)"),
-        ):
+        for podstawa, napis in OPISY_PODSTAW_CZESCIOWEGO.items():
             self._zrodlo_podstawa.addItem(napis, podstawa)
         self._przycisk_zrodlo = QPushButton("Uzupełnij źródło")
         self._przycisk_zrodlo.setObjectName("korekty_zrodlo_zapisz")

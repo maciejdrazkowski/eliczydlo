@@ -449,7 +449,7 @@ def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
             True,
             "pojazd_86a",
             "kolumna 13, odliczenie VAT: częściowe, proporcja 50,00%, "
-            "źródło proporcji: połowa VAT z pojazdu (art. 86a), "
+            "źródło proporcji: pojazd, połowa VAT (art. 86a), "
             "środek trwały: tak; VAT nieodliczony idzie do kosztu KPiR, a gdy wartość "
             "początkowa przekracza 10000 zł, do wartości początkowej środka "
             "(art. 22d ust. 1, art. 22g ust. 3 ustawy o PIT)",
