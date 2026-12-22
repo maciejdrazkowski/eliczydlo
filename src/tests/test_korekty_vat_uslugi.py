@@ -14,6 +14,7 @@ from eliczydlo.core import db
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
@@ -922,7 +923,9 @@ def _zakup_90_proc_i_sprzedaz_roku_50_proc(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
     )
-    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"), podstawa_czesciowego="art90"
+    )
     faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10")
     rv.zasilanie_sprzedaz(conn, faktura_op)
     faktura_zw = _dodaj_fakture_sprzedazy(
@@ -2177,6 +2180,91 @@ def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(con
     assert blad.value.kod == "korekty.pojazd_zmiana_w_korekcie_rocznej"
 
 
+def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(conn):
+    # Zakup 2026 z proporcją 90 % bez źródła (wiersz sprzed migracji 0407). Rok 2026: 50 % proporcji, odliczone 207 zł,
+    # korekta art. 91 ust. 1 według proporcji roku 115 zł, czyli -92 zł. Program nie zna źródła, więc kwoty nie liczy:
+    # K_45 nie ma, a zakup jest pozycją do wyjaśnienia w 01.2027 z VAT 230 zł.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10"))
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "50.00", "0.00"),), data="2026-07-10")
+    )
+
+    _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
+    assert zakup_styczen == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-01")] == [
+        ("podstawa_nieznana", Decimal("230.00"))
+    ]
+
+
+def test_szacunek_proporcji_ust8_odlicza_pojazd_gdy_obrotu_roku_brak(conn):
+    # 2025: 15 000 zł z prawem i 5 000 zł zwolnione, obrót 20 000 zł poniżej 30 000 zł: proporcja art. 90 dla 2026 jest
+    # szacunkowa (ust. 8). Podatnik podaje 80 %, pojazd 100 % z ewidencją odlicza 230 zł x 0,8 = 184 zł, a źródło to szacunek.
+    oznacz_profil_vat(conn)
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "15000.00", "3450.00"),), data="2025-06-10"))
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2025/2", pozycje=(("zw", "5000.00", "0.00"),), data="2025-07-10")
+    )
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        proporcja_szacunkowa=Decimal("0.8"),
+    )
+
+    prawo, proporcja, k_43, podstawa = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43, podstawa_czesciowego FROM rejestr_vat_zakup "
+        "WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.8")
+    assert Decimal(k_43) == Decimal("184.00")
+    assert podstawa == "szacunek_ust8"
+
+
+def test_szacunek_zbedny_gdy_proporcja_z_obrotu_roku_jest_znana(conn):
+    # 2025: 25 000 zł z prawem i 10 000 zł zwolnione, obrót 35 000 zł od 30 000 zł: proporcja z art. 90 istnieje,
+    # więc szacunek z ust. 8 nie może jej zastąpić. Odmowa, bez wpisu.
+    oznacz_profil_vat(conn)
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "25000.00", "5750.00"),), data="2025-06-10"))
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2025/2", pozycje=(("zw", "10000.00", "0.00"),), data="2025-07-10")
+    )
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+            ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+            proporcja_szacunkowa=Decimal("0.8"),
+        )
+
+    assert blad.value.kod == "korekty.szacunek_zbedny"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_zaplata_dopisana_po_uldze_z_data_przed_ulga_zmniejsza_ulge(conn, monkeypatch):
+    # Faktura 1230 zł brutto (1000 + VAT 230). Ulga 10.05.2026 bez zapłat, potem wyciąg z zapłatą 615 zł z 08.04.2026,
+    # czyli sprzed ulgi. Nieuregulowana część to 615 zł, więc ulga idzie od połowy: netto 500 zł, VAT 115 zł (nie 1000 i 230).
+    zaplaty = []
+    monkeypatch.setattr(podatki_vat_kasowy, "zaplaty_sprzedazy", lambda _conn, _id: zaplaty)
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+    korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+    zaplaty.append((date(2026, 4, 8), Decimal("615.00")))
+
+    sprzedaz, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    kwoty = {k: v for w in sprzedaz for k, v in w.kwoty.items()}
+    assert kwoty == {"k_19": Decimal("-500.00"), "k_20": Decimal("-115.00")}
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2026-05") if w.rodzaj == "zaplata_po_uldze"] == [
+        ("zaplata_po_uldze", Decimal("615.00"))
+    ]
+
+
 def _sprzedaz_2026_proporcja_60(conn):
     # Rok 2026: 60 000 zł netto z prawem (K_19, VAT 13 800 zł) i 40 000 zł zwolnione (K_10): proporcja roku 60 %.
     faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "60000.00", "13800.00"),), data="2026-06-10")
@@ -2211,6 +2299,7 @@ def test_pojazd_bez_sprzedazy_zwolnionej_w_roku_poprzednim_odlicza_sam_udzial(co
     # Rok 2026 bez sprzedaży zwolnionej (K_10): działalność w pełni opodatkowana, art. 90 się nie stosuje. Pojazd 50 %
     # odlicza 50 % VAT: 230 zł x 0,5 = 115 zł. Odmowa z powodu braku obrotu była błędem.
     oznacz_profil_vat(conn)
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"))
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
     korekty_vat.wejscie_pojazdu(
         conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,

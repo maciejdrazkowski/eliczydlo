@@ -163,15 +163,38 @@ def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal
 # --- Pojazd (art. 86a) ---
 
 
-def _proporcja_pojazdu(conn: sqlite3.Connection, rok: int) -> Decimal:
+def _proporcja_pojazdu(conn: sqlite3.Connection, rok: int, szacunek: Decimal | None) -> tuple[Decimal, str]:
     """Proporcja art. 90 dla pojazdu wpisanego w `rok`. Bez sprzedaży zwolnionej (K_10) w roku poprzednim działalność
     jest w pełni opodatkowana i art. 90 się nie stosuje: odliczenie idzie z samego udziału (50 albo 100 %). Przy
     działalności mieszanej proporcja z obrotu roku poprzedniego. Gdy jej nie da się policzyć (obrót poniżej 30 000 zł),
     program odmawia: prewspółczynnik szacunkowy z ust. 8 podaje podatnik, a program go nie zgaduje."""
     z_prawem, calkowity = _obroty_roku(conn, rok - 1)
-    if calkowity == z_prawem:
-        return _JEDEN
+    # Bez obrotu roku poprzedniego nie wiadomo, czy jest sprzedaż zwolniona, więc 100 % to zgadywanie: pełne
+    # odliczenie idzie tylko z obrotu, który istnieje i jest w całości z prawem.
+    if calkowity > _ZERO and calkowity == z_prawem:
+        if szacunek is not None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} nie ma sprzedaży zwolnionej w roku {rok - 1}: proporcja art. 90 wynosi 100 %, więc szacunek "
+                "z ust. 8 nie jest potrzebny.",
+                kod="korekty.szacunek_zbedny",
+            )
+        return _JEDEN, "art90"
     proporcja = proporcja_roku(conn, rok).proporcja
+    if proporcja is not None:
+        if szacunek is not None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} proporcja z art. 90 jest znana z obrotu roku {rok - 1}. Szacunek z ust. 8 (prewspółczynnik) "
+                "stosuje się tylko, gdy tego obrotu nie ma albo jest poniżej 30 000 zł.",
+                kod="korekty.szacunek_zbedny",
+            )
+        return proporcja, "art90"
+    if szacunek is not None:
+        if not (_ZERO <= szacunek <= _JEDEN):
+            raise NieprawidloweDaneError(
+                "Szacunek proporcji (art. 90 ust. 8) to ułamek od 0 do 1.",
+                kod="korekty.szacunek_zly",
+            )
+        return szacunek, "szacunek_ust8"
     if proporcja is None:
         raise NieprawidloweDaneError(
             f"Za {rok} program nie ma proporcji z art. 90: działalność roku {rok - 1} jest mieszana, a jej obrót "
@@ -179,7 +202,6 @@ def _proporcja_pojazdu(conn: sqlite3.Connection, rok: int) -> Decimal:
             "Program go nie zgaduje: pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
             kod="korekty.proporcja_brak",
         )
-    return proporcja
 
 
 def wejscie_pojazdu(
@@ -195,6 +217,7 @@ def wejscie_pojazdu(
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
+    proporcja_szacunkowa: Decimal | None = None,
 ) -> None:
     """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT. `rodzaj_wiersza` mówi, czy wiersz to nabycie
     pojazdu (korekta z art. 90b przy zmianie) czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie
@@ -290,7 +313,8 @@ def wejscie_pojazdu(
         # Odliczenie z pojazdu to udział 50 albo 100 % razy proporcja art. 90 roku odliczenia (art. 86a ust. 1 i 3
         # w związku z art. 90). Bez proporcji nie wiadomo, ile VAT wolno odliczyć, więc program odmawia.
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura_zakupu_id)[:4])
-        odliczany = udzial * _proporcja_pojazdu(conn, rok)
+        proporcja_pojazdu, podstawa = _proporcja_pojazdu(conn, rok, proporcja_szacunkowa)
+        odliczany = udzial * proporcja_pojazdu
         prawo: Literal["pelne", "czesciowe", "brak"]
         proporcja: Decimal | None = None
         if odliczany == _JEDEN:
@@ -305,6 +329,7 @@ def wejscie_pojazdu(
             prawo_do_odliczenia=prawo,
             proporcja=proporcja,
             srodek_trwaly=srodek_trwaly,
+            podstawa_czesciowego=podstawa if prawo == "czesciowe" else None,
         )
 
 
@@ -568,7 +593,14 @@ class WyjasnienieKorekty:
 
     okres: str
     rodzaj: Literal[
-        "nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia", "wiele_terminow", "korekta_po_uldze"
+        "nadwyzka",
+        "korekta_na_minus",
+        "data_w_xml",
+        "brak_zlozenia",
+        "wiele_terminow",
+        "korekta_po_uldze",
+        "zaplata_po_uldze",
+        "podstawa_nieznana",
     ]
     strona: Literal["sprzedaz", "zakup"]
     faktura_id: int
@@ -1212,12 +1244,6 @@ def _wymagaj_zmiany_na_pol_na_pol(
             "art. 90, a program jej dla pojazdu nie liczy.",
             kod="korekty.pojazd_proporcja",
         )
-    if _udzial_prawa(*obecny) != _JEDEN:
-        raise NieprawidloweDaneError(
-            "Korekta z art. 90b ust. 1 pkt 1 dotyczy odliczenia pełnego, a tu jest żadne albo już częściowe. "
-            "Zmiana z braku odliczenia na 50 % nie jest korektą odliczenia.",
-            kod="korekty.pojazd_z_braku",
-        )
     przewoz = conn.execute(
         "SELECT przewoz_10_osob FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
         (zakup["faktura_zakupu_id"],),
@@ -1523,7 +1549,7 @@ def zastosuj_ulge_zle_dlugi(
             try:
                 conn.execute(
                     "INSERT INTO rejestr_vat_zle_dlugi (faktura_sprzedazy_id, stawka, okres, "
-                    "netto, vat, data_zastosowania) VALUES (?, ?, ?, ?, ?, ?)",
+                    "netto, vat, data_zastosowania, zaplacone_brutto_do_ulgi) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
                         faktura_sprzedazy_id,
                         stawka,
@@ -1531,6 +1557,7 @@ def zastosuj_ulge_zle_dlugi(
                         str(_zaokr(_dec(netto) * frac)),
                         str(_zaokr(_dec(vat) * frac)),
                         dzisiaj.isoformat(),
+                        str(zaplacone_przed_ulga),
                     ),
                 )
             except sqlite3.IntegrityError as blad:
@@ -1593,9 +1620,30 @@ def _sprzedaz_zle_dlugi(
         ulga = {kol_netto: _dec(u["netto"]), kol_vat: _dec(u["vat"])}
         # Podstawa ulgi to brutto minus zapłaty do dnia ulgi, a zapłaty późniejsze dzielą ją proporcjonalnie.
         data_ulgi = date.fromisoformat(u["data_zastosowania"])
-        baza = _dec(
-            conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
-        ) - _zaplacone_do(conn, faktura_id, data_ulgi)
+        brutto = _dec(conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+        zaplacone_teraz = _zaplacone_do(conn, faktura_id, data_ulgi)
+        baza = brutto - zaplacone_teraz
+        zapisane = u["zaplacone_brutto_do_ulgi"]
+        if zapisane is not None and _dec(zapisane) != zaplacone_teraz:
+            # Zapłata z datą do dnia ulgi dopisana po jej zastosowaniu zmniejsza nieuregulowaną część, a zamrożona
+            # kwota ulgi jest policzona od części sprzed dopisania. Ulga idzie więc proporcjonalnie od nowej części.
+            roznica = zaplacone_teraz - _dec(zapisane)
+            if u["okres"] == okres:
+                wyjasnienia.append(
+                    WyjasnienieKorekty(
+                        okres=okres,
+                        rodzaj="zaplata_po_uldze",
+                        strona="sprzedaz",
+                        faktura_id=faktura_id,
+                        dowod=_dowod(conn, "sprzedaz", faktura_id),
+                        kwota=roznica,
+                        powod="zapłata z dniem do zastosowania ulgi dopisana po niej: ulga przeliczona od nieuregulowanej "
+                        "części. Sprawdź, czy deklaracja za okres ulgi już złożona, bo wtedy minus w tym okresie jest od starej kwoty.",
+                    )
+                )
+            if baza <= _ZERO:
+                continue
+            ulga = {k: _zaokr(v * baza / (brutto - _dec(zapisane))) for k, v in ulga.items()}
         zaplaty = [z for z in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id) if z[0] > data_ulgi]
         # Ponad podstawę to odmowa tylko przy ulgi dotyczącej tego okresu albo zapłaty w tym okresie: stara
         # nadpłata nie blokuje późniejszych JPK.
@@ -2118,7 +2166,7 @@ def korekty_roczne_zakupu(conn: sqlite3.Connection, rok: int) -> dict[int, Decim
         "FROM rejestr_vat_zakup r LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
         "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 "
         "AND (p.faktura_zakupu_id IS NOT NULL "
-        "OR (r.prawo_do_odliczenia = 'czesciowe' AND r.proporcja_odliczenia IS NOT NULL)) "
+        "OR (r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8'))) "
         "ORDER BY r.faktura_zakupu_id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
@@ -2198,8 +2246,51 @@ def _korekty_okresu(
             "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()
         zakup.append(_wiersz_zakupu(r, {"k_45": kwota}))
+    _podstawy_nieznane_k45(conn, okres, wyjasnienia)
     sprzedaz = _sprzedaz_zle_dlugi(conn, okres, wyjasnienia)
     return tuple(sprzedaz), tuple(zakup), wyjasnienia
+
+
+def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
+    """Zakupy z częściowym odliczeniem bez źródła proporcji (wiersze sprzed migracji 0407) i z prewspółczynnikiem
+    z art. 86 ust. 2a. Nie wchodzą do K_45, bo program nie zna ich korekty: idą do wyjaśnień w miesiącu korekty
+    rocznej. Gdy profil nie mówi, który to miesiąc, nic nie pokazuje, a odmowa K_45 już to zgłasza."""
+    if okres[5:7] not in ("01", "03"):
+        return
+    rok = int(okres[:4]) - 1
+    kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
+    if kwartalny is None or okres[5:7] != ("03" if kwartalny else "01"):
+        return
+    wiersze = conn.execute(
+        "SELECT r.faktura_zakupu_id, r.podstawa_czesciowego FROM rejestr_vat_zakup r "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 AND r.prawo_do_odliczenia = 'czesciowe' "
+        "AND (r.podstawa_czesciowego IS NULL OR r.podstawa_czesciowego = 'prewspolczynnik_86_2a') "
+        "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
+        "ORDER BY r.faktura_zakupu_id",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    for faktura_id, podstawa in wiersze:
+        faktura_id = int(faktura_id)
+        if podstawa is None:
+            powod = (
+                "Brak źródła proporcji przy częściowym odliczeniu: korekta roczna art. 91 ust. 1 nie jest policzona. "
+                "Źródło to art. 90 ust. 4 albo szacunek z art. 90 ust. 8."
+            )
+        else:
+            powod = (
+                "Prewspółczynnik z art. 86 ust. 2a: korekty z art. 90c program nie liczy, rozlicz ją ręcznie."
+            )
+        wyjasnienia.append(
+            WyjasnienieKorekty(
+                okres=okres,
+                rodzaj="podstawa_nieznana",
+                strona="zakup",
+                faktura_id=faktura_id,
+                dowod=_dowod(conn, "zakup", faktura_id),
+                kwota=rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
+                powod=powod,
+            )
+        )
 
 
 def _faktury_ze_zmianami(conn: sqlite3.Connection) -> list[int]:
