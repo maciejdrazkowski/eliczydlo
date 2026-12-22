@@ -22,6 +22,7 @@ sieci, dokładnie jak bramki KSeF i e-Deklaracji na `httpx.MockTransport`.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import smtplib
@@ -389,15 +390,10 @@ def wyslij_fakture(
             )
         try:
             odrzucone = _wyslij_smtp(ust, haslo, wiadomosc, klient, timeout)
-        except (smtplib.SMTPException, OSError) as awaria:
-            blad = FakturyError(
-                f"Wysyłka e-maila do serwera {ust.host}:{ust.port} nie "
-                f"powiodła się: {awaria}. Nic nie wysłano; wpis o próbie "
-                "został w dzienniku zdarzeń.",
-                kod="faktury.email_smtp",
-            )
+        except _AwariaSmtp as awaria:
+            blad = FakturyError(_komunikat_awarii(ust, awaria), kod="faktury.email_smtp")
             _zapisz_nieudana(conn, "faktura_email_wyslana", blad, encja="faktura_sprzedazy", encja_id=faktura_id)
-            raise blad from awaria
+            raise blad from awaria.przyczyna
         # Serwer przyjmuje listy odbiorca po odbiorcy: przy części przyjętej `send_message` zwraca odmowy
         # bez wyjątku. Przyjęci dostali list, więc wpis zapisujemy dla nich. Odmowa idzie po zapisie wpisu,
         # bo wycofanie zostawiłoby `.nieudana` przy wysyłce, która doszła.
@@ -446,6 +442,57 @@ def wyslij_fakture(
         )
 
 
+class _AwariaSmtp(Exception):
+    """Rozmowa SMTP nie dała wyniku. `stan_nieznany` jest prawdziwy tylko dla awarii w `send_message`,
+    która nie jest odmową serwera: list mógł dojść, a połączenie zerwało się przed odpowiedzią (C196#13).
+    Błąd połączenia, logowania i odmowa serwera (`SMTPRecipientsRefused`, `SMTPDataError`) znaczą, że
+    nic nie wyszło."""
+
+    def __init__(self, przyczyna: BaseException, *, stan_nieznany: bool) -> None:
+        super().__init__(str(przyczyna))
+        self.przyczyna = przyczyna
+        self.stan_nieznany = stan_nieznany
+
+
+def _komunikat_awarii(ust: UstawieniaMail, awaria: _AwariaSmtp) -> str:
+    if awaria.stan_nieznany:
+        return (
+            f"Wysyłka e-maila do serwera {ust.host}:{ust.port} przerwała się w trakcie wysyłania listu: "
+            f"{awaria.przyczyna}. Nie wiadomo, czy list dotarł; sprawdź skrzynkę odbiorcy, zanim ponowisz "
+            "wysyłkę. Wpis o próbie jest w dzienniku zdarzeń."
+        )
+    return (
+        f"Wysyłka e-maila do serwera {ust.host}:{ust.port} nie powiodła się: {awaria.przyczyna}. "
+        "Nic nie wysłano; wpis o próbie został w dzienniku zdarzeń."
+    )
+
+
+def _rozmowa(
+    sesja: KlientSMTP | smtplib.SMTP,
+    ust: UstawieniaMail,
+    haslo: str,
+    wiadomosc: EmailMessage,
+) -> Mapping[str, object]:
+    try:
+        sesja.login(ust.uzytkownik, haslo)
+    except (smtplib.SMTPException, OSError) as awaria:
+        raise _AwariaSmtp(awaria, stan_nieznany=False) from awaria
+    try:
+        return sesja.send_message(wiadomosc)
+    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError) as odmowa:
+        raise _AwariaSmtp(odmowa, stan_nieznany=False) from odmowa
+    except (smtplib.SMTPException, OSError) as awaria:
+        raise _AwariaSmtp(awaria, stan_nieznany=True) from awaria
+
+
+def _zamknij(polaczenie: smtplib.SMTP) -> None:
+    """QUIT i zamknięcie gniazda. Błąd tu nie zmienia wyniku wysyłki: po `send_message` list jest przyjęty
+    albo odrzucony, a zerwanie przy QUIT tego nie cofa (C196#13, R113#2, C283#3)."""
+    with contextlib.suppress(smtplib.SMTPException, OSError):
+        polaczenie.quit()
+    polaczenie.close()
+
+
 def _wyslij_smtp(
     ust: UstawieniaMail,
     haslo: str,
@@ -453,18 +500,23 @@ def _wyslij_smtp(
     klient: KlientSMTP | None,
     timeout: float,
 ) -> Mapping[str, object]:
-    """Rozmowa SMTP. Wołana POZA transakcją (C196#14). Zwraca odrzuconych odbiorców, awarię rzuca dalej."""
+    """Rozmowa SMTP. Wołana POZA transakcją (C196#14). Zwraca odrzuconych odbiorców; awarię rzuca jako
+    `_AwariaSmtp`."""
     if klient is not None:
         # Transport wstrzyknięty (test) NIE jest zamykany: jego cyklem życia zarządza ten, który go podał,
         # tak samo jak wstrzyknięty klient HTTP w klientach urzędów.
-        klient.login(ust.uzytkownik, haslo)
-        return klient.send_message(wiadomosc)
-    polaczenie = _polacz(ust, timeout)
+        return _rozmowa(klient, ust, haslo, wiadomosc)
     try:
-        polaczenie.login(ust.uzytkownik, haslo)
-        return polaczenie.send_message(wiadomosc)
-    finally:
-        polaczenie.quit()
+        polaczenie = _polacz(ust, timeout)
+    except (smtplib.SMTPException, OSError) as awaria:
+        raise _AwariaSmtp(awaria, stan_nieznany=False) from awaria
+    try:
+        odrzucone = _rozmowa(polaczenie, ust, haslo, wiadomosc)
+    except BaseException:
+        _zamknij(polaczenie)
+        raise
+    _zamknij(polaczenie)
+    return odrzucone
 
 
 def _zapisz_nieudana(
@@ -564,15 +616,10 @@ def wyslij_wiadomosc(
             )
         try:
             odrzucone = _wyslij_smtp(ust, haslo, wiadomosc, klient, timeout)
-        except (smtplib.SMTPException, OSError) as awaria:
-            blad = BladProgramuError(
-                f"Wysyłka e-maila do serwera {ust.host}:{ust.port} nie "
-                f"powiodła się: {awaria}. Nic nie wysłano; wpis o próbie "
-                "został w dzienniku zdarzeń.",
-                kod="mail.wysylka",
-            )
+        except _AwariaSmtp as awaria:
+            blad = BladProgramuError(_komunikat_awarii(ust, awaria), kod="mail.wysylka")
             _zapisz_nieudana(conn, rodzaj_wpisu, blad, encja="mail")
-            raise blad from awaria
+            raise blad from awaria.przyczyna
         przyjeci = tuple(o for o in czyste if o not in odrzucone)
         if not przyjeci:
             blad = BladProgramuError(

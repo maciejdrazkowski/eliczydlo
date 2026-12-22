@@ -519,3 +519,80 @@ def test_zle_bezpieczenstwo_odmawia(
             klient=atrapa,
         )
     assert atrapa.zalogowano is None
+
+
+class _SerwerZrywaPrzyQuit:
+    """Połączenie zastępcze SMTP: przyjmuje list bez odrzuceń, a QUIT zrywa połączenie."""
+
+    def __init__(self) -> None:
+        self.wyslane: list[EmailMessage] = []
+        self.zamkniete = False
+
+    def login(self, user: str, password: str) -> None:
+        return None
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        self.wyslane.append(msg)
+        return {}
+
+    def quit(self) -> tuple[int, bytes]:
+        raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+    def close(self) -> None:
+        self.zamkniete = True
+
+
+def test_zerwanie_przy_quit_po_przyjeciu_listu_nie_jest_bledem(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """C196#13, R113#2, C283#3: serwer przyjął list kodem 250 i zerwał połączenie przed odpowiedzią na QUIT.
+    Bez poprawki wyjątek z QUIT w `finally` zastępuje wynik, wysyłka kończy się „Nic nie wysłano”, wpis to
+    `.nieudana`, a ponowna próba wysłałaby drugi list. Z poprawką wysyłka jest udana, a gniazdo zamknięte."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    polaczenie = _SerwerZrywaPrzyQuit()
+    monkeypatch.setattr(uslugi_mail, "_polacz", lambda ust, timeout: polaczenie)
+    wynik = uslugi_mail.wyslij_fakture(
+        cfg,
+        conn,
+        faktura_id=id_faktury,
+        odbiorcy=("a@test.example",),
+        kontekst=kontekst_testowy(),
+    )
+    assert wynik.odbiorcy == ("a@test.example",)
+    assert len(polaczenie.wyslane) == 1
+    assert polaczenie.zamkniete is True
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
+
+
+@pytest.mark.parametrize(
+    ("awaria", "stan_nieznany"),
+    [
+        (smtplib.SMTPServerDisconnected("Connection unexpectedly closed"), True),
+        (smtplib.SMTPRecipientsRefused({"a@test.example": (550, b"5.1.1 user unknown")}), False),
+    ],
+)
+def test_komunikat_mowi_czy_list_mogl_dojsc(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    tmp_path: Path,
+    awaria: Exception,
+    stan_nieznany: bool,
+) -> None:
+    """C196#13: zerwanie w trakcie `send_message` (po DATA, bez odpowiedzi) nie może mówić „Nic nie wysłano”,
+    bo list mógł dojść. Odmowa wszystkich odbiorców jest pewna: nic nie wyszło. Bez poprawki każdy komunikat
+    mówi „Nic nie wysłano”, więc przypadek z zerwaniem jest czerwony."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP(awaria=awaria)
+    with pytest.raises(FakturyError) as blad:
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    komunikat = str(blad.value)
+    assert ("Nie wiadomo, czy list dotarł" in komunikat) is stan_nieznany
+    assert ("Nic nie wysłano" in komunikat) is (not stan_nieznany)
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
