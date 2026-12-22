@@ -81,8 +81,9 @@ oba, zanim skrót został uznany za gotowy.
 
 **Jeżeli okno w ogóle się nie pojawia** (proces `pythonw.exe` widoczny w Menedżerze zadań, ale nic
 na ekranie): sprawdź `gui.log` — coś rzuciło wyjątkiem, zanim `QApplication` zdążył pokazać
-cokolwiek (np. sam import PySide6 się nie powiódł). Log i tak powstanie, bo `sys.excepthook` jest
-instalowany zaraz po utworzeniu `QApplication`, przed czymkolwiek domenowym.
+cokolwiek (np. sam import PySide6 się nie powiódł). Log i tak powstanie, bo `gui/__main__.py` instaluje log i `sys.excepthook`
+(`logowanie.zainstaluj_wczesnie()`) przed importem aplikacji, PySide6 i domeny. Po utworzeniu `QApplication` dochodzi
+tylko okno błędu.
 
 ## Wzorzec błędów: `RouterBledow`
 
@@ -118,10 +119,9 @@ dopisać filtr), **znika bez śladu**. Router rozwiązuje oba naraz:
   cicho nadpisuje poprzedniego właściciela. Dwa ekrany przez pomyłkę dzielące jedną stałą `_POL_*`
   wywalają się głośno, zanim ktokolwiek zobaczy podwójne okno w produkcji.
 
-**Kiedy trzeba wyrejestrować:** ekran/dialog o życiu krótszym niż aplikacja (wyłącznie
-`KreatorFakturyDialog`, otwierany i zamykany wielokrotnie w tej samej sesji z tymi samymi trzema
-stałymi `_POL_*`) MUSI wywołać `router.wyrejestruj(id_polecenia)` przy zamknięciu (`self.finished`
-w przypadku kreatora) — inaczej ponowne otwarcie rzuci `ValueError` przy próbie ponownej
+**Kiedy trzeba wyrejestrować:** ekran/dialog o życiu krótszym niż aplikacja (np. `KreatorFakturyDialog` i dialogi
+otwierane wielokrotnie w tej samej sesji, z tymi samymi stałymi `_POL_*`) MUSI wywołać `router.wyrejestruj(id_polecenia)`
+dla każdego swojego id przy zamknięciu (`self.finished` w przypadku kreatora) — inaczej ponowne otwarcie rzuci `ValueError` przy próbie ponownej
 rejestracji tych samych id. Ekrany, które żyją tak długo jak `OknoGlowne` (wszystkie pozostałe —
 konstruowane raz, chowane/pokazywane przez `QStackedWidget`, nigdy nie niszczone), nie wyrejestrowują
 się nigdy.
@@ -136,8 +136,8 @@ dokładnie jedno okno, liczone przez podmianę `QMessageBox.exec`) — `src/test
 ## Powłoka i podmiot: `kontekst_powloki`
 
 Program pracuje w imieniu podmiotu (`entity_id`, czyli NIP z `config.toml [firma] nip`).
-Podmiot jest dziś jeden, więc lista w nagłówku ma jedną pozycję — i to jest jedyna rzecz, która
-w niej dziś jest tymczasowa.
+Lista w nagłówku pokazuje otwartą firmę i pozostałe podmioty z rejestru (w oknie zdalnym z rejestru serwera).
+Wybór innej firmy otwiera nowe okno na jej bazie (`przelaczanie.PrzelacznikPodmiotu`). Przy jednym podmiocie lista ma jedną pozycję.
 
 **Zasada: nic w oknie nie odczytuje podmiotu z `cfg.firma_nip` na własną rękę.** Aktualny
 podmiot podaje `OknoGlowne.kontekst_powloki`. Powód jest wątkowy, nie estetyczny: `cfg.firma_nip`
@@ -150,13 +150,13 @@ Odbiorca odpowiedzi zaczyna od `if not self.kontekst_powloki.przyjmij(id_polecen
 dzięki temu odpowiedź zlecona przed przełączeniem podmiotu nie wpada na ekran, który pokazuje
 już kogo innego. Bez tego program pokazałby liczby jednej firmy pod nazwą drugiej — Qt nie ma na
 to żadnego mechanizmu, bo `disconnect()` nie usuwa zdarzeń już stojących w kolejce wątku
-interfejsu (ten sam mechanizm opisuje `PomostZadan` w `src/tests/conftest.py`).
+interfejsu (ten sam mechanizm opisuje `PomostZadan` w `src/tests/gui/fikstury_qt.py`).
 
 `przyjmij()` **zużywa** jedną pozycję z kolejki zleceń danego `id_polecenia`, więc wołaj je
 dokładnie raz na jedną odebraną odpowiedź — nie dwa razy „dla pewności". Pod identyfikatorem
 leży kolejka rewizji, a nie jedna liczba, bo `id_polecenia` jest stałą (`"ksiega"`), a to samo
-polecenie potrafi być w locie dwa razy naraz: przełączenie podmiotu odświeża dane synchronicznie
-i zleca je ponownie, zanim poprzednia odpowiedź wróci.
+polecenie potrafi być w locie dwa razy naraz (np. dwa odświeżenia jedno po drugim). Przełączenie firmy w oknie
+buduje nowe okno i jest odmawiane, dopóki jakieś zlecenie jest w toku.
 
 `RouterBledow` zostaje bez zmian i `id_polecenia` NIE niesie numeru rewizji — gdyby niósł, po
 pierwszym przełączeniu podmiotu żaden błąd nie trafiłby już do właściciela ekranu. Rewizja
@@ -181,8 +181,8 @@ zawsze poprawne przy następnym wywołaniu niezależnie od tego, czy sygnał w m
 uruchomił, bo nie ma tam nic do "zdezaktualizowania" — samo `enabled` jest przeliczane na nowo z
 bieżącego zaznaczenia, nie cache'owane. Ryzykowna jest wyłącznie KASKADA: zaznacz wiersz w tabeli A
 → auto-wypełnij tabelę/etykietę B treścią WYPROWADZONĄ z tego wiersza. Z ekranów
-dotyczy to dziś wyłącznie `gui/screens/profile_ubezpieczeniowe.py` (hierarchia osoba → okres →
-ulga) — pozostałe siedem sprawdzonych (Dokumenty, Bank, Kontrola, Wyliczenia,
+mają dziś `gui/screens/profile_ubezpieczeniowe.py` (osoba → okres →
+ulga), `lista_plac.py` (lista → pozycje) i `remanenty.py` (remanent → pozycje). Osiem sprawdzonych ekranów (Dokumenty, Bank, Kontrola, Wyliczenia,
 Wysyłki, Profile podatkowe, Kontrahenci, Zamknięcia) albo nie ma takiej kaskady wcale, albo
 kaskada steruje wyłącznie `enabled`, albo mutacja i zaznaczenie wzajemnie się wykluczają).
 
@@ -237,16 +237,17 @@ połączenia, tylko do odczytu: …”, „Kopia mogła się zestarzeć, odświe
 30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Ten sam stan dostaje
 stopka pulpitu (`EkranPulpit.ustaw_stan_kopii`, napis z `stan_kopii.opis_zrodla`: „Źródło: kopia
 ksiąg z serwera z 14:05, rok 2026.” zamiast „lokalna baza programu”). Po pobraniu kopii
-na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`. Okno przekazuje go ekranom jako `KontekstPowloki.kopia_odswiezona`: ekran z danymi z kopii nie czyści się: wybór, wpisane pola i operacja w toku zostają, a ekran czyta od nowa tylko to, co podał jako `na_odswiezenie_kopii`. Zmiana podmiotu czyści ekran jak dotąd.
+na prośbę użytkownika, po udanym zapisie i po odmowie serwera „kopia nieaktualna” wątek emituje `kopia_odswiezona`. Okno przekazuje go ekranom jako `KontekstPowloki.kopia_odswiezona` i odczytuje od nowa dane pulpitu oraz ekranów faktur, kontrahentów, środków trwałych, skrzynki i inne (`OknoGlowne._odswiez_dane`). Ekrany z danymi z kopii nie czyszczą się: wybór, wpisane pola i operacja w toku zostają; ekran czyta od nowa to, co podał jako `na_odswiezenie_kopii`. Zmiana podmiotu czyści ekran jak dotąd.
 
 **Zapis.** Wątek wysyła z zapisem znacznik kopii, na której użytkownik zdecydował; serwer z
 nowszymi danymi odmawia (`kopia_nieaktualna`), a wątek pobiera nową kopię. Po udanym zapisie wątek
 najpierw pobiera nową kopię, a dopiero potem emituje `wynik_gotowy`, więc ekran czytający dane po
 zapisie widzi jego skutek. Gdy odświeżenie po zapisie się nie uda, wynik i tak idzie do ekranu, a
-pigułka mówi „Zapis się udał, ale kopii nie udało się odświeżyć: …”.
+pigułka mówi „Kopia mogła się zestarzeć, odśwież ją: …”, a powód („Zapis się udał, ale kopii nie udało się odświeżyć: …”) jest w jej podpowiedzi.
 
-**Potwierdzenia.** Zapisy z `zdalne.WYMAGAJA_POTWIERDZENIA` (wystawienie faktury z wysyłką do
-KSeF, wysyłka JPK_V7M, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF) wątek wysyła
+**Potwierdzenia.** Zapisy z `zdalne.WYMAGAJA_POTWIERDZENIA` (m.in. wystawienie i korekta faktury z wysyłką do
+KSeF, wysyłka JPK_V7M i JPK_V7K, e-maile do kontrahenta, zamknięcia, anulowania, usunięcia i storna; pełna lista w
+`klienci/zdalne.py`) wątek wysyła
 z `potwierdzenie: true` wyłącznie wtedy, gdy ekran owinął polecenie w `potwierdzone(...)` po
 odpowiedzi użytkownika w dialogu. Ekrany robią to przez `potwierdzone_w_dialogu(watek, polecenie)`,
 które w trybie lokalnym oddaje polecenie bez zmian. Bez owinięcia wątek odmawia
@@ -309,6 +310,7 @@ tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekra
 | `powloka.py` | Nagłówek: `WyborPodmiotu`, `StatusSynchronizacji`, `NaglowekAplikacji` |
 | `kontekst_powloki.py` | Aktualny podmiot + rewizja unieważniająca zaległe odpowiedzi — patrz "Powłoka i podmiot" wyżej |
 | `model_ksiegi.py` | Model tabeli księgi |
-| `dialogi_faktury.py`, `kreator_faktury.py`, `model_faktur.py`, `polecenia.py` | Ekran faktur sprzedaży |
+| `dialogi_faktury.py`, `kreator_faktury.py`, `model_faktur.py` | Ekran faktur sprzedaży |
+| `polecenia.py` | Reeksport `klienci.polecenia` (adaptery wszystkich ekranów) |
 
 Test architektury (kierunek zależności `gui` → domena, nigdy odwrotnie) — patrz `src/tests/`.
