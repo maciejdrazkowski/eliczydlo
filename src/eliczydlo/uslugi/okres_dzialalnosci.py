@@ -6,6 +6,8 @@ po zakończeniu z kodem `konfiguracja.okres_po_zakonczeniu`."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
 
@@ -25,13 +27,32 @@ def sprawdz_okres_w_zakresie_dzialalnosci(cfg: Konfiguracja, okres: str) -> None
         )
 
 
+def zakonczenie_przed_okresem(cfg: Konfiguracja, okres: str) -> date | None:
+    """Miesiąc zakończenia działalności z configu, gdy `okres` ('YYYY-MM') przypada po nim; inaczej `None`.
+    Brak daty zakończenia oznacza działalność trwającą, więc `None`. Jedyne miejsce tej reguły: odmowę
+    PIT i składki oraz wszystkie miejsca, które za miesiące po końcu wpisują zero, czytają ją stąd."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and okres > koniec.strftime("%Y-%m"):
+        return koniec
+    return None
+
+
+def tekst_po_zakonczeniu(koniec: date, okres: str) -> str:
+    """Zdanie „nie dotyczy” za miesiąc po zakończeniu działalności. Jedno źródło tekstu dla Płatności,
+    kroków 4 i 6, zestawienia rocznego i ile odłożyć, żeby ekrany mówiły to samo."""
+    return (
+        f"Nie dotyczy: działalność zakończyła się {koniec.isoformat()}, więc za {okres} "
+        "nie ma zaliczki PIT ani składki zdrowotnej."
+    )
+
+
 def sprawdz_okres_nie_po_zakonczeniu(cfg: Konfiguracja, okres: str) -> None:
     """Odmawia, gdy `okres` ('YYYY-MM') przypada po miesiącu zakończenia działalności z configu.
     Za taki miesiąc tytuł do ubezpieczenia i zobowiązanie podatkowe ustały, więc nie ma czego liczyć.
     Bez tej odmowy wyliczenie kończyło się wyjątkiem technicznym (`KeyError`) zamiast czytelnym komunikatem.
     Brak daty zakończenia oznacza działalność trwającą i nic nie odmawia."""
-    koniec = cfg.data_zakonczenia
-    if koniec is not None and okres > koniec.strftime("%Y-%m"):
+    koniec = zakonczenie_przed_okresem(cfg, okres)
+    if koniec is not None:
         raise KonfiguracjaError(
             f"Działalność zakończyła się {koniec.isoformat()}, więc {okres} jest po jej końcu. "
             "Za ten miesiąc nie ma zobowiązań ani składki zdrowotnej.",

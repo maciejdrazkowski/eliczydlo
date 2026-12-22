@@ -116,6 +116,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres_dzialalnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -753,6 +754,10 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
+            if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres) is not None:
+                # Po końcu działalności nie ma zaliczki ani składki do policzenia. Odmowa z ich wyliczenia
+                # zerowałaby stan roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
+                continue
             try:
                 wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
             except Exception as blad:  # noqa: BLE001 — szeroko celowo, patrz niżej
