@@ -51,7 +51,7 @@ _POLA = {
 }
 
 
-def _wstaw_plan(baza_ksiegowa: Any, *, usluga_art19a_5pkt4: bool = False, **zmiany) -> int:
+def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
     from eliczydlo.faktury import kartoteka as fak_kartoteka
 
     pola = dict(_POLA)
@@ -78,7 +78,6 @@ def _wstaw_plan(baza_ksiegowa: Any, *, usluga_art19a_5pkt4: bool = False, **zmia
         gtu="",
         tp=False,
         usluga_budowlana=False,
-        usluga_art19a_5pkt4=usluga_art19a_5pkt4,
     )
 
 
@@ -811,7 +810,7 @@ def test_strona_planow_z_usluga_art19a_pokazuje_plan_bez_bledu(klient, csrf_sesj
     """Plan usługi z art. 19a ust. 5 pkt 4 (najem) ma podgląd na stronie. Podgląd nie sprawdza progu OSS,
     bo plan nie niesie potwierdzenia OSS. Przed poprawką podgląd budował fakturę bez terminu i wywracał
     całą stronę planów: `DaneFaktury` odrzuca usługę z art. 19a bez terminu płatności (`faktury/model.py`)."""
-    _wstaw_plan(baza_ksiegowa, usluga_art19a_5pkt4=True)
+    _wstaw_plan(baza_ksiegowa, pola={"usluga_art19a_5pkt4": True})
 
     odp = klient.get("/faktury-sprzedaz/plany")
 
