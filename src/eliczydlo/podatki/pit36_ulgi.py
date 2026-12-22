@@ -649,7 +649,8 @@ def ikze_do_odliczenia(ulgi: UlgiZeznania, rok: int) -> Decimal:
     if suma > limit:
         raise PodatkiError(
             f"Wpłaty na IKZE za {rok} ({suma} zł) przekraczają limit {limit} zł (art. 26 ust. 1 "
-            "pkt 2b ustawy o PIT). Usuń nadwyżkę poleceniem `podatki pit36-ulgi ikze usun`.",
+            f"pkt 2b ustawy o PIT). Usuń nadwyżkę poleceniem `podatki pit36-ulgi usun --rok {rok} --rodzaj ikze --id N` "
+            "(N z `pokaz`).",
             kod="podatki.ikze_limit",
         )
     return suma

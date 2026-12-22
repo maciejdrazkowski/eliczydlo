@@ -91,11 +91,13 @@ class EkranFakturyZaliczkowej(QWidget):
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
+        self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
+        self._usluga_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
         self._termin = QLineEdit()
-        self._termin.setPlaceholderText("RRRR-MM-DD (tylko ROZ w księgach spółki)")
+        self._termin.setPlaceholderText("RRRR-MM-DD (ROZ; w spółce zawsze, przy art. 19a także w JDG)")
         self._zaliczki = QLineEdit()
         self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
 
@@ -118,13 +120,15 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("", self._zalacznik_15)
         formularz.addRow("", self._usluga_budowlana)
+        formularz.addRow("", self._usluga_art19a_5pkt4)
+        formularz.addRow("", self._usluga_okresowa)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
-        formularz.addRow("Termin płatności (ROZ w spółce)", self._termin)
+        formularz.addRow("Termin płatności (ROZ; przy art. 19a wymagany też w JDG)", self._termin)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -233,11 +237,14 @@ class EkranFakturyZaliczkowej(QWidget):
             "nabywca_adres_l2": self._adres_l2.text(),
             "tryb_vat": self._tryb_vat.currentText(),
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
+            "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
+            "usluga_okresowa": self._usluga_okresowa.isChecked(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
         data_otrzymania = self._data_otrzymania.text() or None
         zaliczki = self._zaliczki.text()
+        termin = self._termin.text().strip()
         nabywca_nip = self._nip.text()
         self._zlecenie = {
             "rodzaj": rodzaj,
@@ -250,7 +257,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "stawka": stawka,
             "data_otrzymania": data_otrzymania,
             "zaliczki": zaliczki,
-            "termin": self._termin.text().strip(),
+            "termin": termin,
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
         }
@@ -268,6 +275,7 @@ class EkranFakturyZaliczkowej(QWidget):
             stawka=stawka,
             data_otrzymania=data_otrzymania,
             zaliczki=zaliczki,
+            termin=termin,
             opis=f"Podgląd kwot {rodzaj}.",
         )
 
@@ -355,7 +363,13 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
-        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp):
+        for pole_wyboru in (
+            self._zalacznik_15,
+            self._usluga_budowlana,
+            self._usluga_art19a_5pkt4,
+            self._usluga_okresowa,
+            self._tp,
+        ):
             pole_wyboru.setChecked(False)
 
     def _pokaz_potwierdzenie(self, wynik: object) -> None:

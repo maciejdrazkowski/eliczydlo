@@ -1279,7 +1279,7 @@ def test_furtka_mimo_ostrzezen_przekazuje_flage_i_uzasadnienie_do_zamkniecia(
             self._sprobuj_zatwierdzic()
             return QDialog.DialogCode.Accepted
 
-        monkeypatch.setattr(ekran_modul._ZamknijMimoOstrzezenDialog, "exec", _exec_z_uzasadnieniem)
+        monkeypatch.setattr(ekran_modul.ZamknijMimoOstrzezenDialog, "exec", _exec_z_uzasadnieniem)
 
         wywolania: list[tuple[str, dict]] = []
         oryginalny_zamknij = polecenia.zamknij_miesiac
@@ -1514,7 +1514,7 @@ def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_
 
         pokazane: list[QDialog] = []
         monkeypatch.setattr(
-            ekran_modul._ZamknijMimoOstrzezenDialog,
+            ekran_modul.ZamknijMimoOstrzezenDialog,
             "exec",
             lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
         )
@@ -1571,7 +1571,7 @@ def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         )
         pokazane: list[QDialog] = []
         monkeypatch.setattr(
-            ekran_modul._ZamknijMimoOstrzezenDialog,
+            ekran_modul.ZamknijMimoOstrzezenDialog,
             "exec",
             lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
         )

@@ -200,6 +200,29 @@ def test_pull_wypisuje_bledy_identyfikatorow_zbiorczych(repo, capsys, monkeypatc
     assert kod == 0
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in capsys.readouterr().out
 
+
+def test_pull_wypisuje_skrot_niezgodny_osobno_od_xsd(repo, capsys, monkeypatch):
+    """Faktura z niezgodnym skrótem nie jest kwarantanną XSD: wydruk ma ją w osobnej linii z powodem,
+    a `--raport` wypisuje ją na liście z opisem."""
+
+    def _atrapa(cfg, conn, *, kontekst, srodowisko, od_daty):
+        wynik = WynikPull(srodowisko=srodowisko, okno_od=datetime.now(), okno_do=datetime.now())
+        wynik.skrot_niezgodny = [
+            "1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
+            "następne pobranie spróbuje ponownie"
+        ]
+        return wynik
+
+    monkeypatch.setattr(uslugi_ksef, "pull_i_zapisz", _atrapa)
+
+    kod = _uruchom(repo, "ksef", "pull", "--raport")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "kwarantanna (błąd XSD): 0" in wyjscie
+    assert "skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): 1" in wyjscie
+    assert "  SKRÓT       1111111111-A1: skrót nie zgadza się z KSeF" in wyjscie
+
 def test_dosylka_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     def _atrapa(*args, **kwargs):
         raise AssertionError(

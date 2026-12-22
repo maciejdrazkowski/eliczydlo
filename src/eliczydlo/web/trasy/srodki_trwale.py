@@ -18,7 +18,6 @@ token operacji. Przyjęcie i metadane JPK_ST: sam token.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -48,7 +47,7 @@ from eliczydlo.web.ekrany import (
     sprawdz_potwierdzenie,
     strona_ekranu,
 )
-from eliczydlo.web.formaty import kwota
+from eliczydlo.web.formaty import kwota, kwota_lub_tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
@@ -184,7 +183,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "id": str(cel.id),
             "nazwa": cel.nazwa,
             # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
-            "odpis_miesieczny": kwota(plan[0].kwota if plan else Decimal("0")),
+            "odpis_miesieczny": kwota_lub_tekst(plan[0].kwota if plan else None, "brak raty w planie"),
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",

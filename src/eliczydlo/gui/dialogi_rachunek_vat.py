@@ -318,8 +318,10 @@ class DialogRachunekVat(QDialog):
                 str(o.obnizenie),
             )
             for kolumna, tekst in enumerate(wartosci):
-                self._obnizenia.setItem(indeks, kolumna, QTableWidgetItem(tekst))
-            self._obnizenia.item(indeks, 0).setData(Qt.ItemDataRole.UserRole, o.id)
+                pozycja = QTableWidgetItem(tekst)
+                if kolumna == 0:
+                    pozycja.setData(Qt.ItemDataRole.UserRole, o.id)
+                self._obnizenia.setItem(indeks, kolumna, pozycja)
 
     def _zaznaczenie(self) -> tuple[int, bool] | None:
         pozycja = self._wnioski.item(self._wnioski.currentRow(), 0)

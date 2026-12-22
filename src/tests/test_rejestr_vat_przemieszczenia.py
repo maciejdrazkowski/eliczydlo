@@ -390,6 +390,28 @@ def test_wnt_czesciowe_60_procent_daje_k_43_1380(cfg_i_baza):
     )
 
 
+def test_wnt_z_grecji_niesie_prefiks_el_w_obu_ewidencjach(cfg_i_baza):
+    """Grecja w JPK ma prefiks VAT UE `EL`, a kod ISO `GR` schema wyklucza. WNT 10 000,00 zł × 23 % z pełnym prawem
+    do odliczenia: K_23 10 000,00, K_24 2 300,00, K_42 10 000,00, K_43 2 300,00. Kod kraju w obu wierszach to `EL`."""
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="GR",
+        nr_vat_ue="EL123456789",
+        wartosc="10000,00",
+        stawka="23",
+        odliczenie="pelne",
+    )
+    jpk = dane.zbierz(conn, "2027-05")
+    assert [w.kod_kraju_tin for w in jpk.sprzedaz] == ["EL"]
+    assert [w.kod_kraju_tin for w in jpk.zakup] == ["EL"]
+    assert (jpk.k_42, jpk.k_43) == (Decimal("10000.00"), Decimal("2300.00"))
+
+
 def test_wnt_czesciowe_bez_proporcji_jest_odmowa_bez_zapisu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="wymaga proporcji"):

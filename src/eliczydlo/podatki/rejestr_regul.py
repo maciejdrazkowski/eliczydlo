@@ -903,20 +903,20 @@ PRZEDAWNIENIE_ZOBOWIAZANIA_LAT = "przedawnienie_zobowiazania_lat"
 #: (art. 24 ust. 4 ustawy o SUS). Liczy się od terminu, nie od końca roku jak podatek.
 PRZEDAWNIENIE_SKLADEK_LAT = "przedawnienie_skladek_lat"
 #: Termin zwrotu nadpłaty po skorygowaniu deklaracji po terminie: 2 miesiące od złożenia korekty
-#: (art. 77 § 1 pkt 6 lit. a OP w brzmieniu z Dz.U. 2026 poz. 846), nie wcześniej niż 3 miesiące
-#: od złożenia oryginału. Obowiązuje od 1.10.2026; wcześniejsza korekta ma 3 miesiące od korekty
-#: (art. 22 tej ustawy), więc `nadplaty` przed tą datą tego klucza nie czyta.
+#: (art. 77 § 1 pkt 6 lit. a OP w brzmieniu z Dz.U. 2026 poz. 846). Dolnej granicy 3 miesięcy od deklaracji
+#: pierwotnej dla VAT nie ma: pkt 6 odnosi ją do zeznań i deklaracji z art. 73 § 2 OP. Obowiązuje od 1.10.2026;
+#: wcześniejsza korekta ma 3 miesiące od korekty (art. 22 tej ustawy), więc `nadplaty` przed tą datą tego klucza nie czyta.
 ZWROT_NADPLATY_MIESIECY_KOREKTA = "zwrot_nadplaty_miesiecy_korekta"
 #: 3 miesiące: termin po korekcie złożonej przed upływem terminu na deklarację (art. 77 § 2 pkt 3 OP),
-#: dolna granica zwrotu po korekcie od 1.10.2026 (art. 77 § 1 pkt 6 lit. a OP) oraz termin po korekcie
-#: złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy Dz.U. 2026 poz. 846).
+#: oraz po korekcie złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy
+#: Dz.U. 2026 poz. 846).
 ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
 #: Wniosek RZS-R o zwrot nadpłaty składki zdrowotnej (art. 81 ust. 2m–2n ustawy o świadczeniach). Wartość 1
 #: znaczy, że wniosek za rok dochodu składa się według TERMINU wniosku, który wypada przed 17.09.2027; wartość 0
 #: znaczy, że od tej daty zwrot idzie z urzędu i wniosku nie ma.
 ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R = "zwrot_nadplaty_skladki_wniosek_rzs_r"
-#: Termin zapłaty po doręczeniu decyzji (art. 47 § 1 OP). Termin raty po jej niezapłaceniu nie wraca
-#: do niego dla podatków samoobliczanych: tam obowiązuje art. 47 § 3 OP (art. 49 § 2 OP).
+#: Termin zapłaty 14 dni od doręczenia decyzji ustalającej zobowiązanie (art. 47 § 1 OP). Termin raty po jej
+#: niezapłaceniu nie wraca do niego dla podatków samoobliczanych: tam obowiązuje art. 47 § 3 OP (art. 49 § 2 OP).
 ZAPLATA_DNI_OD_DORECZENIA = "zaplata_dni_od_doreczenia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
@@ -4572,7 +4572,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "ustawa z 29.05.2026 o zmianie ustawy Ordynacja podatkowa (Dz.U. 2026 poz. 846), art. 1 pkt 18 lit. a "
             "(art. 77 § 1 pkt 6 lit. a OP): nadpłata ze skorygowanej deklaracji po terminie podlega zwrotowi w "
-            "2 miesiące od jej złożenia, lecz nie wcześniej niż w 3 miesiące od złożenia deklaracji pierwotnej. "
+            "2 miesiące od jej złożenia. Dolna granica 3 miesięcy od złożenia zeznania lub deklaracji pierwotnej dotyczy "
+            "tylko zeznań i deklaracji z art. 73 § 2 OP, więc nie dotyczy VAT. "
             "Wchodzi w życie 1.10.2026 (art. 35); korekta złożona wcześniej ma 3 miesiące od korekty (art. 22)."
         ),
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 1"),),
@@ -4586,8 +4587,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 2 pkt 3 "
             "(korekta złożona przed upływem terminu na deklarację, a przed 1.10.2026 także po nim): 3 miesiące od korekty. "
-            "Od 1.10.2026 dolną granicę 3 miesięcy od deklaracji pierwotnej daje art. 77 § 1 pkt 6 lit. a w brzmieniu "
-            "z Dz.U. 2026 poz. 846."
+            "Dolnej granicy od deklaracji pierwotnej z art. 77 § 1 pkt 6 lit. a w brzmieniu z Dz.U. 2026 poz. 846 nie ma dla VAT: "
+            "odnosi się ona do zeznań i deklaracji z art. 73 § 2 OP."
         ),
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 2"),),
     ),
@@ -6384,16 +6385,18 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZWROT_NADPLATY_MIESIECY_KOREKTA: (
         "art. 77 § 1 pkt 6 lit. a ustawy Ordynacja podatkowa (ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. a; "
         "wchodzi w życie 1.10.2026, art. 35): nadpłata z korekty po terminie na deklarację podlega zwrotowi w "
-        "2 miesiące od złożenia korekty, nie wcześniej niż 3 miesiące od złożenia deklaracji"
+        "2 miesiące od złożenia korekty; dolnej granicy 3 miesięcy od złożenia deklaracji dla VAT nie ma (art. 73 § 2 OP)"
     ),
     ZWROT_NADPLATY_MIESIECY_ZLOZENIA: (
         "art. 77 § 2 pkt 3 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): 3 miesiące od dnia "
         "skorygowania w innych przypadkach (wprowadzenie § 2 zmienione przez Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. b); "
-        "dolna granica 3 miesiące od złożenia deklaracji: art. 77 § 1 pkt 6 ustawy w brzmieniu z Dz.U. 2026 poz. 846"
+        "dolnej granicy od deklaracji dla VAT nie ma: art. 77 § 1 pkt 6 w brzmieniu z Dz.U. 2026 poz. 846 odnosi ją do art. 73 § 2"
     ),
     ZAPLATA_DNI_OD_DORECZENIA: (
         "art. 47 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
-        "termin płatności wynosi 14 dni od dnia doręczenia decyzji"
+        "termin płatności wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania. "
+        "Podatku obliczanego przez podatnika (VAT, zaliczka PIT, dopłata z zeznania) ta reguła nie dotyczy: "
+        "po niezapłaceniu raty wraca termin z art. 47 § 3 OP (art. 49 § 2 OP)"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
         "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma "

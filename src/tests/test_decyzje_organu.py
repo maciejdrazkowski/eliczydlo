@@ -3,13 +3,14 @@
 Wartości policzone ręcznie z przepisów:
 - 20.03.2027 to sobota, więc termin raty przesuwa się na poniedziałek 22.03.2027 (art. 12 § 5 OP).
 - Art. 49 § 2 i art. 47 § 3 OP: niezapłacona rata podatku samoobliczanego wraca do ustawowego terminu za okres
-  decyzji, niezależnie od doręczenia. VAT za 2026-12 ma termin 25.01.2027 (poniedziałek).
+  decyzji, niezależnie od doręczenia. VAT za 2026-12 ma termin 25.01.2027 (poniedziałek), dopłata z zeznania
+  za 2026 ma termin 30.04.2027 (piątek).
 - Art. 70 § 1 OP: podatek przedawnia się z końcem 5. roku po roku terminu płatności.
   PIT-36L za 2026 ma termin 30.04.2027 (piątek), więc przedawnienie to 31.12.2032.
 - Art. 24 ust. 4 SUS: składka przedawnia się po 5 latach od dnia wymagalności.
-- Art. 77 § 1 pkt 6 lit. a OP: korekta po terminie na deklarację, 2 miesiące od złożenia korekty,
-  nie wcześniej niż 3 miesiące od złożenia deklaracji. Termin 25.04.2027 to niedziela, więc
-  zwrot przypada na 26.04.2027 (art. 12 § 5 OP).
+- Art. 77 § 1 pkt 6 lit. a OP: korekta po terminie na deklarację VAT, 2 miesiące od złożenia korekty.
+  Dolnej granicy 3 miesięcy od deklaracji nie ma, bo art. 73 § 2 OP nie wymienia deklaracji VAT.
+  Korekta 10.02.2027 daje 10.04.2027 (sobota), więc zwrot przypada na 12.04.2027 (art. 12 § 5 OP).
 - Art. 77 § 2 pkt 3 OP: korekta przed upływem terminu na deklarację: 3 miesiące od korekty.
 """
 
@@ -156,6 +157,57 @@ def test_zastepuje_pozycje_wplaty_tego_zobowiazania(conn, kontekst):
     pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [z_vat, zlozenie], date(2027, 3, 5))
     # Rata 1 wpłaty VAT jest zaległością (termin ustawowy 25.01, art. 47 § 3 OP), a złożenie JPK zostaje, bo decyzja go nie obejmuje.
     assert [p.czego_brak for p in pozycje] == ["złożenie", "wpłata raty 1 decyzji 1"]
+    assert pozycje[1].termin == date(2027, 1, 25)
+
+
+def _dodaj_pit(conn, kontekst: Kontekst, *, doreczono: str | None = None) -> int:
+    return decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="doplata-zeznania",
+        okres="2026",
+        rodzaj="podatek",
+        data_decyzji="2027-03-01",
+        doreczono=doreczono,
+        kwota="12000",
+        raty=_RATY_12000,
+    )
+
+
+def _zeznanie_2026() -> Zaleglosc:
+    return Zaleglosc(
+        obowiazek="Dopłata z zeznania",
+        czego_brak="wpłata",
+        okres="2026",
+        termin=date(2027, 4, 30),
+        termin_ustawowy=date(2027, 4, 30),
+        dni_po_terminie=0,
+        brakuje=Decimal("12000"),
+        zdanie="Dopłata z zeznania za 2026.",
+        naprawa="",
+    )
+
+
+def test_niezaplacona_rata_doplaty_wraca_do_30_kwietnia(conn, kontekst):
+    """Dopłatę z zeznania podatnik sam oblicza, więc po niezapłaceniu raty (art. 49 § 2 OP) termin to 30.04.2027
+    (art. 47 § 3 OP). Doręczenie decyzji 1.03.2027 + 14 dni (art. 47 § 1) to termin dla decyzji ustalającej
+    zobowiązanie, której tu nie ma. 5.05.2027 zaległe są raty 1 (22.03) i 2 (20.04), każda 5 dni po terminie."""
+    _dodaj_pit(conn, kontekst, doreczono="2027-03-01")
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [_zeznanie_2026()], date(2027, 5, 5))
+    assert [p.czego_brak for p in pozycje] == ["wpłata raty 1 decyzji 1", "wpłata raty 2 decyzji 1"]
+    for pozycja in pozycje:
+        assert pozycja.termin == date(2027, 4, 30)
+        assert pozycja.dni_po_terminie == 5
+        assert "art. 47 § 3 OP" in pozycja.zdanie
+        assert "art. 47 § 1" not in pozycja.zdanie
+
+
+def test_rata_przed_terminem_zobowiazania_nie_jest_zaleglosca(conn, kontekst):
+    """Do 30.04.2027 (art. 47 § 3 OP) niezapłacona rata nie jest jeszcze zaległością, także gdy decyzja z
+    doręczeniem 1.03.2027 wygasła w tej części. Dawny termin 15.03.2027 dawał odsetki przed terminem podatku."""
+    _dodaj_pit(conn, kontekst, doreczono="2027-03-01")
+    assert uslugi_zaleglosci._przez_decyzje_organu(conn, [_zeznanie_2026()], date(2027, 3, 23)) == []
 
 
 def test_niezaplacona_rata_wraca_do_terminu_z_art_47_par_3(conn, kontekst):
@@ -329,11 +381,12 @@ def _nadplata_vat(
 
 def test_nadplata_z_korekty_po_terminie_ma_zwrot_z_art_77(conn):
     # Wpłacono 2000 zł, deklaracja po korekcie 800 zł: nadpłata 1200 zł. Korekta 10.02.2027 jest
-    # po terminie 25.01.2027. Dolna granica 3 mies. od deklaracji 25.01.2027 = 25.04.2027 (niedziela).
+    # po terminie 25.01.2027. VAT nie ma dolnej granicy 3 mies. od deklaracji (art. 73 § 2 OP), więc
+    # 2 mies. od korekty = 10.04.2027 (sobota), zwrot w poniedziałek 12.04.2027.
     _nadplata_vat(conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="2000", nalezne="800")
     (pozycja,) = nadplaty.pozycje(conn)
     assert pozycja.kwota == Decimal("1200")
-    assert pozycja.termin == date(2027, 4, 26)
+    assert pozycja.termin == date(2027, 4, 12)
 
 
 def test_nadplata_z_korekty_przed_terminem_ma_3_miesiace_od_korekty(conn):
@@ -368,8 +421,8 @@ def test_korekta_przed_1_pazdziernika_2026_po_terminie_ma_3_miesiace_od_korekty(
     [
         # 30.09.2026 przed 1.10: 3 miesiące od korekty.
         ("2026-09-30", date(2026, 12, 30)),
-        # 1.10.2026 od 1.10: 2 miesiące od korekty (1.12), nie wcześniej niż 3 miesiące od pierwotnej (10.12).
-        ("2026-10-01", date(2026, 12, 10)),
+        # 1.10.2026 od 1.10: 2 miesiące od korekty (1.12). Pierwotna 10.09 nie podnosi terminu dla VAT.
+        ("2026-10-01", date(2026, 12, 1)),
     ],
 )
 def test_korekta_po_terminie_na_granicy_1_pazdziernika_2026(conn, korekta, termin):

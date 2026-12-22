@@ -349,6 +349,9 @@ class WynikPozycji:
     #: Pomniejszenie zaliczki z art. 31b ust. 1 wykorzystane w tej pozycji (najwyżej jej zaliczka i reszta
     #: miesięcznego pomniejszenia po poprzednich pozycjach tej osoby). Zapisywany przy pozycji.
     pomniejszenie_pit2: Decimal
+    #: Zlecenie albo dzieło idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a). Zapisywane przy pozycji, bo późniejsza
+    #: kartoteka nie może przenieść pobranego podatku z PIT-8AR do PIT-4R.
+    ryczalt_zlecenia: bool
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -874,4 +877,5 @@ def wylicz(
         ppk_przychod=ppk_przychod,
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie_pit2,
+        ryczalt_zlecenia=ryczalt,
     )

@@ -702,6 +702,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
     from eliczydlo.podatki import wplaty
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        # Zatwierdzenie odmawia rachunku bez waluty PLN (bank.propozycja_waluta): przelew jest z rachunku w złotych.
         _rachunek_wlasny(conn, "PL0", "PLN")
         _dodaj_pozycje(
             conn,

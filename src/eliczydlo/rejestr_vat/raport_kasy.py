@@ -29,10 +29,9 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.model import STAWKI_RAPORTU_KASY
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import okres_miesieczny
-
-STAWKI: tuple[str, ...] = ("23", "8", "5")
 
 _GROSZ = Decimal("0.01")
 
@@ -80,7 +79,7 @@ def _odmowa(tekst: str) -> NieprawidloweDaneError:
 def przygotuj(*, data_raportu: date, stawka: str, brutto: Decimal) -> RaportKasy:
     """Waliduje raport i liczy netto oraz podatek. Stawka spoza 23, 8, 5 i kwota
     niedodatnia to odmowa: program nie zgaduje stawki z raportu zbiorczego."""
-    if stawka not in STAWKI:
+    if stawka not in STAWKI_RAPORTU_KASY:
         raise _odmowa(f"Stawka VAT {stawka!r} nie jest obsługiwana w raporcie kasy. Dopuszczone: 23, 8, 5.")
     if brutto <= 0:
         raise _odmowa("Kwota brutto z raportu kasy musi być większa od zera.")
