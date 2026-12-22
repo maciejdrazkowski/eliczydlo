@@ -288,8 +288,9 @@ def otworz(
     likwidacji. Zapisuje też podstawę. Okresu przed otwarciem
     nie zamyka: przeksięgowanie wyniku i pieczęć to osobne polecenie `ksiegi zamknij`.
 
-    `koniec_roku_tekst` (RRRR-MM-DD) jest potrzebny tylko wtedy, gdy zapisy nie wskazują, kiedy zaczyna się
-    przyjęty rok obrotowy; bez niego takie otwarcie jest odmową. Data nie może być późniejsza niż `dzis`
+    `koniec_roku_tekst` (RRRR-MM-DD, pole „Koniec przyjętego roku obrotowego”) jest potrzebny tylko wtedy, gdy okres
+    przed otwarciem kończy się dniem przed nim, a zapisy nie pokazują, kiedy zaczyna się przyjęty rok obrotowy;
+    bez niego takie otwarcie jest odmową. Okres sięgający dalej ma swój koniec i pole nie jest potrzebne. Data nie może być późniejsza niż `dzis`
     (bez niego dzisiejsza). Odmowy przychodzą przed jakimkolwiek zapisem, a cała operacja idzie w jednej transakcji."""
     _wymagaj_spolki(cfg)
     data = _parsuj_date(data_tekst)
