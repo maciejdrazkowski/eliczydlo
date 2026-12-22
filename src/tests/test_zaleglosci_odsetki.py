@@ -123,6 +123,8 @@ def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
     assert wynik.brakuje == Decimal("500")
     assert "odsetki_za_zwloke_stawka" in wynik.odsetki_odmowa
     assert "2026-02-21" in wynik.odsetki_odmowa
+    # C059#3: komunikat mówi, czego brakuje (data wejścia poprzedniej stawki 11 %, czyli stopy 4,5 %).
+    assert "stopa lombardowa NBP 4,5 %" in wynik.odsetki_odmowa
     assert "Odsetek za zwłokę program nie liczy" in wynik.zdanie
 
 
