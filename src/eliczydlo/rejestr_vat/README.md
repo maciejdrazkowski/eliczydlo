@@ -423,7 +423,7 @@ Dowód wywozu do WDT z przemieszczenia wpisuje się po numerze WEW: `rejestr-vat
 
 Stawkę krajową (23, 8 albo 5 %) wpisuje człowiek: `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`, tak samo w oknie (przycisk „Stawka krajowa przemieszczenia”) i na stronie. Stawka jest potrzebna tylko w okresie, w którym dostawa wchodzi ze stawką krajową. Przed tym okresem można ją podać albo nie. Gdy jej brakuje w tym okresie, JPK za ten okres odmawia z numerem WEW i poleceniem uzupełnienia. VAT-UE tej dostawy nie odmawia: pomija ją z ostrzeżeniem z numerem WEW, bo VAT-UE nie niesie stawki krajowej (art. 100 ust. 1 pkt 1 ustawy o VAT). Sam wpis przemieszczenia bez dowodu i bez stawki nie jest zablokowany.
 WDT z przemieszczenia bez dowodu w miesiącu obowiązku wypada z JPK i VAT-UE z uwagą (pozycja poza JPK), a dowód po terminie
-daje korektę z art. 42 ust. 12a z uwagą. Żadna z tych uwag nie odmawia pliku.
+daje korektę z art. 42 ust. 12a z uwagą. W kwartalnym rozliczeniu dowód po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji kwartału, też wymaga korekty JPK_V7K za ten miesiąc: skrzynka ją pokazuje, dopóki po dowodzie nie złożono JPK_V7K za kwartał. Żadna z tych uwag nie odmawia pliku.
 
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od

@@ -41,6 +41,7 @@ from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
@@ -1642,6 +1643,57 @@ def test_vat_ue_pomija_wdt_bez_stawki_z_ostrzezeniem_a_jpk_odmawia(cfg_i_baza):
     assert b"<P_Dc>5000</P_Dc>" in xml
     assert b"<P_Dc>20000</P_Dc>" not in xml
     assert wynik.ostrzezenia == stan.ostrzezenia
+
+
+def _korekty_ewidencji_skrzynki(conn, dzisiaj):
+    """Pozycje korekt ewidencji WDT kwartalnika w skrzynce wywozu; pozycje faktur są tu bez znaczenia."""
+    return [
+        p for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)
+        if p.identyfikator.startswith("korekta-ewidencji-wdt:")
+    ]
+
+
+def test_kwartalny_dowod_po_ewidencji_daje_korekte_w_uwadze_i_w_skrzynce(cfg_i_baza):
+    """Kwartalnik. WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027. Ewidencja za kwiecień poszła 25.05.2027 bez
+    dowodu. Dowód 10.06.2027 jest po tym terminie, a przed terminem deklaracji za II kwartał (25.07.2027), więc 0 %
+    idzie korektą ewidencji za 2027-04 (art. 42 ust. 12a). Uwaga i pozycja skrzynki podają ją z kwotą 20000.00 zł."""
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn)
+    _dowod(conn, data=date(2027, 6, 10))
+
+    jpk = dane.zbierz(conn, "2027-04", z_nadwyzka=False)
+    assert any("WEW/2027/0001" in o and "korektą JPK_V7K za 2027-04" in o for o in jpk.uwagi_pozycji)
+    pozycje = _korekty_ewidencji_skrzynki(conn, date(2027, 6, 11))
+    assert [(p.identyfikator, p.tytul) for p in pozycje] == [
+        ("korekta-ewidencji-wdt:2027-04:WEW/2027/0001", "Korekta ewidencji JPK_V7K za 2027-04: WEW/2027/0001")
+    ]
+    assert "20000.00 zł" in pozycje[0].zdanie
+
+
+def test_korekta_ewidencji_znika_po_zlozeniu_jpk_v7k_za_kwartal_po_dowodzie(cfg_i_baza):
+    """Ta sama dostawa co wyżej. JPK_V7K za II kwartał złożony 20.06.2027, czyli po dowodzie z 10.06.2027: korekta jest
+    w urzędzie, więc pozycja znika ze skrzynki."""
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn)
+    _dowod(conn, data=date(2027, 6, 10))
+    assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 6, 11))) == 1
+
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-06-20", okres="2027-06")
+
+    assert _korekty_ewidencji_skrzynki(conn, date(2027, 6, 21)) == []
+
+
+def test_kwartalny_dowod_przed_terminem_ewidencji_nie_daje_korekty(cfg_i_baza):
+    """Dowód 10.05.2027 jest przed terminem ewidencji za kwiecień (25.05.2027): 0 % wchodzi w kwietniu bez korekty."""
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn)
+    _dowod(conn, data=date(2027, 5, 10))
+
+    assert _korekty_ewidencji_skrzynki(conn, date(2027, 6, 11)) == []
+    assert not any("korektą JPK_V7K" in o for o in dane.zbierz(conn, "2027-04", z_nadwyzka=False).uwagi_pozycji)
 
 
 def test_stawka_krajowa_odmawia_bez_zapisu(cfg_i_baza):

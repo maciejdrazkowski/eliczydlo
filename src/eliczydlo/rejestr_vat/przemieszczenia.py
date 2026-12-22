@@ -1074,6 +1074,19 @@ def _uwagi_wdt(
             f"WDT {numer} ({wartosc} zł) z {okres}: dowód wywozu przyszedł po terminie deklaracji za {okres}, więc 0 % "
             "wykazuje się korektą tej deklaracji i informacji podsumowującej (art. 42 ust. 12a ustawy o VAT)."
         )
+    # Kwartalnik: dowód po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji kwartału. Plik za ten
+    # miesiąc poszedł bez dowodu, więc 0 % wraca korektą ewidencji. Po terminie kwartału wykazanie ma `korekta`, nie tu.
+    if (
+        okres_obowiazku == okres
+        and dowod is not None
+        and dowod > rv_nabycie.termin_deklaracji(okres_obowiazku)
+        and any(w.zerowa and not w.korekta for w in w_okresie)
+    ):
+        uwagi.append(
+            f"WDT {numer} ({wartosc} zł) z {okres}: dowód wywozu przyszedł po terminie ewidencji za {okres}, a przed "
+            f"terminem deklaracji kwartału, więc 0 % wykazuje się korektą JPK_V7K za {okres} i VAT-UE za {okres} "
+            "(art. 42 ust. 12a ustawy o VAT)."
+        )
     # Dowód przed terminem okresu stawki krajowej nic nie cofa: tam dostawy nie było, więc ostrzegamy dopiero po terminie.
     po_terminie_okresu = dowod is not None and dowod > rv_nabycie.termin_deklaracji(okres)
     if okres_bez_dowodu == okres and po_terminie_okresu and not w_okresie:
@@ -1083,6 +1096,49 @@ def _uwagi_wdt(
             f"{okres} złożono deklarację ze stawką krajową, trzeba ją skorygować."
         )
     return poza_pliku, uwagi
+
+
+@dataclass(frozen=True)
+class KorektaEwidencjiWdt:
+    """WDT kwartalnika, której dowód przyszedł po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji
+    kwartału. Plik za ten miesiąc poszedł bez dowodu, więc 0 % idzie korektą JPK_V7K za `okres` (art. 42 ust. 12a)."""
+
+    dowod_sprzedazy: str
+    okres: str
+    wartosc: Decimal
+    dowod: date
+    #: Pierwszy i ostatni miesiąc kwartału, w którym leży `okres`: zakres złożeń JPK_V7K za ten kwartał.
+    kwartal: tuple[str, str]
+
+
+def _granice_kwartalu(okres: str) -> tuple[str, str]:
+    """Pierwszy i ostatni miesiąc (`RRRR-MM`) kwartału, w którym leży `okres`."""
+    poczatek = int(okres[5:7]) - (int(okres[5:7]) - 1) % 3
+    return f"{okres[:4]}-{poczatek:02d}", f"{okres[:4]}-{poczatek + 2:02d}"
+
+
+def korekty_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[KorektaEwidencjiWdt, ...]:
+    """WDT z przemieszczenia, które kwartalny podatnik koryguje w ewidencji JPK_V7K za miesiąc obowiązku: dowód po
+    terminie tej ewidencji i nie później niż termin deklaracji kwartału. Dowód przed terminem ewidencji nic nie cofa,
+    a po terminie deklaracji kwartału wraca korektą z `wykazania` (art. 42 ust. 12a ustawy o VAT). Skrzynka pokazuje te
+    korekty, dopóki po dowodzie nie złożono JPK_V7K za kwartał."""
+    wynik: list[KorektaEwidencjiWdt] = []
+    for numer, okres, _data, _kraj, _nr_vat, wartosc_tekst, _stawka, dowod_data in conn.execute(_SQL_WDT).fetchall():
+        if dowod_data is None or not rv_nabycie.okres_kwartalny(conn, okres):
+            continue
+        dowod = date.fromisoformat(dowod_data)
+        kwartal = _granice_kwartalu(okres)
+        if rv_nabycie.termin_deklaracji(okres) < dowod <= rv_nabycie.termin_deklaracji(kwartal[1]):
+            wynik.append(
+                KorektaEwidencjiWdt(
+                    dowod_sprzedazy=numer,
+                    okres=okres,
+                    wartosc=Decimal(wartosc_tekst),
+                    dowod=dowod,
+                    kwartal=kwartal,
+                )
+            )
+    return tuple(wynik)
 
 
 def zapisz_stawke_krajowa(conn: sqlite3.Connection, *, dowod: str, stawka: str) -> str:
