@@ -176,8 +176,13 @@ def _liczby(wersja: str) -> tuple[int, ...]:
     return tuple(int(czesc) for czesc in wersja.split("."))
 
 
+#: Korzeń schematu z dowolnym prefiksem albo bez niego: `<xsd:schema`, `<xs:schema` i `<schema xmlns="…XMLSchema"`
+#: (CountryCode.xsd z CRD ma korzeń bez prefiksu).
+_KORZEN_SCHEMATU = re.compile(rb"<(?:[\w.-]+:)?schema[\s>]")
+
+
 def wyglada_jako_xsd(bajty: bytes) -> bool:
-    return bajty.lstrip().startswith(b"<?xml") and (b"<xsd:schema" in bajty or b"<xs:schema" in bajty)
+    return bajty.lstrip().startswith(b"<?xml") and _KORZEN_SCHEMATU.search(bajty) is not None
 
 
 def pobierz_xsd(pobierz: Pobieracz, adres: str) -> bytes:
@@ -428,7 +433,10 @@ def sprawdz_skroty(raport: Raport, pobierz: Pobieracz, katalog: Path, zalaczniki
 # --- Warianty, których czujka nie widzi ---
 
 #: Wzory, których nowy wariant na rok podatkowy sprawdza się ręcznie w katalogu CRD.
-WZORY_CRD_NA_ROK = ("PIT-36", "PIT-36L", "PIT-28", "PIT-4R", "PIT-11", "PIT-R", "ORD-ZU", "VAT-UE", "VAT-UEK", "CIT-8")
+WZORY_CRD_NA_ROK = (
+    "PIT-36", "PIT-36L", "PIT-28", "PIT-4R", "PIT-11", "PIT-R", "ORD-ZU", "VAT-UE", "VAT-UEK",
+    "CIT-8", "CIT-8E", "PIT-8AR", "SFJMAZ", "SFJMIZ",
+)
 
 
 def rok_wariantow_crd(dzis: date) -> int | None:

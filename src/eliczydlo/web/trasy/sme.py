@@ -105,6 +105,7 @@ def zapisz_zwolnienie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -139,6 +140,7 @@ def zapisz_kurs(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -173,6 +175,7 @@ def rezygnuj_zwolnienie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -217,6 +220,7 @@ def popraw_kurs_waluty(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -255,6 +259,7 @@ def zapisz_kurs_waluty(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -291,6 +296,7 @@ def zapisz_zlozenie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 

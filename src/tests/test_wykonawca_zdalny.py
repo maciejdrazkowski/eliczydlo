@@ -1230,7 +1230,7 @@ def test_wyjatek_zdalnie_trafia_do_dziennika_procesu_a_nie_do_stderr(repo: Path,
         "from eliczydlo.klienci import wykonawca_zdalny as w\n"
         f"w.GNIAZDO_DZIENNIKA = {str(gniazdo)!r}\n"
         "def pada(wejscie):\n"
-        "    raise RuntimeError('awaria bazy')\n"
+        "    raise OSError('awaria bazy')\n"
         "w._wczytaj_zadanie = pada\n"
         f"sys.exit(w.uruchom(sciezka_config={str(repo / 'config.toml')!r}))\n"
     )
@@ -1256,7 +1256,7 @@ def test_wyjatek_zdalnie_trafia_do_dziennika_procesu_a_nie_do_stderr(repo: Path,
 
     assert wynik.returncode == 0
     dziennik = "\n".join(wiadomosci)
-    assert "zdalnie: wyjątek builtins.RuntimeError: awaria bazy" in dziennik
+    assert "zdalnie: wyjątek builtins.OSError: awaria bazy" in dziennik
     assert "Traceback" in dziennik
     assert b"awaria bazy" not in wynik.stdout
 

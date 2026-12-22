@@ -55,8 +55,28 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
             if miesiac.strip()
             else ()
         )
+        skladki = (
+            polecenia.skladki_wspolnika_spolki(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: składki wspólnika"),
+                wspolnik_id=pokazany.id,
+                rok=miesiac.strip()[:4],
+            )
+            if pokazany is not None and miesiac.strip()
+            else ()
+        )
         widok = {
             "miesiac": miesiac.strip(),
+            "skladki": [
+                {
+                    "miesiac": s.miesiac,
+                    "spoleczne": formaty.kwota(s.spoleczne),
+                    "zdrowotna": formaty.kwota(s.zdrowotna),
+                }
+                for s in skladki
+            ],
+            "token_skladki": operacje.nowy_token(),
             "wspolnicy": [
                 {
                     "id": w.id,
@@ -86,14 +106,15 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
                     "podstawa": formaty.kwota(z.podstawa_narastajaco_zl),
                     "zaliczka_narastajaco": formaty.kwota(z.zaliczka_narastajaco),
                     "zaliczka": formaty.kwota(z.zaliczka),
+                    "odliczenia": z.opis_odliczen,
                 }
                 for z in zaliczki
             ],
-            "zastrzezenie": zaliczki[0].zastrzezenie if zaliczki else "",
             "formy": list(uslugi_spolka.FORMY_OPODATKOWANIA),
             "token_dodaj": operacje.nowy_token(),
             "token_popraw": operacje.nowy_token(),
             "token_zakoncz": operacje.nowy_token(),
+            "token_usun": operacje.nowy_token(),
             "token_policz": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
         }
@@ -202,6 +223,69 @@ def zakoncz(
     )
 
 
+@router.post("/wspolnicy-spolki/usun")
+def usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    wspolnik_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wspolnik = polecenia.usun_wspolnika_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie wspólnika nr {wspolnik_id}"),
+            wspolnik_id=wspolnik_id,
+        )
+        return Wynik((f"Usunięto wspólnika {wspolnik.nazwa}. Ślad zostaje w dzienniku.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wspolnik_spolki_usun",
+        tytul="Wspólnicy spółki cywilnej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/wspolnicy-spolki/skladki")
+def skladki_zapisz(
+    request: Request,
+    token_operacji: str = Form(""),
+    wspolnik_id: int = Form(...),
+    miesiac: str = Form(""),
+    spoleczne: str = Form(""),
+    zdrowotna: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wpis = polecenia.zapisz_skladki_wspolnika_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: składki wspólnika nr {wspolnik_id} za {miesiac.strip()}"),
+            wspolnik_id=wspolnik_id,
+            miesiac=miesiac.strip(),
+            spoleczne=spoleczne.strip(),
+            zdrowotna=zdrowotna.strip(),
+        )
+        return Wynik(
+            (
+                f"Zapisano składki wspólnika za {wpis.miesiac}: społeczne {formaty.kwota(wpis.spoleczne)}, "
+                f"zdrowotna {formaty.kwota(wpis.zdrowotna)}.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wspolnik_spolki_skladki",
+        tytul="Wspólnicy spółki cywilnej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 @router.post("/wspolnicy-spolki/policz")
 def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form("")) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
@@ -213,7 +297,7 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         )
         linie = [f"Policzono zaliczki wspólników za {miesiac.strip()}: {len(zaliczki)}."]
         if zaliczki:
-            linie.append(zaliczki[0].zastrzezenie)
+            linie.extend(f"{z.nazwa}: {z.opis_odliczen}" for z in zaliczki)
         return Wynik(tuple(linie))
 
     return uruchom(

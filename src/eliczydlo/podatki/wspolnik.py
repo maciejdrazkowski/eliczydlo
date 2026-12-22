@@ -130,7 +130,7 @@ def _sprawdz_tytul(tytul_skladek: str | None) -> None:
         )
 
 
-def _okresy(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[OkresWspolnika, ...]:
+def okresy_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[OkresWspolnika, ...]:
     wiersze = conn.execute(
         "SELECT id, ubezpieczony_id, obowiazuje_od, obowiazuje_do, chorobowa FROM okres_wspolnika "
         "WHERE ubezpieczony_id = ? ORDER BY obowiazuje_od DESC",
@@ -157,7 +157,7 @@ def okresy(conn: sqlite3.Connection) -> tuple[OkresWspolnika, ...]:
     ]
     if len(wlasciciele) != 1:
         return ()
-    return _okresy(conn, wlasciciele[0])
+    return okresy_osoby(conn, wlasciciele[0])
 
 
 def zapisz_okres(
@@ -264,7 +264,7 @@ def ustaw_chorobowa(conn: sqlite3.Connection, *, chorobowa: bool) -> int:
 def zamknij_okres(conn: sqlite3.Connection, *, obowiazuje_do: date) -> int:
     """Wpisuje wykreślenie z KRS w otwartym okresie wspólnika i zwraca jego id."""
     ubezpieczony_id = wlasciciel_id(conn)
-    otwarte = [o for o in _okresy(conn, ubezpieczony_id) if o.obowiazuje_do is None]
+    otwarte = [o for o in okresy_osoby(conn, ubezpieczony_id) if o.obowiazuje_do is None]
     if not otwarte:
         raise PodatkiError(
             "Nie ma otwartego okresu wspólnika do zamknięcia: wykreślenie wpisuje się w okresie, "
@@ -406,7 +406,7 @@ def okres_obejmujacy_miesiac(conn: sqlite3.Connection, miesiac: date) -> OkresWs
     ubezpieczony_id = wlasciciel_id(conn)
     nachodzace = [
         o
-        for o in _okresy(conn, ubezpieczony_id)
+        for o in okresy_osoby(conn, ubezpieczony_id)
         if o.obowiazuje_od <= ostatni and (o.obowiazuje_do is None or o.obowiazuje_do >= pierwszy)
     ]
     if not nachodzace:

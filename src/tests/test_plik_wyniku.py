@@ -165,7 +165,7 @@ def test_bramka_wysylki_odmawia_pliku_z_zaleglym_zapisem(conn, tmp_path, monkeyp
 
 
 def test_zapis_po_wysylce_nie_przerywa_i_zostawia_plik_do_ponowienia(conn, tmp_path, monkeypatch):
-    # Numer KSeF jest już zajęty: błąd UPO nie wychodzi jako wyjątek, wpis dziennika zostaje.
+    # Plik UPO nie daje się zapisać po wysyłce: błąd nie wychodzi jako wyjątek, wpis dziennika zostaje.
     cel = tmp_path / "UPO.xml"
     monkeypatch.setattr(os, "replace", _cel_otwarty)
     with ZapisPoWysylce() as zapis, transakcja(conn):
@@ -174,4 +174,7 @@ def test_zapis_po_wysylce_nie_przerywa_i_zostawia_plik_do_ponowienia(conn, tmp_p
     assert isinstance(zapis.blad, PlikWynikuError)
     assert zalegly_zapis(conn, cel) is True
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'test_zapis'").fetchone()[0] == 1
-    assert cel.read_bytes() == b"nowa tresc"
+    # Po ustąpieniu blokady ponowienie zapisuje plik z bajtów zapisanych we wpisie (`_BAJTY`).
+    monkeypatch.undo()
+    ponow_oczekujace(conn)
+    assert cel.read_bytes() == _BAJTY

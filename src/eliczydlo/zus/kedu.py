@@ -40,7 +40,7 @@ Pola pomijane i dlaczego:
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
   z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
-  działalność gospodarczą jednoosobowo”); bez nich kwiecień odmawia (`zus.dra_xii_brak_rozliczenia`).
+  działalność gospodarczą jednoosobowo”); bez nich DRA za kwiecień powstaje bez bloku XII, co jest poprawne, gdy rocznego rozliczenia nie ma (art. 81 ust. 2).
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ from pathlib import Path
 from lxml import etree
 
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
@@ -356,6 +357,21 @@ def numer_deklaracji_z_xml(tresc: bytes) -> int | None:
     return int(numer)
 
 
+def data_wypelnienia_z_xml(tresc: bytes) -> date | None:
+    """Data wypełnienia DRA (ZUSDRA/XIII p1) z pliku KEDU; `None`, gdy pliku nie da się odczytać jako DRA z tą datą."""
+    try:
+        root = etree.fromstring(tresc)
+    except etree.XMLSyntaxError:
+        return None
+    tekst = root.findtext(f"{{{PRZESTRZEN_NAZW}}}ZUSDRA/{{{PRZESTRZEN_NAZW}}}XIII/{{{PRZESTRZEN_NAZW}}}p1")
+    if tekst is None:
+        return None
+    try:
+        return date.fromisoformat(tekst)
+    except ValueError:
+        return None
+
+
 def zapisz_blok_cz2(
     dokument: etree._Element,
     cz2: DaneDraCz2,
@@ -436,13 +452,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
         )
     sprawdz_format_okresu(dane.okres)
-    kwiecien = dane.okres.endswith("-04")
-    if kwiecien and dane.roczna is None:
-        raise NieprawidloweDaneError(
-            f"DRA za {dane.okres} niesie roczne rozliczenie składki zdrowotnej (blok XII), a nie "
-            "podano rozliczenia. Plik nie powstał.", kod="zus.dra_xii_brak_rozliczenia"
-        )
-    if not kwiecien and dane.roczna is not None:
+    # Brak `roczna` w kwietniu to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta): DRA idzie bez bloku XII.
+    if not dane.okres.endswith("-04") and dane.roczna is not None:
         raise NieprawidloweDaneError(
             f"Roczne rozliczenie składki (blok XII) idzie tylko za kwiecień, a DRA za {dane.okres} "
             "je niesie. Plik nie powstał.", kod="zus.dra_xii_nie_w_kwietniu"
@@ -777,11 +788,12 @@ _RUD_BRAK_WZORU = (
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
-#: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
-#: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
+#: systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na dzień wolny, więc działa KPA przez art. 123
+#: u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy
+#: (art. 57 § 4 KPA).
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
-#: ustawy o systemie ubezpieczeń społecznych).
+#: ustawy o systemie ubezpieczeń społecznych), z tym samym przesunięciem co zgłoszenie (art. 57 § 4 KPA).
 DNI_NA_WYREJESTROWANIE = 7
 
 
@@ -848,12 +860,13 @@ class DaneZgloszenia:
 
 
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia.
+    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia, z przesunięciem z soboty
+    albo dnia wolnego na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.).
 
-    Zwraca parę `(data, opis)` wprost dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
-    Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+    Zwraca parę `(data, opis)`, gotową dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`: data
+    jest już dniem roboczym. Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
     """
-    return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
+    return przesun_na_dzien_roboczy(data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)), opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
@@ -863,7 +876,7 @@ def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date,
     liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
     bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
     """
-    return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
+    return przesun_na_dzien_roboczy(ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE)), opis
 
 
 def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:
