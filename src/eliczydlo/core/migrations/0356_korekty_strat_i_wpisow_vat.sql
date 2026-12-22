@@ -6,6 +6,12 @@
 ALTER TABLE strata_z_lat ADD COLUMN jednorazowe_przed_programem INTEGER
     CHECK (jednorazowe_przed_programem IS NULL OR jednorazowe_przed_programem IN (0, 1));
 
+-- Strata, przed którą nic nie odliczono (kwota 0), nie ma jednorazowego odliczenia do wykazania:
+-- odpowiedź wynika z danych, więc dostaje 0 zamiast NULL. Porównanie liczbowe, bo kwota to TEXT
+-- (zapis '0', '0.00' i inne warianty liczby zerowej są równoważne).
+UPDATE strata_z_lat SET jednorazowe_przed_programem = 0
+ WHERE CAST(odliczono_przed_programem AS REAL) = 0;
+
 -- Wycofanie wpisu nabycia i dowodu wywozu z uzasadnieniem (uwaga C226#14). Wpis po złożeniu VAT-UE
 -- albo JPK nie znika: zostaje z datą i uzasadnieniem, a korektę składa się osobno. Stare UNIQUE z
 -- 0167 (rodzaj, nr kontrahenta, dowód) i 0168 (faktura) blokowałyby ponowny wpis tego samego dokumentu
@@ -38,6 +44,8 @@ CREATE TABLE rejestr_vat_nabycie_towarow (
     proporcja_odliczenia TEXT
         CHECK (proporcja_odliczenia IS NULL OR prawo_do_odliczenia = 'czesciowe'),
     vat_do_odliczenia_pln TEXT,
+    srodek_trwaly INTEGER
+        CHECK (srodek_trwaly IS NULL OR srodek_trwaly IN (0, 1)),
     wycofane_dnia TEXT,
     wycofane_uzasadnienie TEXT,
     CHECK ((rodzaj = 'WNT' AND kod_kraju_tin IS NOT NULL)
@@ -49,13 +57,13 @@ INSERT INTO rejestr_vat_nabycie_towarow (
     id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
     netto_pln, stawka_vat, podatek_pln, entity_id,
-    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln
+    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly
 )
     SELECT
     id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
     netto_pln, stawka_vat, podatek_pln, entity_id,
-    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln
+    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly
       FROM rejestr_vat_nabycie_towarow_przed_0356;
 
 DELETE FROM sqlite_sequence WHERE name = 'rejestr_vat_nabycie_towarow';
