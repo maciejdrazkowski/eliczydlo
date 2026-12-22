@@ -4386,19 +4386,20 @@ def stan_metody_jpk(
     return "kwartalna" if metoda else "miesieczna"
 
 
-def zamknij_probe_jpk_odrzucona(
+def zamknij_probe_jpk(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     okres: str,
     srodowisko: str,
+    numer_referencyjny: str,
 ) -> int:
-    """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres` jako odrzuconej: ta sama
-    funkcja co CLI `jpk zamknij-probe`, okno i strona. Wolno po sprawdzeniu w e-Urzędzie
-    Skarbowym, że deklaracja nie jest zarejestrowana; okno i strona pytają o to przed wywołaniem.
-    Zwraca id zamkniętej próby."""
-    return uslugi_jpk.zamknij_probe_odrzucona(conn, okres, srodowisko, kontekst=kontekst)
+    """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres`: ta sama funkcja co CLI
+    `jpk zamknij-probe`, okno i strona. `numer_referencyjny` niepusty znaczy, że urząd przyjął deklarację,
+    pusty, że deklaracji nie ma w urzędzie. Wolno po sprawdzeniu w e-Urzędzie Skarbowym; okno i strona pytają
+    o to przed wywołaniem. Zwraca id zamkniętej próby."""
+    return uslugi_jpk.zamknij_probe(conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst)
 
 
 def otwarte_proby_wysylki_jpk(
@@ -4406,7 +4407,7 @@ def otwarte_proby_wysylki_jpk(
 ) -> tuple[str, ...]:
     """Rodzaje JPK z nierozstrzygniętą próbą wysyłki za `okres` na bramkę z configu. Okno czyta to
     przy pokazaniu okresu i po błędzie wysyłki, zamiast zgadywać z typu wyjątku. Tylko odczyt;
-    zamknięcie próby to `zamknij_probe_jpk_odrzucona`."""
+    zamknięcie próby to `zamknij_probe_jpk`."""
     del kontekst
     return uslugi_jpk.otwarte_proby_wysylki(conn, okres, uslugi_jpk.srodowisko_wysylki_jpk(cfg))
 

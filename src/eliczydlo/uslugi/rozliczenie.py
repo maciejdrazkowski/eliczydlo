@@ -88,6 +88,7 @@ from pathlib import Path
 from typing import Literal
 
 from eliczydlo.bledy import (
+    BladProgramuError,
     KonfiguracjaError,
     KpirError,
     KsiegiError,
@@ -142,10 +143,11 @@ from eliczydlo.uslugi.wejscie import operacja
 #: (nazwa właściwości Konfiguracja, opis dla użytkownika) — pola
 #: "DO UZUPEŁNIENIA" z config.toml, których pusty stan blokuje kolejne
 #: etapy (JPK_V7M, deklaracje) — patrz `core.config.Konfiguracja`.
-_POLA_DO_SPRAWDZENIA: tuple[tuple[str, str], ...] = (
+#: Pola `config.toml` osoby fizycznej (JDG), bez których JPK_V7M nie wychodzi. Spółka ich nie ma,
+#: więc dla niej nie są brakiem.
+_POLA_OSOBY_FIZYCZNEJ: tuple[tuple[str, str], ...] = (
     ("podatnik_data_urodzenia", "Data urodzenia podatnika (wymagana w JPK_V7M)"),
     ("podatnik_email", "E-mail podatnika (wymagany w JPK_V7M)"),
-    ("kod_urzedu_skarbowego", "Kod właściwego urzędu skarbowego (wymagany w JPK_V7M)"),
     (
         "kwota_przychodu_2024",
         "Kwota przychodu z zeznania PIT za 2024 r. (dane autoryzujące do bramki JPK)",
@@ -153,19 +155,49 @@ _POLA_DO_SPRAWDZENIA: tuple[tuple[str, str], ...] = (
 )
 
 
-def _blokady_uzytkownika(cfg: Konfiguracja) -> tuple[str, ...]:
+def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> tuple[str, ...]:
+    """Braki `config.toml`, które blokują wysyłkę JPK. Zależą od formy prawnej: JDG potrzebuje danych
+    osoby fizycznej i pracodawców (art. 9a), spółka e-maila spółki. Kod urzędu rozstrzyga się tak
+    jak w generatorze: profil w bazie przed `config.toml`. `dzien` to dzień miesiąca, dla którego liczymy."""
+    try:
+        forma = cfg.forma_prawna
+    except KonfiguracjaError as blad:
+        # Bez formy nie wiadomo, które pola są wymagane: jedyny brak to forma.
+        return (str(blad),)
     blokady: list[str] = []
-    for nazwa_pola, opis in _POLA_DO_SPRAWDZENIA:
+    if forma == "jdg":
+        for nazwa_pola, opis in _POLA_OSOBY_FIZYCZNEJ:
+            try:
+                getattr(cfg, nazwa_pola)
+            except KonfiguracjaError:
+                blokady.append(f"{opis} — nieuzupełniona w config.toml")
         try:
-            getattr(cfg, nazwa_pola)
+            brak_pracodawcow = cfg.brak_pracodawcow
+        except KonfiguracjaError as blad:
+            blokady.append(str(blad))
+            brak_pracodawcow = False
+        if not cfg.nip_pracodawcow and not brak_pracodawcow:
+            blokady.append(
+                "NIP obecnego/byłego pracodawcy nieustawiony w config.toml "
+                "[podatki] nip_pracodawcow — stop art. 9a ust. 3 nie rozpozna "
+                "żadnego kontrahenta jako pracodawcy. Gdy podatnik nigdy nie miał pracodawcy, "
+                "wpisz [podatki] brak_pracodawcow = true"
+            )
+    else:
+        try:
+            cfg.spolka_email
         except KonfiguracjaError:
-            blokady.append(f"{opis} — nieuzupełniona w config.toml")
-    if not cfg.nip_pracodawcow:
-        blokady.append(
-            "NIP obecnego/byłego pracodawcy nieustawiony w config.toml "
-            "[podatki] nip_pracodawcow — stop art. 9a ust. 3 nie rozpozna "
-            "żadnego kontrahenta jako pracodawcy"
+            blokady.append("E-mail spółki (wymagany w JPK_V7M) — nieuzupełniony w config.toml [spolka] email")
+    try:
+        podatki_profil.kod_urzedu_dla_okresu(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=dzien.replace(day=1),
+            ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
+            data_wytworzenia=dzien,
         )
+    except KonfiguracjaError as blad:
+        blokady.append(str(blad))
     return tuple(blokady)
 
 #: Siedem kroków procesu miesięcznego w kolejności paska kroków.
@@ -1245,8 +1277,10 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "sprawdź stan wysyłki po stronie urzędu i zapisz wynik, "
-                    f"zanim zamkniesz {okres}"
+                    "sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
+                    f"(`jpk zamknij-probe --okres {okres} --srodowisko <test|prod>`, "
+                    "z `--przyjeta NUMER_REFERENCYJNY` gdy urząd przyjął deklarację, "
+                    "z `--potwierdzam-odrzucenie` gdy deklaracji nie ma w urzędzie)"
                 ),
             )
         )
@@ -1455,23 +1489,10 @@ def stan_miesiaca(
     # jej dokonać i zarejestrować przed złożeniem deklaracji. Migracja 0013 mówi to
     # samo o tabeli: `wplata` jest rejestrem pomocniczym OBOK księgi.
     #
-    # `RODZAJE_TORU_*`, nie `RODZAJE` (komplet): ten drugi zawiera od
-    # migracji 0037 także `zaliczka_cit`, więc pytanie nim trzymałoby krok
-    # 6 jednoosobowej działalności na „Oczekuje" na zawsze — za wpłatę
-    # podatku, którego ona nie płaci. To jest pierwszy konsument
-    # `RODZAJE_TORU_CIT` (`podatki/wplaty.py:100`), wcześniej stałej
-    # bez ani jednego wołającego.
-    rodzaje_toru: tuple[str, ...]
-    if ksiegi_handlowe:
-        rodzaje_toru = wplaty.RODZAJE_TORU_CIT
-    elif _forma_ryczalt_okresu(cfg, conn, okres):
-        rodzaje_toru = wplaty.RODZAJE_TORU_RYCZALT
-    else:
-        rodzaje_toru = wplaty.RODZAJE_TORU_PIT
-    # Filtr po `okres`, a nie po roku daty wpłaty: grudniowa zaliczka zapłacona w styczniu
-    # jest zapłacona za ten grudzień (ta sama zasada co w `_pozycja_zaplacone_zaliczki`).
-    zaplacone = {w.rodzaj for w in wplaty.lista(conn) if w.okres == okres}
-    status_6: Status = "Zakończone" if set(rodzaje_toru) <= zaplacone else "Oczekuje"
+    # Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
+    # Sam zbiór rodzajów z toru nie wystarcza: kwartalnik nie płaci VAT w miesiącach 1
+    # i 2, a spółka cywilna nie płaci PIT. Pozycje liczy ten sam kod co ekran Płatności.
+    status_6: Status = _status_kroku_6(cfg, conn, okres)
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -1538,7 +1559,7 @@ def stan_miesiaca(
         okres=okres,
         kroki=kroki,
         problemy=problemy,
-        braki_konfiguracji=_blokady_uzytkownika(cfg),
+        braki_konfiguracji=_blokady_uzytkownika(cfg, conn, date.fromisoformat(f"{okres}-01")),
         # Pusto: wszystkie sprawdzenia są wykonywane. Pole ZOSTAJE — krok
         # bez wykonanego sprawdzenia ma pokazywać
         # „Nieznane", więc kolejna luka musi mieć gdzie się zgłosić.
@@ -2996,17 +3017,14 @@ def _platnosci_miesiaca_ksiegi(
         razem_tekst = f"{formatuj_kwote(razem_ksiegi)} zł"
         pozostalo_tekst = f"{formatuj_kwote(pozostalo_ksiegi)} zł"
 
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
-
     return PlatnosciMiesiaca(
         okres=okres,
         pozycje=tuple(p for p in (cit, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(wplacono_cit_w_sumie + wplacono_vat)} zł",
         pozostalo_tekst=pozostalo_tekst,
-        zablokowane=krok5.status == "Zablokowane",
-        powod_blokady=krok5.powod_blokady,
+        zablokowane=False,
+        powod_blokady="",
         razem=razem_ksiegi,
         zarejestrowano=wplacono_cit_w_sumie + wplacono_vat,
         pozostalo=pozostalo_ksiegi,
@@ -3069,17 +3087,14 @@ def _platnosci_miesiaca_spolki_cywilnej(
         razem = kwota_vat
         pozostalo = max(kwota_vat - wplacono_vat, Decimal("0"))
 
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
-
     return PlatnosciMiesiaca(
         okres=okres,
         pozycje=() if vat is None else (vat,),
         razem_tekst=_KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł",
         zarejestrowano_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
         pozostalo_tekst=_KWOTA_NIEZNANA if pozostalo is None else f"{formatuj_kwote(pozostalo)} zł",
-        zablokowane=krok5.status == "Zablokowane",
-        powod_blokady=krok5.powod_blokady,
+        zablokowane=False,
+        powod_blokady="",
         razem=razem,
         zarejestrowano=wplacono_vat,
         pozostalo=pozostalo,
@@ -3420,6 +3435,21 @@ def platnosci_miesiaca(
     zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
+    zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
+    krok5 = stan_miesiaca(cfg, conn, okres).kroki[4]
+    return replace(
+        zobowiazania,
+        zablokowane=krok5.status == "Zablokowane",
+        powod_blokady=krok5.powod_blokady,
+    )
+
+
+def _zobowiazania_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
+) -> PlatnosciMiesiaca:
+    """Zobowiązania okresu i ich sumy BEZ kroku 5. `zablokowane` i `powod_blokady` zostają puste,
+    ustawia je `platnosci_miesiaca` z `stan_miesiaca`. Ta funkcja nie woła `stan_miesiaca`, bo
+    krok 6 stanu sam liczy swój status z tych pozycji (`_status_kroku_6`)."""
     if uslugi_spolka.jest_spolka_cywilna(cfg):
         bazowe = _platnosci_miesiaca_spolki_cywilnej(cfg, conn, okres, dzisiaj=dzisiaj)
     elif _prowadzi_ksiegi(cfg):
@@ -3427,6 +3457,23 @@ def platnosci_miesiaca(
     else:
         bazowe = _platnosci_miesiaca_jdg(cfg, conn, okres, dzisiaj=dzisiaj)
     return _z_platnikiem(cfg, conn, okres, dzisiaj, bazowe)
+
+
+def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Status:
+    """Krok 6 „Zakończone” dopiero, gdy każde zobowiązanie okresu jest zapłacone co najmniej w
+    należnej kwocie. Wpłata za inny okres, wpłata z innego roku kalendarzowego i wpłata samego
+    rodzaju bez kwoty niczego nie zamykają: liczy się `zaplacono` pozycji, czyli to, co ekran Płatności pokazuje jako zapłacone. Pozycja bez
+    kwoty (odmowa wyliczenia) daje „Oczekuje”, bo nie wiadomo, ile zapłacić. Brak pozycji, czyli nic
+    nie należy w tym miesiącu, to „Zakończone”. Błąd domenowy wyliczenia też daje „Oczekuje” i nie
+    przerywa stanu miesiąca, bo stan jest czytany przy zamknięciu i wysyłce."""
+    try:
+        pozycje = _zobowiazania_miesiaca(cfg, conn, okres, None).pozycje
+    except BladProgramuError:
+        return "Oczekuje"
+    zaplacone = all(
+        p.kwota is not None and p.zaplacono is not None and p.zaplacono >= p.kwota for p in pozycje
+    )
+    return "Zakończone" if zaplacone else "Oczekuje"
 
 
 def _dane_pit_lub_powod(
@@ -3705,17 +3752,14 @@ def _platnosci_miesiaca_jdg(
         pozostalo_tekst = f"{formatuj_kwote(pozostalo)} zł"
     zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat + wplacono_zus
 
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
-
     return PlatnosciMiesiaca(
         okres=okres,
         pozycje=tuple(p for p in (pit, skladka, zus, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(zarejestrowano)} zł",
         pozostalo_tekst=pozostalo_tekst,
-        zablokowane=krok5.status == "Zablokowane",
-        powod_blokady=krok5.powod_blokady,
+        zablokowane=False,
+        powod_blokady="",
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,

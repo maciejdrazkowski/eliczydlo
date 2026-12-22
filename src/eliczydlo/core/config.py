@@ -487,6 +487,25 @@ class Konfiguracja:
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
 
     @property
+    def brak_pracodawcow(self) -> bool:
+        """Jawna deklaracja `[podatki] brak_pracodawcow = true`: podatnik nigdy nie miał pracodawcy.
+        Pusta lista `nip_pracodawcow` tego nie mówi, bo znaczy też „nie wpisano”, a program nie zgaduje,
+        które z tego jest prawdą. Deklaracja razem z wpisanym NIP-em się wyklucza i odmawia."""
+        wartosc = self.dane_surowe.get("podatki", {}).get("brak_pracodawcow", False)
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow ma być true albo false.",
+                kod="konfiguracja.brak_pracodawcow_format",
+            )
+        if wartosc and self.nip_pracodawcow:
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow = true, a nip_pracodawcow ma wpisy. Te dwie rzeczy "
+                "się wykluczają: usuń jedną z nich.",
+                kod="konfiguracja.brak_pracodawcow_sprzeczne",
+            )
+        return wartosc
+
+    @property
     def zus_rachunek_skladkowy(self) -> str:
         """Numer rachunku składkowego (NRS) płatnika w ZUS — jeden rachunek
         na wszystkie składki (społeczne, zdrowotną, FP, FGŚP, FS i FEP),

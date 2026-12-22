@@ -5437,29 +5437,36 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
-    """`jpk zamknij-probe` — zamyka nierozstrzygniętą próbę wysyłki jako odrzuconą.
-    Wymaga `--potwierdzam-odrzucenie`: operator sprawdził w e-Urzędzie Skarbowym, że
-    deklaracja nie jest zarejestrowana. Bez tego nie zamyka, bo otwarta próba blokuje
-    kolejną wysyłkę, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację."""
-    if not args.potwierdzam_odrzucenie:
+    """`jpk zamknij-probe` — zamyka nierozstrzygniętą próbę wysyłki tak, jak rozstrzygnął ją urząd.
+    `--przyjeta NUMER`: urząd przyjął deklarację pod tym numerem referencyjnym. `--potwierdzam-odrzucenie`:
+    deklaracji za ten okres nie ma w urzędzie. Któraś z tych dwóch flag jest wymagana: operator sprawdził
+    to w e-Urzędzie Skarbowym, a bez rozstrzygnięcia otwarta próba blokuje kolejną wysyłkę."""
+    if not args.przyjeta and not args.potwierdzam_odrzucenie:
         print(
-            "ODMOWA: zamknięcie próby wymaga --potwierdzam-odrzucenie — najpierw sprawdź w "
-            "e-Urzędzie Skarbowym, czy deklaracja za ten okres jest zarejestrowana."
+            "ODMOWA: zamknięcie próby wymaga --przyjeta NUMER (urząd przyjął deklarację) albo "
+            "--potwierdzam-odrzucenie (deklaracji nie ma w urzędzie) — najpierw sprawdź w e-Urzędzie Skarbowym."
         )
         return 1
     from eliczydlo.klienci import polecenia
 
+    numer = args.przyjeta or ""
     cfg, conn = _otworz_baze(args)
     try:
-        proba_id = polecenia.zamknij_probe_jpk_odrzucona(
-            cfg, conn, kontekst=_kontekst(cfg, "jpk zamknij-probe"), okres=args.okres, srodowisko=args.srodowisko
+        proba_id = polecenia.zamknij_probe_jpk(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "jpk zamknij-probe"),
+            okres=args.okres,
+            srodowisko=args.srodowisko,
+            numer_referencyjny=numer,
         )
     except VatJpkError as e:
         print(f"BŁĄD (JPK): {e}")
         return 1
     finally:
         conn.close()
-    print(f"Próba wysyłki id={proba_id} za {args.okres} ({args.srodowisko}) zamknięta jako odrzucona.")
+    wynik = f"przyjęta, numer referencyjny {numer}" if numer else "odrzucona"
+    print(f"Próba wysyłki id={proba_id} za {args.okres} ({args.srodowisko}) zamknięta jako {wynik}.")
     return 0
 
 
@@ -19538,15 +19545,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_zamknij_probe_parser = jpk_sub.add_parser(
         "zamknij-probe",
-        help="zamknij nierozstrzygniętą próbę wysyłki jako odrzuconą (po sprawdzeniu w e-Urzędzie)",
+        help="zamknij nierozstrzygniętą próbę wysyłki (przyjętą z numerem albo odrzuconą, po sprawdzeniu w e-Urzędzie)",
     )
     jpk_zamknij_probe_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_zamknij_probe_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
     jpk_zamknij_probe_parser.add_argument(
+        "--przyjeta",
+        metavar="NUMER_REFERENCYJNY",
+        help="urząd przyjął deklarację pod tym numerem (sprawdzone w e-Urzędzie Skarbowym)",
+    )
+    jpk_zamknij_probe_parser.add_argument(
         "--potwierdzam-odrzucenie",
         dest="potwierdzam_odrzucenie",
         action="store_true",
-        help="wymagane: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
+        help="bez --przyjeta: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
     )
 
     jpk_pkpir_parser = jpk_sub.add_parser(
