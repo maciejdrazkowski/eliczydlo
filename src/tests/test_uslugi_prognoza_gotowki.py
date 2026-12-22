@@ -1326,6 +1326,46 @@ def test_petla_w_dniu_bez_salda_poprzedniego_dnia_jest_nieznana(conn):
     assert "nie daje się ustalić" in powod
 
 
+def test_luka_w_wyciagu_z_jedna_operacja_dnia_daje_jej_saldo(conn):
+    # Wyciąg kończy się 3.12 saldem 1000 zł, potem brak dni aż do 20.12. Tego dnia jedna operacja: 500 zł wpływu,
+    # saldo 5000 zł (otwarcie 4500 zł). Od salda 1000 zł łańcuch się nie zaczyna, ale jedyna operacja dnia jest końcem:
+    # saldo końca dnia to 5000 zł, nie „nieznane”.
+    konto = "PL61109010140000071219812874"
+    bank_model.importuj(
+        conn,
+        [
+            _operacja(konto, "2026-12-03", "1000.00", "1000.00"),
+            _operacja(konto, "2026-12-20", "500.00", "5000.00"),
+        ],
+    )
+
+    salda, razem, powod = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("5000.00")]
+    assert razem == Decimal("5000.00")
+    assert powod == ""
+
+
+@pytest.mark.parametrize("kolejnosc", ["rosnaco", "malejaco"])
+def test_luka_w_wyciagu_z_dwiema_operacjami_w_lancuchu_daje_saldo_drugiej(conn, kolejnosc):
+    # Jak wyżej, ale dzień ma dwie operacje w łańcuchu: otwarcie 4500 zł, +200 zł (4700 zł), potem +300 zł (5000 zł).
+    # Końcem jest operacja, od której salda nie zaczyna się żaden inny wiersz dnia: ta z saldem 5000 zł, bez względu
+    # na to, czy plik idzie od najstarszej, czy od najnowszej operacji.
+    konto = "PL61109010140000071219812874"
+    dzien = [
+        _operacja(konto, "2026-12-20", "200.00", "4700.00"),
+        _operacja(konto, "2026-12-20", "300.00", "5000.00"),
+    ]
+    if kolejnosc == "malejaco":
+        dzien.reverse()
+    bank_model.importuj(conn, [_operacja(konto, "2026-12-03", "1000.00", "1000.00"), *dzien])
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("5000.00")]
+    assert razem == Decimal("5000.00")
+
+
 def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
     bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-20", "10.00", "500.00")])
     bank_model.importuj(conn, [_operacja("61 1090 1014 0000 0712 1981 2874", "2026-12-21", "20.00", "520.00")])

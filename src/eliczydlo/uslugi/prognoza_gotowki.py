@@ -349,8 +349,8 @@ def _lancuch_od_salda(dnia: list[sqlite3.Row], saldo_przed: Decimal) -> sqlite3.
 
 
 def _koniec_wg_kierunku_pliku(dnia: list[sqlite3.Row]) -> sqlite3.Row | None:
-    """Gdy bez salda startowego łańcuch zatacza pętlę (każda operacja ma zamknięcie równe otwarciu innej), kierunek
-    pliku z sąsiednich wierszy tego dnia. W pliku rosnącym otwarcie wiersza o wyższym id równa się zamknięciu wiersza
+    """Gdy każda operacja dnia ma zamknięcie równe otwarciu innej (zamknięta pętla), a łańcuch od salda nie daje
+    punktu startu, kierunek pliku z sąsiednich wierszy tego dnia. W pliku rosnącym otwarcie wiersza o wyższym id równa się zamknięciu wiersza
     o niższym, w malejącym na odwrót. Oba kierunki naraz (dwa wiersze w pętli) albo żaden to nieznany kierunek."""
     po_id = sorted(dnia, key=lambda p: int(p["id"]))
     rosnaco = any(_otwarcie(b) == _dec(a["saldo_po"]) for a, b in zip(po_id, po_id[1:]))
@@ -365,17 +365,21 @@ def _koniec_wg_kierunku_pliku(dnia: list[sqlite3.Row]) -> sqlite3.Row | None:
 def _koniec_dnia(dnia: list[sqlite3.Row], saldo_przed: Decimal | None) -> sqlite3.Row | None:
     """Ostatnia operacja dnia wyciągu jednego rachunku albo `None`, gdy z pliku i salda nie wiadomo, która.
 
-    Kolejność w pliku nie wystarcza, bo bank eksportuje CSV od najnowszej albo od najstarszej operacji, a id
-    nie mówi o kolejności dnia. Najpierw łańcuch od salda zamknięcia poprzedniego dnia; bez niego operacja, od
-    której salda nie zaczyna się żaden inny wiersz dnia, a przy pętli kierunek pliku."""
-    if saldo_przed is not None:
-        return _lancuch_od_salda(dnia, saldo_przed)
+    Kolejność rozstrzygania: najpierw jedyna operacja dnia, od której salda nie zaczyna się żadna inna operacja
+    tego dnia. Gdy takich operacji nie ma dokładnie jedna, łańcuch od salda zamknięcia poprzedniego dnia
+    (`saldo_przed`), o ile jest znany i da się go przejść. Dopiero przy zamkniętej pętli (każda operacja ma
+    następną) kierunek pliku. Bank eksportuje CSV od najnowszej albo od najstarszej operacji, a id nie mówi
+    o kolejności dnia, więc w pętli nie wybiera się największego id. Reszta to `None`."""
     koncowe = [p for p in dnia if all(_dec(p["saldo_po"]) != _otwarcie(q) for q in dnia if q["id"] != p["id"])]
     if len(koncowe) == 1:
         return koncowe[0]
-    if koncowe:
-        return None
-    return _koniec_wg_kierunku_pliku(dnia)
+    if saldo_przed is not None:
+        wynik = _lancuch_od_salda(dnia, saldo_przed)
+        if wynik is not None:
+            return wynik
+    if not koncowe:
+        return _koniec_wg_kierunku_pliku(dnia)
+    return None
 
 
 def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row | None:
