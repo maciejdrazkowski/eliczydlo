@@ -455,9 +455,23 @@ def zloz_zawiadomienie(
     return Zawiadomienie(id=id_zaw, okres_od=okres_od, data_zlozenia=data_zlozenia)
 
 
+def _okres_roku_zysku(conn: sqlite3.Connection, rok_zysku: int) -> ksiegi_model.OkresObrotowy | None:
+    """Okres obrotowy, który kończy się w roku `rok_zysku` (najpóźniejszy, gdy takich jest kilka). `None`, gdy
+    ksiąg za ten rok nie ma. Rok obrotowy inny niż kalendarzowy (np. kończący się 31.03) zna się tylko z ksiąg."""
+    konce = [o for o in ksiegi_model.okresy(conn) if o.data_do.year == rok_zysku]
+    return max(konce, key=lambda o: o.data_do, default=None)
+
+
+def _koniec_roku_zysku(conn: sqlite3.Connection, rok_zysku: int) -> date:
+    """Koniec roku obrotowego, którego zysk dzieli uchwała (art. 28m ust. 1 pkt 1). Koniec bierze się z ksiąg.
+    Bez ksiąg program przyjmuje 31.12 roku zysku, bo innego końca nie zna."""
+    okres = _okres_roku_zysku(conn, rok_zysku)
+    return date(rok_zysku, 12, 31) if okres is None else okres.data_do
+
+
 def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: int) -> tuple[str, ...]:
     """Zysk netto podziału z bilansu roku zysku (art. 28m ust. 1 pkt 1). Brak ksiąg to ostrzeżenie, nie zgoda."""
-    okres = ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
+    okres = _okres_roku_zysku(conn, rok_zysku) or ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
     if okres is None:
         return (
             f"Brak ksiąg za rok {rok_zysku}: zysku netto nie sprawdzono z bilansu. Kwota przyjęta z uchwały.",
@@ -566,12 +580,14 @@ def dodaj_podstawe(
                 f"Rodzaj {rodzaj} wymaga roku zysku (art. 28m ust. 1 pkt 1 ustawy o CIT).",
                 kod="podatki.estonski_brak_roku_zysku",
             )
-        if rok_zysku >= data.year:
-            # Zysk dzieli się uchwałą z późniejszego roku; zysk roku uchwały albo późniejszego nie jest jeszcze
-            # w bilansie, więc limitu z ksiąg nie da się sprawdzić.
+        koniec = _koniec_roku_zysku(conn, rok_zysku)
+        if data < koniec:
+            # Uchwała przed końcem roku obrotowego dzieli zysk, którego jeszcze nie ma w bilansie, więc limitu
+            # z ksiąg nie da się sprawdzić. Porównanie idzie z datą końca, a nie z rokiem: rok od 1.04 do 31.03
+            # zamknięty w czerwcu tego samego roku kalendarzowego to uchwała po końcu roku obrotowego.
             raise NieprawidloweDaneError(
-                f"Uchwała z {data.isoformat()} nie może dzielić zysku roku {rok_zysku}: zysk musi pochodzić z roku "
-                f"wcześniejszego niż rok uchwały ({data.year}). Podaj rok zysku z bilansu.",
+                f"Uchwała z {data.isoformat()} nie może dzielić zysku roku {rok_zysku}: zysk tego roku obrotowego "
+                f"jest w bilansie dopiero od {koniec.isoformat()}, a uchwała jest wcześniej. Podaj rok zysku z bilansu.",
                 kod="podatki.estonski_rok_zysku_nie_wczesniejszy",
             )
         if not _wymagaj_ryczalt_opcjonalnie(conn, date(rok_zysku, 12, 31)):

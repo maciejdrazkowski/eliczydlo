@@ -26,8 +26,9 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
-from tests.conftest import kontekst_testowy
+from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
 from tests.estonski_pomocnicze import konfiguracja, otworz_baze, plik_konfiguracji, spolka_pozostala_do_2025
+from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
 _OKRES = date(2026, 1, 1)
 _WSZYSTKIE_TAK = {o: True for o in ("przychody_pasywne_ponizej_50", "zatrudnienie_lub_wydatki",
@@ -1101,6 +1102,91 @@ def test_zawiadomienie_z_data_zlozenia_z_przyszlosci_odmawia(conn):
         _zawiadomienie(conn, data_zlozenia=date(2026, 1, 26), dzisiaj=date(2026, 1, 25))
     assert blad.value.kod == "podatki.estonski_zaw_przyszlosc"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
+
+
+def _uchwala(conn, rodzaj, kwota, data=date(2027, 6, 30)):
+    return uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy(f"uchwała {rodzaj}"), rodzaj=rodzaj, data=data,
+        kwota=Decimal(kwota), rok_zysku=2026, opis=f"Uchwała {rodzaj} za 2026",
+    )
+
+
+_KOLEJNOSCI = [
+    ("pokrycie_strat", "podzielony_zysk"),
+    ("podzielony_zysk", "pokrycie_strat"),
+]
+
+
+@pytest.mark.parametrize(("pierwsza", "druga"), _KOLEJNOSCI)
+def test_limit_z_prawdziwych_ksiag_sumuje_pokrycie_i_podzial_w_obu_kolejnosciach(conn, pierwsza, druga):
+    """Zysk netto 2026 z ksiąg `zasiej_ksiegi`, policzony ręcznie z dekretów: przychód 1000 zł (konto 700) minus
+    koszt 400 zł (konto 402) to 600 zł. Pokrycie 400 zł i podział 300 zł to razem 700 zł > 600 zł, więc drugi wpis
+    odmawia, bez względu na to, który był pierwszy. Odmowa przed zapisem: pozycja nie powstaje."""
+    _ryczalt(conn)
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    _uchwala(conn, pierwsza, "400")
+
+    with pytest.raises(PodatkiError) as blad:
+        _uchwala(conn, druga, "300")
+
+    assert blad.value.kod == "podatki.estonski_ponad_zysk"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa WHERE rodzaj = ?", druga) == 0
+
+
+@pytest.mark.parametrize(("pierwsza", "druga"), _KOLEJNOSCI)
+def test_pokrycie_i_podzial_rowne_zyskowi_z_ksiag_przechodza(conn, pierwsza, druga):
+    """400 zł i 200 zł to 600 zł, czyli dokładnie zysk z ksiąg 2026 (600 zł): w limicie w obu kolejnościach."""
+    _ryczalt(conn)
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    _uchwala(conn, pierwsza, "400")
+    _uchwala(conn, druga, "200")
+
+    assert _liczba(conn, "SELECT SUM(kwota_grosze) FROM estonski_podstawa WHERE rok_zysku = 2026") == 60000
+
+
+def _ksiegi_konczace_sie_31_03_2026(monkeypatch, wynik: str) -> None:
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_model, "okresy",
+        lambda _conn: [SimpleNamespace(id=1, data_do=date(2026, 3, 31))],
+    )
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
+        lambda _conn, *, okres: SimpleNamespace(wynik_netto=Decimal(wynik)),
+    )
+
+
+def test_rok_obrotowy_konczacy_sie_31_03_uchwala_w_czerwcu_tego_roku_przechodzi(conn, monkeypatch):
+    """Rok obrotowy 1.04.2025-31.03.2026, zysk 150 000 zł z ksiąg (podmienionych w teście). Uchwała z 30.06.2026
+    jest po końcu tego roku, więc przechodzi. Stary warunek „rok zysku wcześniejszy niż rok uchwały” odmawiałby,
+    bo 2026 = 2026, a art. 28m tego nie wymaga."""
+    _ryczalt(conn)
+    _ksiegi_konczace_sie_31_03_2026(monkeypatch, "150000")
+
+    wynik = _uchwala(conn, "podzielony_zysk", "100000", data=date(2026, 6, 30))
+
+    assert wynik.podstawa.kwota_grosze == 10000000
+
+
+def test_uchwala_przed_koncem_roku_obrotowego_z_ksiag_odmawia(conn, monkeypatch):
+    """Ten sam rok obrotowy do 31.03.2026, uchwała z 30.03.2026 jest przed jego końcem: odmowa przed zapisem."""
+    _ryczalt(conn)
+    _ksiegi_konczace_sie_31_03_2026(monkeypatch, "150000")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _uchwala(conn, "podzielony_zysk", "100000", data=date(2026, 3, 30))
+
+    assert blad.value.kod == "podatki.estonski_rok_zysku_nie_wczesniejszy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_bez_ksiag_rok_kalendarzowy_konczy_sie_31_12(conn):
+    """Bez ksiąg koniec roku zysku 2026 to 31.12.2026 (rok kalendarzowy). Uchwała z 30.06.2026 jest przed nim: odmowa."""
+    _ryczalt(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _uchwala(conn, "podzielony_zysk", "100000", data=date(2026, 6, 30))
+
+    assert blad.value.kod == "podatki.estonski_rok_zysku_nie_wczesniejszy"
 
 
 def test_podzial_przed_pokryciem_straty_wlicza_sie_do_limitu_zysku(conn, monkeypatch):
