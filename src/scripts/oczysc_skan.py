@@ -50,7 +50,7 @@ from pathlib import Path
 try:
     import cv2
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageSequence
 except ImportError as exc:  # pragma: no cover - komunikat dla operatora
     sys.exit(
         f"Brak modułu: {exc.name}. Zainstaluj: "
@@ -225,6 +225,18 @@ def wczytaj_bgr(sciezka: Path) -> np.ndarray:
     return obraz
 
 
+def wczytaj_strony_bgr(sciezka: Path) -> list[np.ndarray]:
+    """Wszystkie strony obrazu w kolejności. Skaner zapisuje wielostronicowy TIFF jako jeden plik z klatkami,
+    a `cv2.imdecode` czyta tylko pierwszą, więc klatki czytamy przez Pillow."""
+    strony: list[np.ndarray] = []
+    with Image.open(sciezka) as obraz:
+        for klatka in ImageSequence.Iterator(obraz):
+            strony.append(cv2.cvtColor(np.array(klatka.convert("RGB")), cv2.COLOR_RGB2BGR))
+    if not strony:
+        sys.exit(f"Nie da się wczytać obrazu: {sciezka}")
+    return strony
+
+
 def zapisz_pdf_pil(obrazy_bgr: list[np.ndarray], wyjscie: Path, p: Parametry) -> None:
     strony = [Image.fromarray(cv2.cvtColor(o, cv2.COLOR_BGR2RGB)) for o in obrazy_bgr]
     strony[0].save(
@@ -292,16 +304,15 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="oczysc_skan_") as tmp:
         katalog = Path(tmp)
         if a.wejscie.suffix.lower() == ".pdf":
-            strony = rasteryzuj_pdf(a.wejscie, p.dpi, katalog)
+            obrazy = [wczytaj_bgr(s) for s in rasteryzuj_pdf(a.wejscie, p.dpi, katalog)]
         elif a.wejscie.suffix.lower() in ROZSZERZENIA_OBRAZU:
-            strony = [a.wejscie]
+            obrazy = wczytaj_strony_bgr(a.wejscie)
         else:
             sys.exit(f"Nieobsługiwane rozszerzenie: {a.wejscie.suffix}")
 
         wyniki: list[np.ndarray] = []
         dowody: list[Dowod] = []
-        for i, strona in enumerate(strony, 1):
-            bgr = wczytaj_bgr(strona)
+        for i, bgr in enumerate(obrazy, 1):
             kat = 0.0
             if p.prostuj:
                 kat = zmierz_kat(bgr, p.max_kat)
