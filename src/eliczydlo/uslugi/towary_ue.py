@@ -266,7 +266,8 @@ def _zlozone_pliki(conn: sqlite3.Connection, *, okres: str, okres_informacji: st
     i do VAT-UE za okres nabycia pierwotnego, więc każdy plik sprawdza się za własny okres. Pusty tekst, gdy żaden
     nie jest złożony."""
     czesci: list[str] = []
-    if rv_model.jpk_zlozony_za_okres(conn, okres):
+    # Ta sama reguła co przy usunięciu i zapisie: wysyłka JPK bez wyniku zmienia plik równie mocno jak przyjęty.
+    if rv_model.jpk_blokuje_wiersz(conn, okres):
         czesci.append(f"JPK za {okres}")
     if wnt and uslugi_vat_ue.zlozona(conn, okres_informacji):
         czesci.append(f"informację VAT-UE za {okres_informacji}")
@@ -292,7 +293,7 @@ def wycofaj_nabycie(
     tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
     if zlozone:
         tekst += (
-            f" Już złożono {zlozone}: wpis zniknie z tych plików dopiero korektą, "
+            f" Złożone albo wysłane bez wyniku: {zlozone}. Wpis zniknie z tych plików dopiero korektą, "
             "którą składa się ręcznie; program jej nie wysyła."
         )
     return tekst

@@ -2442,7 +2442,7 @@ def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_b
     komunikat = uslugi_towary_ue.wycofaj_nabycie(
         conn, kontekst=kontekst_testowy(), nabycie_id=bledne.id, uzasadnienie="zła kwota"
     )
-    assert "Już złożono JPK za 2026-09: wpis zniknie" in komunikat
+    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie" in komunikat
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wnt(conn, kwota="1100")
     assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
@@ -2479,6 +2479,21 @@ def test_wycofanie_korekty_nie_wymienia_pliku_za_okres_pierwotnego(cfg_i_baza):
         conn, kontekst=kontekst_testowy(), nabycie_id=korekta.id, uzasadnienie="zbyt wysoka kwota"
     )
     assert komunikat == f"Wycofano nabycie id={korekta.id} za 2026-11."
+
+
+def test_wycofanie_nabycia_po_wysylce_bez_wyniku_ostrzega_jak_po_zlozeniu(cfg_i_baza, monkeypatch):
+    # WNT 1000 EUR z września, JPK za wrzesień wysłany na bramkę produkcyjną bez wyniku. Usunięcie tego wpisu odmawia
+    # (`jpk_blokuje_wiersz`), więc wycofanie także ma powiedzieć, że plik już poszedł i korekta jest ręczna. Bez tego
+    # użytkownik dostawał samo „Wycofano” i nie wiedział, że urząd ma wpis.
+    _cfg, conn = cfg_i_baza
+    wnt = _wnt(conn)
+    monkeypatch.setattr(rv, "wysylka_w_drodze_od", lambda _conn, _okres: True)
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=wnt.id, uzasadnienie="zbyt wysoka kwota"
+    )
+    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie" in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
 
 
 def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
