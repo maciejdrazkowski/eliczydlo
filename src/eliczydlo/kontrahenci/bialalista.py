@@ -320,6 +320,7 @@ def komunikat_kosztu(
     koszt: Decimal | None,
     data_wystawienia: date,
     platnosci: Sequence[Platnosc],
+    srodek_trwaly: bool = False,
 ) -> KomunikatKosztu:
     """Ocena kosztu zapłat jednej faktury zakupu według przepisu, który
     obowiązuje dla daty wystawienia (art. 3 ust. 2 DU/2026/1371).
@@ -364,17 +365,7 @@ def komunikat_kosztu(
                 "i art. 15d ust. 1 ustawy o CIT nie mają zastosowania."
             ),
         )
-    if koszt is None:
-        return KomunikatKosztu(
-            wylaczenia=(),
-            nieustalone=(),
-            ostrzezenia=(),
-            tekst=(
-                "Nie wiadomo, jaka część faktury wchodzi do kosztów: brak wpisu w rejestrze VAT z prawem do "
-                "odliczenia. Zaksięguj zakup w rejestrze VAT i sprawdź komunikat ponownie; kwoty kosztu nie podaję."
-            ),
-        )
-
+    # Bez kwoty kosztu nie ma wyłączenia, ale ostrzeżenie z art. 117ba OP zależy od zapłaty, nie od kosztu.
     przed_zmiana = (
         rejestr_regul.wartosc(
             rejestr_regul.BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT, data_wystawienia
@@ -388,21 +379,24 @@ def komunikat_kosztu(
     bez_dnia = Decimal(0)
     for p in platnosci:
         if p.bez_rachunku:
-            wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
-                _udzial_kosztu(p.kwota, koszt, brutto)
-            )
+            if koszt is not None:
+                wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
+                    _udzial_kosztu(p.kwota, koszt, brutto)
+                )
             continue
-        if p.dzien_nieznany:
-            bez_dnia += p.kwota
-            continue
-        if p.w_wykazie:
-            continue
+        # Dostawca nieczynny i MPP nie mają skutku niezależnie od rachunku, więc rozstrzyga się je przed brakiem dnia
+        # zlecenia: wtedy nie ma czego pytać o wykaz.
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
             continue
         if p.zaplata_mpp:
             # Podzielona płatność nie ma skutku ani w kosztach, ani w odpowiedzialności solidarnej
             # (art. 22p ust. 4 pkt 3 PIT, art. 117ba § 3 pkt 4 OP), więc ani wyłączenia, ani ostrzeżenia.
+            continue
+        if p.dzien_nieznany:
+            bez_dnia += p.kwota
+            continue
+        if p.w_wykazie:
             continue
         if p.zaw_nr is None:
             warunek = (
@@ -417,7 +411,7 @@ def komunikat_kosztu(
                 "przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
-            if przed_zmiana:
+            if przed_zmiana and koszt is not None:
                 zbior = wylaczone if p.dostawca_czynny else nieustalone
                 zbior[(p.data.year, p.data.month)] = zbior.get((p.data.year, p.data.month), Decimal(0)) + (
                     _udzial_kosztu(p.kwota, koszt, brutto)
@@ -443,6 +437,16 @@ def komunikat_kosztu(
             "art. 15d ust. 1 ustawy o CIT)."
         )
     linie = [zasada]
+    if koszt is None:
+        # Bez kwoty kosztu program nie podaje wyłączenia, a źródłem zdania jest to, czego brakuje.
+        linie.append(
+            "Środek trwały: koszt wchodzi do KPiR przez odpisy amortyzacyjne, których program tu nie liczy, więc kwoty "
+            "wyłączenia nie podaję. Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
+            if srodek_trwaly
+            else "Nie wiadomo, jaka część faktury wchodzi do kosztów: brak wpisu w rejestrze VAT z prawem do odliczenia. "
+            "Zaksięguj zakup w rejestrze VAT i sprawdź komunikat ponownie; kwoty kosztu nie podaję. "
+            "Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
+        )
     if wylaczenia:
         for rok, miesiac, kwota in wylaczenia:
             linie.append(
@@ -460,16 +464,16 @@ def komunikat_kosztu(
         )
     if bez_dnia:
         linie.append(
-            f"Nie ustalono, czy zapłata {formatuj_kwote(bez_dnia)} zł na rachunek spoza wykazu wyklucza koszt: "
+            f"Nie ustalono, czy zapłata {formatuj_kwote(bez_dnia)} zł wyklucza koszt: "
             "nie podano dnia zlecenia przelewu (wykaz i termin ZAW-NR liczy się od tego dnia). Podaj dzień zlecenia "
             "i sprawdź komunikat ponownie; do tego czasu program nie orzeka."
         )
     if bez_skutku:
         linie.append(
-            f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
+            f"Zapłata {formatuj_kwote(bez_skutku)} zł nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if not wylaczenia and not do_ustalenia and not bez_dnia:
+    if koszt is not None and not wylaczenia and not do_ustalenia and not bez_dnia:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(

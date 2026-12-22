@@ -225,3 +225,72 @@ def test_rachunek_spoza_wykazu_ma_skutek_tylko_przy_czynnym_podatniku(czynny, wy
     assert wynik.nieustalone == nieustalone
     assert len(wynik.ostrzezenia) == (0 if czynny is False else 1)
     assert fragment in wynik.tekst
+
+
+def test_srodek_trwaly_bez_kosztu_ostrzega_i_nie_pisze_o_braku_wpisu_w_rejestrze_vat():
+    """Środek trwały: koszt idzie przez odpisy, których program nie liczy (koszt `None`). Zapłata 20 000 zł na rachunek
+    spoza wykazu, dostawca czynny, bez ZAW-NR: ostrzeżenie z art. 117ba OP zostaje, a tekst nie twierdzi, że wpisu w rejestrze
+    VAT brakuje, bo wpis jest i koszt idzie przez odpisy."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=None,
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "20000")],
+        srodek_trwaly=True,
+    )
+    assert (wynik.wylaczenia, wynik.nieustalone) == ((), ())
+    assert len(wynik.ostrzezenia) == 1
+    assert "117ba" in wynik.ostrzezenia[0]
+    assert "odpisy amortyzacyjne" in wynik.tekst
+    assert "brak wpisu" not in wynik.tekst
+
+
+def test_zwykly_brak_kosztu_bez_wpisu_w_rejestrze_vat_nadal_ostrzega():
+    """Zakup bez wpisu w rejestrze VAT (nie środek): kwoty kosztu nie ma, ale ostrzeżenie 117ba zostaje."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=None,
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "20000")],
+    )
+    assert wynik.wylaczenia == ()
+    assert len(wynik.ostrzezenia) == 1
+    assert "brak wpisu w rejestrze VAT" in wynik.tekst
+
+
+def test_dzien_nieznany_nie_mowi_o_rachunku_spoza_wykazu():
+    """Bez dnia zlecenia nie wiadomo, czy rachunek był w wykazie, więc zdanie o tym nie twierdzi, że jest spoza wykazu."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "20000", dzien_nieznany=True)],
+    )
+    assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
+    assert "Nie ustalono, czy zapłata 20000,00 zł wyklucza koszt" in wynik.tekst
+    assert "spoza wykazu" not in wynik.tekst
+
+
+def test_dostawca_nieczynny_rozstrzyga_sie_przed_brakiem_dnia_zlecenia():
+    """Dostawca nieczynny nie ma skutku niezależnie od rachunku, więc przy nieznanym dniu nie ma pytania o wykaz."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "20000", dzien_nieznany=True, dostawca_czynny=False)],
+    )
+    assert (wynik.wylaczenia, wynik.nieustalone) == ((), ())
+    assert "nie zmienia kosztu" in wynik.tekst
+    assert "Nie ustalono" not in wynik.tekst
+
+
+def test_mpp_przy_nieznanym_dniu_nie_wymaga_pytania_o_wykaz():
+    """MPP nie ma skutku w kosztach, więc brak dnia zlecenia nie daje zdania „Nie ustalono”."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "20000", dzien_nieznany=True, zaplata_mpp=True)],
+    )
+    assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
+    assert "Nie ustalono" not in wynik.tekst

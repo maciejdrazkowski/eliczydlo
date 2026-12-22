@@ -1246,6 +1246,10 @@ def komunikat_kosztu_faktury(
         koszt_orig = _koszt_w_kpir(
             conn, faktura_zakupu_id, Decimal(str(faktura["netto"])), Decimal(str(faktura["vat"]))
         )
+        srodek = conn.execute(
+            "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        srodek_trwaly = srodek is not None and bool(srodek["srodek_trwaly"])
         koszt_pln = None if koszt_orig is None else _brutto_pln(koszt_orig, faktura["waluta"], faktura["kurs_nbp"])
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
@@ -1345,6 +1349,7 @@ def komunikat_kosztu_faktury(
         koszt=koszt_pln,
         data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),
         platnosci=platnosci,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
