@@ -9,7 +9,7 @@ programu."""
 
 from __future__ import annotations
 
-from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError, VatJpkError
 import dataclasses
 import sqlite3
 from datetime import date, datetime
@@ -1224,3 +1224,21 @@ def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, c
     assert kod == 1
     assert "BŁĄD" in wydruk and "art. 28b" in wydruk
     assert "Traceback" not in wydruk
+
+
+def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn):
+    # Rok 2027 nie ma remanentu początkowego (fixture zakłada tylko 2026). Usługa zapisuje fakturę,
+    # a `zaksieguj_fakture_zakupu` odmawia `kpir.remanent_wymagany` dopiero po zapisie. Wyjątek musi
+    # cofnąć wszystko: bez tego zostałaby faktura bez KPiR i bez wierszy rejestru, a ponowne dodanie
+    # odmówiłoby „jest już w programie". Ręcznie: 1000,00 EUR × 4,3000 = 4300,00 zł koszt; VAT 23 % = 989,00 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(KpirError) as blad:
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2027-01-05", wykonania="2027-01-05", zaplaty="2027-01-05",
+            numer="DA-2027-1", kurs_nbp="4,3000", tabela_nbp="1/A/NBP/2027",
+            kurs_vat="4,3000", tabela_vat="1/A/NBP/2027",
+        )
+    assert blad.value.kod == "kpir.remanent_wymagany"
+
+    for tabela in ("faktura_zakupu", "kpir_wpis", "rejestr_vat_import_uslug", "rejestr_vat_zakup"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0, tabela
