@@ -1950,7 +1950,7 @@ def _wystapienia_wew_w_roku(conn, rok: int, numer: str) -> list[tuple[str, dict[
     return wynik
 
 
-def _zmiana_profilu_od(conn, czestotliwosc: str, od: date) -> None:
+def _zmiana_profilu_od(conn, czestotliwosc: str, od: date, podstawa_przejscia: str | None = None) -> None:
     podatki_profil.zaplanuj_zmiane(
         conn,
         obowiazuje_od=od,
@@ -1960,17 +1960,21 @@ def _zmiana_profilu_od(conn, czestotliwosc: str, od: date) -> None:
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        podstawa_przejscia=podstawa_przejscia,
     )
 
 
 def test_wew_ze_stycznia_bez_dowodu_kwartalny_wchodzi_raz_w_czerwcu(cfg_i_baza):
     # SA2 dla WEW, ta sama reguła co dla faktury. Przemieszczenie WDT 20 000 zł z 15.01.2027 bez dowodu, stawka 23 %.
-    # Styczeń w kwartale I (kwartalny od 1.01.2027), więc stawka krajowa idzie za czerwiec 2027. Od 1.04.2027 miesiąc.
+    # Obowiązek 15.02.2027 (art. 20 ust. 1) leży w kwartale I (kwartalny od 1.01.2027), więc stawka krajowa idzie za czerwiec 2027.
+    # Dobrowolny powrót (art. 99 ust. 4) wchodzi dopiero po 4 kwartałach z deklaracjami kwartalnymi, czyli od 1.01.2028,
+    # więc 1.04.2027 wymaga podstawy obowiązkowej (ust. 3c–3e albo 5). Scena podaje art. 99 ust. 5 (limit sprzedaży):
+    # program podstawy nie weryfikuje, a test wymaga, żeby czerwiec był miesięczny.
     # Kwoty: 23 % z 20 000 zł = 4 600 zł (liczone ręcznie). Bez poprawki JPK za czerwiec (miesięczny) nie widziałby
-    # wiersza ze stycznia według metody kwartalnej, więc dostawa nie wchodziłaby wcale.
+    # wiersza z obowiązku według metody kwartalnej, więc dostawa nie wchodziłaby wcale.
     cfg, conn = cfg_i_baza
     _zmiana_profilu_od(conn, "kwartalna", date(2027, 1, 1))
-    _zmiana_profilu_od(conn, "miesieczna", date(2027, 4, 1))
+    _zmiana_profilu_od(conn, "miesieczna", date(2027, 4, 1), podstawa_przejscia="limit_sprzedazy")
     _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
     uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
         conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
@@ -1981,8 +1985,9 @@ def test_wew_ze_stycznia_bez_dowodu_kwartalny_wchodzi_raz_w_czerwcu(cfg_i_baza):
 
 
 def test_wew_miesieczny_wchodzi_raz_w_marcu_przed_kwartalnym(cfg_i_baza):
-    # SA2 dla WEW, druga strona: WDT 15.12.2026, obowiązek 15.01.2027 w profilu miesięcznym (otwartym od 2026), kwartalny od 1.04.2027. Miesięczna
-    # metoda z okresu obowiązku wykazuje stawkę krajową za marzec, a kwartalna od kwietnia nie wpisuje jej drugi raz.
+    # SA2 dla WEW, druga strona: WDT 15.12.2026, obowiązek 15.01.2027 w profilu miesięcznym (otwartym od 2026),
+    # kwartalny od 1.04.2027. Miesięczna metoda z okresu obowiązku wykazuje stawkę krajową za marzec, a kwartalna od
+    # kwietnia nie wpisuje jej drugi raz.
     # Kwoty: 4 600 zł (23 % z 20 000 zł, liczone ręcznie).
     cfg, conn = cfg_i_baza
     _zmiana_profilu_od(conn, "kwartalna", date(2027, 4, 1))
