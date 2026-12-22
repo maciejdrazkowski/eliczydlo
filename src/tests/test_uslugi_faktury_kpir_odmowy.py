@@ -965,3 +965,45 @@ def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn,
         )
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
+
+
+_ARGV_WYSTAW = (
+    "faktury", "wystaw",
+    "--rok", "2026",
+    "--miejsce", "Warszawa",
+    "--sprzedawca-adres-l1", "ul. Testowa 1",
+    "--sprzedawca-adres-l2", "00-001 Warszawa",
+    "--nip", "1234563218",
+    "--nazwa", "Nabywca",
+    "--adres-l1", "ul. Kupiecka 2",
+    "--adres-l2", "00-002 Warszawa",
+    "--pozycja", "Usluga:1:szt:1000.00:23",
+    "--tryb-vat", "vat",
+)
+
+
+def test_cli_wystaw_po_awarii_zapisu_bez_pdf_nie_drukuje_pustego_pdf(tmp_path, monkeypatch, capsys, bez_terminu_dosylki):
+    """`faktury wystaw` na torze KPiR: faktura JEST w KSeF, zapis po wysyłce padł i PDF nie powstał.
+    Wydruk podaje zdanie zastrzeżenia (zakaz ponownego wystawienia), a wiersza `PDF: brak` nie ma:
+    pole, którego zapis nie wytworzył, nie jest wynikiem. Tak samo jak w `faktury zaliczka`."""
+    from eliczydlo.__main__ import main
+
+    wynik = _wynik_zaliczki_po_wysylce(
+        sciezka_pdf=None,
+        kpir_wpis_id=None,
+        rejestr_vat_id=None,
+        nie_dokonczono=(
+            f"Faktura FV/2026/1 (numer KSeF {_KSEF_NUMBER}) JEST w KSeF, ale program nie dokończył zapisu "
+            "po wysyłce: FakturyError: rejestr VAT\n"
+            "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF."
+        ),
+    )
+    wynik = replace(wynik, wystawienie=replace(wynik.wystawienie, numer="FV/2026/1"))
+    monkeypatch.setattr(uslugi_faktury, "wystaw_i_zaksieguj", lambda *a, **k: wynik)
+
+    kod = main(["--config", str(_podmiot_jdg_cli(tmp_path)), *_ARGV_WYSTAW])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in wydruk
+    assert "PDF:" not in wydruk

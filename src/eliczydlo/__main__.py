@@ -4441,10 +4441,13 @@ def _wypisz_naglowek_wystawienia(wystawienie, conn, ostrzezenia_limitu=()) -> No
         print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
 
 
-def _wypisz_zapis_wystawienia(wynik) -> None:
+def _wypisz_zapis_wystawienia(wynik, zastrzezenie: str | None) -> None:
     """Część wydruku po wystawieniu dla wyniku z zapisem w KPiR (`WynikWystawieniaIZaksiegowania`): PDF,
-    wpis KPiR, odmowy po wysyłce, termin zapisu, rejestr VAT i eksport."""
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    wpis KPiR, odmowy po wysyłce, termin zapisu, rejestr VAT i eksport. `zastrzezenie` to
+    `zastrzezenie_po_wysylce(wynik)`: brak PDF-u przy zastrzeżeniu nie jest wynikiem, bo zastrzeżenie
+    już mówi, co dopisać."""
+    if wynik.sciezka_pdf is not None or zastrzezenie is None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if wynik.kpir_wpis_id is not None:
         print(
             f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
@@ -4649,7 +4652,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     )
 
     _wypisz_naglowek_wystawienia(wynik.wystawienie, conn, ostrzezenia_limitu)
-    _wypisz_zapis_wystawienia(wynik)
+    _wypisz_zapis_wystawienia(wynik, uslugi_faktury.zastrzezenie_po_wysylce(wynik))
 
     conn.close()
     # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
@@ -4875,8 +4878,8 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             for linia in zastrzezenie.splitlines():
                 print(f"  {linia}")
     else:
-        _wypisz_zapis_wystawienia(wynik)
-        if args.faktury_polecenie == "zaliczka" and wynik.kpir_wpis_id is None:
+        _wypisz_zapis_wystawienia(wynik, zastrzezenie)
+        if args.faktury_polecenie == "zaliczka" and wynik.kpir_wpis_id is None and zastrzezenie is None:
             print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
     conn.close()
     return 1 if zastrzezenie is not None else 0
