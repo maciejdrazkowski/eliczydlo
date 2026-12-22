@@ -142,3 +142,76 @@ def test_pit4r_wiersz_zlecen_grudnia_bez_ryczaltu(lista_z_ryczaltem):
     pola = _pola(xml)
     # XII: tylko zaliczka pracownika 291; zlecenie z ryczałtem nie dokłada 24 zł.
     assert pola["P_81"] == "291"
+
+
+# Osoba do 26. roku życia bez etatu u płatnika (ur. 2005-06-15, PESEL z poprawną sumą kontrolną, jak w
+# test_place_lista.py). Zlecenie 200 zł idzie ryczałtem, więc art. 30 ust. 10 ustawy o PIT wyłącza pkt 148.
+PESEL_MLODY_ZLECENIOBIORCA = "05261500209"
+
+
+@pytest.fixture
+def lista_zlecenia_mlodego(tmp_path, kontekst):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    zlecenie = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_MLODY_ZLECENIOBIORCA,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        wymiar_etatu=None,
+        imie="Ola",
+        nazwisko="Testowa",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=None,
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=zlecenie,
+        brutto_tekst="200,00",
+        godziny_tekst="5",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    yield cfg, conn
+    conn.close()
+
+
+def test_zlecenie_ryczaltem_nie_zwalnia_sie_z_pkt_148_u_osoby_do_26_lat(lista_zlecenia_mlodego):
+    # Art. 30 ust. 10 ustawy o PIT: pkt 148 nie stosuje się do przychodu z ryczałtem 12 % (art. 30 ust. 1 pkt 5a).
+    # Ręcznie: 200 zł × 12 % = 24 zł. Przed poprawką zwolnienie zjadało całe 200 zł, zaliczka wychodziła 0,
+    # a wiersz 6 PIT-8AR i płatność znikały.
+    cfg, conn = lista_zlecenia_mlodego
+    zaliczka, zwolniony = conn.execute("SELECT zaliczka, zwolniony_art21 FROM pozycja_listy_plac").fetchone()
+    assert (Decimal(str(zaliczka)), Decimal(str(zwolniony))) == (Decimal("24"), Decimal("0"))
+    assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
+    _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    assert "razem: podatek 24 zł" in wydruk

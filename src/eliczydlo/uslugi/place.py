@@ -1654,7 +1654,8 @@ def _sprawdz_stawke_godzinowa(
 #: Rodzaje umowy, których przychodu nie zwalniają pkt 148 ani pkt 152–154: powołanie (członek zarządu)
 #: i umowa o dzieło. Przepisy wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek
 #: macierzyński, a dzieła nie. Zlecenie z art. 13 pkt 8 to każde zlecenie w programie, bo płatnikiem są
-#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo).
+#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo). Zlecenie w ryczałcie 12 % to
+#: osobny przypadek: art. 30 ust. 10 ustawy o PIT wyłącza zwolnienie, a `_licz_pozycje` zeruje je przy `ryczalt`.
 _RODZAJE_BEZ_ZWOLNIEN = ("powolanie", "umowa_o_dzielo")
 
 
@@ -1875,22 +1876,32 @@ def _licz_pozycje(
         )
     )
     przychod_zwolnienia = przychod + przychod_ppk
-    zwolniony = _zwolnienie_mlodych(
-        umowa,
-        brutto=przychod_zwolnienia,
-        data_wyplaty=data_wyplaty,
-        urodzenie=urodzenie,
-        stawki=stawki,
-        wykorzystane=wykorzystane,
+    # Przychodu opodatkowanego ryczałtem 12 % nie zwalnia się z pkt 148 ani 152–154 (art. 30 ust. 10 ustawy
+    # o PIT). Zero idzie też do limitu roku, więc ryczałt nie zabiera limitu następnym pozycjom tej osoby.
+    zwolniony = (
+        Decimal("0")
+        if ryczalt
+        else _zwolnienie_mlodych(
+            umowa,
+            brutto=przychod_zwolnienia,
+            data_wyplaty=data_wyplaty,
+            urodzenie=urodzenie,
+            stawki=stawki,
+            wykorzystane=wykorzystane,
+        )
     )
-    zwolniony_152 = _zwolnienie_152_154(
-        umowa,
-        brutto=przychod_zwolnienia - zwolniony,
-        data_wyplaty=data_wyplaty,
-        urodzenie=urodzenie,
-        plec=obliczenia.plec_z_pesel(pesel),
-        stawki=stawki,
-        wykorzystane=wykorzystane + zwolniony,
+    zwolniony_152 = (
+        Decimal("0")
+        if ryczalt
+        else _zwolnienie_152_154(
+            umowa,
+            brutto=przychod_zwolnienia - zwolniony,
+            data_wyplaty=data_wyplaty,
+            urodzenie=urodzenie,
+            plec=obliczenia.plec_z_pesel(pesel),
+            stawki=stawki,
+            wykorzystane=wykorzystane + zwolniony,
+        )
     )
     # Zasiłek macierzyński (art. 21 ust. 1 pkt 148 lit. e i pkt 152–154 lit. d) stoi w tym samym rocznym limicie
     # co wynagrodzenie. Wynagrodzenie i wpłata PPK idą pierwsze, więc zasiłek dostaje resztę limitu.
