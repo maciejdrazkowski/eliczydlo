@@ -397,7 +397,11 @@ def test_platnosci_karta_pokazuje_urzad_z_profilu_wraz_z_instrukcja_rachunku(
     """Dowód od strony odbiorcy: otwarcie zakładki „Platności” pokazuje zobowiązanie z nazwą i adresem
     urzędu z PROFILU podatkowego (1471), a nie z kodu „0202” z `config.toml`, choć config go podaje:
     profil wygrywa (`uslugi.podatki.odbiorca_urzedu_skarbowego`). Obok zdanie zamiast numeru rachunku
-    (`Zobowiazanie.instrukcja_rachunku`), nie pusta komórka ani prawdziwy numer, którego program nie generuje."""
+    (`Zobowiazanie.instrukcja_rachunku`), nie pusta komórka ani prawdziwy numer, którego program nie generuje.
+
+    Kwoty z ręcznego rachunku: PIT-36L za sierpień 2026 = 0,19 × 10 000,33 = 1 900,00 zł, wpłacono 500,00 zł, do zapłaty
+    1 400,00 zł, termin 21.09.2026. Składka zdrowotna za sierpień = minimum 9 % × 4 806,00 zł = 432,54 zł, bez wpłaty,
+    do zapłaty 432,54 zł, ten sam termin."""
     dane = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
@@ -474,10 +478,14 @@ def test_platnosci_karta_pokazuje_urzad_z_profilu_wraz_z_instrukcja_rachunku(
         assert ekran._tabela_platnosci.item(0, 3).text() == "1400,00 zł"
         assert ekran._tabela_platnosci.item(0, 4).text() == "2026-09-21"
         assert ekran._tabela_platnosci.item(0, 5).text() == "Częściowo opłacone"
-        # Składka zdrowotna: nic nie wpłacono, więc wpłacono to 0,00 zł, a do zapłaty równa się kwocie. Kwoty
-        # składki nie liczymy tu ręcznie, bo zależy od minimum i stawek liniowego; sprawdzamy tylko tę zależność.
+        # Składka zdrowotna za sierpień 2026, ręcznie: podstawą jest dochód miesiąca poprzedzającego (art. 81 ust. 2c),
+        # czyli lipca, który wynosi 0 (działalność ruszyła 14.07, przychód jest dopiero w sierpniu). Obowiązuje więc
+        # minimum: 9 % × 4 806,00 zł płacy minimalnej 2026 = 432,54 zł. Nic nie wpłacono, więc do zapłaty 432,54 zł.
+        # Termin składki jest taki sam jak PIT (termin_us): 20.09.2026 to niedziela, przesunięte na 21.09.2026.
+        assert ekran._tabela_platnosci.item(1, 1).text() == "432,54 zł"
         assert ekran._tabela_platnosci.item(1, 2).text() == "0,00 zł"
-        assert ekran._tabela_platnosci.item(1, 3).text() == ekran._tabela_platnosci.item(1, 1).text()
+        assert ekran._tabela_platnosci.item(1, 3).text() == "432,54 zł"
+        assert ekran._tabela_platnosci.item(1, 4).text() == "2026-09-21"
     finally:
         watek.zatrzymaj()
         watek.wait()
