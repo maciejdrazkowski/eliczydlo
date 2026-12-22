@@ -116,6 +116,8 @@ class PozycjaSzkicu:
     zalacznik_15: bool
     #: Oznaczenie OSS z zapisu (rodzaj i stawka państwa z zapisem wprost); None to pozycja poza OSS.
     oss: OssPozycja | None
+    #: Rodzaj z załącznika nr 15 (towar `True`, usługa `False`), `None` gdy nie podano.
+    towar_zal15: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -187,7 +189,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         adres_l2 = czesci[1] if len(czesci) > 1 else ""
 
     wiersze_pozycji = conn.execute(
-        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, "
+        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, towar_zal15, "
         "oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki "
         "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
         (szkic.id,),
@@ -201,6 +203,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
             cena_netto=Decimal(p["cena_netto"]),
             stawka_vat=p["stawka_vat"],
             zalacznik_15=bool(p["zalacznik_15"]),
+            towar_zal15=None if p["towar_zal15"] is None else bool(p["towar_zal15"]),
             oss=_oss_z_wiersza(p["oss_rodzaj"], p["oss_stawka_panstwa"], p["oss_zrodlo_stawki"]),
         )
         for p in wiersze_pozycji

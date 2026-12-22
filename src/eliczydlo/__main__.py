@@ -4151,8 +4151,8 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parsuj_pozycje(wpisy: list[str]):
-    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]`
+def _parsuj_pozycje(wpisy: list[str], *, z_rodzajem: bool):
+    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]`
     (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę
     `PozycjaFaktury`. Rzeczywista faktura to zwykle rozbicie na kilka
     pozycji (np. usługa, licencja, szkolenie) —
@@ -4164,6 +4164,10 @@ def _parsuj_pozycje(wpisy: list[str]):
     ustawy o VAT — decyzja podatnika, program tylko
     ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A).
 
+    Siódmy człon (`towar` albo `usluga`) mówi, czy pozycja z załącznika nr 15 to towar, czy usługa.
+    Przyjmuje go tylko wystawienie faktury (`z_rodzajem=True`); w szablonie i fakturze zaliczkowej
+    odmawia, bo tam rodzaju nie zapisuje się. Bez członu rodzaj zostaje nieznany.
+
     Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na
     `PozycjaFaktury` (liczby, przycinanie, odmowy) robi
     `klienci.formularze_faktury` — to samo miejsce co w oknie i na stronie.
@@ -4172,12 +4176,17 @@ def _parsuj_pozycje(wpisy: list[str]):
 
     wiersze = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 5)
-        if len(czesci) not in (5, 6):
+        czesci = wpis.split(":", 6)
+        if len(czesci) not in (5, 6, 7):
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]' "
+                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]' "
                 "(nazwa nie może zawierać ':')."
+            )
+        if len(czesci) == 7 and not z_rodzajem:
+            raise ValueError(
+                f"--pozycja {wpis!r}: rodzaj towar/usługa przyjmuje tylko wystawienie faktury; "
+                "usuń siódmy człon."
             )
         nazwa, ilosc, jm, cena_netto, stawka, *reszta = czesci
         wiersze.append(
@@ -4188,6 +4197,7 @@ def _parsuj_pozycje(wpisy: list[str]):
                 cena_netto=cena_netto,
                 stawka_vat=stawka,
                 zalacznik_15=reszta[0] if reszta else None,
+                towar_zal15=reszta[1] if len(reszta) > 1 else None,
             )
         )
     try:
@@ -4400,7 +4410,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
-        pozycje = _parsuj_pozycje(args.pozycja)
+        pozycje = _parsuj_pozycje(args.pozycja, z_rodzajem=True)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -4694,7 +4704,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import faktury as uslugi_faktury
 
     try:
-        pozycje = _parsuj_pozycje(args.pozycja)
+        pozycje = _parsuj_pozycje(args.pozycja, z_rodzajem=False)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -13926,7 +13936,7 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
         )
     for wpis_kartoteki, wpis_pozycji in uzycia:
         if wpis_pozycji is not None:
-            for pozycja in _parsuj_pozycje([wpis_pozycji]):
+            for pozycja in _parsuj_pozycje([wpis_pozycji], z_rodzajem=False):
                 wiersze.append(
                     {
                         "nazwa": pozycja.nazwa,

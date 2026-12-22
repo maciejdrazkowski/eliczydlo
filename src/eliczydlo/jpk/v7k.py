@@ -27,7 +27,7 @@ przez `po_zatwierdzeniu`, czyli dopiero po commicie."""
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -74,11 +74,41 @@ WYKLUCZENIA_KWARTALNE = (
     "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 4a), "
     "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
     "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
-    "na okresy miesięczne. Program zapamiętuje flagę załącznika nr 15 na pozycji faktury, ale "
-    "ta flaga obejmuje też usługi, więc nie sumuje dostaw towarów z tego załącznika i nie "
-    "sprawdza progu 50 000 zł. Nie zna też naruszeń z art. 19a: sprawdź je sam, zanim złożysz "
-    "deklaracje kwartalne."
+    "na okresy miesięczne. Program sprawdza ten próg na pozycjach z załącznikiem nr 15 "
+    "oznaczonych jako towary i odmawia kwartalnej deklaracji, gdy pozycje bez oznaczenia "
+    "rodzaju mogłyby go przekroczyć (program nie zgaduje rodzaju). Nie sprawdza importu "
+    "towarów (art. 33a ust. 1) ani naruszeń z art. 19a i art. 99 ust. 3e: sprawdź je sam, "
+    "zanim złożysz deklaracje kwartalne."
 )
+
+#: Próg z art. 99 ust. 3a pkt 2 ustawy o VAT: dostawy towarów z załącznika nr 15 bez kwoty podatku
+#: w żadnym miesiącu kwartału i 4 poprzedzających kwartałów nie mogą przekroczyć tej kwoty.
+PROG_TOWARY_ZAL15_NETTO = Decimal("50000.00")
+
+
+@dataclass(frozen=True)
+class NaruszenieProguZal15:
+    miesiac: str
+    towary: Decimal
+    nieznane: Decimal
+    #: `True`: towary oznaczone jawnie przekraczają próg. `False`: przekracza go dopiero
+    #: suma z pozycji bez rozstrzygniętego rodzaju, a program ich nie zgaduje.
+    pewne: bool
+
+
+def przekroczenie_progu_zal15(
+    sumy: Mapping[str, tuple[Decimal, Decimal]],
+) -> NaruszenieProguZal15 | None:
+    """Pierwszy miesiąc okna, w którym próg z art. 99 ust. 3a pkt 2 jest przekroczony albo nie da się
+    tego wykluczyć. `sumy`: miesiąc: (towary jawnie, pozycje bez rodzaju), obie kwoty netto.
+    Czysta decyzja bez bazy: sumy liczy wołający."""
+    for miesiac in sorted(sumy):
+        towary, nieznane = sumy[miesiac]
+        if towary > PROG_TOWARY_ZAL15_NETTO:
+            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=True)
+        if nieznane > 0 and towary + nieznane > PROG_TOWARY_ZAL15_NETTO:
+            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=False)
+    return None
 
 
 def ostrzezenie_kwartalne(

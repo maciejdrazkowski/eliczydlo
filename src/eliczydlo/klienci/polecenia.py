@@ -857,6 +857,7 @@ def _wiersze_pozycji_z_formularza(
                 cena_netto=str(wiersz.get("cena_netto", "")),
                 stawka_vat=str(wiersz.get("stawka_vat", "")),
                 zalacznik_15=wiersz.get("zalacznik_15"),
+                towar_zal15=_napis_opcjonalny(wiersz.get("towar_zal15")),
                 oss_rodzaj=_napis_opcjonalny(wiersz.get("oss_rodzaj")),
                 oss_stawka_panstwa=_napis_opcjonalny(wiersz.get("oss_stawka_panstwa")),
                 oss_zrodlo_stawki=_napis_opcjonalny(wiersz.get("oss_zrodlo_stawki")),

@@ -991,9 +991,9 @@ def wystaw(
                 """
                 INSERT INTO pozycja_faktury_sprzedazy (
                     faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed,
+                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, towar_zal15, stan_przed,
                     oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     szkic.id,
@@ -1007,6 +1007,7 @@ def wystaw(
                     str(pozycja.kwota_vat(dane.data_sprzedazy)),
                     str(pozycja.wartosc_brutto(dane.data_sprzedazy)),
                     1 if pozycja.zalacznik_15 else 0,
+                    None if pozycja.towar_zal15 is None else (1 if pozycja.towar_zal15 else 0),
                     1 if pozycja.stan_przed else 0,
                     None if pozycja.oss is None else pozycja.oss.rodzaj,
                     None

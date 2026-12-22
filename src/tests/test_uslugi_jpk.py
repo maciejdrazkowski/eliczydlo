@@ -1733,3 +1733,88 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
 
     uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()
+
+
+# Kwartał III 2026: okno progu to od 2025-07 (III kwartał 2026 minus 12 miesięcy) do 2026-09.
+_OKRES_ZAL15 = "2026-09"
+
+
+def _faktura_zal15(conn, *, numer: str, data: str, netto: str, towar: int | None) -> None:
+    """Faktura z jedną pozycją z załącznika nr 15: `towar` 1 to towar, 0 to usługa, None to nie podano.
+    Pozycja netto `netto`, VAT 23%, kwota VAT liczona ręcznie w wywołaniach."""
+    vat = str(Decimal(netto) * Decimal("0.23"))
+    fid = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("23", netto, vat),))
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET zalacznik_15 = 1, towar_zal15 = ? WHERE faktura_id = ?",
+        (towar, fid),
+    )
+    conn.commit()
+
+
+def test_v7k_odmawia_gdy_towary_zal15_przekrocza_50000_w_miesiacu(tmp_path, conn):
+    """Art. 99 ust. 3a pkt 2: towary z zał. 15 za 60 000,00 zł netto w sierpniu 2026 przekraczają 50 000 zł
+    w jednym miesiącu, więc kwartalna metoda nie przysługuje. Bramka odmawia, zanim powstanie plik."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+
+
+def test_v7k_przepuszcza_towary_zal15_rowno_50000(tmp_path, conn):
+    """Próg jest „nie przekroczyła”: 50 000,00 zł netto towarów w miesiącu zostaje w kwartalnej metodzie."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="50000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_nie_sumuje_miesiecy_tylko_liczy_w_kazdym_osobno(tmp_path, conn):
+    """„w żadnym miesiącu”: 30 000,00 zł w lipcu i 30 000,00 zł w sierpniu to 60 000,00 zł w kwartale,
+    ale żaden miesiąc nie przekracza 50 000 zł, więc metoda kwartalna zostaje."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/7", data="2026-07-10", netto="30000.00", towar=1)
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="30000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_nie_liczy_uslug_z_zal15(tmp_path, conn):
+    """Załącznik nr 15 obejmuje też usługi, a próg art. 99 ust. 3a pkt 2 dotyczy tylko towarów:
+    60 000,00 zł netto usług oznaczonych jako usługi nie odbiera kwartalnej metody."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=0)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_odmawia_gdy_rodzaj_nieznany_a_suma_moze_przekroczyc_prog(tmp_path, conn):
+    """Pozycja z zał. 15 bez oznaczenia rodzaju (sprzed oznaczania) za 60 000,00 zł netto: program nie
+    zgaduje, czy to towar, więc odmawia z kodem o nieznanym rodzaju."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=None)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_nieznany_rodzaj"
+
+
+@pytest.mark.parametrize(
+    ("data", "kod"),
+    [
+        ("2025-06-15", None),  # przed oknem: III 2025 jest poza czterema kwartałami przed III 2026
+        ("2025-07-15", "jpk.v7k_zal15_towary"),  # pierwszy miesiąc okna: lipiec 2025
+    ],
+)
+def test_v7k_okno_progu_to_piec_kwartalow_z_biezacym(tmp_path, conn, data, kod):
+    """Okno to bieżący kwartał i 4 poprzedzające, czyli 15 miesięcy od lipca 2025 do września 2026."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2025/7", data=data, netto="60000.00", towar=1)
+    if kod is None:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    else:
+        with pytest.raises(VatJpkError) as info:
+            uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+        assert info.value.kod == kod

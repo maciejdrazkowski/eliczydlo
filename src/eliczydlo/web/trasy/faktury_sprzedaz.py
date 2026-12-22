@@ -973,6 +973,7 @@ def _wiersz_startowy() -> dict[str, str]:
         "cena_netto": "",
         "stawka_vat": "",
         "zalacznik_15": "nie",
+        "towar_zal15": "",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
         "oss_zrodlo_stawki": "",
@@ -1105,6 +1106,7 @@ def kreator_formularz(request: Request) -> Response:
                     "cena_netto": str(p.cena_netto).replace(".", ","),
                     "stawka_vat": p.stawka_vat,
                     "zalacznik_15": "tak" if p.zalacznik_15 else "nie",
+                    "towar_zal15": "" if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
                     "oss_rodzaj": "" if p.oss is None else p.oss.rodzaj,
                     "oss_stawka_panstwa": ""
                     if p.oss is None or p.oss.stawka_panstwa is None
@@ -1313,6 +1315,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_cena_netto", w["cena_netto"]),
                 ("poz_stawka_vat", w["stawka_vat"]),
                 ("poz_zalacznik_15", w["zalacznik_15"]),
+                ("poz_towar_zal15", w["towar_zal15"]),
                 ("poz_oss_rodzaj", w["oss_rodzaj"]),
                 ("poz_oss_stawka_panstwa", w["oss_stawka_panstwa"]),
                 ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),

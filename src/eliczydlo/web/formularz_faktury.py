@@ -162,6 +162,7 @@ class FormularzFaktury:
                 "cena_netto": str(p["cena_netto"]),
                 "stawka_vat": str(p["stawka_vat"]),
                 "zalacznik_15": "tak" if p["zalacznik_15"] else "nie",
+                "towar_zal15": str(p.get("towar_zal15") or ""),
                 "oss_rodzaj": str(p["oss_rodzaj"]),
                 "oss_stawka_panstwa": str(p["oss_stawka_panstwa"]),
                 "oss_zrodlo_stawki": str(p["oss_zrodlo_stawki"]),
@@ -241,6 +242,7 @@ async def formularz_faktury(
     poz_cena_netto: list[str] = Form([]),
     poz_stawka_vat: list[str] = Form([]),
     poz_zalacznik_15: list[str] = Form([]),
+    poz_towar_zal15: list[str] = Form([]),
     poz_id: list[str] = Form([]),
     poz_oss_rodzaj: list[str] = Form([]),
     poz_oss_stawka_panstwa: list[str] = Form([]),
@@ -251,6 +253,7 @@ async def formularz_faktury(
         pola_formularza = await request.form()
         poz_stawka_vat = [str(pola_formularza.get(f"stawka_{i}", "")) for i in poz_id]
         poz_zalacznik_15 = [str(pola_formularza.get(f"zal15_{i}", "")) for i in poz_id]
+        poz_towar_zal15 = [str(pola_formularza.get(f"towar_{i}", "")) for i in poz_id]
     # Brak list OSS w żądaniu to brak oznaczenia we wszystkich wierszach, nie wartość domyślna:
     # domena i tak odmawia tam, gdzie oznaczenie jest wymagane (konsument z UE).
     oss_rodzaje = poz_oss_rodzaj or [""] * len(poz_nazwa)
@@ -263,6 +266,7 @@ async def formularz_faktury(
         poz_cena_netto,
         poz_stawka_vat,
         poz_zalacznik_15,
+        poz_towar_zal15 or [""] * len(poz_nazwa),
         oss_rodzaje,
         oss_stawki,
         oss_zrodla,
@@ -316,11 +320,12 @@ async def formularz_faktury(
             "cena_netto": cena,
             "stawka_vat": stawka,
             "zalacznik_15": _tak_nie(zal15, "załącznik 15"),
+            "towar_zal15": towar.strip(),
             "oss_rodzaj": rodzaj.strip(),
             "oss_stawka_panstwa": stawka_panstwa.strip(),
             "oss_zrodlo_stawki": zrodlo.strip(),
         }
-        for nazwa, ilosc, jm, cena, stawka, zal15, rodzaj, stawka_panstwa, zrodlo in zip(*kolumny, strict=True)
+        for nazwa, ilosc, jm, cena, stawka, zal15, towar, rodzaj, stawka_panstwa, zrodlo in zip(*kolumny, strict=True)
     ]
     return FormularzFaktury(
         rok=rok.strip(),

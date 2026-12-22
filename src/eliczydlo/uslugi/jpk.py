@@ -345,6 +345,66 @@ def _wymagaj_metody_kasowej_jpk(
         )
 
 
+#: Statusy faktur wchodzących do obrotu, jak w rejestrze sprzedaży (`oss.sprzedaz.STATUSY_WYSTAWIONE`).
+_STATUSY_SPRZEDAZY_WYSTAWIONE = ("wyslana", "przyjeta", "offline")
+
+
+def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
+    """Art. 99 ust. 3a pkt 2 ustawy o VAT: kwartalna metoda nie przysługuje, gdy w którymkolwiek miesiącu
+    tego kwartału albo 4 poprzedzających kwartałów dostawy towarów z załącznika nr 15 przekroczyły
+    50 000 zł netto. Okno to 15 miesięcy: od pierwszego miesiąca najstarszego z tych kwartałów do `okres`.
+    Miesiąc dostawy to data sprzedaży, a bez niej data wystawienia, jak w rejestrze VAT. Korekta
+    „przed i po” wchodzi ze znakiem minus. Pozycje bez oznaczenia rodzaju liczą się jak możliwe towary:
+    program ich nie zgaduje."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
+    indeks_poczatku = rok * 12 + (pierwszy_miesiac_kwartalu - 1) - 12
+    poczatek = f"{indeks_poczatku // 12:04d}-{indeks_poczatku % 12 + 1:02d}"
+    znaki = ",".join("?" * len(_STATUSY_SPRZEDAZY_WYSTAWIONE))
+    wiersze = conn.execute(
+        "SELECT substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7), "
+        "p.towar_zal15, p.wartosc_netto, p.stan_przed "
+        "FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.zalacznik_15 = 1 AND f.status IN ({znaki}) "
+        "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ?",
+        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, okres),
+    ).fetchall()
+    sumy: dict[str, tuple[Decimal, Decimal]] = {}
+    for miesiac_dostawy, towar, netto, stan_przed in wiersze:
+        if towar == 0:
+            continue  # usługa z załącznika nr 15: próg dotyczy wyłącznie towarów
+        kwota = -Decimal(netto) if stan_przed else Decimal(netto)
+        towary, nieznane = sumy.get(miesiac_dostawy, (Decimal("0"), Decimal("0")))
+        if towar == 1:
+            towary += kwota
+        else:
+            nieznane += kwota
+        sumy[miesiac_dostawy] = (towary, nieznane)
+    naruszenie = jpk_v7k.przekroczenie_progu_zal15(sumy)
+    if naruszenie is None:
+        return
+    prog = jpk_v7k.PROG_TOWARY_ZAL15_NETTO
+    if naruszenie.pewne:
+        raise VatJpkError(
+            f"Metoda kwartalna nie przysługuje za {okres}: w miesiącu {naruszenie.miesiac} dostawy towarów "
+            f"z załącznika nr 15 wyniosły {naruszenie.towary} zł netto, a próg to {prog} zł w żadnym miesiącu "
+            "kwartału i 4 poprzedzających kwartałów (art. 99 ust. 3a pkt 2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
+            "CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” od kwartału, w którym próg "
+            f"przekroczono, i składaj JPK_V7M za ten okres.",
+            kod="jpk.v7k_zal15_towary",
+        )
+    raise VatJpkError(
+        f"Program nie może rozstrzygnąć metody kwartalnej za {okres}: w miesiącu {naruszenie.miesiac} pozycje "
+        f"z załącznika nr 15 bez oznaczenia towar/usługa mają {naruszenie.nieznane} zł netto, a razem z towarami "
+        f"{naruszenie.towary + naruszenie.nieznane} zł przekraczają próg {prog} zł (art. 99 ust. 3a pkt 2 ustawy "
+        "o VAT, t.j. Dz.U. 2026 poz. 1263). Program nie zgaduje, które z nich są towarami.\n"
+        "CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” i składaj JPK_V7M za ten okres. "
+        "Oznaczenie towar/usługa podaje się przy wystawianiu faktury; wystawionych faktur program nie zmienia.",
+        kod="jpk.v7k_zal15_nieznany_rodzaj",
+    )
+
+
 def _wymagaj_metody_kwartalnej(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> None:
@@ -389,6 +449,7 @@ def _wymagaj_metody_kwartalnej(
             "przycisk „Generuj JPK_V7M”.",
             kod="jpk.v7k_metoda_miesieczna",
         )
+    _wymagaj_progu_towarow_zal15(conn, okres)
 
 
 def _wymagaj_metody_miesiecznej(
