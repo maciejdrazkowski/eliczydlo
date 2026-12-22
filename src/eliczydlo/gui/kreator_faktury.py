@@ -130,9 +130,21 @@ _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
 #: oraz wpis odrzucenia przez KSeF; `stan` polecenia podaje ich identyfikatory.
 _OPERACJE_WYSTAWIENIA = ("faktura_wyslana_ksef", "faktura_offline")
 _OPERACJA_ODRZUCENIA = "faktura_odrzucona_ksef"
+#: Wpisy księgowania po wysyłce, które zostawiają fakturę w KSeF bez pełnego zapisu: `.nieudana`
+#: (księgowanie wycofane) i `.nie_dokonczono` (PDF albo eksport po zatwierdzonym zapisie).
+_OPERACJE_NIEDOKONCZONEGO_ZAPISU = ("faktura_zaksiegowanie.nieudana", "faktura_zaksiegowanie.nie_dokonczono")
+_ZDANIE_NIEDOKONCZONY_ZAPIS = (
+    "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
+    "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
+    "CO ZROBIĆ: na ekranie Faktury sprzedaży użyj „Dokończ księgowanie”, który dopisze brakujące ogniwa."
+)
 _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
     "Serwer wykonał to polecenie — faktura ZOSTAŁA wystawiona. Zamknij kreator i "
     "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
+)
+_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU = (
+    "Serwer zakończył to polecenie, ale nie ma wpisu o wystawieniu faktury — faktury NIE "
+    "potwierdzono. Sprawdź listę faktur sprzedaży, zanim wystawisz ją ponownie."
 )
 
 _KOLUMNY_POZYCJI = (
@@ -205,6 +217,10 @@ class _BannerWznowienia(powloka.Banner):
         return self.tresc()
 
 
+#: Zlecenie wysyłki zapamiętane przy potwierdzeniu: polecenie, argumenty pozycyjne i nazwane.
+_Zlecenie = tuple[Callable[..., object], tuple[object, ...], dict[str, object]]
+
+
 class KreatorFakturyDialog(QDialog):
     #: Emitowany po udanym wystawieniu — ekran listy odświeża dane.
     faktura_wystawiona = Signal()
@@ -253,6 +269,8 @@ class KreatorFakturyDialog(QDialog):
         #: duplikatu w rejestrze urzędowym, więc wyjściem jest zamknięcie
         #: kreatora i „Przerwane wysyłki", a nie przycisk tutaj.
         self._siec_niedostepna = False
+        self._wysylka_w_toku = False
+        self._ostatnia_wysylka: _Zlecenie | None = None
 
         self.setWindowTitle(f"Nowa faktura sprzedaży — rok {rok}")
         self.resize(760, 640)
@@ -460,6 +478,7 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_panstwa_oss = QLabel()
         self._pole_kraj_nabywcy.textChanged.connect(self._odswiez_panstwo_oss)
         self._odswiez_panstwo_oss()
+        self._pole_waluta.textChanged.connect(self._wyczysc_kursy)
         self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
         self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
 
@@ -796,7 +815,14 @@ class KreatorFakturyDialog(QDialog):
             "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
             "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
             "je przed wysyłką, w szczególności znaczniki „Zał. 15”, które nigdy nie są "
-            "domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
+            "domyślne."
+            + (
+                " Szkic sprzed zapisu tych pól: miejsce wystawienia, termin płatności, rozliczenie VAT UE, "
+                "VAT UE ostatni i zwolnienie SME trzeba wpisać ponownie."
+                if szkic.miejsce_wystawienia is None
+                else ""
+            )
+            + " GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
         self._banner_wznowienie.setVisible(True)
 
@@ -820,6 +846,17 @@ class KreatorFakturyDialog(QDialog):
             self._combo_rodzaj_id.setCurrentText(szkic.nabywca_rodzaj_id)
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
         self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
+        self._pole_miejsce.setText(szkic.miejsce_wystawienia or "")
+        if szkic.termin_platnosci:
+            self._termin_platnosci.setDate(QDate.fromString(szkic.termin_platnosci, "yyyy-MM-dd"))
+        if szkic.nabywca_rozlicza_podatek:
+            self._combo_rozlicza_podatek.setCurrentText(szkic.nabywca_rozlicza_podatek)
+        self._pole_vat_ue_ostatni.setText(szkic.vat_ue_ostatni or "")
+        self._pole_zwolnienie_sme.setText(szkic.zwolnienie_sme_kraj or "")
+        if szkic.tryb_wystawienia:
+            indeks_trybu = self._combo_tryb_wystawienia.findData(szkic.tryb_wystawienia)
+            if indeks_trybu >= 0:
+                self._combo_tryb_wystawienia.setCurrentIndex(indeks_trybu)
         if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
             self._combo_posrednik.setCurrentText("tak" if szkic.vat_ue_posrednik else "nie")
 
@@ -925,6 +962,7 @@ class KreatorFakturyDialog(QDialog):
             srodowisko,
             parent=self,
             waluta=waluta,
+            tryb=self._tryb_wystawienia(),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -934,42 +972,56 @@ class KreatorFakturyDialog(QDialog):
     def _wyslij(self, nip: str, pozycje: tuple[PozycjaFaktury, ...], *, potwierdzono_9a: bool) -> None:
         termin_platnosci = self._termin_wybrany()
         if self._watek.tryb_zdalny:
-            self._wyslij_zdalnie(nip, potwierdzono_9a=potwierdzono_9a, termin_platnosci=termin_platnosci)
-            return
+            zlecenie = self._zlecenie_zdalne(nip, termin_platnosci)
+        else:
+            zlecenie = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
+            if zlecenie is None:
+                return
+        self._ostatnia_wysylka = zlecenie
+        self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
+
+    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool) -> None:
+        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
+        dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
+        formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
+        assert self._ostatnia_wysylka is not None
+        polecenie, args, kwargs = self._ostatnia_wysylka
+        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
+        self._ustaw_wysylke_w_toku(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_WYSTAW, polecenie, *args, potwierdzono_9a=potwierdzono_9a, **kwargs
+        )
+
+    def _zlecenie_lokalne(
+        self, nip: str, pozycje: tuple[PozycjaFaktury, ...], termin_platnosci: date | None
+    ) -> _Zlecenie | None:
         try:
             zbuduj_dane = self._przygotuj_dane(nip, pozycje)
             gtu = polecenia.kody_gtu_z_formularza(self._pole_gtu.text())
         except BladFormularzaFakturyError as e:
             QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
-            return
-
-        # Trzymane na wypadek modalu 9a (ponowienie z potwierdzono_9a=True).
-        self._ostatnie_zbuduj_dane = zbuduj_dane
-        self._ostatni_nip = nip
-
-        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_WYSTAW,
+            return None
+        return (
             polecenia.wystaw_fakture,
-            zbuduj_dane,
-            opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
-            tryb=self._tryb_wystawienia(),
-            rok=self._rok,
-            nabywca_nip=nip,
-            srodowisko=self._stan.ksef_srodowisko,
-            potwierdzono_9a=potwierdzono_9a,
-            # Podmiot na księgach rachunkowych dostaje
-            # kompozycję z dekretem i ROZRACHUNKIEM, a rozrachunek ma
-            # datę wymagalności — to pole formularza (`Termin
-            # płatności`), które i tak już jedzie na fakturę
-            # (`DaneFaktury.termin_platnosci`). Tor KPiR ten argument
-            # ignoruje; bez niego okno spółki dostałoby odmowę
-            # `KonfiguracjaError`.
-            termin=termin_platnosci,
-            gtu=gtu,
-            tp=self._checkbox_tp.isChecked(),
-            http=self._http,
+            (zbuduj_dane,),
+            {
+                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+                "tryb": self._tryb_wystawienia(),
+                "rok": self._rok,
+                "nabywca_nip": nip,
+                "srodowisko": self._stan.ksef_srodowisko,
+                # Podmiot na księgach rachunkowych dostaje
+                # kompozycję z dekretem i ROZRACHUNKIEM, a rozrachunek ma
+                # datę wymagalności — to pole formularza (`Termin
+                # płatności`), które i tak już jedzie na fakturę
+                # (`DaneFaktury.termin_platnosci`). Tor KPiR ten argument
+                # ignoruje; bez niego okno spółki dostałoby odmowę
+                # `KonfiguracjaError`.
+                "termin": termin_platnosci,
+                "gtu": gtu,
+                "tp": self._checkbox_tp.isChecked(),
+                "http": self._http,
+            },
         )
 
     def _tryb_wystawienia(self) -> str:
@@ -1039,9 +1091,31 @@ class KreatorFakturyDialog(QDialog):
             opis=f"Pobranie kursu NBP ({tryb}) dla {waluta} na dzień {dzien.isoformat()}",
         )
 
+    def _wyczysc_kursy(self) -> None:
+        # Kurs NBP należy do waluty, z którą został pobrany. Po zmianie waluty stary kurs
+        # przeszedłby walidację: domena sprawdza tylko datę tabeli, a walutę bierze z pola.
+        for pole in (
+            self._pole_kurs_vat,
+            self._pole_tabela_vat,
+            self._pole_data_kursu_vat,
+            self._pole_kurs_pit,
+            self._pole_tabela_pit,
+            self._pole_data_kursu_pit,
+        ):
+            pole.clear()
+
     def _pokaz_kurs(self, id_polecenia: object, wynik) -> None:
         if wynik.blad is not None:
             QMessageBox.warning(self, "Kurs NBP", wynik.komunikat)
+            return
+        if wynik.waluta.upper() != self._pole_waluta.text().strip().upper():
+            # Spóźniona odpowiedź sprzed zmiany waluty: kurs innej waluty nie trafia do pól.
+            QMessageBox.warning(
+                self,
+                "Kurs NBP",
+                f"Kurs dotyczy waluty {wynik.waluta}, a faktura jest w innej walucie. "
+                "Nic nie zostało wpisane; pobierz kurs ponownie.",
+            )
             return
         if id_polecenia == _POL_KURS_VAT:
             pola = (self._pole_kurs_vat, self._pole_tabela_vat, self._pole_data_kursu_vat)
@@ -1053,32 +1127,30 @@ class KreatorFakturyDialog(QDialog):
         data_pole.setText(wynik.data_publikacji.isoformat() if wynik.data_publikacji else "")
         QMessageBox.information(self, "Kurs NBP", wynik.komunikat)
 
-    def _wyslij_zdalnie(self, nip: str, *, potwierdzono_9a: bool, termin_platnosci: date | None) -> None:
+    def _zlecenie_zdalne(self, nip: str, termin_platnosci: date | None) -> _Zlecenie:
         """Okno zdalne: serwer dostaje napisy formularza i sam buduje dane,
         waliduje i wybiera tor księgowy (walidacja zostaje po stronie usługi).
-        Wywołanie idzie w `potwierdzone(...)`, bo kliknięcie w dialogu
-        potwierdzenia wysyłki (albo modalu 9a) już padło."""
+        Polecenie idzie w `potwierdzone(...)`, bo kliknięcie w dialogu potwierdzenia
+        wysyłki (albo modalu 9a) już padło."""
         self._nierozstrzygniete = None
         self._przycisk_sprawdz_stan.setVisible(False)
         self._etykieta_siec.setText("")
-        self._ostatni_nip = nip
-        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_WYSTAW,
+        return (
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
-            opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
-            rok=self._rok,
-            nabywca_nip=nip,
-            srodowisko=self._stan.ksef_srodowisko,
-            pola=self._pola_naglowka(),
-            pozycje=[dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
-            tryb=self._tryb_wystawienia(),
-            potwierdzono_9a=potwierdzono_9a,
-            termin=termin_platnosci,
-            gtu=self._pole_gtu.text(),
-            tp=self._checkbox_tp.isChecked(),
-            http=self._http,
+            (),
+            {
+                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+                "rok": self._rok,
+                "nabywca_nip": nip,
+                "srodowisko": self._stan.ksef_srodowisko,
+                "pola": self._pola_naglowka(),
+                "pozycje": [dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
+                "tryb": self._tryb_wystawienia(),
+                "termin": termin_platnosci,
+                "gtu": self._pole_gtu.text(),
+                "tp": self._checkbox_tp.isChecked(),
+                "http": self._http,
+            },
         )
 
     def _ustaw_nierozstrzygniete(self, wyjatek: WynikNierozstrzygniety) -> None:
@@ -1130,7 +1202,10 @@ class KreatorFakturyDialog(QDialog):
             wpisy = [w for w in odpowiedz.get("wpisy") or [] if isinstance(w, dict)]
             wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
             odrzucenie = next((w for w in wpisy if w.get("operacja") == _OPERACJA_ODRZUCENIA), None)
-            if wystawienie is not None:
+            niedokonczony = any(w.get("operacja") in _OPERACJE_NIEDOKONCZONEGO_ZAPISU for w in wpisy)
+            if wystawienie is not None and niedokonczony:
+                self._pokaz_niedokonczony_zapis()
+            elif wystawienie is not None:
                 # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
                 # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
                 self._etykieta_siec.setText("Serwer wykonał to polecenie — odczytuję numer wystawionej faktury…")
@@ -1154,8 +1229,18 @@ class KreatorFakturyDialog(QDialog):
                     opis="Odczyt wpisu dziennika o odrzuceniu faktury przez KSeF",
                 )
             else:
-                self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
-                self.faktura_wystawiona.emit()
+                # Serwer zakończył polecenie bez wpisu o wystawieniu: faktury nie ma w dzienniku
+                # albo wynik jest nieznany. Nie mówimy „wystawiona”, a formularz zostaje zablokowany.
+                self._etykieta_siec.setText(_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU)
+
+    def _pokaz_niedokonczony_zapis(self) -> None:
+        """Faktura jest w KSeF (serwer ma wpis o wystawieniu), a zapis po wysyłce nie został
+        dokończony. Numer i ostrzeżenia z wyniku nie wracają tą drogą, więc okno mówi to, co
+        po `nie_dokonczono` z wyniku: nie wysyłać drugi raz i dokończyć księgowanie."""
+        self._nierozstrzygniete = None
+        QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", _ZDANIE_NIEDOKONCZONY_ZAPIS)
+        self.faktura_wystawiona.emit()
+        self.accept()
 
     def _zdejmij_nierozstrzygniete(self) -> None:
         """Stan polecenia rozstrzygnięty tak, że ponowne wystawienie jest bezpieczne:
@@ -1239,6 +1324,24 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_status.setText("")
         pokaz_blad_domenowy(self, wyjatek)
 
+    def _ustaw_wysylke_w_toku(self, w_toku: bool) -> None:
+        # Od zlecenia wysyłki do odpowiedzi serwera nie ma czego cofać: „Anuluj” i zamknięcie
+        # okna nic by nie przerwały, a okno z numerem i ostrzeżeniami zniknęłoby razem z nimi.
+        self._wysylka_w_toku = w_toku
+        self._przycisk_anuluj.setEnabled(not w_toku)
+
+    def reject(self) -> None:
+        # Esc, przycisk „Anuluj” i zamknięcie okna (Qt przez `closeEvent`) wołają tę metodę.
+        if self._wysylka_w_toku:
+            QMessageBox.warning(
+                self,
+                "Wysyłka w toku",
+                "Wysyłki faktury do KSeF nie da się przerwać. Poczekaj na odpowiedź serwera; "
+                "numer i ostrzeżenia pokażą się po niej.",
+            )
+            return
+        super().reject()
+
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
         # `_siec_niedostepna` (stan 6 ścieżki wysyłki) trzyma „Wystaw
         # fakturę" wyłączony NIEZALEŻNIE od tego, czy akurat trwa jakieś
@@ -1271,6 +1374,7 @@ class KreatorFakturyDialog(QDialog):
             self._ustaw_zajety(False)
             self._pokaz_wynik_weryfikacji(wynik)
         elif id_polecenia == _POL_WYSTAW:
+            self._ustaw_wysylke_w_toku(False)
             self._ustaw_zajety(False)
             self._pokaz_sukces(wynik)
         elif id_polecenia == _POL_WPIS_WYSTAWIENIA:
@@ -1392,6 +1496,7 @@ class KreatorFakturyDialog(QDialog):
             pokaz_blad_domenowy(self, wyjatek)
             return
 
+        self._ustaw_wysylke_w_toku(False)
         self._ustaw_zajety(False)
         # Stan 6 ścieżki WYSYŁKI — musi stać PRZED gałęziami domenowymi,
         # bo `httpx.TransportError` nie jest błędem domenowym i nie niesie
@@ -1429,7 +1534,7 @@ class KreatorFakturyDialog(QDialog):
         if isinstance(wyjatek, PodatkiError) and wyjatek.kod == "podatki.ryzyko_utraty_liniowego":
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
-                self._wyslij(self._ostatni_nip, self._zbierz_pozycje_bezpiecznie(), potwierdzono_9a=True)
+                self._wyslij_ostatnia(potwierdzono_9a=True)
             return
 
         if isinstance(wyjatek, (FakturyError, NieprawidloweDaneError)):
@@ -1446,8 +1551,3 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
         router.wyrejestruj(_POL_WPIS_ODRZUCENIA)
 
-    def _zbierz_pozycje_bezpiecznie(self) -> tuple[PozycjaFaktury, ...]:
-        try:
-            return self._zbierz_pozycje()
-        except BladFormularzaFakturyError:
-            return ()

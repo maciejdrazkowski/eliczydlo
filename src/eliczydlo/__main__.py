@@ -4907,6 +4907,7 @@ def _jpk_kr_pd_generuj(args: argparse.Namespace) -> int:
             args.okres_id,
             kontekst=_kontekst(cfg, "jpk kr-pd generuj"),
             nadpisz=args.nadpisz,
+            korekta=args.korekta,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -19634,6 +19635,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--nadpisz",
         action="store_true",
         help="nadpisz istniejący plik za okres (zapisywane w dzienniku zdarzeń)",
+    )
+    kr_pd_generuj.add_argument(
+        "--korekta",
+        action="store_true",
+        help="CelZlozenia 2 (korekta już złożonego pliku za okres); bez flagi plik to złożenie pierwsze",
     )
     kr_pd_podglad = kr_pd_sub.add_parser("podglad", help="podgląd pliku za okres: sumy z pliku wobec zapisów")
     kr_pd_podglad.add_argument("--okres-id", type=int, required=True)

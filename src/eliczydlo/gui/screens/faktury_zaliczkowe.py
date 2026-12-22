@@ -372,6 +372,8 @@ class EkranFakturyZaliczkowej(QWidget):
             self._stan.ksef_srodowisko,
             parent=self,
             rodzaj=_RODZAJ_DOKUMENTU[zlecenie["rodzaj"]],
+            # Ekran zaliczkowych nie ma wyboru trybu i wysyła online.
+            tryb="online",
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self._przycisk_wystaw.setEnabled(True)
