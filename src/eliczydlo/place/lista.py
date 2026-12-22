@@ -437,6 +437,24 @@ def suma_roku_wyplaty_osoby(
     return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
 
 
+def zatwierdzone_miesiace_umowy(conn: sqlite3.Connection, umowa_id: int) -> list[tuple[str, int]]:
+    """Miesiące, które zatwierdzona lista z pozycją tej umowy obejmuje, z numerem listy, rosnąco.
+
+    Lista wchodzi w dwóch miesiącach: należności (`miesiac_naleznosci`) i wypłaty, bo DRA kluczuje się miesiącem
+    wypłaty (`uslugi.place._okresy_dra_nachodzace`). Zmiana dat umowy, która je wycina, zostawia składki bez DRA."""
+    wiersze = conn.execute(
+        "SELECT l.miesiac_naleznosci, l.id FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = ? AND p.umowa_placowa_id = ? "
+        "UNION "
+        "SELECT substr(l.data_wyplaty, 1, 7), l.id FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = ? AND p.umowa_placowa_id = ?",
+        (STATUS_ZATWIERDZONA, umowa_id, STATUS_ZATWIERDZONA, umowa_id),
+    ).fetchall()
+    return sorted((str(miesiac), int(lista_id)) for miesiac, lista_id in wiersze)
+
+
 def pozycje_miesiaca_zatwierdzone(
     conn: sqlite3.Connection, umowa_id: int, *, miesiac_naleznosci: str, rok_wyplaty: int
 ) -> list[PozycjaListy]:

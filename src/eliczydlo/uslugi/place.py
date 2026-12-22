@@ -181,6 +181,24 @@ def _sprawdz_dra(
         )
 
 
+def _sprawdz_zatwierdzone_poza_okresem(conn: sqlite3.Connection, umowa_id: int, od: date, do: date | None) -> None:
+    """Odmowa, gdy nowy okres umowy wycina miesiąc, w którym zatwierdzona lista ma pozycję tej umowy.
+
+    Taka lista niesie składki do DRA za ten miesiąc. Po zmianie dat kartoteka przestaje wymagać DRA za ten
+    miesiąc (`place.kartoteka.czy_platnik_skladek`), więc składki z zatwierdzonej listy by przepadły. Zatwierdzonej
+    listy program nie zmienia, więc odmowa jest jedyną drogą."""
+    pierwszy = od.strftime("%Y-%m")
+    ostatni = None if do is None else do.strftime("%Y-%m")
+    for miesiac, lista_id in lista_plac.zatwierdzone_miesiace_umowy(conn, umowa_id):
+        if miesiac < pierwszy or (ostatni is not None and miesiac > ostatni):
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest zatwierdzona i ma pozycję tej umowy w miesiącu {miesiac} "
+                "(należności albo wypłaty). Zmiana dat wykluczy ten miesiąc, a składki z tej listy nie trafią "
+                "do DRA. Zatwierdzonej listy program nie zmienia, więc zmiana jest zablokowana.",
+                kod="place.dra",
+            )
+
+
 def _sprawdz_nakladanie(
     conn: sqlite3.Connection,
     ubezpieczony_id: int,
@@ -860,6 +878,7 @@ def skoryguj_umowe_placowa(
         )
     else:
         _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(pola.od, pola.do))
+    _sprawdz_zatwierdzone_poza_okresem(conn, umowa_id, pola.od, pola.do)
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -960,6 +979,7 @@ def zakoncz_umowe_placowa(
             "Data końca umowy jest wcześniejsza niż jej początek.", kod="place.okres"
         )
     _sprawdz_dra(conn, przed=(umowa.obowiazuje_od, None), po=(umowa.obowiazuje_od, do))
+    _sprawdz_zatwierdzone_poza_okresem(conn, umowa_id, umowa.obowiazuje_od, do)
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.zakoncz_umowe(conn, umowa_id, do)
         dziennik.zapisz(
@@ -4684,10 +4704,10 @@ def zatwierdz_liste_plac(
                 f"Lista płac nr {lista_id} ma ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} liczony od sumy "
                 "12 miesięcy, sprzed poprawki. Kwota jest 12 razy za wysoka, więc lista się nie zatwierdza. "
                 "Jeśli pozycji tej umowy na liście jeszcze nie ma, wpisz ekwiwalent ponownie z miesięczną podstawą. "
-                "Jeśli pozycja już jest, program nie usuwa jej ani nie przelicza: otwórz nową listę za ten sam miesiąc "
-                "i wpisz na niej ekwiwalent oraz pozycję tej umowy. Starą listę zostaw roboczą i nie zatwierdzaj jej. "
-                "Nieobecności ze starej listy nie przechodzą na nową, a chorobowe z niej nadal liczą się do limitu dni roku: "
-                "przy ich ponownym wpisie na nowej liście limit liczy je dwa razy.",
+                "Jeśli pozycja już jest, program jej nie przelicza: usuń ją z roboczej listy (`place lista pozycja-usun`), "
+                "wpisz ekwiwalent ponownie na tej samej liście z miesięczną podstawą i dodaj pozycję tej umowy od nowa. "
+                "Nowa lista za ten sam miesiąc nie pomaga: dopóki stara robocza lista ma pozycję tej osoby, "
+                "zatwierdzenie nowej odmawia.",
                 kod="place.ekwiwalent",
             )
     # Ekwiwalent wchodzi do brutto pozycji tej umowy. Bez pozycji kwota nie trafi do DRA ani PIT, a ekwiwalentu
