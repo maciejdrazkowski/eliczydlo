@@ -301,6 +301,22 @@ def test_lista_encji_ucieta_mowi_ile_pozycji_widac(klient, baza_ksiegowa):
     assert "Pokazano 500 z 501 encji tego rodzaju: lista ucięta." in odp.text
 
 
+def test_odwiazanie_i_teka_odnawiaja_token(klient):
+    """G-3. Formularze odwiązania i teki niosą `data-nowy-token`, a `ui.js` po odpowiedzi htmx podstawia nowy token.
+    Bez tego drugie wysłanie szło tym samym tokenem, który kolejka już zapamiętała."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    html = klient.get(f"/dokumenty?okres={OKRES}").text
+    for akcja in ("/dokumenty/odwiaz", f"/dokumenty/teka?okres={OKRES}"):
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>', html)
+        assert formularz is not None, akcja
+        assert "data-nowy-token" in formularz.group(0), akcja
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'hasAttribute("data-nowy-token")' in ui_js
+
+
 def test_lista_encji_odmawia_rodzaju_spoza_wyboru(klient, baza_ksiegowa):
     dokument = _dokument(baza_ksiegowa, numer="FZ/42", data="2026-10-03")
     assert klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=wplata").status_code == 400
