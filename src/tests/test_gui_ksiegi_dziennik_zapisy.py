@@ -9,6 +9,7 @@ bierze ID z zaznaczonego wiersza, nie z tekstu.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,9 @@ from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu
 from eliczydlo.gui.screens import ksiegi_dziennik as ekran_modul
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import dziennik, osoba
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
@@ -236,7 +239,7 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
         sciezka_bazy,
         "SELECT konto_numer, strona, kwota_grosze FROM zapis WHERE dekret_id = ? ORDER BY lp",
         (storno_id,),
-    ) == [("402", "Wn", -40000), ("222", "Wn", -9200), ("210", "Ma", -49200)]
+    ) == [("402", "Wn", -40000), ("222", "Wn", -9200), ("210.2222222222", "Ma", -49200)]
 
 
 def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_zadan, monkeypatch):
@@ -267,6 +270,83 @@ def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_
     ostatnie = watek.lacze.wywolania[-1]
     assert ostatnie[1] == "stornuj_dekret" and ostatnie[4] is True, ostatnie
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret WHERE status = 'stornowany'")[0][0] == 1
+
+
+NIP_KONTRAHENTA = "1122003017"
+
+
+def _zapis_na_koncie(conn, dekret_id: int, konto: str) -> int:
+    return int(
+        conn.execute("SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)).fetchone()[0]
+    )
+
+
+def _faktura_i_wplata_do_rozliczenia(sciezka_bazy: Path) -> tuple[int, int, int, str]:
+    """Faktura 1230,00 zł na koncie kontrahenta, nazwana rozrachunkiem z terminem 1.07.2026, i wpłata gotówką
+    1230,00 zł na to samo konto. Zwraca (id rozrachunku, zapis faktury, zapis wpłaty, numer konta kontrahenta)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        konto = ksiegi_rozrachunki.zapewnij_konto_rozrachunkowe(
+            conn, nip=NIP_KONTRAHENTA, obowiazuje_od=date(2026, 1, 1), konto_syntetyczne="200"
+        )
+        faktura = dziennik.zaksieguj(
+            conn,
+            data_operacji=date(2026, 6, 1),
+            data_zaksiegowania=date(2026, 6, 1),
+            opis="Faktura testowa",
+            pozycje=[
+                PozycjaDekretu(konto, "Wn", Decimal("1230.00")),
+                PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+                PozycjaDekretu("221", "Ma", Decimal("230.00")),
+            ],
+        )
+        wplata = dziennik.zaksieguj(
+            conn,
+            data_operacji=date(2026, 6, 20),
+            data_zaksiegowania=date(2026, 6, 20),
+            opis="Wpłata gotówką",
+            pozycje=[
+                PozycjaDekretu("130", "Wn", Decimal("1230.00")),
+                PozycjaDekretu(konto, "Ma", Decimal("1230.00")),
+            ],
+        )
+        zapis_faktury = _zapis_na_koncie(conn, faktura, konto)
+        zapis_wplaty = _zapis_na_koncie(conn, wplata, konto)
+        rozrachunek = ksiegi_rozrachunki.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=date(2026, 7, 1))
+        conn.commit()
+    finally:
+        conn.close()
+    return rozrachunek, zapis_faktury, zapis_wplaty, konto
+
+
+def test_rozrachunki_z_okna_zdalnego_pokazuja_dane_z_kopii(qtbot, przygotuj, pomost_zadan, monkeypatch):
+    """„Rozrachunki…” na kopii z serwera idzie przez adapter `rozrachunki_i_zapisy` z listy odczytów
+    lokalnych. Funkcja ekranu nie przechodzi przez łącze, więc bez tego adaptera okno odmawiało i nie
+    pokazywało ani rozrachunku, ani zapisu do rozliczenia."""
+    cfg, _watek_lokalny, sciezka_bazy = przygotuj(z_ksiegami=True)
+    rozrachunek, zapis_faktury, zapis_wplaty, konto = _faktura_i_wplata_do_rozliczenia(sciezka_bazy)
+    watek = WatekZdalnyTestowy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    watek.router_bledow.ustaw_domyslnego(lambda _id, _wyjatek: None)
+    with qtbot.waitSignal(watek.gotowy, timeout=60000):
+        watek.start()
+    try:
+        ekran = EkranDziennik(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, watek, ekran)
+        komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+        ekran.pokaz_rozrachunki()
+        qtbot.waitUntil(lambda: bool(komunikaty), timeout=15000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait(30000)
+
+    tekst = komunikaty[0]
+    assert f"Rozrachunek {rozrachunek}: zapis {zapis_faktury}, konto {konto}, termin 2026-07-01" in tekst
+    assert f"Zapis {zapis_wplaty}: konto {konto}" in tekst
+    assert "Nie ma rozrachunków." not in tekst
+    assert "Nie ma zapisów do rozliczenia." not in tekst
 
 
 def test_bilans_otwarcia_bez_okresu_nie_jest_dostepny(qtbot, przygotuj):
