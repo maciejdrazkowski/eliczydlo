@@ -2183,18 +2183,33 @@ def test_pojazd_juz_w_rejestrze_to_odmowa_bez_wiersza(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
-def test_zmiana_z_braku_na_pol_na_pol_to_odmowa(conn):
-    # Pojazd 100 % z ewidencją, w lutym zmiana na brak odliczenia, w marcu próba 50 %. Z braku odliczenia nie ma
-    # korekty z art. 90b ust. 1 pkt 1 (ta dotyczy odliczenia pełnego), więc odmowa bez zapisu.
+def test_zmiana_pojazdu_na_brak_to_odmowa_bez_zapisu(conn):
+    # Zmiana na brak odliczenia nie ma toru w programie: art. 90b ust. 1 dotyczy zmiany między pełnym a 50 %,
+    # a brak idzie art. 91 ust. 7a, którego program dla pojazdu nie liczy. Pojazd 100 % z ewidencją, zmiana na brak
+    # w lutym: odmowa bez zapisu, zamiast kwoty z 60 miesięcy.
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
-    _zmien(conn, faktura, data_zmiany=date(2027, 2, 1), prawo="brak")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 2, 1), prawo="brak")
+
+    assert blad.value.kod == "korekty.pojazd_na_brak"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_pojazd_z_proporcja_zero_nie_zmienia_sie_na_pol_na_pol(conn):
+    # Rok 2026 tylko ze sprzedazą zwolnioną (40 000 zł): proporcja art. 90 wynosi 0, więc pojazd 100 % wchodzi
+    # z prawem 'brak' (odliczenie 0 zł). Zmiana na 50 % liczyłaby K_44 z proporcji 0, czyli odmowa bez zapisu.
+    zwolnione = _dodaj_fakture_sprzedazy(conn, numer="ZW/2026", pozycje=(("zw", "40000.00", "0.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, zwolnione)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zmien(conn, faktura, data_zmiany=date(2027, 3, 1), prawo="czesciowe", proporcja=Decimal("0.5"))
 
-    assert blad.value.kod == "korekty.pojazd_z_braku"
-    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+    assert blad.value.kod == "korekty.pojazd_proporcja_zmiana"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
 def test_zmiana_pojazdu_z_przewozem_10_osob_na_pol_na_pol_to_odmowa(conn):

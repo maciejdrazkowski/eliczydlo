@@ -1120,18 +1120,27 @@ def _zapisz_zmiane_pojazdu(
             "korygować.",
             kod="korekty.zmiana_bez_zmiany",
         )
+    # Zmiana na brak odliczenia nie ma toru w programie: korekta z art. 90b dotyczy zmiany między pełnym a 50 %,
+    # a brak idzie torem art. 91 ust. 7a, którego program dla pojazdu nie liczy. Odmowa zamiast innej kwoty.
+    if prawo_do_odliczenia == "brak":
+        raise NieprawidloweDaneError(
+            "Zmiana pojazdu na brak odliczenia nie ma w programie toru: korekta z art. 90b ust. 1 dotyczy zmiany "
+            "między pełnym a 50 % odliczeniem, a zmiana na brak idzie torem art. 91 ust. 7a, którego program dla "
+            "pojazdu nie liczy. Nie zapisuję kwoty w zastępstwie.",
+            kod="korekty.pojazd_na_brak",
+        )
     # Pojazd wpisany z proporcją art. 90 poniżej 100 % odlicza `baza * proporcja`. Zmiana na pełne albo częściowe
-    # wymagałaby proporcji roku zmiany, a program jej dla pojazdu nie liczy. Zmiana na brak odliczenia nie wymaga.
+    # wymagałaby proporcji roku zmiany, a program jej dla pojazdu nie liczy.
     udzial_bazowy = Decimal(
         conn.execute(
             "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
         ).fetchone()[0]
     )
     proporcja_nabycia = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]) / udzial_bazowy
-    if proporcja_nabycia != _JEDEN and prawo_do_odliczenia != "brak":
+    if proporcja_nabycia != _JEDEN:
         raise NieprawidloweDaneError(
             f"Pojazd wpisano z proporcją art. 90 {proporcja_nabycia * 100:.0f} %. Zmiana na pełne albo częściowe "
-            "odliczenie wymagałaby proporcji roku zmiany, której program dla pojazdu nie liczy. Możliwa jest zmiana na brak.",
+            "odliczenie wymagałaby proporcji roku zmiany, której program dla pojazdu nie liczy.",
             kod="korekty.pojazd_proporcja_zmiana",
         )
     if prawo_do_odliczenia == "pelne":
