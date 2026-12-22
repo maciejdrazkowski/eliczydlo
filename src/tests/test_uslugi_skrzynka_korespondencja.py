@@ -62,7 +62,11 @@ DZISIAJ = date(2027, 3, 1)
 
 
 def _pozycje(cfg, conn, dzisiaj=DZISIAJ):
-    return {p.identyfikator: p for p in skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj).pozycje}
+    # `skrzynka_pracy` łapie wyjątek każdego źródła i zapisuje go w `bledy_zrodel`. Bez tej kontroli
+    # testy negatywne przechodzą także wtedy, gdy korespondencja się wywróciła i pozycji po prostu brak.
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert "Korespondencja z urzędem" not in [nazwa for nazwa, _ in wynik.bledy_zrodel]
+    return {p.identyfikator: p for p in wynik.pozycje}
 
 
 def test_interpretacja_bez_wydania_w_terminie_pokazuje_termin_wydania(cfg, conn):
