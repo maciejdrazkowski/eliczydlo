@@ -229,8 +229,16 @@ python -m eliczydlo jpk st --rok 2026 [--podglad]
     podatkowy. Do pliku wchodzą środki
     przyjęte do używania najpóźniej 31.12 danego roku; ewidencja jest
     narastająca. Odmawia (kod 1), gdy któremuś środkowi brakuje daty
-    nabycia, sposobu nabycia albo rodzaju składnika. `--podglad` nie
-    zapisuje pliku i nie waliduje wobec XSD, ale ZBIERA dane — czyli
+    nabycia, sposobu nabycia albo rodzaju składnika. Odmawia też, gdy
+    rata planu do 31.12 nie jest zaksięgowana, a da się ją jeszcze
+    zaksięgować (miesiąc otwarty, rok z remanentem początkowym): G_14 i
+    G_15 liczą tylko zaksięgowane odpisy. Raty, których nie da się już
+    zaksięgować (miesiąc zamknięty albo rok bez remanentu, np. środek z
+    lat przed programem), nie blokują pliku: plik powstaje bez nich, a
+    wynik wypisuje ostrzeżenie z listą miesięcy, bo plan jest narastający
+    i odmowa zablokowałaby plik na zawsze. Ta sama kontrola jest w
+    `--podglad` (`jpk_st.przygotuj`), który nie zapisuje pliku i nie
+    waliduje wobec XSD, ale zbiera dane i stosuje te same odmowy — czyli
     odpowiada na pytanie, czy czegoś brakuje, zanim przyjdzie termin.
 
 python -m eliczydlo jpk v7k --okres 2026-12

@@ -10821,13 +10821,13 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
 
     try:
         if args.podglad:
-            # Podgląd nie zapisuje pliku i nie waliduje wobec XSD, ale
-            # ZBIERA dane — czyli sprawdza dokładnie to, o co pyta się
-            # przed terminem: czy któremuś środkowi brakuje danych. Sam
-            # odczyt nie jest zdarzeniem (nie idzie przez `uslugi/`, nie
-            # zostawia wpisu w dzienniku) — ten sam wybór, co przy
-            # `jpk pkpir --podglad`.
-            dane = jpk_st.zbierz(conn, args.rok)
+            # Podgląd nie zapisuje pliku i nie waliduje wobec XSD, ale idzie tą SAMĄ kontrolą co
+            # generacja (`jpk_st.przygotuj`): odmowa, która by zatrzymała plik, zatrzymuje też podgląd,
+            # a ostrzeżenie o odpisach, których nie da się zaksięgować, pokazuje się w obu. Sam odczyt
+            # nie jest zdarzeniem (nie idzie przez `uslugi/`, nie zostawia wpisu w dzienniku) — ten sam
+            # wybór, co przy `jpk pkpir --podglad`.
+            przygotowanie = jpk_st.przygotuj(conn, args.rok)
+            dane = przygotowanie.dane
             print(f"JPK_ST {args.rok} — podgląd (bez zapisu, bez walidacji XSD)")
             for w in dane.wiersze:
                 print(
@@ -10837,6 +10837,8 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
                     f"{w.odpisy_narastajaco}"
                 )
             print(f"  pozycji ewidencji: {len(dane.wiersze)}")
+            for ostrzezenie in przygotowanie.ostrzezenia:
+                print(f"  UWAGA: {ostrzezenie}")
             conn.close()
             return 0
 
@@ -10867,6 +10869,8 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
 
     print(f"JPK_ST za {wynik.rok} zapisany: {wynik.sciezka_xml}")
     print(f"  pozycji ewidencji: {len(wynik.dane.wiersze)}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"  UWAGA: {ostrzezenie}")
     conn.close()
     return 0
 

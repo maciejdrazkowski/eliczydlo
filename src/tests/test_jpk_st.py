@@ -676,6 +676,9 @@ def test_niezaksiegowane_raty_do_grudnia_odmawiaja_generowania(conn, cfg):
     pierwsza za sierpień 2026. Do grudnia to pięć rat: 5 x 150,00 = 750,00 zł. Bez zaksięgowanych
     odpisów G_14 byłoby 0,00, więc plik nie może powstać. Przed poprawką generowanie przechodziło."""
     srodek_id = _przyjmij_laptop(conn)
+    # Remanent 2026 sprawia, że raty są do zaksięgowania (rok prowadzony w KPiR); bez niego kontrola
+    # zamieniłaby te raty w ostrzeżenie, a nie w odmowę.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
 
     with pytest.raises(VatJpkError) as e:
         st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
@@ -693,6 +696,37 @@ def test_niezaksiegowane_raty_do_grudnia_odmawiaja_generowania(conn, cfg):
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "750.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "750.00"
+
+
+def test_luka_w_zamknietym_miesiacu_daje_plik_z_ostrzezeniem(conn, cfg):
+    """Remanent 2026 jest, więc rata za sierpień dałaby się zaksięgować, ale sierpień jest zamknięty: odpisu już
+    nie wpiszemy. Plik powstaje bez niego, z ostrzeżeniem z miesiącem. Raty wrzesień–grudzień są zaksięgowane:
+    4 x 150,00 zł = 600,00 zł (G_14 i G_15 liczyą tylko zaksięgowane odpisy)."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_odpisy(conn, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-08')")
+    conn.commit()
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-08" in wynik.ostrzezenia[0]
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "600.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "600.00"
+
+
+def test_srodek_sprzed_programu_bez_remanentu_daje_plik_z_ostrzezeniem(conn, cfg):
+    """Środek przyjęty 10.03.2025, przed prowadzeniem KPiR w programie: nie ma remanentu za 2025, więc jego raty
+    nie wrócą do księgi. Odmowa zablokowałaby plik na zawsze (plan jest narastający), więc plik powstaje
+    z ostrzeżeniem z listą miesięcy, a środek jest w ewidencji."""
+    _przyjmij_laptop(conn, data_przyjecia=date(2025, 3, 10), data_nabycia=date(2025, 3, 5))
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert len(wynik.dane.wiersze) == 1
+    assert any("2025-04" in ostrzezenie for ostrzezenie in wynik.ostrzezenia)
 
 
 def test_podatnik_na_pkpir_dostaje_plik_z_znacznikiem_2(conn, cfg):

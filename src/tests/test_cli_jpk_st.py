@@ -154,6 +154,44 @@ def test_podglad_nie_zapisuje_pliku(repo, capsys):
     assert not (repo / "biezace" / "2026" / "jpk" / "JPK_ST_2026.xml").exists()
 
 
+def test_podglad_odmawia_jak_generacja_gdy_rata_w_otwartym_miesiacu_bez_odpisu(repo, capsys):
+    """Podgląd i generacja idą tą samą kontrolą (`jpk_st.przygotuj`). Luka w otwartym miesiącu z remanentem
+    blokuje oba, więc podgląd nie może kończyć się zerem, a generacja odmawia. Przed poprawką podgląd zbierał dane
+    i kończył się kodem 0."""
+    from datetime import date
+    from decimal import Decimal
+
+    from eliczydlo.kpir import model as kpir_model
+
+    _przyjmij(repo)
+    assert (
+        _uruchom(
+            repo,
+            "kpir", "srodek-trwaly", "uzupelnij",
+            "--id", "1",
+            "--rodzaj", "srodek_trwaly",
+            "--data-nabycia", "2026-07-15",
+            "--sposob-nabycia", "F",
+            "--rok-eksportu", "2026",
+        )
+        == 0
+    )
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "jpk", "st", "--podglad", "--rok", "2026")
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
 def _zaksieguj_plan_do_grudnia_2026(repo: Path) -> None:
     """Odpisy planu do grudnia 2026 dla środka id=1 w bazie CLI. Bez nich `jpk st` odmawia
     (G_14/G_15 idą tylko z zaksięgowanych odpisów). Helper jak w `test_jpk_st`: wstawia wiersze
