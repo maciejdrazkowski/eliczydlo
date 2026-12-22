@@ -63,6 +63,16 @@ def _zasiej_fakture_zakupu(repo: Path, brutto: str = "18450.00", numer: str = "F
     return id_faktury
 
 
+def _wpis_zaplaty(repo: Path) -> int:
+    """Id jedynego wpisu gotówki w bazie testu: to `--wpis` przy cofnięciu."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        [(wpis,)] = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchall()
+    finally:
+        conn.close()
+    return int(wpis)
+
+
 def _odpowiedz_mf_nie() -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -121,11 +131,45 @@ def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
     capsys.readouterr()
 
     kod = _uruchom(
-        repo, "kontrahenci", "zaplata-bez-rachunku-cofnij", "--faktura", str(id_faktury), "--powod", "pomylka"
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku-cofnij",
+        "--faktura",
+        str(id_faktury),
+        "--wpis",
+        str(_wpis_zaplaty(repo)),
+        "--powod",
+        "pomylka",
     )
 
     assert kod == 0
     assert "Cofnięto zapłatę bez rachunku 18450,00 zł" in capsys.readouterr().out
+
+
+def test_cofnij_zaplate_obcym_wpisem_odmawia_i_nie_usuwa_wpisu(repo, capsys):
+    """`--wpis`, którego nie ma na liście cofnięć tej faktury, to odmowa z kodem 1 i bez zmiany w bazie."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    wpis = _wpis_zaplaty(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku-cofnij",
+        "--faktura",
+        str(id_faktury),
+        "--wpis",
+        str(wpis + 1),
+        "--powod",
+        "pomylka",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wpis_zaplaty(repo) == wpis
 
 
 def test_zaplata_ponad_brutto_odmawia_i_nie_zapisuje_wiersza(repo, capsys):

@@ -74,6 +74,8 @@ def odpowiedz_operacji(
     klucz_tekstu: str = "wynik",
     odswiez_widok: bool = False,
     odnow_token: str = "",
+    szablon: str = "_wynik.html",
+    kontekst: dict[str, Any] | None = None,
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
     operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
@@ -81,7 +83,8 @@ def odpowiedz_operacji(
     włącza go tylko wtedy, gdy wynik jest samym potwierdzeniem. Bez przeładowania formularz dostaje nowy token
     przez `odnow_token`, a ze starym tokenem wracałby wynik pierwszego wykonania. `odnow_token` (id ukrytego pola `token_operacji`
     w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez `hx-swap-oob`,
-    więc także bez przeładowania (odmowa, powtórka) kolejny zapis z innymi danymi jest nowym zapisem."""
+    więc także bez przeładowania (odmowa, powtórka) kolejny zapis z innymi danymi jest nowym zapisem.
+    `szablon` i `kontekst` pozwalają dołożyć do fragmentu bloki podmieniane poza celem (`hx-swap-oob`), tak jak token."""
     blad = "blad" in wynik
     if stan == "w_toku":
         status = 409
@@ -89,13 +92,14 @@ def odpowiedz_operacji(
         status = 400 if blad else 200
     odpowiedz = SZABLONY.TemplateResponse(
         request,
-        "_wynik.html",
+        szablon,
         {
             "tytul": tytul,
             "tekst": tekst(wynik["blad"] if blad else wynik.get(klucz_tekstu, "")),
             "blad": blad,
             "powtorka": stan == "powtorka",
             "odnow": {"id": odnow_token, "token": nowy_token()} if odnow_token and stan != "w_toku" else None,
+            **(kontekst or {}),
         },
         status_code=status,
     )

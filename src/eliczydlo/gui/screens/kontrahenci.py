@@ -897,7 +897,8 @@ class EkranKontrahenci(QWidget):
             komorki = (
                 pozycja.numer_faktury,
                 pozycja.sprzedawca_nazwa,
-                pozycja.sprzedawca_nip,
+                # Faktura bez NIP sprzedawcy (import usług, WNT) zostaje na liście z pustą komórką.
+                pozycja.sprzedawca_nip or "",
                 pozycja.opis_brutto,
                 pozycja.data_wystawienia,
                 platnosc.tytul_przelewu
@@ -930,6 +931,13 @@ class EkranKontrahenci(QWidget):
                 self,
                 "Nie wybrano faktury",
                 "Zaznacz fakturę z listy do zapłaty, zanim sprawdzisz rachunek.",
+            )
+            return
+        if not pozycja.sprzedawca_nip:
+            QMessageBox.warning(
+                self,
+                "Brak NIP sprzedawcy",
+                "Faktura nie ma NIP sprzedawcy, więc jej rachunku nie sprawdza się w wykazie.",
             )
             return
         rachunek = self._pole_rachunek.text().strip()
@@ -1048,7 +1056,8 @@ class EkranKontrahenci(QWidget):
         powod, ok = QInputDialog.getText(
             self,
             "Cofnij zapłatę bez rachunku",
-            f"Cofniesz ostatnią zapłatę gotówką za fakturę {pozycja.numer_faktury}. Wpis znika z ewidencji; "
+            f"Cofniesz zapłatę gotówką z {pozycja.data_ostatniej.isoformat()} w kwocie "
+            f"{formatuj_kwote(pozycja.kwota_ostatniej)} zł za fakturę {pozycja.numer_faktury}. Wpis znika z ewidencji; "
             "w dzienniku zostaje jego dawny stan i powód. Powód:",
         )
         if not ok or not powod.strip():
@@ -1061,6 +1070,7 @@ class EkranKontrahenci(QWidget):
             _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU,
             potwierdzone_w_dialogu(self._watek, polecenia.cofnij_zaplate_bez_rachunku),
             pozycja.faktura_zakupu_id,
+            pozycja.wpis_id,
             powod.strip(),
             opis=f"Cofnięcie zapłaty gotówką za fakturę {pozycja.numer_faktury}",
         )

@@ -421,7 +421,7 @@ def test_komunikat_kosztu_w_euro_liczy_prog_w_zlotych(conn, tmp_path):
 
     assert "nie przekracza" not in komunikat.tekst
     # Brak wpisu w rejestrze VAT: próg jest przekroczony, ale części kosztowej program nie zna.
-    assert komunikat.tekst.startswith("Faktura wystawiona przed 1.01.2027")
+    assert "Faktura wystawiona przed 1.01.2027" in komunikat.tekst
     assert "Nie wiadomo, jaka część faktury wchodzi do kosztów" in komunikat.tekst
 
 

@@ -280,8 +280,8 @@ python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
     komunikat MPP (art. 108a ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
     1.01.2027 r. komunikat podaje numer KSeF zamiast numeru faktury.
 
-python -m eliczydlo kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --powod TEKST
-    Cofa ostatnią zapłatę gotówką (`kontrahenci zaplata-bez-rachunku`) tej faktury zakupu. Wpis znika
+python -m eliczydlo kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST
+    Cofa zapłatę gotówką wpisu `--wpis` (`kontrahenci zaplata-bez-rachunku`) tej faktury zakupu; wpis musi być ostatni, inaczej program odmawia. Wpis znika
     z zapłat bez rachunku, a w dzienniku zostają jego dawny stan (data, kwota) i powód. Powód jest
     obowiązkowy: bez niego program odmawia i nic nie cofa.
 

@@ -1,0 +1,80 @@
+{#
+  Bloki listy „Do zapłaty” i cofnięcia. Strona składa je w lista.html, a odpowiedź po zapłacie i po cofnięciu
+  podmienia je przez hx-swap-oob po id bloku. Dlatego każdy blok ma stałe id i jest zawsze renderowany, także pusty.
+  Przycisk z wynikiem stoi poza blokami (przy formularzu), więc podmiana listy go nie kasuje.
+#}
+
+{% macro _oob(oob) %}{% if oob %} hx-swap-oob="true"{% endif %}{% endmacro %}
+
+{% macro do_zaplaty_tabela(do_zaplaty, zbiorcze, csrf, oob) -%}
+<div id="blok-do-zaplaty"{{ _oob(oob) }}>
+  {% for z in zbiorcze %}
+  <p class="przelew-zbiorczy">Przelew za wszystkie faktury z listy od dostawcy NIP {{ z.nip }}: tytuł „{{ z.tytul }}”. {{ z.zdanie }}</p>
+  {% endfor %}
+  {% if do_zaplaty %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="do-zaplaty">
+      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Tytuł przelewu</th><th scope="col">Komunikat MPP</th><th scope="col">Art. 108g</th><th scope="col">Próg i sprawdzenie</th><th scope="col">Sprawdź rachunek</th></tr></thead>
+      <tbody>
+      {% for f in do_zaplaty %}
+        <tr>
+          <td data-label="Faktura">{{ f.faktura }}</td>
+          <td data-label="Dostawca">{{ f.dostawca }}</td>
+          <td data-label="NIP">{{ f.nip }}</td>
+          <td data-label="Brutto" class="liczba">{{ f.brutto }}</td>
+          <td data-label="Wystawiona">{{ f.wystawiona }}</td>
+          <td data-label="Tytuł przelewu">{{ f.tytul }}</td>
+          <td data-label="Komunikat MPP">{{ f.mpp }}</td>
+          <td data-label="Art. 108g">{{ f.art108g }}</td>
+          <td data-label="Próg i sprawdzenie">{{ f.oznaczenie }}</td>
+          <td data-label="Sprawdź rachunek">
+            {% if f.nip %}
+            <form method="post" action="/kontrahenci/sprawdz-rachunek" hx-post="/kontrahenci/sprawdz-rachunek" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu" data-nowy-token>
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token }}">
+              <input type="hidden" name="faktura_zakupu_id" value="{{ f.id }}">
+              <div class="pole"><label for="rachunek-{{ f.id }}" class="wizualnie-ukryty">Numer rachunku z faktury {{ f.faktura }}</label>
+              <input type="text" id="rachunek-{{ f.id }}" name="rachunek" inputmode="numeric" autocomplete="off" placeholder="Numer rachunku z faktury" required></div>
+              <button type="submit">Sprawdź rachunek</button>
+            </form>
+            <div id="zadanie-rachunek-{{ f.id }}" aria-live="polite"></div>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Żadna faktura zakupu nie czeka na zapłatę.</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro wybor_faktury(id_pola, nazwa, do_zaplaty, oob) -%}
+<select id="{{ id_pola }}" name="{{ nazwa }}"{{ _oob(oob) }}>{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select>
+{%- endmacro %}
+
+{% macro wybor_identyfikatora(do_zaplaty, oob) -%}
+<fieldset id="identyfikator-faktury"{{ _oob(oob) }}><legend>Faktury jednego dostawcy, co najmniej dwie (identyfikator zbiorczy KSeF)</legend>
+{% for f in do_zaplaty %}<label><input type="checkbox" name="faktury" value="{{ f.id }}"> {{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</label><br>{% endfor %}
+</fieldset>
+{%- endmacro %}
+
+{% macro do_cofniecia_blok(do_cofniecia, token, csrf, oob) -%}
+<div id="blok-do-cofniecia"{{ _oob(oob) }}>
+  {% if do_cofniecia %}
+  <form method="post" action="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-post="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-target="#zadanie-cofnij-zaplate" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" id="tok-cofnij-zaplate" name="token_operacji" value="{{ token }}">
+    <div class="pole"><label for="cofnij-zaplata-wpis">Zapłata bez rachunku do cofnięcia</label>
+    <select id="cofnij-zaplata-wpis" name="wpis_id">{% for f in do_cofniecia %}<option value="{{ f.wpis_id }}">{{ f.faktura }}, {{ f.dostawca }}, zapłata {{ f.data }} {{ f.kwota }} zł</option>{% endfor %}</select></div>
+    <div class="pole"><label for="cofnij-zaplata-powod">Powód cofnięcia (zostaje w dzienniku)</label>
+    <input type="text" id="cofnij-zaplata-powod" name="powod" autocomplete="off" required></div>
+    <button type="submit" class="drugorzedny">Cofnij ostatnią zapłatę bez rachunku</button>
+  </form>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Żadna faktura nie ma zapłaty bez rachunku do cofnięcia.</p>
+  {% endif %}
+</div>
+{%- endmacro %}

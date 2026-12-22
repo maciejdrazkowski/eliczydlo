@@ -1605,12 +1605,20 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_z_listy_do_cofniecia(
     )
     assert "FZ/3" in ekran._combo_cofniecia.itemText(0)
 
-    monkeypatch.setattr(
-        "eliczydlo.gui.screens.kontrahenci.QInputDialog.getText", lambda *a, **k: ("pomyłka", True)
-    )
+    pytania: list[tuple] = []
+
+    def pytaj(*a, **k):
+        pytania.append(a)
+        return ("pomyłka", True)
+
+    monkeypatch.setattr("eliczydlo.gui.screens.kontrahenci.QInputDialog.getText", pytaj)
     ekran._combo_cofniecia.setCurrentIndex(0)
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, timeout=5000):
         ekran._przycisk_cofnij_zaplate.click()
+
+    # Dialog podaje datę i kwotę cofanego wpisu, tak jak lista, z której okno wybrało pozycję.
+    dzien = QDate.currentDate().toString("yyyy-MM-dd")
+    assert f"z {dzien} w kwocie 14999,99 zł za fakturę FZ/3" in pytania[0][2]
 
     # Cofnięcie zdejmuje wpis, a odswiez() przywraca fakture na listę „Do zapłaty” i czyści listę do cofnięcia.
     qtbot.waitUntil(

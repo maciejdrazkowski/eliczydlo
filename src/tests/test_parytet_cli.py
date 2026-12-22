@@ -401,7 +401,7 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.uslugi.kontrahenci", "faktury_z_zaplata_bez_rachunku"): (
         "lista zapłat bez rachunku do cofnięcia na ekranie Kontrahenci (okno i strona); tylko odczyt. "
-        "CLI cofa wprost po id faktury przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura`"
+        "CLI cofa wprost po id faktury i wpisu przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura --wpis`"
     ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "

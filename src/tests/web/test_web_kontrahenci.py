@@ -55,6 +55,12 @@ def _zasiej(baza) -> None:
     baza.commit()
 
 
+def _wpis_zaplaty(ustawienia) -> int:
+    """Id jedynego wpisu `zaplata_bez_rachunku` w tym teście: to jego `wpis_id` pokazuje strona przy cofnięciu."""
+    [(wpis,)] = wiersze(ustawienia, "SELECT id FROM zaplata_bez_rachunku")
+    return wpis
+
+
 @pokrywa_mutacje("zapisz_kontrahenta")
 @DWA_TORY
 def test_dodaj_kontrahenta_zapisuje_wiersz_i_dziennik(klient, csrf_sesji, ustawienia, forma_prawna):
@@ -499,7 +505,7 @@ def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(
         data={
             "csrf": csrf_sesji,
             "token_operacji": "tok-cofnij-zaplate-0001",
-            "faktura_zakupu_id": "7",
+            "wpis_id": str(_wpis_zaplaty(ustawienia)),
             "powod": "pomyłka",
         },
     )
@@ -507,8 +513,108 @@ def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(
     assert odp.status_code == 200, odp.text
     assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in odp.text
     assert "HX-Refresh" not in odp.headers
-    assert odnowiony_token(odp.text, "tok-cofnij-zaplate") != "tok-cofnij-zaplate-0001"
+    # Po cofnięciu jedynego wpisu blok cofnięcia jest podmieniony i pusty, bez formularza z dawnym tokenem.
+    assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
+    assert "Żadna faktura nie ma zapłaty bez rachunku do cofnięcia." in odp.text
+    assert 'name="wpis_id"' not in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
+
+
+@pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
+@DWA_TORY
+def test_po_zaplacie_odpowiedz_podmienia_liste_i_formularz_cofniecia_z_wpis_id(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Po zapłacie odpowiedź niesie wynik w miejscu formularza zapłaty oraz podmienione przez `hx-swap-oob` bloki:
+    „Do zapłaty” i cofnięcie. Formularz cofnięcia ma `wpis_id` nowego wpisu, a nie samą fakturę."""
+    _zasiej(baza_ksiegowa)
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert '<div class="wynik">' in odp.text
+    assert "Zapisano zapłatę bez rachunku 24600,00 zł z dnia 2026-10-05" in odp.text
+    assert 'id="blok-do-zaplaty" hx-swap-oob="true"' in odp.text
+    assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
+    wpis = _wpis_zaplaty(ustawienia)
+    assert 'action="/kontrahenci/zaplata-bez-rachunku/cofnij"' in odp.text
+    assert (
+        f'<option value="{wpis}">FV/ZAKUP/DUZA, Dostawca Testowy, zapłata 2026-10-05 24600,00 zł</option>' in odp.text
+    )
+
+
+@pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
+@DWA_TORY
+def test_powtorka_cofniecia_tym_samym_tokenem_oddaje_wynik_po_usunieciu_wpisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Po cofnięciu wpis znika z listy cofnięć. Powtórka z tym samym tokenem ma oddać zapisany wynik, a nie 404
+    z listy, bo sprawdzenie listy stoi wewnątrz operacji."""
+    _zasiej(baza_ksiegowa)
+    klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": "tok-cofnij-powtorka-0003",
+        "wpis_id": str(_wpis_zaplaty(ustawienia)),
+        "powod": "pomyłka",
+    }
+    pierwsze = klient.post("/kontrahenci/zaplata-bez-rachunku/cofnij", data=dane)
+    assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in pierwsze.text
+
+    powtorka = klient.post("/kontrahenci/zaplata-bez-rachunku/cofnij", data=dane)
+
+    assert powtorka.status_code == 200, powtorka.text
+    assert "Cofnięto zapłatę bez rachunku 24600,00 zł" in powtorka.text
+    assert "operacja nie została wykonana drugi raz" in powtorka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
+
+
+@DWA_TORY
+def test_cofniecie_nieistniejacego_wpisu_odmawia_bez_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Wpis, którego nie ma na liście cofnięć (tu id 999), to odmowa 400 bez zapisu. Zapis złożony wcześniej zostaje w bazie."""
+    _zasiej(baza_ksiegowa)
+    klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku/cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "tok-cofnij-obcy-0004",
+            "wpis_id": "999",
+            "powod": "pomyłka",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "Tego wpisu nie ma wśród zapłat bez rachunku do cofnięcia." in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 1
 
 
 def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_ksiegowa, ustawienia):
@@ -809,21 +915,22 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_ze_strony(klient, csrf_sesji, 
 
     strona = klient.get("/kontrahenci")
     assert strona.status_code == 200, strona.text
-    assert '<option value="8">FV/ZAKUP/MALA, Dostawca Testowy, zapłata 2026-10-05 14999,99 zł</option>' in strona.text
+    wpis = _wpis_zaplaty(ustawienia)
+    assert f'<option value="{wpis}">FV/ZAKUP/MALA, Dostawca Testowy, zapłata 2026-10-05 14999,99 zł</option>' in strona.text
 
     odp = klient.post(
         "/kontrahenci/zaplata-bez-rachunku/cofnij",
         data={
             "csrf": csrf_sesji,
             "token_operacji": "tok-cofnij-ponizej-0002",
-            "faktura_zakupu_id": "8",
+            "wpis_id": str(_wpis_zaplaty(ustawienia)),
             "powod": "pomyłka",
         },
     )
     assert odp.status_code == 200, odp.text
     assert "Cofnięto zapłatę bez rachunku 14999,99 zł" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
-    assert odnowiony_token(odp.text, "tok-cofnij-zaplate") != "tok-cofnij-ponizej-0002"
+    assert 'id="blok-do-cofniecia" hx-swap-oob="true"' in odp.text
 
 
 @DWA_TORY
@@ -834,3 +941,71 @@ def test_pusta_lista_do_zaplaty_mowi_ze_zadna_faktura_nie_czeka(klient, csrf_ses
     assert odp.status_code == 200, odp.text
     assert "Żadna faktura zakupu nie czeka na zapłatę." in odp.text
     assert "Brak faktur czekających na sprawdzenie rachunku." not in odp.text
+
+
+@DWA_TORY
+def test_faktura_bez_nip_sprzedawcy_ma_pusta_komorke_i_bez_sprawdzenia_rachunku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura bez NIP sprzedawcy (import usług) zostaje na liście „Do zapłaty” z pustą komórką NIP, bez
+    formularza sprawdzenia rachunku. Trasa też odmawia zlecenia dla takiej faktury, zanim pójdzie do kolejki."""
+    wstaw_fakture_zakupu(
+        baza_ksiegowa,
+        faktura_id=9,
+        nr_ksef="KSEF-ZAKUP-9",
+        numer="FV/ZAKUP/BEZ-NIP",
+        netto="500.00",
+        vat="0.00",
+        brutto="500.00",
+        data_wystawienia="2026-10-05",
+        sprzedawca_nip=None,
+    )
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert "FV/ZAKUP/BEZ-NIP" in odp.text
+    assert '<td data-label="NIP"></td>' in odp.text
+    assert 'action="/kontrahenci/sprawdz-rachunek"' not in odp.text
+
+    zlecenie = klient.post(
+        "/kontrahenci/sprawdz-rachunek",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu_id": "9", "rachunek": _RACHUNEK_FAKTURY},
+    )
+    assert zlecenie.status_code == 400, zlecenie.text
+    assert "Faktura nie ma NIP sprzedawcy" in zlecenie.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@DWA_TORY
+def test_faktura_vat_rr_nie_trafia_na_liste_do_zaplaty(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Faktura VAT RR idzie torem rolnika (`vat_rr`), więc nie ma jej na liście „Do zapłaty”. Zwykła faktura
+    zakupu z tego samego dnia zostaje na liście, więc brak RR nie jest skutkiem pustej listy."""
+    _zasiej(baza_ksiegowa)
+    wstaw_fakture_zakupu(
+        baza_ksiegowa,
+        faktura_id=30,
+        nr_ksef="KSEF-ZAKUP-30",
+        numer="RR/2027/0001",
+        netto="10000.00",
+        vat="0.00",
+        brutto="10700.00",
+        data_wystawienia="2027-04-15",
+    )
+    # Rolnik i faktura RR z numerem zakupu wystawienia, jak zapisuje wystawienie RR (migracja 0244).
+    baza_ksiegowa.execute(
+        "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
+        "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO faktura_rr (rolnik_id, rok, numer_kolejny, numer, data_nabycia, data_wystawienia, "
+        "zwiazane_z_dostawa, produkt, jednostka, ilosc, cena_jednostkowa, wartosc_netto, stawka_zwrotu, "
+        "kwota_zwrotu, wartosc_brutto, faktura_zakupu_wystawienia_id) VALUES (1, 2027, 1, 'RR/2027/0001', "
+        "'2027-04-15', '2027-04-15', 1, 'Pszenica', 't', '10', '1000.00', '10000.00', '0.07', '700.00', "
+        "'10700.00', 30)"
+    )
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/kontrahenci")
+
+    assert strona.status_code == 200, strona.text
+    assert 'value="7">FV/ZAKUP/DUZA, ' in strona.text
+    assert "RR/2027/0001" not in strona.text

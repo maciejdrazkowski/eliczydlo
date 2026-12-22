@@ -19,12 +19,12 @@ bazy.
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.kontrahenci.gus import SRODOWISKA
 from eliczydlo.uslugi import kolejka
@@ -76,6 +76,67 @@ def tekst_daty(data_zapisu: str, dzisiaj: date) -> tuple[str, bool]:
     return f"{data_zapisu} ({dni} dni temu)", dni > PROG_PRZESTARZALY_DNI
 
 
+def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
+    """Bloki „Do zapłaty” i cofnięcia z tych samych usług co okno. Strona i odpowiedź po zapłacie albo cofnięciu
+    składają je tym samym kodem, więc po zmianie zapisu dostają tę samą listę."""
+    do_zaplaty = polecenia.pobierz_do_zaplaty(
+        kon.cfg, kon.conn, data_platnosci=dzisiaj, kontekst=kon.kontekst("kontrahenci")
+    )
+    widok_do_zaplaty = [
+        {
+            "id": str(p.faktura.faktura_zakupu_id),
+            "faktura": p.faktura.numer_faktury,
+            "dostawca": p.faktura.sprzedawca_nazwa,
+            # Faktura bez NIP sprzedawcy zostaje na liście, ale bez pola NIP i bez sprawdzenia rachunku.
+            "nip": p.faktura.sprzedawca_nip or "",
+            "brutto": kwota(p.faktura.brutto) if p.faktura.waluta == "PLN" else p.faktura.opis_brutto,
+            "brutto_opis": p.faktura.opis_brutto,
+            "oznaczenie": p.oznaczenie_sprawdzenia,
+            "wystawiona": p.faktura.data_wystawienia,
+            "tytul": p.tytul_przelewu
+            or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
+            "mpp": p.komunikat_mpp or "",
+            "art108g": p.obowiazek_108g.zdanie,
+            "token": operacje.nowy_token(),
+        }
+        for p in do_zaplaty
+    ]
+    # Cofnięcie idzie z osobnej listy: pełnej pomyłkowej zapłaty nie ma już w „Do zapłaty”. Każdy wiersz niesie
+    # id wpisu, bo cofnięcie dotyczy konkretnego zapisu, a nie samej faktury.
+    widok_do_cofniecia = [
+        {
+            "wpis_id": str(f.wpis_id),
+            "faktura": f.numer_faktury,
+            "dostawca": f.sprzedawca_nazwa,
+            "data": f.data_ostatniej.isoformat(),
+            "kwota": kwota(f.kwota_ostatniej),
+        }
+        for f in polecenia.pobierz_faktury_z_zaplata_bez_rachunku(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapłaty bez rachunku do cofnięcia")
+        )
+    ]
+    widok_zbiorcze: list[dict[str, str]] = []
+    for p in do_zaplaty:
+        zbiorczy = p.przelew_zbiorczy
+        if zbiorczy is not None and p.faktura.sprzedawca_nip not in {w["nip"] for w in widok_zbiorcze}:
+            widok_zbiorcze.append({"nip": p.faktura.sprzedawca_nip, "tytul": zbiorczy.tytul, "zdanie": zbiorczy.zdanie})
+    return {
+        "do_zaplaty": widok_do_zaplaty,
+        "zbiorcze_do_zaplaty": widok_zbiorcze,
+        "do_cofniecia": widok_do_cofniecia,
+    }
+
+
+def _kontekst_listy(kon: KontekstEkranu) -> dict[str, Any]:
+    """Kontekst bloków listy w odpowiedzi po udanym zapisie: świeże dane, nowy token cofnięcia i `csrf` formularzy."""
+    return {
+        **_listy_zaplat(kon, kon.teraz.date()),
+        "csrf": kon.csrf,
+        "token_cofnij_zaplate": operacje.nowy_token(),
+        "odswiez_listy": True,
+    }
+
+
 @router.get("/kontrahenci")
 def kontrahenci(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -83,7 +144,7 @@ def kontrahenci(request: Request) -> Response:
         okres = dzisiaj.strftime("%Y-%m")
         kontekst = kon.kontekst("kontrahenci")
         lista = polecenia.pobierz_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
-        do_zaplaty = polecenia.pobierz_do_zaplaty(kon.cfg, kon.conn, data_platnosci=dzisiaj, kontekst=kontekst)
+        listy = _listy_zaplat(kon, dzisiaj)
         wiersze = polecenia.pobierz_wiersze_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
         sprawdzone, ostrzezenie, niesprawdzone = polecenia.pobierz_liczniki_bialej_listy(
             kon.cfg, kon.conn, kontekst=kontekst, okres=okres
@@ -102,44 +163,6 @@ def kontrahenci(request: Request) -> Response:
                     "przestarzaly": przestarzaly,
                 }
             )
-        widok_do_zaplaty = [
-            {
-                "id": str(p.faktura.faktura_zakupu_id),
-                "faktura": p.faktura.numer_faktury,
-                "dostawca": p.faktura.sprzedawca_nazwa,
-                "nip": p.faktura.sprzedawca_nip,
-                "brutto": kwota(p.faktura.brutto) if p.faktura.waluta == "PLN" else p.faktura.opis_brutto,
-                "brutto_opis": p.faktura.opis_brutto,
-                "oznaczenie": p.oznaczenie_sprawdzenia,
-                "wystawiona": p.faktura.data_wystawienia,
-                "tytul": p.tytul_przelewu
-                or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
-                "mpp": p.komunikat_mpp or "",
-                "art108g": p.obowiazek_108g.zdanie,
-                "token": operacje.nowy_token(),
-            }
-            for p in do_zaplaty
-        ]
-        # Cofnięcie idzie z osobnej listy: pełnej pomyłkowej zapłaty nie ma już w „Do zapłaty”.
-        widok_do_cofniecia = [
-            {
-                "id": str(f.faktura_zakupu_id),
-                "faktura": f.numer_faktury,
-                "dostawca": f.sprzedawca_nazwa,
-                "data": f.data_ostatniej.isoformat(),
-                "kwota": kwota(f.kwota_ostatniej),
-            }
-            for f in polecenia.pobierz_faktury_z_zaplata_bez_rachunku(
-                kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapłaty bez rachunku do cofnięcia")
-            )
-        ]
-        widok_zbiorcze: list[dict[str, str]] = []
-        for p in do_zaplaty:
-            zbiorczy = p.przelew_zbiorczy
-            if zbiorczy is not None and p.faktura.sprzedawca_nip not in {w["nip"] for w in widok_zbiorcze}:
-                widok_zbiorcze.append(
-                    {"nip": p.faktura.sprzedawca_nip, "tytul": zbiorczy.tytul, "zdanie": zbiorczy.zdanie}
-                )
         rachunki = [
             {
                 "nip": w.nip,
@@ -159,7 +182,8 @@ def kontrahenci(request: Request) -> Response:
         {
             "okres": okres,
             "dzisiaj": dzisiaj.isoformat(),
-            "prog_mpp": rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_MPP_BRUTTO, dzisiaj),
+            # Nagłówek listy podaje próg z tego samego rejestru co ocena faktur na liście (art. 19 pkt 2 Prawa przedsiębiorców).
+            "prog_transakcji": rejestr_regul.liczba_tekst(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, dzisiaj),
             "liczniki": {
                 "sprawdzone": str(sprawdzone),
                 "ostrzezenie": str(ostrzezenie),
@@ -167,9 +191,7 @@ def kontrahenci(request: Request) -> Response:
             },
             "kontrahenci": widok_listy,
             "sa_przestarzale": any(k["przestarzaly"] for k in widok_listy),
-            "do_zaplaty": widok_do_zaplaty,
-            "do_cofniecia": widok_do_cofniecia,
-            "zbiorcze_do_zaplaty": widok_zbiorcze,
+            **listy,
             "rachunki": rachunki,
             "token_nip": operacje.nowy_token(),
             "token_gus": operacje.nowy_token(),
@@ -279,6 +301,11 @@ def sprawdz_rachunek(
         faktura = _faktura_z_listy(kon, faktura_id)
         if faktura is None:
             return fragment_zadania(request, None, blad="Tej faktury nie ma na liście do zapłaty.", status=404)
+        # Faktura bez NIP sprzedawcy nie ma rachunku, z którym wykaz może odpowiedzieć, więc nie ma czego zlecać.
+        if not faktura.sprzedawca_nip:
+            return fragment_zadania(
+                request, None, blad="Faktura nie ma NIP sprzedawcy, więc jej rachunku nie sprawdza się w wykazie.", status=400
+            )
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -321,12 +348,12 @@ def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int) -> FakturaDoSprawdzen
     return _faktury_do_zaplaty(kon).get(faktura_id)
 
 
-def _faktura_z_zaplata_bez_rachunku(kon: KontekstEkranu, faktura_id: int) -> FakturaZZaplataBezRachunku | None:
-    """Faktura z zapłatą bez rachunku do cofnięcia albo `None`, z tej samej listy co okno."""
+def _zaplata_z_listy(kon: KontekstEkranu, wpis_id: int) -> FakturaZZaplataBezRachunku | None:
+    """Pozycja listy cofnięć o tym wpisie zapłaty albo `None`: ta sama lista co okno."""
     for f in polecenia.pobierz_faktury_z_zaplata_bez_rachunku(
         kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapłaty bez rachunku do cofnięcia")
     ):
-        if f.faktura_zakupu_id == faktura_id:
+        if f.wpis_id == wpis_id:
             return f
     return None
 
@@ -423,11 +450,14 @@ def zapisz_zaplate_bez_rachunku(
     faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
     dzien = data_iso(data_zaplaty, "data zapłaty")
     with otworz(request, EKRAN) as kon:
-        faktura = _faktura_z_listy(kon, faktura_id)
-        if faktura is None:
-            raise HTTPException(status_code=404, detail="Tej faktury nie ma na liście do zapłaty.")
-
         def wykonaj() -> dict[str, str]:
+            # Lista jest w `wykonaj`, nie przed nim: po udanym zapisie faktura może z niej wypaść, a powtórka
+            # tym samym tokenem ma oddać zapisany wynik, a nie odmowę z listy.
+            faktura = _faktura_z_listy(kon, faktura_id)
+            if faktura is None:
+                raise NieprawidloweDaneError(
+                    "Tej faktury nie ma na liście do zapłaty.", kod="kontrahenci.poza_lista"
+                )
             # Kwota idzie napisem: parsuje ją usługa, strona nie zna `decimal`.
             zapisana = polecenia.zapisz_zaplate_bez_rachunku(
                 kon.cfg,
@@ -435,7 +465,7 @@ def zapisz_zaplate_bez_rachunku(
                 faktura_id,
                 date.fromisoformat(dzien),
                 kwota_zl.strip(),
-                kontekst=kon.kontekst(f"strona: zapłata bez rachunku za fakturę {faktura.numer_faktury}"),
+                kontekst=kon.kontekst(f"strona: zapłata bez rachunku za fakture {faktura.numer_faktury}"),
             )
             koszt = polecenia.komunikat_kosztu_faktury(
                 kon.cfg,
@@ -456,46 +486,71 @@ def zapisz_zaplate_bez_rachunku(
             odmowa_zwalnia_token=True,
             odcisk=operacje.odcisk_formularza(str(faktura_id), dzien, kwota_zl.strip()),
         )
-    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odnow_token="tok-zaplata-bez-rachunku")
+        # Po udanym zapisie odpowiedź podmienia bloki listy, więc „Do zapłaty” i wybór faktury są aktualne.
+        kontekst = None if "blad" in wynik else _kontekst_listy(kon)
+    return odpowiedz_operacji(
+        request,
+        "Zapłata bez rachunku",
+        wynik,
+        stan,
+        odnow_token="tok-zaplata-bez-rachunku",
+        szablon="kontrahenci/_wynik_zaplat.html",
+        kontekst=kontekst,
+    )
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku/cofnij")
 def cofnij_zaplate_bez_rachunku(
     request: Request,
     token_operacji: str = Form(""),
-    faktura_zakupu_id: str = Form(""),
+    wpis_id: str = Form(""),
     powod: str = Form(""),
 ) -> Response:
-    """Cofnięcie ostatniej zapłaty gotówką tej faktury: ta sama usługa co `kontrahenci zaplata-bez-rachunku-cofnij`."""
+    """Cofnięcie zapłaty gotówką wybranego wpisu, tego, który strona pokazała: ta sama usługa co
+    `kontrahenci zaplata-bez-rachunku-cofnij`. Fakturę bierze trasa z tej samej listy, z której pochodzi wpis."""
     token = sprawdz_token(token_operacji)
-    faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
+    wpis = liczba_calkowita(wpis_id, "wpis")
     with otworz(request, EKRAN) as kon:
-        faktura = _faktura_z_zaplata_bez_rachunku(kon, faktura_id)
-        if faktura is None:
-            raise HTTPException(status_code=404, detail="Tej faktury nie ma wśród zapłat bez rachunku do cofnięcia.")
-
         def wykonaj() -> dict[str, str]:
+            # Lista w `wykonaj` z tego samego powodu co przy zapłacie: powtórka tym tokenem ma oddać zapisany wynik.
+            pozycja = _zaplata_z_listy(kon, wpis)
+            if pozycja is None:
+                raise NieprawidloweDaneError(
+                    "Tego wpisu nie ma wśród zapłat bez rachunku do cofnięcia.", kod="kontrahenci.poza_lista"
+                )
             cofnieta = polecenia.cofnij_zaplate_bez_rachunku(
                 kon.cfg,
                 kon.conn,
-                faktura_id,
+                pozycja.faktura_zakupu_id,
+                wpis,
                 powod,
-                kontekst=kon.kontekst(f"strona: cofnięcie zapłaty bez rachunku za fakturę {faktura.numer_faktury}"),
+                kontekst=kon.kontekst(
+                    f"strona: cofnięcie zapłaty bez rachunku za fakture {pozycja.numer_faktury}"
+                ),
             )
             return {
-                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} zł za fakturę {faktura.numer_faktury}."
+                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} zł za fakturę {pozycja.numer_faktury}."
             }
 
-        # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione.
+        # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione. Po udanym cofnięciu
+        # blok cofnięcia dostaje nowy formularz i nowy token, więc osobny odnow tokenu nie jest potrzebny.
         wynik, stan = operacje.jednorazowo(
             kon.ust,
-            f"kontrahenci_zaplata_cofnij:{faktura_id}",
+            f"kontrahenci_zaplata_cofnij:{wpis}",
             token,
             wykonaj,
             odmowa_zwalnia_token=True,
-            odcisk=operacje.odcisk_formularza(str(faktura_id), powod),
+            odcisk=operacje.odcisk_formularza(str(wpis), powod),
         )
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty bez rachunku", wynik, stan, odnow_token="tok-cofnij-zaplate")
+        kontekst = None if "blad" in wynik else _kontekst_listy(kon)
+    return odpowiedz_operacji(
+        request,
+        "Cofnięcie zapłaty bez rachunku",
+        wynik,
+        stan,
+        szablon="kontrahenci/_wynik_zaplat.html",
+        kontekst=kontekst,
+    )
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

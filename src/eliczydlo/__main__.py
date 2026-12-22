@@ -6258,8 +6258,8 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
 
 
 def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace) -> int:
-    """`kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --powod TEKST`: cofa ostatnio wpisaną zapłatę gotówką
-    tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Okno i strona wołają tę samą usługę."""
+    """`kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST`: cofa zapłatę gotówką wpisu
+    `--wpis` tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Okno i strona wołają tę samą usługę."""
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
@@ -6268,6 +6268,7 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
         kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
             conn,
             faktura_zakupu_id=args.faktura,
+            wpis_id=args.wpis,
             powod=args.powod,
             kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku cofnij"),
         )
@@ -22826,9 +22827,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     cofnij_zaplate_parser = kontrahenci_sub.add_parser(
         "zaplata-bez-rachunku-cofnij",
-        help="cofnij ostatnio wpisaną zapłatę gotówką tej faktury; powód zostaje w dzienniku",
+        help="cofnij zapłatę gotówką wskazanego wpisu tej faktury; powód zostaje w dzienniku",
     )
     cofnij_zaplate_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    cofnij_zaplate_parser.add_argument(
+        "--wpis",
+        type=int,
+        required=True,
+        metavar="ID",
+        help="id wpisu zapłaty bez rachunku, który cofasz; musi być ostatnim wpisem tej faktury",
+    )
     cofnij_zaplate_parser.add_argument("--powod", required=True, help="dlaczego cofasz zapłatę (zostaje w dzienniku)")
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
