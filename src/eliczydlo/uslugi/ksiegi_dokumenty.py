@@ -374,25 +374,29 @@ def zadekretuj_fakture_sprzedazy(
         )
         data_sprzedazy = _data(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         data_wystawienia = _data(faktura["data_wystawienia"] or faktura["data_sprzedazy"])
-        wynik = ksiegi_dekretacja.zadekretuj(
-            conn,
-            wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
-            kwoty=KwotyDokumentu(
-                netto=_dec(faktura["netto"]),
-                vat=_dec(faktura["vat"]),
-                brutto=_dec(faktura["brutto"]),
-            ),
-            data_operacji=data_sprzedazy,
-            data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
-            opis=f"Faktura {faktura['numer']}",
-            nip=str(faktura["nabywca_nip"] or ""),
-            nazwa_kontrahenta=(
-                None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
-            ),
-            dokument_id=dokument_id,
-            termin=termin,
-            konta=konta,
-        )
+        # Zastępcza zdejmuje ujęcie odrzuconej i całego łańcucha w tej samej transakcji co swój dekret,
+        # tak jak przy wystawieniu. Bez tego dokończenie i ręczne „Zadekretuj” liczyły sprzedaż dwa razy.
+        with transakcja(conn):
+            _zdejmij_ujecie_zastepowanej(conn, faktura_id)
+            wynik = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+                kwoty=KwotyDokumentu(
+                    netto=_dec(faktura["netto"]),
+                    vat=_dec(faktura["vat"]),
+                    brutto=_dec(faktura["brutto"]),
+                ),
+                data_operacji=data_sprzedazy,
+                data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
+                opis=f"Faktura {faktura['numer']}",
+                nip=str(faktura["nabywca_nip"] or ""),
+                nazwa_kontrahenta=(
+                    None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
+                ),
+                dokument_id=dokument_id,
+                termin=termin,
+                konta=konta,
+            )
     return WynikDekretacjiFaktury(
         faktura_id=faktura_id,
         dokument_id=dokument_id,
@@ -599,6 +603,10 @@ def dokoncz_dekretacje(
                 },
                 encja_id=faktura.faktura_id,
             )
+            if faktura.brak_kpir or faktura.brak_rejestru_vat:
+                # Jak w `uslugi.faktury.dokoncz_ksiegowanie`: zastępcza zdejmuje ujęcie poprzednika,
+                # zanim dostanie własny dekret albo wiersz rejestru. Zdjęcie jest idempotentne.
+                _zdejmij_ujecie_zastepowanej(conn, faktura_id)
             if faktura.brak_kpir:  # w tym torze: brak aktywnego dekretu
                 wynik_dekretacji = zadekretuj_fakture_sprzedazy(
                     cfg,
@@ -1215,6 +1223,20 @@ def _zdejmij_ujecie_jednej(
             opis=f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
         )
     rv_model.wycofaj_sprzedaz(conn, odrzucona_id)
+
+
+def _zdejmij_ujecie_zastepowanej(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Faktura `faktura_id` jest zastępczą: zdejmuje ujęcie faktury, którą zastępuje, i całego jej
+    łańcucha. Najpierw odmowa (zamknięty okres, wysłany JPK, rozliczony rozrachunek), potem storno.
+    Wołane przed dekretem zastępczej, więc jej dekret nie powstaje obok ujęcia poprzednika. Brak
+    wskazania (zwykła faktura) nic nie robi."""
+    wiersz = conn.execute(
+        "SELECT zastepuje_fakture_id, numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz[0] is None:
+        return
+    _sprawdz_zdjecie_ujecia_odrzuconej(conn, int(wiersz[0]))
+    _zdejmij_ujecie_odrzuconej(conn, int(wiersz[0]), numer_zastepczej=str(wiersz[1]))
 
 
 def wystaw_zadekretuj_i_zasil_rejestr(

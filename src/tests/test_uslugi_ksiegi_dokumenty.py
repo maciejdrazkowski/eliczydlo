@@ -1414,6 +1414,71 @@ def test_zastepcza_spolki_zdejmuje_ujecie_calego_lancucha_odrzuconych(
     assert [int(w[0]) for w in wiersze] == [trzecia.wystawienie.faktura_id]
 
 
+def _przerwana_zastepcza_bez_dekretu(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int]:
+    """F1 offline zadekretowana i odrzucona przez dosyłkę: 1000,00 zł w przychodzie 700. F2 zastępuje F1
+    i zostaje bez dekretacji (wysyłka przerwana przed księgowaniem), a rozstrzygnięcie próby daje „doszła”,
+    więc F2 ma status przyjęta. Zwraca (id F1, id F2)."""
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    pierwsza_id = _wystaw_offline_fv(cfg, conn, numer="FV/2027/1").wystawienie.faktura_id
+    _odrzuc_w_bazie(conn, pierwsza_id)
+    druga_id = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2027, nabywca_nip=_NIP_ODBIORCY, tryb="offline", offline_przypadek="niedostepnosc",
+        srodowisko="test", zastepuje_fakture_id=pierwsza_id,
+    ).faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (druga_id,))
+    conn.commit()
+    return pierwsza_id, druga_id
+
+
+def _sprawdz_ujecie_po_zastepczej(conn: sqlite3.Connection, druga_id: int) -> None:
+    """700 = 1000,00 zł (tylko zastępcza), jedno storno dekretu odrzuconej, jeden wiersz rejestru VAT."""
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+    assert conn.execute("SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL").fetchone()[0] == 1
+    wiersze = conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()
+    assert [int(w[0]) for w in wiersze] == [druga_id]
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_dokoncz_dekretacje_spolki_zdejmuje_ujecie_odrzuconej(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dokończenie dekretacji zastępczej w spółce zdejmuje ujęcie odrzuconej, tak jak wystawienie.
+
+    MUTACJA-DOWOD: bez `_zdejmij_ujecie_zastepowanej` w `dokoncz_dekretacje` saldo 700 wyniesie
+    2000,00 zł, a rejestr VAT zostanie z dwoma wierszami."""
+    cfg, conn = spolka
+    _pierwsza_id, druga_id = _przerwana_zastepcza_bez_dekretu(cfg, conn)
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, druga_id, kontekst=kontekst_testowy("dokonczenie FV/2027/2"), termin=_TERMIN,
+    )
+
+    _sprawdz_ujecie_po_zastepczej(conn, druga_id)
+
+
+def test_zadekretuj_spolki_zdejmuje_ujecie_odrzuconej(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Ręczne „Zadekretuj” zastępczej w spółce (`zadekretuj_fakture_sprzedazy`) zdejmuje ujęcie odrzuconej.
+
+    MUTACJA-DOWOD: bez `_zdejmij_ujecie_zastepowanej` w `zadekretuj_fakture_sprzedazy` saldo 700
+    wyniesie 2000,00 zł, a rejestr VAT zostanie z dwoma wierszami."""
+    cfg, conn = spolka
+    _pierwsza_id, druga_id = _przerwana_zastepcza_bez_dekretu(cfg, conn)
+
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy("zadekretuj FV/2027/2"), faktura_id=druga_id, termin=_TERMIN,
+    )
+
+    _sprawdz_ujecie_po_zastepczej(conn, druga_id)
+
+
 def test_zastepcza_spolki_odmawia_przed_numerem_gdy_okres_odrzuconej_zamkniety(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
