@@ -250,7 +250,7 @@ def test_trzy_osoby_sumy_dra_i_rca_jak_policzone_recznie(tmp_path, conn, konteks
 
     # Wydruk kontrolny: bez PESEL-u i bez nazwisk, z sumami.
     wydruk = uslugi_zus.opis_wyniku_platnika(wynik)
-    assert "Do zapłaty (IX.02): 3815.67 zł" in wydruk
+    assert "Do zapłaty z DRA: 3815.67 zł" in wydruk
     assert PESEL_PRACOWNIK not in wydruk and PESEL_ZLECENIUSZ not in wydruk
 
     # Te same dane dają te same bajty.
@@ -513,9 +513,11 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert wynik.skladki_spoleczne == Decimal("3686.69")  # IV.37: 1788,29 + 1898,40
     assert wynik.zdrowotna == Decimal("898.51")  # VI.07: 432,54 + 465,97
     assert wynik.fp_fs_fgsp == Decimal("291.47")  # VII.03: FP+FS 138,47 + 147,00, FGŚ 6,00
-    assert wynik.do_zaplaty == Decimal("4876.67")  # IX.02
+    assert wynik.ix02 == Decimal("4876.67")  # IX.02
     # To samo, co dwie osobne deklaracje policzone ręcznie: właściciel 2359,30 i Anna 2517,37.
-    assert wynik.do_zaplaty == Decimal("2359.30") + Decimal("2517.37")
+    assert wynik.ix02 == Decimal("2359.30") + Decimal("2517.37")
+    # Składka zdrowotna właściciela ma własną pozycję i wpłatę, więc kwota z DRA jest o nią mniejsza.
+    assert wynik.do_zaplaty == wynik.ix02 - Decimal("432.54")
 
     xml = etree.fromstring(wynik.xml)
     # II płatnika to osoba fizyczna: PESEL, nazwisko, imię, data urodzenia; bez nazwy skróconej.
@@ -619,7 +621,8 @@ def _profil_ryczalt(conn: sqlite3.Connection) -> None:
 
 def _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, przychod_listopad: str) -> Konfiguracja:
     """JDG z pracownicą Anną (6000 zł, zatwierdzona lista) i przychodem KPiR za listopad 2026. Dochód właściciela
-    za grudzień to `przychod_listopad` − 0 − 1788,29 (składki społeczne z kartoteki, jak w `_wlasciciel_jdg`)."""
+    za listopad to `przychod_listopad` − 11 × 1788,29: składki społeczne z kartoteki odejmuje się narastająco od
+    stycznia (art. 81 ust. 2c), a miesiące bez przychodu dają dochód 0."""
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
@@ -628,11 +631,11 @@ def _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, przychod_listopad: 
 
 
 def test_iii_e_liniowy_z_ksiegi_dochod_10000_daje_skladke_490(tmp_path, conn, kontekst):
-    # Ręcznie: przychód listopada 11 788,29 zł, koszty 0, składki społeczne właściciela 1 788,29 zł, więc dochód
-    # 10 000,00 zł. Liniowy: 4,9 % × 10 000,00 = 490,00 zł (art. 79a ust. 1 u.ś.o.z.), powyżej minimum 432,54 zł.
+    # Ręcznie: przychód listopada 29 671,19 zł, koszty 0, składki społeczne właściciela 11 × 1 788,29 zł od stycznia,
+    # więc dochód narastający i dochód listopada to 10 000,00 zł. Liniowy: 4,9 % × 10 000,00 = 490,00 zł (art. 79a ust. 1 u.ś.o.z.), powyżej minimum 432,54 zł.
     # III.E p6 = p7 = 10 000,00, p8 = 490,00 = III.C p4. VI.07 = 490,00 + 465,97; IX.02 = 3686,69 + 955,97 + 291,47 = 4934,13 zł.
     _profil_liniowy(conn)
-    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "11788.29")
+    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "29671.19")
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     xml = etree.fromstring(wynik.xml)
@@ -643,14 +646,14 @@ def test_iii_e_liniowy_z_ksiegi_dochod_10000_daje_skladke_490(tmp_path, conn, ko
     assert _pole(wlasciciel, "k:E/k:p7") == "10000.00"
     assert _pole(wlasciciel, "k:E/k:p8") == "490.00"
     assert _pole(wlasciciel, "k:C/k:p4") == "490.00"
-    assert wynik.do_zaplaty == Decimal("4934.13")
+    assert wynik.ix02 == Decimal("4934.13")
 
 
 def test_iii_e_skala_z_ksiegi_dochod_10000_daje_skladke_900(tmp_path, conn, kontekst):
     # Ten sam dochod 10 000,00 zł na skali: 9 % × 10 000,00 = 900,00 zł (art. 79 ust. 1 u.ś.o.z.). III.E p2 dochód,
     # p3 podstawa, p4 składka; VI.07 = 900,00 + 465,97; IX.02 = 3686,69 + 1365,97 + 291,47 = 5344,13 zł.
     _profil_skala(conn)
-    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "11788.29")
+    cfg = _jdg_z_pracownica_i_listopadem(tmp_path, conn, kontekst, "29671.19")
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     xml = etree.fromstring(wynik.xml)
@@ -662,7 +665,7 @@ def test_iii_e_skala_z_ksiegi_dochod_10000_daje_skladke_900(tmp_path, conn, kont
     assert _pole(wlasciciel, "k:E/k:p4") == "900.00"
     assert wlasciciel.xpath("k:E/k:p5", namespaces=NS) == []
     assert _pole(wlasciciel, "k:C/k:p4") == "900.00"
-    assert wynik.do_zaplaty == Decimal("5344.13")
+    assert wynik.ix02 == Decimal("5344.13")
 
 
 def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path, conn, kontekst):
@@ -688,7 +691,7 @@ def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path,
     assert _pole(wlasciciel, "k:C/k:p4") == "498.35"
     for pole in ("p1", "p2", "p3", "p5", "p6", "p7", "p8"):
         assert wlasciciel.xpath(f"k:E/k:{pole}", namespaces=NS) == []
-    assert wynik.do_zaplaty == Decimal("4942.48")
+    assert wynik.ix02 == Decimal("4942.48")
     assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("4942.48")
 
 
@@ -1733,7 +1736,7 @@ def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn
     assert wynik.doplata_roczna == Decimal("0.00")
     assert wynik.zwrot_roczny == Decimal("0.06")
     assert wynik.fp_fs_fgsp == Decimal("153.00")
-    assert wynik.do_zaplaty == Decimal("2949.91")
+    assert wynik.ix02 == Decimal("2949.91")
 
     xml = etree.fromstring(wynik.xml)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "898.51"
@@ -1807,7 +1810,7 @@ def test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika(tmp_path, conn, kontekst
     assert wynik.zdrowotna == Decimal("1677.97")
     assert wynik.doplata_roczna == Decimal("779.46")
     assert wynik.fp_fs_fgsp == Decimal("291.47")
-    assert wynik.do_zaplaty == Decimal("5656.13")
+    assert wynik.ix02 == Decimal("5656.13")
 
     xml = etree.fromstring(wynik.xml)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "1677.97"
@@ -2018,8 +2021,8 @@ def _wlasciciel_mzp(conn: sqlite3.Connection) -> None:
         zakres_skladek=ZAKRES_MZP,
         podstawa_deklarowana=None,
     )
-    # Podstawa Małego ZUS Plus idzie na rok (migracja 0251). Testy liczą składki za 2026 i 2027.
-    for rok in (2026, 2027):
+    # Podstawa Małego ZUS Plus idzie na rok (migracja 0251). Dochód z 2025 pomniejszają składki z tego roku.
+    for rok in (2025, 2026, 2027):
         podatki_ubezpieczenie.zapisz_podstawe_mzp(
             conn, ubezpieczony_id=uid, rok=rok, kwota=Decimal(PODSTAWA_MZP_RCA)
         )
