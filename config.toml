@@ -213,7 +213,7 @@ kwota_przychodu_2024 = ""
 # core.config odmawia zwrócić wartość, dopóki pole jest puste.
 kod_urzedu_skarbowego = ""
 # Środowisko bramki MF, na które idą wysyłki JPK_V7M (`jpk wyslij`) i JPK_V7K (`jpk wyslij-v7k`) bez jawnego
-# --srodowisko: "test" albo "prod". Wysyłka z programu jest tylko dla JDG; spółka składa plik poza programem.
+# --srodowisko: "test" albo "prod". Wysyłka z programu jest tylko dla JDG; spółka dostaje odmowę.
 # Osobno od [ksef]: JPK nie dziedziczy środowiska KSeF. Brak klucza to odmowa programu.
 srodowisko_domyslne = "test"
 
