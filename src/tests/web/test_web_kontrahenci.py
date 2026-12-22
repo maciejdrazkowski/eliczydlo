@@ -503,6 +503,53 @@ def test_zaplata_bez_rachunku_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     ]
 
 
+@DWA_TORY
+def test_zaplata_bez_wyboru_faktury_odmawia_czytelnym_zdaniem_bez_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Pusta opcja „wybierz fakturę” to pomyłka formularza. Odpowiedź mówi, co zrobić, a wiersz nie powstaje."""
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "Wybierz fakturę, za którą zapłacono." in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
+
+
+@DWA_TORY
+def test_po_zaplacie_blok_formularzy_zaplat_podmienia_sie_w_calosci_z_pusta_opcja(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Po zapłacie `#blok-zaplat` wraca w całości przez `hx-swap-oob`, a wybór ma pustą opcję „wybierz fakturę”,
+    więc nie wraca na pierwszą fakturę z listy. Drugie kliknięcie nie zapisze zapłaty innej faktury."""
+    _zasiej(baza_ksiegowa)
+    _zasiej_fakture_ponizej_progu(baza_ksiegowa)
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert 'id="blok-zaplat" hx-swap-oob="true"' in odp.text
+    assert '<option value="">— wybierz fakturę —</option>' in odp.text
+
+
 @pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
 @DWA_TORY
 def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(

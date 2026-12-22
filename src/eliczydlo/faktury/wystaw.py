@@ -657,7 +657,7 @@ def _sprawdz_metode_kasowa_faktury(
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
-        zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+        zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
@@ -673,7 +673,7 @@ def _sprawdz_metode_kasowa_faktury(
     # podaje ją jako funkcję czytaną dopiero tutaj: firma bez metody kasowej nie musi mieć jej w configu.
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(
-            conn, dzien=dzien, od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
+            conn, dni=(dzien, dzien), od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
         )
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad

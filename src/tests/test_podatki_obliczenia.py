@@ -43,10 +43,9 @@ def test_skladka_zdrowotna_dochod_zero_to_minimum():
 
 def test_zaliczka_dochod_zero_narastajaco_to_zero():
     # Ręcznie: podstawa = max(0 - min(432.54, 14100), 0) = 0 -> zaliczka 0.
-    zaliczka = obliczenia.zaliczka_pit_narastajaco(
+    zaliczka = obliczenia.zaliczka_narastajaco_calkowita(
         dochod_narastajaco=Decimal("0"),
         suma_skladki_zdrowotnej_zaplaconej_narastajaco=Decimal("432.54"),
-        zaliczki_zaplacone_wczesniej=Decimal("0"),
         stawka_pit=stawki_2026.PIT_LINIOWY_STAWKA,
         limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
@@ -70,10 +69,9 @@ def test_zaliczka_dochod_niski_pierwszy_miesiac():
     #          podstawa = 5000 - 432.54 = 4567.46
     #          4567.46 * 0.19 = 867.8174 -> zaokrąglenie do pełnych zł
     #          (ROUND_HALF_UP) = 868
-    zaliczka = obliczenia.zaliczka_pit_narastajaco(
+    zaliczka = obliczenia.zaliczka_narastajaco_calkowita(
         dochod_narastajaco=Decimal("5000"),
         suma_skladki_zdrowotnej_zaplaconej_narastajaco=Decimal("432.54"),
-        zaliczki_zaplacone_wczesniej=Decimal("0"),
         stawka_pit=stawki_2026.PIT_LINIOWY_STAWKA,
         limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
@@ -98,15 +96,14 @@ def test_zaliczka_dochod_wysoki_odliczenie_ograniczone_limitem():
     # Ręcznie: odliczenie = min(20000, 14100) = 14100
     #          podstawa = 300000 - 14100 = 285900
     #          285900 * 0.19 = 54321.00 (dokładnie, bez zaokrąglenia)
-    #          zaliczka bieżąca = 54321 - 40000 (wcześniej zapłacone) = 14321
-    zaliczka = obliczenia.zaliczka_pit_narastajaco(
+    # Zaliczka za miesiąc (54321 minus 40000 zapłaconych wcześniej) to odejmowanie w `podatki.deklaracja`.
+    zaliczka = obliczenia.zaliczka_narastajaco_calkowita(
         dochod_narastajaco=Decimal("300000"),
         suma_skladki_zdrowotnej_zaplaconej_narastajaco=Decimal("20000"),
-        zaliczki_zaplacone_wczesniej=Decimal("40000"),
         stawka_pit=stawki_2026.PIT_LINIOWY_STAWKA,
         limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
-    assert zaliczka == Decimal("14321")
+    assert zaliczka == Decimal("54321")
 
 
 def test_odliczenie_skladki_zdrowotnej_ucina_do_limitu():
@@ -126,28 +123,13 @@ def test_odliczenie_skladki_zdrowotnej_ucina_do_limitu():
 def test_zaliczka_zaokraglenie_pol_grosza_w_gore():
     # Ręcznie: podstawa = 50 - 0 = 50; 50 * 0.19 = 9.50 dokładnie ->
     # ROUND_HALF_UP zaokrągla w górę do 10 (nie w dół do 9).
-    zaliczka = obliczenia.zaliczka_pit_narastajaco(
+    zaliczka = obliczenia.zaliczka_narastajaco_calkowita(
         dochod_narastajaco=Decimal("50"),
         suma_skladki_zdrowotnej_zaplaconej_narastajaco=Decimal("0"),
-        zaliczki_zaplacone_wczesniej=Decimal("0"),
         stawka_pit=stawki_2026.PIT_LINIOWY_STAWKA,
         limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
     assert zaliczka == Decimal("10")
-
-
-def test_zaliczka_nigdy_ujemna_gdy_nadplacone_wczesniej():
-    # Ręcznie: zaliczka_narastajaco = round(4567.46 * 0.19) = 868;
-    # jeśli wcześniej zapłacono już więcej (np. 2000), bieżąca zaliczka
-    # nie może wyjść na minus -> 0, nie -1132.
-    zaliczka = obliczenia.zaliczka_pit_narastajaco(
-        dochod_narastajaco=Decimal("5000"),
-        suma_skladki_zdrowotnej_zaplaconej_narastajaco=Decimal("432.54"),
-        zaliczki_zaplacone_wczesniej=Decimal("2000"),
-        stawka_pit=stawki_2026.PIT_LINIOWY_STAWKA,
-        limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
-    )
-    assert zaliczka == Decimal("0")
 
 
 def test_dochod_uwzglednia_skladki_spoleczne_zero_z_dzialalnosci():
@@ -178,10 +160,9 @@ def test_zaliczka_zaokraglenie_polowy_zlotego_z_parzystej_podstawy_rozroznia_try
     (`podstawa_zaliczki` -> `odliczenie_skladki_zdrowotnej` ->
     `quantize`), nie podany jako gotowy `Decimal` na wejściu do
     zaokrąglenia."""
-    zaliczka = obliczenia.zaliczka_pit_narastajaco(
+    zaliczka = obliczenia.zaliczka_narastajaco_calkowita(
         dochod_narastajaco=Decimal("150"),
         suma_skladki_zdrowotnej_zaplaconej_narastajaco=Decimal("0"),
-        zaliczki_zaplacone_wczesniej=Decimal("0"),
         stawka_pit=stawki_2026.PIT_LINIOWY_STAWKA,
         limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )

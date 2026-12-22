@@ -132,6 +132,11 @@ def _kontekst_listy(kon: KontekstEkranu) -> dict[str, Any]:
         **_listy_zaplat(kon, kon.teraz.date()),
         "csrf": kon.csrf,
         "token_cofnij_zaplate": operacje.nowy_token(),
+        # Formularze zapłat są w `#blok-zaplat`, który odpowiedź podmienia w całości, więc dostają świeże tokeny.
+        "token_zaw_nr": operacje.nowy_token(),
+        "token_zaplata": operacje.nowy_token(),
+        "token_identyfikator": operacje.nowy_token(),
+        "fraza_identyfikator": fraza_wysylki(srodowisko_ksef(kon.sesja, kon.cfg), kon.cfg.firma_nip),
         "odswiez_listy": True,
     }
 
@@ -446,6 +451,9 @@ def zapisz_zaplate_bez_rachunku(
     kwota_zl: str = Form("", alias="kwota"),
 ) -> Response:
     token = sprawdz_token(token_operacji)
+    # Pusty wybór to pomyłka formularza (opcja „wybierz fakturę”), więc zdanie dla człowieka, a nie błąd liczby.
+    if not faktura_zakupu_id.strip():
+        return fragment_zadania(request, None, blad="Wybierz fakturę, za którą zapłacono.", status=400)
     faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
     dzien = data_iso(data_zaplaty, "data zapłaty")
     with otworz(request, EKRAN) as kon:

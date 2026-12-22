@@ -14,6 +14,8 @@ from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
+    QMessageBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -40,6 +42,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.nabycie import WynikNabycia
 from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
@@ -53,9 +56,12 @@ _POL_DOWOD = "vat_ue_dowod"
 _POL_STAWKA = "vat_ue_stawka_krajowa"
 _POL_POZYCJE = "vat_ue_pozycje_wywozu"
 _POL_ODLICZENIE = "vat_ue_odliczenie_nabycia"
+_POL_KOREKTA_NABYCIA = "vat_ue_korekta_nabycia"
 _POL_WYCOFANIE_NABYCIA = "vat_ue_wycofanie_nabycia"
 _POL_WYCOFANIE_DOWODU = "vat_ue_wycofanie_dowodu"
 _POL_USUN_NABYCIE = "vat_ue_usun_nabycie"
+_POL_OPIS_NABYCIA = "vat_ue_opis_nabycia"
+_POL_OPIS_DOWODU = "vat_ue_opis_dowodu"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
@@ -86,6 +92,11 @@ class _Formularz:
     rodzaj: QComboBox
     odliczenie: QComboBox
     srodek: QComboBox
+    #: Przy korekcie nabycia: czy przyczyna istniała od wystawienia (okres korekty zależy od tego).
+    #: Pole powstaje w każdym formularzu; czyta je tylko korekta.
+    przyczyna: QComboBox
+    #: Potwierdzenie korekty JPK dla okresu, który ma złożony JPK (wpis z niego odmawia bez tego).
+    potwierdzenie: QCheckBox
     #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
     proporcja_szacunkowa: QLineEdit | None = None
 
@@ -103,6 +114,8 @@ def _formularz(
     rodzaj: bool = False,
     odliczenie: bool = False,
     srodek: bool = False,
+    przyczyna: bool = False,
+    potwierdzenie_jpk: bool = False,
 ) -> _Formularz:
     """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
@@ -146,7 +159,20 @@ def _formularz(
     wybor_srodka.addItem("nie: K_42/K_43", "nie")
     if srodek:
         uklad.addRow(QLabel("Środek trwały"), wybor_srodka)
+    # Przy korekcie nabycia odpowiedź decyduje o okresie, więc bez domyślnego wyboru.
+    wybor_przyczyny = QComboBox()
+    wybor_przyczyny.addItem("wybierz", None)
+    wybor_przyczyny.addItem("tak: przyczyna istniała od wystawienia nabycia (okres nabycia)", "tak")
+    wybor_przyczyny.addItem("nie: przyczyna powstała później (podaj jej datę)", "nie")
+    if przyczyna:
+        uklad.addRow(QLabel("Przyczyna obniżenia od wystawienia"), wybor_przyczyny)
+    # Wpis do okresu ze złożonym JPK przechodzi tylko po tym potwierdzeniu (odmowa z kodem bez niego).
+    potwierdzenie = QCheckBox("Za okres złożono JPK: potwierdzam korektę ewidencji poza programem (art. 109 ust. 3e)")
+    if potwierdzenie_jpk:
+        uklad.addRow(potwierdzenie)
     return _Formularz(
+        potwierdzenie=potwierdzenie,
+        przyczyna=wybor_przyczyny,
         srodek=wybor_srodka,
         widget=widget,
         uklad=uklad,
@@ -248,6 +274,7 @@ class EkranVatUe(QWidget):
             stawka=True,
             odliczenie=True,
             srodek=True,
+            potwierdzenie_jpk=True,
         )
         self._przycisk_wnt = QPushButton("Zapisz WNT")
         self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
@@ -265,6 +292,7 @@ class EkranVatUe(QWidget):
             stawka=True,
             odliczenie=True,
             srodek=True,
+            potwierdzenie_jpk=True,
         )
         self._przycisk_import = QPushButton("Zapisz import")
         self._przycisk_import.clicked.connect(self.zapisz_import)
@@ -293,6 +321,10 @@ class EkranVatUe(QWidget):
             ),
             stawka=True,
         )
+        # Pusty wybór odmawia zapisu w `nabycie.zapisz_stawke_krajowa`: program nie zgaduje, czy cena jest netto.
+        self._cena_stawki = QComboBox()
+        self._cena_stawki.addItems(["", "netto", "brutto"])
+        self._stawka_krajowa.uklad.addRow("Cena pozycji", self._cena_stawki)
         self._przycisk_stawka = QPushButton("Zapisz stawkę")
         self._przycisk_stawka.clicked.connect(self.zapisz_stawke_krajowa)
         self._stawka_krajowa.uklad.addRow(self._przycisk_stawka)
@@ -308,6 +340,23 @@ class EkranVatUe(QWidget):
         self._odliczenie_nabycia.uklad.addRow(self._przycisk_odliczenie)
         self._karta_odliczenie = Karta("Prawo do odliczenia nabycia zapisanego bez niego")
         self._karta_odliczenie.dodaj(self._odliczenie_nabycia.widget)
+
+        self._korekta_nabycia = _formularz(
+            (
+                ("Id nabycia pierwotnego", "nabycie"),
+                ("Numer noty korygującej", "dowod"),
+                ("Data noty (RRRR-MM-DD)", "data"),
+                ("Kwota zmniejszenia netto w walucie", "kwota"),
+                ("Data przyczyny (RRRR-MM-DD, przy „nie”)", "data_przyczyny"),
+            ),
+            przyczyna=True,
+            potwierdzenie_jpk=True,
+        )
+        self._przycisk_korekta = QPushButton("Zapisz korektę nabycia")
+        self._przycisk_korekta.clicked.connect(self.zapisz_korekte_nabycia)
+        self._korekta_nabycia.uklad.addRow(self._przycisk_korekta)
+        self._karta_korekta = Karta("Korekta nabycia z UE (zmniejszenie podstawy w okresie przyczyny)")
+        self._karta_korekta.dodaj(self._korekta_nabycia.widget)
 
         self._wycofanie_nabycia = _formularz((
             ("Id nabycia z komunikatu", "nabycie"),
@@ -331,7 +380,7 @@ class EkranVatUe(QWidget):
         self._przycisk_usun_nabycie = QPushButton("Usuń nabycie")
         self._przycisk_usun_nabycie.clicked.connect(self.usun_nabycie)
         self._usun_nabycie.uklad.addRow(self._przycisk_usun_nabycie)
-        self._karta_usun_nabycie = Karta("Usunięcie nabycia zapisanego z błędnym numerem dostawcy")
+        self._karta_usun_nabycie = Karta("Usuń nabycie z UE (okres bez złożonego VAT-UE i JPK)")
         self._karta_usun_nabycie.dodaj(self._usun_nabycie.widget)
 
         # --- wynik ---
@@ -362,11 +411,15 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_dowod)
         uklad.addWidget(self._karta_stawka)
         uklad.addWidget(self._karta_odliczenie)
+        uklad.addWidget(self._karta_korekta)
         uklad.addWidget(self._karta_wycofanie)
         uklad.addWidget(self._karta_usun_nabycie)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
+        # Id i uzasadnienie zapamiętane przed pytaniem: kasuje się dokładnie ten rekord, który opisano.
+        self._oczekujace_id: int | None = None
+        self._oczekujace_uzasadnienie = ""
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -380,9 +433,12 @@ class EkranVatUe(QWidget):
             _POL_STAWKA,
             _POL_POZYCJE,
             _POL_ODLICZENIE,
+            _POL_KOREKTA_NABYCIA,
             _POL_WYCOFANIE_NABYCIA,
             _POL_WYCOFANIE_DOWODU,
             _POL_USUN_NABYCIE,
+            _POL_OPIS_NABYCIA,
+            _POL_OPIS_DOWODU,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -437,6 +493,7 @@ class EkranVatUe(QWidget):
             self._wnt.odliczenie.currentData(),
             proporcja_szacunkowa=self._wnt.tekst_proporcji(),
             srodek_trwaly=self._wnt.srodek.currentData(),
+            potwierdzono_korekte_jpk=self._wnt.potwierdzenie.isChecked(),
             opis="Nabycie WNT",
         )
 
@@ -455,6 +512,7 @@ class EkranVatUe(QWidget):
             self._import.odliczenie.currentData(),
             proporcja_szacunkowa=self._import.tekst_proporcji(),
             srodek_trwaly=self._import.srodek.currentData(),
+            potwierdzono_korekte_jpk=self._import.potwierdzenie.isChecked(),
             opis="Import towarów",
         )
 
@@ -491,6 +549,7 @@ class EkranVatUe(QWidget):
             int(tekst),
             None if stawki_pozycji else self._stawka_krajowa.stawka.currentText(),
             stawki_pozycji=stawki_pozycji or None,
+            cena=self._cena_stawki.currentText() or None,
             opis="Stawka krajowa",
         )
 
@@ -524,15 +583,17 @@ class EkranVatUe(QWidget):
             self._odswiez_stan()
         elif id_polecenia == _POL_WNT:
             w = cast(WynikNabycia, wynik)
+            self._wnt.potwierdzenie.setChecked(False)
             self._wynik.setPlainText(
                 f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}. Id nabycia: {w.id}."
+                f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_IMPORT:
             w = cast(WynikNabycia, wynik)
+            self._import.potwierdzenie.setChecked(False)
             self._wynik.setPlainText(
                 f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
-                f"{w.opis_odliczenia}. Id nabycia: {w.id}."
+                f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_DOWOD:
             self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")
@@ -541,25 +602,30 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_POZYCJE:
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
-            self._wynik.setPlainText("Prawo do odliczenia zapisane.")
+            self._wynik.setPlainText(f"Prawo do odliczenia zapisane.{cast(str, wynik)}")
+        elif id_polecenia == _POL_KOREKTA_NABYCIA:
+            w = cast(WynikNabycia, wynik)
+            self._korekta_nabycia.potwierdzenie.setChecked(False)
+            self._wynik.setPlainText(
+                f"Korekta zapisana w okresie {w.okres}: netto {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
+                f"{w.opis_odliczenia}.{w.uwaga_jpk}"
+            )
         elif id_polecenia in (_POL_WYCOFANIE_NABYCIA, _POL_WYCOFANIE_DOWODU):
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_USUN_NABYCIE:
             self._wynik.setPlainText(f"Nabycie usunięte z okresu {wynik}. Wygeneruj VAT-UE za ten okres ponownie.")
-
-    def usun_nabycie(self) -> None:
-        tekst = self._usun_nabycie.pola["nabycie"].text().strip()
-        if not tekst.isdigit():
-            self._wynik.setPlainText("Podaj id nabycia (liczbę) z komunikatu odmowy VAT-UE przed usunięciem.")
-            return
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_USUN_NABYCIE,
-            polecenia.usun_nabycie_ue,
-            int(tekst),
-            opis="Usunięcie nabycia WNT z błędnym numerem dostawcy",
-        )
+        elif id_polecenia == _POL_OPIS_NABYCIA:
+            self._potwierdz(
+                f"Usunąć nabycie id={self._oczekujace_id}? Zapis idzie do dziennika, a VAT-UE za okres trzeba "
+                f"wygenerować ponownie: {cast(str, wynik)}.",
+                _POL_USUN_NABYCIE,
+            )
+        elif id_polecenia == _POL_OPIS_DOWODU:
+            self._potwierdz(
+                f"Wycofać dowód wywozu faktury id={self._oczekujace_id}? Dostawa wróci do stanu bez dowodu: "
+                f"{cast(str, wynik)}.",
+                _POL_WYCOFANIE_DOWODU,
+            )
 
     def ustaw_odliczenie(self) -> None:
         tekst = self._odliczenie_nabycia.pola["nabycie"].text().strip()
@@ -594,20 +660,57 @@ class EkranVatUe(QWidget):
             opis="Wycofanie nabycia",
         )
 
+    def zapisz_korekte_nabycia(self) -> None:
+        f = self._korekta_nabycia.pola
+        tekst = f["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia pierwotnego (liczbę) przed zapisem korekty.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOREKTA_NABYCIA,
+            polecenia.zapisz_korekte_nabycia_ue,
+            int(tekst),
+            f["dowod"].text().strip(),
+            f["data"].text().strip(),
+            f["kwota"].text().strip(),
+            przyczyna_od_wystawienia=self._korekta_nabycia.przyczyna.currentData(),
+            data_przyczyny=f["data_przyczyny"].text().strip() or None,
+            potwierdzono_korekte_jpk=self._korekta_nabycia.potwierdzenie.isChecked(),
+            opis="Korekta nabycia z UE",
+        )
+
+    def usun_nabycie(self) -> None:
+        tekst = self._usun_nabycie.pola["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia (liczbę), które chcesz usunąć.")
+            return
+        self._oczekujace_id = int(tekst)
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OPIS_NABYCIA,
+            polecenia.opis_nabycia_do_potwierdzenia_ue,
+            self._oczekujace_id,
+            opis="Opis nabycia przed usunięciem",
+        )
+
     def wycofaj_dowod(self) -> None:
         f = self._wycofanie_dowodu.pola
         tekst = f["faktura"].text().strip()
         if not tekst.isdigit():
             self._wynik.setPlainText("Podaj id faktury sprzedaży (liczbę) przed wycofaniem dowodu wywozu.")
             return
+        self._oczekujace_id = int(tekst)
+        self._oczekujace_uzasadnienie = f["uzasadnienie"].text().strip()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_WYCOFANIE_DOWODU,
-            polecenia.wycofaj_dowod_ue,
-            int(tekst),
-            f["uzasadnienie"].text().strip(),
-            opis="Wycofanie dowodu wywozu",
+            _POL_OPIS_DOWODU,
+            polecenia.opis_dowodu_do_potwierdzenia_ue,
+            self._oczekujace_id,
+            opis="Opis dowodu przed wycofaniem",
         )
 
     def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:
@@ -626,13 +729,56 @@ class EkranVatUe(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        self._oczekujace_id = None
         self._ustaw_zajety(False)
         self._wynik.setPlainText(str(wyjatek))
         pokaz_blad_domenowy(self, wyjatek)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._oczekujace_id = None
         self._tabela.setRowCount(0)
         self._wynik.setPlainText("")
+
+    def _potwierdz(self, pytanie: str, id_zapisu: object) -> None:
+        odpowiedz = QMessageBox.question(
+            self,
+            "Potwierdzenie",
+            pytanie,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            self._oczekujace_id = None
+            self._ustaw_zajety(False)
+            self._wynik.setPlainText("Nic nie zmieniono.")
+            return
+        id_rekordu = self._oczekujace_id
+        uzasadnienie = self._oczekujace_uzasadnienie
+        self._oczekujace_id = None
+        if id_rekordu is None:
+            self._ustaw_zajety(False)
+            self._wynik.setPlainText("Nic nie zmieniono: wybór zmienił się w trakcie pytania.")
+            return
+        self._ustaw_zajety(True)
+        # Każda droga zleca polecenie z `potwierdzone_w_dialogu` w tym samym wywołaniu `wyslij`, bo tylko
+        # wtedy wątek zdalny dostaje potwierdzenie (bez niego odmawia przed połączeniem).
+        if id_zapisu == _POL_WYCOFANIE_DOWODU:
+            self._kontekst.wyslij(
+                self._watek,
+                id_zapisu,
+                potwierdzone_w_dialogu(self._watek, polecenia.wycofaj_dowod_ue),
+                id_rekordu,
+                uzasadnienie,
+                opis="Wycofanie dowodu wywozu",
+            )
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            id_zapisu,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_nabycie_ue),
+            id_rekordu,
+            opis="Usunięcie nabycia z UE",
+        )
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_stan.setEnabled(not zajety)
@@ -644,6 +790,7 @@ class EkranVatUe(QWidget):
         self._przycisk_stawka.setEnabled(not zajety)
         self._przycisk_pozycje.setEnabled(not zajety)
         self._przycisk_odliczenie.setEnabled(not zajety)
+        self._przycisk_korekta.setEnabled(not zajety)
         self._przycisk_usun_nabycie.setEnabled(not zajety)
         # Wycofania wpisu z ostrzeżeniem o korekcie: drugie kliknięcie w trakcie pracy kończyłoby się odmową,
         # która zastąpiłaby ostrzeżenie o korekcie.

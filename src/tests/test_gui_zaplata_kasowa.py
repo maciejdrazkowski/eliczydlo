@@ -484,3 +484,80 @@ def test_zaplata_kasowa_zakupu_anulowana_nie_zapisuje_niczego(
     assert _wiersze(podmiot.sciezka, "SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup") == [(0,)]
     assert ekran._zajety is False
     assert list(zapadka_okien_bledu) == []
+
+
+# --- Podział zbiorczej korekty zakupu (art. 86 ust. 19a) ----------------------------------------
+
+
+def _atrapa_podzialu(monkeypatch, tekst: str | None) -> list[str]:
+    """Atrapa `QInputDialog.getText`: zwraca `(tekst, True)` jak zatwierdzony dialog albo `(\"\", False)` przy anulowaniu.
+    Zapamiętuje etykietę, żeby test widział, że okno pyta o części w formacie ID=KWOTA."""
+    pytania: list[str] = []
+
+    def _getText(_okno, _tytul, etykieta, *args, **kwargs):
+        pytania.append(etykieta)
+        return (tekst, True) if tekst is not None else ("", False)
+
+    monkeypatch.setattr(ekran_zakup.QInputDialog, "getText", _getText)
+    return pytania
+
+
+def test_przycisk_podzialu_korekty_wylaczony_bez_zaznaczenia(qtbot, podmiot, watek_podmiotu, pomost_zadan):
+    ekran = _ekran_zakupu(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+
+    assert ekran._przycisk_podzial_korekty.isEnabled() is False
+
+    _zaznacz(ekran, podmiot.zakup_kasowy)
+    assert ekran._przycisk_podzial_korekty.isEnabled() is True
+
+
+def test_podzial_korekty_zapisuje_czesci_przez_ta_sama_funkcje_co_cli(
+    qtbot, podmiot, watek_podmiotu, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Zatwierdzony dialog niesie części `ID=KWOTA`; okno woła `polecenia.podziel_korekte_zakupu_kasowo` z `korekta_id`
+    i `czesci`. Walidacja (suma, brutto faktur, czy to korekta) jest w usłudze, więc ten test sprawdza przekazanie,
+    a odmowę usługi (zakup nie jest korektą) sprawdza osobno."""
+    pytania = _atrapa_podzialu(monkeypatch, f"{podmiot.zakup_kasowy}=6150,00")
+    adapter = _szpieg(monkeypatch, "podziel_korekte_zakupu_kasowo")
+    ekran = _ekran_zakupu(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+    _zaznacz(ekran, podmiot.zakup_kasowy)
+
+    ekran._przycisk_podzial_korekty.click()
+    qtbot.waitUntil(lambda: len(adapter) == 1 or len(zapadka_okien_bledu) == 1, timeout=10000)
+
+    assert len(pytania) == 1
+    assert "ID=KWOTA" in pytania[0]
+    assert len(adapter) == 1
+    assert adapter[0]["korekta_id"] == podmiot.zakup_kasowy
+    assert adapter[0]["czesci"] == f"{podmiot.zakup_kasowy}=6150,00"
+
+
+def test_podzial_korekty_anulowany_nie_wola_adaptera(qtbot, podmiot, watek_podmiotu, pomost_zadan, monkeypatch, zapadka_okien_bledu):
+    _atrapa_podzialu(monkeypatch, None)
+    adapter = _szpieg(monkeypatch, "podziel_korekte_zakupu_kasowo")
+    ekran = _ekran_zakupu(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+    _zaznacz(ekran, podmiot.zakup_kasowy)
+
+    ekran._przycisk_podzial_korekty.click()
+
+    assert adapter == []
+    assert ekran._zajety is False
+    assert list(zapadka_okien_bledu) == []
+
+
+def test_podzial_zwyklej_faktury_zakupu_jest_odmowa_i_odblokowuje_ekran(
+    qtbot, podmiot, watek_podmiotu, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Zakup, który nie jest zbiorczą korektą, nie ma czego dzielić: usługa odmawia, a ekran wraca do stanu gotowego."""
+    _atrapa_podzialu(monkeypatch, f"{podmiot.zakup_zwykly}=115,00")
+    adapter = _szpieg(monkeypatch, "podziel_korekte_zakupu_kasowo")
+    ekran = _ekran_zakupu(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+    _zaznacz(ekran, podmiot.zakup_zwykly)
+
+    ekran._przycisk_podzial_korekty.click()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=10000)
+
+    assert len(adapter) == 1
+    assert "nie ma czego dzielić" in zapadka_okien_bledu[0].tekst
+    assert ekran._zajety is False
+    assert ekran._przycisk_podzial_korekty.isEnabled() is True
