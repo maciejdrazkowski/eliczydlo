@@ -443,6 +443,20 @@ def nierozstrzygnieta_proba(
 # wpłaty — identycznie jak wszystkie sąsiednie pola, bez wyjątku dla VAT-u.
 
 
+def otwarte_proby_wysylki(
+    conn: sqlite3.Connection, okres: str, srodowisko: str
+) -> tuple[str, ...]:
+    """Rodzaje JPK (`JPK_V7M`, `JPK_V7K`), których próba wysyłki za `okres` na bramkę `srodowisko`
+    nie ma wyniku. Pusta krotka znaczy, że nic nie wisi. Okno czyta to przy pokazaniu okresu i po błędzie
+    wysyłki: próba zostaje otwarta, gdy awaria nastąpiła po wysłaniu żądania, a sam wyjątek tego nie mówi."""
+    rodzaje: list[str] = []
+    if nierozstrzygnieta_proba(conn, okres, srodowisko) is not None:
+        rodzaje.append("JPK_V7M")
+    if nierozstrzygnieta_proba(conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k") is not None:
+        rodzaje.append("JPK_V7K")
+    return tuple(rodzaje)
+
+
 @dataclass(frozen=True)
 class WynikWysylkiIZapisu:
     okres: str
@@ -698,8 +712,9 @@ def wyslij_v7m_i_zapisz(
 
     Układ jest więc trzyczęściowy:
 
-    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowa nieznanego
-       środowiska, sprawdzenie nierozstrzygniętej próby i zapis wiersza
+    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowy przed sesją (środowisko,
+       kwota przychodu i dane autoryzujące bramki, `jpk_bramka.sprawdz_przed_sesja`),
+       sprawdzenie nierozstrzygniętej próby i zapis wiersza
        `proba_wysylki_jpk` (migracja 0015). Zatwierdzony ZANIM cokolwiek
        poleci do urzędu, więc proces zabity w locie zostawia wiersz bez
        `zakonczono_ts` — czyli jawne „wyszliśmy i nie wiemy".
@@ -802,6 +817,16 @@ def wyslij_v7m_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
+            # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
+            # uzupełnieniu configu nie może zostać ślad blokujący kolejne podejście.
+            jpk_bramka.sprawdz_przed_sesja(
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
+            )
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
                 "VALUES (?, ?, ?)",
@@ -964,6 +989,14 @@ def wyslij_v7k_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
+            jpk_bramka.sprawdz_przed_sesja(
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
+            )
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
                 "VALUES (?, ?, ?)",
@@ -1260,7 +1293,13 @@ def generuj_st(
     CLI (`jpk st --rok`) nie woła `jpk.st.generuj` bezpośrednio: plik
     wygenerowany z terminala nie zostawiłby żadnego wpisu w dzienniku."""
     with operacja(conn, kontekst):
-        wynik = jpk_st.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        wynik = jpk_st.generuj(
+            conn,
+            cfg,
+            rok,
+            data_wytworzenia=data_wytworzenia,
+            nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
+        )
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_st",

@@ -4,8 +4,8 @@ Pokazuje podmiot bieżącej sesji (opis bazy z `polecenia.pobierz_opis_srodowisk
 i podmioty, na które wolno przełączyć sesję (`polecenia.pobierz_podmioty_rejestru`:
 config procesu strony i rejestr `ELICZYDLO_REJESTR`).
 
-Przełączenie zmienia WYŁĄCZNIE `entity_id` tej jednej sesji w bazie kont
-(`magazyn.zmien_podmiot_sesji`). Wybrany `entity_id` musi być jednym z
+Przełączenie zmienia WYŁĄCZNIE `entity_id` i token CSRF tej jednej sesji w bazie kont
+(`magazyn.zmien_podmiot_sesji`); stare formularze, otwarte przed przełączeniem, dostają 403. Wybrany `entity_id` musi być jednym z
 podmiotów z listy i dać się wczytać (`cfg_podmiotu`: config z rejestru o tym
 samym NIP-ie) — nic z formularza nie trafia do ścieżki ani do configu.
 Każde żądanie otwiera bazę podmiotu SESJI, więc po przełączeniu strona widzi
@@ -21,6 +21,7 @@ from fastapi.responses import RedirectResponse, Response
 from eliczydlo.klienci import polecenia
 from eliczydlo.konta import magazyn
 from eliczydlo.web import ekrany_gui
+from eliczydlo.web.auth import sesje
 from eliczydlo.web.ekrany import Ekran, dostepny, otworz, strona_ekranu
 from eliczydlo.web.zaleznosci import baza_kont, cfg_podmiotu
 
@@ -58,6 +59,6 @@ def przelacz(request: Request, entity_id: str = Form("")) -> Response:
             raise HTTPException(status_code=400, detail="Tego podmiotu nie ma na liście podmiotów strony.")
         cfg_podmiotu(kon.ust, entity_id)
         with baza_kont(kon.ust) as web:
-            if not magazyn.zmien_podmiot_sesji(web, kon.sesja.skrot_tokenu, entity_id):
+            if not magazyn.zmien_podmiot_sesji(web, kon.sesja.skrot_tokenu, entity_id, sesje.nowy_csrf()):
                 raise HTTPException(status_code=409, detail="Sesja już nie istnieje — zaloguj się ponownie.")
     return RedirectResponse(EKRAN.sciezka, status_code=303)

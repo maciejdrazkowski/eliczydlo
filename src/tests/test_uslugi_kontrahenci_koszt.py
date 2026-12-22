@@ -139,6 +139,23 @@ def test_faktura_2027_zaplata_spoza_wykazu_nie_wyklucza_kosztu(conn):
     assert len(wynik.ostrzezenia) == 1
 
 
+def test_zaplata_mpp_z_wyciagu_nie_wyklucza_kosztu(conn):
+    """Faktura 15.12.2026 na 18 000 zł, przelew 15.12.2026 na rachunek spoza wykazu. Bez znacznika MPP
+    wyklucza 18 000 zł w 12.2026. Pozycja wyciągu oznaczona jako MPP (kolumna `zaplata_mpp`) nie wyklucza."""
+    faktura_id = _zasiej_fakture(conn, "18000.00", "2026-12-15", "FZ/6")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "18000.00", "2026-12-15", _RACHUNEK_SPOZA, "h6")
+
+    bez_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    assert bez_mpp.wylaczenia == ((2026, 12, Decimal("18000.00")),)
+
+    conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = 1 WHERE faktura_zakupu_id = ?", (faktura_id,))
+    conn.commit()
+
+    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    assert z_mpp.wylaczenia == ()
+
+
 def test_gotowka_zapisana_w_bazie_wyklucza_koszt(conn):
     """Gotówka 20 000 zł w 03.2027 za fakturę z 20.02.2027 (zapis
     `zaplata_bez_rachunku`, bo płatność nie przechodzi przez wyciąg):

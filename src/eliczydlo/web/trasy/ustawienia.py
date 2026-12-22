@@ -160,6 +160,7 @@ def zmien_srodowisko(
         request,
         EKRAN,
         operacja="ksef_srodowisko_zmien",
+        odmowa_zwalnia_token=True,
         tytul="Środowisko KSeF",
         token=token_operacji,
         wykonaj=wykonaj,

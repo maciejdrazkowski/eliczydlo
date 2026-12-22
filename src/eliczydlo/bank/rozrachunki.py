@@ -72,7 +72,7 @@ class RaportRozrachunkow:
     wplaty_bez_faktury: tuple[WplataBezFaktury, ...]
 
 
-def _reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
+def reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
     """Kwota, której na fakturę jeszcze nie wpłacono, albo `None`, gdy jest opłacona. Należność to brutto
     faktury z jej korektami bez własnej płatności, bo jedna wpłata zamyka je razem. Wpłata na rachunek w innej
     walucie niż faktura ją zamyka: ile waluty pokryła, zapisano przy różnicy kursowej, a nie tutaj."""
@@ -95,6 +95,23 @@ def _reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decima
     return reszta if (reszta > 0) == (brutto > 0) and reszta != 0 else None
 
 
+def _zlozona_w_fakturze_podstawowej(conn: sqlite3.Connection, faktura: sqlite3.Row) -> bool:
+    """Korekta bez własnej wpłaty, której faktura podstawowa ma wpłatę. Jej kwota jest już w należności
+    podstawowej (`_reszta_do_zaplaty`), więc nie listuje się jej drugi raz. Korekta bez wpłaty przy
+    podstawowej bez wpłat zostaje osobną pozycją (`test_korekta_jest_osobna_pozycja_rozrachunkow`)."""
+    if faktura["koryguje_fakture_id"] is None:
+        return False
+    if conn.execute("SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? LIMIT 1", (faktura["id"],)).fetchone():
+        return False
+    return (
+        conn.execute(
+            "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? LIMIT 1",
+            (faktura["koryguje_fakture_id"],),
+        ).fetchone()
+        is not None
+    )
+
+
 def zbuduj_raport(
     conn: sqlite3.Connection,
     dzien_kontrolny: date,
@@ -104,14 +121,16 @@ def zbuduj_raport(
     conn.row_factory = sqlite3.Row
 
     faktury = conn.execute(
-        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia "
+        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia, koryguje_fakture_id "
         "FROM faktura_sprzedazy "
         "WHERE status IN ('przyjeta', 'wyslana', 'offline') ORDER BY data_wystawienia, numer"
     ).fetchall()
 
     nieoplacone: list[FakturaNieoplacona] = []
     for f in faktury:
-        reszta = _reszta_do_zaplaty(conn, f)
+        if _zlozona_w_fakturze_podstawowej(conn, f):
+            continue
+        reszta = reszta_do_zaplaty(conn, f)
         if reszta is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])

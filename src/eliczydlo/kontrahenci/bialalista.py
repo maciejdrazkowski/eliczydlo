@@ -288,8 +288,8 @@ class Platnosc:
     dostawca_czynny: bool | None = None
     #: `True`: zapłata przelewem z mechanizmem podzielonej płatności (art. 108a). Ustawa wtedy nie stosuje
     #: przepisów o rachunku spoza wykazu: nie wyłącza kosztu i nie rodzi ostrzeżenia (art. 22p ust. 4 pkt 3
-    #: PIT, art. 117ba § 3 pkt 4 OP).
-    mpp: bool = False
+    #: PIT, art. 117ba § 3 pkt 4 OP). Brak znacznika w wyciągu to `False`.
+    zaplata_mpp: bool = False
     #: `True`: zawiadomienie ZAW-NR na ten rachunek złożono w terminie przy PIERWSZEJ zapłacie na ten rachunek,
     #: więc obejmuje też tę zapłatę (art. 117ba § 3 pkt 2 OP, art. 22p ust. 4 pkt 1 PIT). Liczy to wołający,
     #: bo pierwsza zapłata może leżeć poza tą fakturą.
@@ -329,8 +329,9 @@ def komunikat_kosztu(
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
     Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
-    rachunku spoza wykazu z płatnością MPP (`Platnosc.mpp`): ustawa tych przepisów wtedy nie stosuje.
-    Sam warunek MPP jako odrębny koszt (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026) nie jest tu oceniany."""
+    rachunku spoza wykazu z płatnością MPP (`Platnosc.zaplata_mpp`): ustawa tych przepisów wtedy nie stosuje
+    (art. 22p ust. 4 pkt 3 PIT). Sam warunek MPP jako odrębny koszt (art. 22p ust. 1 pkt 3 w brzmieniu
+    do 31.12.2026) nie jest tu oceniany; to osobna kontrola przelewu."""
     prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
     if brutto <= prog:
         return KomunikatKosztu(
@@ -363,7 +364,7 @@ def komunikat_kosztu(
         zaw_nr_w_terminie = p.objety_zawiadomieniem_pierwszej_zaplaty or (
             p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
         )
-        if p.w_wykazie or p.mpp:
+        if p.w_wykazie or p.zaplata_mpp:
             continue
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota

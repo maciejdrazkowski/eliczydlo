@@ -38,6 +38,10 @@ def nowy_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def nowy_csrf() -> str:
+    return secrets.token_urlsafe(32)
+
+
 def skrot_tokenu(klucz_sesji: bytes, token: str) -> str:
     return hmac.new(klucz_sesji, b"sesja:" + token.encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -94,7 +98,7 @@ def zaloz(
     wygasa: datetime,
 ) -> NowaSesja:
     token = nowy_token()
-    csrf = secrets.token_urlsafe(32)
+    csrf = nowy_csrf()
     magazyn.zapisz_sesje(
         conn,
         skrot_tokenu=skrot_tokenu(klucz_sesji, token),

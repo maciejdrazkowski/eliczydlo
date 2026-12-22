@@ -436,7 +436,11 @@ def eksport_rejestru_vat(
     rodzaj: str = Form(""),
     rok: str = Form(""),
 ) -> Response:
-    """Plik rejestru VAT sprzedaży albo zakupu za rok: ta sama usługa co `rejestr-vat eksportuj-*` i okno."""
+    """Plik rejestru VAT sprzedaży albo zakupu za rok: ta sama usługa co `rejestr-vat eksportuj-*` i okno.
+
+    Eksport nic nie zapisuje w bazie, więc nie idzie przez `operacje.jednorazowo`: token strony jest
+    jeden na cały widok, a zapamiętany wynik dostałby każdy kolejny rok z tym samym tokenem."""
+    operacje.sprawdz_token(token_operacji)
     if not rok.isdigit():
         raise HTTPException(status_code=400, detail="Podaj rok rejestru VAT.")
     rok_rejestru = int(rok)
@@ -454,8 +458,8 @@ def eksport_rejestru_vat(
                 return {"blad": f"Rejestr VAT {rodzaj} za {rok_rejestru} nie ma pozycji — nic do wyeksportowania."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "vat_rejestr_eksport", token_operacji, wykonaj)
-        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport rejestru VAT", dozwolone_korzenie(kon.cfg))
+        wynik = operacje.wykonaj_bez_tokenu("vat_rejestr_eksport", wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, "wykonano", "Eksport rejestru VAT", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/vat-jpk/generuj-v7m")
@@ -552,6 +556,8 @@ def korekty_pojazd(
     przebieg: str = Form(""),
     przewoz: str = Form(""),
     srodek: str = Form(""),
+    konstrukcja: str = Form(""),
+    odprzedaz: str = Form(""),
 ) -> Response:
     """Pojazd z zakupu (art. 86a). Ta sama usługa co CLI `korekty-vat pojazd` i okno."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -566,6 +572,8 @@ def korekty_pojazd(
             ewidencja_przebiegu=bool(przebieg),
             przewoz_10_osob=bool(przewoz),
             srodek_trwaly=bool(srodek),
+            konstrukcja_wyklucza_prywatne=bool(konstrukcja),
+            odprzedaz_najem_bez_ewidencji=bool(odprzedaz),
             kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
         )
         return f"Pojazd z faktury zakupu {faktura} zapisany: odliczenie {udzial_procent} % VAT."
@@ -578,6 +586,8 @@ def korekty_pojazd(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -625,6 +635,7 @@ def korekty_zmiana(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -654,6 +665,8 @@ def korekty_ulga(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

@@ -5,12 +5,16 @@ Trzy rzeczy dowodzone tutaj:
 1. Po potwierdzeniu okno woła DOKŁADNIE adapter z napisami formularza, bez kwot w `gui/`.
 2. Anulowanie potwierdzenia nie woła adaptera (nieodwracalne wysłanie wymaga zgody).
 3. Okno niczego nie liczy: numer, pozycje i typ idą do adaptera tak, jak wpisano.
+4. Typ korekty nie ma wartości domyślnej: bez wyboru nic nie idzie do adaptera.
+5. Okno zdalne wysyła korektę jako potwierdzoną (`WYMAGAJA_POTWIERDZENIA`).
+6. Wynik korekty pokazuje numer, status i ostrzeżenia; wynik cudzego polecenia nic nie zmienia.
 """
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,7 +28,9 @@ from eliczydlo.gui.screens import faktury_korekty as ekran_modul
 from eliczydlo.gui.screens.faktury_korekty import EkranFakturyKorekty
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import Potwierdzone
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 
 _NIP = "1122003017"
 
@@ -80,6 +86,36 @@ def _wypelnij(ekran: EkranFakturyKorekty) -> None:
     ekran._pozycje.setPlainText("1:900,00")
 
 
+def _wybierz_typ(ekran: EkranFakturyKorekty, typ: int) -> None:
+    ekran._typ.setCurrentIndex(ekran._typ.findData(typ))
+
+
+def _wystawienie(**zmiany: object) -> SimpleNamespace:
+    pola: dict[str, object] = {
+        "numer": "FK/2026/1",
+        "status": "przyjeta",
+        "nr_ksef": "TEST-KSEF-0001",
+        "ostrzezenia_bialej_listy": [],
+        "ostrzezenia_bezpieczenstwa": [],
+        "ostrzezenia_vat_ue": [],
+        "ostrzezenia_terminu": [],
+    }
+    pola.update(zmiany)
+    return SimpleNamespace(**pola)
+
+
+def _wynik(wystawienie: SimpleNamespace | None = None, ostrzezenie_zapisu: str | None = None):
+    return WynikWystawieniaIZaksiegowania(
+        wystawienie=wystawienie or _wystawienie(),
+        dane=None,
+        sciezka_pdf=None,
+        kpir_wpis_id=None,
+        rejestr_vat_id=None,
+        eksport=[],
+        ostrzezenie_zapisu=ostrzezenie_zapisu,
+    )
+
+
 def test_potwierdzony_przycisk_zleca_korekte_adapterem_z_napisami(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -91,11 +127,12 @@ def test_potwierdzony_przycisk_zleca_korekte_adapterem_z_napisami(
 
     def _przechwyc(*args, **kwargs):
         wolania.append(kwargs)
-        return None
+        return _wynik()
 
     monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", _przechwyc)
     monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
 
+    _wybierz_typ(ekran, 1)
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KORYGUJ, timeout=5000):
         ekran._przycisk_koryguj.click()
 
@@ -118,7 +155,90 @@ def test_anulowane_potwierdzenie_nie_zleca_korekty(qtbot, watek_gotowy, monkeypa
     monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", lambda *a, **k: wolania.append(k))
     monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: False)
 
+    _wybierz_typ(ekran, 1)
     ekran._przycisk_koryguj.click()
 
     assert wolania == []
     assert ekran._przycisk_koryguj.isEnabled() is True
+
+
+def test_bez_wyboru_typu_korekty_nie_zleca_i_mowi_co_zrobic(qtbot, watek_gotowy, monkeypatch):
+    # Typ korekty przesuwa skutek w VAT i PIT, więc program go nie zgaduje (reguła 5).
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij(ekran)
+
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", lambda *a, **k: wolania.append(k))
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    ekran._przycisk_koryguj.click()
+
+    assert wolania == []
+    assert "typ korekty" in ekran._komunikat.text()
+
+
+def test_korekta_z_okna_zdalnego_idzie_jako_potwierdzona(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek = watek_gotowy
+    monkeypatch.setattr(watek, "tryb_zdalny", True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij(ekran)
+    _wybierz_typ(ekran, 1)
+
+    wyslane: list = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, _id, polecenie, **_: wyslane.append(polecenie))
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    ekran._przycisk_koryguj.click()
+
+    assert len(wyslane) == 1
+    assert isinstance(wyslane[0], Potwierdzone)
+    assert wyslane[0].polecenie is polecenia.koryguj_fakture_z_formularza
+
+
+def test_wynik_obcego_polecenia_nie_zmienia_ekranu(qtbot, watek_gotowy):
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_koryguj.setEnabled(False)
+
+    watek.wynik_gotowy.emit("obce_polecenie", _wynik())
+
+    assert ekran._komunikat.text() == ""
+    assert ekran._przycisk_koryguj.isEnabled() is False
+
+
+def test_wynik_korekty_pokazuje_numer_status_nr_ksef_i_ostrzezenia(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    okna: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda _rodzic, tytul, tresc: okna.append((tytul, tresc))),
+    )
+
+    watek.wynik_gotowy.emit(
+        ekran_modul._POL_KORYGUJ,
+        _wynik(
+            _wystawienie(ostrzezenia_bialej_listy=["Kontrahent nie jest czynnym podatnikiem VAT."]),
+            ostrzezenie_zapisu="Przychód z 19.10.2026 zapisany po terminie.",
+        ),
+    )
+
+    assert "FK/2026/1" in ekran._komunikat.text()
+    assert "status: przyjeta" in ekran._komunikat.text()
+    assert "Numer KSeF: TEST-KSEF-0001." in ekran._komunikat.text()
+    assert okna == [
+        (
+            "Korekta wystawiona: ostrzeżenia",
+            "Kontrahent nie jest czynnym podatnikiem VAT.\n\nPrzychód z 19.10.2026 zapisany po terminie.",
+        )
+    ]
+
+    watek.wynik_gotowy.emit(
+        ekran_modul._POL_KORYGUJ,
+        _wynik(_wystawienie(status="wyslana", nr_ksef=None)),
+    )
+
+    assert "jeszcze nie potwierdził" in ekran._komunikat.text()
+    assert len(okna) == 1

@@ -38,6 +38,8 @@
       {{ wybor("typ_dowodu", "Typ dowodu (opcjonalnie)", wybory_dowodu, radio_do=0, pusta="— nie wskazano —", wymagane=False) }}
       {{ pole("uzasadnienie_dowodu", "Uzasadnienie dowodu zastępczego (opcjonalnie)", wymagane=False) }}
       {{ pole("wykaz_dowodow", "Wykaz dowodów zbiorczych (opcjonalnie)", wymagane=False) }}
+      {{ pole("numer_dowodu", "Numer dowodu bez dokumentu w kartotece (opcjonalnie)", wymagane=False) }}
+      {{ pole("data_dowodu_tekst", "Data dowodu, gdy inna niż operacji (RRRR-MM-DD, opcjonalnie)", wymagane=False) }}
       {% for numer in numery_pozycji %}
       <fieldset class="pole">
         <legend>Pozycja {{ numer }}</legend>
