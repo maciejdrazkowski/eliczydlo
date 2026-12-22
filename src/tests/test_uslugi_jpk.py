@@ -24,12 +24,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
-<<<<<<< HEAD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
-=======
->>>>>>> 6f540c28
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
@@ -967,7 +964,6 @@ def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_p
     assert "jpk.bramka: 503" in wpis[0]
 
 
-<<<<<<< HEAD
 # --- C119#1: plik na dysku ma odpowiadać obecnym danym ------------------------
 
 
@@ -1020,7 +1016,105 @@ def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, ko
     )
     _ksieguj_sprzedaz(conn, f2, data=date(2026, 8, 6), netto="2000.00")
     rv.zasilanie_sprzedaz(conn, f2)
-=======
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.plik_nieaktualny"
+    assert "Wygeneruj JPK_V7M za 2026-08" in str(blad.value)
+    assert _proby(conn) == []
+
+
+def test_potwierdzenie_v7k_niesie_zwrot_z_zapisanej_deklaracji(tmp_path, conn, kontekst):
+    """Potwierdzenie JPK_V7K (`polecenia.pobierz_dane_kwartalu_v7k`) czyta zwrot zapisany przy generowaniu,
+    więc P_54 = 920 i brak P_62, jak w pliku (C119#1). Sprzedaż 230 VAT, zakup 1150 VAT: P_53 = 920."""
+    from eliczydlo.klienci import polecenia
+
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+        ),
+    )
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10"),
+        prawo_do_odliczenia="pelne",
+    )
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, zwrot_termin="rozliczeniowy-25")
+
+    dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst)
+
+    assert dane.kwartal_dane.zwrot_termin == "rozliczeniowy-25"
+    assert dane.kwartal_dane.p_54_zwrot == Decimal("920")
+    assert dane.kwartal_dane.p_62_do_przeniesienia == Decimal("0")
+
+
+def test_v7k_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, kontekst):
+    """JPK_V7K wygenerowany przed dopisaniem sprzedaży nie idzie do urzędu. Kontrola zgodności odmawia
+    przed wierszem próby i bez żądania do bramki, tak jak przy V7M (C119#1)."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _przygotuj_kpir(conn)
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _ksieguj_sprzedaz(conn, f1, data=date(2026, 12, 5), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, f1)
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
+    f2 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    _ksieguj_sprzedaz(conn, f2, data=date(2026, 12, 6), netto="2000.00")
+    rv.zasilanie_sprzedaz(conn, f2)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg, conn, "2026-12", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.plik_nieaktualny"
+    assert "Wygeneruj JPK_V7K za 2026-12" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+
+
+def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, kontekst):
+    """Plik V7M ze zwrotem zapisanym przy generowaniu zgadza się z danymi, więc kontrola zgodności
+    przepuszcza go do bramki (C119#1). Należny 230, naliczony 500: P_54 = 270, P_62 = 0."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, f1)
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
+        prawo_do_odliczenia="pelne",
+    )
+    uslugi_jpk.generuj_v7m(
+        cfg, conn, "2026-08", kontekst=kontekst, zwrot_termin="rozliczeniowy-25"
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        wynik = uslugi_jpk.wyslij_v7m_i_zapisz(
+            cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+        )
+
+    assert wynik.status == "przetworzone"
+    p_54 = conn.execute(
+        "SELECT p_54_zwrot FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-08",)
+    ).fetchone()[0]
+    assert Decimal(p_54) == Decimal("270")
+
+
 # --- UPO i błędy bramki: JPK_V7K jak JPK_V7M (C205#1, C205#2, C205#4) ---
 
 
@@ -1113,12 +1207,7 @@ def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, 
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
         )
 
-    korekta_xml = tmp_path / "JPK_V7M_2026-08_korekta.xml"
-    korekta_xml.write_bytes(_PRZYKLAD_MF.read_bytes())
-    conn.execute(
-        "UPDATE jpk_v7m_deklaracja SET sciezka_xml = ? WHERE okres = ?", (str(korekta_xml), "2026-08")
-    )
-    conn.commit()
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
         korekta = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
@@ -1147,12 +1236,7 @@ def test_druga_korekta_tego_samego_okresu_idzie_z_wlasnym_plikiem_i_upo(tmp_path
     wyniki = []
     for sufiks, upo in wysylki:
         if sufiks is not None:
-            xml = tmp_path / f"JPK_V7M_2026-08{sufiks}.xml"
-            xml.write_bytes(_PRZYKLAD_MF.read_bytes())
-            conn.execute(
-                "UPDATE jpk_v7m_deklaracja SET sciezka_xml = ? WHERE okres = ?", (str(xml), "2026-08")
-            )
-            conn.commit()
+            uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
         with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(upo))) as client:
             wyniki.append(
                 uslugi_jpk.wyslij_v7m_i_zapisz(
@@ -1283,106 +1367,10 @@ def test_druga_wysylka_produkcyjna_nadal_odmawia_bez_nadpisania(tmp_path, conn, 
         pierwsza = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
         )
->>>>>>> 6f540c28
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
         with pytest.raises(VatJpkError) as blad:
             uslugi_jpk.wyslij_v7m_i_zapisz(
-<<<<<<< HEAD
-                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
-            )
-
-    assert blad.value.kod == "jpk.plik_nieaktualny"
-    assert "Wygeneruj JPK_V7M za 2026-08" in str(blad.value)
-    assert _proby(conn) == []
-
-
-def test_potwierdzenie_v7k_niesie_zwrot_z_zapisanej_deklaracji(tmp_path, conn, kontekst):
-    """Potwierdzenie JPK_V7K (`polecenia.pobierz_dane_kwartalu_v7k`) czyta zwrot zapisany przy generowaniu,
-    więc P_54 = 920 i brak P_62, jak w pliku (C119#1). Sprzedaż 230 VAT, zakup 1150 VAT: P_53 = 920."""
-    from eliczydlo.klienci import polecenia
-
-    cfg = _cfg(tmp_path)
-    _profil_v7k(conn, czestotliwosc="kwartalna")
-    rv.zasilanie_sprzedaz(
-        conn,
-        _dodaj_fakture_sprzedazy(
-            conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
-        ),
-    )
-    rv.zasilanie_zakup(
-        conn,
-        _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10"),
-        prawo_do_odliczenia="pelne",
-    )
-    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, zwrot_termin="rozliczeniowy-25")
-
-    dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst)
-
-    assert dane.kwartal_dane.zwrot_termin == "rozliczeniowy-25"
-    assert dane.kwartal_dane.p_54_zwrot == Decimal("920")
-    assert dane.kwartal_dane.p_62_do_przeniesienia == Decimal("0")
-
-
-def test_v7k_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, kontekst):
-    """JPK_V7K wygenerowany przed dopisaniem sprzedaży nie idzie do urzędu. Kontrola zgodności odmawia
-    przed wierszem próby i bez żądania do bramki, tak jak przy V7M (C119#1)."""
-    cfg = _cfg(tmp_path)
-    _profil_v7k(conn, czestotliwosc="kwartalna")
-    _przygotuj_kpir(conn)
-    f1 = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
-    )
-    _ksieguj_sprzedaz(conn, f1, data=date(2026, 12, 5), netto="1000.00")
-    rv.zasilanie_sprzedaz(conn, f1)
-    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
-    f2 = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "2000.00", "460.00"),)
-    )
-    _ksieguj_sprzedaz(conn, f2, data=date(2026, 12, 6), netto="2000.00")
-    rv.zasilanie_sprzedaz(conn, f2)
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
-        with pytest.raises(VatJpkError) as blad:
-            uslugi_jpk.wyslij_v7k_i_zapisz(
-                cfg, conn, "2026-12", srodowisko="test", client=client, kontekst=kontekst
-            )
-
-    assert blad.value.kod == "jpk.plik_nieaktualny"
-    assert "Wygeneruj JPK_V7K za 2026-12" in str(blad.value)
-    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
-
-
-def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, kontekst):
-    """Plik V7M ze zwrotem zapisanym przy generowaniu zgadza się z danymi, więc kontrola zgodności
-    przepuszcza go do bramki (C119#1). Należny 230, naliczony 500: P_54 = 270, P_62 = 0."""
-    cfg = _cfg(tmp_path)
-    _przygotuj_kpir(conn)
-    f1 = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
-    )
-    _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
-    rv.zasilanie_sprzedaz(conn, f1)
-    rv.zasilanie_zakup(
-        conn,
-        _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
-        prawo_do_odliczenia="pelne",
-    )
-    uslugi_jpk.generuj_v7m(
-        cfg, conn, "2026-08", kontekst=kontekst, zwrot_termin="rozliczeniowy-25"
-    )
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        wynik = uslugi_jpk.wyslij_v7m_i_zapisz(
-            cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
-        )
-
-    assert wynik.status == "przetworzone"
-    p_54 = conn.execute(
-        "SELECT p_54_zwrot FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-08",)
-    ).fetchone()[0]
-    assert Decimal(p_54) == Decimal("270")
-=======
                 cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
             )
 
@@ -1424,4 +1412,37 @@ def test_generator_korekty_po_zlozeniu_bierze_wolny_numer(tmp_path, conn, kontek
     assert druga.name == f"{prefiks}_{okres}_korekta2.xml"
     assert druga.exists()
     assert pierwsza.read_bytes() == bajty_pierwszej
->>>>>>> 6f540c28
+
+
+def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, kontekst):
+    """Uzasadnienie korekty jest w pliku (P_ORDZU), a rejestry go nie znają. Kontrola zgodności bierze je
+    z pliku, więc korekta z nadpłatą nie jest „nieaktualna”. Zmiana kwot nadal odmawia."""
+    cfg = _cfg(tmp_path)
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="50000.00", vat="11500.00", data="2026-10-10"),
+        prawo_do_odliczenia="pelne",
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"
+    )
+    conn.commit()
+    uslugi_jpk.generuj_v7m(
+        cfg, conn, "2026-10", kontekst=kontekst, uzasadnienie="Zawyżony podatek naliczony"
+    )
+    sciezka = Path(
+        conn.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = '2026-10'").fetchone()[0]
+    )
+    xml = sciezka.read_bytes()
+    assert "<P_ORDZU>Zawyżony podatek naliczony</P_ORDZU>".encode() in xml
+
+    uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
+
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-12", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f1)
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
+    assert blad.value.kod == "jpk.plik_nieaktualny"

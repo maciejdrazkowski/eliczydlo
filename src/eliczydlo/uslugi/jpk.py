@@ -446,7 +446,6 @@ class WynikWysylkiIZapisu:
     sciezka_upo: Path | None
 
 
-<<<<<<< HEAD
 #: Odmowa, gdy plik JPK na dysku nie zgadza się z obecnym stanem rejestrów. Tekst stoi w usłudze,
 #: więc okno, strona i CLI pokazują to samo.
 _PLIK_NIEAKTUALNY = (
@@ -495,6 +494,7 @@ def _wymagaj_zgodnosci_pliku_v7m(
         korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
         data_wytworzenia=jpk_v7m.czas_wytworzenia_z_pliku(xml_bytes),
         zwrot_termin=zwrot,
+        uzasadnienie=jpk_v7m.uzasadnienie_z_pliku(xml_bytes),
     )
     if oczekiwany != xml_bytes:
         raise VatJpkError(
@@ -514,12 +514,14 @@ def _wymagaj_zgodnosci_pliku_v7k(
         korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
         data_wytworzenia=jpk_v7m.czas_wytworzenia_z_pliku(xml_bytes),
         zwrot_termin=zwrot,
+        uzasadnienie=jpk_v7m.uzasadnienie_z_pliku(xml_bytes),
     )
     if oczekiwany != xml_bytes:
         raise VatJpkError(
             _PLIK_NIEAKTUALNY.format(rodzaj="JPK_V7K", okres=okres), kod="jpk.plik_nieaktualny"
         )
-=======
+
+
 @dataclass(frozen=True)
 class _TabeleWysylki:
     """Tabele jednej drogi wysyłki: próba, rejestr złożeń i nazwa operacji w dzienniku."""
@@ -574,7 +576,6 @@ def _zamknij_probe_po_bledzie(
                 encja=tabele.wysylka,
                 dane_po={"okres": okres, "srodowisko": srodowisko, "blad": str(blad)},
             )
->>>>>>> 6f540c28
 
 
 def wyslij_v7m_i_zapisz(
