@@ -2823,8 +2823,9 @@ def _nieprzeliczony_wiersz_oss(conn: sqlite3.Connection, kontekst, *, data: str,
 
 
 def test_wysylka_v7m_odmawia_przy_nieprzeliczonym_wierszu_oss_bez_proby(tmp_path, conn, kontekst):
-    """Plik JPK_V7M z K_11 = 1000,00 zł wygenerowany przed przeliczeniem wiersza OSS. Odbudowa XML z tych samych wierszy
-    da te same bajty, więc sama kontrola zgodności go przepuści. Wysyłka odmawia przed wierszem próby i przed bramką.
+    """Plik JPK_V7M z K_11 = 1000,00 zł wygenerowany przed przeliczeniem wiersza OSS. Odbudowa XML z tych samych
+    wierszy da te same bajty, więc sama kontrola zgodności go przepuści. Wysyłka odmawia przed wierszem próby
+    i przed bramką.
     Ręcznie: 1000,00 zł netto w K_11 za październik 2026, wiersz do przeliczenia."""
     cfg = _cfg(tmp_path)
     _przygotuj_kpir(conn)
@@ -2871,8 +2872,8 @@ def test_wysylka_v7k_odmawia_przy_nieprzeliczonym_wierszu_oss_z_pierwszego_miesi
 def test_v7k_za_pierwszy_miesiac_kwartalu_nie_odmawia_przez_wiersz_oss_z_pozniejszego_miesiaca(
     tmp_path, conn, kontekst
 ):
-    """JPK_V7K za październik niesie tylko ewidencję października, więc nieprzeliczony wiersz OSS z grudnia (K_11 1000,00 zł)
-    go nie blokuje. Plik za grudzień niesie cały kwartał i nadal odmawia."""
+    """JPK_V7K za październik niesie tylko ewidencję października, więc nieprzeliczony wiersz OSS z grudnia
+    (K_11 1000,00 zł) go nie blokuje. Plik za grudzień niesie cały kwartał i nadal odmawia."""
     cfg = _cfg(tmp_path)
     _profil_v7k(conn, czestotliwosc="kwartalna")
     _nieprzeliczony_wiersz_oss(conn, kontekst, data="2026-12-10", nr=1)

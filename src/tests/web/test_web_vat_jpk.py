@@ -1687,7 +1687,8 @@ def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_po
 ):
     """Laptop przyjęty 20.07.2026 (pierwsza rata planu za sierpień), remanent 2026 i zamknięty sierpień: odpisu za sierpień nie da się już
     zaksięgować, więc plik powstaje bez niego. Strona nie oddaje go pobraniem, tylko pokazuje ostrzeżenie z
-    miesiącem, ścieżkę zapisu i odsyłacz do pobrania. Odpisy wrzesień–grudzień są zaksięgowane: 4 x 150,00 zł = 600,00 zł. Przed poprawką
+    miesiącem, ścieżkę zapisu i odsyłacz do pobrania. Odpisy wrzesień–grudzień są zaksięgowane:
+    4 x 150,00 zł = 600,00 zł. Przed poprawką
     strona oddawała ten plik jako załącznik, a ostrzeżenie z wyniku nie trafiało na ekran."""
     kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=ROK, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     srodek_id = _przyjmij_laptop(baza_ksiegowa)
