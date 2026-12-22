@@ -57,6 +57,8 @@ Pola pomijane i dlaczego:
   (wpłata w ramach pracowniczego planu kapitałowego finansowana przez płatnika,
   EWD 2.27, Załącznik 1, s. 13). Wpłaty PPK idą do instytucji finansowej, nie do
   ZUS (art. 28 ust. 2 ustawy o PPK), więc w DRA p28 zostaje puste także przy `uczestniczy`;
+* RCA III.B p2 (informacja o przekroczeniu rocznej podstawy wymiaru składek, wartość 2 przy płatniku składek):
+  tylko gdy lista ograniczyła podstawę E i R tej osoby w miesiącu (`OsobaRca.przekroczenie_limitu`).
 * pozostałe pola bloku III.B z zerową kwotą są pomijane: XSD ma je jako
   opcjonalne (minOccurs=0).
 """
@@ -148,6 +150,9 @@ class OsobaRca:
     roczna: RocznaSkladkaWlasciciela | None = None
     #: III.E: forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
     zdrowotna_e: ZdrowotnaWlascicielaRca | None = None
+    #: III.B p2 = 2: podstawa E i R osoby w tym miesiącu ograniczona rocznym limitem (30-krotność), więc
+    #: płatnik informuje o przekroczeniu. Ustawia `uslugi.zus`, gdy zatwierdzona lista obcięła podstawę E i R.
+    przekroczenie_limitu: bool = False
 
     def skladki_spoleczne(self) -> Decimal:
         """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
@@ -568,6 +573,8 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             el(kod, "p1", osoba.kod_tytulu[:4])
             el(kod, "p2", osoba.kod_tytulu[4])
             el(kod, "p3", osoba.kod_tytulu[5])
+            if osoba.przekroczenie_limitu:
+                el(skladki, "p2", "2")
             if osoba.wymiar is not None:
                 wymiar = el(skladki, "p3")
                 el(wymiar, "p1", f"{osoba.wymiar[0]:03d}")

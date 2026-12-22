@@ -29,6 +29,7 @@ VI.07 898,51, VII.03 291,47, IX.02 4876,67 = 2359,30 (właściciel) + 2517,37 (A
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import sqlite3
@@ -36,6 +37,7 @@ from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
@@ -2412,6 +2414,43 @@ def test_stopa_wypadkowa_dra_idzie_z_miesiaca_wyplaty(tmp_path, conn, kontekst, 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-04", dzis=DZIS)
 
     assert wynik.skladki_spoleczne == Decimal("1918.20")
+
+
+def test_przekroczenie_limitu_daje_rca_iii_b_p2_a_bez_niego_pola_nie_ma():
+    # Ręcznie: III.B p2 to tekst "2" (informacja o przekroczeniu, płatnik składek). Składki właściciela z
+    # `_wlasciciel_kwiecien` nie zmieniają się: IV.37 = p29 = 1788,29 zł, bez względu na p2.
+    osoba = _wlasciciel_kwiecien(None)
+    dane = _dane_jdg_kwiecien(None)
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(
+        dataclasses.replace(dane, osoby=(dataclasses.replace(osoba, przekroczenie_limitu=True),)),
+        katalog_xsd=KATALOG_XSD,
+    ))
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2") == "2"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29") == "1788.29"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1788.29"
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    assert xml.xpath("/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2", namespaces=NS) == []
+
+
+def test_limit_er_w_pozycji_ustawia_przekroczenie_tylko_gdy_e_lub_r_w_zakresie():
+    # Ręcznie: podstawa społeczna 30 000,00 zł, a E i R po wyczerpaniu rocznego limitu 0,00 zł. Z E i R w zakresie to
+    # przekroczenie. Bez E i R w zakresie podstawa E i R też wynosi 0,00 zł, ale to nie jest limit: flaga zostaje False.
+    pozycja = SimpleNamespace(
+        podstawa_er=Decimal("0.00"), podstawa_spoeczna=Decimal("30000.00"),
+        emerytalne_ubezpieczonego=Decimal("0.00"), rentowe_ubezpieczonego=Decimal("0.00"),
+        chorobowe_ubezpieczonego=Decimal("600.00"), emerytalne_platnika=Decimal("0.00"),
+        rentowe_platnika=Decimal("0.00"), wypadkowe_platnika=Decimal("500.00"),
+        podstawa_zdrowotnej=Decimal("30000.00"), zdrowotna=Decimal("2700.00"),
+    )
+    z_er = uslugi_zus._ZbiorOsoby(nazwisko="Nowak", imie="Anna", pesel="00000000000", kod="0110 00", wymiar=None)
+    uslugi_zus._dodaj_pozycje(z_er, pozycja, ("emerytalne", "rentowe", "chorobowe", "wypadkowe"))
+    assert z_er.przekroczenie_limitu is True
+
+    bez_er = uslugi_zus._ZbiorOsoby(nazwisko="Nowak", imie="Anna", pesel="00000000000", kod="0110 00", wymiar=None)
+    uslugi_zus._dodaj_pozycje(bez_er, pozycja, ("chorobowe", "wypadkowe"))
+    assert bez_er.przekroczenie_limitu is False
 
 
 def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path, conn, kontekst):

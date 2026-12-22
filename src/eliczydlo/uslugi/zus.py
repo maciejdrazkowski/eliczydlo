@@ -899,6 +899,8 @@ class _ZbiorOsoby:
     kod: str
     wymiar: tuple[int, int] | None
     podstawa_er: Decimal = _ZERO
+    #: Podstawa E i R ograniczona rocznym limitem w którejś pozycji zbioru: RCA III.B p2.
+    przekroczenie_limitu: bool = False
     podstawa_chorobowa: Decimal = _ZERO
     podstawa_wypadkowa: Decimal = _ZERO
     emerytalne_ub: Decimal = _ZERO
@@ -937,6 +939,10 @@ def _dodaj_pozycje(
     # Podstawa E i R po limicie rocznym; chorobowe i wypadkowe mają podstawę bez limitu.
     if "emerytalne" in zakres or "rentowe" in zakres:
         zbior.podstawa_er += pozycja.podstawa_er
+        # Limit obcina podstawę E i R poniżej społecznej, także do zera (gdy roczny limit się wyczerpał).
+        # Bez E i R w zakresie podstawa E i R to zero z definicji, więc to nie jest przekroczenie.
+        if pozycja.podstawa_er < pozycja.podstawa_spoeczna:
+            zbior.przekroczenie_limitu = True
     if "chorobowe" in zakres:
         zbior.podstawa_chorobowa += pozycja.podstawa_spoeczna
     if "wypadkowe" in zakres:
@@ -1411,6 +1417,7 @@ def _dane_platnika(
             podstawa_emerytalna=z.podstawa_er,
             podstawa_chorobowa=z.podstawa_chorobowa,
             podstawa_wypadkowa=z.podstawa_wypadkowa,
+            przekroczenie_limitu=z.przekroczenie_limitu,
             emerytalne_ub=z.emerytalne_ub,
             rentowe_ub=z.rentowe_ub,
             chorobowe_ub=z.chorobowe_ub,
