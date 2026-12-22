@@ -569,21 +569,31 @@ def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
     return [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
 
 
-def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
-    """Suma P_51 miesięcy styczeń..`do_m` — ta sama wielkość, którą
-    pokazuje zakładka Płatności i krok 4/6. Puste rejestry miesiąca to
-    prawdziwe zero należnego."""
-    suma = Decimal("0")
-    for m in range(1, do_m + 1):
-        okres = f"{rok}-{m:02d}"
-        suma += jpk_dane.nalezny_vat_po_obnizeniu(
+def _vat_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Decimal | None, str]:
+    """Należny VAT miesiąca `(kwota, "")` albo `(None, powód)`, gdy P_39 miesiąca jest nieznane."""
+    return jpk_dane.odczyt_lub_powod(
+        lambda: jpk_dane.nalezny_vat_po_obnizeniu(
             conn,
             okres,
             jpk_dane.zbierz(
-                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
             ).p_51_do_zaplaty,
         )
-    return suma
+    )
+
+
+def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Skladnik:
+    """Suma P_51 miesięcy styczeń..`do_m` — ta sama wielkość, którą
+    pokazuje zakładka Płatności i krok 4/6. Puste rejestry miesiąca to
+    prawdziwe zero należnego. Miesiąc z nieznanym P_39 czyni całą sumę nieznaną z jego powodem:
+    suma z nieznanym składnikiem nie jest sumą."""
+    suma = Decimal("0")
+    for m in range(1, do_m + 1):
+        kwota, powod = _vat_miesiaca(cfg, conn, f"{rok}-{m:02d}")
+        if kwota is None:
+            return Skladnik.nieznana(powod)
+        suma += kwota
+    return Skladnik.kwota_z(suma)
 
 
 def _okres_obrotowy_miesiaca(
@@ -684,7 +694,7 @@ def zestawienie_roczne(
     # Brak stawki limitu albo przekroczenie bez pewnego wyniku: należny VAT
     # nie jest znany, więc wiersz jest „nieznany” z powodem, a nie zerem.
     try:
-        vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m))
+        vat_nalezne = _vat_nalezny(cfg, conn, rok, do_m)
     except PodatkiError as blad:
         vat_nalezne = Skladnik.nieznana(str(blad))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(

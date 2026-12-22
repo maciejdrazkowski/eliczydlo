@@ -9,13 +9,16 @@ na początku) -> czerwony `test_korekta_okresu_w_dra_to_odmowa`. Po cofnięciu z
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
 import pytest
 
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.place import pfron as place_pfron
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
+from eliczydlo.web.trasy import kartoteka_placowa as trasa
 
 from tests.dane_zgloszenia import DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -39,6 +42,8 @@ def _umowa(klient, csrf, token=TOKEN, **zmiany):
         "kod_tytulu": "011000",
         "kup": "podstawowe",
         "pit2": "tak",
+        "pit2_platnikow": "1",
+        "wniosek_31c": "nie",
         "ppk": "nie_uczestniczy",
         "obowiazuje_od": "2026-01-01",
         "obowiazuje_do": "",
@@ -954,6 +959,23 @@ def test_zestawienie_zfss_ze_strony_pokazuje_odpis(klient, konto, csrf_sesji, us
     assert "Odpis za 2026: 2943.23 zł" in odp.text, odp.text
 
 
+def test_opis_pfron_strony_z_obowiazkiem_pisze_kwote_i_zastrzezenie():
+    """30 etatów, jedna osoba w stopniu znacznym: strona pisze 3030 zł (0,8 etatu x 9317,01 x 40,65 %, zaokrąglone
+    do złotych) i zastrzeżenie. Liczy usługa, strona tylko pisze jej wynik."""
+    wplata = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal("30"),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=date(2026, 12, 1),
+        niepelnosprawni_ze_stopniem=1,
+    )
+
+    opis = trasa._opis_pfron_strona(wplata)
+
+    assert opis.startswith("Wpłata za 2026-12: 3030 zł. ")
+    assert " Zastrzeżenie: program liczy wskaźnik 6 %" in opis
+
+
 def test_zestawienie_pfron_ze_strony_bez_obowiazku_pisze_powod(klient, konto, csrf_sesji, ustawienia):
     """Jedna osoba to za mało na obowiązek PFRON (art. 21 ust. 1): strona pisze powód, bez kwoty."""
     _umowa(klient, csrf_sesji)
@@ -1109,12 +1131,25 @@ def test_zamkniecie_znacznika_ze_strony_ustawia_koniec_i_odmawia_drugi_raz(klien
 
 @pokrywa_mutacje("usun_znacznik_niepelnosprawnosci")
 def test_usuniecie_blednego_znacznika_ze_strony_zostawia_slad(klient, konto, csrf_sesji, ustawienia):
-    """Usunięcie znacznika nr 1: w tabeli nie ma już wiersza, a dziennik ma jeden wpis usunięcia."""
+    """Usunięcie znacznika nr 1: bez powodu odmowa i wiersz zostaje; z powodem w tabeli nie ma już wiersza,
+    a dziennik ma jeden wpis usunięcia."""
     _umowa(klient, csrf_sesji)
     _znacznik_na_stronie(klient, csrf_sesji)
+    odp_bez_powodu = klient.post(
+        f"{URL}/znacznik/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "usun-bez-powodu", "znacznik_id": "1", "powod": ""},
+    )
+    assert "Uzupełnij: powód usunięcia." in odp_bez_powodu.text, odp_bez_powodu.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(1,)]
+
     odp = klient.post(
         f"{URL}/znacznik/usun",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "usun", "znacznik_id": "1"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "usun",
+            "znacznik_id": "1",
+            "powod": "wpisano z pomyłki",
+        },
     )
     assert "Usunięto znacznik nr 1." in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)]

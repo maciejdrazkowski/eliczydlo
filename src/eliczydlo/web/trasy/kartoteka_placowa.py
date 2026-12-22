@@ -30,6 +30,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     ZestawienieZfss,
+    ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
@@ -224,7 +225,7 @@ KOLUMNY_ZNACZNIKOW = (
 )
 
 
-def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
+def _wiersze_znacznikow(znaczniki: list[ZnacznikNiepelnosprawnosci]) -> list[dict[str, str]]:
     """Znaczniki do tabeli z numerem, którym zamyka się albo usuwa wpis. PESEL na stronie nie występuje."""
     return [
         {
@@ -294,6 +295,11 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             )
         ]
         zgloszenia_zus = _formularz_zgloszen(kon)
+        wiersze_znacznikow = _wiersze_znacznikow(
+            polecenia.lista_znacznikow_niepelnosprawnosci(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
+            )
+        )
         otwarte = [
             (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — od {u.obowiazuje_od.isoformat()}")
             for u in umowy
@@ -375,11 +381,7 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_znacznik_zamknij": operacje.nowy_token(),
             "token_znacznik_usun": operacje.nowy_token(),
             "kolumny_znacznikow": KOLUMNY_ZNACZNIKOW,
-            "wiersze_znacznikow": _wiersze_znacznikow(
-                polecenia.lista_znacznikow_niepelnosprawnosci(
-                    kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
-                )
-            ),
+            "wiersze_znacznikow": wiersze_znacznikow,
             "token_zfss": operacje.nowy_token(),
             "token_zestawienie_pfron": operacje.nowy_token(),
             "token_zestawienie_zfss": operacje.nowy_token(),
@@ -901,6 +903,7 @@ def _opis_pfron_strona(wplata: WplataPfron) -> str:
         f"Etaty zatrudnienia {wplata.etaty_zatrudnienia}, wyłączone {wplata.wylaczone_etaty} "
         f"(z nich z orzeczeniem {wplata.wylaczone_z_orzeczeniem}), osób niepełnosprawnych "
         f"{wplata.etaty_niepelnosprawnych}, brakujące do 6 % {wplata.brakujace_etaty}."
+        + (f" Zastrzeżenie: {wplata.zastrzezenie}." if wplata.zastrzezenie else "")
     )
 
 
@@ -908,17 +911,19 @@ def _opis_zfss_strona(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}."
-    planowana = (
-        " Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
-        "Po końcu roku skoryguj do faktycznej przeciętnej."
-        if zestawienie.planowana
-        else ""
-    )
-    return (
-        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł. "
-        f"Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
-        f"{planowana}"
-    )
+    wynik = f"Odpis za {zestawienie.rok}: {odpis.kwota} zł."
+    if odpis.terminy_ustawowe:
+        wynik += f" Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
+    else:
+        wynik += " Raty bez terminów ustawowych (fundusz na wniosek pracodawcy, art. 6 ust. 2a)."
+    if odpis.zastrzezenie:
+        wynik += f" Zastrzeżenie: {odpis.zastrzezenie}"
+    if zestawienie.planowana:
+        wynik += (
+            " Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+            "Po końcu roku skoryguj do faktycznej przeciętnej."
+        )
+    return wynik
 
 
 @router.post(f"{EKRAN.sciezka}/znacznik")
@@ -995,15 +1000,18 @@ def usun_znacznik_strona(
     request: Request,
     token_operacji: str = Form(""),
     znacznik_id: int = Form(...),
+    powod: str = Form(""),
 ) -> Response:
     """Usunięcie błędnego znacznika: ta sama funkcja co CLI `place znacznik usun`, ślad w dzienniku."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"powód usunięcia": powod})
         polecenia.usun_znacznik_niepelnosprawnosci(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: usunięcie znacznika nr {znacznik_id}"),
             znacznik_id=znacznik_id,
+            powod=powod,
         )
         return f"Usunięto znacznik nr {znacznik_id}."
 

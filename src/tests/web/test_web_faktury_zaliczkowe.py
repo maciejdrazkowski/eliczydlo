@@ -332,3 +332,25 @@ def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(
 
     assert "nie pokryła całości" in odp.text, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Znacznik usługi okresowej z formularza strony idzie w `pola` zadania (art. 14 ust. 1e PIT). Pusta data
+    sprzedaży zostaje pusta: odmowę daje worker, a strona nie podstawia daty wystawienia."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
+        rodzaj="ROZ",
+        zaliczki="ZAL/2026/1",
+        usluga_okresowa="tak",
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["pola"]["usluga_okresowa"] is True
+    assert parametry["pola"]["data_sprzedazy"] == ""

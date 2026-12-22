@@ -1399,22 +1399,34 @@ class EkranVatJpk(QWidget):
         if dane is None:
             self._etykieta_sumy.setText("")
             return
+        # P_48 i dalsze idą z P_39. Gdy P_39 nie jest znane, okno pokazuje powód zamiast kwot: zero byłoby zgadywaniem.
         if self._kwartalna:
+            naliczony = (
+                f"P_48 (naliczony) za miesiąc nieznane: {dane.p_39_powod}."
+                if dane.p_39_powod
+                else f"P_48 (naliczony) za miesiąc: {formatuj_kwote(dane.p_48_podatek_naliczony)} zł."
+            )
             self._etykieta_sumy.setText(
                 "Ewidencja miesiąca (metoda kwartalna, nie deklaracja): "
                 f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
                 f"P_38 (należny) za miesiąc: {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
-                f"P_48 (naliczony) za miesiąc: {formatuj_kwote(dane.p_48_podatek_naliczony)} zł. "
+                f"{naliczony} "
                 "Kwota do zapłaty dotyczy całego kwartału i jest w JPK_V7K za ostatni miesiąc kwartału."
             )
             return
+        if dane.p_39_powod:
+            zalezne = f"P_48, P_51, P_53 i P_62 nieznane: {dane.p_39_powod}"
+        else:
+            zalezne = (
+                f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
+                f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
+                f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
+                f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+            )
         self._etykieta_sumy.setText(
             f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
             f"P_38 (należny): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
-            f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
-            f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
-            f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
-            f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+            f"{zalezne}"
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -1515,7 +1527,9 @@ class EkranVatJpk(QWidget):
     def _zapisz_nadwyzke_otwarcia(self) -> None:
         """P_39 za pokazany okres z deklaracji złożonej poza programem: ta sama funkcja co `jpk nadwyzka-otwarcia`
         i strona. Pusta albo zła kwota odmawia po stronie usługi, z komunikatem."""
-        okres = self._okres_stanu or self._ostatni_okres_wysylki()
+        okres = self._okres_stanu or self._okres()
+        if okres is None:
+            return
         self._przycisk_nadwyzki.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,

@@ -230,7 +230,7 @@
   </details>
   <details class="sekcja">
     <summary>Znacznik niepełnosprawności pracownika</summary>
-    <p class="przytlumiony">Orzeczenie z oknem dat i podstawą. Osoba wchodzi do wskaźnika zatrudnienia PFRON tylko w miesiącach, które przypadają w tym oknie.</p>
+    <p class="przytlumiony">Orzeczenie z oknem dat i podstawą. Osoba wchodzi do wskaźnika zatrudnienia PFRON tylko w miesiącach, które przypadają w tym oknie. Orzeczenie bez terminu zamyka się datą końca; błędny wpis usuwa się z powodem, który zostaje w dzienniku. Osobę przy zapisie wskazuje PESEL, a wpis przy zamknięciu i usunięciu jego numer z tabeli.</p>
     {% call formularz("/kartoteka-placowa/znacznik", "wynik-znacznik", token_znacznik, "Zapisz znacznik") %}
       {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, osoba z umową w kartotece", prefiks="znacznik-") }}
       {{ wybierz("stopien", "Stopień z orzeczenia", opcje_stopien_znacznika, prefiks="znacznik-") }}
@@ -246,6 +246,7 @@
     {% endcall %}
     {% call formularz("/kartoteka-placowa/znacznik/usun", "wynik-znacznik-usun", token_znacznik_usun, "Usuń błędny znacznik") %}
       {{ pole("znacznik_id", "Numer znacznika z tabeli", podpowiedz="liczba", prefiks="znacznik-usun-") }}
+      {{ pole("powod", "Powód usunięcia", podpowiedz="dlaczego wpis był błędny", prefiks="znacznik-usun-") }}
     {% endcall %}
   </details>
   <details class="sekcja">
