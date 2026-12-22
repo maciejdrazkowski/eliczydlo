@@ -100,6 +100,9 @@ _POL_DODAJ_PROFIL = "profile_ubezpieczeniowe_dodaj_profil"
 _POL_DODAJ_OKRES = "profile_ubezpieczeniowe_dodaj_okres"
 _POL_DODAJ_ULGE = "profile_ubezpieczeniowe_dodaj_ulge"
 _POL_SKLADKA_RECZNA = "profile_ubezpieczeniowe_skladka_reczna"
+_POL_ZAMKNIJ_OKRES = "profile_ubezpieczeniowe_zamknij_okres"
+_POL_POPRAW_PODSTAWE = "profile_ubezpieczeniowe_popraw_podstawe_okresu"
+_POL_MZP = "profile_ubezpieczeniowe_podstawa_mzp"
 _POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
 
@@ -480,6 +483,127 @@ class _SkladkaRecznaDialog(QDialog):
         return self._kwota.text().strip()
 
 
+#: Jedna treść pola potwierdzenia dla trzech zmian, które mogą przeliczyć rozliczone miesiące.
+_TEKST_POTWIERDZENIA_KOREKTY = (
+    "Potwierdzam korektę DRA za miesiące już rozliczone (wpłata albo złożona DRA), które ta zmiana przelicza. "
+    "Bez zaznaczenia taka zmiana odmawia i nic nie zapisuje."
+)
+
+
+class _ZamknijOkresDialog(QDialog):
+    """„Zamknij okres”: ostatni dzień okresu, który trwa. Ustanie obowiązku liczy się od dnia po nim."""
+
+    def __init__(self, opis_okresu: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zamknij okres ubezpieczenia")
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD, ostatni dzień okresu")
+        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
+        uklad_formularza.addRow("Ostatni dzień:", self._do)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._do.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj ostatni dzień okresu.")
+            return
+        self.accept()
+
+    def do_tekst(self) -> str:
+        return self._do.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
+
+
+class _PodstawaOkresuDialog(QDialog):
+    """„Popraw podstawę okresu”: zadeklarowana podstawa składek społecznych; pusta to brak deklaracji."""
+
+    def __init__(self, opis_okresu: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Popraw podstawę okresu")
+        self._podstawa = QLineEdit()
+        self._podstawa.setPlaceholderText("np. 5652,00; puste = brak deklaracji")
+        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
+        uklad_formularza.addRow("Podstawa deklarowana (zł):", self._podstawa)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def podstawa(self) -> str:
+        return self._podstawa.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
+
+
+class _PodstawaMzpDialog(QDialog):
+    """„Podstawa Małego ZUS Plus na rok”: podstawa wyliczona wzorem art. 18c albo zatwierdzona przez właściciela."""
+
+    def __init__(self, opis_osoby: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Podstawa Małego ZUS Plus na rok")
+        self._rok = QLineEdit()
+        self._rok.setPlaceholderText("RRRR, np. 2027")
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("np. 4000,00")
+        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Osoba:", QLabel(opis_osoby))
+        uklad_formularza.addRow("Rok:", self._rok)
+        uklad_formularza.addRow("Podstawa na rok (zł):", self._kwota)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._rok.text().strip() or not self._kwota.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj rok i podstawę na rok.")
+            return
+        self.accept()
+
+    def rok(self) -> int:
+        return int(self._rok.text().strip())
+
+    def kwota(self) -> str:
+        return self._kwota.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
+
+
 class EkranProfileUbezpieczeniowe(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -572,7 +696,10 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_podstawy = Karta("Podstawa z etatu (zaznaczonej osoby, zbieg tytułów)")
         karta_podstawy.dodaj(self._tabela_podstawy)
         karta_podstawy.dodaj(self._werdykt_podstawy)
+        self._przycisk_mzp = QPushButton("+ Podstawa Małego ZUS Plus na rok…")
+        self._przycisk_mzp.clicked.connect(self._zapisz_podstawe_mzp)
         pasek_podstawy = QHBoxLayout()
+        pasek_podstawy.addWidget(self._przycisk_mzp)
         pasek_podstawy.addWidget(self._przycisk_dodaj_podstawe)
         pasek_podstawy.addStretch()
         karta_podstawy.dodaj(_owin(pasek_podstawy))
@@ -596,7 +723,13 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_okresy = Karta("Okresy ubezpieczenia (zaznaczonej osoby)")
         karta_okresy.dodaj(self._tabela_okresy)
         karta_okresy.dodaj(self._werdykt_okresy)
+        self._przycisk_zamknij_okres = QPushButton("Zamknij okres…")
+        self._przycisk_zamknij_okres.clicked.connect(self._zamknij_okres)
+        self._przycisk_popraw_podstawe = QPushButton("Popraw podstawę okresu…")
+        self._przycisk_popraw_podstawe.clicked.connect(self._popraw_podstawe_okresu)
         pasek_okresy = QHBoxLayout()
+        pasek_okresy.addWidget(self._przycisk_zamknij_okres)
+        pasek_okresy.addWidget(self._przycisk_popraw_podstawe)
         pasek_okresy.addWidget(self._przycisk_dodaj_okres)
         pasek_okresy.addWidget(self._przycisk_skladka_reczna)
         pasek_okresy.addStretch()
@@ -662,6 +795,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_DODAJ_ULGE,
             _POL_SKLADKA_RECZNA,
             _POL_DODAJ_PODSTAWE,
+            _POL_ZAMKNIJ_OKRES,
+            _POL_POPRAW_PODSTAWE,
+            _POL_MZP,
             _POL_HISTORIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -735,6 +871,11 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if id_polecenia == _POL_DANE:
             self._ustaw_zajety(False)
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia in (_POL_ZAMKNIJ_OKRES, _POL_POPRAW_PODSTAWE, _POL_MZP):
+            # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
+            self._ustaw_zajety(False)
+            self._pokaz()
+            QMessageBox.information(self, "Zapisano", str(wynik))
         elif id_polecenia in (
             _POL_DODAJ_PROFIL,
             _POL_DODAJ_OKRES,
@@ -887,6 +1028,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         docstring)."""
         osoba = self._zaznaczona_osoba()
         self._przycisk_historia.setEnabled(osoba is not None)
+        self._przycisk_mzp.setEnabled(osoba is not None)
         self._wypelnij_okresy(osoba)
 
     def _selekcja_okresu_zmieniona(self) -> None:
@@ -991,6 +1133,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         """Przemalowanie tabeli ulg dla `okres` — sam liść hierarchii,
         nie ma czego dalej odtwarzać po nim."""
         self._przycisk_dodaj_ulge.setEnabled(okres is not None)
+        self._przycisk_zamknij_okres.setEnabled(okres is not None)
+        self._przycisk_popraw_podstawe.setEnabled(okres is not None)
         self._tabela_ulgi.setRowCount(0)
         if okres is None:
             self._werdykt_ulgi.setText(_ZDANIE_ULGI_BEZ_ZAZNACZENIA)
@@ -1033,6 +1177,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dodaj_ulge.setEnabled(False)
             self._przycisk_skladka_reczna.setEnabled(False)
             self._przycisk_dodaj_podstawe.setEnabled(False)
+            self._przycisk_mzp.setEnabled(False)
+            self._przycisk_zamknij_okres.setEnabled(False)
+            self._przycisk_popraw_podstawe.setEnabled(False)
         else:
             osoba = self._zaznaczona_osoba()
             self._przycisk_historia.setEnabled(osoba is not None)
@@ -1040,6 +1187,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
+            self._przycisk_mzp.setEnabled(osoba is not None)
+            self._przycisk_zamknij_okres.setEnabled(self._zaznaczony_okres() is not None)
+            self._przycisk_popraw_podstawe.setEnabled(self._zaznaczony_okres() is not None)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -1140,6 +1290,65 @@ class EkranProfileUbezpieczeniowe(QWidget):
             opis=f"Składki społeczne za {dialog.miesiac()} wpisane ręcznie.",
             miesiac=dialog.miesiac(),
             kwota_tekst=dialog.kwota(),
+        )
+
+    def _zamknij_okres(self) -> None:
+        okres = self._zaznaczony_okres()
+        if okres is None:
+            return
+        dialog = _ZamknijOkresDialog(
+            f"{okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", parent=self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_OKRES,
+            polecenia.zamknij_okres_ubezpieczenia,
+            opis=f"Zamknięcie okresu #{okres.id} na dzień {dialog.do_tekst()}.",
+            okres_id=okres.id,
+            obowiazuje_do_tekst=dialog.do_tekst(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _popraw_podstawe_okresu(self) -> None:
+        okres = self._zaznaczony_okres()
+        if okres is None:
+            return
+        dialog = _PodstawaOkresuDialog(
+            f"{okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", parent=self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW_PODSTAWE,
+            polecenia.popraw_podstawe_okresu,
+            opis=f"Poprawa podstawy okresu #{okres.id}.",
+            okres_id=okres.id,
+            podstawa_tekst=dialog.podstawa(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _zapisz_podstawe_mzp(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        dialog = _PodstawaMzpDialog(f"{osoba.imie} {osoba.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_MZP,
+            polecenia.zapisz_podstawe_mzp,
+            opis=f"Podstawa Małego ZUS Plus dla {osoba.imie} {osoba.nazwisko} na {dialog.rok()}.",
+            ubezpieczony_id=osoba.id,
+            rok=dialog.rok(),
+            kwota_tekst=dialog.kwota(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _pokaz_historie(self) -> None:

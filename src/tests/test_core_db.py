@@ -251,6 +251,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0245_oss",
         "0246_rachunek_vat",
         "0247_ioss",
+        "0251_podstawa_mzp_roku",
         "0252_ryczalt_ewidencja_wplaty",
         "0253_pit36_ulgi_zaliczki",
         "0254_estonski_status_roku",

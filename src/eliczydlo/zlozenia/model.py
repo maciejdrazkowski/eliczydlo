@@ -376,6 +376,21 @@ def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> boo
     return wiersz is not None
 
 
+def okresy_zlozone_warunkiem(
+    conn: sqlite3.Connection, warunek: str, *, od: str, do: str | None
+) -> frozenset[str]:
+    """Miesiące (`RRRR-MM`) z przedziału od `od` do `do` włącznie (`do=None` bez końca), za które
+    jest złożenie spełniające `warunek`, nieodrzucone. `warunek` to wyłącznie stała SQL z tego modułu."""
+    granica = "" if do is None else " AND okres <= ?"
+    parametry = (od,) if do is None else (od, do)
+    wiersze = conn.execute(
+        f"SELECT DISTINCT okres FROM v_zlozenie WHERE ({warunek}) AND okres >= ?{granica} "
+        "AND status <> 'odrzucone'",
+        parametry,
+    ).fetchall()
+    return frozenset(w[0] for w in wiersze)
+
+
 def czy_zlozono(
     conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str
 ) -> bool:

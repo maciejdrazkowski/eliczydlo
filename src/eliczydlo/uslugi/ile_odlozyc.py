@@ -72,6 +72,7 @@ _KODY_NIEZNANEJ: frozenset[str] = frozenset(
         "podatki.forma_opodatkowania_nieobslugiwana",
         "podatki.brak_okresu_ubezpieczenia",
         "podatki.zakres_skladek_nieobslugiwany",
+        "podatki.podstawa_mzp_brak",
     }
 )
 _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(

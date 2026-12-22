@@ -472,6 +472,25 @@ def sumy_po_okresach(
     return wynik
 
 
+def okresy_z_wplata(
+    conn: sqlite3.Connection, *, rodzaje: tuple[str, ...], od: str, do: str | None
+) -> frozenset[str]:
+    """Miesiące (`RRRR-MM`) z przedziału od `od` do `do` włącznie (`do=None` bez końca), za które
+    jest jakakolwiek wpłata jednego z `rodzaje`. Pytanie brzmi, czy za miesiąc coś już zapłacono,
+    więc kwota nie ma znaczenia."""
+    wynik: set[str] = set()
+    for rodzaj in rodzaje:
+        _sprawdz_rodzaj(rodzaj)
+        granica = "" if do is None else " AND okres <= ?"
+        parametry = (rodzaj, od) if do is None else (rodzaj, od, do)
+        wiersze = conn.execute(
+            f"SELECT DISTINCT okres FROM wplata WHERE rodzaj = ? AND okres >= ?{granica}",
+            parametry,
+        ).fetchall()
+        wynik.update(w[0] for w in wiersze)
+    return frozenset(wynik)
+
+
 def sumy_za_okresy_wplaconych_w_roku(
     conn: sqlite3.Connection, *, rodzaj: str, rok: int
 ) -> dict[str, Decimal]:

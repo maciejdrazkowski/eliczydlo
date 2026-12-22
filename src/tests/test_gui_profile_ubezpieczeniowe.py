@@ -34,11 +34,14 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     EkranProfileUbezpieczeniowe,
     _OkresUbezpieczeniaDialog,
     _ProfilUbezpieczonegoDialog,
+    _PodstawaMzpDialog,
     _UlgaDialog,
 )
+from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026
 
@@ -619,7 +622,7 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         obowiazuje_od=date(2026, 7, 13),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        podstawa_deklarowana="2465.76",
+        podstawa_deklarowana=None,
         zakres_skladek=("emerytalne", "zdrowotne"),
     )
     podatki_ubezpieczenie.zapisz_ulge(
@@ -632,6 +635,16 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         byly_pracodawca=None,
     )
 
+    # Podstawa Małego ZUS Plus jest na rok (migracja 0251), więc idzie osobną czynnością.
+    polecenia.zapisz_podstawe_mzp(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        ubezpieczony_id=id_osoby,
+        rok=2026,
+        kwota_tekst="2465,76",
+        potwierdzam_korekte_dra=False,
+    )
     id_wpisu = polecenia.zapisz_skladke_reczna(
         cfg, conn, kontekst=kontekst_testowy(), miesiac="2026-07", kwota_tekst="1234,56",
     )
@@ -740,3 +753,111 @@ def test_przycisk_podstawa_z_etatu_zapisuje_wiersz_i_dziennik(qtbot, watek_gotow
     assert wiersze(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podstawa_etatu_zapisana'"
     ) == [(1,)]
+
+
+def test_przycisk_podstawa_mzp_zapisuje_wiersz_i_dziennik(qtbot, watek_gotowy, monkeypatch):
+    """„+ Podstawa Małego ZUS Plus na rok…” przy zaznaczonej osobie: po zatwierdzeniu dialogu powstaje
+    wiersz `podstawa_mzp_roku` i wpis dziennika `podstawa_mzp_zapisana` (C064#2 / C065#2)."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn)
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_mzp.isEnabled(), timeout=5000)
+
+    _monkeypatch_dialog(
+        monkeypatch, _PodstawaMzpDialog,
+        wynik=QDialog.DialogCode.Accepted, rok=2027, kwota="4000,00",
+    )
+    ekran._przycisk_mzp.click()
+
+    def wiersze(sql: str) -> list[tuple]:
+        c = db.polacz(sciezka_bazy)
+        try:
+            return [tuple(w) for w in c.execute(sql).fetchall()]
+        finally:
+            c.close()
+
+    qtbot.waitUntil(
+        lambda: wiersze("SELECT rok, kwota FROM podstawa_mzp_roku") == [(2027, "4000.00")],
+        timeout=5000,
+    )
+    assert wiersze(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podstawa_mzp_zapisana'"
+    ) == [(1,)]
+
+
+# --- okno zdalne: trzy nowe czynności przechodzą przez łącze (F04-1, lista ZAPISY) ---
+
+
+@pytest.fixture
+def watek_zdalny(qtbot, tmp_path, pomost_zadan):
+    """Okno połączone z serwerem testowym: zapisy idą przez łącze, a nie przez `WatekBazy`."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy", "data_urodzenia": date(1980, 1, 1)},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+            "backup": {"zrzuty_katalog_lokalny": "dane/backup"},
+        },
+    )
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    conn_setup.close()
+
+    watek = WatekZdalnyTestowy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    # Błędy zleceń czyta test z pomostu, nie okno.
+    watek.router_bledow.ustaw_domyslnego(lambda _id, _wyjatek: None)
+    with qtbot.waitSignal(watek.gotowy, timeout=60000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait(30000)
+
+
+def test_przycisk_podstawa_mzp_w_oknie_zdalnym_zapisuje_na_serwerze(qtbot, watek_zdalny, monkeypatch):
+    """„+ Podstawa Małego ZUS Plus na rok…” w oknie zdalnym nie kończy się odmową „nie jest na żadnej
+    liście wywołań zdalnych”: wiersz `podstawa_mzp_roku` powstaje w bazie serwera."""
+    cfg, watek, sciezka_bazy = watek_zdalny
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn)
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_mzp.isEnabled(), timeout=10000)
+
+    _monkeypatch_dialog(
+        monkeypatch, _PodstawaMzpDialog,
+        wynik=QDialog.DialogCode.Accepted, rok=2027, kwota="4000,00",
+    )
+    ekran._przycisk_mzp.click()
+
+    def wiersze_serwera(sql: str) -> list[tuple]:
+        c = db.polacz(sciezka_bazy)
+        try:
+            return [tuple(w) for w in c.execute(sql).fetchall()]
+        finally:
+            c.close()
+
+    qtbot.waitUntil(
+        lambda: wiersze_serwera("SELECT rok, kwota FROM podstawa_mzp_roku") == [(2027, "4000.00")],
+        timeout=10000,
+    )
