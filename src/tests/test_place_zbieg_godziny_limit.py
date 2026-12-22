@@ -403,6 +403,7 @@ def test_zbieg_4950_w_spolce_podstawa_wpisana_przez_usluge_kartoteki(tmp_path, c
     umowa_id = _umowa(
         cfg, conn, kontekst, od="2027-01-01",
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     osoba = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
     uslugi_podatki.zapisz_podstawe_etatu(

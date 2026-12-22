@@ -49,7 +49,10 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=None, wymiar_etatu="1/1") -> int:
+def _umowa(
+    cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=None, wymiar_etatu="1/1",
+    naleznosc_umowy_tekst=None,
+) -> int:
     kod = "011000" if rodzaj == "umowa_o_prace" else "041100"
     kup = "podstawowe" if rodzaj == "umowa_o_prace" else "procent20"
     argumenty = {
@@ -67,6 +70,7 @@ def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=N
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
         "wymiar_etatu": wymiar_etatu if rodzaj == "umowa_o_prace" else None,
+        "naleznosc_umowy_tekst": naleznosc_umowy_tekst,
     }
     return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
 

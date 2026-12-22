@@ -306,7 +306,10 @@ def test_limit_kup_tworcy_roku_przycina_kup_autorski_do_120000(jdg, rejestr_2027
     Lista 2 (kwiecień, wypłata 10.05): autorskie 100 000 zł, KUP 50 000 zł, przycięty do 20 000 zł.
     Obciążenie roku po obu listach: 100 000 + 20 000 = 120 000 zł (dokładnie do progu)."""
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="tworca", kod=None)
+    umowa = _umowa(
+        cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="tworca", kod=None,
+        naleznosc_umowy_tekst="200000,00",
+    )
     lista1 = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
     pozycja1 = _pozycja(cfg, conn, lista_id=lista1, umowa_id=umowa, brutto="200000", autorskie_tekst="200000")
     assert _pozycja_wiersz(conn, pozycja1)["kup_autorski"] == Decimal("100000.00")

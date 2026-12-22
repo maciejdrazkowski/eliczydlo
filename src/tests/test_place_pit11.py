@@ -259,7 +259,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
     pracownik = _umowa(cfg, conn, kontekst, pit2=True)
     zleceniobiorca = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-        imie="Jan", nazwisko="Przykladowy",
+        imie="Jan", nazwisko="Przykladowy", naleznosc_umowy_tekst="3000,00",
     )
     lista_xi = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10",
                       numer="10/2026")

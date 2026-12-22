@@ -295,7 +295,7 @@ def test_zlecenie_w_liscie_bez_godzin_odmawia_przez_cli(repo, monkeypatch, capsy
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
-        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -351,6 +351,7 @@ def test_zlecenie_w_zbiegu_z_etatem_czyta_podstawe_z_kartoteki_przez_cli(repo, m
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+        "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -382,6 +383,7 @@ def test_zbieg_z_podstawa_ponizej_minimum_odmawia_przez_cli(repo, monkeypatch, c
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+        "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -413,6 +415,7 @@ def test_zbieg_bez_podstawy_w_kartotece_odmawia_z_poleceniem_przez_cli(repo, mon
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
         "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+        "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -517,7 +520,7 @@ def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, m
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
         "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
-        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "3000,00",
     ) == 0
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",

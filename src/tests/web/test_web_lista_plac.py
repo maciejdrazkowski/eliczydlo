@@ -134,6 +134,7 @@ def test_pozycja_zlecenia_bez_kwoty_naleznosci_to_odmowa_z_polem_do_uzupelnienia
             "csrf": csrf_sesji, "token_operacji": TOKEN + "zl", "imie": "Anna", "nazwisko": "Testowa",
             "pesel": PESEL, "rodzaj": "umowa_zlecenia", "odplatnosc": "tak", "kod_tytulu": "041100",
             "kup": "procent20", "pit2": "nie", "ppk": "nie_uczestniczy",
+            "pit2_platnikow": "1", "wniosek_31c": "nie",
             "obowiazuje_od": "2026-01-01", "obowiazuje_do": "",
         },
     )
