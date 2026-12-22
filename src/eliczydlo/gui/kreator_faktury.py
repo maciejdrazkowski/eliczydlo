@@ -345,6 +345,11 @@ class KreatorFakturyDialog(QDialog):
             "Oznaczenie TP w JPK_V7M: nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT)."
         )
         formularz_kontrahent.addRow("", self._checkbox_tp)
+        self._checkbox_zbycie = QCheckBox("Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu")
+        self._checkbox_zbycie.setToolTip(
+            "Art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców: w zawieszeniu wolno zbywać tylko własne środki trwałe i wyposażenie."
+        )
+        formularz_kontrahent.addRow("", self._checkbox_zbycie)
         # Wybór człowieka, bez domyślnej wartości: pusty napis to odmowa tam, gdzie pole jest wymagane.
         self._combo_rozlicza_podatek = QComboBox()
         self._combo_rozlicza_podatek.addItems(["", "tak", "nie"])
@@ -1056,6 +1061,7 @@ class KreatorFakturyDialog(QDialog):
                 "termin": termin_platnosci,
                 "gtu": gtu,
                 "tp": self._checkbox_tp.isChecked(),
+                "zbycie_srodka_trwalego": self._checkbox_zbycie.isChecked(),
                 "http": self._http,
             },
         )
@@ -1195,6 +1201,7 @@ class KreatorFakturyDialog(QDialog):
                 "termin": termin_platnosci,
                 "gtu": self._pole_gtu.text(),
                 "tp": self._checkbox_tp.isChecked(),
+                "zbycie_srodka_trwalego": self._checkbox_zbycie.isChecked(),
                 "http": self._http,
             },
         )

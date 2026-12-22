@@ -63,7 +63,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie
 from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
@@ -336,12 +336,12 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
         raise FakturyError(
             "Nie ma domyślnego, aktywnego rachunku bankowego firmy — faktury "
             "sprzedaży nie da się wystawić bez numeru rachunku do zapłaty.\n"
-            "CO ZROBIĆ: w kartotece rachunków bankowych (tabela "
-            "`rachunek_bankowy`, migracja 0026) dodaj własny rachunek firmy "
-            "(wlasciciel_typ='wlasny') i oznacz go jako domyślny "
-            "(domyslny=1) oraz aktywny (aktywny=1) — dokładnie jeden taki "
-            "wiersz naraz. Ekran kartoteki rachunków (nr 20) i polecenie "
-            "CLI do jej wypełniania są poza zakresem tej zmiany.", kod="faktury.brak_domyslnego_rachunku")
+            "CO ZROBIĆ: dodaj własny rachunek firmy poleceniem "
+            "`bank rachunek dodaj --nazwa NAZWA --iban IBAN --waluta PLN --domyslny` "
+            "albo na ekranie „Kartoteki — Rachunki bankowe”. Gdy masz już inny rachunek "
+            "domyślny, przełącz go poleceniem `bank rachunek ustaw-domyslny --id N` "
+            "albo tym samym ekranem. Domyślny rachunek jest dokładnie jeden, własny i aktywny.",
+            kod="faktury.brak_domyslnego_rachunku")
     return wiersz[0], wiersz[1]
 
 
@@ -388,7 +388,9 @@ def sprawdz_przed_numerem(
         )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if tryb != "offline":
-        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)
+        srodowisko_wysylki = srodowisko or cfg.ksef_srodowisko_domyslne
+        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko_wysylki)
+        ksef_auth.sprawdz_certyfikat(cfg, srodowisko_wysylki)
     _rachunek_wlasny_domyslny(conn)
     szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
     if szkic is not None:
@@ -496,19 +498,22 @@ def sprawdz_tozsamosc_zaliczek(
 
 
 def _sprawdz_sprzedaz_poza_zawieszeniem(
-    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date
+    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date, zbycie_srodka_trwalego: bool
 ) -> None:
     """W okresie zawieszenia przedsiębiorca nie wykonuje działalności ani nie osiąga
     bieżących przychodów (art. 25 ust. 1 ustawy Prawo przedsiębiorców), więc sprzedaż
     datowana w zawieszeniu nie istnieje. Korekta (seria FK) poprawia sprzedaż sprzed
-    zawieszenia i dlatego jest wyjątkiem."""
-    if seria == "FK":
+    zawieszenia i dlatego jest wyjątkiem. Zbycie własnych środków trwałych i wyposażenia (art. 25 ust. 2 pkt 3)
+    wymaga jawnej flagi wystawiającego, bo program nie zgaduje tego z pozycji faktury."""
+    if seria == "FK" or zbycie_srodka_trwalego:
         return
     if podatki_profil.czy_zawieszona(conn, data_sprzedazy):
         raise FakturyError(
             f"Data sprzedaży {data_sprzedazy.isoformat()} przypada w zawieszeniu działalności "
-            "wpisanym do CEIDG albo KRS. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
-            "ustawy Prawo przedsiębiorców). Wybierz datę sprzedaży poza zawieszeniem.",
+            "wpisanym do CEIDG albo KRS. W okresie zawieszenia przedsiębiorca nie wykonuje działalności "
+            "(art. 25 ust. 1 ustawy Prawo przedsiębiorców), a może zbywać tylko własne środki trwałe "
+            "i wyposażenie (art. 25 ust. 2 pkt 3). Wybierz datę sprzedaży poza zawieszeniem albo "
+            "zaznacz, że to zbycie własnego środka trwałego lub wyposażenia.",
             kod="faktury.sprzedaz_w_zawieszeniu")
 
 
@@ -569,8 +574,11 @@ def _sprawdz_metode_kasowa_faktury(
 
     Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
     Przy metodzie kasowej odmowa, gdy profil nie jest kwartalny, podatnik przekroczył limit małego
-    podatnika, faktura nie jest w PLN, to korekta albo nabywca nie jest znany z wykazu. Te
+    podatnika, faktura nie jest w PLN, to korekta albo krajowy nabywca nie jest znany z wykazu. Te
     sprawdzenia biegną przed rezerwacją numeru (reguła twarda 8)."""
+    # WDT idzie zwykłą drogą: bez P_16 i bez odpowiedzi z profilu. Rejestr VAT pyta tę samą funkcję.
+    if not metoda_kasowa_dotyczy(p.stawka_vat for p in probe.pozycje):
+        return False
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
@@ -602,7 +610,7 @@ def _sprawdz_metode_kasowa_faktury(
             "Faktury nie wystawiono. Korekta faktury na metodzie kasowej nie jest jeszcze rozliczana.",
             kod="faktury.metoda_kasowa_korekta",
         )
-    if probe.nabywca.rodzaj_id != "brak_id":
+    if nabywca_sprawdzany_w_wykazie(probe.nabywca.rodzaj_id):
         if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip, dzien) is None:
             raise FakturyError(
                 "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "
@@ -651,6 +659,7 @@ def wystaw(
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    zbycie_srodka_trwalego: bool = False,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     http: httpx.Client | None = None,
@@ -775,7 +784,7 @@ def wystaw(
             kod="faktury.metoda_kasowa_zaliczka",
         )
     probe = replace(probe, metoda_kasowa=metoda_kasowa)
-    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
+    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy, zbycie_srodka_trwalego)
     oss_sprzedaz.sprawdz_sprzedaz(conn, probe)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)

@@ -52,6 +52,8 @@ class WynikDywidendy:
     ostrzezenia: tuple[str, ...]
     #: Pomniejszenie PIT z art. 30a ust. 19 przy dywidendzie z zysku ryczałtowego, zł (0 poza ryczałtem).
     pomniejszenie: Decimal = Decimal("0")
+    #: Zdanie o okresie ksiąg, gdy rok obrotowy nie kończy się 31.12; przy roku kalendarzowym pusty tekst.
+    okres_opis: str = ""
 
 
 @dataclass(frozen=True)
@@ -303,18 +305,56 @@ def _pomniejszenie_estonskie(
     return max(0, min(nalezne - juz_wspolnika, od_calego_podzialu - juz_podzialu)), podzial_id, bps
 
 
-def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[str, ...]:
-    """Ostrzeżenie z bilansu za rok obrotowy, albo komunikat, że bilansu nie ma i nie sprawdzono."""
-    okres = ksiegi_model.okres_dla_daty(conn, date(rok_obrotowy, 12, 31))
-    if okres is None:
+@dataclass(frozen=True)
+class _OkresRoku:
+    """Okres ksiąg za rok obrotowy `rok`. `okres` to None, gdy ksiąg za ten rok nie ma; wtedy koniec roku to 31.12."""
+
+    rok: int
+    okres: ksiegi_model.OkresObrotowy | None
+
+    @property
+    def poczatek(self) -> date | None:
+        return None if self.okres is None else self.okres.data_od
+
+    @property
+    def koniec(self) -> date:
+        return date(self.rok, 12, 31) if self.okres is None else self.okres.data_do
+
+
+def _okres_roku(conn: sqlite3.Connection, rok: int, uchwala: date) -> _OkresRoku:
+    """Okres ksiąg za rok obrotowy `rok`, czyli rok, w którym się kończy (`data_do.year`).
+
+    Gdy w `rok` kończą się dwa okresy (zmiana roku obrotowego), bierze się ostatni zakończony przed uchwałą,
+    a gdy żaden, pierwszy z nich. Gdy żaden się nie kończy, a któryś zaczyna w `rok` (pierwszy rok spółki od
+    1.07.2026 do 30.06.2027 wpisany jako 2026), bierze się ten okres. Gdy takiego okresu nie ma, nie ma ksiąg."""
+    okresy = ksiegi_model.okresy(conn)
+    konczace = sorted((o for o in okresy if o.data_do.year == rok), key=lambda o: o.data_do)
+    if konczace:
+        zakonczone_przed_uchwala = [o for o in konczace if o.data_do < uchwala]
+        return _OkresRoku(rok, zakonczone_przed_uchwala[-1] if zakonczone_przed_uchwala else konczace[0])
+    zaczynajace = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_od)
+    return _OkresRoku(rok, zaczynajace[0] if zaczynajace else None)
+
+
+def _zdanie_o_okresie(okres: _OkresRoku) -> str:
+    """Zdanie, za który okres zapisano wypłatę. Przy roku kalendarzowym i przy braku ksiąg nic nie dopisuje:
+    odmowa i ostrzeżenie art. 233 już mówią, co przyjęto."""
+    if okres.okres is None or (okres.poczatek == date(okres.rok, 1, 1) and okres.koniec == date(okres.rok, 12, 31)):
+        return ""
+    return f"Rok obrotowy {okres.rok} to okres od {okres.poczatek:%d.%m.%Y} do {okres.koniec:%d.%m.%Y}."
+
+
+def _ostrzezenia_art233(conn: sqlite3.Connection, okres: _OkresRoku) -> tuple[str, ...]:
+    """Ostrzeżenie z bilansu okresu za rok obrotowy, albo komunikat, że bilansu nie ma i nie sprawdzono."""
+    if okres.okres is None:
         return (
             (
-                f"Brak ksiąg za rok {rok_obrotowy}: ostrzeżenie z KSH art. 233 § 1 nie zostało "
+                f"Brak ksiąg za rok {okres.rok}: ostrzeżenie z KSH art. 233 § 1 nie zostało "
                 "sprawdzone z bilansu."
             ),
         )
     try:
-        sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres)
+        sprawozdanie = ksiegi_sprawozdanie.sporzadz(conn, okres=okres.okres)
     except KsiegiError as blad:
         # To ostrzeżenie, a nie warunek wypłaty: brak bilansu nie zabiera wpisu, podatku ani terminu.
         return (f"Ostrzeżenie z KSH art. 233 § 1 nie zostało sprawdzone z bilansu: {blad}",)
@@ -384,7 +424,8 @@ def zapisz_dywidende(
     wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy wspólnik jest osobą prawną (jego dywidenda
     idzie z CIT, art. 22 CIT, a nie z PIT), gdy brakuje daty wypłaty, gdy wypłata przypada w likwidacji
     (KSH art. 275 § 2), gdy dywidenda ma uchwałę przed końcem roku obrotowego (KSH art. 231) albo gdy wpis
-    łamie KSH art. 193-195. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19) dostaje dywidenda z podziału
+    łamie KSH art. 193-195. Rok obrotowy to rok, w którym kończy się okres ksiąg (`_okres_roku`); bez ksiąg
+    za ten rok koniec roku to 31.12. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19) dostaje dywidenda z podziału
     zysku z okresu ryczałtu, także po wyjściu z ryczałtu. Wypłata z zysku spoza ryczałtu idzie z
     `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
     wymagaj_spolki_wspolnika(cfg)
@@ -406,9 +447,12 @@ def zapisz_dywidende(
             "SELECT COALESCE(SUM(kwota_grosze), 0) FROM dywidenda WHERE rodzaj = ? AND rok_obrotowy = ?",
             (rodzaj, rok_obrotowy),
         ).fetchone()[0])
+    okres = _okres_roku(conn, rok_obrotowy, uchwala)
     dzien_wyplaty = podatki_dywidenda.sprawdz_wpis(
         rodzaj=rodzaj,
         rok_obrotowy=rok_obrotowy,
+        poczatek_roku=okres.poczatek,
+        koniec_roku=okres.koniec,
         uchwala=uchwala,
         dzien_dywidendy=dzien_dywidendy,
         podstawa_zaliczki_grosze=podstawa_g,
@@ -450,7 +494,7 @@ def zapisz_dywidende(
     )
     termin = terminarz_model.termin_zryczaltowanego_podatku(dzien_wyplaty).data
     termin_8ar = _termin_pit8ar(dzien_wyplaty.year)
-    ostrzezenia = _ostrzezenia_art233(conn, rok_obrotowy)
+    ostrzezenia = _ostrzezenia_art233(conn, okres)
     if rezydencja is not None:
         tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, dzien_wyplaty)
         if tekst is not None:
@@ -511,6 +555,7 @@ def zapisz_dywidende(
         wiersz=wiersz,
         ostrzezenia=ostrzezenia,
         pomniejszenie=Decimal(pomniejszenie_g) / 100,
+        okres_opis=_zdanie_o_okresie(okres),
     )
 
 

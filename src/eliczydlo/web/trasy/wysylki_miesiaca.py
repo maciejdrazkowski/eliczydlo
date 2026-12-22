@@ -216,7 +216,14 @@ def odnotuj_zlozenie(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "wysylki_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odswiez_widok=True)
+    # Po sukcesie token zostaje zużyty: formularz trzyma stary, więc drugie kliknięcie to powtórka, a nie drugi
+    # wpis. Strona przeładowuje się po sukcesie (`odswiez_widok`), więc kolejne złożenie idzie nowym tokenem z GET.
+    # Po odmowie formularz dostaje nowy token, żeby poprawione wysłanie się udało także wtedy, gdy stary został
+    # zamknięty (odmowa `BazaError`, błąd programu).
+    return odpowiedz_wyniku(
+        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True,
+        odnow_token="tok-odnotuj" if "blad" in wynik else "",
+    )
 
 
 @router.post("/wysylki/status")
@@ -256,4 +263,10 @@ def zmien_status_zlozenia(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "wysylki_zmien_status", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odswiez_widok=True)
+    # Ta sama reguła co przy odnotowaniu: po sukcesie token zostaje zużyty, więc drugie kliknięcie nie zapisuje
+    # drugiej zmiany do dziennika; strona przeładowuje się (`odswiez_widok`), więc kolejna zmiana idzie nowym tokenem
+    # z GET. Po odmowie token się odnawia.
+    return odpowiedz_wyniku(
+        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True,
+        odnow_token="tok-status" if "blad" in wynik else "",
+    )

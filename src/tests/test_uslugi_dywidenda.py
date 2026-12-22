@@ -649,3 +649,173 @@ def test_zaliczka_po_wyjsciu_z_ryczaltu_zapisuje_sie_z_pit_19_procent(spolka_po_
     assert wynik.pomniejszenie == Decimal("0")
     wiersz = _wiersze(conn, "dywidenda")[0]
     assert (wiersz["rodzaj"], wiersz["pit_grosze"], wiersz["podzial_id"]) == ("zaliczka", 190000, None)
+
+
+def _zasiej_okres(conn, *, nazwa: str, od: date, do: date) -> None:
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY_SPOLKA), nazwa=nazwa, data_od=od, data_do=do,
+    )
+
+
+def _bilans_wedlug_okresu(monkeypatch, pasywa_dla_konca: dict[date, dict[str, str]]) -> list[date]:
+    """Bilans podstawiony według końca okresu, który usługa czyta. Zwraca listę końców okresów, z których czytano."""
+    odczytane: list[date] = []
+
+    def sporzadz(_conn, *, okres):
+        odczytane.append(okres.data_do)
+        pasywa = pasywa_dla_konca[okres.data_do]
+        return SimpleNamespace(pasywa=[SimpleNamespace(pozycja=poz, kwota=Decimal(k)) for poz, k in pasywa.items()])
+
+    monkeypatch.setattr(uslugi_dywidenda.ksiegi_sprawozdanie, "sporzadz", sporzadz)
+    return odczytane
+
+
+def test_rok_ktory_skonczyl_sie_przed_uchwala_przechodzi(spolka):
+    """Rok obrotowy 1.07.2025 do 30.06.2026 wpisany jako 2026. Uchwała 15.10.2026 jest po jego końcu, więc zapis.
+    Ręcznie: dywidenda 10 000 zł, PIT 1 900 zł. Przed poprawką odmawiała, bo porównywała z 31.12.2026."""
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2025/2026", od=date(2025, 7, 1), do=date(2026, 6, 30))
+
+    wynik = _dywidenda(
+        cfg, conn, rok_obrotowy=2026, uchwala=date(2026, 10, 15), dzien_dywidendy=date(2026, 10, 15),
+        data_wyplaty=date(2026, 10, 15),
+    )
+
+    assert wynik.pit == Decimal("1900")
+    assert wynik.okres_opis == "Rok obrotowy 2026 to okres od 01.07.2025 do 30.06.2026."
+    assert [tuple(w) for w in conn.execute("SELECT rok_obrotowy, uchwala_data, pit_grosze FROM dywidenda")] == [
+        (2026, "2026-10-15", 190000),
+    ]
+
+
+def test_rok_trwajacy_do_30_06_2027_z_uchwala_w_marcu_odmawia_bez_wiersza(spolka):
+    """Pierwszy rok spółki 1.07.2026 do 30.06.2027 wpisany jako 2026. Uchwała 15.03.2027 zapada w trwającym roku,
+    więc odmowa. Przed poprawką przechodziła, bo porównywano ją z 31.12.2026."""
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(
+            cfg, conn, rok_obrotowy=2026, uchwala=date(2027, 3, 15), dzien_dywidendy=date(2027, 3, 15),
+            data_wyplaty=date(2027, 3, 15),
+        )
+
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+    assert "od 01.07.2026 do 30.06.2027" in str(blad.value)
+    assert _wiersze(conn, "dywidenda") == []
+
+
+def test_pierwszy_rok_spolki_w_dniu_konca_odmawia_a_dzien_po_zapisuje(spolka):
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(
+            cfg, conn, rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 6, 30),
+            data_wyplaty=date(2027, 6, 30),
+        )
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+    assert _wiersze(conn, "dywidenda") == []
+
+    wynik = _dywidenda(
+        cfg, conn, rok_obrotowy=2026, uchwala=date(2027, 7, 1), dzien_dywidendy=date(2027, 7, 1),
+        data_wyplaty=date(2027, 7, 15),
+    )
+
+    assert wynik.pit == Decimal("1900")
+    assert wynik.okres_opis == "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027."
+    assert [tuple(w) for w in conn.execute("SELECT rok_obrotowy, uchwala_data, pit_grosze FROM dywidenda")] == [
+        (2026, "2027-07-01", 190000),
+    ]
+
+
+def test_dwa_okresy_konczace_sie_w_roku_bieraja_ostatni_zakonczony_przed_uchwala(spolka):
+    """Zmiana roku obrotowego: 1.07.2025 do 30.06.2026 i 1.07.2026 do 31.12.2026 kończą się w 2026. Uchwała
+    15.10.2026 zapada po pierwszym, a przed drugim, więc bierze się pierwszy. Uchwała 15.03.2027 zapada po obu,
+    więc drugi."""
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2025/2026", od=date(2025, 7, 1), do=date(2026, 6, 30))
+    _zasiej_okres(conn, nazwa="2026 po zmianie", od=date(2026, 7, 1), do=date(2026, 12, 31))
+
+    pierwsza = _dywidenda(
+        cfg, conn, rok_obrotowy=2026, uchwala=date(2026, 10, 15), dzien_dywidendy=date(2026, 10, 15),
+        data_wyplaty=date(2026, 10, 15),
+    )
+    druga = _dywidenda(
+        cfg, conn, rok_obrotowy=2026, uchwala=date(2027, 3, 15), dzien_dywidendy=date(2027, 3, 15),
+        data_wyplaty=date(2027, 3, 15),
+    )
+
+    assert pierwsza.okres_opis == "Rok obrotowy 2026 to okres od 01.07.2025 do 30.06.2026."
+    assert druga.okres_opis == "Rok obrotowy 2026 to okres od 01.07.2026 do 31.12.2026."
+    assert [tuple(w) for w in conn.execute("SELECT uchwala_data, pit_grosze FROM dywidenda ORDER BY id")] == [
+        ("2026-10-15", 190000),
+        ("2027-03-15", 190000),
+    ]
+
+
+def test_dwa_okresy_uchwala_przed_koncem_obu_odmawia_z_pierwszym_okresem(spolka):
+    """Uchwała 1.03.2026 nie zapada po końcu żadnego z dwóch okresów kończących się w 2026, więc bierze się pierwszy."""
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2025/2026", od=date(2025, 7, 1), do=date(2026, 6, 30))
+    _zasiej_okres(conn, nazwa="2026 po zmianie", od=date(2026, 7, 1), do=date(2026, 12, 31))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(
+            cfg, conn, rok_obrotowy=2026, uchwala=date(2026, 3, 1), dzien_dywidendy=date(2026, 3, 1),
+            data_wyplaty=date(2026, 3, 1),
+        )
+
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+    assert "od 01.07.2025 do 30.06.2026" in str(blad.value)
+    assert _wiersze(conn, "dywidenda") == []
+
+
+def test_brak_ksiag_odmawia_z_przyjetym_31_12_a_rok_kalendarzowy_bez_opisu_okresu(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn, rok_obrotowy=2027, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1))
+    assert "Ksiąg za rok obrotowy 2027 nie ma, więc przyjęto koniec roku 31.12.2027." in str(blad.value)
+    assert _wiersze(conn, "dywidenda") == []
+
+    wynik = _dywidenda(cfg, conn)
+    assert wynik.okres_opis == ""
+
+
+def test_zaliczka_w_trakcie_roku_obrotowego_dalej_dozwolona(spolka):
+    """Uchwała 15.03.2027 jest przed końcem okresu 1.07.2026 do 30.06.2027. Zaliczka tego nie blokuje: podstawa
+    20 000 zł, zaliczka 10 000 zł, PIT 1 900 zł."""
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    wynik = _dywidenda(
+        cfg, conn, rodzaj="zaliczka", dzien_dywidendy=None, podstawa_zaliczki=Decimal("20000"),
+        uchwala=date(2027, 3, 15), data_wyplaty=date(2027, 3, 15),
+    )
+
+    assert wynik.pit == Decimal("1900")
+    assert wynik.okres_opis == "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027."
+    assert [tuple(w) for w in conn.execute("SELECT rodzaj, pit_grosze FROM dywidenda")] == [("zaliczka", 190000)]
+
+
+def test_ostrzezenie_art_233_czyta_bilans_okresu_za_rok_a_nie_sasiedniego(spolka, monkeypatch):
+    """Uchwała 15.10.2026 bierze okres kończący się 30.06.2026. Jego bilans ma stratę 8 000 zł ponad próg 6 500 zł
+    (zapasowy 1 000 + rezerwowy 500 + połowa kapitału 5 000), więc ostrzeżenie. Drugi okres, kończący się 31.12.2026,
+    ma zysk 1 000 zł i nie ostrzega. Program nie może czytać bilansu z 31.12.2026."""
+    cfg, conn = spolka
+    _zasiej_okres(conn, nazwa="2025/2026", od=date(2025, 7, 1), do=date(2026, 6, 30))
+    _zasiej_okres(conn, nazwa="2026 po zmianie", od=date(2026, 7, 1), do=date(2026, 12, 31))
+    odczytane = _bilans_wedlug_okresu(monkeypatch, {
+        date(2026, 6, 30): {"A.I": "10000", "A.II": "1000", "A.IV": "500", "A.V": "-2000", "A.VI": "-6000"},
+        date(2026, 12, 31): {"A.I": "10000", "A.II": "1000", "A.IV": "500", "A.V": "-2000", "A.VI": "3000"},
+    })
+
+    wynik = _dywidenda(
+        cfg, conn, rok_obrotowy=2026, uchwala=date(2026, 10, 15), dzien_dywidendy=date(2026, 10, 15),
+        data_wyplaty=date(2026, 10, 15),
+    )
+
+    assert odczytane == [date(2026, 6, 30)]
+    assert len(wynik.ostrzezenia) == 1
+    assert "KSH art. 233 § 1" in wynik.ostrzezenia[0]

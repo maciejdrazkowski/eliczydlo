@@ -377,9 +377,11 @@ Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymag
 bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
 
 Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
-rozlicza się ręcznie; eksport CSV rejestru sprzedaży
-(`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
-dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży i zakupu
+(`rejestr-vat eksportuj-sprzedaz`, `eksportuj-zakup`) zawiera dokumenty wewnętrzne, WNT z przemieszczeń i WDT z
+przemieszczeń w okresie, w którym JPK je wykazuje (`rejestr_vat.nabycie.wywoz_przemieszczen_do_okresu`): K_21 przy
+dowodzie w terminie, K_15 do K_20 przy stawce krajowej w późniejszym okresie. Kwota dokumentów nie wchodzi do limitu
+zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
 ## Raport kasy (RO) i faktura do paragonu (FP)
 
@@ -475,6 +477,8 @@ Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął gr
 a 0290 dopuszcza w niej flagę 2.
 
 Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`uslugi.zwolnienie_vat`).
+
+Dowód wywozu WDT z przemieszczenia (art. 13 ust. 3, art. 42 ust. 14 ustawy o VAT odsyła do ust. 12) wpisuje `rejestr-vat przemieszczenie-dowod --numer WEW/RRRR/NNNN --data-otrzymania RRRR-MM-DD --dokument TEKST` (migracja 0424, tabela `dowod_wywozu_przemieszczenia`, jeden dowód na przemieszczenie). To ta sama reguła co dla WDT z faktury (`nabycie.wykazania`): dowód przed terminem deklaracji daje 0 % w okresie obowiązku, dowód po terminie wykazuje się korektą (art. 42 ust. 12a), a bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12, czyli dwa okresy dalej dla miesięcznego rozliczenia. Stawkę krajową wpisuje `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`; bez niej dostawa nie wchodzi do JPK. Informacja VAT-UE liczy taki WDT tylko w okresie, w którym wykazano go ze stawką 0 %; bez dowodu w terminie wypada z informacji i jest w wykluczeniach z podaniem komendy. Przemieszczenia zapisane przed migracją 0424 bez dowodu i stawki zostają przy 0 % (JPK nie zmienia ich po cichu), a skrzynka pokazuje je jako pozycję do uzupełnienia. Dowodu nie cofa się: błędny wpis wymaga anulowania przemieszczenia (`przemieszczenie-anuluj`) i wpisu od nowa. Lista pozycji bez dowodu jest w skrzynce (`brak_dowodu`, `brak_stawki`, `korekta`).
 
 Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).
