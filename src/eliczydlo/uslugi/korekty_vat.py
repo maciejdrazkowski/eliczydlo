@@ -531,10 +531,11 @@ class WyjasnienieKorekty:
     to kwota, której dotyczy uwaga. `data_w_xml`: zapłata z XML i wpis ewidencji o tej samej kwocie, inna data,
     obie liczone. `nadwyzka`: zapłaty z XML ponad brutto. `korekta_na_minus`: faktura korygująca bez
     powiązania albo po okresie 90. dnia. `brak_zlozenia`: zapłata po końcu okresu deklaracji, przed jej
-    terminem, bez wpisu złożenia (liczona jako przed złożeniem)."""
+    terminem, bez wpisu złożenia (liczona jako przed złożeniem). `wiele_terminow`: faktura zakupu z kilkoma
+    terminami (raty), której nie liczy się K_46, bo nie wiadomo, która część VAT jest nieuregulowana."""
 
     okres: str
-    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia"]
+    rodzaj: Literal["nadwyzka", "korekta_na_minus", "data_w_xml", "brak_zlozenia", "wiele_terminow"]
     strona: Literal["sprzedaz", "zakup"]
     faktura_id: int
     dowod: str
@@ -1668,7 +1669,22 @@ def _zakup_zle_dlugi(
         kor = korekty.get(faktura_id, [])
         if vat == _ZERO and not kor:
             continue
-        termin = _termin_zakupu(conn, faktura_id)
+        try:
+            termin = _termin_zakupu(conn, faktura_id)
+        except faktury_odtworz.WieleTerminowError as blad:
+            # Raty: program nie wie, która część VAT jest po 90 dniach, więc nie liczy K_46 od pierwszej raty.
+            wyjasnienia.append(
+                WyjasnienieKorekty(
+                    okres=okres,
+                    rodzaj="wiele_terminow",
+                    strona="zakup",
+                    faktura_id=faktura_id,
+                    dowod=_dowod(conn, "zakup", faktura_id),
+                    kwota=vat,
+                    powod=str(blad),
+                )
+            )
+            continue
         if termin is None:
             continue
         okres_90 = rv_korekty.okres_ulgi_zle_dlugi(termin)
@@ -1757,6 +1773,8 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
     90 dni (art. 89b ust. 1a), a program nie zgaduje."""
     try:
         return faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
+    except faktury_odtworz.WieleTerminowError:
+        raise
     except (ValueError, OSError) as blad:
         sciezka = conn.execute(
             "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)

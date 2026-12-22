@@ -730,11 +730,25 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
     return fa
 
 
+class WieleTerminowError(ValueError):
+    """Dokument FA(3) z kilkoma różnymi terminami płatności (raty). FA(3) nie podaje kwoty każdej raty,
+    więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego."""
+
+
 def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
-    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3)."""
+    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3). Brak elementu to `None`; kilka
+    różnych dat to `WieleTerminowError`."""
     fa = _fa_z_dokumentu(sciezka, opis, "terminu")
-    termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
-    return date.fromisoformat(termin) if termin is not None else None
+    daty = {(element.text or "").strip() for element in fa.findall(_SCIEZKA_TERMINU, _NS)} - {""}
+    if not daty:
+        return None
+    if len(daty) > 1:
+        raise WieleTerminowError(
+            f"Dokument {opis} ma {len(daty)} różnych terminów płatności "
+            f"({', '.join(sorted(daty))}), czyli raty. FA(3) nie podaje kwoty każdej raty, więc program "
+            "nie wybiera jednego terminu. Rozlicz 90 dni ręcznie."
+        )
+    return date.fromisoformat(daty.pop())
 
 
 def _pierwsza_roznica(oryginal: bytes, odtworzony: bytes) -> str:
