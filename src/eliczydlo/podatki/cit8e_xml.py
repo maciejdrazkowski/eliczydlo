@@ -38,7 +38,8 @@ POLA_W_BLOKU_MIESIACA = 5
 class MiesiacCit8E:
     """Ryczałt za jeden miesiąc osiągnięcia dochodu z ukrytych zysków i wydatków (D.2), w groszach.
 
-    `ryczalt_grosze` to suma należnych ryczałtów pozycji z tego miesiąca, każda już zaokrąglona do złotych."""
+    `numer` to numer miesiąca roku podatkowego: 1 to miesiąc, od którego zaczyna się okres (`okres_od`),
+    a nie miesiąc kalendarzowy. Ryczałt od 1.07 ma lipiec jako I miesiąc, czyli P_40 do P_44 (XSD)."""
 
     numer: int
     dochod_grosze: int

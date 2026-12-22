@@ -837,3 +837,34 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     assert pierwszy.pomniejszenie == Decimal("5")
     assert drugi.pomniejszenie == Decimal("4")
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900
+
+
+def test_ryczalt_od_lipca_numeruje_bloki_od_lipca(conn, cfg):
+    """Ryczałt od 1.07.2027 (ZAW-RD z tym okresem, data rozpoczęcia tego samego dnia). Ukryty zysk 10 000 zł
+    z 10.07.2027 to pierwszy miesiąc roku podatkowego: P_40 = 10000.00, należny ryczałt 1 000 zł w P_41.
+    VII miesiąc kalendarzowy (P_70) zostaje pusty."""
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 7, 1),
+        data_zlozenia=date(2027, 7, 20),
+        status_stawki="maly",
+        data_rozpoczecia=date(2027, 7, 1),
+        dzisiaj=date(2027, 7, 25),
+    )
+    _status_roku(conn, 2027, "maly", data_rozpoczecia=date(2027, 7, 1))
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 7, 10),
+        kwota=Decimal("10000"), opis="Wydatek nieuznany, lipiec 2027",
+    )
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+    assert b"<P_40>10000.00</P_40>" in wynik.xml_bytes
+    assert b"<P_41>1000</P_41>" in wynik.xml_bytes
+    assert b"<P_70>" not in wynik.xml_bytes
