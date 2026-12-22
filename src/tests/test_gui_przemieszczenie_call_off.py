@@ -174,6 +174,44 @@ def test_zdarzenie_wysylki_z_okna_wykonuje_wlasciwe_polecenie(
     ) == przemieszczenia
 
 
+def test_lista_call_off_pokazuje_numer_zdarzenia_wysylki_zamknietej(
+    qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """E029 niska: przejęcie całej wysyłki (15 000 zł, 15.01.2027) zamyka ją, więc znika z „Otwarte wysyłki”. Numer
+    zdarzenia z tej wysyłki idzie do anulowania przejęcia, a CLI i strona podają go z `zdarzenia_call_off`, który obejmuje
+    też wysyłki zamknięte. Przed poprawką okno tego nie pokazywało. Data dzisiejsza podmieniona na 1.02.2027, bo
+    przejęcie z przyszłości odmawia."""
+    cfg, watek, sciezka_bazy = watek_z_wysylka
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 2, 1))
+    conn = db.polacz(sciezka_bazy)
+    try:
+        [wysylka] = rv_przemieszczenia.otwarte(conn)
+        rv_przemieszczenia.przejecie(conn, call_off_id=wysylka.id, data=date(2027, 1, 15))
+        conn.commit()
+        [zdarzenie] = rv_przemieszczenia.zdarzenia_call_off(conn)
+        assert rv_przemieszczenia.otwarte(conn) == ()
+    finally:
+        conn.close()
+
+    stan = StanAplikacji(rok_domyslny=2027, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_CALL_OFF_LISTA,
+        ekran_modul._POL_CALL_OFF_LISTA_ZDARZEN,
+        timeout=10000,
+    ):
+        ekran._lista_call_off()
+
+    def okna_listy() -> list:
+        return [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Otwarte wysyłki call-off"]
+
+    qtbot.waitUntil(lambda: len(okna_listy()) == 1, timeout=5000)
+    assert "Brak otwartych wysyłek call-off." in okna_listy()[0].tekst
+    assert f"zdarzenie {zdarzenie.id} (wysyłka {wysylka.id}): przejecie 2027-01-15" in okna[0].tekst
+
+
 def test_wysylka_call_off_z_okna_zapisuje_adres_opis_i_ilosc(
     qtbot, watek_z_wysylka, pomost_zadan, monkeypatch,
 ):
