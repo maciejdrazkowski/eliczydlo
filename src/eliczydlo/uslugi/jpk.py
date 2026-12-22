@@ -601,6 +601,21 @@ _TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jp
 _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k")
 
 
+#: Wysyłka, której wynik jest nieznany (zerwane połączenie albo bramka nie zwróciła statusu na czas).
+KOD_WYNIK_NIEZNANY = "jpk.wynik_nieznany"
+
+
+def _komunikat_wynik_nieznany(okres: str, blad: Exception) -> str:
+    """Treść dla człowieka po wysyłce bez rozstrzygnięcia: deklaracja mogła dojść do urzędu, więc
+    wysyłki nie wolno powtórzyć. Próba zostaje otwarta i kolejna wysyłka za ten okres jest zablokowana."""
+    return (
+        f"Wynik wysyłki JPK za {okres} jest nieznany ({type(blad).__name__}: {blad}). "
+        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie: sprawdź w e-Urzędzie, czy jest złożona "
+        "za ten okres. Gdy jest, domknij próbę przez `jpk zamknij-probe --przyjeta NUMER`; gdy nie ma, "
+        "przez `jpk zamknij-probe --potwierdzam-odrzucenie`."
+    )
+
+
 def _zamknij_probe_po_bledzie(
     conn: sqlite3.Connection,
     blad: Exception,
@@ -852,6 +867,8 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 tabele=_TABELE_V7M,
             )
+            if isinstance(blad_wysylki, (httpx.HTTPError, TimeoutError)):
+                raise VatJpkError(_komunikat_wynik_nieznany(okres, blad_wysylki), kod=KOD_WYNIK_NIEZNANY) from blad_wysylki
             raise
 
         sciezka_upo: Path | None = None
@@ -1055,6 +1072,8 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 tabele=_TABELE_V7K,
             )
+            if isinstance(blad_wysylki, (httpx.HTTPError, TimeoutError)):
+                raise VatJpkError(_komunikat_wynik_nieznany(okres, blad_wysylki), kod=KOD_WYNIK_NIEZNANY) from blad_wysylki
             raise
 
         sciezka_upo: Path | None = None
