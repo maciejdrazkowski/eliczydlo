@@ -59,7 +59,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
 from tests.test_odbior_spolki_end_to_end import (
     PrzebiegCli,
-    terminy_z_wydruku_skrzynki,
+    terminy_skrzynki_do_pulpitu,
     zbuduj_spolke_przez_wiersz_polecen,
 )
 
@@ -234,7 +234,7 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
         for i in range(ekran._lista_terminy.count())
     }
     skrzynka = spolka_po_obiegu.ogniwo("rozliczenie skrzynka").wyjscie
-    terminy_skrzynki = terminy_z_wydruku_skrzynki(skrzynka, spolka_po_obiegu.dzis)
+    terminy_skrzynki = terminy_skrzynki_do_pulpitu(skrzynka, spolka_po_obiegu.dzis)
 
     assert terminy_okna, "Pulpit spółki w oknie nie pokazał ani jednego terminu"
     assert terminy_okna == terminy_skrzynki, (

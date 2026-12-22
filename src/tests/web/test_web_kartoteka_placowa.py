@@ -1056,3 +1056,126 @@ def test_podstawa_z_etatu_nakladajaca_sie_to_odmowa_bez_zapisu(klient, konto, cs
     odp = _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "pe4", miesiac_od="2026-10")
     assert "komunikat-blad" in odp.text and "nachodzi" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do FROM podstawa_etatu") == [("2026-07", "2026-12")]
+
+
+@pokrywa_mutacje("zapisz_umowe_placowa")
+def test_literowka_w_pesel_zwalnia_token_i_poprawka_zapisuje_umowe(klient, konto, csrf_sesji, ustawienia):
+    """PESEL 90010100008: suma ważona pierwszych dziesięciu cyfr to 21, więc cyfra kontrolna to 9, a nie 8.
+    Usługa odmawia przed zapisem. Odmowa zwalnia token: poprawiony PESEL 90010100009 wysłany tym samym tokenem
+    zapisuje jedną umowę z id 1, a nie wraca odmowa pierwszej próby."""
+    odp_pierwsza = _umowa(klient, csrf_sesji, pesel="90010100008")
+    assert "PESEL ma błędną cyfrę kontrolną." in odp_pierwsza.text, odp_pierwsza.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+    odp_druga = _umowa(klient, csrf_sesji)
+    assert "Zapisano umowę nr 1." in odp_druga.text, odp_druga.text
+    assert "PESEL ma błędną" not in odp_druga.text
+    assert wiersze(ustawienia, "SELECT id, ubezpieczony_id FROM umowa_placowa") == [(1, 1)]
+
+
+def _znacznik_na_stronie(klient, csrf, token=TOKEN + "znacznik"):
+    return klient.post(
+        f"{URL}/znacznik",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "pesel": PESEL,
+            "stopien": "umiarkowany",
+            "od": "2026-01-01",
+            "do": "",
+            "podstawa": "orzeczenie testowe",
+        },
+    )
+
+
+@pokrywa_mutacje("zamknij_znacznik_niepelnosprawnosci")
+def test_zamkniecie_znacznika_ze_strony_ustawia_koniec_i_odmawia_drugi_raz(klient, konto, csrf_sesji, ustawienia):
+    """Znacznik bez końca (nr 1, bo to pierwszy wpis w bazie) zamknięty ostatnim dniem okna: wiersz ma koniec
+    2026-06-30 i jeden wpis dziennika. Drugie zamknięcie tego samego znacznika odmawia i nic nie zmienia."""
+    _umowa(klient, csrf_sesji)
+    _znacznik_na_stronie(klient, csrf_sesji)
+    strona = klient.get(URL)
+    assert "Zamknij znacznik bez końca" in strona.text and PESEL not in strona.text
+
+    odp = klient.post(
+        f"{URL}/znacznik/zamknij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zamknij", "znacznik_id": "1", "do": "2026-06-30"},
+    )
+    assert "Zamknięto znacznik nr 1 ostatnim dniem 2026-06-30." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_zamkniety") == 1
+
+    odp_druga = klient.post(
+        f"{URL}/znacznik/zamknij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zamknij2", "znacznik_id": "1", "do": "2026-09-30"},
+    )
+    assert "ma już koniec (2026-06-30)" in odp_druga.text, odp_druga.text
+    assert wiersze(ustawienia, "SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_zamkniety") == 1
+
+
+@pokrywa_mutacje("usun_znacznik_niepelnosprawnosci")
+def test_usuniecie_blednego_znacznika_ze_strony_zostawia_slad(klient, konto, csrf_sesji, ustawienia):
+    """Usunięcie znacznika nr 1: w tabeli nie ma już wiersza, a dziennik ma jeden wpis usunięcia."""
+    _umowa(klient, csrf_sesji)
+    _znacznik_na_stronie(klient, csrf_sesji)
+    odp = klient.post(
+        f"{URL}/znacznik/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "usun", "znacznik_id": "1"},
+    )
+    assert "Usunięto znacznik nr 1." in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)]
+    assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_usuniety") == 1
+
+
+def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
+    """Pola formularza o tej akcji tak, jak wysłałaby je przeglądarka: pole tekstowe i ukryte z wartością,
+    pole wyboru tylko gdy zaznaczone, lista z zaznaczoną opcją, a bez zaznaczenia pierwszą aktywną."""
+    poczatek = html.index(f'action="{akcja}"')
+    fragment = html[poczatek : html.index("</form>", poczatek)]
+    pola: dict[str, str] = {}
+    for znacznik in re.findall(r"<input\b[^>]*>", fragment):
+        nazwa = re.search(r'name="([^"]+)"', znacznik)
+        if nazwa is None or re.search(r'type="(submit|button)"', znacznik):
+            continue
+        if 'type="checkbox"' in znacznik and " checked" not in znacznik:
+            continue
+        wartosc = re.search(r'value="([^"]*)"', znacznik)
+        pola[nazwa.group(1)] = wartosc.group(1) if wartosc else ""
+    for lista in re.finditer(r"<select\b([^>]*)>(.*?)</select>", fragment, re.S):
+        nazwa = re.search(r'name="([^"]+)"', lista.group(1))
+        aktywne = [
+            (wartosc, atrybuty)
+            for wartosc, atrybuty in re.findall(r'<option value="([^"]*)"([^>]*)>', lista.group(2))
+            if not re.search(r"\b(hidden|disabled)\b", atrybuty)
+        ]
+        zaznaczone = [wartosc for wartosc, atrybuty in aktywne if re.search(r"\bselected\b", atrybuty)]
+        pola[nazwa.group(1)] = (zaznaczone or [aktywne[0][0]])[0]
+    return pola
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_wyslana_z_formularza_nie_gubi_31c_oswiadczenia_ani_rezygnacji_z_ppk(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Zlecenie z wnioskiem 31c, oświadczeniem o zbiegu z etatem z datą i rezygnacją z PPK. Korekta wysłana
+    dokładnie wartościami odczytanymi z wypełnionego formularza nie zmienia żadnego pola wiersza umowy.
+    Testy POST z ręcznymi danymi omijają formularz, więc ten test bierze pola z HTML, jak przeglądarka."""
+    _umowa(
+        klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        wniosek_31c="tak", oswiadczenie="zbieg_z_etatem", oswiadczenie_data="2026-03-01",
+        ppk="nie_uczestniczy", ppk_rezygnacja="2026-06-30", pit2_platnikow="2",
+    )
+    przed = wiersze(ustawienia, "SELECT * FROM umowa_placowa")
+    umowa_id = _id_umowy(ustawienia)
+
+    html = klient.get(f"{URL}?skoryguj={umowa_id}").text
+    pola = _pola_formularza(html, f"{URL}/skoryguj")
+    assert pola["wniosek_31c"] == "tak"
+    assert pola["oswiadczenie"] == "zbieg_z_etatem"
+    assert pola["oswiadczenie_data"] == "2026-03-01"
+    assert pola["ppk_rezygnacja"] == "2026-06-30"
+
+    odp = klient.post(f"{URL}/skoryguj", data=pola)
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT * FROM umowa_placowa") == przed

@@ -124,6 +124,11 @@ MAPA: dict[str, Wpis] = {
     "rozlicz_call_off": Wpis("faktury_zakup", "2"),
     "powrot_call_off": Wpis("faktury_zakup", "2"),
     "ustanie_call_off": Wpis("faktury_zakup", "2"),
+    "zamknij_wylaczenie": Wpis("faktury_zakup", "2"),
+    "ustanie_wylaczenia": Wpis("faktury_zakup", "2"),
+    "anuluj_przemieszczenie": Wpis("faktury_zakup", "2"),
+    "anuluj_call_off": Wpis("faktury_zakup", "2"),
+    "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
     "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -189,6 +194,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
     # Zamknięcie próby JPK (przyjętej albo odrzuconej): okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
     "zamknij_probe_jpk": Wpis("vat_jpk", "4"),
+    # Nadwyżka z poprzedniej deklaracji (P_39) wpisana przez człowieka: okno i strona wołają tę samą funkcję co `jpk nadwyzka-otwarcia`.
+    "ustaw_nadwyzke_otwarcia_jpk": Wpis("vat_jpk", "4"),
     # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
     "zapisz_wydruk_ewidencji_rocznej_cit": Wpis("cit", "4"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),
@@ -221,6 +228,7 @@ MAPA: dict[str, Wpis] = {
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
+    "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
     "odrzuc_propozycje_bankowa": Wpis("bank", "3"),
     "cofnij_decyzje_propozycji_bankowa": Wpis("bank", "3"),
@@ -256,6 +264,7 @@ MAPA: dict[str, Wpis] = {
     "przyjmij_srodek_trwaly": Wpis("srodki_trwale", "4"),
     "oznacz_zakup_jako_nie_srodek": Wpis("srodki_trwale", "4"),
     "zaksieguj_odpis": Wpis("srodki_trwale", "4"),
+    "stornuj_odpis": Wpis("srodki_trwale", "4"),
     "zbadz_skladnik": Wpis("srodki_trwale", "4"),
     "zmien_stawke_roku": Wpis("srodki_trwale", "4"),
     "uzupelnij_dane_jpk_st": Wpis("srodki_trwale", "4"),
@@ -348,6 +357,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_dane_zgloszenia_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
+    "zamknij_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
+    "usun_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "ustaw_zfss_dobrowolny": Wpis("kartoteka_placowa", "5"),
     "ustaw_zwolnienie_art21_umowy": Wpis("kartoteka_placowa", "5"),
     "ustaw_znacznik_fep": Wpis("kartoteka_placowa", "5"),
@@ -377,6 +388,7 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_pit4r_z_bajtow": Wpis("deklaracje_place", "5d"),
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
+    "plik_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
     # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
@@ -468,6 +480,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "ustaw_najem_prywatny_ryczalt": Wpis("ryczalt", "2"),
+    "ustaw_dane_kontrahenta_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
@@ -484,6 +497,8 @@ MAPA: dict[str, Wpis] = {
     "cofnij_zaliczki_wspolnikow": Wpis("wspolnicy_spolki", "5"),
     "popraw_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     "zakoncz_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "usun_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "zapisz_skladki_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),

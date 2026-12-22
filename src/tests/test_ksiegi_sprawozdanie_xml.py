@@ -22,7 +22,7 @@ from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
-from tests.test_ksiegi_sprawozdanie_zal5 import _ksieguj_2026, _ksieguj_2027
+from tests.test_ksiegi_sprawozdanie_zal5 import _dekrety_wtym_2027, _ksieguj_2026, _ksieguj_2027
 
 _START_2026 = date(2026, 1, 1)
 _KONIEC_2026 = date(2026, 12, 31)
@@ -157,6 +157,13 @@ def _podpis(conn, kontekst, okres_id: int) -> None:
         data_podpisu=date(2028, 3, 15),
         zarzad_jednoosobowy=True,
     )
+
+
+@pytest.fixture(autouse=True)
+def _rok_2027_juz_po_dniu_bilansowym(monkeypatch: pytest.MonkeyPatch) -> None:
+    """e-Sprawozdanie za 2027 powstaje po 31.12.2027. Zegar ustawiony na 10.01.2028, żeby odmowa za rok
+    trwający (`ksiegi.xml_rok_niezakonczony`) nie zmieniała tych testów."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 10))
 
 
 def _kwota(dokument: etree._Element, element: str, kolumna: str = "KwotaA") -> str:
@@ -401,5 +408,36 @@ def test_kredyt_krotkoterminowy_i_kapital_rezerwowy_maja_swoje_pozycje(tmp_path:
     else:
         assert _kwota(dokument, "Pasywa_A_IV") == "100.00"
         assert _kwota(dokument, "Pasywa_B_III_A") == "300.00"
+    assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
+    conn.close()
+
+
+def test_xml_za_rok_ktory_sie_nie_skonczyl_to_odmowa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 6, 1))
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    assert blad.value.kod == "ksiegi.xml_rok_niezakonczony"
+    assert "31.12.2027" in str(blad.value)
+    conn.close()
+
+
+def test_mala_xml_niesie_wiersze_wtym_bilansu(tmp_path: Path) -> None:
+    # Ręcznie (dekrety z test_ksiegi_sprawozdanie_zal5): 010 1 000 − 070 200 + 080 400 → A.II.1 w tym 800,
+    # A.II.2 w tym 400; 200 600 → B.II.A w tym 600; kasa i rachunki 1 450 → B.III.A.1 1 450; 139 1 500 →
+    # Pasywa_B_II_1 1 500; 210 792 → Pasywa_B_III_B 792.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _dekrety_wtym_2027(conn, kontekst)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert _kwota(dokument, "Aktywa_A_II_1") == "800.00"
+    assert _kwota(dokument, "Aktywa_A_II_2") == "400.00"
+    assert _kwota(dokument, "Aktywa_B_II_A") == "600.00"
+    assert _kwota(dokument, "Aktywa_B_III_A_1") == "1450.00"
+    assert _kwota(dokument, "Pasywa_B_II_1") == "1500.00"
+    assert _kwota(dokument, "Pasywa_B_III_B") == "792.00"
     assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
     conn.close()

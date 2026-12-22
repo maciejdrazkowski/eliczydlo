@@ -178,7 +178,7 @@ def test_podglad_wygenerowanego_jest_zgodny_i_czytelny(repo, capsys):
     kod = _uruchom(repo, "jpk", "podglad", "--okres", _OKRES)
     wyjscie = capsys.readouterr().out
     assert kod == 0
-    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in wyjscie
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in wyjscie
     assert "P_51" in wyjscie and "2070" in wyjscie
     assert "P_19" in wyjscie
 
@@ -273,7 +273,7 @@ def test_podglad_okresu_od_dnia_rozpoczecia_bierze_metode_z_profilu(repo, capsys
     kod = _uruchom(repo, "jpk", "podglad", "--okres", "2026-07")
     wyjscie = capsys.readouterr().out
     assert "nie da się ustalić" not in wyjscie
-    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in wyjscie
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in wyjscie
     assert kod == 0
 
 

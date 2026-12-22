@@ -663,3 +663,40 @@ def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesj
     assert historia.count("ulga_skladkowa_usunieta") == 1
     assert historia.count("podstawa_etatu_zapisana") == 1
     assert historia.count("podstawa_mzp_zapisana") == 1
+
+
+def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustawienia):
+    """Strona z ulgą w tabeli: lista „Usuń ulgę" niesie numer każdej ulgi (`UlgaSkladkowa.id`).
+    Bez numeru w widoku GET profili rzuca AttributeError, więc strona się nie wyświetla i ulga
+    nie da się usunąć."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    dodanie = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            "byly_pracodawca": "nie",
+        },
+    )
+    assert "Zapisano ulgę składkową" in dodanie.text, dodanie.text
+    ulga = wiersze(ustawienia, "SELECT id FROM ulga_skladkowa")[0][0]
+
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    assert f"nr {ulga}: ulga_na_start, od 2026-01-01, do 2026-06-30" in strona.text
+
+    odp = klient.post(
+        f"{URL}/ulga-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ud", "ulga_id": str(ulga)},
+    )
+    assert "Usunięto ulgę składkową" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
+    assert liczba_dziennika(ustawienia, "ulga_skladkowa_usunieta") == 1
+    assert f"nr {ulga}: ulga_na_start" not in klient.get(URL).text

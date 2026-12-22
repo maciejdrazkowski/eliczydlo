@@ -523,8 +523,8 @@ def _wplaty_miesiaca(
         if pozycja.kwartalna and not zaliczki_sposob.koniec_kwartalu(okres):
             continue
         if tryb == "szacunek":
-            # Wzór szacunku to kwota należna za miesiąc. Tam, gdzie `kwota` jest resztą po wpłatach (CIT),
-            # po zapłaceniu byłaby zerem, więc bierze się `kwota_za_miesiac`.
+            # Wzór szacunku to kwota należna za miesiąc. Tam, gdzie `kwota` może nieść też zaległość z
+            # wcześniejszych miesięcy (CIT, liczony narastająco), bierze się `kwota_za_miesiac`.
             kwota_wzorca = pozycja.kwota_za_miesiac if pozycja.kwota_za_miesiac is not None else pozycja.kwota
             if pozycja.termin == "" or kwota_wzorca is None:
                 continue

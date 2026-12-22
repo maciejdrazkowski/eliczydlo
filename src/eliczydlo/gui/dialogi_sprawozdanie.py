@@ -55,7 +55,7 @@ class ZatrudnienieDialog(QDialog):
     """Oświadczenie kierownika o średniorocznym zatrudnieniu w etatach. Używane,
     gdy kartoteka płac nie ma umów o pracę w okresie (art. 3 ust. 1 pkt 1a lit. c)."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, zapisane: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Zatrudnienie w etatach")
         self._etaty = QLineEdit()
@@ -80,6 +80,10 @@ class ZatrudnienieDialog(QDialog):
         )
         uklad.addLayout(formularz)
         uklad.addWidget(_przyciski(self, "Zapisz oświadczenie"))
+        if zapisane:
+            self._etaty.setText(zapisane["etaty"])
+            self._oswiadczyl.setText(zapisane["oswiadczyl"])
+            self._dzien.setText(zapisane["dzien"])
 
     def wartosci(self) -> tuple[str, str, str]:
         return self._etaty.text(), self._oswiadczyl.text(), self._dzien.text()

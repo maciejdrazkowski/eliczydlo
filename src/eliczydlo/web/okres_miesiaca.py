@@ -45,6 +45,15 @@ def okres_z_napisu(tekst: str | None, domyslny: str) -> str:
     return tekst
 
 
+def okres_id_z_napisu(tekst: str) -> int | None:
+    """Numer okresu obrotowego z formularza albo z adresu. Pusty napis znaczy ostatni okres, jak w usłudze."""
+    if not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    return int(tekst)
+
+
 def poprzedni_miesiac(teraz: datetime) -> str:
     """Poprzedni miesiąc kalendarzowy względem `teraz` jako `RRRR-MM`
     (domyślny okres do wyświetlenia na ekranach miesiąca)."""
@@ -211,17 +220,20 @@ def nazwa_miesiaca(okres: str) -> str:
     return f"{_MIESIACE_PELNE[int(okres[5:7]) - 1]} {okres[:4]}"
 
 
-def nawigacja_okresu(okres: str, dodatkowe: Mapping[str, str] | None = None, *, zaznacz: bool = True) -> dict[str, Any]:
+def nawigacja_okresu(
+    okres: str, dodatkowe: Mapping[str, str] | None = None, *, zaznacz: bool = True, sciezka: str = ""
+) -> dict[str, Any]:
     """Zakładki miesięcy roku wybranego okresu (`RRRR-MM`) i odsyłacze do
     poprzedniego i następnego roku — zamiast pola miesiąca z przyciskiem
     „Pokaż”. Każda zakładka to zwykły odsyłacz `?okres=…` (działa bez JS);
     `dodatkowe` to inne parametry zapytania, które mają zostać; `zaznacz=False`
     pokazuje miesiące roku `okres`, ale żadnego nie zaznacza (ekran bez wybranego
-    okresu)."""
+    okresu). `sciezka` to adres ekranu (`/bank`): strona wysłana POST-em (wgranie
+    wyciągu) ma adres `/bank/mt940`, a odsyłacz względny szedłby pod nim i dał 405."""
     rok, miesiac = int(okres[:4]), okres[5:7]
 
     def adres(nowy: str) -> str:
-        return "?" + urlencode({"okres": nowy, **(dodatkowe or {})})
+        return sciezka + "?" + urlencode({"okres": nowy, **(dodatkowe or {})})
 
     def sasiedni(rok_sasiada: int) -> dict[str, str] | None:
         if not _ROK_MIN <= rok_sasiada <= _ROK_MAX:

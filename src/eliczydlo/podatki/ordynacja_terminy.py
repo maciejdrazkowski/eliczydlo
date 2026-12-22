@@ -152,12 +152,13 @@ def oplata_interpretacji_do(zlozenie: date) -> date:
     return dodaj_dni(zlozenie, DNI_NA_OPLATE_INTERPRETACJI)
 
 
-def koniec_ochrony_interpretacji(data_zmiany: date, rozliczenie: str) -> date:
+def koniec_ochrony_interpretacji(data_zmiany: date, rozliczenie: str, koniec_roku: date | None) -> date | None:
     """Art. 14m § 2 Ordynacji: zwolnienie po zmianie interpretacji obejmuje okres do końca roku,
     kwartału albo miesiąca, w którym doręczono zmienioną interpretację, stwierdzono jej wygaśnięcie albo doręczono organowi odpis orzeczenia. Dla kwartału i miesiąca także
-    następny kwartał albo miesiąc."""
+    następny kwartał albo miesiąc. Przy rocznym rozliczeniu `koniec_roku` to koniec roku podatkowego
+    (`podatki.ordynacja.koniec_roku_dla`); `None` oznacza, że nie da się go ustalić, więc ochrony nie ma czym policzyć."""
     if rozliczenie == "roczne":
-        return date(data_zmiany.year, 12, 31)
+        return koniec_roku
     if rozliczenie == "kwartalne":
         miesiac_koncowy = ((data_zmiany.month - 1) // 3 + 1) * 3
         rok_nastepny, miesiac_nastepny = _miesiac_pozniej(data_zmiany.year, miesiac_koncowy, 3)

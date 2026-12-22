@@ -55,7 +55,7 @@ import dataclasses
 import json
 from collections.abc import Callable
 from datetime import date
-from typing import cast
+from typing import NamedTuple, cast
 
 import httpx
 from PySide6.QtCore import QDate, Qt, Signal
@@ -144,7 +144,8 @@ _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
 )
 _ZDANIE_BEZ_WPISU_O_WYSTAWIENIU = (
     "Serwer zakończył to polecenie, ale nie ma wpisu o wystawieniu faktury — faktury NIE "
-    "potwierdzono. Sprawdź listę faktur sprzedaży, zanim wystawisz ją ponownie."
+    "potwierdzono. Sprawdź listę faktur sprzedaży i „Przerwane wysyłki” na ekranie faktur, "
+    "zanim wystawisz ją ponownie. Wysyłka mogła zostać przerwana po otwarciu próby."
 )
 
 _KOLUMNY_POZYCJI = (
@@ -217,8 +218,14 @@ class _BannerWznowienia(powloka.Banner):
         return self.tresc()
 
 
-#: Zlecenie wysyłki zapamiętane przy potwierdzeniu: polecenie, argumenty pozycyjne i nazwane.
-_Zlecenie = tuple[Callable[..., object], tuple[object, ...], dict[str, object]]
+class _Zlecenie(NamedTuple):
+    """Zlecenie wysyłki zapamiętane przy potwierdzeniu. `opis` to wpis do dziennika w `wyslij`
+    i nie idzie do polecenia; `kwargs` to argumenty nazwane polecenia."""
+
+    polecenie: Callable[..., object]
+    args: tuple[object, ...]
+    opis: str
+    kwargs: dict[str, object]
 
 
 class KreatorFakturyDialog(QDialog):
@@ -453,7 +460,18 @@ class KreatorFakturyDialog(QDialog):
         formularz_naglowek.addRow("Tryb VAT:", self._combo_tryb_vat)
         formularz_naglowek.addRow("Zwolnienie SME, państwo:", self._pole_zwolnienie_sme)
         formularz_naglowek.addRow("Tryb wystawienia:", self._combo_tryb_wystawienia)
+        self._checkbox_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)")
+        self._checkbox_art19a_5pkt4.setToolTip(
+            "Obowiązek VAT z wystawieniem faktury, a przy spóźnieniu z terminem płatności (art. 19a ust. 7).\n"
+            "Wymaga terminu płatności; zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
+        )
+        self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+        self._checkbox_okresowa.setToolTip(
+            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia)."
+        )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
+        formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
+        formularz_naglowek.addRow("", self._checkbox_okresowa)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
         formularz_naglowek.addRow("Kurs KPiR (art. 11a ustawy o PIT):", pasek_kurs_pit)
@@ -606,16 +624,9 @@ class KreatorFakturyDialog(QDialog):
 
         combo_stawka = QComboBox()
         combo_stawka.addItems(list(STAWKI_DOPUSZCZONE))
-        # Domyślna stawka nowego wiersza to "zw" — zgodna z domyślnym
-        # trybem VAT kreatora (`_combo_tryb_vat`, "zwolniony_113") i z
-        # RZECZYWISTYM trybem firmy na dziś (`faktury.model` docstring:
-        # niezarejestrowana jako VAT czynny). Bez tego pierwszy wiersz
-        # miałby "23" (pierwszy element `STAWKI_DOPUSZCZONE`), co
-        # `DaneFaktury.__post_init__` odrzuca dla trybu zwolnionego —
-        # użytkownik musiałby zgadnąć, że trzeba zmienić stawkę zanim w
-        # ogóle wpisze nazwę pozycji.
-        if "zw" in STAWKI_DOPUSZCZONE:
-            combo_stawka.setCurrentText("zw")
+        # Brak stawki z góry: stawka VAT trafia do KSeF, a program jej nie zgaduje. Pusty wybór odmawia
+        # przy podsumowaniu (`DaneFaktury.__post_init__`), a wiersz niedotknięty jest pomijany.
+        combo_stawka.setCurrentIndex(-1)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_STAWKA, combo_stawka)
         self._poszerz_kolumne_stawki(combo_stawka)
 
@@ -784,6 +795,8 @@ class KreatorFakturyDialog(QDialog):
                 nabywca_adres_l2=self._pole_adres_l2.text(),
                 tryb_vat=self._combo_tryb_vat.currentText(),
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+                usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
+                usluga_okresowa=self._checkbox_okresowa.isChecked(),
                 termin_platnosci=self._termin_wybrany(),
                 waluta=self._pole_waluta.text().strip(),
                 nabywca_kod_kraju=self._pole_kraj_nabywcy.text().strip(),
@@ -845,6 +858,8 @@ class KreatorFakturyDialog(QDialog):
         if szkic.nabywca_rodzaj_id:
             self._combo_rodzaj_id.setCurrentText(szkic.nabywca_rodzaj_id)
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
+        self._checkbox_art19a_5pkt4.setChecked(szkic.usluga_art19a_5pkt4)
+        self._checkbox_okresowa.setChecked(szkic.usluga_okresowa)
         self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
         self._pole_miejsce.setText(szkic.miejsce_wystawienia or "")
         if szkic.termin_platnosci:
@@ -946,9 +961,13 @@ class KreatorFakturyDialog(QDialog):
 
         try:
             waluta = self._pole_waluta.text().strip().upper() or "PLN"
-            kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+            dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+            kurs = None if dane_waluty is None else dane_waluty.kurs
             sumy = podsumuj_pozycje(
                 pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+            )
+            rownowartosc = (
+                None if dane_waluty is None else (dane_waluty.netto_pln, dane_waluty.vat_pln, dane_waluty.brutto_pln)
             )
         except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))
@@ -962,7 +981,9 @@ class KreatorFakturyDialog(QDialog):
             srodowisko,
             parent=self,
             waluta=waluta,
+            tryb_vat=self._combo_tryb_vat.currentText(),
             tryb=self._tryb_wystawienia(),
+            rownowartosc_zl=rownowartosc,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -974,9 +995,10 @@ class KreatorFakturyDialog(QDialog):
         if self._watek.tryb_zdalny:
             zlecenie = self._zlecenie_zdalne(nip, termin_platnosci)
         else:
-            zlecenie = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
-            if zlecenie is None:
+            zlecenie_lokalne = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
+            if zlecenie_lokalne is None:
                 return
+            zlecenie = zlecenie_lokalne
         self._ostatnia_wysylka = zlecenie
         self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
 
@@ -984,12 +1006,18 @@ class KreatorFakturyDialog(QDialog):
         """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
-        assert self._ostatnia_wysylka is not None
-        polecenie, args, kwargs = self._ostatnia_wysylka
+        zlecenie = self._ostatnia_wysylka
+        assert zlecenie is not None
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
         self._ustaw_wysylke_w_toku(True)
         self._kontekst.wyslij(
-            self._watek, _POL_WYSTAW, polecenie, *args, potwierdzono_9a=potwierdzono_9a, **kwargs
+            self._watek,
+            _POL_WYSTAW,
+            zlecenie.polecenie,
+            *zlecenie.args,
+            opis=zlecenie.opis,
+            potwierdzono_9a=potwierdzono_9a,
+            **zlecenie.kwargs,
         )
 
     def _zlecenie_lokalne(
@@ -1001,11 +1029,11 @@ class KreatorFakturyDialog(QDialog):
         except BladFormularzaFakturyError as e:
             QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
             return None
-        return (
+        return _Zlecenie(
             polecenia.wystaw_fakture,
             (zbuduj_dane,),
+            f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
                 "tryb": self._tryb_wystawienia(),
                 "rok": self._rok,
                 "nabywca_nip": nip,
@@ -1042,6 +1070,8 @@ class KreatorFakturyDialog(QDialog):
             "nabywca_adres_l2": self._pole_adres_l2.text(),
             "tryb_vat": self._combo_tryb_vat.currentText(),
             "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
+            "usluga_art19a_5pkt4": self._checkbox_art19a_5pkt4.isChecked(),
+            "usluga_okresowa": self._checkbox_okresowa.isChecked(),
             "waluta": self._pole_waluta.text().strip(),
             "nabywca_kod_kraju": self._pole_kraj_nabywcy.text().strip(),
             "nabywca_rodzaj_id": self._combo_rodzaj_id.currentText(),
@@ -1070,17 +1100,25 @@ class KreatorFakturyDialog(QDialog):
             return
         data_wystawienia = _data_z_pola(self._data_wystawienia)
         data_sprzedazy = _data_z_pola(self._data_sprzedazy)
-        if tryb == "vat":
-            dzien = dzien_powstania_kursu_vat(
-                data_sprzedazy,
-                data_wystawienia,
-                usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
-                wdt=any(w.stawka_vat == "0 WDT" for w in self._zbierz_wiersze()),
-            )
-            id_polecenia = _POL_KURS_VAT
-        else:
-            dzien = dzien_powstania_kursu_pit(data_sprzedazy, data_wystawienia)
-            id_polecenia = _POL_KURS_PIT
+        try:
+            if tryb == "vat":
+                dzien = dzien_powstania_kursu_vat(
+                    data_sprzedazy,
+                    data_wystawienia,
+                    usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+                    wdt=any(w.stawka_vat == "0 WDT" for w in self._zbierz_wiersze()),
+                    usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
+                    termin_platnosci=self._termin_wybrany(),
+                )
+                id_polecenia = _POL_KURS_VAT
+            else:
+                dzien = dzien_powstania_kursu_pit(
+                    data_sprzedazy, data_wystawienia, okresowa=self._checkbox_okresowa.isChecked()
+                )
+                id_polecenia = _POL_KURS_PIT
+        except ValueError as e:
+            QMessageBox.warning(self, "Kurs NBP", str(e))
+            return
         self._kontekst.wyslij(
             self._watek,
             id_polecenia,
@@ -1135,11 +1173,11 @@ class KreatorFakturyDialog(QDialog):
         self._nierozstrzygniete = None
         self._przycisk_sprawdz_stan.setVisible(False)
         self._etykieta_siec.setText("")
-        return (
+        return _Zlecenie(
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
             (),
+            f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
             {
-                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
                 "rok": self._rok,
                 "nabywca_nip": nip,
                 "srodowisko": self._stan.ksef_srodowisko,
@@ -1311,9 +1349,12 @@ class KreatorFakturyDialog(QDialog):
 
     @staticmethod
     def _tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
+        # Status `wyslana` to tryb online bez numeru jeszcze: sesja przyjęta, numer w drodze. Nie wolno
+        # wtedy pisać o trybie offline, bo użytkownik wystawiłby fakturę drugi raz.
+        brak = "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" if status == "wyslana" else "(brak — tryb offline)"
         return (
             f"Wystawiono fakturę {numer} — status: {status}.\n"
-            f"Numer KSeF: {nr_ksef or '(brak — tryb offline)'}"
+            f"Numer KSeF: {nr_ksef or brak}"
         )
 
     def _stan_polecenia_blad(self, token: object, wyjatek: object) -> None:
