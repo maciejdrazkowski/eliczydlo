@@ -1296,10 +1296,14 @@ def _dodaj_osoby_bez_wyplaty(
     zbiory: dict[tuple[str, str], _ZbiorOsoby],
     zatwierdzone: list[place_lista.ListaPlac],
 ) -> None:
-    """Osoba z umową z obowiązkiem w `okres`, bez pozycji na zatwierdzonych listach i bez nieobecności w tej DRA,
-    dostaje blok RCA z zerowymi podstawami i składkami. Imienny raport dotyczy osoby podlegającej ubezpieczeniom
-    w miesiącu kalendarzowym (art. 4 pkt 6 i art. 41 ust. 1 u.s.u.s.), a osoba z umową od 1 grudnia podlega w grudniu.
-    Osoba cały czas na zasiłku ZUS za `okres` bloku nie ma: jej zasiłek niesie RSA DRA miesiąca następnego. Jeden blok
+    """Osoba z umową z obowiązkiem w `okres` i bez pozycji na zatwierdzonych listach dostaje blok RCA z zerowymi
+    podstawami i składkami. Imienny raport dotyczy osoby podlegającej ubezpieczeniom w miesiącu kalendarzowym
+    (art. 4 pkt 6 i art. 41 ust. 1 u.s.u.s.), a osoba z umową od 1 grudnia podlega w grudniu (poradnik ZUS RCA,
+    przykład 3: zatrudnienie 27 lipca, płaca z pensją za sierpień, zerowy raport za lipiec). Nieobecność z listy ma
+    zawsze pozycję tej umowy, więc taka osoba jest już w `zbiory`.
+    Zasiłek ZUS za miesiąc należności, który ta DRA niesie w RSA, bloku nie zdejmuje: przerwa z listopada nie mówi nic
+    o grudniu, więc osoba ma wtedy i RSA, i zerowy RCA. Zdejmuje go dopiero zasiłek przez cały czas umowy w `okres`:
+    taki zasiłek niesie RSA DRA miesiąca następnego. Jeden blok
     na parę (PESEL, kod tytułu), więc dwie umowy z tym samym tytułem to jeden blok. Zera idą z definicji, nic się nie liczy."""
     absencje = {n.umowa_id for lista in zatwierdzone for n in place_lista.nieobecnosci_listy(conn, lista.id)}
     for umowa in _umowy_z_obowiazkiem(conn, okres):
@@ -1912,7 +1916,7 @@ def _dane_platnika(
         conn, date(int(okres[:4]), int(okres[5:7]), 1), dolicz_wlasciciela=cfg.forma_prawna == "jdg"
     ) * 100
     zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiace, zatwierdzone)
-    # Osoba z umową w `okres` bez pozycji i bez nieobecności wchodzi jako zerowy blok, a nie znika z RCA po cichu.
+    # Osoba z umową w `okres` bez pozycji wchodzi jako zerowy blok, a nie znika z RCA po cichu.
     _dodaj_osoby_bez_wyplaty(conn, okres, zbiory, zatwierdzone)
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
@@ -2176,8 +2180,8 @@ def dra_rca_kedu_platnika(
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
     zatwierdzonych list): ZUSDRA z sumami, ZUSRCA z blokiem III na każdą parę osoba + kod
-    tytułu z pozycją na liście, a osoba z umową bez pozycji i bez nieobecności z zerowym blokiem (osoba tylko na
-    zasiłku ZUS jest w RSA) i ZUSRSA, gdy są nieobecności. Płatnik to spółka albo JDG; właściciel JDG wchodzi
+    tytułu z pozycją na liście, a osoba z umową w `okres` bez pozycji z zerowym blokiem (bez niego jest tylko osoba
+    na zasiłku ZUS przez cały `okres`) i ZUSRSA, gdy są nieobecności. Płatnik to spółka albo JDG; właściciel JDG wchodzi
     do sum jako osoba za siebie. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
     `kedu_platnika.buduj_xml` względem RCA.
 
