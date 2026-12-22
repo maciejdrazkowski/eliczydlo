@@ -2439,7 +2439,9 @@ def _licz_pozycje(
                 f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczki od tego przychodu "
                 "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje. Jeśli "
                 "uczestnik złożył wniosek z art. 31c PIT (niepobieranie zaliczek), zaznacz go w kartotece umowy: "
-                "przy dochodzie u tego płatnika w roku nie większym niż próg pozycja przejdzie bez zaliczki.",
+                "przy dochodzie u tego płatnika w roku nie większym niż próg pozycja przejdzie bez zaliczki. "
+                "Gdy uczestnik ma PIT-2, zaznacz PIT-2 w kartotece: pomniejszenie z art. 31b zjada zaliczkę, "
+                "jeśli mieści się w miesięcznym pomniejszeniu.",
                 kod="place.ppk",
             )
         raise NieprawidloweDaneError(

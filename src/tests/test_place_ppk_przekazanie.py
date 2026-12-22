@@ -357,6 +357,7 @@ def test_uczestnik_odchodzacy_z_przychodem_ppk_bez_wynagrodzenia(jdg, rejestr_20
     assert blad.value.kod == "place.ppk"
     assert "2026-12-31" in str(blad.value)
     assert "(150" in str(blad.value)  # przychód PPK z przekazania: 1,5 % × 10 000 zł = 150 zł
+    assert "PIT-2" in str(blad.value)  # komunikat podaje obie drogi: wniosek z art. 31c i PIT-2
 
 
 def _umowa_zakonczona(
