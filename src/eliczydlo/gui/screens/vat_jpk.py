@@ -83,7 +83,7 @@ from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
-from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
@@ -447,7 +447,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_upo)
         # Eksport rejestru za rok (plik roczny), nie za okres: ta sama funkcja co `rejestr-vat eksportuj-*`.
         self._selektor_rok_rejestrow = QSpinBox()
-        self._selektor_rok_rejestrow.setRange(2020, 2100)
+        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_rejestrow.setValue(stan.rok_podatkowy)
         self._przycisk_eksport_sprzedaz = QPushButton("Eksportuj rejestr sprzedaży")
         self._przycisk_eksport_sprzedaz.clicked.connect(lambda: self._eksportuj_rejestr("sprzedaz"))
@@ -498,7 +498,7 @@ class EkranVatJpk(QWidget):
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
-        self._selektor_rok_pkpir.setRange(2020, 2100)
+        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_pkpir.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_pkpir = QPushButton("Generuj JPK_PKPiR")
         self._etykieta_pkpir = QLabel()
@@ -533,7 +533,7 @@ class EkranVatJpk(QWidget):
         # jako zwykły błąd domenowy, a naprawa idzie przez „Uzupełnij
         # metadane JPK_ST…" na ekranie Środki trwałe.
         self._selektor_rok_st = QSpinBox()
-        self._selektor_rok_st.setRange(2020, 2100)
+        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_st.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_st = QPushButton("Generuj JPK_ST")
         self._etykieta_st = QLabel()

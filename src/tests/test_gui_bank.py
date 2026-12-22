@@ -677,6 +677,24 @@ def _nie_pokazuj_okien(monkeypatch) -> list[str]:
     return komunikaty
 
 
+def test_okres_nie_w_formacie_rrrr_mm_odmawia_przed_zapytaniem(qtbot, watek_gotowy, monkeypatch):
+    """Okres „2026-1”, „2026.12”, „2026-13” i „2026-00” nie jest RRRR-MM. Ekran ma odmówić ostrzeżeniem,
+    zanim zapyta bazę: przed poprawką filtr po `substr(data_waluty, 1, 7)` nie znajdował nic, a ekran pisał,
+    że wszystkie pozycje wyciągu są rozliczone, choć w styczniu były nierozliczone przelewy."""
+    cfg, watek, _ = watek_gotowy
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tytul))
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    for zly in ("2026-1", "2026.12", "2026-13", "2026-00"):
+        ekran._pole_okres.setText(zly)
+        ekran._pokaz()
+
+    assert ostrzezenia == ["Zły okres"] * 4
+    assert ekran._stan is None
+
+
 def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o kwotę składki zdrowotnej i
     przekazuje ją do usługi. Składka 200,00 z przelewu 314,96 daje wpłatę 200,00,

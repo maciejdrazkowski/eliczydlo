@@ -379,3 +379,53 @@ def test_sumy_miesiaca_zgodne_z_recznym_wyliczeniem(conn: sqlite3.Connection):
     assert kpir_model.suma_przychodu(conn, "2026-08") == Decimal("8000")
     # Ręcznie: koszty do dochodu = kol.12(2000) + kol.13(0) + kol.16(1000, wyłącznie z kol.15) = 3000.
     assert kpir_model.suma_kosztow_do_dochodu(conn, "2026-08") == Decimal("3000")
+
+
+# --- NIP kontrahenta przychodu: kol. 5 to PL + dziesięć cyfr (C036#6) ---
+
+def test_przychod_nip_z_kreskami_ksieguje_sie_jako_dziesiec_cyfr(conn: sqlite3.Connection):
+    # 123-456-32-18 to 1234563218 po zdjęciu kresek: kol. 5 ma być PL1234563218, nie PL123-456-32-18.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    wpis_id = kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 20),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="123-456-32-18",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Usługa",
+        kwota_netto=Decimal("1000.00"),
+        nip_pracodawcow=[],
+    )
+    kol5 = conn.execute(
+        "SELECT kol5_id_podatkowy_kraj FROM kpir_wpis WHERE id = ?", (wpis_id,)
+    ).fetchone()[0]
+    assert kol5 == "PL1234563218"
+
+
+@pytest.mark.parametrize("nip", ["12345632", "123-456-32-1X", "PL1234563218", "123 456 32 18 00"])
+def test_przychod_nip_polskiego_kontrahenta_innej_postaci_odmawia_przed_zapisem(
+    conn: sqlite3.Connection, nip: str
+):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    przed = _liczba_wpisow(conn)
+    with pytest.raises(KpirError) as blad:
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac="2026-08",
+            data_zdarzenia=date(2026, 8, 20),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta=nip,
+            nazwa_kontrahenta="Kontrahent",
+            opis="Usługa",
+            kwota_netto=Decimal("1000.00"),
+            nip_pracodawcow=[],
+        )
+    assert blad.value.kod == "kpir.nip_kontrahenta_zly"
+    assert _liczba_wpisow(conn) == przed

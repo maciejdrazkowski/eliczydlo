@@ -526,6 +526,16 @@ def test_zwolnienie_z_ksiag_st_cit_liczy_rok_od_poczatku_roku_podatkowego():
     assert not rejestr_regul.zwolnienie_na_dzien(klucz, date(2029, 1, 1))
 
 
+def test_wniosek_rzs_r_konczy_sie_16_09_2027_a_od_17_09_zwrot_z_urzedu():
+    """Ustawa z 19.11.2026 (Dz.U. 2026 poz. 1713), art. 11 pkt 2: art. 1 pkt 25 wchodzi po 9 miesiącach od ogłoszenia
+    16.12.2026, czyli 17.09.2027. Przed tą datą wniosek RZS-R obowiązuje, od niej już nie."""
+    klucz = rejestr_regul.ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R
+    assert rejestr_regul.wartosc(klucz, date(2027, 5, 31)) == Decimal("1")
+    assert rejestr_regul.wartosc(klucz, date(2027, 9, 16)) == Decimal("1")
+    assert rejestr_regul.wartosc(klucz, date(2027, 9, 17)) == Decimal("0")
+    assert klucz not in rejestr_regul.brakujace(date(2028, 6, 1))
+
+
 def test_samochod_kat_b_i_c_maja_opis_po_nowelizacji_bez_zmiany_kwot():
     """DU/2026/1585 art. 1 pkt 10 zmienia lit. b (dowody emisji) i lit. c (każdy samochód osobowy
     inny niż z lit. a i b). Kwoty 150 000 zł i 100 000 zł zostają, zmienia się opis w `zrodlo`."""

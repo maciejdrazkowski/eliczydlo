@@ -261,13 +261,13 @@ def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, 
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
 
 
-def test_numer_faktury_z_litera_to_400_przed_usluga(klient, csrf_sesji, baza_ksiegowa):
+def test_nieznany_numer_faktury_to_odmowa_bez_zapisu(klient, csrf_sesji, baza_ksiegowa):
     odp = klient.post(
         "/vat-jpk/korekty/pojazd",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": "12a", "udzial": "50"},
     )
 
-    assert odp.status_code == 400
+    assert "Nie ma faktury" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 

@@ -71,7 +71,14 @@ _HISTORIA = (
     "przeglądarka dziennika zdarzeń (ekran Historia); dziennik czyta się z "
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
+_POLA_FORMULARZA = (
+    "zapisane wartości podstawiane do formularza, żeby ponowny zapis nie skasował pól pustych na ekranie; "
+    "tylko odczyt, CLI nie ma formularza"
+)
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
+    ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
+    ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.place", "plik_pit11"): (
         "wskazanie wystawionego pliku PIT-11 do pobrania przez okno zdalne i stronę; tylko odczyt. "
         "CLI `place pit11 --katalog` zapisuje plik tam, gdzie wskaże użytkownik, więc nie ma czego pobierać."
@@ -650,6 +657,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_strate_cit8"),
         (_MODUL_ADAPTERA, "odlicz_strate_cit8"),
         (_MODUL_ADAPTERA, "usun_odliczenie_straty_cit8"),
+        (_MODUL_ADAPTERA, "usun_strate_cit8"),
         (_MODUL_ADAPTERA, "wydruk_kontrolny_cit8"),
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "otworz_likwidacje"),

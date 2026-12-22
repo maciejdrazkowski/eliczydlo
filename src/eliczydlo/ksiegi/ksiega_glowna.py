@@ -85,6 +85,11 @@ class WierszKsiegi:
     #: stornowanego). Kolumna istnieje po to, żeby czytający księgę
     #: widział, że ujemna kwota jest korektą, a nie pomyłką wpisu.
     storno: bool
+    #: Numer i data dowodu jak na wydruku dziennika: z kartoteki albo wpisane przy księgowaniu.
+    #: Pusty numer znaczy, że dowodu nie podano, a nie że go nie ma.
+    numer_dowodu: str | None = None
+    data_dowodu: str | None = None
+    wykaz_dowodow: str | None = None
 
 
 @dataclass(frozen=True)
@@ -272,12 +277,16 @@ def ksiega_konta(
             d.data_zaksiegowania     AS data_zaksiegowania,
             d.opis                   AS opis_dekretu,
             d.storno_do_dekretu_id   AS storno_do,
+            COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
+            COALESCE(dk.data_dokumentu, d.data_dowodu)   AS data_dowodu,
+            d.wykaz_dowodow          AS wykaz_dowodow,
             z.konto_numer            AS konto_numer,
             z.strona                 AS strona,
             z.kwota_grosze           AS kwota_grosze,
             z.opis                   AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.status IN ({_STATUSY_SQL})
            AND d.data_operacji >= ?
            AND d.data_operacji <= ?
@@ -311,6 +320,9 @@ def ksiega_konta(
                 kwota=z_groszy(grosze),
                 saldo_narastajaco=narastajaco,
                 storno=w["storno_do"] is not None,
+                numer_dowodu=None if w["numer_dowodu"] is None else str(w["numer_dowodu"]),
+                data_dowodu=None if w["data_dowodu"] is None else str(w["data_dowodu"]),
+                wykaz_dowodow=None if w["wykaz_dowodow"] is None else str(w["wykaz_dowodow"]),
             )
         )
 

@@ -106,7 +106,7 @@ def wystaw(
     pozycja_ilosc: str = Form("1"),
     pozycja_jm: str = Form("szt"),
     pozycja_cena_netto: str = Form(""),
-    pozycja_stawka_vat: str = Form("23"),
+    pozycja_stawka_vat: str = Form(""),
     kwota_zaplaty: str = Form(""),
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),
@@ -173,7 +173,10 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            parametry["termin"] = termin
+            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
+            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            if termin.strip():
+                parametry["termin"] = termin.strip()
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

@@ -170,3 +170,30 @@ def test_cli_usun_odliczenie_bez_takiego_roku_odmowa_z_kodem_1(spolka, capsys):
     assert kod == 1
     assert "Brak straty za 2027." in capsys.readouterr().out
     assert _wiersze(spolka, "SELECT rok, kwota_grosze FROM cit_odliczenie_straty") == [(2027, 5000000)]
+
+
+def test_cli_usun_strate_zdejmuje_wpis_bez_odliczen(spolka, capsys):
+    # Strata 100 000 zł z 2026 r. bez odliczeń: `strata usun` zdejmuje wiersz i zostawia zapis w dzienniku.
+    _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00")
+    capsys.readouterr()
+
+    kod = _uruchom(spolka, "cit", "cit8", "strata", "usun", "--rok-powstania", "2026")
+    assert kod == 0
+    assert "Strata z 2026 usunięta." in capsys.readouterr().out
+    assert _wiersze(spolka, "SELECT COUNT(*) FROM cit_strata") == [(0,)]
+    assert _wiersze(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_usunieta'") == [(1,)]
+
+
+def test_cli_usun_strate_z_odliczeniem_odmowa_z_kodem_1_bez_zmiany(spolka, capsys):
+    # Strata 100 000 zł i odliczenie 50 000 zł za 2027 r.: odmowa wskazuje usunięcie odliczenia, nic nie znika.
+    _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00")
+    _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "50000,00"
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(spolka, "cit", "cit8", "strata", "usun", "--rok-powstania", "2026")
+    assert kod == 1
+    assert "cit cit8 strata usun-odliczenie --rok-powstania 2026 --rok 2027" in capsys.readouterr().out
+    assert _wiersze(spolka, "SELECT rok_powstania, kwota_grosze FROM cit_strata") == [(2026, 10000000)]
+    assert _wiersze(spolka, "SELECT rok, kwota_grosze FROM cit_odliczenie_straty") == [(2027, 5000000)]
