@@ -36,6 +36,10 @@
         <option value="tak">zgłoszona (2,45%)</option>
       </select>
     </label>
+    <label>Zmiana obowiązuje od (pierwszy dzień miesiąca z wniosku złożonego w ZUS; puste przy pierwszej odpowiedzi w okresie)
+      <input type="date" name="od_miesiaca"></label>
+    <label class="zaznacz"><input type="checkbox" name="potwierdzam_date_z_wniosku" value="1"> Potwierdzam, że ta data to dzień z wniosku złożonego w ZUS, także gdy jest przed dzisiejszą datą</label>
+    <label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza</label>
     <button type="submit">Zapisz odpowiedź o chorobową</button>
   </form>
   <form method="post" action="/podatki/wspolnik/skladka">

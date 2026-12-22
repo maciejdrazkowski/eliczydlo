@@ -120,7 +120,12 @@ def test_zaliczka_pit_ryczalt_odmawia_bo_kod_nie_ma_jej_symbolu(tmp_path):
 
 
 def _podmien_wynik_zaliczki(monkeypatch) -> None:
-    wynik = SimpleNamespace(zaliczka_biezaca=Decimal("1000.00"), skladka_zdrowotna=Decimal("0"))
+    # Atrapa wyniku: zaliczka do zapłaty bez wcześniejszych wpłat i zaległości, równa bieżącej. Test sprawdza symbol, nie kwotę.
+    wynik = SimpleNamespace(
+        zaliczka_biezaca=Decimal("1000.00"),
+        zaliczka_do_zaplaty=Decimal("1000.00"),
+        skladka_zdrowotna=Decimal("0"),
+    )
     monkeypatch.setattr(
         uslugi_rozliczenie,
         "_dane_pit_lub_powod",

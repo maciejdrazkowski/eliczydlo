@@ -8,9 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-DZIESIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
-mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
-„DRUGI wyjątek").
+CZTERNAŚCIE wyjątków, nazwanych i policzonych.
 
 1. `pobierz_faktury_sprzedazy` — dwie funkcje liczące braki faktury.
 2. `dokoncz_ksiegowanie` — wpis KPiR albo dekret z rozrachunkiem.
@@ -37,6 +35,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
    jako argument, bo ta warstwa nie widzi `cfg`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
 12. `zapisz_zmiane_interpretacji` — od daty zmiany liczy się ochrona z art. 14k-14m Ordynacji. Tor idzie
    do `uslugi.ordynacja` jako `ksiegi_handlowe`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
+13. `pobierz_plan_odpisow` — plan odpisów: spółka dostaje raty bilansowe z `uslugi.ksiegi`, KPiR plan
+   z podatkowej stawki. Tor wybiera `prowadzi_ksiegi_handlowe`, bo to dwa różne obliczenia.
+14. `stornuj_odpis` — storno odpisu KPiR za miesiąc; spółka dostaje odmowę z drogą przez storno
+   dekretu. Tor wybiera `prowadzi_ksiegi_handlowe`, bo księga handlowa nie ma wpisu KPiR.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -44,7 +46,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dwunastoma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi czternastoma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -65,7 +67,6 @@ import hashlib
 import re
 import shutil
 import sqlite3
-from decimal import Decimal
 import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
@@ -533,16 +534,16 @@ def lista_zaliczek_bez_przychodu(conn: sqlite3.Connection) -> list[uslugi_faktur
 def zaksieguj_wykonanie_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
-    zaliczka_id: int,
+    zaliczki_ids: tuple[int, ...],
     *,
     data_wykonania: date,
     kontekst: Kontekst,
 ) -> WynikWykonaniaZaliczki:
-    """`faktury wykonanie-zaliczki`: przychód z zaliczki, która pokryła całe zamówienie.
+    """`faktury wykonanie-zaliczki`: przychód z zaliczek, które pokryły całe zamówienie.
 
     Ta sama funkcja usługi co wiersz poleceń (reguła 4 AGENTS.md), więc okno i strona mają tę samą drogę."""
     return uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, zaliczka_id, data_wykonania=data_wykonania, kontekst=kontekst
+        cfg, conn, zaliczki_ids, data_wykonania=data_wykonania, kontekst=kontekst
     )
 
 
@@ -4190,12 +4191,26 @@ def pobierz_skladke_zdrowotnej_wspolnika(
 
 
 def ustaw_chorobowa_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, chorobowa_tekst: str
-) -> int:
-    """Okno i strona: odpowiedź o dobrowolną chorobową wspólnika (`uslugi.podatki.ustaw_chorobowa_wspolnika`),
-    ta sama usługa co CLI `podatki wspolnik-okres --chorobowa`."""
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    chorobowa_tekst: str,
+    od_miesiaca_tekst: str | None = None,
+    potwierdzam_korekte_dra: bool = False,
+    potwierdzam_date_z_wniosku: bool = False,
+) -> str:
+    """Okno, strona i tryb zdalny: odpowiedź o dobrowolną chorobową wspólnika
+    (`uslugi.podatki.ustaw_chorobowa_wspolnika`), ta sama usługa co CLI `podatki wspolnik-okres --chorobowa`.
+    Zwraca komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.ustaw_chorobowa_wspolnika(
-        cfg, conn, kontekst=kontekst, chorobowa_tekst=chorobowa_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        chorobowa_tekst=chorobowa_tekst,
+        od_miesiaca_tekst=od_miesiaca_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        potwierdzam_date_z_wniosku=potwierdzam_date_z_wniosku,
     )
 
 

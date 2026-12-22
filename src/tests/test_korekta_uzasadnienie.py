@@ -338,7 +338,9 @@ def _jpk_z_nadplata(conn, monkeypatch, zlozone_p_51: str | None, *, nadwyzka: De
         p_39_nadwyzka_z_poprzedniej=nadwyzka,
         cel_zlozenia=2,
     )
-    monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None: dane)
+    monkeypatch.setattr(
+        jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None, cfg=None, z_nadwyzka=True: dane
+    )
 
 
 def test_jpk_korekta_z_sama_nadwyzka_naliczonego_przechodzi_bez_uzasadnienia(jdg, monkeypatch):

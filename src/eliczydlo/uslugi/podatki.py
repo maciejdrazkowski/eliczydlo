@@ -39,7 +39,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    sprawdz_okres_nie_po_zakonczeniu,
+    sprawdz_okres_w_zakresie_dzialalnosci,
+)
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -85,6 +88,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -279,6 +283,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             "więc nie ma dla niego wyliczenia.",
             kod="podatki.przed_rozpoczeciem",
         )
+    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac_docelowy)
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )
@@ -344,8 +349,12 @@ def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, 
     funkcji QR i krok 6 mogłyby złożyć tytuł różnie."""
     symbol = symbol_zaliczki_pit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
+    # Sposób zaliczek rozstrzyga ten sam dzień co forma (`dzien_profilu_w_okresie`), więc miesiąc startu
+    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6.
     kwartalna = (
-        podatki_zaliczki_sposob.sposob_na_dzien(conn, date(rok, miesiac, 1))
+        podatki_zaliczki_sposob.sposob_na_dzien(
+            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+        )
         == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
     )
     return podatki_mikrorachunek.tytul_zaliczki(
@@ -393,6 +402,23 @@ class DaneEwidencjiWplat:
     okresy: tuple[tuple[int, str], ...] = ()
 
 
+def _placi_cit(conn: sqlite3.Connection, cfg: Konfiguracja) -> bool:
+    """Czy podmiot płaci CIT, czyli prowadzi księgi handlowe. Ten sam napis, co rozgałęzienie w `uslugi.cit`."""
+    return cfg.rodzaj_ksiegi == uslugi_cit.RODZAJ_KSIEGI_CIT
+
+
+def _ryczalt_ma_wpisy(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy `rok` ma przychód w ewidencji ryczałtu. Rok na ryczałcie nie prowadzi KPiR, więc jego przychody
+    są tylko tutaj i rok bez KPiR nie jest pusty, dopóki ta ewidencja ma wpis."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ? LIMIT 1",
+            (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+        ).fetchone()
+        is not None
+    )
+
+
 def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     """Czy w `rok` obowiązywał profil z formą ryczałtu (choćby część roku)."""
     poczatek, koniec = date(rok, 1, 1), date(rok, 12, 31)
@@ -404,10 +430,12 @@ def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     )
 
 
-def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy `okres` (RRRR-MM) ma profil ryczałtu na swój pierwszy dzień. Ten sam predykat, którym
+def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> bool:
+    """Czy `okres` (RRRR-MM) ma profil ryczałtu w dniu, którym rozstrzyga się forma miesiąca
+    (`dzien_profilu_w_okresie`: pierwszy dzień, a w miesiącu startu dzień startu). Ten sam predykat, którym
     PIT-28 odmawia zaliczki PIT za miesiąc na ryczałcie (`ryczalt._zaliczki_pit_na_ryczalcie`)."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, od_dzialalnosci)
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
     return profil is not None and profil.forma_opodatkowania == "ryczalt"
 
 
@@ -464,7 +492,10 @@ def dane_ewidencji_wplat(
                 rodzaj_nazwa=w.rodzaj_nazwa,
                 uwagi=w.uwagi or "",
                 kwota_dec=w.kwota,
-                przeklasyfikowalna=w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT and _miesiac_na_ryczalcie(conn, w.okres),
+                przeklasyfikowalna=(
+                    w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+                    and _miesiac_na_ryczalcie(conn, w.okres, cfg.data_rozpoczecia)
+                ),
                 okres_obrotowy=okres_opis,
                 wymaga_okresu=wymaga,
             )
@@ -478,10 +509,13 @@ def dane_ewidencji_wplat(
         # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
         # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
         # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
+        # Zaliczka CIT jest w formularzu tylko dla podmiotu, który ją płaci (księgi handlowe, `uslugi.cit`).
+        # Pole „Okres obrotowy (zaliczka CIT)” ma wtedy rodzaj, do którego się odnosi, a JDG go nie widzi.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
             for kod in (
                 *rodzaje_do_podsumowania,
+                *((wplaty.RODZAJ_ZALICZKA_CIT,) if rodzaj is None and _placi_cit(conn, cfg) else ()),
                 *((wplaty.RODZAJ_ZALICZKA_PIT8AR,) if rodzaj is None else ()),
                 wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
             )
@@ -862,7 +896,8 @@ def _zeznanie_obejmujace_wplate(
     Każdy rodzaj liczy się do innego zeznania, zgodnie z sumami w `podatki/wplaty.py`.
     Składka zdrowotna odlicza się kasowo w roku daty wpłaty, w PIT-36L i w PIT-28 (zeznanie
     skalowe jej nie odlicza). Zaliczka PIT liczy się per okres w roku okresu i wchodzi do
-    PIT-36L, PIT-36 albo PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
+    PIT-36L, PIT-36 albo PIT-28. Zaliczka ryczałtu (poz. 236 PIT-28) liczy się per okres w roku okresu
+    i wchodzi tylko do PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
     obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
     `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`. Zaliczka CIT z podanym
     `okres_obrotowy_id` idzie do roku tego okresu (miesiąc graniczny), a bez niego do roku okresu,
@@ -882,6 +917,9 @@ def _zeznanie_obejmujace_wplate(
             (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
             (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
         )
+    elif rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU:
+        rok = int(okres[:4])
+        kandydaci = ((zlozenia_model.WARUNEK_PIT28, "PIT-28"),)
     elif rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
         # Zaliczka za miesiąc graniczny idzie do roku okresu, który właściciel wskazał; bez
         # wskazania pierwszy dzień miesiąca, jak dla każdego miesiąca w jednym okresie.
@@ -1117,7 +1155,7 @@ def przeklasyfikuj_zaliczke_na_ryczalt(
                 f"Wpłata {id_wplaty} ma rodzaj „{wplata.rodzaj}”. Zmienić można tylko zaliczkę PIT na zaliczkę ryczałtu.",
                 kod="podatki.przeklasyfikowanie_rodzaju",
             )
-        if not _miesiac_na_ryczalcie(conn, wplata.okres):
+        if not _miesiac_na_ryczalcie(conn, wplata.okres, cfg.data_rozpoczecia):
             raise NieprawidloweDaneError(
                 f"Wpłata {id_wplaty} jest za {wplata.okres}, a ten miesiąc nie jest na ryczałcie, więc nie jest "
                 "zaliczką ryczałtu.",
@@ -1273,6 +1311,7 @@ def dane_skladki_zdrowotnej(
     liczby dla podatnika na skali."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, miesiac)
+    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac)
     dzisiaj = dzisiaj or date.today()
     rok = int(miesiac[:4])
     pierwszy_dzien = date(rok, int(miesiac[5:7]), 1)
@@ -1296,11 +1335,9 @@ def dane_skladki_zdrowotnej(
         data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
-    # `sprawdz_okres_w_zakresie_dzialalnosci` wyżej gwarantuje `miesiac
-    # >= miesiac_startowy`, a `miesiac` z konstrukcji należy do
-    # `rok_skladkowy_dla(miesiac)` — więc wpis dla `miesiac` ZAWSZE tu
-    # jest; `KeyError` tutaj oznaczałby błąd w tym założeniu, nie w danych
-    # właściciela, więc nie łapiemy go w nic czytelniejszego.
+    # Odmowy wyżej gwarantują `miesiac_startowy <= miesiac <= koniec` (koniec to miesiąc
+    # `data_zakonczenia`, jeśli jest). `skladki_miesieczne` pomija miesiące po końcu, więc wpis
+    # dla `miesiac` tu zawsze jest, a `KeyError` oznaczałby błąd programu, nie stan danych.
     miesiac_biezacy = miesiace_wg_nazwy[miesiac]
     stopa = rejestr_regul.obowiazujaca(miesiac_biezacy.stopa_klucz, pierwszy_dzien)
     minimum = rejestr_regul.obowiazujaca(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien)
@@ -2863,9 +2900,23 @@ def ustaw_chorobowa_wspolnika(
     *,
     kontekst: Kontekst,
     chorobowa_tekst: str,
-) -> int:
-    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową w najnowszym
-    okresie wspólnika (`tak` albo `nie`). Bez odpowiedzi składki wspólnika odmawiają."""
+    od_miesiaca_tekst: str | None = None,
+    potwierdzam_korekte_dra: bool = False,
+    potwierdzam_date_z_wniosku: bool = False,
+    dzisiaj: date | None = None,
+) -> str:
+    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową (`tak` albo `nie`)
+    w najnowszym okresie wspólnika.
+
+    Pierwsza odpowiedź obowiązuje od początku okresu i nie podaje się dla niej dnia. Zmiana odpowiedzi, która
+    już działa, obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (`od_miesiaca_tekst`, RRRR-MM-DD),
+    zgodnie z art. 14 ust. 1 u.s.u.s. Dzień z wniosku może być przed dzisiejszą datą, ale wtedy wymaga
+    `potwierdzam_date_z_wniosku`, bo program nie zna dnia złożenia w ZUS, tylko dzień wpisu. Zmiana w środku
+    miesiąca jest odmową: program nie liczy chorobowej za część miesiąca. Miesiące przed dniem zmiany zachowują
+    składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od tego dnia (wpłacona
+    składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty DRA, więc zwraca
+    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie nic jeszcze nie
+    zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
     uslugi_kpir.wymagaj_kpir(cfg)
     odpowiedz = chorobowa_tekst.strip().lower()
     if odpowiedz not in ("tak", "nie"):
@@ -2875,16 +2926,128 @@ def ustaw_chorobowa_wspolnika(
             kod=podatki_wspolnik.KOD_CHOROBOWA_WARTOSC,
         )
     chorobowa = odpowiedz == "tak"
+    dzis = dzisiaj or date.today()
+    od: date | None = None
+    if od_miesiaca_tekst is not None and od_miesiaca_tekst.strip():
+        od = _parsuj_date_pola(od_miesiaca_tekst, blad=NieprawidloweDaneError, nazwa_pola="zmiana obowiązuje od")
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+        okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+        if okres.chorobowa is None:
+            if od is not None:
+                raise NieprawidloweDaneError(
+                    "Pierwsza odpowiedź o chorobową obowiązuje od początku okresu wspólnika, więc nie podaje się "
+                    "dla niej dnia. Dzień podaje się przy zmianie odpowiedzi, która już działa.",
+                    kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+                )
+            podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            dziennik.zapisz(
+                conn,
+                operacja="okres_wspolnika_chorobowa",
+                encja="okres_wspolnika",
+                encja_id=okres.id,
+                dane_przed={"chorobowa": None},
+                dane_po={"chorobowa": chorobowa},
+            )
+            return f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od początku okresu."
+
+        zmiany = podatki_wspolnik.zmiany_chorobowej(conn, okres.id)
+        if od is None:
+            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+            )
+            if zmiany or rozliczone_okresu:
+                raise NieprawidloweDaneError(
+                    "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia z wniosku złożonego w ZUS: "
+                    "podaj pierwszy dzień miesiąca (RRRR-MM-DD), od którego obowiązuje.",
+                    kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+                )
+            przed = okres.chorobowa
+            if przed == chorobowa:
+                return f"Odpowiedź o chorobową bez zmian w okresie wspólnika nr {okres.id}."
+            podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            dziennik.zapisz(
+                conn,
+                operacja="okres_wspolnika_chorobowa",
+                encja="okres_wspolnika",
+                encja_id=okres.id,
+                dane_przed={"chorobowa": przed},
+                dane_po={"chorobowa": chorobowa},
+            )
+            return f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}."
+
+        if od.day != 1:
+            # Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za część miesiąca, ale tylko przy objęciu
+            # albo ustaniu ubezpieczeń emerytalnego i rentowych. Składki chorobowej za część miesiąca program
+            # nie liczy, więc zmiany w środku miesiąca nie przyjmuje.
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} wypada w środku miesiąca. Składka chorobowa "
+                "wspólnika liczy się za pełny miesiąc, a program nie ma reguły na część miesiąca: art. 18 ust. 9 "
+                "u.s.u.s. dotyczy najniższej podstawy emerytalnej i rentowej, nie chorobowej. Podaj pierwszy dzień "
+                "miesiąca, od którego zgłoszenie działa; składkę za ten miesiąc rozlicz poza programem.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od <= okres.obowiazuje_od.replace(day=1):
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową nie może obowiązywać od pierwszego miesiąca okresu wspólnika "
+                f"({okres.obowiazuje_od.strftime('%Y-%m')}); tę odpowiedź ustawia się od początku okresu.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if okres.obowiazuje_do is not None and od > okres.obowiazuje_do:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową wypada po końcu okresu wspólnika ({okres.obowiazuje_do.isoformat()}).",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od < dzis and not potwierdzam_date_z_wniosku:
+            # Art. 14 ust. 1 u.s.u.s.: objęcie chorobowym działa od dnia wskazanego w zgłoszeniu, nie wcześniej
+            # niż od dnia jego złożenia w ZUS. Program tego dnia nie zna, więc data przeszła idzie tylko z potwierdzeniem,
+            # że to dzień z wniosku, a nie dzień wpisu do programu.
+            raise NieprawidloweDaneError(
+                f"Dzień {od.isoformat()} jest przed dzisiejszą datą {dzis.isoformat()}. Data przeszła jest dozwolona "
+                "tylko wtedy, gdy to dzień wskazany w zgłoszeniu złożonym w ZUS (art. 14 ust. 1 u.s.u.s.), a nie dzień "
+                "wpisu do programu.\n"
+                "CO ZROBIĆ: potwierdź, że to dzień z wniosku (`--potwierdzam-date-z-wniosku` w CLI; pole potwierdzenia "
+                "w oknie i na stronie).",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA,
+            )
+
+        po_zmianach = tuple(sorted({**dict(zmiany), od: chorobowa}.items()))
+        rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(conn, od=od, do=okres.obowiazuje_do)
+        do_korekty = tuple(
+            miesiac
+            for miesiac in rozliczone
+            if podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+            != podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, po_zmianach, _pierwszy_dzien_miesiaca(miesiac))
+        )
+        if do_korekty and not potwierdzam_korekte_dra:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
+                f"{', '.join(do_korekty)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
+                "więc bez potwierdzenia nic się nie zmienia.\n"
+                "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+                "potwierdzenia w oknie i na stronie).",
+                kod="podatki.korekta_dra_bez_potwierdzenia",
+            )
+        przed_od = podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, od)
+        podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres.id, od=od, chorobowa=chorobowa)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_chorobowa",
             encja="okres_wspolnika",
-            encja_id=id_okresu,
-            dane_po={"chorobowa": chorobowa},
+            encja_id=okres.id,
+            dane_przed={"chorobowa": przed_od, "od": od.isoformat()},
+            dane_po={
+                "chorobowa": chorobowa,
+                "od": od.isoformat(),
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
         )
-        return id_okresu
+    tekst = f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od {od.isoformat()}."
+    return _komunikat_korekty(tekst, do_korekty)
+
+
+def _pierwszy_dzien_miesiaca(miesiac: str) -> date:
+    """Pierwszy dzień miesiąca `RRRR-MM` (napis z rozliczeń)."""
+    return date.fromisoformat(f"{miesiac}-01")
 
 
 def zamknij_okres_wspolnika(
@@ -4108,7 +4271,7 @@ def dane_rozliczenia_rocznego(
         # podstawienie różnicy bez korekty mówiłoby „tyle wynosi”.
         dochod = ""
 
-    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace
+    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace and not _ryczalt_ma_wpisy(conn, rok)
     if pusty:
         powod_pusty = (
             f"Za rok {rok} nie ma jeszcze żadnych wpisów w księdze — "

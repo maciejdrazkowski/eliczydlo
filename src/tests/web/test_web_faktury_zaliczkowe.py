@@ -334,6 +334,38 @@ def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
 
 
+@pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
+def test_zestaw_dwoch_zaliczek_jednego_zamowienia_daje_przychod_razem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Dwie zaliczki po 615,00 zł brutto na zamówienie 1 230,00 zł brutto, zaznaczone razem na stronie. Każda niesie
+    pełne zamówienie, więc jedno polecenie księguje netto każdej (500,00 zł) w dniu wykonania: dwa wpisy KPiR, razem 1000,00 zł."""
+    pierwsza = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    druga = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    strona = klient.get("/faktury-zaliczkowe").text
+    assert '<select id="wykonanie_zaliczka" name="zaliczka" multiple' in strona
+    assert f'<option value="{pierwsza}">' in strona and f'<option value="{druga}">' in strona
+
+    odp = klient.post(
+        "/faktury-zaliczkowe/wykonanie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "zaliczka": [str(pierwsza), str(druga)],
+            "data_wykonania": "2026-09-10",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "1000.00 zł netto" in odp.text, odp.text
+    wpisy = (
+        "SELECT zrodlo_id, miesiac, kol11_razem_przychod FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY zrodlo_id"
+    )
+    assert wiersze(ustawienia, wpisy) == [(pierwsza, "2026-09", "500.00"), (druga, "2026-09", "500.00")]
+
+
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
 def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ustawienia, forma_prawna):

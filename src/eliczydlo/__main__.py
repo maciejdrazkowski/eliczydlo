@@ -6914,18 +6914,19 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         wynik = polecenia.zaksieguj_wykonanie_zaliczki(
             cfg,
             conn,
-            args.zaliczka,
+            tuple(args.zaliczka),
             data_wykonania=data_wykonania,
             kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
         )
-    except (FakturyError, KpirError) as e:
+    except (FakturyError, KpirError, KsefError) as e:
         print(str(e))
         return 1
     finally:
         conn.close()
 
-    print(f"Przychód z zaliczki {wynik.numer} zaksięgowany w dniu {data_wykonania.isoformat()}.")
-    print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}, netto {wynik.netto} zł")
+    print(f"Przychód z zaliczek zaksięgowany w dniu {data_wykonania.isoformat()}, razem {wynik.netto} zł netto.")
+    for zaliczka in wynik.zaliczki:
+        print(f"  {zaliczka.numer}: wpis w KPiR id={zaliczka.kpir_wpis_id}, netto {zaliczka.netto} zł")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
     return 0
@@ -6992,6 +6993,9 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         if wynik.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
         _wypisz_wizualizacje(wynik.wizualizacja)
+        if wynik.nie_dokonczono is not None:
+            print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
+            return 1
         return 0
 
     if wynik.odmowa_kpir is not None:
@@ -11762,16 +11766,27 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
                 )
                 print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
             if args.chorobowa is not None:
-                id_okresu = uslugi_podatki.ustaw_chorobowa_wspolnika(
+                komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
                     cfg,
                     conn,
                     kontekst=_kontekst(cfg, f"podatki wspolnik-okres --chorobowa {args.chorobowa}"),
                     chorobowa_tekst=args.chorobowa,
+                    od_miesiaca_tekst=args.chorobowa_od,
+                    potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+                    potwierdzam_date_z_wniosku=args.potwierdzam_date_z_wniosku,
                 )
-                print(f"Ustawiono chorobową dobrowolną {args.chorobowa} w okresie wspólnika nr {id_okresu}.")
+                print(komunikat)
             return 0
-        if args.chorobowa is not None:
-            print("BŁĄD: --chorobowa ustawia odpowiedź w istniejącym okresie, więc podaj go bez --od.")
+        if (
+            args.chorobowa is not None
+            or args.chorobowa_od is not None
+            or args.potwierdzam_korekte_dra
+            or args.potwierdzam_date_z_wniosku
+        ):
+            print(
+                "BŁĄD: --chorobowa, --chorobowa-od, --potwierdzam-korekte-dra i --potwierdzam-date-z-wniosku "
+                "ustawiają odpowiedź w istniejącym okresie, więc podaj je bez --od."
+            )
             return 1
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
@@ -20169,7 +20184,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="przychód z zaliczki, która pokryła całe zamówienie: netto wpada do KPiR w dniu wykonania",
     )
     wykonanie_zaliczki_parser.add_argument(
-        "--zaliczka", type=int, required=True, metavar="ID", help="id zaliczki ZAL z listy `faktury niezaksiegowane`"
+        "--zaliczka",
+        type=int,
+        nargs="+",
+        required=True,
+        metavar="ID",
+        help="id zaliczek ZAL z listy `faktury niezaksiegowane`; zestaw zaliczek jednego zamówienia podajesz razem",
     )
     wykonanie_zaliczki_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
@@ -22152,6 +22172,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wspolnik_okres_parser.add_argument(
         "--chorobowa", default=None, choices=("tak", "nie"),
         help="dobrowolna chorobowa wspólnika (art. 11 ust. 2 u.s.u.s.): tak (zgłoszona, 2,45%%) albo nie; bez --od ustawia ją w najnowszym okresie",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--chorobowa-od", default=None, metavar="RRRR-MM-DD",
+        help="pierwszy dzień miesiąca z wniosku złożonego w ZUS, od którego obowiązuje zmiana chorobowej "
+        "(art. 14 ust. 1 u.s.u.s.); data przeszła wymaga --potwierdzam-date-z-wniosku; zmiana w środku miesiąca "
+        "odmawia; pierwsza odpowiedź w okresie tego nie przyjmuje",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--potwierdzam-date-z-wniosku", action="store_true",
+        help="potwierdzam, że --chorobowa-od to dzień wskazany w zgłoszeniu złożonym w ZUS, a nie dzień wpisu "
+        "do programu; wymagane dla daty przed dzisiejszą",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana chorobowej przelicza; bez flagi taka zmiana odmawia",
     )
     wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",

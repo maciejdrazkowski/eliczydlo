@@ -182,6 +182,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
         "odmawia bez kursu VAT i podaje w komunikacie ten sam dzień, a `kurs nbp --data` przyjmuje go od użytkownika."
     ),
+    ("eliczydlo.uslugi.place", "plik_pit11"): (
+        "ścieżka ostatniego wystawionego PIT-11 do pobrania w oknie i na stronie; tylko odczyt, bez zapisu. "
+        "CLI `place pit11-pobierz` kopiuje ten sam plik przez `zapisz_plik_pit11`, który sprawdza ten sam skrót."
+    ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
