@@ -884,17 +884,26 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
     return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))
 
 
-def sprawdz_nie_rozdzielona(conn: sqlite3.Connection, pozycja_id: int) -> None:
-    """Pozycja rozdzielona na kilka faktur (`rozdziel_wplate`) jest już rozstrzygnięta: jej kwota leży w przydziałach,
-    a FK na pozycji zostaje NULL, więc sama kolumna faktury tego nie pokazuje. Każda droga rozstrzygnięcia
-    (zatwierdzenie, brak dopasowania, propozycja wpisu, ponowny rozdział) odmawia tu, zanim cokolwiek zapisze.
-    Inaczej ta sama wpłata pokrywałaby kilka faktur naraz."""
+def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Pozycja, której kwota już poszła gdzie indziej, nie jest do rozstrzygnięcia. Dotyczy to rozdzielonej
+    wpłaty (`rozdziel_wplate`, przydziały w `wyciag_pozycja_przypisanie`) i pozycji zaksięgowanej jako ruch zaliczki
+    (`zaliczka_ruch_wyciagu`). Oba przypadki mają FK na pozycji równe NULL, więc sama kolumna faktury tego nie pokazuje.
+    Każda droga rozstrzygnięcia (zatwierdzenie, brak dopasowania, propozycja wpisu, ponowny rozdział) odmawia tu,
+    zanim cokolwiek zapisze, inaczej ta sama wpłata pokrywałaby kilka pozycji naraz."""
     if conn.execute(
         "SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ? LIMIT 1", (pozycja_id,)
     ).fetchone() is not None:
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} jest rozdzielona na faktury. Najpierw cofnij rozdział poleceniem "
             f"`bank cofnij-przypisanie --pozycja {pozycja_id}`, a potem rozstrzygnij pozycję od nowa.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+    if conn.execute(
+        "SELECT 1 FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ? LIMIT 1", (pozycja_id,)
+    ).fetchone() is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest już zaksięgowana jako ruch zaliczki w księgach. Nie rozstrzyga się jej "
+            "drugi raz; najpierw cofnij zapis zaliczki w księgach (storno).",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
 
@@ -927,7 +936,7 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
             f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
-    sprawdz_nie_rozdzielona(conn, pozycja_id)
+    sprawdz_niezajeta(conn, pozycja_id)
     z_propozycja = conn.execute(
         "SELECT 1 FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()
@@ -1196,7 +1205,11 @@ def zatwierdz_dopasowanie(
 def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Cofa przypisanie pozycji wyciągu do faktury, ręczne albo automatyczne (C038#8, C002#5). Zdejmuje FK faktury,
     przydziały rozdzielonej wpłaty i różnicę kursową (storno w KPiR, patrz `roznice_kursowe.cofnij_pare`). Pewność
-    wraca na `niepewne`, żeby automat nie przypiął tej samej pary z powrotem bez decyzji człowieka."""
+    wraca na `niepewne`, żeby automat nie przypiął tej samej pary z powrotem bez decyzji człowieka.
+
+    Odmawia przed jakimkolwiek zapisem, gdy przypisanie jest już w księgach: pozycja ma rozliczenie rozrachunku
+    (`bank.cofniecie_rozliczone`, z poleceniem `ksiegi rozrachunki cofnij`), a jej faktura ma inną płatność
+    (`bank.cofniecie_inna_zaplata`). Cofnięcie zdejmuje tylko przypisanie w wyciągu, nie zapis w księgach."""
     conn.row_factory = sqlite3.Row
     with transakcja(conn):
         pozycja = conn.execute(
@@ -1211,6 +1224,29 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
         if pozycja["faktura_sprzedazy_id"] is None and pozycja["faktura_zakupu_id"] is None and not ma_przydzialy:
             raise BankError(
                 f"Pozycja wyciągu id={pozycja_id} nie ma przypisania do cofnięcia.", kod="bank.brak_przypisania"
+            )
+        if pozycja["faktura_sprzedazy_id"] is not None or pozycja["faktura_zakupu_id"] is not None:
+            kolumna = "faktura_sprzedazy_id" if pozycja["faktura_sprzedazy_id"] is not None else "faktura_zakupu_id"
+            inna = conn.execute(
+                f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
+                (pozycja[kolumna], pozycja_id),
+            ).fetchone()
+            if inna is not None:
+                raise BankError(
+                    f"Ta faktura jest też przypisana do pozycji wyciągu id={inna['id']}. Najpierw cofnij późniejszą "
+                    "zapłatę; różnica kursowa liczy się od wcześniejszej zapłaty, więc tej pozycji nie cofa się pod nią.",
+                    kod="bank.cofniecie_inna_zaplata",
+                )
+        rozliczenie = conn.execute(
+            "SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? LIMIT 1", (pozycja_id,)
+        ).fetchone()
+        if rozliczenie is not None:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozliczenie id={rozliczenie['id']}). "
+                "Cofnięcie przypisania nie zdejmuje tego rozliczenia, więc nie zostało wykonane. Najpierw cofnij "
+                f"rozliczenie poleceniem `ksiegi rozrachunki cofnij --rozliczenie {rozliczenie['id']}` (zapisów nie rusza) "
+                "i storno wpłaty w księgach, potem cofnij przypisanie.",
+                kod="bank.cofniecie_rozliczone",
             )
         roznice_kursowe.cofnij_pare(conn, pozycja_id)
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,))
