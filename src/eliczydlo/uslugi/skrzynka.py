@@ -5878,6 +5878,23 @@ def _pozycja_oswiadczenia_ryczaltu(
     )
 
 
+def _naprawa_profilu_cit(conn: sqlite3.Connection, dzien: date) -> str:
+    """Polecenie zdjęcia pozycji: kartoteka od początku roku podatkowego, w którym leży pierwszy brakujący dzień.
+    Dzień poza okresami nie ma roku, więc najpierw trzeba założyć okres (program nie zgaduje jego granic)."""
+    rok_podatkowy = podatki_cit.rok_podatkowy_dla_dnia(conn, dzien)
+    if rok_podatkowy is None:
+        return (
+            f"najpierw załóż okres obrotowy obejmujący {dzien.isoformat()} "
+            "(`python -m eliczydlo ksiegi okres otworz`), potem kartotekę CIT"
+        )
+    od, _ = rok_podatkowy
+    return (
+        f"python -m eliczydlo cit profil ustal --od {od.isoformat()} "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
+        "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    )
+
+
 def _pozycje_profilu_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -5894,9 +5911,10 @@ def _pozycje_profilu_cit(
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     rok = dzisiaj.year + 1
-    pokrywa, powod = uslugi_kontrole.profil_cit_pokrywa_rok(conn, rok=rok)
-    if pokrywa or powod is None:
+    brak = uslugi_kontrole.pierwszy_brak_profilu_cit(conn, rok=rok)
+    if brak is None:
         return ()
+    dzien, powod = brak
     return (
         PozycjaSkrzynki(
             identyfikator=f"kontrola:profil-cit:{rok}",
@@ -5917,11 +5935,7 @@ def _pozycje_profilu_cit(
             termin_tekst="",
             zrodlo="CIT na nowy rok",
             cel_nawigacji="",
-            naprawa=(
-                f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
-                "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
-            ),
+            naprawa=_naprawa_profilu_cit(conn, dzien),
         ),
     )
 

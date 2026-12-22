@@ -1646,3 +1646,141 @@ def test_skrzynka_bez_profilu_termin_formy_bez_nazwy_formy(
     assert pozycja.termin == date(2026, 12, 21)
     assert "Obecna forma" not in pozycja.zdanie
     polaczenie.close()
+
+
+# --- rok podatkowy dla dni bez okresu w kartotece CIT na rok następny ---------
+
+
+def test_rok_podatkowy_bez_okresow_to_rok_kalendarzowy(conn: sqlite3.Connection):
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 6, 15)) == (
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+    )
+
+
+def test_rok_podatkowy_po_okresie_2026_to_kolejny_rok_kalendarzowy(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 3, 1)) == (
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+    )
+
+
+def test_rok_podatkowy_po_okresie_od_lipca_to_dwanascie_miesiecy_od_lipca(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 6, 30)) == (
+        date(2026, 7, 1),
+        date(2027, 6, 30),
+    )
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 7, 1)) == (
+        date(2027, 7, 1),
+        date(2028, 6, 30),
+    )
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2028, 6, 30)) == (
+        date(2027, 7, 1),
+        date(2028, 6, 30),
+    )
+
+
+def test_rok_podatkowy_w_okresie_dluzszym_niz_dwanascie_miesiecy_to_caly_okres(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 9, 1), data_do=date(2027, 12, 31))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 6, 1)) == (
+        date(2026, 9, 1),
+        date(2027, 12, 31),
+    )
+
+
+def test_rok_podatkowy_przed_pierwszym_okresem_nie_istnieje(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=date(2027, 7, 1), data_do=date(2028, 6, 30))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 1, 15)) is None
+
+
+def test_profil_cit_bez_okresow_kartoteka_od_1_stycznia_pokrywa_rok(conn: sqlite3.Connection):
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_profil_cit_okres_2026_kartoteka_od_1_stycznia_2027_zamyka_pozycje(conn: sqlite3.Connection):
+    """Okres 2026 otwarty, kartoteka od 1.01.2027: rok 2027 nie ma okresu, więc przewidywany rok zaczyna się
+    1.01.2027 i kartoteka go potwierdza."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_profil_cit_okres_1_lipca_kartoteka_od_1_lipca_2027_potwierdza_nastepny_rok(conn: sqlite3.Connection):
+    """Okres 1.07.2026–30.06.2027 bez otwartego następnego okresu: 1.07.2027 zaczyna przewidywany rok, a kartoteka
+    od tego dnia go potwierdza. Pierwsza połowa 2027 należy do okresu 2026/2027, z kartoteką od 1.07.2026."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_profil_cit_okres_1_lipca_kartoteka_od_1_stycznia_2027_nie_potwierdza_lipca(conn: sqlite3.Connection):
+    """Kartoteka od 1.01.2027 potwierdza tylko okres 2026/2027, w którym leży. Od 1.07.2027 przewidywany rok
+    potrzebuje kartoteki z tego dnia."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod == "status „mały podatnik” z kartoteki od 2027-01-01 nie jest potwierdzony na rok 2027"
+
+
+def test_profil_cit_naprawa_podaje_poczatek_roku_podatkowego_z_brakiem(
+    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+):
+    """Ten sam przypadek co wyżej przez skrzynkę: pierwszy brakujący dzień to 1.07.2027, więc polecenie
+    zdjęcia pozycji ma `--od 2027-07-01`, a nie 1 stycznia (kartoteka od 1.01.2027 tu nie wystarcza)."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "kontrola:profil-cit:2027")
+
+    assert pozycja.naprawa.startswith("python -m eliczydlo cit profil ustal --od 2027-07-01 ")

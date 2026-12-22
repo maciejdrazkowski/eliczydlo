@@ -33,7 +33,6 @@ from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bledy import PodatkiError
-from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
@@ -53,6 +52,7 @@ __all__ = [
     "prog_skali",
     "termin_wyboru_formy_opodatkowania",
     "profil_cit_pokrywa_rok",
+    "pierwszy_brak_profilu_cit",
     "KSEF_KARY_OD",
     "miesiac_pierwszego_przychodu",
     "MIESIAC_DOPELNIK",
@@ -410,6 +410,34 @@ MIESIAC_DOPELNIK = (
 # --- kontrola 23: kartoteka CIT na rok następny -------------------------------
 
 
+def pierwszy_brak_profilu_cit(
+    conn: sqlite3.Connection, *, rok: int
+) -> tuple[date, str] | None:
+    """`(dzien, powod)` pierwszego sprawdzanego dnia roku `rok`, którego kartoteka podatkowa nie pokrywa,
+    albo `None`, gdy pokrywa cały rok. `dzien` mówi, od którego dnia brakuje kartoteki: naprawa w skrzynce
+    podaje od niego początek roku podatkowego."""
+    for miesiac in range(1, 13):
+        dzien = date(rok, miesiac, 1)
+        karta = podatki_cit.profil_lub_brak(conn, dzien)
+        if karta is None:
+            return dzien, (
+                f"brak kartoteki obowiązującej od {dzien.day} "
+                f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
+            )
+        if not _status_pokrywa_dzien(conn, karta, dzien):
+            return dzien, _powod_statusu(karta, rok)
+    dzien = date(rok, 12, 31)
+    karta = podatki_cit.profil_lub_brak(conn, dzien)
+    if karta is None:
+        return dzien, (
+            f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
+            "się w ciągu roku"
+        )
+    if not _status_pokrywa_dzien(conn, karta, dzien):
+        return dzien, _powod_statusu(karta, rok)
+    return None
+
+
 def profil_cit_pokrywa_rok(
     conn: sqlite3.Connection, *, rok: int
 ) -> tuple[bool, str | None]:
@@ -425,38 +453,31 @@ def profil_cit_pokrywa_rok(
     znać (księgi mogły być prowadzone gdzie indziej). Kontrola więc nie
     sprawdza prawdziwości statusu. Pyta o dwie rzeczy: czy kartoteka jest
     kompletna i czy status małego podatnika albo rozpoczynającego jest
-    potwierdzony w roku podatkowym, czyli w okresie obrotowym obejmującym dany
-    dzień (`ProfilCit.status_potwierdzony_w`, ta sama reguła co w stawce). Rok
+    potwierdzony w roku podatkowym, czyli w okresie obrotowym (albo przewidywanym roku) obejmującym dany
+    dzień (`ProfilCit.status_potwierdzony_w_roku`, ta sama reguła co w stawce). Rok
     kalendarzowy nie jest miarą: okres od 1 września 2026 do 31 grudnia 2027 ma
     jedną kartotekę na cały swój rok. Kartoteka z okresu poprzedniego nie
-    wystarcza, a dzień bez okresu obrotowego nie ma roku podatkowego.
+    wystarcza. Dzień poza okresami należy do przewidywanego roku (`podatki_cit.rok_podatkowy_dla_dnia`).
 
     Sprawdzany jest każdy pierwszy dzień miesiąca ORAZ 31 grudnia. Luka
     w środku roku jest osiągalna ręczną edycją bazy (serwis `cit profil
     ustal` zamyka poprzedni profil, więc sam luk nie tworzy) — kontrola
     ma ją wyłapać, zamiast jej nie widzieć. `powod` wraca BEZ kropki —
     zdanie skrzynki dokłada ją samo."""
-    for miesiac in range(1, 13):
-        dzien = date(rok, miesiac, 1)
-        karta = podatki_cit.profil_lub_brak(conn, dzien)
-        if karta is None:
-            return False, (
-                f"brak kartoteki obowiązującej od {dzien.day} "
-                f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
-            )
-        okres = ksiegi_model.okres_dla_daty(conn, dzien)
-        if not karta.status_potwierdzony_w(okres):
-            return False, _powod_statusu(karta, rok)
-    karta = podatki_cit.profil_lub_brak(conn, date(rok, 12, 31))
-    if karta is None:
-        return False, (
-            f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
-            "się w ciągu roku"
-        )
-    okres_konca = ksiegi_model.okres_dla_daty(conn, date(rok, 12, 31))
-    if not karta.status_potwierdzony_w(okres_konca):
-        return False, _powod_statusu(karta, rok)
-    return True, None
+    brak = pierwszy_brak_profilu_cit(conn, rok=rok)
+    if brak is None:
+        return True, None
+    return False, brak[1]
+
+
+def _status_pokrywa_dzien(
+    conn: sqlite3.Connection, karta: podatki_cit.ProfilCit, dzien: date
+) -> bool:
+    """Czy status z kartoteki wystarcza na rok podatkowy obejmujący `dzien`: okres z ksiąg albo przewidywany."""
+    rok_podatkowy = podatki_cit.rok_podatkowy_dla_dnia(conn, dzien)
+    if rok_podatkowy is None:
+        return karta.status_potwierdzony_w(None)
+    return karta.status_potwierdzony_w_roku(*rok_podatkowy)
 
 
 def _powod_statusu(karta: podatki_cit.ProfilCit, rok: int) -> str:

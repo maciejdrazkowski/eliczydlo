@@ -292,13 +292,17 @@ class ProfilCit:
         ustawy o CIT. Rok podatkowy to okres obrotowy z ksiąg, nie rok kalendarzowy: okres od 1 września
         2026 do 31 grudnia 2027 ma jedną potwierdzoną kartotekę na cały swój rok. Status potwierdza
         kartoteka, która zaczyna się w tym okresie. Kartoteka z okresu poprzedniego nie wystarcza.
-        `None` (dzień bez okresu obrotowego) nie ma roku podatkowego, więc status nie jest potwierdzony.
-        Pozostały i ryczałt nie zależą od roku."""
+        `None` (brak roku podatkowego) nie potwierdza statusu obniżonego. Pozostały i ryczałt nie zależą od roku."""
+        if okres is None:
+            return self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI
+        return self.status_potwierdzony_w_roku(okres.data_od, okres.data_do)
+
+    def status_potwierdzony_w_roku(self, rok_od: date, rok_do: date) -> bool:
+        """Ta sama reguła co w `status_potwierdzony_w`, dla roku podatkowego podanego datami `rok_od`..`rok_do`.
+        Używa jej kontrola, gdy rok jest przewidywany (`rok_podatkowy_dla_dnia`), a nie okresem z ksiąg."""
         if self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI:
             return True
-        if okres is None:
-            return False
-        return okres.data_od <= self.obowiazuje_od <= okres.data_do
+        return rok_od <= self.obowiazuje_od <= rok_do
 
 
 #: Nazwy statusów z obniżoną stawką do komunikatów (klucze to `STATUSY_PODATNIKA`).
@@ -1602,6 +1606,29 @@ def koniec_wylaczenia_9_procent(conn: sqlite3.Connection, wpis: date) -> date | 
     # Drugi rok nie jest jeszcze założony: ma dwanaście miesięcy od dnia po końcu pierwszego.
     poczatek_drugiego = okresy[0].data_do + timedelta(days=1)
     return poczatek_drugiego.replace(year=poczatek_drugiego.year + 1) - timedelta(days=1)
+
+
+def rok_podatkowy_dla_dnia(conn: sqlite3.Connection, dzien: date) -> tuple[date, date] | None:
+    """`(od, do)` roku podatkowego, do którego należy `dzien`.
+
+    Rok to okres obrotowy z ksiąg. Gdy żaden okres dnia nie obejmuje, rok jest przewidywany: kolejne
+    dwanaście miesięcy od dnia po końcu ostatniego okresu (ta sama miara co `koniec_wylaczenia_9_procent`).
+    Bez żadnego okresu rok jest kalendarzowy. `None` dla dnia przed pierwszym okresem albo w przerwie między
+    okresami: program nie wie, którego roku dzień dotyczy, więc nie zgaduje."""
+    okresy = ksiegi_model.okresy(conn)
+    for okres in okresy:
+        if okres.data_od <= dzien <= okres.data_do:
+            return okres.data_od, okres.data_do
+    if not okresy:
+        return date(dzien.year, 1, 1), date(dzien.year, 12, 31)
+    od = max(okres.data_do for okres in okresy) + timedelta(days=1)
+    if dzien < od:
+        return None
+    while True:
+        do = ksiegi_model.koniec_okresu_miesiecy(od, 12)
+        if dzien <= do:
+            return od, do
+        od = do + timedelta(days=1)
 
 
 def stawka_cit(
