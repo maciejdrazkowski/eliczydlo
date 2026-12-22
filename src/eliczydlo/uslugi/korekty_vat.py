@@ -1061,9 +1061,11 @@ def _odmow_poprawki_srodka_nabycia(conn: sqlite3.Connection, roki: Sequence[int]
     _odmow_po_zlozeniu_jpk(conn, roki)
 
 
-def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int) -> sqlite3.Row:
+def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int, *, do_okresu: str | None = None) -> sqlite3.Row:
     """Wiersz nabycia WNT albo importu towarów, który jest środkiem trwałym z częściowym prawem. Inny wiersz to odmowa.
-    Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia."""
+    Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia.
+    `do_okresu` (RRRR-MM) bierze tylko korekty z okresem do tego miesiąca włącznie. Nota z późniejszego okresu nie
+    zmienia wartości środka za lata minyłe, bo korekta zmniejsza podatek naliczony w okresie otrzymania noty (art. 86 ust. 19a)."""
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
         # Kwoty mają dwa miejsca po przecinku, więc suma w REAL zapisana z dwoma miejscami jest dokładna.
@@ -1071,8 +1073,9 @@ def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int) -> sqlite3.Row:
         "printf('%.2f', SUM(CAST(k.podatek_pln AS REAL))) AS podatek_pln, n.prawo_do_odliczenia, n.proporcja_odliczenia, "
         "n.srodek_trwaly, n.udzial_pojazdu, n.wycofane_dnia, n.koryguje_id "
         "FROM rejestr_vat_nabycie_towarow n JOIN rejestr_vat_nabycie_towarow k "
-        "ON k.id = n.id OR (k.koryguje_id = n.id AND k.wycofane_dnia IS NULL) WHERE n.id = ? GROUP BY n.id",
-        (nabycie_id,),
+        "ON k.id = n.id OR (k.koryguje_id = n.id AND k.wycofane_dnia IS NULL AND (? IS NULL OR k.okres <= ?)) "
+        "WHERE n.id = ? GROUP BY n.id",
+        (do_okresu, do_okresu, nabycie_id),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
@@ -3601,14 +3604,20 @@ def _korekta_srodka_nabycia_w_roku(
         rok_nabycia = int(wiersz["okres"][:4])
         if not rok_nabycia < rok <= rok_nabycia + _NAJDLUZSZY_OKRES_KOREKTY:
             return None
-        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_nabycia_za_rok(conn, wiersz, udzial, rok_roznicy), rok - 1):
+        if not _moze_byc_niezerowa(
+            lambda rok_roznicy: _roznica_nabycia_za_rok(
+                conn, _nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_roznicy}-12"), udzial, rok_roznicy
+            ),
+            rok - 1,
+        ):
             return None
         return _KorektaSrodkaZaRok(nabycie_id, None, _POWOD_SRODKA_NABYCIA_BEZ_DANYCH, "srodek_nabycia")
     rok_y = int(dane["rok_oddania"])
     rok_korygowany = rok - 1
     if rok_korygowany < rok_y:
         return None
-    wartosc = _wartosc_poczatkowa_nabycia(wiersz)
+    # Wartość i próg za `rok_korygowany` liczą się z korektami do końca tego roku: późniejsza nota ich nie zmienia.
+    wartosc = _wartosc_poczatkowa_nabycia(_nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_korygowany}-12"))
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_y, 1, 1))
     nieruchomosc = None if dane["nieruchomosc"] is None else bool(dane["nieruchomosc"])
     dane_srodka = DaneSrodkaKorekty(
@@ -3616,7 +3625,10 @@ def _korekta_srodka_nabycia_w_roku(
     )
 
     def roznica(rok_roznicy: int) -> Decimal | None:
-        return _roznica_nabycia_za_rok(conn, wiersz, udzial, rok_roznicy)
+        # Każdy rok liczy się od wartości z korektami do jego końca: lata następne od wartości po nocie, minione bez niej.
+        return _roznica_nabycia_za_rok(
+            conn, _nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_roznicy}-12"), udzial, rok_roznicy
+        )
 
     if wartosc <= prog:
         if rok_korygowany != rok_y:

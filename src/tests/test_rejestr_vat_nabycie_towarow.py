@@ -1158,6 +1158,38 @@ def test_wnt_srodek_z_danymi_daje_k44_z_proporcji_i_nie_wchodzi_do_k45(cfg_i_baz
     assert korekty_vat.wiersze_okresu(conn, "2027-02")[1] == ()
 
 
+def test_nota_z_2028_nie_zmienia_k44_za_2026_ani_progu_tego_roku(cfg_i_baza):
+    # WNT 100 000 zł netto, VAT 23 000 zł, proporcja 0,5 (odliczone 11 500 zł), środek trwały, rok oddania 2026. K_44 za 2026
+    # w 01.2027 to 1/5 z różnicy 6 900 zł = 1 380,00 zł, jak w teście wyżej.
+    # Nota z 05.03.2028 zdejmuje 90 000 zł netto i 20 700 zł VAT. Po niej środek to 10 000 zł netto i 2 300 zł VAT, czyli
+    # wartość 10 000 + 2 300 × 0,5 = 11 150 zł, poniżej 15 000 zł. Za 2026 nota nic nie zmienia: wartość to dalej
+    # 100 000 + 11 500 = 111 500 zł, rozłożenie zostaje i K_44 w 01.2027 to 1 380,00 zł. Gdyby nota liczyła się wstecz,
+    # próg zdjąłby rozłożenie i cała różnica 6 900 zł wpadłaby w 01.2027.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 11, data="2026-06-15", kod="PL", pozycje=(("23", "80000.00"), ("zw", "20000.00")))
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+    korekty_vat.zapisz_dane_srodka_nabycia(
+        conn, nabycie_id=wynik.id, rok_oddania=2026, miesiac_oddania=None, nieruchomosc=False, kontekst=kontekst_testowy()
+    )
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=wynik.id,
+        dowod="DE-KOR/2028/1",
+        data_wystawienia=date(2028, 3, 5),
+        kwota=Decimal("90000"),
+        przyczyna_od_wystawienia=True,
+        dzisiaj=date(2028, 3, 5),
+    )
+
+    za_2026 = korekty_vat._nabycie_srodka(conn, wynik.id, do_okresu="2026-12")
+    po_nocie = korekty_vat._nabycie_srodka(conn, wynik.id)
+    assert (Decimal(za_2026["netto_pln"]), Decimal(za_2026["podatek_pln"])) == (Decimal("100000.00"), Decimal("23000.00"))
+    assert (Decimal(po_nocie["netto_pln"]), Decimal(po_nocie["podatek_pln"])) == (Decimal("10000.00"), Decimal("2300.00"))
+    zakup = korekty_vat.wiersze_okresu(conn, "2027-01")[1]
+    assert [w.kwoty for w in zakup] == [{"k_44": Decimal("1380.00")}]
+
+
 def test_wnt_srodek_bez_roku_oddania_to_odmowa_bez_zapisu(cfg_i_baza):
     # Nabycie nie ma ewidencji środka, więc rok oddania wpisuje człowiek. Bez roku program nie zgaduje: odmowa.
     _cfg, conn = cfg_i_baza
