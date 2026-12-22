@@ -127,10 +127,12 @@ def test_bez_formy_opodatkowania_odmowa_bez_zapisu(klient, konto, csrf_sesji, us
 def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
     """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
     przełącznik segmentowy formularza kartotek ma więc `required`. Pusta kartoteka nie ma zapisanej
-    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem."""
+    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem. Wyjątek to wpłaty
+    ryczałtu w nowym profilu: miesięczne są regułą (art. 21 ust. 1), a kwartalne wyborem podatnika (ust. 1a)."""
     radia = re.findall(r'<input type="radio"[^>]*>', klient.get("/profile-podatkowe").text)
     assert radia and all(" required" in r for r in radia)
-    assert not any(" checked" in r for r in radia)
+    zaznaczone = [r for r in radia if " checked" in r]
+    assert all('name="wplaty_ryczaltu" value="miesieczna"' in r for r in zaznaczone), zaznaczone
 
 
 def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
