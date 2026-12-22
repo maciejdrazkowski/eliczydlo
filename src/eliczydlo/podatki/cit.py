@@ -1206,6 +1206,8 @@ class _Ocena:
     dotyczy: OcenaArt38ae
     #: Zdanie dla człowieka, dlaczego program nie liczy stawki. Pusty przy „nie”.
     uzasadnienie: str
+    #: Początek łańcucha lat pod podwyższoną stawką, w którym leży ten rok (art. 38ae ust. 3), albo `None` przy „nie”.
+    poczatek: date | None = None
 
 
 def ostatni_dzien_roboczy(do: date) -> date:
@@ -1389,6 +1391,30 @@ def _bez_ksiag_roku_poprzedniego(
     )
 
 
+def _krocej_niz_12(od: date, do: date) -> bool:
+    """Czy okres od `od` do `do` trwa krócej niż 12 kolejnych miesięcy kalendarzowych (art. 38ae ust. 3)."""
+    return do < _dodaj_miesiace(od, 12) - timedelta(days=1)
+
+
+def _poczatek_stawki_z_poprzedniego(
+    conn: sqlite3.Connection, poprzedni: OkresObrotowy, poczatek_dzialalnosci: date | None
+) -> date | None:
+    """Art. 38ae ust. 3: rok `poprzedni` przenosi podwyższoną stawkę na rok następny, gdy podlegał jej i łączny
+    okres pod tą stawką, od początku łańcucha do końca `poprzedni`, trwa krócej niż 12 kolejnych miesięcy.
+    Zwraca początek łańcucha albo `None`. Rok 12-miesięczny i dłuższy nie przenosi stawki i nie jest oceniany."""
+    if not _krocej_niz_12(poprzedni.data_od, poprzedni.data_do):
+        return None
+    ocena = _ocena_art38ae(
+        conn,
+        okres=poprzedni,
+        karta=profil_lub_brak(conn, poprzedni.data_do),
+        poczatek_dzialalnosci=poczatek_dzialalnosci,
+    )
+    if ocena.poczatek is None or not _krocej_niz_12(ocena.poczatek, poprzedni.data_do):
+        return None
+    return ocena.poczatek
+
+
 def _ocena_art38ae(
     conn: sqlite3.Connection,
     *,
@@ -1425,6 +1451,9 @@ def _ocena_art38ae(
             return _bez_ksiag_roku_poprzedniego(karta, okres, poczatek_dzialalnosci)
     else:
         przychod = przychod_narastajaco(conn, okres=poprzedni, na_dzien=poprzedni.data_do)
+    poczatek_stawki = None
+    if poprzedni is not None:
+        poczatek_stawki = _poczatek_stawki_z_poprzedniego(conn, poprzedni, poczatek_dzialalnosci)
     if poprzedni is not None and przychod > 0:
         kurs = _kurs_progu_art38ae(conn, poprzedni)
         prog = _prog_zl(
@@ -1474,27 +1503,19 @@ def _ocena_art38ae(
                     "23 % (ust. 1) mogą dotyczyć tego roku. " + warunek_grupy + " Program "
                     "tych stawek nie liczy, bo nie zna danych tych warunków. CO ZROBIĆ: policz "
                     "CIT za ten rok poza programem.",
+                    poczatek=poczatek_stawki or okres.data_od,
                 )
-    if poprzedni is not None and not _dwanascie_miesiecy(
-        poprzedni.data_od, poprzedni.data_do
-    ):
-        # Ust. 3: po roku krótszym niż 12 miesięcy, który podlegał przepisowi, następny rok
-        # też podlega, choćby spółka nie spełniała warunków. Stąd rekurencja po roku poprzednim.
-        karta_poprzedni = profil_lub_brak(conn, poprzedni.data_do)
-        ocena_poprzedniego = _ocena_art38ae(
-            conn,
-            okres=poprzedni,
-            karta=karta_poprzedni,
-            poczatek_dzialalnosci=poczatek_dzialalnosci,
+    if poczatek_stawki is not None:
+        # Ust. 3: po roku (albo łańcuchu lat) krótszym niż 12 kolejnych miesięcy, który podlegał przepisowi,
+        # następny rok też podlega, choćby spółka nie spełniała warunków.
+        return _Ocena(
+            "ust_3",
+            "Rok poprzedni (albo łańcuch lat przed nim) podlegał art. 38ae i łącznie trwał krócej niż 12 "
+            "miesięcy, więc ust. 3 każe stosować podwyższoną stawkę także w tym roku, choćby spółka nie "
+            "spełniała warunków. Stawki 30 %, 26 % albo 23 % program nie liczy. CO ZROBIĆ: policz "
+            "CIT za ten rok poza programem.",
+            poczatek=poczatek_stawki,
         )
-        if ocena_poprzedniego.dotyczy != "nie":
-            return _Ocena(
-                "ust_3",
-                "Rok poprzedni trwał krócej niż 12 miesięcy i podlegał art. 38ae, więc ust. 3 "
-                "każe stosować podwyższoną stawkę także w tym roku, choćby spółka nie spełniała "
-                "warunków. Stawki 30 %, 26 % albo 23 % program nie liczy. CO ZROBIĆ: policz "
-                "CIT za ten rok poza programem.",
-            )
     return _Ocena("nie", "")
 
 

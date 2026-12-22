@@ -565,3 +565,56 @@ def test_zaliczka_2026_z_ksiegami_2025_ponad_prog_nie_pyta_o_art38ae(tmp_path: P
     _kartoteka_pozostala(conn, kontekst, date(2026, 1, 1))
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_2026, miesiac="2026-03")
     assert zaliczka.stawka == Decimal("0.19")
+
+
+def _spolka_z_latami(tmp_path: Path, lata: list[tuple[date, date]]):
+    """Rok 2026 z przychodem 250 mln zł (ponad próg 210 mln zł = 50 mln euro × 4,2), potem kolejne okresy
+    `lata` (od, do). Kartoteka od 2027 z odpowiedzią „tak”. Zwraca konfigurację, połączenie i id okresów z `lata`."""
+    cfg, conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_2026 = _pierwszy_okres(conn, kontekst, date(2026, 1, 1), date(2026, 12, 31), "2026")
+    ids = [
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=f"{od.isoformat()}..{do.isoformat()}", data_od=od, data_do=do
+        )
+        for od, do in lata
+    ]
+    _dopisz_przychod(conn, date(2026, 6, 15), Decimal("250000000"))
+    _zapisz_kurs(conn, okres_2026)
+    karta_id = _kartoteka_pozostala(conn, kontekst, date(2027, 1, 1))
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta_id, odpowiedz="tak"
+    )
+    return cfg, conn, ids
+
+
+def test_ust_3_rok_15_miesiecy_nie_przenosi_stawki_na_nastepny_rok(tmp_path: Path):
+    """Rok 1.01.2027 do 31.03.2028 (15 miesięcy) podlega art. 38ae: przychód 2026 jest ponad próg, odpowiedź „tak”.
+    Ust. 3 przenosi stawkę tylko z roku krótszego niż 12 kolejnych miesięcy, więc rok 1.04.2028 do 31.03.2029 nie
+    dziedziczy jej: zaliczka idzie stawką 19 % (kartoteka pozostały) bez odmowy „ust. 3”. Przed poprawką program
+    odmawiał przez rekurencję po roku 15-miesięcznym."""
+    cfg, conn, ids = _spolka_z_latami(
+        tmp_path, [(date(2027, 1, 1), date(2028, 3, 31)), (date(2028, 4, 1), date(2029, 3, 31))]
+    )
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=ids[1], miesiac="2028-06")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_ust_3_dwa_lata_po_6_miesiecy_nie_przenosza_stawki_na_trzeci_rok(tmp_path: Path):
+    """Lata 2027 H1 (6 miesięcy, odpowiedź „tak”) i 2027 H2 (6 miesięcy): drugi przenosi stawkę z pierwszego, bo
+    łącznie trwa 6 miesięcy, czyli krócej niż 12, więc odmawia z „ust. 3”. Rok 2028 (12 miesięcy) nie dziedziczy:
+    6 + 6 = 12 nie jest krócej niż 12, więc zaliczka idzie stawką 19 %. Przed poprawką program przenosił stawkę
+    dalej, bo sprawdzał tylko długość roku poprzedniego, nie łączny okres."""
+    cfg, conn, ids = _spolka_z_latami(
+        tmp_path,
+        [
+            (date(2027, 1, 1), date(2027, 6, 30)),
+            (date(2027, 7, 1), date(2027, 12, 31)),
+            (date(2028, 1, 1), date(2028, 12, 31)),
+        ],
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=ids[1], miesiac="2027-09")
+    assert "ust. 3" in str(blad.value)
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=ids[2], miesiac="2028-06")
+    assert zaliczka.stawka == Decimal("0.19")
