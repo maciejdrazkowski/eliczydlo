@@ -1166,6 +1166,7 @@ class EkranFakturyZakupu(QWidget):
             leasing_czesc_objeta_limitem=leasing_czesc,
             samochod_rodzaj=samochod_rodzaj,
             samochod_wartosc_ubezpieczenia=samochod_wartosc,
+            przyczyna_korekty=dialog.przyczyna_korekty(),
         )
 
     def _ustaw_odliczenie_importu(self) -> None:

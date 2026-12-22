@@ -643,6 +643,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
                 args.samochod,
                 parsuj_kwote(args.wartosc_samochodu_ubezpieczenia) if args.wartosc_samochodu_ubezpieczenia else None,
             ),
+            przyczyna_korekty=args.przyczyna_korekty,
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
@@ -16251,6 +16252,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "prawo do odliczenia VAT dla rejestru VAT — decyzja księgowa; "
             "bez wyboru z przepisu według dnia wpływu: czynny pełne, zwolniony brak"
+        ),
+    )
+    from eliczydlo.kpir.model import PRZYCZYNY_KOREKTY_ZAKUPU as przyczyny_korekty_zakupu
+
+    zakup_parser.add_argument(
+        "--przyczyna-korekty",
+        default=None,
+        choices=przyczyny_korekty_zakupu,
+        help=(
+            "tylko korekta zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ): blad_rachunkowy (błąd rachunkowy albo "
+            "oczywista omyłka, koszt wraca do miesiąca faktury pierwotnej) albo pozostale (koszt w miesiącu "
+            "otrzymania); bez wyboru odmowa, a przy zwykłej fakturze odmowa z powodem"
         ),
     )
     zakup_parser.add_argument(

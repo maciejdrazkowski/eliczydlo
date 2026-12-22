@@ -92,6 +92,14 @@ _KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
     ("15", "15 — pozostałe wydatki"),
 )
 
+#: (kod przyczyny, etykieta) korekty zakupu z KSeF (art. 22 ust. 7c ustawy o PIT). `None` to zwykła faktura.
+#: Przyczynę wybiera człowiek: program nie zgaduje, czy to błąd rachunkowy, i bez wyboru przy korekcie odmawia.
+_PRZYCZYNY_KOREKTY: tuple[tuple[str | None, str], ...] = (
+    (None, "nie dotyczy (zwykła faktura)"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej"),
+    ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
+)
+
 #: (kod, etykieta) — kategorie samochodu z art. 23 ust. 1 pkt 4, których limit stosuje też pkt 47a
 #: (ust. 5e dla a). Limity z rejestru reguł na dzień okna.
 def _kategorie_leasingu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -297,6 +305,10 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_samochod_wartosc = QLineEdit()
         self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
 
+        self._combo_przyczyna = QComboBox()
+        for kod_przyczyny, etykieta in _PRZYCZYNY_KOREKTY:
+            self._combo_przyczyna.addItem(etykieta, kod_przyczyny)
+
         # Podpowiedź reguły księgowania (migracja 0061): reguła WSTAWIA
         # swoje wartości do pól zamiast domyślników, ale decyzja zostaje
         # przy użytkowniku — każde pole da się zmienić przed księgowaniem,
@@ -324,6 +336,7 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Część opłaty objęta limitem:", self._pole_leasing_czesc)
         formularz.addRow("Samochód osobowy (bez leasingu):", self._combo_samochod)
         formularz.addRow("Wartość samochodu do ubezpieczenia:", self._pole_samochod_wartosc)
+        formularz.addRow("Przyczyna korekty (KSeF):", self._combo_przyczyna)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -364,6 +377,9 @@ class ZaksiegujZakupDialog(QDialog):
 
     def odliczenie(self) -> str:
         return self._combo_odliczenie.currentData()
+
+    def przyczyna_korekty(self) -> str | None:
+        return self._combo_przyczyna.currentData()
 
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej

@@ -37,6 +37,12 @@ _KOLUMNY_KOSZTU = set(kolumny.KOLUMNY_KOSZTU)
 #: Korekta zakupu ma koszt w miesiącu otrzymania, a nie zakupu (art. 22 ust. 7c).
 RODZAJE_KOREKTY_ZAKUPU = frozenset({"KOR", "KOR_ZAL", "KOR_ROZ"})
 
+#: Przyczyna korekty zakupu z KSeF, którą wybiera człowiek (art. 22 ust. 7c ustawy o PIT).
+#: `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka, koszt wraca do miesiąca, w którym
+#: poniesiono koszt pierwotny. `pozostale`: korekta wchodzi w miesiącu otrzymania. Program nie
+#: wybiera żadnej z nich sam.
+PRZYCZYNY_KOREKTY_ZAKUPU = ("blad_rachunkowy", "pozostale")
+
 #: Sprzedawca syntetycznej faktury testowej trwale obecnej na
 # api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
 #: trafić do KPIR — odfiltruj ją jawnie i przetestuj, że jest
@@ -598,6 +604,7 @@ def zaksieguj_fakture_zakupu(
     vat_nieodliczony: Decimal = Decimal("0"),
     ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
     opis_poza_ksef: str = "Import usług — ",
+    korekta_bledu: bool = False,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -621,6 +628,11 @@ def zaksieguj_fakture_zakupu(
     ustawy o PIT). Miesiąc otrzymania liczy warstwa usług, bo to podatkowy moment
     z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
     ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
+
+    `korekta_bledu`: korekta z błędu rachunkowego albo oczywistej omyłki wchodzi w miesiącu,
+    w którym poniesiono koszt pierwotny, a nie w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT
+    tej korekty nie obejmuje). Wołający podaje ten miesiąc i sprawdza go wobec faktury pierwotnej.
+    Opis wpisu mówi, że to korekta błędu. Przy zwykłej fakturze flaga odmawia.
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
     wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
@@ -685,6 +697,8 @@ def zaksieguj_fakture_zakupu(
             return None
 
         korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
+        if korekta_bledu and not korekta:
+            raise ValueError("korekta_bledu dotyczy tylko korekty zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ)")
         # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
         wymagaj_format_miesiaca(miesiac)
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
@@ -790,7 +804,12 @@ def zaksieguj_fakture_zakupu(
         )
         ogon_korekty = ""
         if korekta:
-            ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+            ogon_korekty = (
+                ", korekta z błędu rachunkowego lub oczywistej omyłki w miesiącu kosztu pierwotnego "
+                "(art. 22 ust. 7c ustawy o PIT wyłącza błąd z zasady miesiąca otrzymania)"
+                if korekta_bledu
+                else ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+            )
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:

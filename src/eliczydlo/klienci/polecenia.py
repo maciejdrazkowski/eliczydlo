@@ -2281,6 +2281,8 @@ def zaksieguj_fakture_zakupu(
     # Limit z art. 23 ust. 1 pkt 46, 46a i 47: rodzaj zakupu samochodu i, przy składce, wartość samochodu do ubezpieczenia.
     samochod_rodzaj: str | None = None,
     samochod_wartosc_ubezpieczenia: Decimal | None = None,
+    # Korekta zakupu z KSeF: `blad_rachunkowy` albo `pozostale` (`kpir.model.PRZYCZYNY_KOREKTY_ZAKUPU`).
+    przyczyna_korekty: str | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
@@ -2296,6 +2298,7 @@ def zaksieguj_fakture_zakupu(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
         ),
         samochod=uslugi_kpir.samochod_zakupu_z_pol(samochod_rodzaj, samochod_wartosc_ubezpieczenia),
+        przyczyna_korekty=przyczyna_korekty,
     )
 
 

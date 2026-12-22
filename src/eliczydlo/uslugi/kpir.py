@@ -29,6 +29,7 @@ from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
@@ -470,21 +471,100 @@ def zakupy_do_ksiegowania(conn: sqlite3.Connection) -> tuple[ZakupDoKsiegowania,
     )
 
 
+def _miesiac_kosztu_faktury_pierwotnej(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, numer_korekty: str
+) -> str:
+    """Miesiąc KPiR, w którym ujęto koszt faktury korygowanej przez korektę z błędu rachunkowego.
+    Numery KSeF faktur korygowanych czyta się z XML korekty, a miesiąc z wpisu KPiR faktury pierwotnej.
+    Brak któregokolwiek to odmowa z powodem: program nie wybiera miesiąca sam."""
+    try:
+        numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_zakupu_id)
+    except ValueError as blad:
+        raise KpirError(
+            f"Korekta {numer_korekty} z błędu rachunkowego: nie da się odczytać, którą fakturę koryguje. {blad}",
+            kod="kpir.korekta_bledu_bez_faktury_pierwotnej",
+        ) from blad
+    if not numery or any(numer is None for numer in numery):
+        raise KpirError(
+            f"Korekta {numer_korekty} nie podaje numeru KSeF każdej korygowanej faktury (korekta faktury "
+            "spoza KSeF). Bez tego program nie znajdzie miesiąca kosztu pierwotnego.",
+            kod="kpir.korekta_bledu_bez_faktury_pierwotnej",
+        )
+    miesiace: set[str] = set()
+    for numer in numery:
+        wiersz = conn.execute(
+            "SELECT w.miesiac FROM kpir_wpis w JOIN faktura_zakupu f "
+            "ON w.zrodlo_typ = 'faktura_zakupu' AND w.zrodlo_id = f.id WHERE f.nr_ksef = ?",
+            (numer,),
+        ).fetchone()
+        if wiersz is None:
+            raise KpirError(
+                f"Faktura pierwotna {numer}, którą koryguje {numer_korekty}, nie jest zaksięgowana w KPiR, "
+                "więc nie ma miesiąca kosztu do poprawienia. Zaksięguj ją najpierw.",
+                kod="kpir.korekta_bledu_pierwotna_nie_ksiegowana",
+            )
+        miesiace.add(str(wiersz[0]))
+    if len(miesiace) != 1:
+        raise KpirError(
+            f"Korekta {numer_korekty} z błędu rachunkowego koryguje faktury z różnych miesięcy KPiR "
+            f"({', '.join(sorted(miesiace))}). Jeden wpis korekty nie wejdzie w dwa miesiące, więc program "
+            "jej nie zaksięguje.",
+            kod="kpir.korekta_bledu_rozne_miesiace",
+        )
+    return miesiace.pop()
+
+
 def _wymagaj_miesiaca_korekty(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, miesiac: str
-) -> None:
-    """Korekta zakupu z KSeF wchodzi do KPiR w miesiącu, w którym ją otrzymano
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    miesiac: str,
+    przyczyna: str | None,
+) -> bool:
+    """Zwraca `True`, gdy korekta jest z błędu rachunkowego i wchodzi w miesiąc kosztu pierwotnego.
+    Inne korekty nie mają wyboru: wchodzą w miesiąc otrzymania. Przyczyna jest wymagana przy każdej
+    korekcie zakupu z KSeF i zabroniona przy innej fakturze, bo program nie zgaduje, która z nich obowiązuje.
+
+    Korekta z przyczyną `pozostale` wchodzi do KPiR w miesiącu, w którym ją otrzymano
     (art. 22 ust. 7c ustawy o PIT), a nie w miesiącu zakupu. Okres otrzymania
     wyznacza ten sam dzień w Polsce, który rejestr VAT bierze do prawa do
     odliczenia (dzień nadania numeru KSeF, art. 106na ust. 3 ustawy o VAT), więc KPiR i rejestr VAT
-    nie rozjadą się. Data przyjęcia w KSeF bywa w innym miesiącu i nie wyznacza okresu."""
+    nie rozjadą się. Data przyjęcia w KSeF bywa w innym miesiącu i nie wyznacza okresu.
+    """
     wiersz = conn.execute(
         "SELECT rodzaj_faktury, zrodlo, data_nadania_numeru, numer_faktury "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None or wiersz[1] != "ksef" or wiersz[0] not in kpir_model.RODZAJE_KOREKTY_ZAKUPU:
-        return
+        if przyczyna is not None:
+            raise NieprawidloweDaneError(
+                "Przyczyna korekty dotyczy tylko korekty zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ). "
+                "Ta faktura nie jest korektą, więc przyczyny nie podajemy.",
+                kod="kpir.przyczyna_bez_korekty",
+            )
+        return False
+    if przyczyna is None:
+        raise KpirError(
+            f"Faktura korygująca {wiersz[3]} wymaga przyczyny korekty. `blad_rachunkowy`: błąd rachunkowy "
+            "albo oczywista omyłka, koszt wraca do miesiąca faktury pierwotnej. `pozostale`: koszt wchodzi "
+            "w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT). Program nie wybiera żadnej sam.",
+            kod="kpir.korekta_bez_przyczyny",
+        )
+    if przyczyna not in kpir_model.PRZYCZYNY_KOREKTY_ZAKUPU:
+        raise NieprawidloweDaneError(
+            f"Nieznana przyczyna korekty {przyczyna!r}, dopuszczone: "
+            f"{', '.join(kpir_model.PRZYCZYNY_KOREKTY_ZAKUPU)}.",
+            kod="kpir.przyczyna_korekty_zla",
+        )
+    if przyczyna == "blad_rachunkowy":
+        pierwotny = _miesiac_kosztu_faktury_pierwotnej(conn, faktura_zakupu_id, wiersz[3])
+        if miesiac != pierwotny:
+            raise KpirError(
+                f"Korekta {wiersz[3]} z błędu rachunkowego wchodzi w miesiącu kosztu faktury pierwotnej, "
+                f"czyli w {pierwotny}, a podano {miesiac}. Zaksięguj ją w miesiącu {pierwotny}.",
+                kod="kpir.korekta_bledu_poza_miesiacem_pierwotnym",
+            )
+        return True
     if not wiersz[2]:
         raise KpirError(
             f"Faktura korygująca {wiersz[3]} nie ma daty nadania numeru KSeF, a z niej liczy się "
@@ -499,6 +579,7 @@ def _wymagaj_miesiaca_korekty(
             f"{miesiac}. Zaksięguj korektę w miesiącu {otrzymano}.",
             kod="kpir.korekta_poza_miesiacem_otrzymania",
         )
+    return False
 
 
 def _prawo_domyslne(
@@ -710,6 +791,9 @@ def zaksieguj_zakup_i_eksportuj(
     srodek_trwaly: bool = False,
     leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
     samochod: kpir_srodki_trwale.SamochodZakupu | None = None,
+    # Przyczyna korekty zakupu z KSeF (art. 22 ust. 7c): wymagana przy KOR, KOR_ZAL, KOR_ROZ z KSeF,
+    # zabroniona przy innej fakturze. `None` przy korekcie to odmowa, nie wartość domyślna.
+    przyczyna_korekty: str | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
@@ -739,7 +823,7 @@ def zaksieguj_zakup_i_eksportuj(
     wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
-            _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
+            korekta_bledu = _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac, przyczyna_korekty)
             odliczenie, proporcja = _prawo_zakupu(cfg, conn, faktura_zakupu_id, odliczenie, proporcja)
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
@@ -756,6 +840,7 @@ def zaksieguj_zakup_i_eksportuj(
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
                 ograniczenie_kosztu=_ograniczenie_kosztu_zakupu(leasing_samochodu, samochod, miesiac),
+                korekta_bledu=korekta_bledu,
             )
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(

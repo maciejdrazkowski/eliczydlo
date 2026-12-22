@@ -50,11 +50,22 @@ razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapis
 
 ## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
 
-Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
-w miesiącu, w którym ją otrzymano: dzień nadania numeru KSeF, liczony w dniu polskim,
-to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na ust. 3 ustawy o VAT). Inny miesiąc
-jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
-miesiąca otrzymania, nie rok jej wystawienia.
+Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wymaga przyczyny korekty, którą
+wybiera człowiek: `--przyczyna-korekty` w CLI, pole w oknie i na stronie. Bez niej odmowa kodem
+`kpir.korekta_bez_przyczyny`; program nie zgaduje przyczyny. Przyczyna `pozostale` wchodzi w miesiąc
+otrzymania, a `blad_rachunkowy` w miesiąc kosztu faktury pierwotnej (art. 22 ust. 7c ustawy o PIT tego
+nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna_bez_korekty`.
+
+- `pozostale`: korekta wchodzi do KPiR w miesiącu, w którym ją otrzymano. Dzień nadania numeru KSeF,
+  liczony w dniu polskim, to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na
+  ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
+  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia.
+- `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
+  z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
+  `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Odmowa też, gdy faktura pierwotna nie jest w KPiR
+  (`kpir.korekta_bledu_pierwotna_nie_ksiegowana`), gdy XML nie wskazuje faktury
+  (`kpir.korekta_bledu_bez_faktury_pierwotnej`) albo gdy korekta obejmuje faktury z różnych miesięcy
+  (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
 
 Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do

@@ -214,6 +214,37 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 
 
 @JDG
+def test_zaksiegowanie_z_nieznana_przyczyna_korekty_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, przyczyna_korekty="zla")
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+
+
+@JDG
+def test_zaksiegowanie_zwyklej_faktury_z_przyczyna_korekty_odmawia_bez_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Przyczyna korekty przy zwykłej fakturze to odmowa usługi (`kpir.przyczyna_bez_korekty`), nie cichy zapis.
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, przyczyna_korekty="pozostale")
+    )
+
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@JDG
 def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Faktura: VAT 230,00 zł, proporcja 86 %. Ręcznie: K_43 = 230,00 × 0,86 = 197,80 zł. VAT nieodliczony
     230,00 − 197,80 = 32,20 zł wchodzi do kosztu razem z netto 1000,00 zł: koszt w kol. 15 = 1032,20 zł."""

@@ -13,7 +13,8 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -227,7 +228,7 @@ def test_korekta_w_zlym_miesiacu_odmowa_bez_wpisu(conn_uslugi: sqlite3.Connectio
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", kontekst=kontekst
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst
         )
 
     assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"
@@ -255,7 +256,7 @@ def test_korekta_w_miesiacu_otrzymania_przez_usluge_pokazuje_przychod(
     )
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", kontekst=kontekst
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst
     )
 
     assert wynik.koszt_w_kpir == ZERO
@@ -297,7 +298,7 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
 
     kod = main(
         ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
-         "--faktura-id", str(korekta), "--miesiac", "2026-12"]
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--przyczyna-korekty", "pozostale"]
     )
 
     assert kod == 1
@@ -327,16 +328,235 @@ def test_korekta_miesiac_liczy_sie_od_nadania_numeru_ksef_nie_od_przyjecia(
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-            cfg, conn_uslugi, korekta, miesiac="2026-11", kolumna_kosztu="15", kontekst=kontekst
+            cfg, conn_uslugi, korekta, miesiac="2026-11", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst
         )
     assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"
     assert "2026-12" in str(blad.value)
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty="pozostale", kontekst=kontekst
     )
     assert wynik.wpis_id is not None
     miesiac = conn_uslugi.execute(
         "SELECT miesiac FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)
     ).fetchone()[0]
     assert miesiac == "2026-12"
+
+
+def _pierwotna_w_kpir(conn: sqlite3.Connection, cfg: Konfiguracja, kontekst) -> int:
+    """Zakup KSeF 1000 zł netto z 10.12.2026, zaksięgowany w 12.2026 (koszt pierwotny, numer ZAK-PIER)."""
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    zakup = _wstaw_fakture(
+        conn, nr_ksef="ZAK-PIER", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, zakup, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+    )
+    return zakup
+
+
+def _korekta_z_xml(conn: sqlite3.Connection, tmp_path, *, nr_ksef: str, korygowana: str) -> int:
+    """Korekta KSeF na minus 300 zł netto, przyjęta 10.03.2027. XML FA(3) z DaneFaKorygowanej wskazuje
+    fakturę `korygowana`: po tym numerze usługa wie, którą fakturę pierwotną koryguje."""
+    korekta = _wstaw_fakture(
+        conn, nr_ksef=nr_ksef, netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+    )
+    sciezka = tmp_path / f"{nr_ksef}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa>'
+        "<RodzajFaktury>KOR</RodzajFaktury>"
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{korygowana}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), korekta))
+    conn.commit()
+    return korekta
+
+
+def test_korekta_bledu_ksiegowana_w_miesiacu_pierwotnym_zmniejsza_koszt(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Błąd rachunkowy: zakup 1000 zł w 12.2026, korekta -300 zł przyjęta 10.03.2027. Art. 22 ust. 7c nie obejmuje
+    # błędu, więc korekta wchodzi w 12.2026 i koszt tego miesiąca liczy się 1000 - 300 = 700 zł. Przed poprawką
+    # program odmawiał każdego miesiąca innego niż 2027-03 i nie znał przyczyny.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    wpis = _kolumny(conn_uslugi, wynik.wpis_id)
+    assert wpis["miesiac"] == "2026-12"
+    assert wpis["rok"] == 2026
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("-300.00")
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("700.00")
+    assert "błędu rachunkowego" in wynik.opis_kosztu
+
+
+def test_korekta_bledu_w_miesiacu_otrzymania_odmowa_z_miesiacem_pierwotnym(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_bledu_poza_miesiacem_pierwotnym"
+    assert "2026-12" in str(blad.value)
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0]
+    assert liczba == 0
+
+
+def test_korekta_bez_przyczyny_odmowa_bez_wpisu(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Program nie zgaduje przyczyny: korekta KSeF bez wyboru nie wchodzi ani w miesiąc otrzymania, ani pierwotny.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BEZ", korygowana="ZAK-PIER")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", odliczenie="pelne",
+            kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_bez_przyczyny"
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0]
+    assert liczba == 0
+
+
+def test_przyczyna_przy_zwyklej_fakturze_odmowa(conn_uslugi: sqlite3.Connection, cfg, kontekst):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    zakup = _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-ZWYK", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, zakup, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.przyczyna_bez_korekty"
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (zakup,)
+    ).fetchone()[0]
+    assert liczba == 0
+
+
+def test_korekta_bledu_bez_zaksiegowanej_pierwotnej_odmowa(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-NIEZAK", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-NIEZAK", korygowana="ZAK-NIEZAK")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_bledu_pierwotna_nie_ksiegowana"
+
+
+def test_korekta_bledu_bez_xml_wskazujacego_fakture_odmowa(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst
+):
+    # Korekta bez czytelnego XML nie mówi, którą fakturę koryguje: program nie zgaduje miesiąca.
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-BEZXML", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_bledu_bez_faktury_pierwotnej"
+
+
+def test_cli_korekta_wymaga_przyczyny_i_zna_flage(tmp_path, capsys):
+    """CLI: korekta KSeF bez `--przyczyna-korekty` odmawia kodem 1 i pokazuje przyczynę. Z flagą `blad_rachunkowy`
+    dochodzi do usługi, która odmawia, bo pierwotnej faktury nie ma w KPiR (nic nie zapisuje)."""
+    from eliczydlo.__main__ import main
+
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-CLI2", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+    )
+    sciezka = tmp_path / "KOR-CLI2.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        "<DaneFaKorygowanej><NrKSeFFaKorygowanej>ZAK-CLI-NIE</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), korekta))
+    conn.commit()
+    conn.close()
+    config = str(tmp_path / "config.toml")
+
+    kod = main(["--config", config, "kpir", "zaksieguj", "zakup", "--faktura-id", str(korekta), "--miesiac", "2026-12"])
+
+    assert kod == 1
+    assert "wymaga przyczyny korekty" in capsys.readouterr().out
+
+    kod = main(
+        ["--config", config, "kpir", "zaksieguj", "zakup", "--faktura-id", str(korekta), "--miesiac", "2026-12",
+         "--przyczyna-korekty", "blad_rachunkowy"]
+    )
+
+    assert kod == 1
+    assert "nie jest zaksięgowana w KPiR" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    liczba = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
+    conn.close()
+    assert liczba == 0
