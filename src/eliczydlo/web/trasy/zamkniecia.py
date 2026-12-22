@@ -312,7 +312,12 @@ def zamknij_rok(
             return {"tekst": f"Rok {wynik.rok} zamknięty, suma kontrolna {wynik.suma_kontrolna}. Eksporty: {_nazwy(wynik.eksport)}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zamknij_rok", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "zamknij_rok",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie roku {rok_i}")
         return _strona(request, kon, rok_i, None, wynik=opis, status=kod)
@@ -403,6 +408,7 @@ def zamknij_okres(
             token_operacji,
             wykonaj,
             skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie okresu {id_okresu}")
         return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
@@ -451,6 +457,7 @@ def rozlicz_wynik(
             token_operacji,
             wykonaj,
             skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis_wyniku, kod = widok_wyniku(wynik, stan, "Rozliczenie wyniku finansowego")
         return _strona(request, kon, data_uchwaly.year, None, wynik=opis_wyniku, status=kod)

@@ -84,6 +84,35 @@ def test_odmowa_za_dlugiego_okresu_bez_podstawy_zwalnia_token_i_poprawiony_okres
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_zamkniecia_przed_koncem_okresu_zwalnia_token_i_zamkniecie_po_koncu_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    # Okres 2026 jeszcze trwa, więc zamknięcie odmawia przed zapisem i zwalnia token. Po dniu bilansowym ten sam
+    # token ma zamknąć okres, a nie oddać zapamiętaną odmowę. Konftest zamraża `_dzis` na przyszłość; tu przywracam
+    # dzień przed końcem okresu tylko na czas tego testu.
+    from datetime import date as _data
+
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi_modul
+
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = baza_ksiegowa.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2026'").fetchone()[0]
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}"}
+
+    monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2026, 6, 30))
+    odmowa = klient.post("/zamkniecia/okres-zamknij", data=dane)
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
+
+    monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2027, 1, 15))
+    poprawiony = klient.post("/zamkniecia/okres-zamknij", data=dane)
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_ten_sam_token_z_innymi_datami_otwiera_kolejny_okres(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     # Skrót danych wiąże wynik z formularzem: inne daty pod tym samym tokenem to kolejny okres, a nie powtórka.
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
