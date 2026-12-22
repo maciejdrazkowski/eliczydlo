@@ -54,25 +54,48 @@ def _zasiej_zakup(baza, **zmiany) -> int:
     return wstaw_fakture_zakupu(baza, **zmiany)
 
 
-def _zasiej_zakup_z_dowodem(baza, waluta: str = "PLN") -> None:
+_NAMESPACE_FA3 = "http://crd.gov.pl/wzor/2025/06/25/13775/"  # jak `faktury.fa3._NS_MAIN`
+
+
+def _zapisz_xml_zakupu(ustawienia, baza, faktura_id: int = 1) -> Path:
+    """Plik FA(3) zakupu z KSeF pod ścieżką absolutną w katalogu danych, jak zapisuje `ksef pull`. Program czyta z
+    niego P_16 i bez pliku odmawia zapisu (`faktury.zakup_bez_xml`). P_16 = 2: dostawca nie jest na metodzie kasowej,
+    więc zakup księguje się jak dotąd. Zwraca ścieżkę zapisaną w `faktura_zakupu.sciezka_xml`."""
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "koszty"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / f"zakup-{faktura_id}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE_FA3}">'
+        "<Fa><Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    baza.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    baza.commit()
+    return sciezka
+
+
+def _zasiej_zakup_z_dowodem(ustawienia, baza, waluta: str = "PLN") -> None:
     """Dekretacja wymaga okresu obrotowego, planu kont i dowodu w rejestrze
-    dokumentów (`dokument`)."""
+    dokumentów (`dokument`) oraz pliku XML zakupu z KSeF (P_16)."""
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(baza, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
     osoba.ustal(baza, nazwa="Anna Testowa", od=date(2026, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(baza, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
     wstaw_fakture_zakupu(baza, waluta=waluta)
+    sciezka = _zapisz_xml_zakupu(ustawienia, baza)
     baza.execute(
         "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
-        "VALUES ('faktura_zakupu', 'FV/ZAKUP/1', 'zakup-1.xml', 'ksef', 'faktura_zakupu', 1)"
+        "VALUES ('faktura_zakupu', 'FV/ZAKUP/1', ?, 'ksef', 'faktura_zakupu', 1)",
+        (str(sciezka),),
     )
     baza.commit()
 
 
 def _zasiej_zakup_w_kpir(ustawienia, baza) -> None:
-    """Księgowanie do KPiR wymaga remanentu początkowego roku (pozycja nr 1)."""
+    """Księgowanie do KPiR wymaga remanentu początkowego roku (pozycja nr 1) i pliku XML zakupu z KSeF (P_16)."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza)
     wstaw_fakture_zakupu(baza)
+    _zapisz_xml_zakupu(ustawienia, baza)
 
 
 @DWA_TORY
@@ -117,7 +140,7 @@ def test_kwarantanna_xsd_nie_ksieguje_do_kpir_przez_post(klient, csrf_sesji, baz
 def test_kwarantanna_xsd_nie_zadekretuje_przez_zadanie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Dekretacja faktury w kwarantannie: strona przyjmuje zlecenie (poprawne pola), a zadanie kończy się
     błędem bez dekretu i bez wiersza rejestru VAT."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
     baza_ksiegowa.commit()
 
@@ -296,7 +319,7 @@ def test_formularz_zaksiegowania_ma_pola_korekty(klient, csrf_sesji, baza_ksiego
 @SPOLKA
 def test_formularz_zadekretowania_nie_ma_pol_korekty(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Trasa `/zadekretuj` nie czyta pól korekty kosztu KPiR, więc nie ma ich w jej formularzu."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     html = klient.get("/faktury-zakup/1?rok=2026").text
     (zadekretuj,) = re.findall(r'action="/faktury-zakup/1/zadekretuj".*?</form>', html, re.S)
     assert 'name="przyczyna_korekty"' not in zadekretuj
@@ -1209,7 +1232,7 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
 ):
     """Strona nie ma sieci: POST zleca rodzaj `faktura_zakup_zadekretuj`, a dekret i rejestr VAT powstają w
     zadaniu. Drugi POST z tym samym tokenem dostaje to samo zadanie, więc dekret jest jeden."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     dane = _dane_dekretu(csrf_sesji)
 
     pierwszy = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
@@ -1239,7 +1262,7 @@ def test_dekretacja_zaliczkowa_zlecana_bez_konta_kosztu(
     Przed poprawką trasa odmawiała brakiem konta kosztu, więc zlecenie w ogóle nie powstawało.
 
     Dane fikcyjne: konto zaliczek 221, zaliczki id 7 i 9 wpisane w polu jako „7, 9”."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     dane = _dane_dekretu(csrf_sesji, konto_kosztu="", konto_zaliczek="221", zaliczki="7, 9")
 
     odpowiedz = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
@@ -1261,7 +1284,7 @@ def test_dekretacja_odmawia_zlych_zaliczek_i_braku_kont_przed_zadaniem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """Zaliczka, która nie jest liczbą, i brak obu kont to 400 przed zleceniem: nic nie trafia do kolejki."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
 
     zla_zaliczka = klient.post(
         "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, zaliczki="7, dziewięć")
@@ -1279,7 +1302,7 @@ def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
 ):
     """Odmowa ma wyjść z TRASY (jej zdanie), nie dopiero z usługi: dowód
     dokumentu jest w bazie, więc usługa przyjęłaby poprawne pola."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     for zmiana, zdanie in (
         ({"konto_kosztu": " "}, "Podaj konto kosztu"),
         ({"termin": ""}, "Podaj termin płatności"),
@@ -1303,7 +1326,7 @@ def test_zakup_w_walucie_obcej_z_kursem_z_faktury_zadekretuje_w_zlotych(
     """Faktura w EUR z kursem z dnia roboczego przed wystawieniem: dekret powstaje
     w złotych, kurs zostaje przy dekrecie, a rejestr VAT dostaje te same złotówki.
     Kurs jest w fakturze, więc sieć nie jest potrzebna."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa, waluta="EUR")
     baza_ksiegowa.execute(
         "UPDATE faktura_zakupu SET kurs_nbp = '4,3100', tabela_nbp = '173/A/NBP/2026' WHERE id = 1"
     )
@@ -1332,7 +1355,7 @@ def test_zakup_w_walucie_obcej_bez_kursu_i_bez_nbp_odmawia_i_nie_zapisuje(
 ):
     """Faktura bez kursu, a NBP nie odpowiada: strona pokazuje powód odmowy
     i nie zapisuje dekretu, wiersza rejestru VAT ani kursu."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa, waluta="EUR")
     monkeypatch.setattr(
         nbp,
         "pobierz",
@@ -1357,7 +1380,7 @@ def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ul
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """Proporcja `0,5` (50 %) idzie do zadania napisem z formularza i wraca w rejestrze VAT jako ułamek 0.5."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
 
     odp = klient.post(
         "/faktury-zakup/1/zadekretuj",
@@ -1380,7 +1403,7 @@ def test_zadekretowana_faktura_nie_oferuje_dekretu_ani_pominiecia(
 ):
     """Czynny dekret zostaje w księgach, a status faktury dalej mówi „niezaksięgowana”. Ekran więc chowa
     „Zadekretuj” i „Nie księguję”, a pominięcie usługa odmawia."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
 
@@ -2003,6 +2026,7 @@ def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
             nr_ksef=f"KSEF-Z{numer}",
             numer=f"FV/Z/{numer}",
         )
+        _zapisz_xml_zakupu(ustawienia, baza_ksiegowa, faktura_id=faktura_id)
         polecenia.zaksieguj_fakture_zakupu(
             ustawienia.cfg,
             baza_ksiegowa,
@@ -2450,6 +2474,7 @@ def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
             nr_ksef=f"KSEF-Z{numer}",
             numer=f"FV/Z/{numer}",
         )
+        _zapisz_xml_zakupu(ustawienia, baza_ksiegowa, faktura_id=faktura_id)
         polecenia.zaksieguj_fakture_zakupu(
             ustawienia.cfg,
             baza_ksiegowa,
