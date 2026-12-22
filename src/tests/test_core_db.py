@@ -321,6 +321,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0404_pozycja_ryczalt_zlecenia",
         "0406_chorobowa_wspolnika_zmiana",
         "0410_ryczalt_korekta_zdjecie_z_wiersza",
+        "0414_uzupelnienie_dowodu_dekretu",
         "0417_call_off_nr_wlasny_nieobowiazkowy",
         "0421_remanent_miesieczny",
         "0439_naleznosc_od_uczestnika_ppk",

@@ -1041,8 +1041,9 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         # Adres K_5B wymaga JPK_PKPiR; bez niego program odmawia wiersza, więc okno pozwala go uzupełnić.
+        # Gdy adres już jest, przycisk nie działa: usługa nie nadpisuje adresu z dokumentu.
         self._przycisk_adres_dostawcy.setEnabled(
-            wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
+            wolny and wiersz is not None and wiersz.adres_dostawcy_brak
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
@@ -1297,7 +1298,7 @@ class EkranFakturyZakupu(QWidget):
 
     def _uzupelnij_adres_dostawcy(self) -> None:
         wiersz = self._zaznaczony_wiersz()
-        if wiersz is None or wiersz.zrodlo != "poza_ksef":
+        if wiersz is None or not wiersz.adres_dostawcy_brak:
             return
         dialog = AdresDostawcyDialog(wiersz.numer_faktury, parent=self)
         if dialog.exec() != AdresDostawcyDialog.DialogCode.Accepted:

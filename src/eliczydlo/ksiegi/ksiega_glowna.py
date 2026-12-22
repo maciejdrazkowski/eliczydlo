@@ -280,8 +280,8 @@ def ksiega_konta(
             d.data_zaksiegowania     AS data_zaksiegowania,
             d.opis                   AS opis_dekretu,
             d.storno_do_dekretu_id   AS storno_do,
-            COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
-            COALESCE(dk.data_dokumentu, d.data_dowodu)   AS data_dowodu,
+            COALESCE(dk.numer_dokumentu, dd.numer_dowodu) AS numer_dowodu,
+            COALESCE(dk.data_dokumentu, dd.data_dowodu)   AS data_dowodu,
             d.wykaz_dowodow          AS wykaz_dowodow,
             z.konto_numer            AS konto_numer,
             z.strona                 AS strona,
@@ -289,6 +289,7 @@ def ksiega_konta(
             z.opis                   AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.status IN ({_STATUSY_SQL})
            AND d.data_operacji >= ?

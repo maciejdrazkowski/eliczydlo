@@ -29,6 +29,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
@@ -1097,6 +1098,31 @@ def test_uzupelniony_adres_dostawcy_odblokowuje_wiersz_jpk(cfg, conn):
     element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
     assert element.findtext("K_5B") == _ADRES_USA
     assert element.findtext("K_4B") == "123456789"
+
+
+def test_adres_dostawcy_z_dokumentu_nie_jest_nadpisywany(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA, adres_dostawcy=_ADRES_USA)
+
+    with pytest.raises(NieprawidloweDaneError, match="już adres"):
+        zakupy_zagraniczne.uzupelnij_adres_dostawcy(
+            conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres="Inna 1, Miasto"
+        )
+    assert conn.execute(
+        "SELECT sprzedawca_adres FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] == _ADRES_USA
+
+
+def test_okno_faktur_zaznacza_brak_adresu_tylko_dla_faktury_spoza_ksef_bez_adresu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    bez_adresu = _dodaj(cfg, conn, _FAKTURA_USA)
+    z_adresem = _dodaj(
+        cfg, conn, ("2026-10-06", "US-2026/11", ("Atlas Consulting Inc.", "US", "123456789"), "PLN", "500.00", None, None, None, None),
+        adres_dostawcy=_ADRES_USA,
+    )
+
+    brak = {w.id: w.adres_dostawcy_brak for w in ksef_widok.faktury_zakupu_roku(conn, 2026)}
+    assert brak == {bez_adresu.faktura_zakupu_id: True, z_adresem.faktura_zakupu_id: False}
 
 
 def test_uzupelnienie_adresu_pustym_tekstem_to_odmowa_bez_zapisu(cfg, conn):

@@ -41,6 +41,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Dosyłka i rozstrzygnięcie próby: faktura podatnika na ryczałcie bez wpisu KPiR nie dostaje ostrzeżenia o niedokończonym księgowaniu, bo ta faktura wpisu nie ma.
 - `faktury rozliczenie` dla podatnika na ryczałcie wypisuje ostrzeżenie o ewidencji ryczałtu, a zdanie o zaliczce drukuje tylko `faktury zaliczka`.
 - Korekta faktury po zmianie formy: forma i miesiąc wpisu idą z dnia, w którym korekta trafia do ksiąg (TypKorekty=2 dzień wystawienia korekty, TypKorekty=1 miesiąc korygowanej), więc lista niezaksięgowanych i zapis się zgadzają; korekta w innym miesiącu niż korygowana jest odmawiana przed numerem.
+- Numer dowodu bez typu nie dostaje w JPK_KR_PD domyślnego „Dowód wewnętrzny” w D_5. Księgowanie z numerem wymaga typu dowodu, a dekret zapisany bez typu dostaje odmowę wskazującą uzupełnienie typu.
+- Dekret zatwierdzony bez numeru, daty albo typu dowodu da się uzupełnić: `ksiegi dekret uzupelnij-dowod`, okno dziennika i strona. Wypełnia tylko puste pola, kwoty, konta i daty dekretu zostają, a wpis zostaje w dzienniku zdarzeń (migracja 0414).
+- Storno dekretu niesie typ, uzasadnienie i wykaz dowodu pierwotnego dekretu, więc dowody w JPK_KR_PD zgadzają się z zapisem, który storno koryguje.
+- JPK_KR_PD: dekret i storno na koncie syntetycznym, którego analityka ma ruch w roku, nie blokują już pliku. Odmowa `konto_syntetyczne_z_zapisami` dotyczy tylko konta z własnym ruchem.
+- Faktury zakupu spoza KSeF: przycisk „Adres dostawcy” kończył się błędem w oknie i na stronie. Teraz zapisuje adres faktury bez adresu; przycisk jest aktywny tylko wtedy, a zapis nie nadpisuje adresu z dokumentu.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
@@ -95,7 +100,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
 - JPK_KR_PD: konto, którego zapisy w roku znoszą się storno czerwonym, wchodzi do zestawienia obrotów i sald (ZOiS). Wcześniej plik miał zapis dziennika na konto, którego nie było w ZOiS.
-- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje dokument wyciągu z numerem przypisany do dekretu.
+- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje polecenie `ksiegi dekret uzupelnij-dowod`, które wpisuje numer dowodu dekretu. Gdy numer dowodu jest wpisany, idzie do JPK przed referencją banku, tak jak w księdze.
 - JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
 - Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
 - Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
