@@ -210,7 +210,7 @@ def test_dzielo_nierezydenta_daje_wiersz_1_600_zl_w_czerwcu(tmp_path, conn):
     kontekst = kontekst_testowy()
     umowa_id = _dzielo_nierezydenta(cfg, conn, kontekst, kraj="CZ")
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="3000,00", data_wyplaty="2026-06-10",
-                        numer="6/2026", miesiac="2026-06")
+                        numer="6/2026", miesiac="2026-06", godziny=None)
 
     xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
 
@@ -317,7 +317,7 @@ def _zlecenie(cfg, conn, kontekst) -> int:
 
 
 def _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, *, brutto: str, data_wyplaty: str,
-                        numer: str, miesiac: str = "2026-11") -> None:
+                        numer: str, miesiac: str = "2026-11", godziny: str | None = "4") -> None:
     lista_id = uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -328,7 +328,7 @@ def _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, *, brutto: str, data_wypl
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst=brutto, godziny_tekst="4",
+        brutto_tekst=brutto, godziny_tekst=godziny,
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
