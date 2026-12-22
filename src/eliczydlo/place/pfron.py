@@ -16,7 +16,14 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
 
-_GROSZ = Decimal("0.01")
+_DWA_MIEJSCA = Decimal("0.01")
+_ZLOTY = Decimal("1")
+
+
+def zaokraglij_etaty(etaty: Decimal) -> Decimal:
+    """Etaty w DEK-I-0 (poz. 16, 17 i 32) wykazuje się z dokładnością do dwóch miejsc po przecinku, z połówką
+    w górę (wyjaśnienia PFRON do DEK-I-0, pozycja 16 i blok D). Bez tego 30,0322… etatu daje grosze wpłaty."""
+    return etaty.quantize(_DWA_MIEJSCA, rounding=ROUND_HALF_UP)
 
 
 @dataclass(frozen=True)
@@ -68,6 +75,8 @@ def oblicz(
     Licznik osób niepełnosprawnych pomniejsza się o `wylaczone_z_orzeczeniem`: osoba z orzeczeniem wyłączona
     ze stanu wychodzi też z licznika. Wołający sprawdza, że 0 <= wylaczone_z_orzeczeniem <= wylaczone_etaty
     i wylaczone_z_orzeczeniem <= etaty_niepelnosprawnych."""
+    etaty_zatrudnienia = zaokraglij_etaty(etaty_zatrudnienia)
+    etaty_niepelnosprawnych = zaokraglij_etaty(etaty_niepelnosprawnych)
     prog = rejestr_regul.wartosc(rejestr_regul.PFRON_PROG_ZATRUDNIENIA, dzien)
     do_wskaznika = etaty_zatrudnienia - wylaczone_etaty
     niepelnosprawni = etaty_niepelnosprawnych - wylaczone_z_orzeczeniem
@@ -91,10 +100,10 @@ def oblicz(
             wylaczone_etaty=wylaczone_etaty,
             wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
         )
-    brakujace = wymagane - niepelnosprawni
+    brakujace = zaokraglij_etaty(wymagane - niepelnosprawni)
     przecietne = rejestr_regul.wartosc(rejestr_regul.PRZECIETNE_KWARTALNE_PFRON, dzien)
     stawka = rejestr_regul.wartosc(rejestr_regul.PFRON_STAWKA_WPLATY, dzien)
-    kwota = (przecietne * stawka * brakujace).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    kwota = (przecietne * stawka * brakujace).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
     return WplataPfron(
         okres=okres,
         etaty_zatrudnienia=etaty_zatrudnienia,

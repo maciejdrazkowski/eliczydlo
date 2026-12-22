@@ -67,7 +67,8 @@ def _zatrudnij(cfg, conn, kontekst, liczba: int) -> None:
 
 
 def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
-    """30 x 6 % = 1,8 etatu; 1,8 - 1 = 0,8 brakującego etatu. 9317,01 x 40,65 % x 0,8 = 3029,89 zł
+    """30 x 6 % = 1,8 etatu; 1,8 - 1 = 0,8 brakującego etatu. 9317,01 x 40,65 % x 0,8 = 3029,89 zł, a wpłata
+    należna jest w pełnych złotych (art. 63 § 1 OP przez art. 49 ust. 1 ustawy o rehabilitacji): 3030 zł.
     (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89)."""
     wynik = place_pfron.oblicz(
         okres="2026-12",
@@ -77,7 +78,22 @@ def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
     )
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.80")
-    assert wynik.kwota == Decimal("3029.89")
+    assert wynik.kwota == Decimal("3030")
+
+
+def test_pfron_etaty_z_ulamkiem_zaokraglone_do_dwoch_miejsc_i_zlotych():
+    """30 etatów i umowa 1/1 od 31.12 to przeciętnie 30 + 1/31 = 931/31 = 30,0322... etatu. DEK-I-0 wykazuje
+    etaty w dwóch miejscach po przecinku (30,03), więc brakuje 0,06 x 30,03 - 1 = 0,8018, czyli 0,80 etatu.
+    Wpłata 9317,01 x 0,4065 x 0,80 = 3029,89, po zaokrągleniu 3030 zł. Bez zaokrąglenia wychodzi 3037,22."""
+    wynik = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal(931) / Decimal(31),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=DZIEN_GRUDNIA,
+    )
+    assert wynik.etaty_zatrudnienia == Decimal("30.03")
+    assert wynik.brakujace_etaty == Decimal("0.80")
+    assert wynik.kwota == Decimal("3030")
 
 
 def test_pfron_24_etaty_brak_obowiazku():
@@ -178,7 +194,7 @@ def test_zestawienie_pfron_30_etatow_z_kartoteki(tmp_path, conn, kontekst):
 
     assert wynik.etaty_zatrudnienia == Decimal("30")
     assert wynik.etaty_niepelnosprawnych == Decimal("1")
-    assert wynik.kwota == Decimal("3029.89")
+    assert wynik.kwota == Decimal("3030")
 
 
 def test_zestawienie_pfron_24_etaty_bez_obowiazku(tmp_path, conn, kontekst):
@@ -231,7 +247,7 @@ def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, k
     """31 etatów w grudniu; dwie osoby z orzeczeniem (nr 1 i 2). Za grudzień wyłączono 2 etaty: osobę z orzeczeniem
     na urlopie bezpłatnym przez cały miesiąc (1) i pełnosprawną na wychowawczym (1). Z wyłączonych z orzeczeniem: 1.
     Ręcznie: stan 31 - 2 = 29, do wskaźnika 29 x 6 % = 1,74; licznik niepełnosprawnych 2 - 1 = 1, brakuje 0,74;
-    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2802,65 zł. Gdyby obie osoby z orzeczeniem
+    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2803 zł (pełne złote). Gdyby obie osoby z orzeczeniem
     zostały w liczniku, 2 >= 1,74 i wpłaty by nie było: to właśnie ten przypadek, który podział naprawia."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 31)
@@ -256,7 +272,7 @@ def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, k
     assert wynik.wylaczone_z_orzeczeniem == Decimal("1")
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.74")
-    assert wynik.kwota == Decimal("2802.65")
+    assert wynik.kwota == Decimal("2803")
 
 
 def test_pfron_wylaczenia_bez_liczby_osob_z_orzeczeniem_pytaja(tmp_path, conn, kontekst):
@@ -564,7 +580,7 @@ def test_pfron_umowa_od_31_grudnia_liczy_sie_jeden_dzien(tmp_path, conn, konteks
 
     wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
 
-    assert wynik.etaty_zatrudnienia == Decimal(745) / Decimal(31)  # 24 x 31 dni + 1 dzień, przez 31 dni
+    assert wynik.etaty_zatrudnienia == Decimal("24.03")  # 24 x 31 dni + 1 dzień, przez 31 dni: 24,032... zaokrąglone
     assert wynik.obowiazek is False
 
 

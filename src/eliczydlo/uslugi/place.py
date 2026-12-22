@@ -6704,8 +6704,8 @@ def zestawienie_pfron(
     Osoby z orzeczeniem wyjęte z tych etatów podaje się osobno (`etaty_wylaczone_z_orzeczeniem`): wychodzą też
     z licznika niepełnosprawnych, więc bez tej liczby wpłaty nie ma jak policzyć."""
     pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
-    zatrudnienie = kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
-    niepelnosprawni = kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni)
+    zatrudnienie = place_pfron.zaokraglij_etaty(kartoteka.etaty_w_okresie(conn, pierwszy, ostatni))
+    niepelnosprawni = place_pfron.zaokraglij_etaty(kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni))
     wylaczone = _etaty_wylaczone(okres, etaty_wylaczone, zatrudnienie, pierwszy)
     return place_pfron.oblicz(
         okres=okres,
