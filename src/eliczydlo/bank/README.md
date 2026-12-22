@@ -223,7 +223,7 @@ Propozycja niczego nie księguje.
   Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT, z `PPL` i `PIT`
   (kwartalna zaliczka PIT), z `CIT` (kwartalna zaliczka CIT) oraz z `PPE` (zaliczka ryczałtu
   za kwartał). Wpłata kwartału VAT jest jedyną wpłatą kwartału: ewidencja dostaje miesiąc 3
-  kwartału (art. 103 ust. 2 ustawy o VAT), zaliczki PIT, CIT i ryczałtu też. `PIT-4R` i
+  kwartału (art. 103 ust. 2 ustawy o VAT), zaliczki PIT i ryczałtu też. Zaliczka CIT dostaje miesiąc 3 kwartału, gdy cały kwartał leży w jednym okresie obrotowym (art. 25 ust. 1b i 1c CIT). Kwartał przecinający granicę okresów obrotowych (łamany rok) nie ma okresu: tytuł nie wskazuje, którego okresu zaliczka to dotyczy, więc program okresu nie podaje i pokazuje to zdanie w propozycji. `PIT-4R` i
   `CIT 6R` to inne formularze.
 - ZUS: rodzaju składki nie daje tytuł. Zatwierdzenie wymaga rodzaju (JDG: składka zdrowotna,
   składki społeczne właściciela albo składki płatnika DRA; spółka tylko składki płatnika DRA), kwoty

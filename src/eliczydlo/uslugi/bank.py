@@ -928,7 +928,7 @@ def zatwierdz_propozycje(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _pozycja_do_decyzji(conn, pozycja_id)
-            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn), conn=conn)
             if propozycja is None:
                 raise BankError(
                     f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu: "
@@ -1100,7 +1100,7 @@ def odrzuc_propozycje(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _pozycja_do_decyzji(conn, pozycja_id)
-            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn)) is None:
+            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn), conn=conn) is None:
                 raise BankError(
                     f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu do odrzucenia.",
                     kod="bank.brak_propozycji",

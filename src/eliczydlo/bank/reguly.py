@@ -49,9 +49,13 @@ z decyzją — już nigdy propozycji.
 
 from __future__ import annotations
 
+import calendar
+import functools
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import BankError, KonfiguracjaError, NieprawidloweDaneError
@@ -366,7 +370,26 @@ def zapisz_decyzje(
 # --- rozpoznanie --------------------------------------------------------
 
 
-def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | None, str]:
+def _przecina_okresy_obrotowe(conn: sqlite3.Connection, koniec_kwartalu: str) -> bool:
+    """Czy kwartał kalendarzowy kończący się w `koniec_kwartalu` ('RRRR-MM') leży w dwóch okresach obrotowych
+    (łamany rok). Okres każdego dnia bierze się z `ksiegi.model.okres_dla_daty`. Brak okresu dla obu dni
+    (kalendarz bez ksiąg) to `False`: kwartał kalendarzowy jest wtedy kwartałem podatkowym. Dzień w okresie i dzień
+    poza nim to `True`, bo wtedy też nie wiadomo, którego okresu zaliczka."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    rok = int(koniec_kwartalu[:4])
+    koniec = int(koniec_kwartalu[5:7])
+    pierwszy = date(rok, koniec - 2, 1)
+    ostatni = date(rok, koniec, calendar.monthrange(rok, koniec)[1])
+    return ksiegi_model.okres_dla_daty(conn, pierwszy) != ksiegi_model.okres_dla_daty(conn, ostatni)
+
+
+def _z_tytulu(
+    tytul: str | None,
+    *,
+    podatek: bool,
+    przecina_okres: Callable[[str], bool] | None = None,
+) -> tuple[str | None, str | None, str]:
     """Klasy symbolów i okres odczytane z tytułu: (rodzaj_wplaty, okres,
     opis). KAŻDY z dwóch składników wraca tylko, gdy odczyt jest
     jednoznaczny — jeden symbol i jeden okres (`RRM M`, a dla zaliczki
@@ -410,6 +433,10 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
         # rodzaj i okres idą do propozycji jak przy miesięcznym tytule.
         rodzaj_wplaty = next(iter(klasy))
         okres = next(iter(kwartaly))
+        # Zaliczka CIT za kwartał przecinający granicę okresów obrotowych (łamany rok) nie ma jednego okresu: tytuł
+        # podaje kwartał kalendarzowy, a zaliczka wpada w ewidencję miesiąca kończącego okres, którego tytuł nie wskazuje.
+        if rodzaj_wplaty == "zaliczka_cit" and przecina_okres is not None and przecina_okres(okres):
+            okres = None
     else:
         rodzaj_wplaty = next(iter(klasy)) if len(klasy) == 1 and not niemiesieczny else None
         okres = next(iter(okresy)) if len(okresy) == 1 else None
@@ -428,7 +455,11 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
 
 
 def zbadaj(
-    cfg: Konfiguracja, wiersz: sqlite3.Row, reguly_list: tuple[Regula, ...]
+    cfg: Konfiguracja,
+    wiersz: sqlite3.Row,
+    reguly_list: tuple[Regula, ...],
+    *,
+    conn: sqlite3.Connection | None = None,
 ) -> PropozycjaWpisu | None:
     """Propozycja wpisu dla jednej pozycji (wiersz `wyciag_pozycja`) albo
     None, gdy żadna twarda cecha nie pasuje. Czysty odczyt: brak NIP-u,
@@ -493,7 +524,11 @@ def zbadaj(
         if rodzaj is None:
             return None
 
-    rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(opis, podatek=rodzaj == "podatek")
+    # Bez połączenia nie ma okresów obrotowych do sprawdzenia; z połączeniem łamany rok nie zgaduje okresu zaliczki CIT.
+    przecina = None if conn is None else functools.partial(_przecina_okresy_obrotowe, conn)
+    rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(
+        opis, podatek=rodzaj == "podatek", przecina_okres=przecina
+    )
 
     rodzaj_wplaty: str | None = None
     if rodzaj == "podatek" and rodzaj_wplaty_tytul in RODZAJE_WPLAT_PODATKU:
@@ -550,6 +585,6 @@ def propozycje(
     do_przejrzenia = tuple(
         prop
         for wiersz in _pozycje_bez_faktury(conn, okres=okres)
-        if (prop := zbadaj(cfg, wiersz, reguly_list)) is not None
+        if (prop := zbadaj(cfg, wiersz, reguly_list, conn=conn)) is not None
     )
     return do_przejrzenia

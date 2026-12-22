@@ -1776,6 +1776,22 @@ def test_tytuly_zaliczek_z_tytul_przelewu_daja_rodzaj_i_okres_w_obie_strony():
         assert bank_reguly._z_tytulu(symbol, podatek=True)[0] is None, symbol
 
 
+def test_zaliczka_cit_za_kwartal_przecinajacy_lamany_rok_nie_ma_okresu(conn):
+    """Uwaga 2.2 (recenzja W19): okres obrotowy 1.06.2025-31.05.2026, potem 1.06.2026-31.05.2027.
+    Kwartał IV-VI 2026 przecina granicę okresów, więc `CIT 26K02` nie mówi, którego okresu zaliczka to dotyczy:
+    okres zostaje `None`. Kwartał VII-IX 2026 leży w jednym okresie, więc `CIT 26K03` daje 2026-09 (3 x 3).
+    VAT za ten sam kwartał zostaje na kwartale kalendarzowym: `JPK-V7K 26K02` daje 2026-06 (2 x 3)."""
+    ksiegi_model.otworz_okres(conn, nazwa="2025/2026", data_od=date(2025, 6, 1), data_do=date(2026, 5, 31))
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 6, 1), data_do=date(2027, 5, 31))
+    przecina = lambda koniec: bank_reguly._przecina_okresy_obrotowe(conn, koniec)  # noqa: E731
+
+    assert bank_reguly._z_tytulu("CIT 26K02", podatek=True, przecina_okres=przecina)[:2] == ("zaliczka_cit", None)
+    assert bank_reguly._z_tytulu("CIT 26K03", podatek=True, przecina_okres=przecina)[:2] == ("zaliczka_cit", "2026-09")
+    assert bank_reguly._z_tytulu("JPK-V7K 26K02", podatek=True, przecina_okres=przecina)[:2] == ("vat", "2026-06")
+    # Bez połączenia z księgami nie ma okresów do sprawdzenia: zachowanie jak dotychczas.
+    assert bank_reguly._z_tytulu("CIT 26K02", podatek=True)[:2] == ("zaliczka_cit", "2026-06")
+
+
 def test_zatwierdzenie_kwartalnej_zaliczki_pit_zapisuje_wplate_za_ostatni_miesiac(cfg, conn):
     """Tytuł `PPL 26K03` (III kwartał 2026) daje zaliczkę PIT za wrzesień 2026, czyli `2026-09`.
     Wpłata idzie tą samą ścieżką co miesięczna, z okresem ostatniego miesiąca kwartału."""
