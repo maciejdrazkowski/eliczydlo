@@ -257,6 +257,7 @@ class KreatorFakturyDialog(QDialog):
         #: duplikatu w rejestrze urzędowym, więc wyjściem jest zamknięcie
         #: kreatora i „Przerwane wysyłki", a nie przycisk tutaj.
         self._siec_niedostepna = False
+        self._wysylka_w_toku = False
 
         self.setWindowTitle(f"Nowa faktura sprzedaży — rok {rok}")
         self.resize(760, 640)
@@ -951,6 +952,7 @@ class KreatorFakturyDialog(QDialog):
         self._ostatni_nip = nip
 
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
+        self._ustaw_wysylke_w_toku(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
@@ -1066,6 +1068,7 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_siec.setText("")
         self._ostatni_nip = nip
         self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
+        self._ustaw_wysylke_w_toku(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
@@ -1243,6 +1246,24 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_status.setText("")
         pokaz_blad_domenowy(self, wyjatek)
 
+    def _ustaw_wysylke_w_toku(self, w_toku: bool) -> None:
+        # Od zlecenia wysyłki do odpowiedzi serwera nie ma czego cofać: „Anuluj” i zamknięcie
+        # okna nic by nie przerwały, a okno z numerem i ostrzeżeniami zniknęłoby razem z nimi.
+        self._wysylka_w_toku = w_toku
+        self._przycisk_anuluj.setEnabled(not w_toku)
+
+    def reject(self) -> None:
+        # Esc, przycisk „Anuluj” i zamknięcie okna (Qt przez `closeEvent`) wołają tę metodę.
+        if self._wysylka_w_toku:
+            QMessageBox.warning(
+                self,
+                "Wysyłka w toku",
+                "Wysyłki faktury do KSeF nie da się przerwać. Poczekaj na odpowiedź serwera; "
+                "numer i ostrzeżenia pokażą się po niej.",
+            )
+            return
+        super().reject()
+
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
         # `_siec_niedostepna` (stan 6 ścieżki wysyłki) trzyma „Wystaw
         # fakturę" wyłączony NIEZALEŻNIE od tego, czy akurat trwa jakieś
@@ -1275,6 +1296,7 @@ class KreatorFakturyDialog(QDialog):
             self._ustaw_zajety(False)
             self._pokaz_wynik_weryfikacji(wynik)
         elif id_polecenia == _POL_WYSTAW:
+            self._ustaw_wysylke_w_toku(False)
             self._ustaw_zajety(False)
             self._pokaz_sukces(wynik)
         elif id_polecenia == _POL_WPIS_WYSTAWIENIA:
@@ -1396,6 +1418,7 @@ class KreatorFakturyDialog(QDialog):
             pokaz_blad_domenowy(self, wyjatek)
             return
 
+        self._ustaw_wysylke_w_toku(False)
         self._ustaw_zajety(False)
         # Stan 6 ścieżki WYSYŁKI — musi stać PRZED gałęziami domenowymi,
         # bo `httpx.TransportError` nie jest błędem domenowym i nie niesie

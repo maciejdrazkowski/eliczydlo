@@ -323,3 +323,24 @@ def test_serwer_w_trakcie_wykonywania_zostawia_blokade(qtbot, kreator, pomost_za
     assert "nadal wykonuje" in dialog._etykieta_siec.text()
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert dialog._przycisk_sprawdz_stan.isHidden() is False
+
+@pytest.fixture
+def kreator_dowolny_watek(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client):
+    return _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+
+def test_w_trakcie_wysylki_anuluj_i_zamkniecie_nie_przerywaja_wysylki(qtbot, kreator_dowolny_watek, monkeypatch):
+    """C097#6 i C096#6: od zlecenia wysyłki do odpowiedzi „Anuluj” jest wyłączone, a `reject`
+    (Esc, przycisk, zamknięcie okna) nic nie zamyka i mówi, że wysyłki nie da się przerwać.
+    Zlecenie zatrzymane atrapą, więc wysyłka trwa przez cały test."""
+    dialog, _watek = kreator_dowolny_watek
+    wyslane: list[object] = []
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append(a[1]))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(kreator_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+
+    dialog._przycisk_wystaw.click()
+
+    assert wyslane == [kreator_modul._POL_WYSTAW]
+    assert dialog._przycisk_anuluj.isEnabled() is False
+    dialog.reject()
+    assert len(ostrzezenia) == 1 and "nie da się przerwać" in ostrzezenia[0]
