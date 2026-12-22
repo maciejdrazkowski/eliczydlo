@@ -523,8 +523,10 @@ class EkranFakturySprzedazy(QWidget):
             linie.append(zdanie)
             if pozycja.blad_domkniecia:
                 linie.append(
-                    f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów dosyłkę."
+                    f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."
                 )
+            elif pozycja.blad_eksportu:
+                linie.append(f"  BŁĄD: {pozycja.blad_eksportu}")
             elif wynik.nr_ksef and pozycja.brak_wpisu_kpir:
                 linie.append(
                     "  UWAGA: brak wpisu KPiR — kolumna 3 NIE uzupełniona. "
@@ -677,7 +679,8 @@ class EkranFakturySprzedazy(QWidget):
             self,
             "Cofnięcie zapłaty kasowej",
             f"Usunięto zapłatę {wynik.kwota_brutto} zł z dnia {wynik.data_zaplaty} za fakturę "
-            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń.",
+            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+            + (f"\n\n{wynik.uwaga}" if wynik.uwaga else ""),
         )
 
     def _dodaj_raport_kasy(self) -> None:

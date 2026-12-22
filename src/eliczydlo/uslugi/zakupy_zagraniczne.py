@@ -181,7 +181,7 @@ def _prawo_importu(
     usluga_zwolniona: bool | None,
     nieczynny: bool,
     proporcja_szacunkowa: Decimal | None = None,
-) -> tuple[rv.PrawoDoOdliczenia | None, Decimal | None]:
+) -> tuple[rv.PrawoDoOdliczenia | None, Decimal | None, rv.PodstawaCzesciowego | None]:
     """Prawo i proporcja importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
     zbędny i jest odmową; przy VAT wybór jest wymagany, a proporcja z art. 90 liczy się z roku
     obowiązku podatkowego. Podatnik nieczynny nie odlicza VAT wcale."""
@@ -191,10 +191,10 @@ def _prawo_importu(
                 "Usługa zwolniona u usługodawcy nie ma importu VAT, więc prawo do odliczenia jest zbędne. Usuń je.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        return None, None
+        return None, None, None
     if nieczynny:
         _odrzuc_odliczenie_nieczynnego(odliczenie)
-        return "brak", None
+        return "brak", None, None
     return prawo_odliczenia.prawo_do_odliczenia(
         conn, odliczenie, dzien.year, proporcja_szacunkowa=proporcja_szacunkowa
     )
@@ -458,7 +458,7 @@ def ustaw_odliczenie(
                 f"Brak faktury zakupu id={faktura_zakupu_id} z obowiązkiem podatkowym VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(
+        prawo, proporcja, podstawa_czesciowego = prawo_odliczenia.prawo_do_odliczenia(
             conn, odliczenie, rok, proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa)
         )
         zapisane = conn.execute(
@@ -476,7 +476,11 @@ def ustaw_odliczenie(
             vat_podany=_opcjonalna_kwota(vat_zaksiegowany),
         )
         import_uslug.ustaw_odliczenie(
-            conn, faktura_zakupu_id=faktura_zakupu_id, prawo_do_odliczenia=prawo, proporcja=proporcja
+            conn,
+            faktura_zakupu_id=faktura_zakupu_id,
+            prawo_do_odliczenia=prawo,
+            proporcja=proporcja,
+            podstawa_czesciowego=podstawa_czesciowego,
         )
 
 
@@ -571,7 +575,7 @@ def _dodaj_towar_art17(
             "więc pole zostaw puste.",
             kod=_KOD_ART17,
         )
-    prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(
+    prawo, proporcja, podstawa_czesciowego = prawo_odliczenia.prawo_do_odliczenia(
         conn, odliczenie, rok, proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa)
     )
     zakup = towar_art17.przygotuj(
@@ -615,7 +619,9 @@ def _dodaj_towar_art17(
                     "Księgowanie faktury spoza KSeF zwróciło brak wpisu — to błąd programu, "
                     "nie danych."
                 )
-            sprzedaz_id, zakup_id = towar_art17.zasilanie(conn, faktura_id, srodek_trwaly=srodek_trwaly)
+            sprzedaz_id, zakup_id = towar_art17.zasilanie(
+                conn, faktura_id, srodek_trwaly=srodek_trwaly, podstawa_czesciowego=podstawa_czesciowego
+            )
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})
         eksport = [sciezka for rok_eksportu in lata for sciezka in eksportuj_po_zmianie(cfg, conn, rok_eksportu)]
 
@@ -780,7 +786,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     kurs_v = _opcjonalna_kwota(kurs_vat)
     dzien = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
     nieczynny = usluga_zwolniona is not True and _nieczynny_na(conn, dzien)
-    prawo, proporcja = _prawo_importu(
+    prawo, proporcja, podstawa_czesciowego = _prawo_importu(
         conn,
         odliczenie,
         dzien,
@@ -837,7 +843,10 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                 rejestr_import_id, rejestr_zakup_id = None, None
             else:
                 rejestr_import_id, rejestr_zakup_id = import_uslug.zasilanie_import_uslug(
-                    conn, faktura_id, srodek_trwaly=srodek_trwaly
+                    conn,
+                    faktura_id,
+                    srodek_trwaly=srodek_trwaly,
+                    podstawa_czesciowego=podstawa_czesciowego,
                 )
         # Eksport obejmuje rok wystawienia (KPiR) i rok obowiązku (VAT), gdy różnią się.
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})

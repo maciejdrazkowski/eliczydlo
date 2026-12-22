@@ -147,6 +147,23 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     ).fetchone()[0] == 1
 
 
+@pokrywa_mutacje("ustaw_date_zlecenia")
+def test_data_zlecenia_dla_pozycji_bez_faktury_zakupu_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona ma tę samą usługę co CLI: pozycja bez faktury zakupu nie dostaje daty zlecenia, a odmowa
+    domeny wraca jako zdanie po polsku."""
+    bez_faktury = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("12.34"), opis="oplata bankowa data-zlecenia")
+
+    odp = klient.post(
+        "/bank/data-zlecenia",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": str(bez_faktury), "data_zlecenia": "2026-12-10"},
+    )
+
+    assert odp.status_code == 200 and "dotyczy tylko zapłaty za fakturę zakupu" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (bez_faktury,)
+    ).fetchone()[0] is None
+
+
 def test_rozstrzygniecie_ze_zlym_ksztaltem_pol_to_400_przed_zuzyciem_tokenu(klient, csrf_sesji):
     baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": "1"}
     assert klient.post("/bank/rozstrzygnij", data={**baza, "wybor": "sprzedaz"}).status_code == 400
@@ -1245,3 +1262,35 @@ def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia
 
     assert odp.status_code == 200
     assert f"faktura sprzedaz FV/2026/7 (id {faktura_id}, niepewne" in tekst_strony(odp)
+
+
+def test_strona_pokazuje_zaplate_bez_daty_zlecenia_i_zapisuje_date(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: zapłata dopasowana do faktury zakupu bez daty zlecenia jest w sekcji z formularzem. Wysłanie daty
+    zapisuje ją w pozycji (ta sama usługa co CLI i okno) i zdejmuje zapłatę z listy."""
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-WEB-ZL", numer="FZ/WEB-ZL", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), data_waluty="2027-01-05", opis="przelew za FZ/WEB-ZL"
+    )
+    baza_ksiegowa.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/bank")
+
+    assert strona.status_code == 200
+    assert 'id="zaplaty-bez-daty"' in strona.text
+    assert "przelew za FZ/WEB-ZL" in strona.text
+    assert f'name="pozycja_id" value="{pozycja_id}"' in strona.text
+
+    odp = klient.post(
+        "/bank/data-zlecenia",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zl",
+            "pozycja_id": str(pozycja_id),
+            "data_zlecenia": "2027-01-04",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "2027-01-04"
+    assert 'id="zaplaty-bez-daty"' not in klient.get("/bank").text

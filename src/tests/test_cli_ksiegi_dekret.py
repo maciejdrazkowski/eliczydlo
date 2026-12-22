@@ -216,7 +216,7 @@ def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--srodek-trwaly", "nie",
+        "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
     ]) == 1
     assert "BŁĄD: prawo_do_odliczenia='czesciowe' wymaga 'proporcja'" in capsys.readouterr().out
 
@@ -232,7 +232,7 @@ def test_zakup_proporcja_z_przecinkiem_to_polowa_odliczenia(spolka: Path) -> Non
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "0,5", "--srodek-trwaly", "nie",
+        "--proporcja", "0,5", "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
     ]) == 0
 
     conn = db.polacz(_baza(spolka))
@@ -255,7 +255,7 @@ def test_zakup_proporcja_50_bez_procent_to_odmowa_bez_sladu_stosu(spolka: Path, 
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "50", "--srodek-trwaly", "nie",
+        "--podstawa-czesciowego", "art90", "--proporcja", "50", "--srodek-trwaly", "nie",
     ]) == 1
 
     assert "BŁĄD" in capsys.readouterr().out

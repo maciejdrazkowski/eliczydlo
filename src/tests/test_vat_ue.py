@@ -586,6 +586,31 @@ def test_odrzucona_korekta_nie_jest_bylo_dla_nastepnej_vat_uek(cfg_i_baza):
     assert wynik_c.zmiany == wynik_b.zmiany
 
 
+def test_druga_vat_uek_bierze_byl_z_pierwszej_zlozonej_korekty(cfg_i_baza):
+    """BYŁO to ostatnia złożona informacja, czyli VAT-UEK nr 1, a nie VAT-UE pierwotna. Po VAT-UE DE flaga 1 = 3500
+    (1000,00 + 2500,40 = 3500,40 zł). Faktura 1000,00 zł, VAT-UEK nr 1: BYŁO 3500, JEST 4500 (4500,40 zł), ta korekta zostaje złożona.
+    Faktura 250,00 zł, VAT-UEK nr 2: BYŁO 4500 (z nr 1), JEST 4750 (4750,40 zł). Gdyby BYŁO wzięło VAT-UE, byłoby 3500."""
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik_a = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_a.sha256, zlozono="2026-10-10")
+
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik_b = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert wynik_b.zmiany == ((("WDT", "DE", "123456789", 1), 3500, 4500),)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_b.sha256, zlozono="2026-10-12")
+
+    _faktura(conn, 8, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "250.00"),))
+    wynik_c = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert wynik_c.zmiany == ((("WDT", "DE", "123456789", 1), 4500, 4750),)
+    xml = wynik_c.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UEK).waliduj(xml).ok
+    root = etree.fromstring(xml)
+    pary = [(_tekst(g, _TNS_VAT_UEK, "P_DBc"), _tekst(g, _TNS_VAT_UEK, "P_DJc"))
+            for g in _grupy(root, _TNS_VAT_UEK, "Grupa1")]
+    assert pary == [("4500", "4750")]
+
+
 def test_skrzynka_pokazuje_vat_uek_gdy_zlozona_informacja_przestala_sie_zgadzac(cfg_i_baza):
     """Po złożeniu VAT-UE za wrzesień dostawa WDT 250,00 zł trafia do września (korekta albo spóźniony dowód).
     Skrzynka pokazuje VAT-UEK do złożenia; przed zmianą rejestru nie pokazuje nic."""

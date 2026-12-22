@@ -56,6 +56,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bank.przelew_mpp import (
     kwota_vat_w_opisie,
+    kwoty_pln_zakupu,
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
     vat_pln_zakupu_lub_none,
@@ -66,6 +67,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
@@ -114,6 +116,17 @@ class PozycjaNierozliczona:
     data_waluty: date
     kwota: Decimal  # dodatnia = wpłata, ujemna = wypłata
     opis: str
+
+
+@dataclass(frozen=True)
+class ZaplataBezDatyZlecenia:
+    """Zapłata dopasowana do faktury zakupu, której nie wpisano daty zlecenia przelewu."""
+
+    pozycja_id: int
+    data_waluty: date
+    kwota: Decimal  # ujemna: wypłata za fakturę zakupu
+    opis: str
+    faktura_zakupu_id: int
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -1127,6 +1140,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
+    data_zlecenia: date | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -1148,7 +1162,10 @@ def zatwierdz_dopasowanie(
     niewystawioną albo o innym kierunku płatności odrzuca `_sprawdz_fakture_dopasowania`.
 
     `roznica_w_kpir=False` podaje podmiot na księgach rachunkowych: różnicę kursową
-    rozlicza u niego domknięcie rozrachunków, a wpisu KPiR nie ma."""
+    rozlicza u niego domknięcie rozrachunków, a wpisu KPiR nie ma.
+
+    `data_zlecenia` to data zlecenia przelewu za fakturę zakupu. Rachunek i status VAT dostawcy ocenia się
+    na ten dzień, więc program nie zgaduje go z daty waluty. `None` zostawia wartość zapisaną wcześniej."""
     if typ not in ("sprzedaz", "zakup"):
         raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
 
@@ -1180,10 +1197,26 @@ def zatwierdz_dopasowanie(
             )
         else:
             znacznik_mpp = None
+        if data_zlecenia is not None:
+            if typ != "zakup":
+                raise BankError(
+                    "Data zlecenia przelewu dotyczy tylko zapłaty za fakturę zakupu.",
+                    kod="bank.data_zlecenia_nie_dotyczy",
+                )
+            if data_zlecenia > date.fromisoformat(pozycja["data_waluty"]):
+                raise BankError(
+                    "Data zlecenia przelewu nie może być późniejsza niż data waluty na wyciągu.",
+                    kod="bank.data_zlecenia_po_walucie",
+                )
         conn.execute(
-            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ? "
-            "WHERE id = ?",
-            (faktura_id, znacznik_mpp, pozycja_id),
+            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ?, "
+            "data_zlecenia = COALESCE(?, data_zlecenia) WHERE id = ?",
+            (
+                faktura_id,
+                znacznik_mpp,
+                None if data_zlecenia is None else data_zlecenia.isoformat(),
+                pozycja_id,
+            ),
         )
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
@@ -1216,6 +1249,7 @@ def zatwierdz_dopasowanie(
                 "faktura_id": faktura_id,
                 "recznie": True,
                 "zaplata_mpp": znacznik_mpp,
+                "data_zlecenia": None if data_zlecenia is None else data_zlecenia.isoformat(),
             },
         )
 
@@ -1256,6 +1290,99 @@ def ustaw_znacznik_mpp(conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp
             dane_przed={"id": pozycja_id, "zaplata_mpp": wiersz["zaplata_mpp"]},
             dane_po={"id": pozycja_id, "zaplata_mpp": znacznik},
         )
+
+
+def ustaw_date_zlecenia(conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date) -> None:
+    """Uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne
+    i wpisy sprzed migracji 0319 zostawiają ją pustą, a zatwierdzenia nie da się powtórzyć. Ocena kosztu bierze
+    rachunek i status VAT dostawcy na tę datę (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT), więc program nie zgaduje jej z daty
+    waluty. Zmienia wyłącznie datę zlecenia: kwoty, MPP i różnica kursowa zostają bez zmian."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, data_waluty, faktura_zakupu_id, data_zlecenia FROM wyciag_pozycja WHERE id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise BankError(f"Nie ma pozycji wyciągu o numerze {pozycja_id}.", kod="bank.pozycja")
+        if wiersz[2] is None:
+            raise BankError(
+                "Pozycja nie jest dopasowana do faktury zakupu. Data zlecenia dotyczy tylko zapłaty za fakturę zakupu.",
+                kod="bank.data_zlecenia_nie_dotyczy",
+            )
+        if data_zlecenia > date.fromisoformat(wiersz[1]):
+            raise BankError(
+                "Data zlecenia przelewu nie może być późniejsza niż data waluty na wyciągu.",
+                kod="bank.data_zlecenia_po_walucie",
+            )
+        conn.execute(
+            "UPDATE wyciag_pozycja SET data_zlecenia = ? WHERE id = ?", (data_zlecenia.isoformat(), pozycja_id)
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="data_zlecenia_ustawiona",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"id": pozycja_id, "data_zlecenia": wiersz[3]},
+            dane_po={"id": pozycja_id, "data_zlecenia": data_zlecenia.isoformat()},
+        )
+
+
+def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZlecenia, ...]:
+    """Czysty ODCZYT: zapłaty dopasowane do faktury zakupu, którym nie wpisano daty zlecenia przelewu, a których
+    ocena od tej daty zależy. Dopasowanie automatyczne i wpisy sprzed migracji 0319 zostawiają ją pustą, a bez niej
+    zapłata nie jest oceniana (rachunek w wykazie, status VAT dostawcy, koszt), więc właściciel musi ją widzieć
+    i uzupełnić (`ustaw_date_zlecenia`). Zwroty, zapłaty MPP i zapłaty, przy których data nie zmienia oceny, na liście
+    nie są (`_data_zlecenia_zmienia_ocene`). Nic nie zapisuje."""
+    wiersze = conn.execute(
+        "SELECT w.id, w.data_waluty, w.kwota, w.opis, w.faktura_zakupu_id, w.zaplata_mpp, "
+        "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy "
+        "FROM wyciag_pozycja w JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id "
+        "WHERE w.data_zlecenia IS NULL ORDER BY w.data_waluty, w.id"
+    ).fetchall()
+    return tuple(
+        ZaplataBezDatyZlecenia(
+            pozycja_id=w[0],
+            data_waluty=date.fromisoformat(w[1]),
+            kwota=_dec(w[2]),
+            opis=w[3] or "",
+            faktura_zakupu_id=w[4],
+        )
+        for w in wiersze
+        if _data_zlecenia_zmienia_ocene(
+            conn,
+            kwota=_dec(w[2]),
+            zaplata_mpp=w[5],
+            faktura_zakupu_id=w[4],
+            data_wystawienia=w[6],
+            art17_dostawa=w[7],
+            kraj_dostawcy=w[8],
+        )
+    )
+
+
+def _data_zlecenia_zmienia_ocene(
+    conn: sqlite3.Connection,
+    *,
+    kwota: Decimal,
+    zaplata_mpp: int | None,
+    faktura_zakupu_id: int,
+    data_wystawienia: str,
+    art17_dostawa: int | None,
+    kraj_dostawcy: str | None,
+) -> bool:
+    """Czy brak daty zlecenia przelewu zmienia ocenę tej zapłaty w `uslugi.kontrahenci.komunikat_kosztu_faktury`.
+    Zwrot (kwota dodatnia) nie jest zapłatą. Zapłata MPP nie jest oceniana wcale (art. 22p ust. 4 pkt 3 PIT).
+    Dostawa rozliczana przez nabywcę nie ma rachunku ani statusu VAT dostawcy do sprawdzenia. Faktura do progu
+    nie daje wyłączenia. Gdy próg się nie da ustalić (brak kursu), zapłata zostaje na liście: program nie wie,
+    że data nie ma znaczenia."""
+    if kwota >= 0 or zaplata_mpp or art17_dostawa or (kraj_dostawcy or "PL") != "PL":
+        return False
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+    except BankError:
+        return True
+    prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.fromisoformat(data_wystawienia))
+    return brutto_pln > prog
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:

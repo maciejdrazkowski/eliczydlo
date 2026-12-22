@@ -3,7 +3,7 @@
 Liczby policzone ręcznie: import usług, VAT 1 000 zł do samochodu. Połowa z art. 86a ust. 1
 to 500 zł. Proporcja z art. 90 za rok wynosi 40 %, więc odliczenie to 1 000 × 0,5 × 0,4 = 200 zł,
 czyli udział 0,2. Bez poprawki udział wychodził 0,5 (500 zł), bo proporcja była ignorowana.
-Proporcję podstawiamy monkeypatchem `proporcja_roku`, bo jej liczenie ma własne testy.
+Obrót i proporcję podstawiamy monkeypatchem `_obroty_roku` i `proporcja_roku`, bo ich liczenie ma własne testy.
 """
 
 from decimal import Decimal
@@ -17,6 +17,10 @@ from eliczydlo.uslugi import korekty_vat, prawo_odliczenia
 
 
 def _proporcja(monkeypatch, wartosc):
+    """Rok poprzedni ze sprzedażą mieszaną i proporcją `wartosc` albo, przy `None`, bez obrotu."""
+    calkowity = Decimal("0") if wartosc is None else Decimal("100000")
+    z_prawem = Decimal("0") if wartosc is None else wartosc * calkowity
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda conn, rok: (z_prawem, calkowity))
     monkeypatch.setattr(
         korekty_vat, "proporcja_roku", lambda conn, rok: SimpleNamespace(proporcja=wartosc)
     )
@@ -25,19 +29,34 @@ def _proporcja(monkeypatch, wartosc):
 def test_pojazd_50_mnozy_polowe_przez_proporcje_art_90(monkeypatch):
     _proporcja(monkeypatch, Decimal("0.4"))
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("czesciowe", Decimal("0.2"))
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == (
+        "czesciowe",
+        Decimal("0.2"),
+        "pojazd_86a",
+    )
 
 
 def test_pojazd_50_bez_proporcji_zostaje_sama_polowa(monkeypatch):
     _proporcja(monkeypatch, None)
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("czesciowe", Decimal("0.5"))
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == (
+        "czesciowe",
+        Decimal("0.5"),
+        "pojazd_86a",
+    )
 
 
 def test_pojazd_50_przy_proporcji_zero_to_brak_odliczenia(monkeypatch):
     _proporcja(monkeypatch, Decimal("0"))
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("brak", None)
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("brak", None, None)
+
+
+def test_proporcja_art90_bez_sprzedazy_zwolnionej_to_pelne_takze_ponizej_progu(monkeypatch):
+    """Rok poprzedni: 20 000 zł obrotu, całość z prawem. Art. 90 się nie stosuje, więc nie ma czego szacować."""
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda conn, rok: (Decimal("20000"), Decimal("20000")))
+
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("pelne", None, None)
 
 
 # Proporcja szacunkowa (art. 90 ust. 8): podatnik bez obrotu roku poprzedniego podaje ją sam.
@@ -48,11 +67,11 @@ def test_pojazd_50_przy_proporcji_zero_to_brak_odliczenia(monkeypatch):
 def test_proporcja_art90_bez_historii_bierze_szacunkowa_od_czlowieka(monkeypatch):
     _proporcja(monkeypatch, None)
 
-    prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(
+    prawo, proporcja, podstawa = prawo_odliczenia.prawo_do_odliczenia(
         None, "proporcja-art90", 2026, proporcja_szacunkowa=Decimal("0.6")
     )
 
-    assert (prawo, proporcja) == ("czesciowe", Decimal("0.6"))
+    assert (prawo, proporcja, podstawa) == ("czesciowe", Decimal("0.6"), "szacunek_ust8")
     assert rv.vat_nieodliczony(Decimal("1000.00"), prawo, proporcja) == Decimal("400.00")
 
 
@@ -75,7 +94,7 @@ def test_proporcja_szacunkowa_przy_znanej_proporcji_odmawia(monkeypatch):
             None, "proporcja-art90", 2026, proporcja_szacunkowa=Decimal("0.6")
         )
 
-    assert blad.value.kod == "rejestr_vat.proporcja_szacunkowa_zbedna"
+    assert blad.value.kod == "korekty.szacunek_zbedny"
     # Liczby: znana proporcja 40 %, szacunek 60 %. Bez poprawki komunikat nazywał szacunek „niepotrzebnym”,
     # a program nie mówił, że przypadku z art. 90 ust. 9 nie obsługuje.
     tekst = str(blad.value)
@@ -118,7 +137,7 @@ def test_proporcja_szacunkowa_poza_zakresem_odmawia(monkeypatch):
             None, "proporcja-art90", 2026, proporcja_szacunkowa=Decimal("1.2")
         )
 
-    assert blad.value.kod == "rejestr_vat.proporcja_szacunkowa_zakres"
+    assert blad.value.kod == "korekty.szacunek_zly"
 
 
 def test_proporcja_szacunkowa_przy_innym_prawie_odmawia(monkeypatch):

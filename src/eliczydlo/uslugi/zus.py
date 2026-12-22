@@ -607,6 +607,7 @@ def _zbuduj_dra(
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
         # przy zbiegu i uldze na start tryb ma je zerowe i te same
         # defaults generatora wystarczają.
+        podstawa_er=tryb.podstawa_er,
         podstawa_spol=tryb.podstawa,
         podstawa_chorobowej_spol=tryb.podstawa_chorobowej,
         emerytalne=tryb.emerytalne,
@@ -685,7 +686,7 @@ def _dra_kedu_zapisz(
                 f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (SHA-256 nie zgadza się z rejestrem "
                 "albo pliku brak), więc korekta nie została porównana z tą deklaracją. Porównaj ją z wydrukiem z ePlatnika przed importem."
             )
-    if korekta and data_zlozonej is not None:
+    if korekta and ostatnia is not None and data_zlozonej is not None:
         porownanie = _zbuduj_dra(
             cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia, data_wypelnienia=data_zlozonej
         )
@@ -1090,7 +1091,7 @@ def _platnik_jdg(
         pesel=platnik.pesel,
         kod=tryb.kod_tytulu,
         wymiar=None,
-        podstawa_er=tryb.podstawa,
+        podstawa_er=tryb.podstawa_er,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
         emerytalne_ub=tryb.emerytalne,
@@ -1370,7 +1371,9 @@ def _nieobecnosci_zus_rsa(
                 f"Za {miesiac} jest wyrównanie do 100 % (art. 31 ust. 4) umowy nr {umowa_id} w kwocie {kwota} zł. "
                 "Program nie zbuduje wiersza RSA dla tego wyrównania: źródła podają kod 315 (rozporządzenie o wzorach "
                 "zgłoszeń, DU/2026/518, załącznik nr 24, pkt 3 „Rodzaj świadczenia i przerwy”), a okresu i liczby dni "
-                "wyrównania nie podają. Plik DRA nie powstaje.",
+                f"wyrównania nie podają. Plik DRA za miesiąc wypłaty listy za {miesiac} nie powstaje. Złóż DRA za ten "
+                "miesiąc w ePłatniku z kwotami z listy płac albo, gdy lista nie ma jeszcze pozycji tej umowy, cofnij "
+                "wniosek (`place zasilek-zus wniosek-wyrownania-usun`, numer z `place nieobecnosci`).",
                 kod="zus.wyrownanie_rsa",
             )
     wynik: list[kedu_platnika.NieobecnoscRsa] = []

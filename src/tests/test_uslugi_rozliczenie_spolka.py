@@ -1248,6 +1248,27 @@ def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna_cit)
     assert any("Zaliczka CIT" in zdanie for zdanie in wyliczenia.nie_dotyczy)
 
 
+def test_ryczalt_spolki_w_sierpniu_mowi_o_ryczalcie_a_nie_o_kwartale(spolka_kwartalna_cit) -> None:
+    """Spółka na ryczałcie od dochodów spółek (art. 28f i nast. ustawy o CIT) nie płaci zaliczek z art. 25,
+    więc zdanie „na zaliczkach kwartalnych płaci je za marzec, czerwiec…” byłoby nieprawdą także w sierpniu.
+    Zamiast niego stoi zdanie o ryczałcie z art. 28r ust. 1 (roczna deklaracja). Ten sam miesiąc na kwartalnej
+    spółce z zaliczkami zostaje przy zdaniu o kwartale.
+
+    Ryczałt przez UPDATE kartoteki, jak w teście ulgi na złe długi: ten test pilnuje tylko treści zdań.
+    MUTACJA-DOWOD: powrót do bezwarunkowego `ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA` daje zdanie o kwartale i test jest czerwony."""
+    conn = spolka_kwartalna_cit.conn
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(spolka_kwartalna_cit.cfg, conn, "2026-08")
+    assert any("na zaliczkach kwartalnych" in zdanie for zdanie in wyliczenia.nie_dotyczy)
+
+    conn.execute("UPDATE profil_cit SET status_podatnika = 'ryczalt' WHERE obowiazuje_do IS NULL")
+    conn.commit()
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(spolka_kwartalna_cit.cfg, conn, "2026-08")
+    zdania = [z for z in wyliczenia.nie_dotyczy if z.startswith("Zaliczka CIT")]
+    assert zdania == [uslugi_rozliczenie.ZDANIE_CIT_RYCZALT]
+    assert "art. 28r ust. 1" in zdania[0]
+    assert "kwartalnych" not in zdania[0]
+
+
 def test_utrata_zwolnienia_z_vat_nie_jest_vat_nie_dotyczy(spolka, monkeypatch) -> None:
     """Profil VAT mówi „zwolniony”, ale zwolnienie straciło moc w sierpniu (art. 113 ust. 5 ustawy o VAT).
     VAT jest wtedy należny i deklaracją jest JPK_V7M, więc ani zdanie informacyjne Płatności, ani wiersz

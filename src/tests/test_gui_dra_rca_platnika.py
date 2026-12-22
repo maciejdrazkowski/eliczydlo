@@ -33,6 +33,7 @@ from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
+    _platnik_21_osob_z_dwunastoma_listami,
     _umowa,
     _wlasciciel_jdg,
     przygotuj_mzp_styczen_2027,
@@ -48,7 +49,7 @@ WIERSZ_CZ2 = (
 )
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: bool = False):
+def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: bool = False, platnik_21: bool = False):
     cfg = _cfg(tmp_path)
     # Dane osoby fizycznej z `[podatnik]` (DRA bierze je z configu), data zgodna z PESEL-em.
     cfg.dane_surowe["podatnik"].update(imie="Jan", nazwisko="Testowy", data_urodzenia=date(1975, 3, 15))
@@ -63,6 +64,9 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: 
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     if mzp:
         przygotuj_mzp_styczen_2027(cfg, conn, kontekst)
+    elif platnik_21:
+        # Ponad 20 ubezpieczonych: płatnik wypłaca zasiłki, więc wniosek o wyrównanie ma gdzie wejść.
+        _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
     else:
         _wlasciciel_jdg(conn)
         if z_osobami:
@@ -348,6 +352,70 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     finally:
         conn.close()
     assert liczba == 0
+
+
+def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Okno składa wniosek o wyrównanie bez wpisu 311 tą samą usługą co CLI i strona. Komunikat mówi, że DRA za wypłatę
+    # nie powstanie. Wniosek jest w nieobecnościach DRA za 2027-01 z kwotą 266,06 (4314,50 × 10 × 0,185 / 30).
+    # 311 dopisany po wniosku w tym samym pierwszym roku odmawia z drogą, a „Cofnij” zdejmuje wyrównanie z zasiłku.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan, platnik_21=True)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._pole_okres.setText("2027-01")
+    # Pierwsza umowa z `_platnik_21_osob_z_dwunastoma_listami` to ta, która ma wynagrodzenie w 12 miesiącach przed listopadem.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        pierwsza_umowa = conn.execute("SELECT MIN(id) FROM umowa_placowa").fetchone()[0]
+    finally:
+        conn.close()
+    panel._zasilek_umowa.setCurrentIndex(panel._zasilek_umowa.findData(pierwsza_umowa))
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("311"))
+    panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("art_30a"))
+    panel._zasilek_od.setText("2026-11-01")
+    panel._zasilek_do.setText("2026-11-10")
+    panel._zasilek_porod.setText("2025-11-20")
+    panel._zasilek_wniosek30a.setText("2025-11-25")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
+    assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
+
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._wniosek_porod.setText("2025-11-20")
+    panel._przycisk_wniosku.click()
+    qtbot.waitUntil(lambda: panel._wynik_wniosku.text() != "", timeout=10000)
+    assert "Złożono wniosek o wyrównanie do 100 % nr 1 na listę za 2026-12." in panel._wynik_wniosku.text()
+    assert "Pliku DRA za miesiąc wypłaty tej listy program nie zbuduje" in panel._wynik_wniosku.text()
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
+    assert "wniosek nr 1" in panel._tabela_nieobecnosci.item(0, 3).text()
+    assert "266,06 zł" in panel._tabela_nieobecnosci.item(0, 3).text()
+
+    # 311 za 15–16.11.2026, dopisany po wniosku: odmowa z drogą, wiersza nie ma.
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-15")
+    panel._zasilek_do.setText("2026-11-16")
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert "cofnij wniosek nr 1" in panel._wynik_zasilku.text()
+
+    panel._tabela_nieobecnosci.selectRow(0)
+    assert panel._przycisk_usun_nieobecnosc.isEnabled()
+    panel._przycisk_usun_nieobecnosc.click()
+    qtbot.waitUntil(lambda: panel._wynik_nieobecnosci.text() != "", timeout=10000)
+    assert panel._wynik_nieobecnosci.text().startswith("Cofnięto wniosek: ")
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wnioski = conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0]
+        zasilki = conn.execute(
+            "SELECT COUNT(*), MAX(wyrownanie_macierzynskiego) FROM nieobecnosc_zus_rsa WHERE okres_od = '2026-11-01'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wnioski == 0
+    assert zasilki == (1, None)
 
 
 def test_zasilek_319_pola_art_31_w_oknie_przez_usluge(qtbot, tmp_path, pomost_zadan, zamknij_watek):

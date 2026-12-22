@@ -43,6 +43,8 @@ _ZLOTY = Decimal("1")
 
 #: Kod odmowy, gdy P_39 nie jest znane (brak deklaracji za poprzedni okres i brak wpisu). Usługi łapią tylko ten kod.
 KOD_BRAK_NADWYZKI_OTWARCIA = "jpk.brak_nadwyzki_otwarcia"
+#: Kod odmowy, gdy obniżenie zobowiązania (art. 108d) liczy się z innego P_51 niż bieżący. Zestawienia pokazują wtedy VAT jako nieznany.
+KOD_OBNIZENIE_NIEAKTUALNE = "jpk.obnizenie_nieaktualne"
 
 #: Znacznik dowodu bez numeru KSeF w ewidencji: wybór `NrKSeF|OFF|BFK|DI` w schemacie JPK_V7M i V7K.
 ZnacznikDowodu = Literal["OFF", "BFK", "DI"]
@@ -838,7 +840,24 @@ def zbierz(
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
     usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
+    # Połączenie jest wołającego (często czyta krotkami), więc `row_factory` wraca do jego wartości.
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
+    try:
+        return _zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin, cfg=cfg, z_nadwyzka=z_nadwyzka)
+    finally:
+        conn.row_factory = poprzednie
+
+
+def _zbierz(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    korekty: KorektyZakupu,
+    zwrot_termin: str | None,
+    cfg: Konfiguracja | None,
+    z_nadwyzka: bool,
+) -> DaneOkresuJPK:
     # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
     # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
@@ -1418,7 +1437,7 @@ def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal
         raise NieprawidloweDaneError(
             f"Obniżenie za {okres} liczy się z Z = {zobowiazanie[0]} zł, a P_51 wynosi {p_51} zł: wpis jest do "
             "przeliczenia. Usuń go poleceniem obnizenie-usun i wpisz ponownie z bieżącą kwotą.",
-            kod="jpk.obnizenie_nieaktualne",
+            kod=KOD_OBNIZENIE_NIEAKTUALNE,
         )
     return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)
 

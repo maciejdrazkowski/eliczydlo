@@ -93,7 +93,7 @@ def zapisz_wnt(
     with operacja(conn, kontekst):
         dostawa = _data("Data dostawy", data_dostawy)
         wystawienie = _data("Data wystawienia", data_wystawienia)
-        prawo, proporcja = prawo_do_odliczenia(
+        prawo, proporcja, _podstawa = prawo_do_odliczenia(
             conn,
             odliczenie,
             obowiazek_wdt(dostawa, wystawienie).year,
@@ -134,7 +134,7 @@ def zapisz_import(
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
-        prawo, proporcja = prawo_do_odliczenia(
+        prawo, proporcja, _podstawa = prawo_do_odliczenia(
             conn,
             odliczenie,
             dopuszczenie.year,
@@ -165,7 +165,7 @@ def ustaw_odliczenie(
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        prawo, proporcja = prawo_do_odliczenia(
+        prawo, proporcja, _podstawa = prawo_do_odliczenia(
             conn,
             odliczenie,
             rv_nabycie.rok_obowiazku(conn, nabycie_id),

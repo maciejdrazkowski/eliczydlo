@@ -72,39 +72,6 @@
   {% endcall %}
 </section>
 
-<section aria-labelledby="naglowek-postepowania">
-  <div class="karta-naglowek"><h2 id="naglowek-postepowania">Kontrole i postępowania podatkowe</h2></div>
-  <p class="przytlumiony">Kontrolę albo postępowanie wpisuje człowiek, bo program nie zna kontroli urzędu. Za okres objęty wpisem, dopóki trwa, program nie składa korekty deklaracji (art. 81b § 1 pkt 1 Ordynacji podatkowej). Korekta złożona w tym czasie nie wywołuje skutków (§ 2). Dla postępowania z art. 119g korektę przyjmuje się przez {{ korekta_119g_dni }} dni od doręczenia zawiadomienia z art. 200 § 3 (§ 1a). Brak wpisów nic nie blokuje.</p>
-  {% if not postepowania %}{{ komunikat("info", "Brak wpisanych kontroli i postępowań.") }}{% endif %}
-  {% if postepowania %}{{ tabela(kolumny_postepowan, postepowania, "Brak wpisów.") }}{% endif %}
-  {% call formularz("/profile-podatkowe/postepowanie", "wynik-postepowanie", token_postepowanie, "Dodaj kontrolę albo postępowanie") %}
-    {{ wybor("rodzaj", "Rodzaj", rodzaje_postepowan, pusta="wybierz", radio_do=0) }}
-    {{ pole("organ", "Organ prowadzący (np. nazwa urzędu)") }}
-    {{ wybor("podatek", "Podatek", podatki_postepowan, pusta="wybierz", radio_do=0) }}
-    {{ pole("okres_od", "Okres od (RRRR-MM)") }}
-    {{ pole("okres_do", "Okres do (RRRR-MM)") }}
-    {{ pole("data_wszczecia", "Data wszczęcia", "", typ="date") }}
-  {% endcall %}
-  {% if opcje_postepowan %}
-  {% call formularz("/profile-podatkowe/postepowanie/zakoncz", "wynik-zakoncz-postepowanie", token_zakoncz_postepowanie, "Zakończ wpis") %}
-    {{ wybor("wpis_id", "Wpis", opcje_postepowan, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("data_zakonczenia", "Data zakończenia", "", typ="date") }}
-    {{ wybor("decyzja", "Czy postępowanie zakończyła decyzja określająca zobowiązanie", decyzje_postepowan, pusta="wybierz", radio_do=0) }}
-  {% endcall %}
-  {% endif %}
-  {% if opcje_zakonczonych %}
-  {% call formularz("/profile-podatkowe/postepowanie/anuluj-zakonczenie", "wynik-anuluj-zakonczenie", token_anuluj_zakonczenie, "Anuluj zakończenie wpisu") %}
-    {{ wybor("wpis_id", "Zakończony wpis (zakończenie się cofnie, wpis znowu trwa)", opcje_zakonczonych, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("powod", "Dlaczego zakończenie było błędne (zapisze się w dzienniku)") }}
-  {% endcall %}
-  {% endif %}
-  {% if opcje_doreczenia %}
-  {% call formularz("/profile-podatkowe/postepowanie/doreczenie", "wynik-doreczenie-postepowania", token_doreczenie_postepowania, "Wpisz doręczenie zawiadomienia") %}
-    {{ wybor("wpis_id", "Wpis z art. 119g bez daty doręczenia", opcje_doreczenia, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("data_doreczenia", "Data doręczenia zawiadomienia z art. 200 § 3, RRRR-MM-DD", "", typ="date") }}
-  {% endcall %}
-  {% endif %}
-</section>
 
 {% if profile_do_historii %}
 <section aria-labelledby="naglowek-historia">

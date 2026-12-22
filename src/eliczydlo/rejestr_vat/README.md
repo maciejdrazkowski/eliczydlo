@@ -105,6 +105,10 @@ wołający:
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`), tylko gdy obrotu roku
+  poprzedniego nie ma albo jest poniżej 30 000 zł. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
+  dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
+  tylko pole źródła: kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
   `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
   pojazdu.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
@@ -205,9 +209,10 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
   daje 0,2, proporcja 0 % daje brak. Gdy proporcji nie ma (obrót zerowy albo poniżej 30 000 zł),
   zostaje sama połowa, 0,5. Proporcji szacunkowej `pojazd-50` nie przyjmuje: `--proporcja-szacunkowa`
   działa tylko z `proporcja-art90`.
-- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł, proporcję szacunkową (art. 90 ust. 8) podaje
-  podatnik w `--proporcja-szacunkowa`, np. 0,6; bez niej program odmawia. Gdy program zna
+- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy w tym
+  roku nie było sprzedaży zwolnionej, to 100 %, także przy obrocie poniżej 30 000 zł. Gdy
+  obrotu nie ma albo jest mieszany i poniżej 30 000 zł, proporcję szacunkową (art. 90 ust. 8)
+  podaje podatnik w `--proporcja-szacunkowa`, np. 0,6; bez niej program odmawia. Gdy program zna
   proporcję, szacunkowa jest odmową: art. 90 ust. 9 (obrót niereprezentatywny) program nie
   obsługuje. Profil podatkowy nie przechowuje proporcji, więc jedyne źródło to ten obrót.
 - Sprzedaż roku poprzedniego z „np I” obok zwolnionej: program nie zna proporcji i odmawia
@@ -334,7 +339,15 @@ SprzedazWiersz z `TypDokumentu` WEW, `BFK` i `NrKontrahenta` BRAK.
   ust. 2, gdy: w ewidencji, łącznie w roku tej osoby do 100 zł bez podatku
   (art. 7 ust. 4 pkt 1); albo poza ewidencją, jednostkowa cena nabycia do 20 zł
   (art. 7 ust. 4 pkt 2). Progi są w `podatki/rejestr_regul.py`. Wymaga prawa do
-  odliczenia i liczby sztuk.
+  odliczenia i liczby sztuk. Do sumy roku tej osoby liczą się nieanulowane prezenty
+  w ewidencji i przekazania z prawem do odliczenia. Gdy suma z bieżącym przekracza
+  100 zł, a są wcześniejsze prezenty zapisane bez VAT z powodu tego limitu, odmowa
+  wskazuje tylko je wraz z datami zdarzeń: trzeba je anulować, wpisać ponownie jako
+  przekazanie z prawem do odliczenia z tą samą datą zdarzenia (art. 19a ust. 1), a ten
+  prezent też jako przekazanie. Gdy takich nie ma, prezent wchodzi z VAT. Odmowę
+  wywołuje też przekazanie z prawem do odliczenia, gdy suma przekracza 100 zł, a są
+  zwolnione prezenty tej osoby; bez nich przekazanie dostaje VAT. Gdy JPK za ten
+  okres jest już złożony, trzeba złożyć jego korektę.
 - `uzycie`: użycie towaru z przedsiębiorstwa na cele inne niż działalność (art. 8
   ust. 2 pkt 1). Podstawa to koszt świadczenia (art. 29a ust. 5). Wymaga prawa do
   odliczenia.

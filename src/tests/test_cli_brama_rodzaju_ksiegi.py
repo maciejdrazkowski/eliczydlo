@@ -263,6 +263,12 @@ def test_jdg_dostaje_odmowe_na_torze_ksiag(
         ("podatki", "wplata", "lista"),
         # Almanach przepisów — nie mówi nic o TYM podmiocie.
         ("podatki", "reguly"),
+        # Decyzje organu o ratach (VAT i ZUS DRA) i zakupy sprzed utraty zwolnienia: skrzynka i ekran
+        # VAT i JPK wołają dla spółki te same usługi, które nie mają bramy KPiR.
+        ("podatki", "decyzja", "lista"),
+        ("podatki", "zwiazek-zakupu", "lista"),
+        # Status VAT na dzień jest wspólny dla obu form; reszta `profil` zostaje pod bramą (`_POLECENIA_KPIR`).
+        ("podatki", "profil", "status"),
         # Kod QR zobowiązań kroku 6 dla obu form: ekran Płatności pokazuje spółce
         # CIT i składki DRA, więc bramka KPiR nie może jej odmawiać całej komendy.
         ("podatki", "qr-przelew", "--okres", "2027-01", "--rodzaj", "skladki_zus_platnika"),
@@ -301,6 +307,30 @@ def test_sama_grupa_bez_podpolecenia_wypisuje_pomoc(
     kończy zerem. Bramka zwracająca tu odmowę zamieniłaby pomoc w błąd."""
     assert main(["--config", str(spolka.plik_config), "kpir"]) == 0
     assert "usage: eliczydlo" in capsys.readouterr().out
+
+
+def test_decyzja_vat_na_spolce_zapisuje_raty_z_dokumentu(
+    spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decyzja o ratach VAT na spółce: raty 1000,00 + 2000,00 zł dają kwotę decyzji 3000,00 zł.
+
+    Przed zdjęciem bramki ta sama komenda kończyła się odmową KPiR (PIT), a skrzynka przyjmowała
+    ten wpis. Asercje idą po wydruku decyzji z usługi, nie po samym kodzie wyjścia."""
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "podatki", "decyzja", "dodaj", "--zobowiazanie", "vat", "--okres", "2027-06",
+        "--rodzaj", "podatek", "--data-decyzji", "2027-07-10", "--kwota", "3000.00",
+        "--rata", "2027-09-20:1000.00", "--rata", "2027-10-20:2000.00",
+    ])
+    assert kod == 0
+    assert "Zapisano decyzję nr 1: 2 rat." in capsys.readouterr().out
+
+    assert main(["--config", str(spolka.plik_config), "podatki", "decyzja", "lista"]) == 0
+    wydruk = capsys.readouterr().out
+    assert "kwota 3000" in wydruk
+    assert "rata 1: termin 2027-09-20" in wydruk
+    assert "rata 2: termin 2027-10-20" in wydruk
+    assert "Traceback" not in wydruk
 
 
 # ---------------------------------------------------------------------

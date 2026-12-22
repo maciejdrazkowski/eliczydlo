@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     # Import tylko dla adnotacji. W czasie działania `bank.dopasowanie`
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
-    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
     from eliczydlo.bank.model import WyciagBankowy
 
 
@@ -239,6 +239,14 @@ def nierozliczone_pozycje(conn: sqlite3.Connection, okres: str) -> tuple["Pozycj
     return bank_dopasowanie.pozycje_nierozliczone(conn, okres=okres)
 
 
+def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple["ZaplataBezDatyZlecenia", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank bez-daty-zlecenia`: zapłaty za faktury zakupu bez daty zlecenia
+    przelewu. Nic nie zapisuje, więc nie przyjmuje `Kontekst`. Datę ustawia `ustaw_date_zlecenia`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    return bank_dopasowanie.zaplaty_bez_daty_zlecenia(conn)
+
+
 def dopasuj_i_eksportuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> WynikDopasowania:
@@ -274,6 +282,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
+    data_zlecenia: date | None = None,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -298,6 +307,7 @@ def zatwierdz_dopasowanie(
             kurs_platnosci=kurs_platnosci,
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
+            data_zlecenia=data_zlecenia,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
         uwagi = (
@@ -315,6 +325,19 @@ def zatwierdz_dopasowanie(
         for rok in sorted(lata):
             eksport += eksportuj_po_zmianie(cfg, conn, rok)
         return WynikRozstrzygniecia(eksport=eksport, uwagi=uwagi)
+
+
+def ustaw_date_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu, np. wpisanej
+    automatem bez tej daty. Ta sama funkcja w CLI (`bank zlecenie`), oknie i na stronie. Zmienia `wyciag_pozycja`,
+    więc jak każda mutacja tej tabeli kończy się regeneracją `wyciagi-{rok}.csv`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -960,7 +983,7 @@ def zatwierdz_propozycje(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _pozycja_do_decyzji(conn, pozycja_id)
-            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn), conn=conn)
             if propozycja is None:
                 raise BankError(
                     f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu: "
@@ -1122,7 +1145,7 @@ def odrzuc_propozycje(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _pozycja_do_decyzji(conn, pozycja_id)
-            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn)) is None:
+            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn), conn=conn) is None:
                 raise BankError(
                     f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu do odrzucenia.",
                     kod="bank.brak_propozycji",

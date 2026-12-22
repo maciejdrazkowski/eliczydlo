@@ -503,7 +503,9 @@ class EkranListaPlac(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
-        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._pokaz
+        )
         self._listy: tuple[ListaPlac, ...] = ()
         # Tekst stanu księgowania każdej listy z usługi (`listy_ze_stanem_ksiegowania`), po id listy.
         self._stany: dict[int, str] = {}

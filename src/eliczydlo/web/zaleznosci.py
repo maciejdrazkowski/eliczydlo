@@ -152,6 +152,7 @@ async def straz_csrf(request: Request) -> None:
             and sesje.csrf_logowania_poprawny(ustawienia(request).klucz_sesji, podany)
         )
     else:
-        poprawny = sesje.zgodne(podany, sesja_zalogowana(request).csrf)
+        sesja = sesja_zalogowana(request)
+        poprawny = sesje.csrf_formularza_zgodny(podany, sesja.csrf, sesja.entity_id)
     if not poprawny:
         raise HTTPException(status_code=403, detail="Zły token CSRF.")
