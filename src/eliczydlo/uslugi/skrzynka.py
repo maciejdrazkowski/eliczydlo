@@ -5851,7 +5851,7 @@ def _pozycje_polityki_rowna_podatkowej(
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Polityka zapisana z amortyzacją bilansową równą podatkowej, która
     obowiązuje dziś albo później. Taki wiersz powstał przed zakazem z
-    migracji 0170 i zostaje w bazie, ale społka nie może dalej działać na tej
+    migracji 0170 i zostaje w bazie, ale spółka nie może dalej działać na tej
     polityce. Zmiana wchodzi od pierwszego dnia roku obrotowego, więc pozycja
     czeka na decyzję człowieka, a nie na termin."""
     wiersze = conn.execute(
