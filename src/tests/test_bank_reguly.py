@@ -565,6 +565,30 @@ def test_zatwierdzenie_kwartalnego_vat_bez_okresu_w_tytule_odmawia(cfg, conn):
     assert wplaty.lista(conn) == []
 
 
+def test_pozycja_rozdzielona_na_faktury_zakupu_nie_jest_bez_faktury(conn):
+    """Przelew -1845,00 zł rozdzielony na dwie faktury zakupu (1230,00 i 615,00 zł) nie jest pozycją bez faktury:
+    reguły nie proponują dla niej wpisu, bo przyjęcie propozycji kończyłoby się odmową rozdziału. Opłata bankowa
+    z tego samego rachunku dalej jest pozycją bez faktury. Dane fikcyjne: netto i VAT drugiej faktury 500,00 + 115,00 zł."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+    faktura_1 = _dodaj_fakture_zakupu(conn, nr_ksef="KSEF-REG-1", netto="1000.00", vat="230.00")
+    faktura_2 = _dodaj_fakture_zakupu(conn, nr_ksef="KSEF-REG-2", netto="500.00", vat="115.00")
+    rozdzielona = _dodaj_pozycje(conn, kwota=Decimal("-1845.00"), opis="Przelew za dwie faktury")
+    oplata = _dodaj_pozycje(
+        conn, kwota=Decimal("-15.00"), opis="Oplata za prowadzenie rachunku", data_waluty="2026-09-06"
+    )
+    conn.executemany(
+        "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) VALUES (?, ?, ?)",
+        [(rozdzielona, faktura_1, 123000), (rozdzielona, faktura_2, 61500)],
+    )
+    conn.commit()
+
+    ids = [int(w["id"]) for w in bank_reguly._pozycje_bez_faktury(conn, okres=None)]
+
+    assert oplata in ids
+    assert rozdzielona not in ids
+
+
 def test_zatwierdzenie_bez_okresu_w_tytule_odmawia_a_okres_w_pozycji_dziala(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL", rachunek=MIKRO)
     with pytest.raises(BankError, match="Okres wpłaty"):

@@ -634,8 +634,8 @@ def powod_braku_pln(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
 def _pozycje_bez_faktury(
     conn: sqlite3.Connection, *, okres: str | None
 ) -> list[sqlite3.Row]:
-    """Pozycje, o które pyta rozpoznanie: bez dopasowanej faktury, bez
-    decyzji o propozycji, z ruchem pieniędzy. Pozycja z zapisanym
+    """Pozycje, o które pyta rozpoznanie: bez dopasowanej faktury (ani przydziału sprzedaży, ani rozdziału na
+    faktury zakupu), bez decyzji o propozycji, z ruchem pieniędzy. Pozycja z zapisanym
     „brak dopasowania" (migracja 0031) NALEŻY do tej listy — właściciel
     już stwierdził, że faktury nie ma, więc propozycja wpisu jest tym,
     czego jej jeszcze brak."""
@@ -647,6 +647,7 @@ def _pozycje_bez_faktury(
           AND faktura_zakupu_id IS NULL
           AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)
           AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)
+          AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup)
     """
     parametry: list[str] = []
     if okres is not None:
