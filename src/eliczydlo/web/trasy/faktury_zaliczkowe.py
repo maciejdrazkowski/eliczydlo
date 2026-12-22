@@ -172,8 +172,10 @@ def wystaw(
             }
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
-            parametry["zaliczki"] = zaliczki
-            parametry["termin"] = termin
+            # Puste pole opcjonalne nie trafia do zadania: kolejka odrzuca pusty napis w polu `str?`.
+            # Brak zaliczek odmawia adapter, a brak terminu znaczy „bez terminu” (tor KPiR go nie zna).
+            pola_rozliczenia = {"zaliczki": zaliczki, "termin": termin}
+            parametry.update({nazwa: wartosc for nazwa, wartosc in pola_rozliczenia.items() if wartosc.strip()})
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

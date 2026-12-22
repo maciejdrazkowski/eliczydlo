@@ -143,6 +143,30 @@ def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
     assert json.loads(zadania[0][0])["pola"]["tryb_vat"] == ""
 
 
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, ustawienia, forma_prawna):
+    """ROZ z pustym polem terminu (opcjonalnym poza spółką) zleca zadanie, a nie odmawia napisem
+    „ma mieć typ str, a ma ''”. Pusty termin nie trafia do zadania, więc adapter czyta go jako brak."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji,
+        rodzaj="ROZ",
+        potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
+        zaliczki="ZAL/2026/1",
+        termin="",
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
+    parametry = json.loads(zadania[0][2])
+    assert parametry["rodzaj"] == "ROZ" and parametry["zaliczki"] == "ZAL/2026/1"
+    assert "termin" not in parametry
+
+
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
     """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
     wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
