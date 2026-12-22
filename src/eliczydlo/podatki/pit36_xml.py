@@ -622,6 +622,7 @@ def buduj_xml(
     *,
     rok: int,
     katalog_xsd: Path,
+    cel_zlozenia: int = 1,
 ) -> bytes:
     """XML zeznania PIT-36(32) z PIT/B, PIT/D i (gdy są ulgi) PIT/O, zwalidowany XSD
     PRZED zwróceniem. Deterministyczny: stała kolejność elementów, brak daty wytworzenia."""
@@ -653,7 +654,9 @@ def buduj_xml(
         wersjaSchemy="3-1E",
     )
     el(naglowek, "WariantFormularza", "32")
-    el(naglowek, "CelZlozenia", "1", poz="P_10")
+    if cel_zlozenia not in (1, 2):
+        raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36")
+    el(naglowek, "CelZlozenia", str(cel_zlozenia), poz="P_10")
     el(naglowek, "Rok", str(rok))
     el(naglowek, "KodUrzedu", podatnik.kod_urzedu)
 

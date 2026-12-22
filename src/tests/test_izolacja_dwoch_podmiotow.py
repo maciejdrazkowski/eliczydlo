@@ -190,7 +190,7 @@ def _wlacz_cel_w_chmurze(plik_config: Path) -> None:
 
 def _rclone_atrapa(zebrane: list[list[str]]):
     """Atrapa `subprocess.run` dla rclone: `listremotes` zna remote crypt,
-    `copy` i `check` zawsze się udają. Zbiera argumenty, bo to ONE są tu
+    `copy` i `cryptcheck` zawsze się udają. Zbiera argumenty, bo to ONE są tu
     dowodem — ścieżka zdalna nie wraca żadnym innym kanałem."""
 
     def uruchom(argumenty, **kwargs):  # noqa: ANN001, ANN003 — atrapa subprocess.run
@@ -411,7 +411,7 @@ def test_c_wysylka_do_celow_dwoch_podmiotow_nie_nadpisuje_sie_w_chmurze(
     dwa POLECENIA nie nadpisują sobie kopii, a polecenie składa zrzut i
     wysyłkę w jedno.
 
-    Sprawdzane są też ścieżki `rclone check`, nie tylko `copy` — przy
+    Sprawdzane są też ścieżki `rclone cryptcheck`, nie tylko `copy` — przy
     wspólnym katalogu drugi podmiot zbierałby niezgodności, których nie
     spowodował."""
     dwa = dwa_podmioty_jdg_i_spolka
@@ -432,12 +432,12 @@ def test_c_wysylka_do_celow_dwoch_podmiotow_nie_nadpisuje_sie_w_chmurze(
     assert _cli(dwa.jdg.plik_config, "backup", "zrzut", "--wyslij") == 0
     assert _cli(dwa.spolka.plik_config, "backup", "zrzut", "--wyslij") == 0
 
-    # Pozycje argumentów liczone bez flag (`check --one-way <lok> <zdalny>`),
+    # Pozycje argumentów liczone bez flag (`cryptcheck --one-way <lok> <zdalny>`),
     # inaczej flaga przesuwa cel i test porównuje ścieżkę lokalną.
     pozycyjne = [
         [x for x in a if not x.startswith("--")]
         for a in wywolania
-        if a[1] in ("copy", "check")
+        if a[1] in ("copy", "cryptcheck")
     ]
     zdalne = [p[3] for p in pozycyjne]
     katalogi_jdg = {s for s in zdalne if f"/{NIP_JDG}/" in s + "/"}

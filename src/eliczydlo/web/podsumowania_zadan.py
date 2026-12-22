@@ -96,6 +96,7 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie += [f"KWARANTANNA {numer}" for numer in kwarantanna]
     linie += [f"KONFLIKT {opis}" for opis in konflikty]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
+    linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
     return linie
 
 
@@ -156,6 +157,8 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
         linie.append(f"ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik['odmowa_kpir']}")
     if wynik.get("nie_dokonczono"):
         linie.append(f"NIE DOKOŃCZONO po wysyłce do KSeF: {wynik['nie_dokonczono']}")
+    if w.get("ostrzezenie_pliku_upo"):
+        linie.append(f"OSTRZEŻENIE (plik UPO, wystawienie zostaje): {w['ostrzezenie_pliku_upo']}")
     if wynik.get("ostrzezenie_zapisu"):
         linie.append(f"OSTRZEŻENIE (termin zapisu KPiR): {wynik['ostrzezenie_zapisu']}")
     if wynik.get("kpir_wpis_id") is not None:

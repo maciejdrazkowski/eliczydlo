@@ -300,6 +300,20 @@ def test_nieudane_sprawdzenie_te_zostawia_wiersz(cfg, conn, kontekst, monkeypatc
     assert "503 Service Unavailable" in wiersze[0]["dane_po"]
 
 
+def test_okno_zdalne_porownuje_wlasna_wersje_nie_wersje_serwera(cfg, conn, kontekst, monkeypatch):
+    """Okno w trybie zdalnym zleca sprawdzenie serwerowi, ale porownuje SWOJĄ wersję (0.1.0).
+    Wydanie v0.2.0 jest dla okna nowe (0.2.0 > 0.1.0), a dla serwera na procesie 0.2.0 byłoby
+    aktualne. Bez argumentu `lokalna` porównanie idzie z wersją procesu: jest_nowa=False."""
+    _bez_sieci(monkeypatch, _transport(httpx.Response(200, json=_wydanie("v0.2.0"))))
+
+    wynik = uslugi_aktualizacje.sprawdz_i_odnotuj(cfg, conn, kontekst=kontekst, lokalna="0.1.0")
+
+    assert wynik.lokalna == "0.1.0"
+    assert wynik.jest_nowa is True
+    wiersze = _wpisy(conn, "aktualizacja_sprawdz")
+    assert '"lokalna": "0.1.0"' in wiersze[0]["dane_po"]
+
+
 # --- flaga configu ------------------------------------------------------------
 
 
