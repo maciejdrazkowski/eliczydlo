@@ -83,6 +83,7 @@ def _ksieguj(
     *,
     odliczenie: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek: bool = False,
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
@@ -94,6 +95,7 @@ def _ksieguj(
         kolumna_kosztu="13",
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek,
     )
 
@@ -133,7 +135,14 @@ def _srodek_w_rejestrze(conn: sqlite3.Connection, faktura_id: int) -> int:
 )
 def test_kol13_zawiera_vat_nieodliczony_dla_kazdego_odliczenia(conn, cfg, odliczenie, proporcja, kol13):
     f = _faktura(conn, nr="K1", netto="1000.00", vat="230.00")
-    _ksieguj(conn, cfg, f, odliczenie=odliczenie, proporcja=proporcja)
+    _ksieguj(
+        conn,
+        cfg,
+        f,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        podstawa_czesciowego="pojazd_86a" if odliczenie == "czesciowe" else None,
+    )
     assert _kol13(conn, f) == Decimal(kol13)
 
 
@@ -146,7 +155,7 @@ def test_zwykly_zakup_brak_wchodzi_do_kpir_bez_informacji(conn, cfg):
 
 def test_art_86a_polowa_vat_w_koszcie_polowa_w_odliczeniu(conn, cfg):
     f = _faktura(conn, nr="K2", netto="1000.00", vat="230.00")
-    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA)
+    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")
     assert _rejestr(conn, f) == (None, None, Decimal("1000.00"), Decimal("115.00"))
     assert _kol13(conn, f) == Decimal("1115.00")
 
@@ -154,7 +163,7 @@ def test_art_86a_polowa_vat_w_koszcie_polowa_w_odliczeniu(conn, cfg):
 def test_koszt_plus_odliczenie_daje_caly_vat_z_grosza_zaokraglonego(conn, cfg):
     # 0,03 zł × 0,5 = 0,015 → 0,02 (ROUND_HALF_UP): do odliczenia 0,02, w koszcie 0,01.
     f = _faktura(conn, nr="K3", netto="1000.00", vat="0.03")
-    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA)
+    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")
     k_42, k_43 = _rejestr(conn, f)[2:]
     assert k_43 == Decimal("0.02")
     assert _kol13(conn, f) - Decimal("1000.00") == Decimal("0.03") - k_43
@@ -175,7 +184,7 @@ def test_srodek_do_progu_brak_vat_nieodliczony_wchodzi_do_kpir(conn, cfg):
 def test_srodek_do_progu_czesciowe_netto_i_nieodliczony_w_kpir(conn, cfg):
     # 1000,00 + nieodliczone 115,00 = 1115,00 (połowa z 230,00 odliczona w K_41).
     f = _faktura(conn, nr="K5", netto="1000.00", vat="230.00")
-    wynik = _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, srodek=True)
+    wynik = _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a", srodek=True)
     assert _kol13(conn, f) == Decimal("1115.00")
     assert _rejestr(conn, f) == (Decimal("1000.00"), Decimal("115.00"), None, None)
     assert wynik.informacja is None
@@ -221,7 +230,9 @@ def test_wpis_kpir_i_dziennik_podaja_vat_nieodliczony(conn, cfg):
 def test_zla_proporcja_przy_srodku_odmawia_przed_zapisem(conn, cfg):
     f = _faktura(conn, nr="K8", netto="1000.00", vat="230.00")
     with pytest.raises(NieprawidloweDaneError):
-        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=None, srodek=True)
+        _ksieguj(
+            conn, cfg, f, odliczenie="czesciowe", proporcja=None, podstawa_czesciowego="pojazd_86a", srodek=True
+        )
     wpisy = conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
         (f,),

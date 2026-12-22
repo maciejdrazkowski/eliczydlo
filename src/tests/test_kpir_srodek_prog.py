@@ -121,6 +121,7 @@ def _ksieguj(
     kolumna: str = "13",
     odliczenie: str = "pelne",
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek: bool = False,
     miesiac: str = "2026-08",
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
@@ -133,6 +134,7 @@ def _ksieguj(
         kolumna_kosztu=kolumna,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek,
     )
 
@@ -221,7 +223,15 @@ def test_prog_liczy_sie_od_wartosci_poczatkowej_z_vat_nieodliczonym(
     conn, cfg, netto, vat, odliczenie, proporcja, kol13
 ):
     f = _faktura(conn, nr="P1", netto=netto, vat=vat)
-    _ksieguj(conn, cfg, f, odliczenie=odliczenie, proporcja=proporcja, srodek=True)
+    _ksieguj(
+        conn,
+        cfg,
+        f,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        podstawa_czesciowego="pojazd_86a" if odliczenie == "czesciowe" else None,
+        srodek=True,
+    )
     assert _kolumny(conn, f)["13"] == Decimal(kol13)
 
 
@@ -362,7 +372,9 @@ def test_zdarzenie_dziennika_ma_netto_w_kwota_a_koszt_osobno(conn, cfg):
 def test_srodek_czesciowe_bez_proporcji_odmawia_bez_wpisu(conn, cfg):
     f = _faktura(conn, nr="P5", netto="12300.00", vat="2829.00")
     with pytest.raises(NieprawidloweDaneError):
-        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=None, srodek=True)
+        _ksieguj(
+            conn, cfg, f, odliczenie="czesciowe", proporcja=None, podstawa_czesciowego="pojazd_86a", srodek=True
+        )
     liczba = conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
     ).fetchone()[0]
