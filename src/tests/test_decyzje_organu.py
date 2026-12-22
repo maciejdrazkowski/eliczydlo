@@ -802,3 +802,42 @@ def test_odrzucone_zlozenie_z_ta_sama_data_nie_zmienia_kwoty(conn):
     _wplata_vat(conn, "2000", okres="2026-12")
     (pozycja,) = nadplaty.pozycje(conn)
     assert pozycja.kwota == Decimal("1200")
+
+
+def test_grupa_z_samym_rokiem_znika_gdy_oba_dni_maja_zlozenie_z_miesiacem(conn):
+    # Dwa ręczne złożenia JPK_V7K z samym rokiem „2027” (10.04 i 20.04) zgłaszają kwotę nieustaloną, dopóki te same
+    # dni nie mają okresu 2027-03. Po ich odnotowaniu stara grupa znika, a nadpłata z grupy miesięcznej:
+    # wpłacono 2000 zł, korekta 800 zł, nadpłata 2000 − 800 = 1200 zł, termin 20.07.2027 (korekta przed terminem 26.04).
+    _zloz_jpk_v7k(conn, "2027", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027", "2027-04-20", kwota="800")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800")
+    _wplata_vat(conn, "2000", okres="2027-03")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027-03"
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 7, 20)
+
+
+def test_grupa_z_samym_rokiem_zostaje_dopoki_jeden_dzien_nie_ma_zlozenia_z_miesiacem(conn):
+    # Złożenie z 10.04 nie ma odpowiednika z miesiącem, więc grupa „2027” zostaje zgłoszona jako nieustalona.
+    _zloz_jpk_v7k(conn, "2027", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027", "2027-04-20", kwota="800")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027"
+    assert pozycja.kwota is None
+
+
+def test_naprawa_grupy_z_samym_rokiem_wskazuje_oba_zlozenia_z_okresem_miesiecznym(conn):
+    from eliczydlo.uslugi import skrzynka
+
+    _zloz_jpk(conn, "2027", "2027-04-10")
+    _zloz_jpk(conn, "2027", "2027-04-20", kwota="800")
+    (pozycja,) = [
+        p
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 5, 1))
+        if p.identyfikator == "nadplata-nieustalona:2027"
+    ]
+    assert "--okres <RRRR-MM> --zlozono 2027-04-10;" in pozycja.naprawa
+    assert "--okres <RRRR-MM> --zlozono 2027-04-20 --kwota <P_51>." in pozycja.naprawa

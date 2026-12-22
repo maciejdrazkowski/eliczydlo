@@ -215,7 +215,8 @@ def _nieznany_okres(rodzaj: str, okres: str, pierwotna: date, korekta: date) -> 
         opis=(
             f"Korekta {rodzaj} złożona {korekta:%d.%m.%Y} bez okresu z miesiącem (w złożeniu: „{okres or 'brak'}”), "
             "więc nie wiadomo, za który okres jest ta korekta ani jaka kwota P_51 w niej poszła. Kwota i termin "
-            "zwrotu (art. 77 § 1 OP) są nieustalone, dopóki złożenie nie ma okresu z miesiącem."
+            "zwrotu (art. 77 § 1 OP) są nieustalone. Odnotuj z okresem RRRR-MM (miesiąc, za który jest deklaracja) "
+            "złożenie pierwotne i korektę, a w korekcie kwotę P_51."
         ),
     )
 
@@ -238,14 +239,22 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
         "AND status != 'odrzucone' ORDER BY okres, zlozono"
     ).fetchall()
     po_okresie: dict[str, list[tuple[str, str, str | None]]] = {}
+    # Dni, w które złożono deklarację z miesiącem za okres, który ten rodzaj niesie.
+    dni_z_miesiacem: set[str] = set()
     for okres, zlozono, zrodlo_wiersza, kwota_zlozenia in wiersze:
-        if okres is not None and _OKRES_MIESIECZNY.fullmatch(okres) and not _niesie_deklaracje(rodzaj, okres):
-            continue
+        if okres is not None and _OKRES_MIESIECZNY.fullmatch(okres):
+            if not _niesie_deklaracje(rodzaj, okres):
+                continue
+            dni_z_miesiacem.add(zlozono[:10])
         # Złożenie bez miesiąca (sam rok albo brak) idzie do grupy, której nie da się przypisać do kwartału.
         po_okresie.setdefault(okres or "", []).append((zlozono, zrodlo_wiersza, kwota_zlozenia))
 
     wynik: list[Nadplata] = []
     for okres, zlozenia in sorted(po_okresie.items()):
+        # Grupa bez miesiąca, której każde złożenie ma już odpowiednik z miesiącem z tego samego dnia, została
+        # zastąpiona przez te złożenia z miesiącem. Zgłaszanie jej nie miałoby już jak się zamknąć.
+        if not _OKRES_MIESIECZNY.fullmatch(okres) and all(z[0][:10] in dni_z_miesiacem for z in zlozenia):
+            continue
         if len(zlozenia) < 2:
             continue
         pierwotna = date.fromisoformat(zlozenia[0][0][:10])

@@ -3432,8 +3432,9 @@ _KANAL_KOREKTY_JPK: dict[str, str] = {"JPK_V7M": "edeklaracje", "JPK_V7K": "jpk_
 
 def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
     """Kwota P_51 korekty idzie przez rejestr złożeń, a nie przez deklarację: `jpk v7m` nie niesie kwoty złożenia
-    odnotowanego poza programem. Okres bez miesiąca (sam rok, brak) wymaga poprawnego okresu, więc podpowiedzi zostaje miejsce.
-    Różne kwoty z jednego dnia to błąd do odrzucenia, a nie brak do dopisania."""
+    odnotowanego poza programem. Okres bez miesiąca (sam rok, brak) nie może zamknąć pozycji samą korektą: nadpłatę
+    liczy się z dwóch złożeń z tym samym okresem RRRR-MM, więc odnotowuje się oba. Różne kwoty z jednego dnia to błąd do
+    odrzucenia, a nie brak do dopisania."""
     kanal = _KANAL_KOREKTY_JPK[nadplata.rodzaj]
     if nadplata.kwota_sprzeczna:
         return (
@@ -3441,10 +3442,17 @@ def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
             f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis odrzuć: "
             "python -m eliczydlo zlozenia status --id <id> --status odrzucone."
         )
-    okres = nadplata.okres if len(nadplata.okres) == 7 else "<RRRR-MM>"
+    if len(nadplata.okres) != 7:
+        return (
+            "Odnotuj z okresem RRRR-MM złożenie pierwotne i korektę, w korekcie z kwotą P_51: "
+            f"python -m eliczydlo zlozenia dodaj --kanal {kanal} --rodzaj {nadplata.rodzaj} --okres <RRRR-MM> "
+            f"--zlozono {nadplata.pierwotna_zlozona.isoformat()}; "
+            f"python -m eliczydlo zlozenia dodaj --kanal {kanal} --rodzaj {nadplata.rodzaj} --okres <RRRR-MM> "
+            f"--zlozono {nadplata.korekta_zlozona.isoformat()} --kwota <P_51>."
+        )
     return (
         "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj "
-        f"--kanal {kanal} --rodzaj {nadplata.rodzaj} --okres {okres} "
+        f"--kanal {kanal} --rodzaj {nadplata.rodzaj} --okres {nadplata.okres} "
         f"--zlozono {nadplata.korekta_zlozona.isoformat()} --kwota <P_51>."
     )
 
