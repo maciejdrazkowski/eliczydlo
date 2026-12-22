@@ -356,6 +356,48 @@ def test_wydatki_nabycia_z_formularza_zapisuja_sie_w_kartotece(klient, konto, ze
 
 
 @pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_kategoria_samochodu_ze_strony_dopisuje_brakujaca_i_nie_zmienia_zapisanej(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Samochód z 0.1.0 bez kategorii (6 000 zł, poniżej limitu): strona dopisuje kategorię, a zapisanej nie zmienia.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód", kst="741", wartosc="6000,00", stawka="20")
+    csrf = zaloguj(klient, zegar)
+    assert "gdy składnik przyjęto bez niej" in klient.get(f"/srodki-trwale?id={srodek}").text
+
+    odp = klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, id=str(srodek), kategoria_samochodu="b"))
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT kategoria_samochodu FROM srodek_trwaly") == [("b",)]
+
+    inna = klient.post(
+        "/srodki-trwale/jpk-st-dane",
+        data=_dane(csrf, token=TOKEN + "p", id=str(srodek), kategoria_samochodu="a"),
+    )
+    assert "już kategorię" in inna.text
+    assert wiersze(ustawienia, "SELECT kategoria_samochodu FROM srodek_trwaly") == [("b",)]
+
+    zla = klient.post(
+        "/srodki-trwale/jpk-st-dane",
+        data=_dane(csrf, token=TOKEN + "q", id=str(srodek), kategoria_samochodu="x"),
+    )
+    assert zla.status_code == 400, zla.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_spolka_nie_dostaje_pola_kategorii_w_uzupelnieniu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Spółka z o.o. liczy limit z napędu i CO2, więc na jej torze pola kategorii nie ma, a POST z kategorią odmawia.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód", kst="741", wartosc="6000,00", stawka="20")
+    csrf = zaloguj(klient, zegar)
+    assert "gdy składnik przyjęto bez niej" not in klient.get(f"/srodki-trwale?id={srodek}").text
+
+    odp = klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, id=str(srodek), kategoria_samochodu="a"))
+    assert "nie podaje kategorii samochodu" in odp.text
+    assert wiersze(ustawienia, "SELECT kategoria_samochodu FROM srodek_trwaly") == [(None,)]
+
+
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
 def test_potwierdzenie_placowki_ze_strony_zdejmuje_odmowe_odpisu_starego_wiersza(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):

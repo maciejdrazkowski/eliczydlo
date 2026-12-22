@@ -551,6 +551,50 @@ def test_drogi_samochod_bez_kategorii_nie_wchodzi_do_ewidencji(repo, capsys):
     assert "Podaj kategorię samochodu" in capsys.readouterr().out
 
 
+def test_odpis_bez_kategorii_podaje_polecenie_uzupelnienia_a_po_nim_odpis_idzie_z_limitem(repo, capsys):
+    # Ręcznie: 200 000 zł, 20 %: odpis miesięczny 200 000 × 20 % / 12 = 3 333,33 zł. Od 1.01.2026 lit. c ma 100 000 zł,
+    # udział 100 000 / 200 000 = 0,5, koszt w KPiR 3 333,33 × 0,5 = 1 666,665 → 1 666,67 zł.
+    _remanent(repo)
+    assert (
+        _uruchom(
+            repo, "kpir", "srodek-trwaly", "przyjmij",
+            "--nazwa", "Samochód", "--kst", "741", "--data", "2026-07-15", "--wartosc", "200000",
+            "--stawka", "0.20", "--kategoria-samochodu", "c",
+        )
+        == 0
+    )
+    capsys.readouterr()
+    # Wpis z 0.1.0 nie ma kategorii, a przyjęcie z kategorią już go nie zapisze bez niej, więc NULL ustawia się wprost w bazie.
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute("UPDATE srodek_trwaly SET kategoria_samochodu = NULL WHERE id = 1")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert _uruchom(repo, "srodki-trwale", "odpis", "--id", "1", "--miesiac", "2026-08") == 1
+    assert (
+        "srodki-trwale uzupelnij --id 1 --kategoria-samochodu <a|b|c> --rok-eksportu 2026"
+        in capsys.readouterr().out
+    )
+
+    assert (
+        _uruchom(
+            repo, "srodki-trwale", "uzupelnij", "--id", "1", "--kategoria-samochodu", "c", "--rok-eksportu", "2026"
+        )
+        == 0
+    )
+    assert "Uzupełniono dane środka trwałego id=1." in capsys.readouterr().out
+
+    assert _uruchom(repo, "srodki-trwale", "odpis", "--id", "1", "--miesiac", "2026-08") == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis ORDER BY id DESC LIMIT 1").fetchone()[0]
+    finally:
+        conn.close()
+    assert Decimal(kol15) == Decimal("1666.67")
+
+
 def test_pomoc_calego_programu_sie_buduje():
     # Pomoc argparse jest formatowana operatorem `%`, a parser buduje się w całości przy każdym wywołaniu.
     # Pojedynczy `%` w jakimkolwiek tekście pomocy zrywa budowę, więc każde polecenie kończy się wyjątkiem,

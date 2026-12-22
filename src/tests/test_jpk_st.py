@@ -22,7 +22,7 @@ Dwie rzeczy są tu pilnowane osobno, bo obie są ciche, gdy się zepsują:
 
 from __future__ import annotations
 
-from eliczydlo.bledy import VatJpkError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -37,7 +37,9 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import REPO_ROOT
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import REPO_ROOT, kontekst_testowy
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_ST(1)_v1-2.xsd"
@@ -391,6 +393,27 @@ def test_uzupelnienie_zostawia_slad_w_dzienniku(conn):
     assert wpis is not None
     assert '"sposob_nabycia": null' in wpis[0]
     assert '"sposob_nabycia": "D"' in wpis[1]
+
+
+def test_spolka_nie_podaje_kategorii_samochodu(conn, cfg, monkeypatch):
+    # Spółka z o.o. liczy limit odpisu z napędu i emisji CO2, więc kategorii do jej składnika nie dopisuje się.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód", "741", date(2026, 7, 20), Decimal("6000.00"), Decimal("0.20")
+    )
+    monkeypatch.setattr(ksiegi_dokumenty, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            srodek_trwaly_id=srodek_id,
+            rok_eksportu=2026,
+            kategoria_samochodu="a",
+        )
+    assert blad.value.kod == "kpir.kategoria_nie_dla_spolki"
+    wiersz = conn.execute("SELECT kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    assert wiersz[0] is None
 
 
 def test_uzupelnienie_nie_kasuje_pol_ktorych_nie_podano(conn):
