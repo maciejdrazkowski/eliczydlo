@@ -36,12 +36,16 @@ _MIEJSCE = "vat_spolki"
 _POL_DANE = "dane"
 _POL_USTAL = "ustal"
 _POL_POPRAW = "popraw"
+# Pozycja „wybierz” jest pierwsza i pusta: status poprawianego wpisu nie jest wartością startową, bo wtedy
+# poprawka po cichu nadałaby okresowi status z listy (np. „Czynny” zamiast „Zwolniony”).
 _STATUSY = (
+    ("", "wybierz"),
     ("czynny", "Czynny"),
     ("zwolniony", "Zwolniony"),
     ("niezarejestrowany", "Niezarejestrowany"),
 )
 _KOLUMNY = ("Obowiązuje od", "Obowiązuje do", "Status VAT")
+_ZDANIE_BEZ_STATUSU = "Wybierz status VAT spółki: czynny, zwolniony albo niezarejestrowany. Program nie wybiera go za ciebie."
 
 
 class PanelKartotekiVatSpolki(QGroupBox):
@@ -49,7 +53,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
         super().__init__("Kartoteka statusu VAT spółki", parent)
         self._cfg = cfg
         self._watek = watek
-        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.odswiez())
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
 
         self._zrodlo = QLabel()
         self._zrodlo.setObjectName("vat_spolki_zrodlo")
@@ -126,26 +130,47 @@ class PanelKartotekiVatSpolki(QGroupBox):
                 opis="Kartoteka statusu VAT spółki",
             )
 
+    def _podmiot_zmieniony(self, _entity_id: str) -> None:
+        self._wyczysc_pola_wpisu()
+        self.odswiez()
+
+    def _wyczysc_pola_wpisu(self) -> None:
+        """Status, podstawa, powód i nowy początek wracają do pustych po zapisie i po zmianie podmiotu,
+        żeby poprawka z poprzedniego wpisu nie trafiła do następnego."""
+        self._wybor.setCurrentIndex(0)
+        self._pole_podstawa.clear()
+        self._pole_powod.clear()
+        self._pole_nowy_od.clear()
+
     def _zapisz(self) -> None:
+        if not self._wybrany_status():
+            self._wynik.setText(_ZDANIE_BEZ_STATUSU)
+            return
         self._zablokuj_przyciski()
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_USTAL),
             polecenia.ustal_kartoteke_vat_spolki,
             obowiazuje_od_tekst=self._pole_od.text(),
-            status_vat=str(self._wybor.currentData()),
+            status_vat=self._wybrany_status(),
             podstawa=self._pole_podstawa.text(),
             opis="Zapis kartoteki statusu VAT spółki",
         )
 
+    def _wybrany_status(self) -> str:
+        return str(self._wybor.currentData())
+
     def _popraw(self) -> None:
+        if not self._wybrany_status():
+            self._wynik.setText(_ZDANIE_BEZ_STATUSU)
+            return
         self._zablokuj_przyciski()
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_POPRAW),
             polecenia.popraw_kartoteke_vat_spolki,
             obowiazuje_od_tekst=self._pole_od.text(),
-            status_vat=str(self._wybor.currentData()),
+            status_vat=self._wybrany_status(),
             podstawa=self._pole_podstawa.text(),
             powod=self._pole_powod.text(),
             nowy_od_tekst=self._pole_nowy_od.text(),
@@ -174,6 +199,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
                 if pole == _POL_USTAL
                 else f"Poprawiono wpis kartoteki statusu VAT spółki nr {wynik}. Zmiana jest w dzienniku."
             )
+            self._wyczysc_pola_wpisu()
             self.odswiez()
 
     def _pokaz(self, dane: DaneKartoteki) -> None:

@@ -129,3 +129,91 @@ def test_jdg_nie_pokazuje_panelu_i_nie_czyta_kartoteki(qtbot, tmp_path, pomost_z
     assert panel.isHidden()
     assert panel._zrodlo.text() == ""
     assert panel._tabela.rowCount() == 0
+
+
+def _kartoteka_zwolniona(cfg) -> None:
+    """Wpis od 1 stycznia 2026 r. o statusie „zwolniony”, zapisany usługą jak przez CLI `vat-spolki ustal`."""
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        polecenia.ustal_kartoteke_vat_spolki(
+            cfg,
+            conn,
+            kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test"),
+            obowiazuje_od_tekst="2026-01-01",
+            status_vat="zwolniony",
+            podstawa="zwolnienie z art. 113",
+        )
+    finally:
+        conn.close()
+
+
+def _kartoteka_po_stronie_bazy(cfg):
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        return polecenia.pobierz_kartoteke_vat_spolki(
+            cfg,
+            conn,
+            kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test"),
+            dzisiaj=date(2026, 3, 1),
+        )
+    finally:
+        conn.close()
+
+
+def test_popraw_bez_wyboru_statusu_nie_zmienia_wpisu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Status poprawianego wpisu nie jest wartością startową: bez jawnego wyboru poprawka nie idzie do usługi.
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    _kartoteka_zwolniona(cfg)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKartotekiVatSpolki(cfg, watek)
+    qtbot.addWidget(panel)
+    qtbot.waitUntil(lambda: panel._tabela.rowCount() == 1, timeout=5000)
+
+    panel._pole_od.setText("2026-01-01")
+    panel._pole_nowy_od.setText("2026-02-01")
+    panel._pole_podstawa.setText("zwolnienie z art. 113")
+    panel._pole_powod.setText("przesunięcie początku")
+    panel._przycisk_popraw.click()
+
+    assert panel._wybor.currentIndex() == 0
+    assert panel._wynik.text().startswith("Wybierz status VAT spółki")
+    assert panel._przycisk_popraw.isEnabled()
+    assert _kartoteka_po_stronie_bazy(cfg).wiersze == (("2026-01-01", "nadal", "zwolniony"),)
+
+
+def test_po_zapisie_poprawki_pola_i_wybor_statusu_sa_puste(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKartotekiVatSpolki(cfg, watek)
+    qtbot.addWidget(panel)
+    qtbot.waitUntil(lambda: panel._zrodlo.text() != "", timeout=5000)
+
+    panel._pole_od.setText("2027-03-01")
+    panel._wybor.setCurrentIndex(panel._wybor.findData("czynny"))
+    panel._pole_podstawa.setText("VAT-R przyjęty 20.02.2027")
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._tabela.rowCount() == 1, timeout=5000)
+
+    assert panel._wybor.currentIndex() == 0
+    assert panel._pole_podstawa.text() == ""
+    assert panel._pole_powod.text() == ""
+    assert panel._pole_nowy_od.text() == ""
+
+
+def test_zmiana_podmiotu_czysci_pola_poprawki(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKartotekiVatSpolki(cfg, watek)
+    qtbot.addWidget(panel)
+    qtbot.waitUntil(lambda: panel._zrodlo.text() != "", timeout=5000)
+
+    panel._wybor.setCurrentIndex(panel._wybor.findData("zwolniony"))
+    panel._pole_podstawa.setText("zwolnienie z art. 113")
+    panel._pole_powod.setText("pomyłka w dacie")
+    panel._pole_nowy_od.setText("2027-04-01")
+    panel._podmiot_zmieniony("222")
+
+    assert panel._wybor.currentIndex() == 0
+    assert panel._pole_podstawa.text() == ""
+    assert panel._pole_powod.text() == ""
+    assert panel._pole_nowy_od.text() == ""
