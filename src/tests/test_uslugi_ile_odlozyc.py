@@ -338,6 +338,70 @@ def test_vat_nalezny_zgadza_sie_z_p51_rejestru(tmp_path, conn):
     assert dane.wiersze[0].nalezne.kwota == p_51_marzec
 
 
+# --- spółka cywilna i metoda VAT w zestawieniu ---------------------------
+
+
+def _cfg_spolki_cywilnej(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa spółka", "nip": "1122003017", "forma_prawna": "sp_cywilna"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_rezerwa_spolki_cywilnej_nie_liczy_pit_wspolnikow(tmp_path, conn):
+    """Spółka cywilna nie płaci PIT-u ani składki zdrowotnej (art. 8 ust. 1 ustawy o PIT), więc
+    rezerwa ma „nie dotyczy”. Dawniej z profilem w bazie `dane_zaliczki` odmawiało spółce
+    (`KonfiguracjaError`) i cały ekran, razem z VAT-em, padł w odmowę.
+    Ręcznie: VAT 230,00 zł z wpłaty 1230 zł; PIT i składka nie dotyczą, razem 230,00 zł."""
+    cfg = _cfg_spolki_cywilnej(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nie_dotyczy"
+    assert dane.zdrowotna.status == "nie_dotyczy"
+    assert dane.razem.status == "kwota" and dane.razem.kwota == Decimal("230.00")
+
+
+def test_rezerwa_spolki_cywilnej_bez_profilu_nie_zada_profilu_pit(tmp_path, conn):
+    """Bez profilu JDG brakuje PIT-u z profilu, a spółka cywilna PIT-u nie ma wcale: prawda
+    to „nie dotyczy”, a nie „nieznana” z prośbą o założenie profilu podatkowego."""
+    cfg = _cfg_spolki_cywilnej(tmp_path)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "nie_dotyczy"
+    assert dane.zdrowotna.status == "nie_dotyczy"
+    assert dane.razem.kwota == Decimal("230.00")
+
+
+def test_zestawienie_spolki_cywilnej_nie_liczy_pit_i_zdrowotnej(tmp_path, conn):
+    """Zestawienie roku spółki cywilnej: VAT z marca 230,00 zł, a wiersze PIT i składki
+    „nie dotyczą” zamiast odmowy silnika zaliczki."""
+    cfg = _cfg_spolki_cywilnej(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, zdrowotna, _cit = dane.wiersze
+    assert vat.nalezne.kwota == Decimal("230.00")
+    assert pit.nalezne.status == "nie_dotyczy"
+    assert zdrowotna.nalezne.status == "nie_dotyczy"
+
+
 def _zakup_styczniowy_vat_230(conn) -> None:
     """Zakup z KSeF z 15.01.2026: netto 1000 zł + VAT 230 zł, wpisany do rejestru zakupu."""
     cur = conn.execute(
@@ -372,7 +436,7 @@ def test_zestawienie_kwartalnika_liczy_vat_z_deklaracji_kwartalnej(tmp_path, con
     assert vat.roznica_tekst == "wyrównane"
 
 
-# --- wiele wpłat, wpływy, odmowy i spółka z kartoteką CIT -------------------
+# --- wiele wpłat, wpływów, odmowy i spółka z kartoteką CIT -------------------
 
 
 def test_dwie_wplaty_jednej_faktury_daja_vat_raz(tmp_path, conn):

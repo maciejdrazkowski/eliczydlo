@@ -54,6 +54,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_w_zakresie_dzialalnosci,
@@ -98,6 +99,11 @@ Status = Literal["kwota", "nieznana", "nie_dotyczy"]
 
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 _POWOD_BEZ_FAKTURY = "wpłata nie jest dopasowana do żadnej faktury sprzedaży"
+#: Spółka cywilna nie płaci PIT ani składki zdrowotnej: płaczą je wspólnicy według udziałów.
+_POWOD_PIT_WSPOLNIKOW = (
+    "spółka cywilna nie płaci PIT ani składki zdrowotnej — płaczą je wspólnicy według "
+    "udziałów (art. 8 ust. 1 ustawy o PIT)"
+)
 
 
 @dataclass(frozen=True)
@@ -352,12 +358,18 @@ def _pit_i_zdrowotna_miesiaca(
     okres: str,
     *,
     prowadzi_ksiegi: bool,
+    sp_cywilna: bool,
 ) -> tuple[Skladnik, Skladnik]:
     """`(zaliczka PIT, składka zdrowotna)` za miesiąc — kwoty z tego
     samego źródła co zakładka Płatności (`dane_zaliczki`). Przed
     liczeniem sprawdzany jest profil: silnik ma zachowany fallback
     „brak profilu → liniowy”, ale rezerwa ma odpowiedzieć „nieznana”
     zamiast zgadywać stawkę podatnika."""
+    if sp_cywilna:
+        return (
+            Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW),
+            Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW),
+        )
     if prowadzi_ksiegi:
         return (
             Skladnik.nie_dotyczy(
@@ -418,12 +430,13 @@ def ile_odlozyc(
     sprawdz_okres(okres)
     dzis = dzisiaj if dzisiaj is not None else date.today()
     prowadzi_ksiegi = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if not prowadzi_ksiegi:
         sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
 
     wplaty_klientow, vat, pominiete = _wplaty_klientow(conn, okres)
     pit, zdrowotna = _pit_i_zdrowotna_miesiaca(
-        cfg, conn, okres, prowadzi_ksiegi=prowadzi_ksiegi
+        cfg, conn, okres, prowadzi_ksiegi=prowadzi_ksiegi, sp_cywilna=sp_cywilna
     )
     razem = _zsumuj((vat, pit, zdrowotna))
 
@@ -436,7 +449,7 @@ def ile_odlozyc(
             "Zaliczka CIT nie jest rezerwą przy wpłacie — liczy się "
             "narastająco w zestawieniu rocznym poniżej."
         )
-    else:
+    elif not sp_cywilna:
         uwagi.append(
             "PIT i składka zdrowotna to kwoty ZA CAŁY miesiąc wyliczone "
             "przez program: przy kilku wpłatach w miesiącu nie sumuje "
@@ -685,6 +698,7 @@ def zestawienie_roczne(
     nie `cfg.rodzaj_ksiegi` (reguła twarda 6)."""
     dzis = dzisiaj if dzisiaj is not None else date.today()
     prowadzi_ksiegi = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if rok > dzis.year:
         # Rok, który jeszcze nie trwa, nie ma „należnych na dziś”:
         # każda liczba byłaby prognozą, a ten ekran prognoz nie obiecuje.
@@ -730,7 +744,10 @@ def zestawienie_roczne(
                 )
         return Skladnik.kwota_z(suma)
 
-    if prowadzi_ksiegi:
+    if sp_cywilna:
+        pit_nalezne = Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW)
+        zdrowotna_nalezne = Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW)
+    elif prowadzi_ksiegi:
         powod_fizyczna = (
             "spółka nie płaci zaliczek PIT ani składki zdrowotnej "
             "przedsiębiorcy"
