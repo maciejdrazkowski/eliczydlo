@@ -39,7 +39,7 @@ class PodstawaEtatuDialog(QDialog):
         self._trwa.setChecked(True)
         self._trwa.toggled.connect(lambda zaznaczony: self._miesiac_do.setEnabled(not zaznaczony))
         self._kwota = QLineEdit()
-        self._kwota.setPlaceholderText("np. 4950,00; nie niższa niż minimalne wynagrodzenie")
+        self._kwota.setPlaceholderText("np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Miesiąc od:", self._miesiac_od)
