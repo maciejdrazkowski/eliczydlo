@@ -704,3 +704,42 @@ def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacz
     zwolnij.set()
     qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=5000)
     assert przelacznik.watek is stary_watek
+
+
+
+# --- ostrzeżenia i awarie widoczne w oknie, nie tylko zwracane z funkcji ---
+
+
+def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
+    qtbot, tmp_path, dwa_podmioty, pomost_zadan
+):
+    """Okno, które wstaje z uszkodzonym rejestrem, ma to powiedzieć w pasku statusu nagłówka.
+    Sam zwrot z `pozycje_podmiotow` nie wystarcza: bez wpisu na pasku właściciel widzi jedną
+    firmę bez słowa wyjaśnienia."""
+    from eliczydlo.gui.powloka import STAN_BLAD
+
+    a, _b, _rejestr = dwa_podmioty
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+    zepsuty = tmp_path / "zepsuty-okno.toml"
+    zepsuty.write_text("[[podmiot]\nto nie jest TOML", encoding="utf-8")
+    _pozycje, ostrzezenie = przelaczanie.pozycje_podmiotow(cfg, rejestr=zepsuty)
+    assert "rejestr" in ostrzezenie.lower()
+
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    przelacznik = PrzelacznikPodmiotu(cfg, watek, rejestr=zepsuty)
+    try:
+        przelacznik.zbuduj_okno()
+        okno = przelacznik.okno
+        assert okno is not None
+        assert okno._naglowek.status.text() == ostrzezenie
+        assert okno._naglowek.status.stan() == STAN_BLAD
+    finally:
+        if przelacznik.okno is not None:
+            przelacznik.okno.close()
+            przelacznik.okno.deleteLater()
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
+
