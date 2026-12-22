@@ -5276,7 +5276,6 @@ def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
         termin = terminarz_model.termin_ioss(rok, miesiac).data
         brak_wpisow = (
             not oss_sprzedaz.zestawienia_ioss(conn, rok, miesiac)
-            and not oss_sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac)
             and oss_sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None
         )
         if brak_wpisow:

@@ -2095,11 +2095,13 @@ def podsumuj_fakture_z_formularza(
         zbuduj_z_limitem, _ostrzezenia = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(cfg, conn, zbuduj_dane)
         zbuduj_z_limitem("(przed numeracją)")
     waluta = str(pola.get("waluta") or "PLN").strip().upper()
-    dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+    dane_podgladu = zbuduj_dane("(przed numeracją)")
+    dane_waluty = None if waluta == "PLN" else dane_podgladu
     kurs = None if dane_waluty is None else dane_waluty.kurs
     sumy = podsumuj_pozycje(
         pozycje_faktury,
         date.fromisoformat(str(pola["data_sprzedazy"])),
+        nabywca_podatnik=dane_podgladu.nabywca.czy_podatnik,
         kurs=None if kurs is None else kurs.kurs,
     )
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
@@ -11907,14 +11909,17 @@ def zloz_ioss(
     zlozono: str,
     identyfikator: str | None,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła."""
+    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła.
+    `dzisiaj` podaje strona ze swojego zegara; bez niego dzień z zegara programu."""
     return uslugi_oss.zloz_deklaracje_ioss(
         conn,
         kontekst=kontekst,
         rok=rok,
         miesiac=miesiac,
         zlozono=_data_oss(zlozono, "zlozono"),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
         identyfikator=identyfikator,
     )
 
@@ -12006,10 +12011,8 @@ def wydruk_ioss(
 def ewidencja_ioss(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
 ) -> str:
-    """Zestawienie IOSS za rok: faktury i wpisy zestawienia miesięcznego, tekstem. Tylko odczyt."""
-    return uslugi_oss.wydruk_ewidencji_ioss(
-        uslugi_oss.ewidencja_ioss(conn, rok), uslugi_oss.zestawienia_ioss(conn, rok), rok
-    )
+    """Zestawienie IOSS za rok: wpisy zestawienia miesięcznego, tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_ewidencji_ioss(uslugi_oss.zestawienia_ioss(conn, rok), rok)
 
 
 def stan_ioss(

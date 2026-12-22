@@ -309,6 +309,7 @@ def ioss_zloz(
             zlozono=zlozono,
             identyfikator=identyfikator.strip() or None,
             kontekst=kon.kontekst("oss: złożenie VIOSS-DO"),
+            dzisiaj=kon.teraz.date(),
         )
         return [f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={wpis_id}."]
 

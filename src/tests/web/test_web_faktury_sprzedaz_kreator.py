@@ -158,6 +158,7 @@ def test_podsumowanie_pokazuje_sumy_z_modelu_faktury_i_nie_zostawia_sladu(
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "zw", False)]
         ),
         date(2026, 8, 25),
+        nabywca_podatnik=True,
     )
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
 
@@ -182,6 +183,7 @@ def test_przelaczniki_wierszy_skladaja_sie_w_listy_przez_poz_id(klient, csrf_ses
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "23", True)]
         ),
         date(2026, 8, 25),
+        nabywca_podatnik=True,
     )
     dane = _formularz(csrf_sesji)
     for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):

@@ -2126,7 +2126,11 @@ def zaksieguj_wykonanie_zaliczki(
     # część zamówienia, daje przychód z faktury ROZ, a nie tutaj: wpis tutaj i ROZ wnosiłyby to samo netto
     # dwa razy. Brutto zamówienia liczy się z pozycji zamówienia w XML zaliczki (`Zamowienie`).
     zamowienie = faktury_odtworz.odtworz_z_bazy(conn, zaliczka_id)
-    brutto_zamowienia = podsumuj_pozycje(zamowienie.pozycje, zamowienie.data_wystawienia).brutto
+    brutto_zamowienia = podsumuj_pozycje(
+        zamowienie.pozycje,
+        zamowienie.data_wystawienia,
+        nabywca_podatnik=zamowienie.nabywca.czy_podatnik,
+    ).brutto
     zaliczka = zaliczki_do_rozliczenia(conn, (zaliczka_id,))[0].zaliczka
     if zaliczka.kwota_zaplaty < brutto_zamowienia:
         raise FakturyError(
