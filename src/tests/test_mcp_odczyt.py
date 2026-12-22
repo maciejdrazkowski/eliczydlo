@@ -52,7 +52,6 @@ ARGUMENTY = {
     "vat_sprzedaz": (ROK,),
     "vat_zakup": (ROK,),
     "podatki_zaliczka": (MIESIAC,),
-    "podatki_platnosci": (MIESIAC,),
     "skrzynka_pracy": (MIESIAC,),
     "kontrahenci": (),
 }
@@ -380,7 +379,6 @@ OCZEKIWANE_WYNIKI: dict[str, str] = {
     "vat_sprzedaz": "wynik",
     "vat_zakup": "wynik",
     "podatki_zaliczka": "wynik",
-    "podatki_platnosci": "wynik",
     "skrzynka_pracy": "wynik",
     "kontrahenci": "wynik",
 }

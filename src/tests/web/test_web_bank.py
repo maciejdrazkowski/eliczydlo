@@ -320,30 +320,37 @@ def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
-def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
-):
-    """Dopisek kontroli zakupu (art. 108g, 105a) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
-    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
-    uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
-    monkeypatch.setattr(
-        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Dopisek kontroli zakupu (art. 108g) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu. Usługa jest prawdziwa, więc test
+    sprawdza też skutek w bazie: faktura zakupu jest przypisana do pozycji wyciągu."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    kontrahenci_cache.zapisz_status_na_dzien(
+        baza_ksiegowa, nip=NIP_A, dzien=date(2027, 1, 4), status_vat="Czynny", request_id="REQ-WEB-ROZSTRZYG"
+    )
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew bez numeru", data_waluty="2027-01-04"
     )
     odp = klient.post(
         "/bank/rozstrzygnij",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
-            "pozycja_id": "1",
+            "pozycja_id": str(pozycja_id),
             "wybor": "zakup",
-            "faktura_id": "7",
+            "faktura_id": str(faktura_id),
         },
         headers={"HX-Current-URL": _ADRES_BANKU},
     )
     assert odp.status_code == 200, odp.text
-    assert "art. 108g" in odp.text and "art. 105a" in odp.text
+    assert "art. 108g" in odp.text
     assert "HX-Refresh" not in odp.headers
     assert f'href="/bank?okres={OKRES}"' in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] == faktura_id
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")

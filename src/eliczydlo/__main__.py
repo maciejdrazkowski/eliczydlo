@@ -11907,6 +11907,8 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        # Opis przed skutkiem, tak jak pyta okno: operator widzi, co znika, zanim nabycie zniknie.
+        print(uslugi_towary_ue.opis_nabycia_do_potwierdzenia(conn, nabycie_id=args.id))
         okres = uslugi_towary_ue.usun_nabycie(
             conn, kontekst=_kontekst(cfg, f"rejestr-vat nabycie-usun {args.id}"), nabycie_id=args.id
         )
@@ -11955,6 +11957,7 @@ def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        print(uslugi_towary_ue.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=args.faktura))
         print(
             uslugi_towary_ue.wycofaj_dowod(
                 conn,
