@@ -47,6 +47,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.podatki import cit8_odpowiedzi
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -331,6 +332,10 @@ def test_zestawienie_jdg_od_srodka_roku_liczy_vat_od_miesiaca_startu(tmp_path, c
     rv.zasilanie_sprzedaz(
         conn, faktura_z_vatem(conn, numer="FV/2026/2", data="2026-09-10", nr_w_roku=2)
     )
+    # P_39 sierpnia i września to nadwyżka z deklaracji złożonej poza programem. Program jej nie
+    # zgaduje, więc wpisuje ją człowiek; tu zero, bo w lipcu i sierpniu nie było nadwyżki.
+    for okres in ("2026-08", "2026-09"):
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 9, 25))
 
@@ -381,6 +386,10 @@ def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
+    # P_39 lutego i marca to nadwyżka z deklaracji złożonej poza programem; program jej nie zgaduje,
+    # więc wpisuje ją człowiek. Tu zero: nie było nadwyżki.
+    for okres in ("2026-02", "2026-03"):
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
