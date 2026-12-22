@@ -1080,10 +1080,15 @@ def _okno(
         )
     bez_terminu = [z for z in zakupy if z.okno == "bez terminu"]
     if bez_terminu:
-        suma = sum((z.brutto for z in bez_terminu if z.waluta == "PLN"), Decimal("0"))
         uzupelnienia.append(
             f"faktury zakupu bez terminu w dokumencie ({len(bez_terminu)}, "
-            f"{formatuj_kwote(suma)} zł PLN) poza sumą"
+            f"{_kwoty_wg_walut((z.waluta, z.brutto) for z in bez_terminu)}) poza sumą"
+        )
+    bez_terminu_naleznosci = [n for n in naleznosci if n.okno == "bez terminu"]
+    if bez_terminu_naleznosci:
+        uzupelnienia.append(
+            f"należności bez terminu płatności ({len(bez_terminu_naleznosci)}, "
+            f"{_kwoty_wg_walut((n.waluta, n.brutto) for n in bez_terminu_naleznosci)}) poza sumą"
         )
     obce_zakupy = [z for z in zakupy if z.waluta != "PLN" and z.okno in zakupy_obce]
     if obce_zakupy:

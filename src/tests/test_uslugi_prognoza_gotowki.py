@@ -1307,6 +1307,62 @@ def test_rachunek_z_ukosnikiem_w_wyciagu_bierze_walute_z_kartoteki(conn):
     assert "rachunek w walucie EUR" in salda[0].powod
 
 
+def test_naleznosc_bez_terminu_wymieniona_w_uzupelnieniach(tmp_path, conn):
+    """C206#11: faktura sprzedaży bez TerminPlatnosci stoi poza sumami, a `_okno` ma wymienić wszystko spoza sum.
+    Brutto 100,00 + 23,00 = 123,00 zł; wpływy okna 30 i 90 zostają 0,00 zł, a uzupełnienie podaje kwotę."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/13", data="2026-12-01", pozycje=(("23", "100.00", "23.00"),)
+    )
+    id_faktury, _ = conn.execute(
+        "SELECT id, sciezka_xml FROM faktura_sprzedazy WHERE numer = 'FV/2026/13'"
+    ).fetchone()
+    sciezka = tmp_path / "FV_2026_13_bez_terminu.xml"
+    sciezka.write_bytes(
+        (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+            '<Fa id="FA"></Fa></Faktura>'
+        ).encode("utf-8")
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), id_faktury),
+    )
+    conn.commit()
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.okno_30.wplywy == Decimal("0")
+    assert dane.okno_90.wplywy == Decimal("0")
+    for okno in (dane.okno_30, dane.okno_90):
+        assert any(
+            u.startswith("należności bez terminu płatności (1, 123,00 zł)") for u in okno.uzupelnienia
+        )
+
+
+def test_zakupy_bez_terminu_wymienione_kwotami_wg_walut(tmp_path, conn):
+    """C206#11: faktury zakupu bez terminu sumowane tylko w PLN i liczone w sztukach. Teraz uzupełnienie podaje
+    kwoty wg walut: PLN 123,00 i EUR 200,00 dają "123,00 zł i 200,00 EUR", a nie "123,00 zł PLN" z pominięciem EUR."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/B1", data="2026-12-01", brutto="123.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/B1", None)
+    _faktura_zakupu(conn, numer="FZ/2026/B2", data="2026-12-01", brutto="200.00")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE numer_faktury = 'FZ/2026/B2'")
+    conn.commit()
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/B2", None)
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert {z.okno for z in dane.zakupy} == {"bez terminu"}
+    assert any(
+        u.startswith("faktury zakupu bez terminu w dokumencie (2, 123,00 zł i 200,00 EUR) poza sumą")
+        for u in dane.okno_30.uzupelnienia
+    )
+
+
 def test_miesiace_bez_zatwierdzonej_listy_platnika_wymienione_w_oknach(tmp_path, conn, monkeypatch):
     """C206#10: płatnik ma kogo zgłosić w DRA w każdym miesiącu (monkeypatch), a żadnej zatwierdzonej listy płac.
     Zaliczka PIT-4 i składki pracowników nie idą do sum, więc okna mają o tym mówić. Prognoza z 7.12.2026,
