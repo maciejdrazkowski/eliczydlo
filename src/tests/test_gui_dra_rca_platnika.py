@@ -327,16 +327,16 @@ def test_zasilek_312_i_311_art_30a_w_oknie_przez_usluge(qtbot, tmp_path, pomost_
 
 
 def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pomost_zadan, zamknij_watek):
-    # Zasiłek dopisany w oknie wchodzi do listy nieobecności DRA za grudzień (miesiąc wypłaty). Usunięcie
+    # Zasiłek dopisany w oknie wchodzi do listy nieobecności DRA za grudzień (miesiąc choroby). Usunięcie
     # zaznaczonego wiersza idzie tą samą usługą co `place zasilek-zus usun`: wiersz w ZUSRSA znika.
     _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_rca
     qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
     panel._zasilek_umowa.setCurrentIndex(1)
-    panel._zasilek_miesiac.setText("2026-11")
-    panel._zasilek_od.setText("2026-11-02")
-    panel._zasilek_do.setText("2026-11-04")
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._zasilek_od.setText("2026-12-02")
+    panel._zasilek_do.setText("2026-12-04")
     panel._zasilek_przyczyna.setCurrentIndex(panel._zasilek_przyczyna.findData("brak"))
     panel._przycisk_zasilku.click()
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)

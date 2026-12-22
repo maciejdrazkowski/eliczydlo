@@ -13522,7 +13522,7 @@ def dodaj_nieobecnosc_zus_rsa(
     nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
     wyrownanie_do_100: bool | None = None,
 ) -> int:
-    """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
+    """Zasiłek do ZUSRSA płatnika za miesiąc choroby (zasiłek płatnika: za miesiąc należności listy): ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
     Pola `rodzaj_opieki`, `inni_czlonkowie_moga_opiekowac` i `dziecko_do_2_lat` (312), `wariant_wniosku`
     i `wniosek_30a_data_tekst` oraz `data_porodu_tekst` (311, 319) oraz `przypadek_art_31` (311, 319, 327) idą z formularza,
@@ -13650,11 +13650,16 @@ def nieobecnosci_miesiaca_dra(
 ) -> tuple[uslugi_place.WpisNieobecnosci, ...]:
     """Odczyt listy nieobecności, które DRA płatnika za `okres` niesie (331 i zasiłki ZUS), z
     powodem odmowy usunięcia. Ten sam wpis widzi okno i strona; CLI `place nieobecnosci`."""
-    return uslugi_place.nieobecnosci_miesiaca_dra(conn, okres)
+    return uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, okres)
 
 
 def miesiac_naleznosci_dla_dra(okres: str) -> str:
-    """Podpowiedź miesiąca należności w formularzu zasiłku: poprzedni względem miesiąca DRA."""
+    """Podpowiedź miesiąca w formularzu zasiłku: miesiąc DRA, bo zasiłek z ZUS idzie do RSA za miesiąc choroby."""
+    return uslugi_zus.miesiac_zasilku_dla_dra(okres)
+
+
+def miesiac_listy_dla_dra(okres: str) -> str:
+    """Podpowiedź miesiąca we wniosku o wyrównanie do 100 %: miesiąc należności listy, którą niesie DRA za `okres`."""
     return uslugi_zus.miesiac_naleznosci_dla_dra(okres)
 
 

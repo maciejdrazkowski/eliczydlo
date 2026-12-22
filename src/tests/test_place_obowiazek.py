@@ -565,6 +565,38 @@ def test_lista_robocza_z_wyplata_po_ustaniu_umowy_daje_termin_i_odmowe_dra(
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
 
 
+def test_dra_z_samym_rsa_zostaje_w_terminach_i_zaleglosciach_bez_wplaty(tmp_path, conn, kontekst):
+    """Spolka, jedna osoba: lista za listopad wyplacona 30.11.2026, caly grudzien na zasilku z ZUS, listy z wyplata w grudniu nie ma.
+    DRA za grudzien niesie sama RSA i zero do zaplaty. Termin 15.01.2027 (piatek) jest w Skrzynce, po nim jest zaleglosc
+    zlozenia, a zaleglosci wplaty nie ma. Odnotowane zlozenie zdejmuje pozycje."""
+    cfg = _cfg(tmp_path)
+    _stopa_do(cfg, conn, kontekst)
+    umowa_id = _umowa_do(cfg, conn, kontekst, obowiazuje_od="2026-11-01", obowiazuje_do=None)
+    listopad = _lista_do(cfg, conn, kontekst, miesiac="2026-11", wyplata="2026-11-30", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=listopad, umowa_id=umowa_id, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=listopad, dzisiaj=date(2026, 11, 30))
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, miesiac_naleznosci="2026-12", kod_swiadczenia="313",
+        okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31", przyczyna_100="brak",
+    )
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj=date(2027, 1, 5))
+    assert [t.data for t in _terminy_dra(terminy)] == [date(2027, 1, 15)], [t.opis for t in terminy]
+
+    def zalegle_za_grudzien() -> list[str]:
+        wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 18))
+        return [p.czego_brak for p in _zalegle_dra(wynik) if p.okres == "2026-12"]
+
+    assert zalegle_za_grudzien() == ["złożenie"]
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2027-01-15", okres="2026-12",
+    )
+    assert zalegle_za_grudzien() == []
+
+
 def test_dra_wlasciciela_jdg_odmawia_przy_roboczej_liscie_platnika(tmp_path, conn, kontekst):
     """JDG: umowa skonczyla sie 30.11.2026, a lista za listopad (wyplata 10.12.2026) jest robocza z 6000 zl brutto.
     Predykat dla zatwierdzonych list jest False, a robocza lista czyni DRA platnika wymagana, wiec deklaracja

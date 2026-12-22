@@ -17987,7 +17987,9 @@ def _polecenie_place_lista_ekwiwalent(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
+    from eliczydlo.place import zasilek_zus as place_zasilek_zus
     from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -18019,12 +18021,16 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie(args.nie_wykorzystano_urlopu_rodzicielskiego),
             wyrownanie_do_100=_tak_nie(args.wyrownanie_do_100),
         )
+        zasilek = place_zasilek_zus.odczytaj(conn, nowy_id)
+        korekta = "" if zasilek is None else uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Dopisano zasiłek nr {nowy_id} za należności {args.miesiac}.")
+    print(f"Dopisano zasiłek nr {nowy_id} za {args.miesiac}.")
+    if korekta:
+        print(f"UWAGA, KOREKTA: {korekta}")
     return 0
 
 
@@ -18200,10 +18206,14 @@ def _polecenie_place_lista_nieobecnosc_usun(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.place import zasilek_zus as place_zasilek_zus
     from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
+        zasilek = place_zasilek_zus.odczytaj(conn, args.id)
+        sprawdzenie = "" if zasilek is None else uslugi_zus.sprawdzenie_po_usunieciu_zasilku(cfg, conn, zasilek)
         uslugi_place.usun_nieobecnosc_zus_rsa(
             cfg,
             conn,
@@ -18216,6 +18226,8 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Usunięto zasiłek nr {args.id} z ZUSRSA.")
+    if sprawdzenie:
+        print(f"UWAGA: {sprawdzenie}")
     return 0
 
 
@@ -18266,7 +18278,7 @@ def _polecenie_place_nieobecnosci(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wpisy = uslugi_place.nieobecnosci_miesiaca_dra(conn, args.okres)
+        wpisy = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, args.okres)
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -26990,7 +27002,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj = place_zasilek_sub.add_parser("dodaj", help="wpisz zasiłek umowy za miesiąc pliku RSA")
     place_zasilek_dodaj.add_argument("--umowa", type=int, required=True)
     place_zasilek_dodaj.add_argument(
-        "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, jak w liście płac"
+        "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc choroby (zasiłek z ZUS idzie do RSA za ten miesiąc); przy zasiłku płatnika to miesiąc należności listy"
     )
     from eliczydlo.place import zasilki as place_zasilki_modul
     from eliczydlo.uslugi import place as uslugi_place
@@ -27144,7 +27156,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--id", type=int, required=True, help="numer wniosku z `place nieobecnosci` (wiersz wyrównania bez zasiłku)"
     )
     place_nieobecnosci_parser = place_sub.add_parser(
-        "nieobecnosci", help="nieobecności, które DRA płatnika za miesiąc wypłaty niesie (331 i zasiłki ZUS)"
+        "nieobecnosci", help="nieobecności, które niesie DRA płatnika za miesiąc: 331 i zasiłki płatnika z list wypłaconych w tym miesiącu, zasiłki z ZUS za ten miesiąc"
     )
     place_nieobecnosci_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_nkup_parser = place_sub.add_parser(

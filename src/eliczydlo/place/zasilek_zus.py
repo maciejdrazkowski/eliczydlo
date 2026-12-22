@@ -4,8 +4,9 @@ Dwa tory: zasiłek wypłacany przez ZUS (płatnik do 20 ubezpieczonych, art. 61 
 nie ma dni ani kwoty w ZUSRSA (migracja 0090); zasiłek wypłacany przez płatnika (ponad 20) ma dni
 (III.B p5) i kwotę (III.B p6) z `place.zasilki`, a DRA rozlicza kwotę ze składek (migracja 0091).
 Oba tory są poza `nieobecnosc_listy_plac`: zasiłek nie jest wynagrodzeniem płatnika. Klucz to
-miesiąc należności, tak jak u nieobecności listy (daty zasiłku leżą w tym miesiącu); plik DRA
-z tym miesiącem idzie w miesiącu wypłaty. Odmowy i reguły są w `uslugi.place`.
+miesiąc należności, a daty zasiłku leżą w tym miesiącu. Zasiłek z ZUS idzie do RSA za ten miesiąc, czyli za
+miesiąc choroby, bez względu na to, kiedy ZUS go wypłacił. Zasiłek płatnika idzie z listą do DRA miesiąca
+wypłaty. Odmowy i reguły są w `uslugi.place`.
 """
 
 from __future__ import annotations
@@ -164,6 +165,16 @@ def dla_miesiaca(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[Zas
     wiersze = conn.execute(
         f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = ? ORDER BY id",
         (miesiac_naleznosci,),
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)
+
+
+def z_zus_do_miesiaca(conn: sqlite3.Connection, *, od: str, do: str) -> tuple[ZasilekZus, ...]:
+    """Zasiłki wypłacane przez ZUS (bez kwoty) za miesiące od `od` do `do` włącznie."""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa "
+        "WHERE kwota IS NULL AND miesiac_naleznosci BETWEEN ? AND ? ORDER BY miesiac_naleznosci, id",
+        (od, do),
     ).fetchall()
     return tuple(_z_wiersza(w) for w in wiersze)
 
