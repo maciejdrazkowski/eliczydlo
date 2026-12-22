@@ -93,14 +93,16 @@ from __future__ import annotations
 
 import csv
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
 from eliczydlo.bledy import KsiegiError
-from eliczydlo.ksiegi import polityka, zamkniecie
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import plan_kont, polityka, zamkniecie
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
@@ -365,6 +367,74 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
     return tuple(reguly)
 
 
+def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
+    """Konto dodane przez jednostkę idzie w sprawozdaniu do tych samych pozycji co konto wzorcowe `jak`.
+
+    Wskazuje się konto, a nie pozycję: konto dwustronne ma dwie pozycje, a stronę, znak i wpływ na wynik
+    niesie już mapowanie. Przypisanie dotyczy całej syntetyki, analityka idzie za nią."""
+    reguly = wczytaj_mapowanie()
+    znane = {konto for r in reguly for konto in r.konta}
+    with transakcja(conn):
+        konto = plan_kont.konto(conn, numer)
+        if konto is None:
+            raise KsiegiError(f"W planie kont nie ma konta „{numer}”.", kod="ksiegi.konto_nieznane")
+        if konto.analityczne:
+            raise KsiegiError(
+                f"Konto {numer} jest analityczne i idzie w sprawozdaniu tam, gdzie konto "
+                f"{konto_syntetyczne(numer)}. Pozycję wskaż dla konta syntetycznego.",
+                kod="ksiegi.mapowanie_niepoprawne",
+            )
+        if konto.rodzaj == "pozabilansowe":
+            raise KsiegiError(
+                f"Konto {numer} jest pozabilansowe, więc nie wchodzi do bilansu ani do RZiS.",
+                kod="ksiegi.mapowanie_niepoprawne",
+            )
+        if numer in znane:
+            raise KsiegiError(
+                f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
+                kod="ksiegi.mapowanie_niepoprawne",
+            )
+        if jak in (KONTO_UBEZPIECZEN, KONTO_WARTOSC_SPRZEDANYCH):
+            raise KsiegiError(
+                f"Konto {jak} ma w RZiS osobny wiersz „w tym”, liczony z jego analityki. "
+                f"Zamiast nowego konta syntetycznego załóż analitykę „{jak}.<nazwa>”.",
+                kod="ksiegi.mapowanie_niepoprawne",
+            )
+        czesci = {r.czesc for r in reguly if jak in r.konta}
+        if not czesci:
+            raise KsiegiError(
+                f"Konto wzorcowe „{jak}” nie ma pozycji w sprawozdaniu. Wskaż jedno z kont: "
+                + ", ".join(sorted(znane))
+                + ".",
+                kod="ksiegi.mapowanie_niepoprawne",
+            )
+        if ("rzis" in czesci) != (konto.rodzaj == "wynikowe"):
+            raise KsiegiError(
+                f"Konto {numer} jest {konto.rodzaj}, a konto wzorcowe {jak} należy do "
+                f"{'rachunku zysków i strat' if 'rzis' in czesci else 'bilansu'}. Wskaż konto tego samego rodzaju.",
+                kod="ksiegi.mapowanie_niepoprawne",
+            )
+        conn.execute("UPDATE konto SET sprawozdanie_jak = ? WHERE numer = ?", (jak, numer))
+        core_dziennik.zapisz(
+            conn,
+            operacja="konto_w_sprawozdaniu",
+            encja="konto",
+            dane_przed={"numer": numer, "sprawozdanie_jak": konto.sprawozdanie_jak},
+            dane_po={"numer": numer, "sprawozdanie_jak": jak},
+        )
+
+
+def _z_kontami_jednostki(
+    conn: sqlite3.Connection, reguly: tuple[ReguleMapowania, ...]
+) -> tuple[ReguleMapowania, ...]:
+    """Reguły z pliku poszerzone o konta, którym jednostka wskazała konto wzorcowe."""
+    jak = {k.numer: k.sprawozdanie_jak for k in plan_kont.konta(conn) if k.sprawozdanie_jak is not None}
+    return tuple(
+        replace(r, konta=r.konta + tuple(numer for numer, wzor in jak.items() if wzor in r.konta))
+        for r in reguly
+    )
+
+
 @dataclass(frozen=True)
 class _SaldoKonta:
     numer: str
@@ -483,8 +553,9 @@ def _dopasuj(
             f"{strona}, a plik mapowania nie przypisuje go do żadnej pozycji "
             "sprawozdania. Sprawozdanie z pominiętym kontem domyka się albo "
             "nie domyka zależnie od tego, czy pominięte konto miało parę — "
-            "więc pominięcia nie da się zobaczyć po samych sumach. Dopisz "
-            "konto do pliku mapowania.", kod="ksiegi.sprawozdanie_niepelne"
+            "więc pominięcia nie da się zobaczyć po samych sumach. Wskaż "
+            f"w planie kont, jak które konto wzorcowe idzie w sprawozdaniu konto {konto_syntetyczne(konto)}: przycisk "
+            "„Konto w sprawozdaniu” w oknie, ta sama sekcja na stronie albo `ksiegi konto sprawozdanie`.", kod="ksiegi.sprawozdanie_niepelne"
         )
     pozycje = ", ".join(f"{r.czesc} {r.pozycja}" for r in pasujace)
     raise KsiegiError(
@@ -710,7 +781,7 @@ def sporzadz(
             f"{okres.data_do.isoformat()})."
         )
     polityka_okresu = _polityka_sprawozdania(conn, koniec, zalaczniki)
-    reguly = wczytaj_mapowanie(sciezka_mapowania)
+    reguly = _z_kontami_jednostki(conn, wczytaj_mapowanie(sciezka_mapowania))
     biezaca = _kolumna(
         conn,
         okres=okres,

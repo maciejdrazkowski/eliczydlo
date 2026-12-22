@@ -258,6 +258,42 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
+    # Konto wskazane jako „tak jak 010” idzie do rzeczowych aktywów trwałych (A.II) z całą kwotą 10 zł.
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="010")
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
+    assert _pozycja(spr.aktywa, "A.II") == Decimal("10.00")
+    assert spr.zgadza_sie
+
+
+@pytest.mark.parametrize(
+    "numer, rodzaj, jak, fragment",
+    [
+        ("410", "wynikowe", "200", "tego samego rodzaju"),
+        ("410", "wynikowe", "999", "nie ma pozycji"),
+        ("410", "wynikowe", "405", "analitykę"),
+        ("092", "pozabilansowe", "010", "pozabilansowe"),
+        ("402", None, "409", "planu wzorcowego"),
+    ],
+)
+def test_przypisanie_konta_do_sprawozdania_odmawia_blednego_wzoru(spolka, numer, rodzaj, jak, fragment) -> None:
+    conn, _okres_id = spolka
+    kontekst = kontekst_testowy("konto w sprawozdaniu")
+    if rodzaj is not None:
+        uslugi_ksiegi.dodaj_konto(
+            conn,
+            kontekst=kontekst,
+            numer=numer,
+            nazwa="Konto własne",
+            rodzaj=rodzaj,
+            typ_salda="dwustronne",
+            obowiazuje_od=_START,
+        )
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer=numer, jak=jak)
+    assert blad.value.kod == "ksiegi.mapowanie_niepoprawne"
+    assert fragment in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM konto WHERE sprawozdanie_jak IS NOT NULL").fetchone()[0] == 0
+
 
 def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka, tmp_path: Path) -> None:
     """Załącznik nr 4 (mikro) nie ma w programie pliku mapowania —

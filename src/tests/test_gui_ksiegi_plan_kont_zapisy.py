@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import sqlite3
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -229,6 +231,28 @@ def test_zamknij_i_znacznik_zaznaczonego_konta(qtbot, przygotuj, monkeypatch):
     ekran._znacznik()
     qtbot.waitUntil(lambda: len(komunikaty) == 2, timeout=5000)
     assert _wiersz_konta(sciezka_bazy, "130")[3] == "Kasa"
+
+
+def test_konto_dodane_dostaje_miejsce_w_sprawozdaniu(qtbot, przygotuj, monkeypatch):
+    cfg, watek, sciezka_bazy = przygotuj(z_planem=True)
+    with sqlite3.connect(sciezka_bazy) as conn:
+        conn.execute(
+            "INSERT INTO konto (numer, nazwa, zespol, rodzaj, typ_salda, obowiazuje_od) "
+            f"VALUES ('410', 'Usługi testowe', 4, 'wynikowe', 'Wn', '{ROK}-01-01')"
+        )
+    ekran = EkranPlanKont(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    ekran._tabela.selectRow([w.numer for w in ekran._wiersze].index("410"))
+    assert ekran._przycisk_sprawozdanie.isEnabled()
+
+    _formularz_zaakceptowany(monkeypatch, {"jak": "402"})
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+    ekran._sprawozdanie()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    qtbot.waitUntil(
+        lambda: any(w.numer == "410" and w.sprawozdanie_jak == "402" for w in ekran._wiersze), timeout=5000
+    )
 
 
 def test_odmowa_uslugi_pokazuje_komunikat_i_nie_zmienia_planu(qtbot, przygotuj, monkeypatch):

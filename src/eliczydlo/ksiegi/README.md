@@ -26,9 +26,11 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 ## Kto zmienia plan kont
 
 - Zasianie wzorca, dodanie konta, zamknięcie datą i znacznik JPK_KR: okno (`gui/screens/ksiegi_plan_kont.py`),
-  strona (`web/trasy/ksiegi_plan_kont.py`) i wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik`)
+  strona (`web/trasy/ksiegi_plan_kont.py`) i wiersz poleceń (`ksiegi konto zasiej|dodaj|zamknij|znacznik|sprawozdanie`)
   wołają `klienci/polecenia.py` (`zasiej_plan_kont`, `dodaj_konto`, `zamknij_konto`,
-  `ustaw_znacznik_jpk_kr`), a te przechodzą przez `uslugi/ksiegi.py`.
+  `ustaw_znacznik_jpk_kr`, `ustaw_konto_sprawozdania`), a te przechodzą przez `uslugi/ksiegi.py`.
+- Konto syntetyczne spoza wzorca wchodzi do bilansu i RZiS po wskazaniu konta wzorcowego, z którym dzieli pozycje
+  (`konto.sprawozdanie_jak`). Bez wskazania sprawozdanie z saldem na takim koncie odmawia.
 - Zasianie działa tylko na pustym planie. Konto z zapisami nie znika: zamknięcie ustawia datę
   ostatniego dnia użycia, a późniejszy dekret na nim odmawia.
 ## Kto wywołuje okres obrotowy

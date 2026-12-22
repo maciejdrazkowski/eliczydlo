@@ -51,5 +51,14 @@
       {{ pole("znacznik", "Znacznik JPK_KR", podpowiedz="wartość ze słownika JPK_KR_PD") }}
     {% endcall %}
   </details>
+
+  <details class="sekcja">
+    <summary>Konto w sprawozdaniu</summary>
+    <p class="przytlumiony">Konto syntetyczne dodane do planu trafia do tych samych pozycji bilansu albo rachunku zysków i strat, co wskazane konto wzorcowe. Bez tego sprawozdanie z saldem na takim koncie odmawia.</p>
+    {% call formularz("/ksiegi/plan-kont/sprawozdanie", "wynik-sprawozdanie", token_sprawozdanie, "Zapisz") %}
+      {{ pole("numer", "Numer dodanego konta", podpowiedz="np. 410") }}
+      {{ pole("jak", "Tak jak konto wzorcowe", podpowiedz="np. 402") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}

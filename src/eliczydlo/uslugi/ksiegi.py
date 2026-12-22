@@ -145,6 +145,7 @@ __all__ = [
     "zapisz_zatrudnienie",
     "ustal_stawke_amortyzacji_bilansowej",
     "ustaw_dane_samochodu",
+    "ustaw_konto_sprawozdania",
     "ustaw_znacznik_jpk_kr",
     "wiekowanie",
     "wprowadz_bilans_otwarcia",
@@ -242,6 +243,14 @@ def ustaw_znacznik_jpk_kr(
     właściciel ten znacznik pozna, a nie przy zakładaniu konta."""
     with operacja(conn, kontekst):
         ksiegi_plan_kont.ustaw_znacznik_jpk_kr(conn, numer=numer, znacznik=znacznik)
+
+
+def ustaw_konto_sprawozdania(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, jak: str
+) -> None:
+    """Konto dodane przez jednostkę idzie w bilansie i RZiS tam, gdzie konto wzorcowe `jak`."""
+    with operacja(conn, kontekst):
+        ksiegi_sprawozdanie.przypisz_konto(conn, numer=numer, jak=jak)
 
 
 def konta(conn: sqlite3.Connection, *, na_dzien: date | None = None) -> list[Konto]:

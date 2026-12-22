@@ -80,12 +80,14 @@ _POL_ZASIEJ = "ksiegi_plan_kont_zasiej"
 _POL_DODAJ = "ksiegi_plan_kont_dodaj"
 _POL_ZAMKNIJ = "ksiegi_plan_kont_zamknij"
 _POL_ZNACZNIK = "ksiegi_plan_kont_znacznik"
-_ZAPISY = (_POL_ZASIEJ, _POL_DODAJ, _POL_ZAMKNIJ, _POL_ZNACZNIK)
+_POL_SPRAWOZDANIE = "ksiegi_plan_kont_sprawozdanie"
+_ZAPISY = (_POL_ZASIEJ, _POL_DODAJ, _POL_ZAMKNIJ, _POL_ZNACZNIK, _POL_SPRAWOZDANIE)
 
 _KOMUNIKATY_ZAPISU: dict[str, str] = {
     _POL_DODAJ: "Konto dodane do planu kont.",
     _POL_ZAMKNIJ: "Konto zamknięte. Zapisy sprzed tej daty zostają, konto z zapisami nie znika z planu.",
     _POL_ZNACZNIK: "Znacznik JPK_KR przypisany do konta.",
+    _POL_SPRAWOZDANIE: "Miejsce konta w sprawozdaniu zapisane.",
 }
 
 _RODZAJE_KONTA: tuple[tuple[str, str], ...] = (
@@ -202,6 +204,9 @@ _POLA_ZAMKNIJ = (
     ),
 )
 _POLA_ZNACZNIK = (Pole("znacznik", "Znacznik JPK_KR", "wartość ze słownika JPK_KR_PD"),)
+_POLA_SPRAWOZDANIE = (
+    Pole("jak", "Tak jak konto wzorcowe", "np. 402: konto trafi do tych samych pozycji bilansu albo RZiS"),
+)
 
 
 class EkranPlanKont(QWidget):
@@ -271,6 +276,8 @@ class EkranPlanKont(QWidget):
         self._przycisk_zamknij.clicked.connect(self._zamknij)
         self._przycisk_znacznik = QPushButton("Znacznik JPK_KR…")
         self._przycisk_znacznik.clicked.connect(self._znacznik)
+        self._przycisk_sprawozdanie = QPushButton("Konto w sprawozdaniu…")
+        self._przycisk_sprawozdanie.clicked.connect(self._sprawozdanie)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Plan kont")
@@ -282,6 +289,7 @@ class EkranPlanKont(QWidget):
             self._przycisk_dodaj,
             self._przycisk_zamknij,
             self._przycisk_znacznik,
+            self._przycisk_sprawozdanie,
         ):
             naglowek_karty.addWidget(przycisk)
         naglowek_karty.addWidget(self._przycisk_odswiez)
@@ -447,6 +455,7 @@ class EkranPlanKont(QWidget):
                 ("Rodzaj", wiersz.rodzaj),
                 ("Saldo", wiersz.typ_salda),
                 ("JPK_KR", wiersz.znacznik_jpk_kr),
+                ("W sprawozdaniu jak", wiersz.sprawozdanie_jak),
                 ("Obowiązuje od", wiersz.obowiazuje_od),
                 ("Zamknięte od", wiersz.obowiazuje_do or "—"),
             ]
@@ -475,6 +484,7 @@ class EkranPlanKont(QWidget):
         self._przycisk_dodaj.setEnabled(not zajety)
         self._przycisk_zamknij.setEnabled(not zajety and zaznaczone)
         self._przycisk_znacznik.setEnabled(not zajety and zaznaczone)
+        self._przycisk_sprawozdanie.setEnabled(not zajety and zaznaczone)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
@@ -519,6 +529,21 @@ class EkranPlanKont(QWidget):
             _POL_ZAMKNIJ,
             polecenia.zamknij_konto,
             f"Zamknięcie konta {konto.numer}.",
+            numer=konto.numer,
+            **dialog.wartosci(),
+        )
+
+    def _sprawozdanie(self) -> None:
+        konto = self._zaznaczony_konto()
+        if konto is None:
+            return
+        dialog = FormularzZapisu(f"Konto {konto.numer} w sprawozdaniu", _POLA_SPRAWOZDANIE, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._wyslij_zapis(
+            _POL_SPRAWOZDANIE,
+            polecenia.ustaw_konto_sprawozdania,
+            f"Konto {konto.numer} w sprawozdaniu.",
             numer=konto.numer,
             **dialog.wartosci(),
         )

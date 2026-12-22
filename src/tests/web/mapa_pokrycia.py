@@ -431,6 +431,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_konto": Wpis("ksiegi_plan_kont", "5"),
     "zamknij_konto": Wpis("ksiegi_plan_kont", "5"),
     "ustaw_znacznik_jpk_kr": Wpis("ksiegi_plan_kont", "5"),
+    "ustaw_konto_sprawozdania": Wpis("ksiegi_plan_kont", "5"),
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),

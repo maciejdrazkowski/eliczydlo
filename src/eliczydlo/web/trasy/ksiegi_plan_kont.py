@@ -28,6 +28,7 @@ KOLUMNY = (
     Kolumna("rodzaj", "Rodzaj"),
     Kolumna("typ_salda", "Typ salda"),
     Kolumna("jpk_kr", "Znacznik JPK_KR"),
+    Kolumna("sprawozdanie_jak", "W sprawozdaniu jak"),
     Kolumna("od", "Obowiązuje od"),
     Kolumna("do", "Obowiązuje do"),
 )
@@ -51,6 +52,7 @@ def plan_kont(request: Request) -> Response:
                 "rodzaj": k.rodzaj,
                 "typ_salda": k.typ_salda,
                 "jpk_kr": k.znacznik_jpk_kr,
+                "sprawozdanie_jak": k.sprawozdanie_jak,
                 "od": k.obowiazuje_od,
                 "do": k.obowiazuje_do,
             }
@@ -68,6 +70,7 @@ def plan_kont(request: Request) -> Response:
             "token_dodaj": operacje.nowy_token(),
             "token_zamknij": operacje.nowy_token(),
             "token_znacznik": operacje.nowy_token(),
+            "token_sprawozdanie": operacje.nowy_token(),
         },
     )
 
@@ -192,6 +195,33 @@ def znacznik(
         EKRAN,
         operacja="ksiegi_plan_kont_znacznik",
         tytul="Znacznik JPK_KR konta",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/sprawozdanie")
+def sprawozdanie(
+    request: Request, token_operacji: str = Form(""), numer: str = Form(""), jak: str = Form("")
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"numer konta": numer, "konto wzorcowe": jak})
+        polecenia.ustaw_konto_sprawozdania(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: konto {numer.strip()} w sprawozdaniu"),
+            numer=numer,
+            jak=jak,
+        )
+        return f"Konto {numer.strip()} idzie w sprawozdaniu tak jak konto {jak.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_plan_kont_sprawozdanie",
+        tytul="Konto w sprawozdaniu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

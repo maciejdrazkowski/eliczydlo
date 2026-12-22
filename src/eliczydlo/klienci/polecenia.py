@@ -8409,6 +8409,7 @@ class WierszPlanuKont:
     rodzaj: str
     typ_salda: str
     znacznik_jpk_kr: str
+    sprawozdanie_jak: str
     obowiazuje_od: str
     obowiazuje_do: str
 
@@ -8430,6 +8431,7 @@ def pobierz_plan_kont(
             rodzaj=konto.rodzaj,
             typ_salda=konto.typ_salda,
             znacznik_jpk_kr=konto.znacznik_jpk_kr or "—",
+            sprawozdanie_jak=konto.sprawozdanie_jak or "—",
             obowiazuje_od=konto.obowiazuje_od.isoformat(),
             obowiazuje_do=(
                 konto.obowiazuje_do.isoformat() if konto.obowiazuje_do else ""
@@ -8534,6 +8536,19 @@ def ustaw_znacznik_jpk_kr(
         kontekst=kontekst,
         numer=_wymagany(numer, "numer konta"),
         znacznik=_wymagany(znacznik, "znacznik JPK_KR"),
+    )
+
+
+def ustaw_konto_sprawozdania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, jak: str
+) -> None:
+    """Konto dodane przez jednostkę idzie w sprawozdaniu tam, gdzie konto wzorcowe `jak`.
+    Ten sam zapis co `ksiegi konto sprawozdanie`."""
+    uslugi_ksiegi.ustaw_konto_sprawozdania(
+        conn,
+        kontekst=kontekst,
+        numer=_wymagany(numer, "numer konta"),
+        jak=_wymagany(jak, "konto wzorcowe"),
     )
 
 

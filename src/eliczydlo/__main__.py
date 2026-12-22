@@ -1169,6 +1169,8 @@ def _polecenie_ksiegi_konto_lista(args: argparse.Namespace) -> int:
             "" if konto.obowiazuje_do is None else f"  zamknięte {konto.obowiazuje_do.isoformat()}"
         )
         znacznik = "" if konto.znacznik_jpk_kr is None else f"  JPK_KR={konto.znacznik_jpk_kr}"
+        if konto.sprawozdanie_jak is not None:
+            znacznik += f"  w sprawozdaniu jak {konto.sprawozdanie_jak}"
         print(
             f"{konto.numer:<18} {konto.nazwa:<52} {konto.rodzaj:<14} "
             f"saldo {konto.typ_salda}{znacznik}{zamkniete}"
@@ -1210,6 +1212,21 @@ def _polecenie_ksiegi_konto_zamknij(args: argparse.Namespace) -> int:
         f"Konto {args.numer} zamknięte z dniem {args.do}. Zapisy sprzed tej "
         "daty zostają — konto z zapisami nie znika z planu."
     )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_konto_sprawozdanie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.ustaw_konto_sprawozdania(
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi konto sprawozdanie {args.numer}"),
+        numer=args.numer,
+        jak=args.jak,
+    )
+    print(f"Konto {args.numer} idzie w sprawozdaniu tak jak konto {args.jak}.")
     conn.close()
     return 0
 
@@ -16148,6 +16165,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_konto_znacznik.add_argument("--numer", required=True)
     ksiegi_konto_znacznik.add_argument("--znacznik", required=True)
+    ksiegi_konto_sprawozdanie = ksiegi_konto_sub.add_parser(
+        "sprawozdanie", help="wskaż, jak które konto wzorcowe własne konto idzie w bilansie i RZiS"
+    )
+    ksiegi_konto_sprawozdanie.add_argument("--numer", required=True, help="konto syntetyczne dodane do planu")
+    ksiegi_konto_sprawozdanie.add_argument("--jak", required=True, help="konto wzorcowe z pozycją w sprawozdaniu, np. 402")
 
     ksiegi_dekret_parser = ksiegi_sub.add_parser(
         "dekret", help="dziennik księgowań: dekret i zapis dwustronny"
@@ -22303,6 +22325,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_konto_zamknij(args)
             if args.ksiegi_konto_polecenie == "znacznik":
                 return _polecenie_ksiegi_konto_znacznik(args)
+            if args.ksiegi_konto_polecenie == "sprawozdanie":
+                return _polecenie_ksiegi_konto_sprawozdanie(args)
         if args.ksiegi_polecenie == "dekret":
             if args.ksiegi_dekret_polecenie == "ksieguj":
                 return _polecenie_ksiegi_dekret_ksieguj(args)

@@ -133,3 +133,32 @@ def test_znacznik_zapisuje_sie_w_wierszu_konta_i_w_dzienniku(
     )
     assert "Uzupełnij" in pusty.text
     assert wiersze(ustawienia, "SELECT znacznik_jpk_kr FROM konto WHERE numer = ?", ("130",)) == [("Kasa",)]
+
+
+@pokrywa_mutacje("ustaw_konto_sprawozdania")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_konto_w_sprawozdaniu_zapisuje_sie_i_odmawia_innego_rodzaju(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    baza_ksiegowa.execute(
+        "INSERT INTO konto (numer, nazwa, zespol, rodzaj, typ_salda, obowiazuje_od) "
+        "VALUES ('410', 'Usługi testowe', 4, 'wynikowe', 'Wn', '2026-01-01')"
+    )
+    baza_ksiegowa.commit()
+    pytanie = "SELECT sprawozdanie_jak FROM konto WHERE numer = '410'"
+
+    zle = klient.post(
+        f"{ADRES}/sprawozdanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "numer": "410", "jak": "200"},
+    )
+    assert "tego samego rodzaju" in zle.text
+    assert wiersze(ustawienia, pytanie) == [(None,)]
+
+    odp = klient.post(
+        f"{ADRES}/sprawozdanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_DRUGI, "numer": "410", "jak": "402"},
+    )
+    assert "tak jak konto 402" in odp.text
+    assert wiersze(ustawienia, pytanie) == [("402",)]
+    assert liczba_dziennika(ustawienia, "konto_w_sprawozdaniu") == 1

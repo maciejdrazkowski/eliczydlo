@@ -294,6 +294,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
     "dodaj_konto",
+    "ustaw_konto_sprawozdania",
     "ustaw_znacznik_jpk_kr",
     "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
