@@ -401,3 +401,44 @@ def test_moduly_kpir_nie_pytaja_o_rodzaj_ksiegi() -> None:
         "rodzaj księgi rozstrzyga wyłącznie w warstwie usług "
         f"(`uslugi.kpir.wymagaj_kpir`); te pliki pytają o niego same: {winne}"
     )
+
+
+# ---------------------------------------------------------------------
+# Dokończenie księgowania z wiersza poleceń (C167#4)
+# ---------------------------------------------------------------------
+
+
+def test_dokoncz_z_wiersza_polecen_nie_przyjmuje_gtu_ani_tp(jdg: inicjacja.WynikZalozenia) -> None:
+    """GTU i TP są zapisane przy wystawieniu (migracja 0316), więc dokończenie
+    nie pyta o nie drugi raz. Flagi `--gtu` i `--tp` zostały usunięte: argparse
+    odrzuca je kodem 2. Przed poprawką flagi trafiały do usługi, która ich już
+    nie przyjmuje, i wywołanie kończyło się TypeError."""
+    with pytest.raises(SystemExit) as blad:
+        main(
+            [
+                "--config",
+                str(jdg.plik_config),
+                "faktury",
+                "dokoncz-ksiegowanie",
+                "--faktura",
+                "999",
+                "--gtu",
+                "12",
+            ]
+        )
+
+    assert blad.value.code == 2
+
+
+def test_dokoncz_z_wiersza_polecen_bez_flag_odmawia_komunikatem(
+    jdg: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Faktura id=999 nie istnieje, więc nie ma czego domykać. Odmowa wraca jako
+    komunikat z kodem 1, bez śladu stosu. Przed poprawką wywołanie usługi z
+    `gtu=`/`tp=` padało TypeError, zanim usługa sprawdziła faktury."""
+    kod = main(["--config", str(jdg.plik_config), "faktury", "dokoncz-ksiegowanie", "--faktura", "999"])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "nie ma niedokończonego księgowania" in wydruk
+    assert "Traceback" not in wydruk
