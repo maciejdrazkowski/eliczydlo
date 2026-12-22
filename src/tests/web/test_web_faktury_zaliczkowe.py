@@ -106,9 +106,9 @@ def test_zle_potwierdzenie_nie_zleca_zadania(klient, csrf_sesji, ustawienia, for
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
-    """Pusta data otrzymania zapłaty i sprzedaży nie dostaje daty wystawienia (ani w zadaniu, ani w sprzedaży).
-    Zadanie nie niesie daty otrzymania, a worker odmawia przed numerem: zero faktur, zadanie w stanie `blad`."""
+def test_zal_bez_daty_otrzymania_odmawia_przed_kolejka(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Pusta data otrzymania zapłaty odmawia PRZED kolejką (400), zanim powstanie zadanie. Pusta data sprzedaży
+    nie dostaje daty wystawienia: zapłata bez daty nie ma wtedy czego zastąpić."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(
         csrf_sesji,
@@ -119,24 +119,19 @@ def test_zal_bez_daty_otrzymania_nie_dostaje_daty_wystawienia(klient, csrf_sesji
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
-    assert odp.status_code == 200, odp.text
-    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
-    assert "data_otrzymania" not in parametry
-    # Strona nie wpisuje daty wystawienia w pole sprzedaży, nawet gdy data otrzymania jest pusta.
-    assert parametry["pola"]["data_sprzedazy"] == ""
-    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
-    assert zadanie is not None and zadanie.stan == "blad", zadanie
-    assert "daty otrzymania" in str(zadanie.wynik)
+    assert odp.status_code == 400, odp.text
+    assert "daty otrzymania" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_zal_z_data_sprzedazy_innej_niz_otrzymania_odmawia_przed_numerem(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+def test_zal_z_data_sprzedazy_innej_niz_otrzymania_odmawia_przed_kolejka(
+    klient, csrf_sesji, ustawienia, forma_prawna
 ):
     """P_6 zaliczki to data otrzymania zapłaty. Zapłata 2026-08-20, wystawienie 2026-08-25 i wpisana sprzedaż
-    2026-08-25 to sprzeczność: worker odmawia w zadaniu, zanim rezerwuje numer."""
+    2026-08-25 to sprzeczność: odmowa idzie przed kolejką, więc zadań i faktur nie ma."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(
         csrf_sesji,
@@ -147,32 +142,84 @@ def test_zal_z_data_sprzedazy_innej_niz_otrzymania_odmawia_przed_numerem(
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
-    assert odp.status_code == 200, odp.text
-    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
-    assert zadanie is not None and zadanie.stan == "blad", zadanie
-    assert "data sprzedaży to data otrzymania zapłaty (2026-08-20)" in str(zadanie.wynik)
+    assert odp.status_code == 400, odp.text
+    assert "data sprzedaży to data otrzymania zapłaty (2026-08-20)" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_blad_zadania_pod_tym_tokenem_mowi_dlaczego_nie_wystawi_drugi_raz(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
-):
-    """Zadanie, które padło w workerze, zostaje pod swoim tokenem. Poprawiony formularz tym tokenem dostaje 409
-    z treścią zadania (stan i powód błędu), a nie gołą informacją o użytym tokenie. Brak daty otrzymania odmawia
-    przed numerem, więc zostaje jedno zadanie w stanie `blad`, zero faktur i żadnego drugiego zadania."""
+def test_zal_z_pusta_data_sprzedazy_i_inna_data_otrzymania_przechodzi(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C257#6: pusta data sprzedaży ZAL nie odmawia i nie dostaje daty wystawienia. Zapłata 2026-08-20, wystawienie
+    2026-08-25: adapter wyprowadzi P_6 z daty otrzymania, więc zlecenie przechodzi. Bez tego testu odmowa
+    przy pustym polu wróciłaby niezauważona."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NIP}",
+        data_otrzymania="2026-08-20",
+        data_sprzedazy="",
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["pola"]["data_sprzedazy"] == ""
+    assert parametry["data_otrzymania"] == "2026-08-20"
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_odmowa_formularza_nie_zuzywa_tokenu(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Odmowa danych wraca 400 bez zużycia tokenu: poprawiony formularz wysyła się tym samym tokenem i powstaje
+    jedno zadanie. Kwota 1 230,00 zł brutto przy 23 % to 1 000,00 zł netto i 230,00 zł VAT."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     zla = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_otrzymania="")
-    assert klient.post("/faktury-zaliczkowe/wystaw", data=zla).status_code == 200
-    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "blad"
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=zla).status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
     poprawiona = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_otrzymania="2026-08-25")
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=poprawiona)
 
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(rodzaj, stan) for rodzaj, stan, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
+    assert json.loads(zadania[0][2])["kwota_zaplaty"] == "1230,00"
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_blad_po_sprawdzeniu_zostaje_pod_tokenem_i_mowi_skutek(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Błąd, który wychodzi dopiero w workerze (tu atrapa po sprawdzeniu), zostaje pod swoim tokenem. Poprawiony
+    formularz tym tokenem dostaje 409 z treścią zadania (stan i powód), a nie gołą informacją o użytym tokenie.
+    Program nie wie wtedy, czy numer padł, więc nowego tokenu nie wydaje."""
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    def atrapa(cfg, conn, **kwargs):
+        raise FakturyError("atrapa: odmowa po sprawdzeniu, przed numerem")
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=dane).status_code == 200
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "atrapa" in str(zadanie.wynik)
+
+    poprawiona = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", pozycja_nazwa="Projekt poprawiony"
+    )
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=poprawiona)
+
     assert odp.status_code == 409, odp.text
     assert "zakończyło się błędem" in odp.text
-    assert "daty otrzymania" in odp.text
+    assert "atrapa" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
@@ -195,30 +242,31 @@ def test_formularz_nie_zaznacza_trybu_vat_ani_stawki(klient, csrf_sesji, ustawie
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
 def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Strona nie wpisuje „vat” za użytkownika: pusty wybór przychodzi jako pusty tryb, a odmowa idzie z usługi."""
+    """Strona nie wpisuje „vat” za użytkownika: pusty wybór przychodzi jako pusty tryb i odmawia przed kolejką
+    (400, bez zadania), więc nie ma czego zgadywać."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", tryb_vat="")
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
-    assert odp.status_code == 200, odp.text
-    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
-    assert json.loads(zadania[0][0])["pola"]["tryb_vat"] == ""
+    assert odp.status_code == 400, odp.text
+    assert "tryb VAT" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
 def test_brak_stawki_pozycji_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Serwer nie dokłada stawki 23 %, gdy pola brakuje: zadanie niesie pustą stawkę, a odmowa idzie z usługi."""
+    """Serwer nie dokłada stawki 23 %, gdy pola brakuje: odmowa idzie przed kolejką (400), bez zadania."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
     del dane["pozycja_stawka_vat"]
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
-    assert odp.status_code == 200, odp.text
-    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
-    assert json.loads(zadania[0][0])["pozycje"][0]["stawka_vat"] == ""
+    assert odp.status_code == 400, odp.text
+    assert odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
 def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_sesji, ustawienia, forma_prawna):
@@ -279,12 +327,14 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
 @JDG
-def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji, ustawienia, forma_prawna):
-    """C249#2: termin płatności dotyczy tylko spółki. Pusty termin u JDG nie trafia do zadania. Bez poprawki
-    kolejka odmawia (pole 'termin' ma typ str, a ma ''), wiec zadania nie ma."""
+def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """C249#2: termin płatności dotyczy tylko spółki. Pusty termin u JDG nie trafia do zadania. Zaliczka jest
+    prawdziwa (ZAL offline 1 230,00 zł brutto), bo numer nieistniejącej odmawia już przed kolejką."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(
-        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki="1", termin=""
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki=numer, termin=""
     )
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
@@ -293,6 +343,32 @@ def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji,
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(rodzaj, stan) for rodzaj, stan, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
     assert "termin" not in json.loads(zadania[0][2])
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@JDG
+def test_roz_zly_numer_zaliczki_odmawia_przed_kolejka(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Numer zaliczki, której nie ma, odmawia 400 przed kolejką i nie zużywa tokenu. Poprawiony numer tym samym
+    tokenem wystawia jedno zadanie. Zaliczka 1 230,00 zł brutto to 1 000,00 zł netto i 230,00 zł VAT."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    zla = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki="ZAL/2099/999", termin=""
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=zla)
+
+    assert odp.status_code == 400, odp.text
+    assert "nie ma faktury zaliczkowej ZAL/2099/999" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+    poprawiona = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki=numer, termin=""
+    )
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=poprawiona).status_code == 200
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan FROM kolejka_zadan")
+    assert zadania == [("faktura_zaliczkowa", "oczekuje")]
 
 
 @JDG

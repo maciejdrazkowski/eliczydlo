@@ -1119,6 +1119,104 @@ def _zaliczka_lub_zaliczki_z_formularza(
     return pola, None, tuple(ids)
 
 
+@dataclass(frozen=True)
+class _ZaliczkaPrzygotowana:
+    """Dane ZAL albo ROZ po odmowach z napisów formularza: to, co wystawienie bierze przed rezerwacją numeru."""
+
+    rodzaj: Literal["ZAL", "ROZ"]
+    zbuduj_dane: Callable[[str], DaneFaktury]
+    zaliczka: DaneZaliczkiFaktury | None
+    zaliczki_ids: tuple[int, ...]
+    termin: date | None
+    gtu: frozenset[str]
+
+
+def _przygotuj_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    nabywca_nip: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None,
+    stawka: str | None,
+    data_otrzymania: str | None,
+    zaliczki: str,
+    termin: str,
+    gtu: str,
+) -> _ZaliczkaPrzygotowana:
+    """Napisy formularza ZAL i ROZ na typy domenowe. Każda odmowa danych pada tutaj, PRZED rezerwacją numeru,
+    i ta funkcja niczego nie zapisuje ani nie idzie w sieć. Wystawienie i sprawdzenie przed kolejką wołają ją obie."""
+    if rodzaj not in ("ZAL", "ROZ"):
+        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
+    # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
+    # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
+    # toru sprzedaży z kursami NBP (migracja 0065). Pola nagłówka wymagane od
+    # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
+    # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
+    # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
+    pola = _pola_krajowe_zaliczki(pola)
+    kody_gtu = kody_gtu_z_formularza(gtu)
+    pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
+        conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
+    )
+    # Termin z formularza idzie RAZEM do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki.
+    # Gdy trafi tylko do rozrachunku, faktura ROZ wychodzi do KSeF bez terminu (C139#5).
+    termin_dane = _data_terminu(termin)
+    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
+    )
+    return _ZaliczkaPrzygotowana(
+        rodzaj=rodzaj_zawezony,
+        zbuduj_dane=zbuduj_dane,
+        zaliczka=zaliczka,
+        zaliczki_ids=zaliczki_ids,
+        termin=termin_dane,
+        gtu=kody_gtu,
+    )
+
+
+def sprawdz_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    nabywca_nip: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+    termin: str = "",
+    gtu: str = "",
+) -> None:
+    """Odmowy danych ZAL i ROZ przed kolejką: to samo, co `wystaw_zaliczke_z_formularza` sprawdza przed numerem,
+    bez zapisu i bez sieci. Strona woła to przed zleceniem, więc odmowa wraca do formularza i nie zużywa tokenu
+    operacji. Worker sprawdza te same napisy ponownie przed numerem."""
+    przygotowana = _przygotuj_zaliczke_z_formularza(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        pozycje=pozycje,
+        kwota_zaplaty=kwota_zaplaty,
+        stawka=stawka,
+        data_otrzymania=data_otrzymania,
+        zaliczki=zaliczki,
+        termin=termin,
+        gtu=gtu,
+    )
+    _dolacz_zaliczke_lub_rozliczenie(
+        conn, przygotowana.rodzaj, przygotowana.zaliczka, przygotowana.zaliczki_ids, przygotowana.zbuduj_dane
+    )
+    if przygotowana.rodzaj == "ROZ" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        uslugi_ksiegi_dokumenty.wymagaj_terminu_roz(przygotowana.rodzaj, przygotowana.termin)
+
+
 def wystaw_zaliczke_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1144,39 +1242,33 @@ def wystaw_zaliczke_z_formularza(
     `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
     zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5).
     Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
-    if rodzaj not in ("ZAL", "ROZ"):
-        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
-    rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
-    # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
-    # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
-    # toru sprzedaży z kursami NBP (migracja 0065). Pola nagłówka wymagane od
-    # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
-    # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
-    # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
-    pola = _pola_krajowe_zaliczki(pola)
-    kody_gtu = kody_gtu_z_formularza(gtu)
-    pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
-        conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
-    )
-    # Termin z formularza idzie RAZEM do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki.
-    # Gdy trafi tylko do rozrachunku, faktura ROZ wychodzi do KSeF bez terminu (C139#5).
-    termin_dane = _data_terminu(termin)
-    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
-        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
+    przygotowana = _przygotuj_zaliczke_z_formularza(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        pozycje=pozycje,
+        kwota_zaplaty=kwota_zaplaty,
+        stawka=stawka,
+        data_otrzymania=data_otrzymania,
+        zaliczki=zaliczki,
+        termin=termin,
+        gtu=gtu,
     )
     return wystaw_zaliczke_lub_rozliczenie(
         cfg,
         conn,
-        zbuduj_dane,
+        przygotowana.zbuduj_dane,
         kontekst=kontekst,
-        rodzaj=rodzaj_zawezony,
+        rodzaj=przygotowana.rodzaj,
         rok=rok,
         nabywca_nip=nabywca_nip,
         srodowisko=srodowisko,
-        zaliczka=zaliczka,
-        zaliczki_ids=zaliczki_ids,
-        termin=termin_dane,
-        gtu=kody_gtu,
+        zaliczka=przygotowana.zaliczka,
+        zaliczki_ids=przygotowana.zaliczki_ids,
+        termin=przygotowana.termin,
+        gtu=przygotowana.gtu,
         tp=tp,
         tryb=tryb,
         http=http,

@@ -1,10 +1,10 @@
 """Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ).
 
 Strona zleca wystawienie przez kolejkę (`faktura_zaliczkowa`), tak jak kreator FV: wysyłka do KSeF
-idzie wyłącznie przez workera, środowisko bierze z sesji. Odmowa rodzaju albo potwierdzenia wychodzi PRZED
-kolejką i nie zużywa tokenu. Braki i złe dane (kwota, data, numer zaliczki) odmawia zadanie w workerze, przed
-numerem faktury; to zadanie kończy się błędem pod tym samym tokenem. Ten sam adapter co okno i CLI
-(`klienci.polecenia.wystaw_zaliczke_z_formularza`).
+idzie wyłącznie przez workera, środowisko bierze z sesji. Odmowa rodzaju, potwierdzenia i danych formularza
+(kwota, daty, numer zaliczki, termin spółki) wychodzi PRZED kolejką (`klienci.polecenia.sprawdz_zaliczke_z_formularza`),
+z kodem 400, i nie zużywa tokenu. Ten sam adapter co okno i CLI wystawia (`wystaw_zaliczke_z_formularza`); błąd,
+który pada dopiero po tym sprawdzeniu, zostaje w zadaniu pod tym tokenem.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, dostepny, otworz, rok_z_napisu, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -121,9 +122,10 @@ def wystaw(
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
 ) -> Response:
-    """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
-    wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
-    usługa w zadaniu (stan `blad`), tak jak pusty tryb VAT: strona nie wpisuje własnej wartości."""
+    """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju, potwierdzenia i danych
+    formularza wychodzi PRZED kolejką, z kodem 400, i nie zużywa tokenu. Błąd, który pada dopiero po tym
+    sprawdzeniu, zostaje w zadaniu pod tym tokenem (stan `blad`). Strona nie wpisuje własnej wartości w pole,
+    także pustego trybu VAT ani daty sprzedaży ZAL."""
     token = operacje.sprawdz_token(token_operacji)
     if rodzaj not in _RODZAJE:
         raise HTTPException(status_code=400, detail="Rodzaj: ZAL (zaliczka) albo ROZ (rozliczenie).")
@@ -168,7 +170,7 @@ def wystaw(
             parametry["gtu"] = gtu.strip()
         if rodzaj == "ZAL":
             # Pusta kwota, stawka albo data otrzymania nie dostaje wartości zastępczej (data wystawienia
-            # to nie data otrzymania zapłaty): pola nie ma w zadaniu, a odmawia usługa.
+            # to nie data otrzymania zapłaty): pola nie ma w zadaniu, a odmawia sprawdzenie przed kolejką.
             pola_zaliczki = {
                 "kwota_zaplaty": kwota_zaplaty,
                 "stawka": stawka_zaliczki,
@@ -178,9 +180,30 @@ def wystaw(
         else:
             parametry["zaliczki"] = zaliczki
             # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
-            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            # u JDG nikt go nie czyta, a u spółki odmawia sprawdzenie przed kolejką.
             if termin.strip():
                 parametry["termin"] = termin.strip()
+        # Dane formularza sprawdza się przed kolejką: odmowa nie zużywa tokenu, więc poprawiony formularz wysyła się
+        # tym samym tokenem. Gdy token ma już zadanie, `zlec` sam zwraca je albo konflikt; wtedy nie sprawdzamy
+        # ponownie, bo po wykonaniu zaliczka bywa już rozliczona, a to nie błąd danych.
+        if kolejka.stan(kon.conn, token) is None:
+            try:
+                polecenia.sprawdz_zaliczke_z_formularza(
+                    kon.cfg,
+                    kon.conn,
+                    rodzaj=rodzaj,
+                    nabywca_nip=nabywca_nip,
+                    pola=pola,
+                    pozycje=pozycje,
+                    kwota_zaplaty=kwota_zaplaty,
+                    stawka=stawka_zaliczki,
+                    data_otrzymania=data_otrzymania,
+                    zaliczki=zaliczki,
+                    termin=termin.strip() if rodzaj == "ROZ" else "",
+                    gtu=gtu.strip(),
+                )
+            except ODMOWY_DOMENOWE as blad:
+                raise HTTPException(status_code=400, detail=opis_odmowy(blad)) from blad
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
