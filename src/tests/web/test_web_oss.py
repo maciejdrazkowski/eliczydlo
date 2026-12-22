@@ -209,7 +209,11 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
 
 @pokrywa_mutacje("zloz_ioss")
 def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar po końcu marca: deklaracja za marzec wolno dopiero od kwietnia.
+    zegar.teraz = datetime(2027, 4, 20, 10, 0, tzinfo=UTC)
     csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
     odp = klient.post(
         "/oss/ioss-zloz",
         data={
@@ -224,6 +228,28 @@ def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawi
     assert "Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id=" in odp.text
     wiersz = baza_ksiegowa.execute("SELECT rodzaj, okres, kanal FROM zlozenie WHERE rodzaj = 'VIOSS-DO'").fetchone()
     assert tuple(wiersz) == ("VIOSS-DO", "2027-03", "inny")
+
+
+@pokrywa_mutacje("zloz_ioss")
+def test_zlozenie_ioss_przed_koncem_miesiaca_odmawia_bez_wiersza(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar 20.03.2027: marzec się jeszcze nie skończył, więc odnotowanie złożenia za marzec to odmowa.
+    zegar.teraz = datetime(2027, 3, 20, 10, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "zlozono": "2027-03-20",
+            "identyfikator": "",
+        },
+    )
+    assert "można odnotować dopiero po jej końcu (2027-03-31)" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIOSS-DO'").fetchone()[0] == 0
 
 
 def test_deklaracja_ioss_na_stronie_kwoty_z_bazy_za_marzec(klient, konto, zegar, ustawienia, baza_ksiegowa):
