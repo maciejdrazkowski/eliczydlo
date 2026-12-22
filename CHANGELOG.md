@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktura końcowa od dostawcy z zaliczką niesie resztę po zaliczkach: rejestr VAT dostaje netto i VAT z faktury, a koszt to reszta plus netto zaliczek. Zaliczka rozlicza się bez odejmowania od długu, więc dług to brutto faktury końcowej. Zwykła faktura za inną dostawę wymaga decyzji „nie rozlicza zaliczek” albo wskazania zaliczki. Ręczne zadekretowanie faktury ZAL i ROZ idzie tym samym ujęciem co wystawienie, a korekta odmawia. Dzień wykonania w zamkniętym okresie wymaga jawnej decyzji `--w-biezacym-okresie`.
 - Złożona informacja VAT-UE blokuje usunięcie tylko nabycia WNT, a nie importu. Odmowa usunięcia po złożeniu mówi, że wiersz zostaje, zamiast odsyłać do korekty, której program przy tym wierszu nie zrobi.
 - Usunięcie nabycia w rejestrze VAT zostawia pełny wiersz w dzienniku zdarzeń, a sprawdzenia i usunięcie idą w jednej transakcji.
 - Nabycie WNT po złożonym JPK_V7K (podatnik kwartalny) nie daje się już usunąć bez korekty: odmowa obejmuje oba rodzaje JPK, tak jak przy poprawie wiersza po stornie.
