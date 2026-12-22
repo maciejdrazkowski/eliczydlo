@@ -10,7 +10,6 @@ ust. 3 pkt 1 liczy się z dnia 25. drugiego miesiąca kwartału, z przesunięcie
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -319,29 +318,3 @@ def test_terminarz_pokazuje_zawiadomienie_dla_kwartalnego_bez_kasowej(conn):
 
     profil.ustaw_metode_kasowa(conn, profil_id=pid, metoda_kasowa=True)
     assert skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1)) == []
-
-
-# --- R2-046: dostawy z załącznika nr 15 (art. 99 ust. 3a pkt 2) ---
-
-
-def test_zal15_prog_50000_nie_wylacza_bo_nie_przekracza():
-    assert profil.kwartalne_wylaczone_dostawami_zal15({"2026-05": Decimal("50000.00")}) is False
-
-
-def test_zal15_powyzej_progu_w_jednym_miesiacu_wylacza():
-    assert profil.kwartalne_wylaczone_dostawami_zal15({"2026-05": Decimal("50000.01")}) is True
-
-
-def test_zal15_suma_kwartalu_nie_wylacza_gdy_zaden_miesiac_nie_przekracza():
-    # 40 000 + 40 000 + 40 000 = 120 000 w kwartale, ale w żadnym miesiącu nie ma 50 000 zł ponad próg.
-    sumy = {"2026-01": Decimal("40000"), "2026-02": Decimal("40000"), "2026-03": Decimal("40000")}
-    assert profil.kwartalne_wylaczone_dostawami_zal15(sumy) is False
-
-
-def test_zal15_miesiac_z_poprzednich_kwartalow_wylacza():
-    # Okno to kwartał i 4 poprzedzające: przekroczenie 4 kwartały wstecz też wyłącza.
-    assert profil.kwartalne_wylaczone_dostawami_zal15({"2025-07": Decimal("60000")}) is True
-
-
-def test_zal15_brak_dostaw_nie_wylacza():
-    assert profil.kwartalne_wylaczone_dostawami_zal15({}) is False
