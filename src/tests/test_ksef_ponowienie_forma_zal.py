@@ -185,7 +185,7 @@ def _obroty(conn: sqlite3.Connection, konto: str) -> tuple[Decimal, Decimal]:
 
 
 def test_zal_spolki_bez_formy_odmawia_przed_wysylka(spolka_z_rachunkiem, wysylki):
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
     stan_przed = _stan_szkicu(conn, faktura_id)
 
@@ -199,7 +199,7 @@ def test_zal_spolki_bez_formy_odmawia_przed_wysylka(spolka_z_rachunkiem, wysylki
 
 
 def test_zal_spolki_z_formą_spoza_listy_odmawia_przed_wysylka(spolka_z_rachunkiem, wysylki):
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
 
     with pytest.raises(FakturyError) as blad:
@@ -213,7 +213,7 @@ def test_zal_spolki_z_formą_spoza_listy_odmawia_przed_wysylka(spolka_z_rachunki
 
 def test_zal_z_przelewem_po_ponowieniu_ma_wplate_na_koncie_130(spolka_z_rachunkiem, wysylki):
     """Ręcznie: wpłata 1230,00 zł Wn 130 / Ma 201. Zaliczka ZAL: Wn 201 230,00 / Ma 221 230,00."""
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
 
     uslugi_faktury.ponow_wysylke_zapisanej(
@@ -235,7 +235,7 @@ def test_zal_z_przelewem_po_ponowieniu_ma_wplate_na_koncie_130(spolka_z_rachunki
 
 
 def test_zal_z_gotowka_po_ponowieniu_ma_wplate_na_kasie_100(spolka_z_rachunkiem, wysylki):
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
 
     uslugi_faktury.ponow_wysylke_zapisanej(
@@ -253,7 +253,7 @@ def test_zal_z_gotowka_po_ponowieniu_ma_wplate_na_kasie_100(spolka_z_rachunkiem,
 
 def test_dokonczenie_zal_bez_formy_odmawia_bez_dekretu(spolka_z_rachunkiem, wysylki):
     """Po przyjęciu bez formy dokończenie nie zapisuje ani dekretu, ani wiersza rejestru VAT."""
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
     uslugi_faktury.ponow_wysylke_zapisanej(
         cfg, conn, faktura_id, kontekst=kontekst_testowy("ponowienie ZAL"), forma_zaplaty="rachunek"
@@ -318,7 +318,7 @@ def test_cli_ponowienia_przekazuje_forme_i_podaje_dokonczenie_z_forma(monkeypatc
 
 def test_adapter_dokonczenia_zal_z_forma_ksieguje_konto_wybranej_formy(spolka_z_rachunkiem, wysylki):
     """Okno i strona wołają adapter z formą. Dekret ZAL idzie na konto wybranej formy, a nie na inne."""
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
     uslugi_faktury.ponow_wysylke_zapisanej(
         cfg, conn, faktura_id, kontekst=kontekst_testowy("ponowienie ZAL"), forma_zaplaty="kasa"
@@ -335,7 +335,7 @@ def test_adapter_dokonczenia_zal_z_forma_ksieguje_konto_wybranej_formy(spolka_z_
 
 def test_adapter_dokonczenia_zal_bez_formy_odmawia_przed_zapisem(spolka_z_rachunkiem, wysylki):
     """Odmowa przed zapisem: dekret i wiersz rejestru VAT nie powstają, a szkic zostaje bez zmian."""
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     faktura_id = _zal_z_zamknieta_proba(cfg, conn)
     uslugi_faktury.ponow_wysylke_zapisanej(
         cfg, conn, faktura_id, kontekst=kontekst_testowy("ponowienie ZAL"), forma_zaplaty="rachunek"
@@ -356,7 +356,7 @@ def test_adapter_dokonczenia_zal_bez_formy_odmawia_przed_zapisem(spolka_z_rachun
 
 def test_lista_spolki_oznacza_zal_wymagajacy_formy_a_fv_nie(spolka_z_rachunkiem, wysylki):
     """Wiersz listy niesie flagę formy z usługi: ZAL w spółce tak, fakturę FV nie."""
-    cfg, conn = spolka
+    cfg, conn = spolka_z_rachunkiem
     zal_id = _zal_z_zamknieta_proba(cfg, conn)
     fv_id = _wystaw_fv_spolki(cfg, conn)
     wiersze = {w.id: w for w in ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, 2027)}
