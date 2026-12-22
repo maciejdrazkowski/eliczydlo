@@ -39,6 +39,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -119,6 +120,7 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
 
 def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
     """Faktura 800,00 EUR netto i 200,00 EUR VAT, kurs 4,3000 z dnia powstania."""
+    sciezka_xml = plik_xml_zakupu(conn, "zakup-wyc")
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -127,19 +129,19 @@ def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
             kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-WYC', 'FZ WYC/2027', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, '800.00', '200.00', '1000.00', 'EUR', 'wyc.xml', 'hash-wyc',
+                  ?, ?, ?, ?, '800.00', '200.00', '1000.00', 'EUR', ?, 'hash-wyc',
                   '4,3000', '173/A/NBP/2027', 'ok')
         """,
         (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
-         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat()),
+         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), sciezka_xml),
     )
     faktura_id = int(cur.lastrowid or 0)
     conn.execute(
         """
         INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id)
-        VALUES ('faktura_zakupu', 'FZ WYC/2027', 'wyc.xml', 'ksef', 'faktura_zakupu', ?)
+        VALUES ('faktura_zakupu', 'FZ WYC/2027', ?, 'ksef', 'faktura_zakupu', ?)
         """,
-        (faktura_id,),
+        (sciezka_xml, faktura_id),
     )
     conn.commit()
     return faktura_id

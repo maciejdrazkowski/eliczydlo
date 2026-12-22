@@ -129,7 +129,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Zaległości: zaliczka narastająco, odsetki za zwłokę od każdej pozycji według obwieszczenia MF, przedawnienie, składki płatnika. Brak stawki odsetek to odmowa.
 - Skrzynka pracy: limit zwolnienia z VAT przy 80 % i 95 %, ZUA z umowy w 7 dni, CRBR w 14 dni roboczych od zmiany w KRS, informacja o cenach transferowych, kary za faktury poza KSeF od 2028 r.
-- Roczne terminy płatnika (PIT-4R, PIT-11, PIT-8AR, IFT) zostają w Skrzynce, dopóki nie odnotujesz złożenia. Spółka na ryczałcie dostaje termin CIT-8E. W Skrzynce spółki roczny PIT-8AR jest raz i znika po odnotowaniu złożenia.
+- Roczne terminy płatnika (PIT-4R, PIT-11, PIT-8AR, IFT) zostają w Skrzynce, dopóki nie odnotujesz złożenia. Spółka na ryczałcie dostaje termin CIT-8E.
 - Korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma i MDR z terminami (`ordynacja …`, okno i strona). Odpowiedź bez dowodu otrzymania nie zdejmuje terminu.
 - Wydruk zaległości i osi progów (`podatki os-progi`), prognoza gotówki, „ile odłożyć” i wezwania do zapłaty.
 
@@ -276,6 +276,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA: miesiąc po stracie nie blokuje deklaracji. Spółka wysyła kodem 3 (do 15. dnia), pozostali płatnicy kodem 6 (do 20. dnia).
 - Dane do ZUS: czyste pole w formularzu nie kasuje zapisanych adresów.
 - Dwie identyczne operacje bez salda w jednym wyciągu nie giną, a ponowny import (także wyciągu zapisanego starszym programem) nic nie dopisuje.
+- Przelew, którego opis wskazuje fakturę zakupu zapłaconą gotówką albo kartą, trafia do przejrzenia z tą fakturą i powodem, że nie ma już czego zapłacić.
 - Rachunkowi bez waluty można ją ustawić, a pole „Uzgodnione w banku” pokazuje liczbę (np. „1 z 2”) zamiast „niedostępne”.
 - Rejestr dokumentów: data musi istnieć w kalendarzu, NIP zapisuje się bez myślników i „PL”, a wznowienie szkicu nie kasuje skanu powiązanego ręcznie.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca, a zaległości spółki kończą się z wykreśleniem z KRS.

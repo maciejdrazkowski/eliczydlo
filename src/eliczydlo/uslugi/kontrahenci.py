@@ -191,25 +191,11 @@ def sprawdz_rachunek_i_zapisz(
     przelewu, a nie tylko przypadki wygodne."""
     if faktura_zakupu_id is not None:
         # Potwierdzenie rachunku zdejmuje fakturę z listy do sprawdzenia, więc musi dotyczyć jej sprzedawcy.
-        # Odmowa przed zapytaniem do wykazu: nie ma czego zapisywać ani czego sprawdzać.
-        wiersz = conn.execute(
-            "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-        ).fetchone()
-        if wiersz is None:
-            raise NieprawidloweDaneError(
-                f"Nie ma faktury zakupu o id={faktura_zakupu_id}.", kod="kontrahenci.brak_faktury"
-            )
-        sprzedawca_nip = wiersz[0] or ""
-        if _znormalizuj(nip) != _znormalizuj(sprzedawca_nip):
-            raise NieprawidloweDaneError(
-                f"NIP {nip} nie jest sprzedawcą faktury id={faktura_zakupu_id} (sprzedawca NIP "
-                f"{sprzedawca_nip or 'brak'}). Rachunek sprawdza się na NIP z tej faktury.",
-                kod="kontrahenci.nip_nie_z_faktury",
-            )
+        # Odmowa przed zapytaniem do wykazu: nie ma czego zapisywać ani czego sprawdzać. Jedyne miejsce tej
+        # reguły: `_sprawdz_nip_sprzedawcy` nadaje kod `rachunek.*`, a drugi strażnik by go przesłaniał.
+        _sprawdz_nip_sprzedawcy(conn, nip, faktura_zakupu_id)
 
     with operacja(conn, kontekst):
-        if faktura_zakupu_id is not None:
-            _sprawdz_nip_sprzedawcy(conn, nip, faktura_zakupu_id)
         dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz_rachunek(nip, rachunek, dzien, client=client)
 

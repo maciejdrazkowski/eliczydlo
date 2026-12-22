@@ -125,7 +125,8 @@ def zaksiegowana_faktura_zakupu(
     """Faktura zakupu z PRAWDZIWYM wpisem KPiR (`kpir_model.zaksieguj_fakture_zakupu`), nie samym powiązaniem.
 
     Dokument wskazujący taką fakturę jest zapisem w księgach, więc dwa takie dokumenty to podwójny koszt.
-    `data` ma zapis RRRR-MM-DD, a miesiąc wpisu jest z niej."""
+    `data` ma zapis RRRR-MM-DD, a miesiąc wpisu jest z niej. Zaksięgowanie wymaga remanentu początkowego roku
+    (pozycja nr 1 KPiR), więc scena zapisuje zerowy, gdy go jeszcze nie ma."""
     from decimal import Decimal
 
     from eliczydlo.core import db
@@ -143,6 +144,9 @@ def zaksiegowana_faktura_zakupu(
     )
     conn.commit()
     faktura_id = db.wymagany_lastrowid(cur)
+    rok = int(data[:4])
+    if not kpir_model.czy_remanent_istnieje(conn, rok, "poczatkowy"):
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
     kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=data[:7], kolumna_kosztu="15")
     return faktura_id
 

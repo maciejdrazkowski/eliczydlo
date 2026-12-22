@@ -655,6 +655,28 @@ def _dopasuj_zakup(
     wielu = _wiele_faktur_ksef_w_przelewie(conn, kwota_abs, opis, data_waluty)
     if wielu is not None:
         return wielu
+    kandydaci = _zakupy_z_kwota(conn, kwota_abs, waluta, zaplacone_bez_rachunku=False)
+    kandydat = _kandydat_zakupu_z_kwota(conn, kandydaci, kwota_abs, opis, data_waluty) if kandydaci else None
+    if not any(_wskazana_w_opisie(w, opis) for w in kandydaci):
+        # Opis wskazuje fakturę zapłaconą bez rachunku, a żadnej niezapłaconej: człowiek ma zobaczyć, że przelew
+        # byłby drugą zapłatą. Niezapłacona faktura wskazana w opisie ma pierwszeństwo i swoją pewność.
+        kandydat = _zakup_zaplacony_bez_rachunku(conn, kwota_abs, opis, data_waluty, waluta) or kandydat
+    if kandydat is None:
+        return _zakup_z_przypisanym_numerem(conn, opis, waluta)
+
+    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta, kandydat.numer)
+    if przypisana is None:
+        return kandydat
+    # Druga zapłata za ten sam dokument nie zastępuje kandydata z pasującą kwotą: on zostaje, a ostrzeżenie
+    # idzie do powodu. Pewność spada do „niepewne”, żeby automat nie zapisał go bez człowieka.
+    return replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przypisana.powod}")
+
+
+def _zakupy_z_kwota(
+    conn: sqlite3.Connection, kwota_abs: Decimal, waluta: str, *, zaplacone_bez_rachunku: bool
+) -> list[sqlite3.Row]:
+    """Faktury zakupu o tej kwocie i walucie, bez przypisanej płatności z wyciągu, nieanulowane i niepominięte.
+    `zaplacone_bez_rachunku` wybiera albo faktury bez zapłaty gotówką lub kartą, albo tylko takie z nią."""
     # faktura_zakupu.brutto to TEXT (Decimal, migracja 0009 — wcześniej
     # REAL) — filtr SQL z tolerancją na jawnym CAST do
     # REAL (spójnie z `bank/rozrachunki.py`, ten sam wzorzec dla kolumn
@@ -675,26 +697,62 @@ def _dopasuj_zakup(
         "AND waluta = ? "
         "AND anulowany_powod IS NULL "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
-        # Faktura opłacona gotówką albo pominięta nie jest kandydatem: przelew za nią byłby drugą zapłatą.
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) "
-        "AND id NOT IN (SELECT faktura_zakupu_id FROM zaplata_bez_rachunku) "
+        "AND (id IN (SELECT faktura_zakupu_id FROM zaplata_bez_rachunku)) = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu)",
-        (float(kwota_abs), waluta),
+        (float(kwota_abs), waluta, int(zaplacone_bez_rachunku)),
     ).fetchall()
-    kandydaci = [
+    return [
         w for w in surowi
         if _zaokr(rv_model.kwota_wiersza_zakupu(conn, int(w["id"]))) == _zaokr(kwota_abs)
     ]
-    if not kandydaci:
-        return _zakup_z_przypisanym_numerem(conn, opis, waluta)
 
-    kandydat = _kandydat_zakupu_z_kwota(conn, kandydaci, kwota_abs, opis, data_waluty)
-    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta, kandydat.numer)
-    if przypisana is None:
-        return kandydat
-    # Druga zapłata za ten sam dokument nie zastępuje kandydata z pasującą kwotą: on zostaje, a ostrzeżenie
-    # idzie do powodu. Pewność spada do „niepewne”, żeby automat nie zapisał go bez człowieka.
-    return replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przypisana.powod}")
+
+def _potwierdzenia_w_opisie(w: sqlite3.Row, opis: str) -> tuple[bool, bool, bool]:
+    """Co z faktury zakupu stoi w opisie przelewu: `(numer faktury, NIP dostawcy, numer KSeF)`."""
+    opis_fold = opis.casefold()
+    nip_ok = bool(w["sprzedawca_nip"]) and _caly_numer(w["sprzedawca_nip"], opis)
+    # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
+    numer_ok = (
+        bool(w["numer_faktury"])
+        and (nip_ok or len(w["numer_faktury"].strip()) > 3)
+        and _caly_numer(w["numer_faktury"].casefold().strip(), opis_fold)
+    )
+    # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
+    # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
+    # ustrukturyzowaną (art. 108g ustawy o VAT).
+    ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in opis_fold
+    return numer_ok, nip_ok, ksef_ok
+
+
+def _wskazana_w_opisie(w: sqlite3.Row, opis: str) -> bool:
+    """Czy opis wskazuje tę fakturę: numerem faktury albo numerem KSeF. Sam NIP dostawcy nie wskazuje faktury."""
+    numer_ok, _nip_ok, ksef_ok = _potwierdzenia_w_opisie(w, opis)
+    return numer_ok or ksef_ok
+
+
+def _zakup_zaplacony_bez_rachunku(
+    conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
+) -> Kandydat | None:
+    """Faktura zapłacona gotówką albo kartą, którą wskazuje opis przelewu. Zawsze „niepewne”, z powodem: przelew
+    byłby drugą zapłatą. Sama kwota nie wystarcza, bo wtedy nic nie łączy przelewu z tą fakturą."""
+    wskazane = [
+        w for w in _zakupy_z_kwota(conn, kwota_abs, waluta, zaplacone_bez_rachunku=True) if _wskazana_w_opisie(w, opis)
+    ]
+    if not wskazane:
+        return None
+    w = wskazane[0]
+    if waluta == _PLN:
+        powod = _powod_reszty(kwota_abs, _reszta_przed_platnoscia(conn, "zakup", int(w["id"]), data_waluty))
+    else:
+        powod = "faktura ma już zapłatę bez rachunku (gotówką albo kartą)"
+    return Kandydat(
+        faktura_id=w["id"],
+        typ="zakup",
+        numer=w["numer_faktury"] or f"id={w['id']}",
+        pewnosc="niepewne",
+        powod=f"opis wskazuje fakturę zakupu {w['numer_faktury'] or w['nr_ksef']}, ale {powod}",
+    )
 
 
 def _kandydat_zakupu_z_kwota(
@@ -705,21 +763,10 @@ def _kandydat_zakupu_z_kwota(
     data_waluty: date,
 ) -> Kandydat:
     """Wybiera kandydata spośród faktur zakupu o pasującym brutto (`kandydaci` są niepuste)."""
-    opis_fold = opis.casefold()
     silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
     samo_nip: list[sqlite3.Row] = []
     for w in kandydaci:
-        nip_ok = bool(w["sprzedawca_nip"]) and _caly_numer(w["sprzedawca_nip"], opis)
-        # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
-        numer_ok = (
-            bool(w["numer_faktury"])
-            and (nip_ok or len(w["numer_faktury"].strip()) > 3)
-            and _caly_numer(w["numer_faktury"].casefold().strip(), opis_fold)
-        )
-        # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
-        # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
-        # ustrukturyzowaną (art. 108g ustawy o VAT).
-        ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in opis_fold
+        numer_ok, nip_ok, ksef_ok = _potwierdzenia_w_opisie(w, opis)
         if numer_ok or ksef_ok:
             silne.append((w, numer_ok, nip_ok, ksef_ok))
         elif nip_ok:

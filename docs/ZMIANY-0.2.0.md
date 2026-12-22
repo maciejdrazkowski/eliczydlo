@@ -12,6 +12,7 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Bank: przelew, którego opis wskazuje fakturę zakupu zapłaconą gotówką albo kartą, trafia do przejrzenia z tą fakturą i powodem, że nie ma już czego zapłacić. Wcześniej był na liście bez wyjaśnienia. Program nie przypisuje go sam.
 - Dekret i bilans otwarcia z kwotą 0,00 zł: program odmawia i wskazuje konto. Wcześniej polecenie kończyło się surowym błędem bazy.
 - Zakup od sprzedawcy, którego reguła ma źródło odliczenia `pojazd_86a` (samochód), bez podanego prawa do odliczenia: program odmawia i mówi, co podać. Wcześniej koszt samochodu wchodził do KPiR w całości, bez limitu z art. 23 ust. 1 pkt 46, 46a i 47 ustawy o PIT. Jawnie podane prawo nadal jest przyjmowane.
 - Skrzynka spółki: roczny PIT-8AR jest na liście raz i znika po odnotowaniu złożenia. Wcześniej był dwa razy, a jedna pozycja zostawała. Wypłata dla wspólnika bez pobranego PIT nie daje już terminu wpłaty podatku (art. 42 ust. 1 ustawy o PIT).
