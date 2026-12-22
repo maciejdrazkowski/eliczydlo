@@ -1523,3 +1523,19 @@ def test_cofniecie_bez_decyzji_odmawia(cfg, conn):
     with pytest.raises(BankError) as wyjatek:
         uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("brak decyzji"))
     assert wyjatek.value.kod == "bank.brak_decyzji"
+def test_tytuly_zaliczek_z_tytul_przelewu_daja_rodzaj_i_okres_w_obie_strony():
+    """Uwaga C286#1: każdy tytuł zaliczki, który program składa sam (`mikrorachunek.tytul_przelewu`),
+    odczytuje się z powrotem jako ta sama wpłata i ten sam okres. Sam symbol bez okresu
+    (PIT, CIT, PPE) nie daje rodzaju. Okres `26M08` to 2026-08 (policzone ręcznie)."""
+    oczekiwane = {
+        "PPL": "zaliczka_pit",
+        "PIT": "zaliczka_pit",
+        "CIT": "zaliczka_cit",
+        "PPE": "zaliczka_ryczaltu",
+    }
+    for symbol, rodzaj in oczekiwane.items():
+        tytul = mikrorachunek.tytul_przelewu(symbol, rok=2026, miesiac=8, nip=NIP_TESTOWY)
+        assert tytul == f"{symbol} 26M08 / NIP 1122003017"
+        assert bank_reguly._z_tytulu(tytul, podatek=True)[:2] == (rodzaj, "2026-08"), tytul
+    for symbol in ("PIT", "CIT", "PPE"):
+        assert bank_reguly._z_tytulu(symbol, podatek=True)[0] is None, symbol
