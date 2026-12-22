@@ -9363,6 +9363,31 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat przemieszczenie-anuluj`: anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze WEW.
+    Ta sama funkcja co okno i strona (`klienci.polecenia.anuluj_przemieszczenie`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.anuluj_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie-anuluj"),
+            dowod=args.dowod,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat przemieszczenie`: własny towar przemieszczony do/z innego państwa UE bez faktury.
     Ta sama funkcja co okno i strona (`uslugi.rejestr_vat.zapisz_przemieszczenie`)."""
@@ -9437,7 +9462,7 @@ def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_rejestr_vat.przejecie_call_off(
+        zdarzenie = uslugi_rejestr_vat.przejecie_call_off(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off przejecie"),
             call_off_id=args.id,
@@ -9449,7 +9474,10 @@ def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
+    print(
+        f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1). "
+        f"Numer zdarzenia {zdarzenie} (do anulowania: `call-off anuluj-zdarzenie --id {zdarzenie}`)."
+    )
     conn.close()
     return 0
 
@@ -9492,7 +9520,7 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_rejestr_vat.powrot_call_off(
+        zdarzenie = uslugi_rejestr_vat.powrot_call_off(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"),
             call_off_id=args.id,
@@ -9504,7 +9532,10 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2).")
+    print(
+        f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2). "
+        f"Numer zdarzenia {zdarzenie} (do anulowania: `call-off anuluj-zdarzenie --id {zdarzenie}`)."
+    )
     conn.close()
     return 0
 
@@ -9531,6 +9562,56 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Zapisano ustanie warunków wysyłki call-off id={args.id} z dnia {args.data}: WDT z art. 13 ust. 3 jako {dowod}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off anuluj`: anuluje wysyłkę bez żywych przejęć, powrotów i WDT. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.anuluj_call_off`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.anuluj_call_off(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off anuluj"),
+            call_off_id=args.id,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_anuluj_zdarzenie(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off anuluj-zdarzenie`: anuluje przejęcie albo powrót z wysyłki call-off. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.anuluj_zdarzenie_call_off`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.anuluj_zdarzenie_call_off(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off anuluj-zdarzenie"),
+            zdarzenie_id=args.id,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
     conn.close()
     return 0
 
@@ -19999,6 +20080,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="numer dokumentu z komunikatu dokument-wewnetrzny, np. WEW/2026/0001",
     )
     anuluj_wewnetrzny_parser.add_argument("--powod", required=True, help="dlaczego dokument jest błędny")
+    przemieszczenie_anuluj_parser = rejestr_vat_sub.add_parser(
+        "przemieszczenie-anuluj",
+        help="anuluje przemieszczenie WDT, WNT albo wyłączenie: zostaje z numerem, wypada z JPK i VAT-UE",
+    )
+    przemieszczenie_anuluj_parser.add_argument(
+        "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN",
+        help="numer przemieszczenia z komunikatu `rejestr-vat przemieszczenie`, np. WEW/2027/0001",
+    )
+    przemieszczenie_anuluj_parser.add_argument("--powod", required=True, help="dlaczego przemieszczenie jest błędne")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -20103,6 +20193,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     call_off_rozlicz.add_argument(
         "--na-dzien", default=None, metavar="YYYY-MM-DD", help="dzień rozliczenia; domyślnie dziś"
     )
+    call_off_anuluj_parser = call_off_sub.add_parser(
+        "anuluj",
+        help="anuluje wysyłkę bez żywych przejęć, powrotów i WDT: wypada z listy otwartych, skrzynki i VAT-UE",
+    )
+    call_off_anuluj_parser.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_anuluj_parser.add_argument("--powod", required=True, help="dlaczego wysyłka jest błędna")
+    call_off_anuluj_zdarzenie_parser = call_off_sub.add_parser(
+        "anuluj-zdarzenie",
+        help="anuluje przejęcie albo powrót: pozostała wartość wysyłki wraca o tę kwotę",
+    )
+    call_off_anuluj_zdarzenie_parser.add_argument(
+        "--id", required=True, type=int, help="numer zdarzenia podany przy zapisie przejęcia albo powrotu"
+    )
+    call_off_anuluj_zdarzenie_parser.add_argument("--powod", required=True, help="dlaczego zdarzenie jest błędne")
     call_off_sub.add_parser("lista", help="wysyłki otwarte: bez zamknięcia, z pozostałą wartością i numerami zdarzeń")
 
     nabycie_wnt_parser = rejestr_vat_sub.add_parser(
@@ -23247,6 +23351,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_dokument_wewnetrzny(args)
         if args.rejestr_vat_polecenie == "dokument-wewnetrzny-anuluj":
             return _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args)
+        if args.rejestr_vat_polecenie == "przemieszczenie-anuluj":
+            return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":
@@ -23260,6 +23366,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_rejestr_vat_call_off_powrot(args)
             if args.call_off_polecenie == "ustanie":
                 return _polecenie_rejestr_vat_call_off_ustanie(args)
+            if args.call_off_polecenie == "anuluj":
+                return _polecenie_rejestr_vat_call_off_anuluj(args)
+            if args.call_off_polecenie == "anuluj-zdarzenie":
+                return _polecenie_rejestr_vat_call_off_anuluj_zdarzenie(args)
             if args.call_off_polecenie == "lista":
                 return _polecenie_rejestr_vat_call_off_lista(args)
         if args.rejestr_vat_polecenie == "nabycie-wnt":

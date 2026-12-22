@@ -903,3 +903,134 @@ def test_rozliczenie_call_off_sprawdza_status_na_dzien_konwersji(tmp_path):
         assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
     finally:
         conn.close()
+
+
+# --- anulowanie przemieszczeń i magazynu call-off (uwaga R006#1) ----------------------------
+# Liczby policzone RĘCZNIE: WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027 (okres 2027-04);
+# wysyłka 15 000,00 zł, termin 10.01.2028, WDT 11.01.2028 (okres 2028-02); powrót 4 000,00 zł z 15.08.2027.
+
+
+def test_anulowany_wdt_znika_z_jpk_i_zostaje_z_numerem(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)  # WEW/2027/0001, 20 000 zł
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+    numer = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka: zła kwota"
+    )
+
+    assert numer == "WEW/2027/0001"
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
+    assert conn.execute(
+        "SELECT dowod_sprzedazy, anulowany_powod FROM rejestr_vat_przemieszczenie"
+    ).fetchone() == ("WEW/2027/0001", "pomyłka: zła kwota")
+
+
+def test_drugi_identyczny_wpis_po_anulowaniu_pierwszego_zostaje_jeden(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    _wdt(cfg, conn)  # to samo polecenie dwa razy: 20 000 + 20 000 = 40 000 zł
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("40000.00")
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="podwójny wpis"
+    )
+
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+
+def test_anulowanie_bez_powodu_i_drugi_raz_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
+        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
+    with pytest.raises(NieprawidloweDaneError, match="został już anulowany"):
+        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="znowu")
+    assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_przemieszczenie").fetchone() == ("pomyłka",)
+
+
+def test_anulowanie_wdt_po_rozliczeniu_otwiera_wysylke_z_powrotem(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2028/0001", powod="rozliczono omyłkowo"
+    )
+
+    wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
+    assert (wiersz.pozostalo, wiersz.zamknieta) == (Decimal("15000.00"), False)
+    assert dane.zbierz(conn, "2028-02").k_21 == Decimal("0")
+
+
+def test_wysylka_z_niezanulowanym_wdt_nie_da_sie_anulowac(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+
+    with pytest.raises(NieprawidloweDaneError, match="niezanulowane wpisy: 1"):
+        uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, powod="błąd wysyłki")
+    assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_call_off").fetchone() == (None,)
+
+
+def test_anulowanie_wysylki_bez_zdarzen_zdejmuje_ja_z_vat_ue(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn)
+    assert vat_dane.zbierz(conn, "2027-01").pozycje == {("CO", "DE", "987654321", 1): 1}
+
+    uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
+
+    assert vat_dane.zbierz(conn, "2027-01").pozycje == {}
+    assert rv_przemieszczenia.otwarte(conn) == ()
+
+
+def test_anulowany_powrot_wraca_do_pozostalej_wartosci_wysylki(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
+    uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-08-15", wartosc="4000,00"
+    )
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).pozostalo == Decimal("11000.00")
+    assert vat_dane.zbierz(conn, "2027-08").pozycje == {("CO", "DE", "987654321", 2): 1}
+    zdarzenie = conn.execute("SELECT id FROM rejestr_vat_call_off_zdarzenie").fetchone()[0]
+
+    uslugi_rejestr_vat.anuluj_zdarzenie_call_off(
+        conn, kontekst=_kontekst(), zdarzenie_id=zdarzenie, powod="zła kwota powrotu"
+    )
+
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).pozostalo == Decimal("15000.00")
+    assert vat_dane.zbierz(conn, "2027-08").pozycje == {}
+
+
+def test_cli_przemieszczenie_anuluj_zdejmuje_wpis_i_odmawia_drugi_raz(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argumenty + ["przemieszczenie", "--rodzaj", "wdt", "--data", "2027-03-15", "--kraj", "DE",
+                             "--nr-vat-ue", "DE123456789", "--wartosc", "20000,00"]) == 0
+    capsys.readouterr()
+
+    assert main(argumenty + ["przemieszczenie-anuluj", "--numer", "WEW/2027/0001", "--powod", "pomyłka"]) == 0
+    assert main(argumenty + ["przemieszczenie-anuluj", "--numer", "WEW/2027/0001", "--powod", "pomyłka"]) == 1
+    assert "został już anulowany" in capsys.readouterr().out
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_przemieszczenie").fetchone() == ("pomyłka",)
+    finally:
+        conn.close()
+
+
+def test_cli_call_off_anuluj_zdejmuje_wysylke_z_listy(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+    capsys.readouterr()
+
+    assert main(argumenty + ["anuluj", "--id", "1", "--powod", "zły nabywca"]) == 0
+    assert main(argumenty + ["lista"]) == 0
+    assert "Brak otwartych wysyłek call-off." in capsys.readouterr().out

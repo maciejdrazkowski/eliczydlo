@@ -393,7 +393,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     if rok >= ROK_PRZEMIESZCZENIA_W_LIMICIE:
         for przem in conn.execute(
             "SELECT id, dowod_sprzedazy, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie "
-            "WHERE rodzaj = 'wdt' AND data_przemieszczenia LIKE ?",
+            "WHERE rodzaj = 'wdt' AND anulowany_powod IS NULL AND data_przemieszczenia LIKE ?",
             (f"{rok:04d}-%",),
         ).fetchall():
             wyniki.append(

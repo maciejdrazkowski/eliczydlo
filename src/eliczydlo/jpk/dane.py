@@ -827,7 +827,7 @@ def zbierz(
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
     zakup_przemieszczen: list[WierszZakupu] = []
     for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') ORDER BY id",
+        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
         nazwa = (

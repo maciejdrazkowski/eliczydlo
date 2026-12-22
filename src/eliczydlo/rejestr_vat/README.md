@@ -322,6 +322,8 @@ Każdy dokument dostaje numer `WEW/RRRR/NNNN` w roku zdarzenia, także gdy VAT n
 powstaje (prezent w wyłączeniu, brak prawa do odliczenia). Taki wiersz ma puste
 K_xx i powód w `powod_braku_vat`, a do JPK nie wchodzi.
 
+Przemieszczenie, wysyłka call-off i zdarzenie call-off (przejęcie, powrót) też się anulują, z powodem, bez cofnięcia: `rejestr-vat przemieszczenie-anuluj --numer WEW/RRRR/NNNN --powod TEKST`, `rejestr-vat call-off anuluj --id N --powod TEKST` i `rejestr-vat call-off anuluj-zdarzenie --id N --powod TEKST` (numer zdarzenia podaje zapis przejęcia albo powrotu). Wpis zostaje z numerem i kwotami, a JPK_V7M, VAT-UE i limit zwolnienia go pomijają. Wysyłkę można anulować dopiero po anulowaniu jej przejęć, powrotów i WDT z art. 13 ust. 3. Migracja 0368 dodaje kolumnę `anulowany_powod` do trzech tabel.
+
 Anulowanie: `rejestr-vat dokument-wewnetrzny-anuluj --numer WEW/RRRR/NNNN --powod TEKST` (to samo
 w oknie Faktury zakupu i na stronie, z potwierdzeniem `ANULUJ <numer>`). Identyfikatorem jest numer,
 bo id wiersza nie pokazuje się użytkownikowi. Wiersz zostaje z numerem, wypada z JPK i z limitu prezentów,

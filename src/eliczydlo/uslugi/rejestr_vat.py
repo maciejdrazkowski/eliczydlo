@@ -488,14 +488,14 @@ def zapisz_call_off(
 
 def przejecie_call_off(
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, wartosc: str = ""
-) -> None:
+) -> int:
     """Nabywca przejął towar z magazynu call-off (art. 13i), całość albo część: pusta wartość to pozostała
     cała. Przejęcie zmniejsza pozostałą wartość wysyłki; gdy przejęto wszystko, wysyłka jest zamknięta."""
     dzien = _data_przemieszczenia(data, "Data przejęcia")
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
+            return rv_przemieszczenia.przejecie(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
 
 
 def _kwota_czesci(wartosc: str) -> Decimal | None:
@@ -505,14 +505,14 @@ def _kwota_czesci(wartosc: str) -> Decimal | None:
 
 def powrot_call_off(
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, wartosc: str = ""
-) -> None:
+) -> int:
     """Towar z magazynu call-off (cały albo część) wrócił do Polski i jest w ewidencji (art. 13l ust. 2):
     zmniejsza pozostałą wartość bez WDT; reszta wysyłki zostaje otwarta."""
     dzien = _data_przemieszczenia(data, "Data powrotu")
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
+            return rv_przemieszczenia.powrot(conn, call_off_id=call_off_id, data=dzien, wartosc=kwota)
 
 
 def ustanie_call_off(
@@ -543,3 +543,52 @@ def rozlicz_call_off(
             konwersja = rv_przemieszczenia.wiersz_call_off(conn, call_off_id).konwersja
             _wymagaj_czynnego_vat(cfg, conn, konwersja, "WDT z art. 13 ust. 3 (rozliczenie call-off)")
             return rv_przemieszczenia.rozlicz(conn, call_off_id=call_off_id, na_dzien=dzien)
+
+
+def _komunikat_anulowania(tekst: str, jpk_zlozony: bool) -> str:
+    if not jpk_zlozony:
+        return tekst
+    return tekst + (
+        " Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
+        " (art. 109 ust. 3e ustawy o VAT)."
+    )
+
+
+def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str) -> str:
+    """Anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze `WEW/RRRR/NNNN`. Wysyłka call-off, z której
+    powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc JPK jest już złożony, komunikat mówi o korekcie.
+    Ta sama funkcja co `rejestr-vat przemieszczenie-anuluj`. Zwraca numer anulowanego dokumentu."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            numer = rv_przemieszczenia.anuluj_przemieszczenie(conn, dowod=dowod, powod=powod)
+            okres = conn.execute(
+                "SELECT okres FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
+            ).fetchone()[0]
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+    return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
+
+
+def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
+    """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
+    Ta sama funkcja co `rejestr-vat call-off anuluj`."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.anuluj_call_off(conn, call_off_id=call_off_id, powod=powod)
+            miesiac = conn.execute(
+                "SELECT substr(data_wysylki, 1, 7) FROM rejestr_vat_call_off WHERE id = ?", (call_off_id,)
+            ).fetchone()[0]
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+    return _komunikat_anulowania(f"Anulowano wysyłkę call-off {call_off_id}.", jpk_zlozony)
+
+
+def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, zdarzenie_id: int, powod: str) -> str:
+    """Anuluje przejęcie albo powrót z wysyłki call-off. Korekta dotyczy tylko powrotu: jego pozycja VAT-UE
+    (grupa 4, flaga 2) przypada na miesiąc powrotu. Ta sama funkcja co `rejestr-vat call-off anuluj-zdarzenie`."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.anuluj_zdarzenie_call_off(conn, zdarzenie_id=zdarzenie_id, powod=powod)
+            rodzaj, data = conn.execute(
+                "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie WHERE id = ?", (zdarzenie_id,)
+            ).fetchone()
+            jpk_zlozony = rodzaj == "powrot" and _jpk_zlozony_za_okres(conn, data[:7])
+    return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)

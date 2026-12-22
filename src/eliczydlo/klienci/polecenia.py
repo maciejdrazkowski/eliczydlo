@@ -11235,6 +11235,32 @@ def ustanie_call_off(
     )
 
 
+def anuluj_przemieszczenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str
+) -> str:
+    """Anulowanie przemieszczenia WDT, WNT albo wyłączenia po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
+    `rejestr-vat przemieszczenie-anuluj`, okno i strona. Cofnięcia nie ma; poprawny wpis wystawia się od nowa."""
+    return uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=kontekst, dowod=dowod, powod=powod)
+
+
+def anuluj_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str
+) -> str:
+    """Anulowanie wysyłki call-off bez żywych przejęć, powrotów i WDT: ta sama funkcja co
+    `rejestr-vat call-off anuluj`, okno i strona."""
+    return uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, powod=powod)
+
+
+def anuluj_zdarzenie_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, zdarzenie_id: int, powod: str
+) -> str:
+    """Anulowanie przejęcia albo powrotu z wysyłki call-off: ta sama funkcja co
+    `rejestr-vat call-off anuluj-zdarzenie`, okno i strona."""
+    return uslugi_rejestr_vat.anuluj_zdarzenie_call_off(
+        conn, kontekst=kontekst, zdarzenie_id=zdarzenie_id, powod=powod
+    )
+
+
 def otwarte_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[rv_przemieszczenia.WierszCallOff, ...]:

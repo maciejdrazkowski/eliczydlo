@@ -366,6 +366,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "powrot_call_off",
     "ustanie_call_off",
     "rozlicz_call_off",
+    "anuluj_przemieszczenie",
+    "anuluj_call_off",
+    "anuluj_zdarzenie_call_off",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -750,6 +753,10 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "usun_strate",
         # Anulowanie WEW zostaje w rejestrze i wychodzi z JPK, a cofnięcia nie ma.
         "anuluj_dokument_wewnetrzny",
+        # Anulowanie przemieszczenia, wysyłki i zdarzenia call-off wychodzi z JPK_V7M i VAT-UE, a cofnięcia nie ma.
+        "anuluj_przemieszczenie",
+        "anuluj_call_off",
+        "anuluj_zdarzenie_call_off",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.

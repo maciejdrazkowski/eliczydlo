@@ -77,6 +77,9 @@ _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
+_POL_ANULUJ_PRZEMIESZCZENIE = "faktury_zakupu_anuluj_przemieszczenie"
+_POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
+_POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
 _POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
 _POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
@@ -113,6 +116,9 @@ _POLECENIA_ZAJMUJACE = (
     _POL_PROPOZYCJA_ODRZUC,
     _POL_WEWNETRZNY,
     _POL_ANULUJ_WEWNETRZNY,
+    _POL_ANULUJ_PRZEMIESZCZENIE,
+    _POL_ANULUJ_CALL_OFF,
+    _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_PRZEMIESZCZENIE,
     _POL_CALL_OFF,
     _POL_CALL_OFF_ZDARZENIE,
@@ -239,6 +245,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
+        self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
+        self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
+        self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
         self._przycisk_przemieszczenie = QPushButton("Przemieszczenie towaru (UE)")
         self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
         self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
@@ -283,6 +292,9 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
+        pasek.addWidget(self._przycisk_anuluj_przemieszczenie)
+        pasek.addWidget(self._przycisk_anuluj_call_off)
+        pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
         pasek.addWidget(self._przycisk_przemieszczenie)
         pasek.addWidget(self._przycisk_call_off)
         pasek.addWidget(self._przycisk_call_off_zdarzenie)
@@ -363,6 +375,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
+        self._przycisk_anuluj_przemieszczenie.clicked.connect(self._anuluj_przemieszczenie)
+        self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
+        self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
         self._przycisk_przemieszczenie.clicked.connect(self._dodaj_przemieszczenie)
         self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
         self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
@@ -838,6 +853,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
+        elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Anulowanie", str(wynik))
         elif id_polecenia == _POL_PRZEMIESZCZENIE:
             self._ustaw_zajety(False)
             self._pokaz_wynik_przemieszczenia(wynik)
@@ -994,6 +1012,9 @@ class EkranFakturyZakupu(QWidget):
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
+        self._przycisk_anuluj_przemieszczenie.setEnabled(wolny)
+        self._przycisk_anuluj_call_off.setEnabled(wolny)
+        self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
         self._przycisk_przemieszczenie.setEnabled(wolny)
         self._przycisk_call_off.setEnabled(wolny)
         self._przycisk_call_off_zdarzenie.setEnabled(wolny)
@@ -1603,6 +1624,82 @@ class EkranFakturyZakupu(QWidget):
                 ),
             ),
             opis=f"Anulowanie dokumentu wewnętrznego {numer.strip()}",
+        )
+
+    def _anuluj_wpis(
+        self,
+        *,
+        tytul: str,
+        pytanie_numeru: str,
+        konwertuj: type[str] | type[int],
+        id_polecenia: str,
+        funkcja,
+        argument: str,
+        opis: str,
+    ) -> None:
+        """Wspólne pytanie o numer, powód i potwierdzenie przed anulowaniem przemieszczenia albo call-off. Ta sama funkcja
+        co CLI i strona. Anulowanie nie ma cofnięcia, więc pyta tak/nie przed wysłaniem."""
+        numer, ok = QInputDialog.getText(self, tytul, pytanie_numeru)
+        if not ok or not numer.strip():
+            return
+        try:
+            wartosc = konwertuj(numer.strip())
+        except ValueError:
+            QMessageBox.warning(self, tytul, f"Podaj numer, a nie {numer.strip()!r}.")
+            return
+        powod, ok = QInputDialog.getText(self, tytul, "Dlaczego wpis jest błędny:")
+        if not ok or not powod.strip():
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            tytul,
+            f"Anulować {opis} {numer.strip()}? Wpis zostaje z numerem i kwotami, nie wchodzi do JPK ani do "
+            "limitu zwolnienia. Cofnięcia nie ma.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            id_polecenia,
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(funkcja, **{argument: wartosc}, powod=powod.strip()),
+            ),
+            opis=f"{tytul} {numer.strip()}",
+        )
+
+    def _anuluj_przemieszczenie(self) -> None:
+        self._anuluj_wpis(
+            tytul="Anuluj przemieszczenie",
+            pytanie_numeru="Numer przemieszczenia (WEW/RRRR/NNNN):",
+            konwertuj=str,
+            id_polecenia=_POL_ANULUJ_PRZEMIESZCZENIE,
+            funkcja=polecenia.anuluj_przemieszczenie,
+            argument="dowod",
+            opis="przemieszczenie",
+        )
+
+    def _anuluj_call_off(self) -> None:
+        self._anuluj_wpis(
+            tytul="Anuluj wysyłkę call-off",
+            pytanie_numeru="Numer wysyłki call-off:",
+            konwertuj=int,
+            id_polecenia=_POL_ANULUJ_CALL_OFF,
+            funkcja=polecenia.anuluj_call_off,
+            argument="call_off_id",
+            opis="wysyłkę call-off",
+        )
+
+    def _anuluj_zdarzenie_call_off(self) -> None:
+        self._anuluj_wpis(
+            tytul="Anuluj przejęcie albo powrót call-off",
+            pytanie_numeru="Numer zdarzenia (podany przy zapisie przejęcia albo powrotu):",
+            konwertuj=int,
+            id_polecenia=_POL_ANULUJ_ZDARZENIE_CALL_OFF,
+            funkcja=polecenia.anuluj_zdarzenie_call_off,
+            argument="zdarzenie_id",
+            opis="zdarzenie",
         )
 
     def _pokaz_wynik_zagraniczny(self, wynik) -> None:

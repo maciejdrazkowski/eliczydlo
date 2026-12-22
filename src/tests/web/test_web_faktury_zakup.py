@@ -1572,3 +1572,88 @@ def test_formularz_leasingu_na_fakturze_zakupu_nie_podaje_limitu_sprzed_2026(
     assert 'name="leasing_kategoria"' in html
     assert "(emisja CO2 od 50 g/km)" in html
     assert "wprowadzony przed 1.01.2026" not in html
+
+
+@pokrywa_mutacje("zapisz_przemieszczenie", "anuluj_przemieszczenie")
+@JDG
+def test_anulowanie_przemieszczenia_na_stronie_zdejmuje_wpis_z_jpk(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
+    # Zły potwierdzenie (inny numer) to odmowa przed zapisem: wpis zostaje bez anulowania.
+    zle = klient.post(
+        "/faktury-zakup/przemieszczenie/anuluj",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-przemieszczenie-zle"),
+            "dowod": "WEW/2027/0001",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ WEW/2027/0002",
+        },
+    )
+    assert zle.status_code == 400, zle.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_przemieszczenie") == (None,)
+
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie/anuluj",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-przemieszczenie"),
+            "dowod": "WEW/2027/0001",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ WEW/2027/0001",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Anulowano przemieszczenie WEW/2027/0001" in odp.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_przemieszczenie") == ("pomyłka",)
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.przemieszczenie.anulowanie'",
+    ) == 1
+
+
+@pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
+@JDG
+def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-anuluj-call-off-dodaj").status_code == 200
+    powrot = klient.post(
+        "/faktury-zakup/call-off/powrot",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-call-off-powrot"),
+            "call_off_id": "1",
+            "data": "2027-08-15",
+            "wartosc": "4000,00",
+        },
+    )
+    assert powrot.status_code == 200, powrot.text
+
+    zdarzenie = klient.post(
+        "/faktury-zakup/call-off/anuluj-zdarzenie",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-zdarzenie"),
+            "zdarzenie_id": "1",
+            "powod": "zła kwota",
+            "potwierdzenie": "ANULUJ ZDARZENIE 1",
+        },
+    )
+    assert zdarzenie.status_code == 200, zdarzenie.text
+    assert "Anulowano zdarzenie 1" in zdarzenie.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off_zdarzenie") == ("zła kwota",)
+
+    wysylka = klient.post(
+        "/faktury-zakup/call-off/anuluj",
+        data={
+            **_podstawa(csrf_sesji, "token-anuluj-call-off"),
+            "call_off_id": "1",
+            "powod": "zły nabywca",
+            "potwierdzenie": "ANULUJ WYSYŁKA 1",
+        },
+    )
+    assert wysylka.status_code == 200, wysylka.text
+    assert "Anulowano wysyłkę call-off 1" in wysylka.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off") == ("zły nabywca",)
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off WHERE anulowany_powod IS NULL") == 0

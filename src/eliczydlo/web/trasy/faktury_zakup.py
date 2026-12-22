@@ -243,6 +243,9 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_rozlicz": operacje.nowy_token(),
             "token_call_off_powrot": operacje.nowy_token(),
             "token_call_off_ustanie": operacje.nowy_token(),
+            "token_anulowania_przemieszczenia": operacje.nowy_token(),
+            "token_anulowania_call_off": operacje.nowy_token(),
+            "token_anulowania_zdarzenia": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
@@ -619,6 +622,90 @@ def anuluj_dokument_wewnetrzny(
     return odpowiedz_operacji(request, "Anulowanie dokumentu wewnętrznego", wynik, stan)
 
 
+@router.post("/faktury-zakup/przemieszczenie/anuluj")
+def anuluj_przemieszczenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie przemieszczenia WDT, WNT albo wyłączenia po numerze WEW: ta sama funkcja co
+    `rejestr-vat przemieszczenie-anuluj` i okno. Wymaga potwierdzenia `ANULUJ <numer>`."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_przemieszczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie przemieszczenia {numer}"),
+                dowod=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/anuluj")
+def anuluj_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    call_off_id: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie wysyłki call-off bez żywych przejęć, powrotów i WDT: ta sama funkcja co
+    `rejestr-vat call-off anuluj`. Wymaga potwierdzenia `ANULUJ WYSYŁKA <numer>`."""
+    numer = _id_call_off(call_off_id)
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ WYSYŁKA {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie call-off {numer}"),
+                call_off_id=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_call_off", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie wysyłki call-off", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/anuluj-zdarzenie")
+def anuluj_zdarzenie_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    zdarzenie_id: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie przejęcia albo powrotu z wysyłki call-off: ta sama funkcja co
+    `rejestr-vat call-off anuluj-zdarzenie`. Wymaga potwierdzenia `ANULUJ ZDARZENIE <numer>`."""
+    numer = _id_zdarzenia_call_off(zdarzenie_id)
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ ZDARZENIE {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_zdarzenie_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie zdarzenia call-off {numer}"),
+                zdarzenie_id=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_zdarzenie_call_off", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie zdarzenia call-off", wynik, stan)
+
+
 @router.post("/faktury-zakup/przemieszczenie")
 def dodaj_przemieszczenie(
     request: Request,
@@ -806,6 +893,13 @@ def _id_call_off(tekst: str) -> int:
     napis = tekst.strip()
     if not napis.isdigit():
         raise HTTPException(status_code=400, detail="Podaj numer wysyłki call-off (liczbę).")
+    return int(napis)
+
+
+def _id_zdarzenia_call_off(tekst: str) -> int:
+    napis = tekst.strip()
+    if not napis.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj numer zdarzenia call-off (liczbę).")
     return int(napis)
 
 

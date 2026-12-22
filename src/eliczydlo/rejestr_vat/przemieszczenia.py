@@ -46,6 +46,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.podatki.momenty import obowiazek_bez_faktury, okres_miesieczny
@@ -411,6 +412,8 @@ class WierszCallOff:
     zwrocone: Decimal
     #: Suma WDT z art. 13 ust. 3 wpisanych z tej wysyłki: ustanie (art. 13k) i rozliczenie (art. 13l).
     wdt: Decimal
+    #: Wysyłka anulowana z powodem: nie wchodzi do listy, skrzynki, zaległości ani VAT-UE.
+    anulowana: bool
 
     @property
     def konwersja(self) -> date:
@@ -428,7 +431,7 @@ class WierszCallOff:
 
 _SQL_WIERSZ = """
 SELECT c.id, c.nazwa_nabywcy, c.nr_vat_nabywcy, c.kraj, c.nr_vat_wlasny, c.data_wysylki,
-       c.data_wprowadzenia, c.termin_przejecia, c.wartosc
+       c.data_wprowadzenia, c.termin_przejecia, c.wartosc, c.anulowany_powod
 FROM rejestr_vat_call_off c
 """
 
@@ -437,7 +440,7 @@ def _zdarzenia(conn: sqlite3.Connection) -> dict[int, list[tuple[str, date, Deci
     """Zdarzenia wysyłek (przejęcia i powroty) pogrupowane po numerze wysyłki, w kolejności zapisu."""
     wynik: dict[int, list[tuple[str, date, Decimal]]] = {}
     for call_off_id, rodzaj, data, wartosc in conn.execute(
-        "SELECT call_off_id, rodzaj, data, wartosc FROM rejestr_vat_call_off_zdarzenie ORDER BY id"
+        "SELECT call_off_id, rodzaj, data, wartosc FROM rejestr_vat_call_off_zdarzenie WHERE anulowany_powod IS NULL ORDER BY id"
     ).fetchall():
         wynik.setdefault(int(call_off_id), []).append((rodzaj, date.fromisoformat(data), Decimal(wartosc)))
     return wynik
@@ -448,7 +451,7 @@ def _wdt_z_wysylek(conn: sqlite3.Connection) -> dict[int, Decimal]:
     zostawia resztę wysyłki otwartą, więc WDT jest sumą, a nie znacznikiem zamknięcia."""
     wynik: dict[int, Decimal] = {}
     for call_off_id, wartosc in conn.execute(
-        "SELECT call_off_id, wartosc FROM rejestr_vat_przemieszczenie WHERE call_off_id IS NOT NULL"
+        "SELECT call_off_id, wartosc FROM rejestr_vat_przemieszczenie WHERE call_off_id IS NOT NULL AND anulowany_powod IS NULL"
     ).fetchall():
         klucz = int(call_off_id)
         wynik[klucz] = wynik.get(klucz, Decimal("0")) + Decimal(wartosc)
@@ -471,6 +474,7 @@ def _wiersz_call_off(wiersz: tuple, zdarzenia: list[tuple[str, date, Decimal]], 
         przejete=przejete,
         zwrocone=zwrocone,
         wdt=wdt,
+        anulowana=wiersz[9] is not None,
     )
 
 
@@ -488,18 +492,20 @@ def wiersze_call_off(conn: sqlite3.Connection) -> tuple[WierszCallOff, ...]:
     wdt = _wdt_z_wysylek(conn)
     return tuple(
         _wiersz_call_off(w, zdarzenia.get(int(w[0]), []), wdt.get(int(w[0]), Decimal("0")))
-        for w in conn.execute(_SQL_WIERSZ + " ORDER BY c.id").fetchall()
+        for w in conn.execute(_SQL_WIERSZ + " WHERE c.anulowany_powod IS NULL ORDER BY c.id").fetchall()
     )
 
 
 def _otwarta(wysylka: WierszCallOff) -> None:
+    if wysylka.anulowana:
+        raise _odmowa(f"Wysyłka {wysylka.id} jest anulowana.")
     if wysylka.zamknieta:
         raise _odmowa(
             f"Wysyłka {wysylka.id} jest już zamknięta: cała wartość została przejęta, wróciła albo ma WDT."
         )
 
 
-def przejecie(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: Decimal | None = None) -> None:
+def przejecie(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: Decimal | None = None) -> int:
     """Nabywca przejął towar z magazynu (art. 13i), całość albo część wartości. Przejęcie wpisuje się w
     terminie 12 miesięcy od wprowadzenia. WDT z art. 13 ust. 1 wykazuje faktura sprzedaży; program zmniejsza
     tylko pozostałą wartość wysyłki. Przejęcie po terminie odmawia, bo WDT z art. 13 ust. 3 już powstało."""
@@ -519,10 +525,11 @@ def przejecie(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc
         raise _odmowa(
             f"Przejęcie {kwota} przekracza wartość pozostałą do przejęcia ({wysylka.pozostalo}) w wysyłce {call_off_id}."
         )
-    conn.execute(
+    cur = conn.execute(
         "INSERT INTO rejestr_vat_call_off_zdarzenie (call_off_id, rodzaj, data, wartosc) VALUES (?, 'przejecie', ?, ?)",
         (call_off_id, data.isoformat(), str(kwota)),
     )
+    return wymagany_lastrowid(cur)
 
 
 def _kwota_zdarzenia(wysylka: WierszCallOff, wartosc: Decimal | None, zdarzenie: str) -> Decimal:
@@ -540,7 +547,7 @@ def _kwota_zdarzenia(wysylka: WierszCallOff, wartosc: Decimal | None, zdarzenie:
     return kwota
 
 
-def powrot(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: Decimal | None = None) -> None:
+def powrot(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: Decimal | None = None) -> int:
     """Towar (całość albo część wartości) wrócił do Polski i jest zarejestrowany w ewidencji (art. 13l ust. 2):
     zmniejsza pozostałą wartość bez WDT. Reszta wysyłki zostaje otwarta. Powrót musi być w terminie 12 miesięcy."""
     wysylka = wiersz_call_off(conn, call_off_id)
@@ -551,10 +558,11 @@ def powrot(conn: sqlite3.Connection, *, call_off_id: int, data: date, wartosc: D
             f"{wysylka.termin.isoformat()}."
         )
     kwota = _kwota_zdarzenia(wysylka, wartosc, "powrot")
-    conn.execute(
+    cur = conn.execute(
         "INSERT INTO rejestr_vat_call_off_zdarzenie (call_off_id, rodzaj, data, wartosc) VALUES (?, 'powrot', ?, ?)",
         (call_off_id, data.isoformat(), str(kwota)),
     )
+    return wymagany_lastrowid(cur)
 
 
 def ustanie_warunkow(
@@ -653,3 +661,108 @@ def przeterminowane(conn: sqlite3.Connection, na_dzien: date) -> tuple[WierszCal
 def otwarte(conn: sqlite3.Connection) -> tuple[WierszCallOff, ...]:
     """Wysyłki, którym można jeszcze przypisać przejęcie, powrót albo ustanie (lista w oknie i na stronie)."""
     return tuple(w for w in wiersze_call_off(conn) if not w.zamknieta)
+
+
+#: Kolumny wpisów anulowanych; zapis przed i po idzie do dziennika (kwoty K zostają w śladzie).
+_KOLUMNY_PRZEMIESZCZENIA: tuple[str, ...] = (
+    "id", "dowod_sprzedazy", "okres", "rodzaj", "kraj", "nr_vat_ue", "wartosc",
+    "k_21", "k_23", "k_24", "k_42", "k_43", "call_off_id", "anulowany_powod",
+)
+_KOLUMNY_CALL_OFF: tuple[str, ...] = (
+    "id", "nazwa_nabywcy", "nr_vat_nabywcy", "kraj", "nr_vat_wlasny", "data_wysylki",
+    "data_wprowadzenia", "termin_przejecia", "wartosc", "anulowany_powod",
+)
+_KOLUMNY_ZDARZENIA: tuple[str, ...] = ("id", "call_off_id", "rodzaj", "data", "wartosc", "anulowany_powod")
+
+
+def _anuluj_wiersz(
+    conn: sqlite3.Connection,
+    *,
+    tabela: str,
+    id_wiersza: int,
+    kolumny: tuple[str, ...],
+    powod: str,
+    operacja_dziennika: str,
+    nazwa: str,
+) -> None:
+    """Anulowanie zostawia wiersz z numerem i kwotami. JPK, VAT-UE, limit zwolnienia i zaległości go pomijają.
+    Cofnięcia nie ma: poprawny wpis wystawia się od nowa. Ślad idzie do dziennika z danymi przed i po, w
+    transakcji wołającego. `tabela` i `kolumny` to stałe tego modułu, nie dane od użytkownika."""
+    powod_tekst = (powod or "").strip()
+    if not powod_tekst:
+        raise _odmowa(f"Anulowanie wymaga powodu: {nazwa}.")
+    wiersz = conn.execute(f"SELECT {', '.join(kolumny)} FROM {tabela} WHERE id = ?", (id_wiersza,)).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Brak wpisu: {nazwa}.")
+    dane_przed = dict(zip(kolumny, wiersz, strict=True))
+    if dane_przed["anulowany_powod"] is not None:
+        raise _odmowa(f"Ten wpis został już anulowany wcześniej: {nazwa}.")
+    conn.execute(f"UPDATE {tabela} SET anulowany_powod = ? WHERE id = ?", (powod_tekst, id_wiersza))
+    dziennik.zapisz(
+        conn,
+        operacja_dziennika,
+        tabela,
+        dane_przed=dane_przed,
+        dane_po={"id": id_wiersza, "anulowany_powod": powod_tekst},
+        encja_id=id_wiersza,
+    )
+
+
+def anuluj_przemieszczenie(conn: sqlite3.Connection, *, dowod: str, powod: str) -> str:
+    """Anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze WEW. Wysyłka call-off, z której powstało WDT z
+    art. 13 ust. 3, wraca do otwartych. Zwraca numer anulowanego dokumentu."""
+    numer = dowod.strip()
+    wiersz = conn.execute(
+        "SELECT id FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Brak przemieszczenia o numerze {numer}. Numer ma postać WEW/RRRR/NNNN, jak przy zapisie.")
+    _anuluj_wiersz(
+        conn,
+        tabela="rejestr_vat_przemieszczenie",
+        id_wiersza=int(wiersz[0]),
+        kolumny=_KOLUMNY_PRZEMIESZCZENIA,
+        powod=powod,
+        operacja_dziennika="rejestr_vat.przemieszczenie.anulowanie",
+        nazwa=f"przemieszczenie {numer}",
+    )
+    return numer
+
+
+def anuluj_call_off(conn: sqlite3.Connection, *, call_off_id: int, powod: str) -> None:
+    """Anuluje wysyłkę call-off, która nie ma żywych przejęć, powrotów ani WDT. Najpierw trzeba anulować te wpisy,
+    bo inaczej wartość już rozliczona zniknęłaby bez śladu w ich wpisach."""
+    wiersz_call_off(conn, call_off_id)
+    zywe = conn.execute(
+        "SELECT (SELECT COUNT(*) FROM rejestr_vat_call_off_zdarzenie WHERE call_off_id = ? AND anulowany_powod IS NULL) "
+        "+ (SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE call_off_id = ? AND anulowany_powod IS NULL)",
+        (call_off_id, call_off_id),
+    ).fetchone()[0]
+    if zywe:
+        raise _odmowa(
+            f"Wysyłka {call_off_id} ma niezanulowane wpisy: {zywe} (przejęcia, powroty albo WDT). "
+            "Najpierw je anuluj (`rejestr-vat call-off anuluj-zdarzenie`, `rejestr-vat przemieszczenie-anuluj`), "
+            "potem wysyłkę."
+        )
+    _anuluj_wiersz(
+        conn,
+        tabela="rejestr_vat_call_off",
+        id_wiersza=call_off_id,
+        kolumny=_KOLUMNY_CALL_OFF,
+        powod=powod,
+        operacja_dziennika="rejestr_vat.call_off.anulowanie",
+        nazwa=f"wysyłka call-off {call_off_id}",
+    )
+
+
+def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, zdarzenie_id: int, powod: str) -> None:
+    """Anuluje przejęcie albo powrót z wysyłki call-off: pozostała wartość wysyłki wraca o kwotę zdarzenia."""
+    _anuluj_wiersz(
+        conn,
+        tabela="rejestr_vat_call_off_zdarzenie",
+        id_wiersza=zdarzenie_id,
+        kolumny=_KOLUMNY_ZDARZENIA,
+        powod=powod,
+        operacja_dziennika="rejestr_vat.call_off_zdarzenie.anulowanie",
+        nazwa=f"zdarzenie wysyłki {zdarzenie_id}",
+    )
