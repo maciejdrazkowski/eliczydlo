@@ -21,7 +21,7 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
 from tests.conftest import XSD_DIR
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
-from tests.test_zus_kedu import _dane_dra
+from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole
 
 
 def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
@@ -148,3 +148,28 @@ def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_nie_odmawia(tmp_path):
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
     assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces={"k": kedu.PRZESTRZEN_NAZW}) == []
+
+
+def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(tmp_path):
+    # Przez publiczną ścieżkę `dra_kedu` (JDG bez płatnika, bez osób), nie przez prywatne funkcje.
+    # Ręcznie (art. 81 ust. 2f ustawy o świadczeniach): przychód narastająco 65 000 zł jest powyżej progu
+    # 60 000 zł, więc 100 % przeciętnego wynagrodzenia: 9 228,64 zł. Składka 9 228,64 × 9 % = 830,5776,
+    # po zaokrągleniu 830,58 zł. Plik niesie XI p13 = 65 000,00, p16 = 9228.64, p17 = 830.58 i IX.02 = 830.58
+    # (sama zdrowotna, zakres bez składek społecznych).
+    _plik_config, cfg, conn = _baza(
+        tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1), podstawa_er_z_etatu=None
+    )
+    try:
+        _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-03", dzis=DZIS)
+    finally:
+        conn.close()
+    assert wynik.forma == "ryczalt"
+    assert wynik.przychod_roku == Decimal("65000")
+    assert wynik.podstawa == Decimal("9228.64")
+    assert wynik.skladka == Decimal("830.58")
+    assert wynik.do_zaplaty == Decimal("830.58")
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XI/k:p13") == "65000.00"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XI/k:p16") == "9228.64"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XI/k:p17") == "830.58"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "830.58"
