@@ -588,6 +588,23 @@ def _dopasuj_zakup(
     if not kandydaci:
         return _zakup_z_przypisanym_numerem(conn, opis, waluta)
 
+    kandydat = _kandydat_zakupu_z_kwota(conn, kandydaci, kwota_abs, opis, data_waluty)
+    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta)
+    if przypisana is None:
+        return kandydat
+    # Druga zapłata za ten sam dokument nie zastępuje kandydata z pasującą kwotą: on zostaje, a ostrzeżenie
+    # idzie do powodu. Pewność spada do „niepewne”, żeby automat nie zapisał go bez człowieka.
+    return replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przypisana.powod}")
+
+
+def _kandydat_zakupu_z_kwota(
+    conn: sqlite3.Connection,
+    kandydaci: list[sqlite3.Row],
+    kwota_abs: Decimal,
+    opis: str,
+    data_waluty: date,
+) -> Kandydat:
+    """Wybiera kandydata spośród faktur zakupu o pasującym brutto (`kandydaci` są niepuste)."""
     opis_fold = opis.casefold()
     silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
     for w in kandydaci:
@@ -649,10 +666,6 @@ def _dopasuj_zakup(
                 + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )
-
-    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta)
-    if przypisana is not None:
-        return przypisana
 
     if len(kandydaci) == 1:
         w = kandydaci[0]
