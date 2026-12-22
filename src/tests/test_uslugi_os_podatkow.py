@@ -34,7 +34,9 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import remanent_miesieczny
 from eliczydlo.kpir import zamkniecie
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import straty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1004,6 +1006,35 @@ def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(t
     assert skala.uzycie == Decimal("54635.00")
 
 
+def test_dochod_osi_za_zamkniety_rok_rowny_silnikowi_zaliczki(tmp_path, conn):
+    # Skala 2026, cały rok zamknięty (odczyt 2027-02-10). Każdy miesiąc: przychód 20 000 zł, bez kosztów.
+    # Pełny ZUS właściciela 1 788,29 zł za miesiąc, zapłacony poza czerwcem. Odlicza się składka ZAPŁACONA
+    # (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT): 11 × 1 788,29 = 19 671,19 zł, nie 12 należnych (21 459,48 zł).
+    # Spis remanentu w czerwcu 40 000 zł ponad początkowy 0 zł: korekta 40 000 zł wchodzi do dochodu czerwca.
+    # Dochód roku: 12 × 20 000 − 19 671,19 + 40 000 = 260 328,81 zł. Silnik zaliczki (`wylicz_narastajaco`)
+    # liczy tę samą kwotę; pozycja skali pokazuje ją zaokrągloną do pełnych złotych: 260 329 zł.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 13):
+        miesiac = f"{ROK}-{numer:02d}"
+        _wpis(conn, miesiac=miesiac, przychod="20000.00", koszty="0.00")
+        if numer == 6:
+            remanent_miesieczny.zapisz_remanent_miesieczny(
+                conn, miesiac=miesiac, wartosc=Decimal("40000")
+            )
+        zamkniecie.zamknij_miesiac(conn, miesiac)
+    _wyczysc_kartoteke(conn)
+    zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(6,))
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(2027, 2, 10))
+
+    assert _pozycja(dane, "skali").uzycie == Decimal("260329.00")
+    silnik = podatki_deklaracja.wylicz_narastajaco(conn, f"{ROK}-01", f"{ROK}-12")
+    assert silnik.dochod_narastajaco == Decimal("260328.81")
+
+
 def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
     # Przedsiębiorca na składkach preferencyjnych (05 70, podstawa 1 441,80 zł) nie ma zbiegu 05 10,
     # więc bramka zbiegu nie może odmawiać mu pozycji dochodowych. Składka za miesiąc z kartoteki:
@@ -1013,6 +1044,16 @@ def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, con
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     _zasiej_skladki_preferencyjne(conn)
+    # Składka za każdy z trzech miesięcy zapłacona w tym miesiącu: oś odlicza składkę zapłaconą
+    # (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT), a bez wpłaty nie ma czego odliczać.
+    for numer in range(1, 4):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(ROK, numer, 10),
+            okres=f"{ROK}-{numer:02d}",
+            kwota=Decimal("456.18"),
+        )
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 

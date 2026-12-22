@@ -26,11 +26,13 @@ czytane są na 1 grudnia roku osi (konwencja `podatki.pit36_roczny` i
 dnia to forma „nieznana". Status VAT jest stanem NA DZIEŃ: czytany na dzień
 odczytu obcięty do roku osi.
 
-Dochód dla skali i daniny ma JEDNĄ definicję z silnikiem zaliczki: przychód
-minus koszty (kol. 12, 13, 16) minus składki społeczne z modułu stawek (kwota
-miesięczna, mnożona przez liczbę zamkniętych miesięcy), po ZAMKNIĘTYCH
-miesiącach. Bez potwierdzonego zbiegu tytułów (`wymagaj_zbiegu_tytulow`)
-dochodu nie ma. Dochód z księgi to dolne oszacowanie: danina sumuje dochody
+Dochód dla skali i daniny ma JEDNĄ definicję z silnikiem zaliczki: funkcję
+`podatki.deklaracja.dochod_zamknietych_miesiecy` (tę samą co `wylicz_narastajaco`).
+Liczy przychód minus koszty (kol. 12, 13, 16), minus składki społeczne ZAPŁACONE
+do końca każdego zamkniętego miesiąca (`odliczenie_zaplacone_do_miesiaca`, kasowo,
+nie należne za miesiąc), plus korekta remanentowa zamkniętych miesięcy. Odmowa
+trybu składek za zamknięty miesiąc zwraca powód zamiast kwoty. Strata z lat
+ubiegłych schodzi osobno (`_po_stracie`). Dochód z księgi to dolne oszacowanie: danina sumuje dochody
 ze wszystkich źródeł, a program zna tylko księgę (zastrzeżenie w
 `PozycjaProgu.zastrzezenie`, widoczne w każdym wyjściu).
 
@@ -55,10 +57,10 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import danina_solidarnosciowa
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import straty
 from eliczydlo.podatki import wplaty
@@ -718,7 +720,7 @@ def _pozycja_prog_skaly(
         przepis=przepis,
         uzycie_opis=(
             "dochód narastająco za zamknięte miesiące księgi (kol. 11 − kol. 12/13/16 "
-            "− składki społeczne − straty z lat ubiegłych, najwyżej do dochodu), zaokrąglony do pełnych "
+            "− składki społeczne zapłacone − straty z lat ubiegłych, najwyżej do dochodu), zaokrąglony do pełnych "
             "złotych jak w rocznym silniku PIT"
         ),
         uzycie=_po_stracie(dochod, strata),
@@ -1181,9 +1183,9 @@ def _dochod_z_ksiegi(
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Składki społeczne odejmuje się z kartoteki ubezpieczeń za każdy zamknięty miesiąc,
-    tak samo jak silnik zaliczki (`skladki_spoleczne.odliczenie_miesiaca`). Odmowa
-    silnika (brak kartoteki, zakres składek, którego program nie liczy) zwraca powód
+    Liczy go ta sama funkcja co silnik zaliczki (`deklaracja.dochod_zamknietych_miesiecy`):
+    składki społeczne ZAPŁACONE do końca miesiąca, nie należne, i korekta remanentowa. Odmowa
+    trybu składek (zakres, którego program nie liczy) zwraca powód
     zamiast kwoty: pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
@@ -1202,20 +1204,12 @@ def _dochod_z_ksiegi(
             "brak zamkniętych miesięcy księgi w tym roku: nie ma dochodu do porównania, "
             "a wpisy z miesięcy otwartych nie są liczone"
         )
-    przychod = Decimal("0")
-    koszty = Decimal("0")
-    skladki = Decimal("0")
-    for okres in zamkniete:
-        przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
-        przychod += przychod_m
-        koszty += koszty_m
-        try:
-            skladki += podatki_skladki.odliczenie_miesiaca(
-                conn, okres, data_zakonczenia=data_zakonczenia
-            ).odliczenie_pit
-        except PodatkiError as blad:
-            return None, str(blad)
-    dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
+    try:
+        dochod = podatki_deklaracja.dochod_zamknietych_miesiecy(
+            conn, rok=rok, zamkniete=zamkniete, data_zakonczenia=data_zakonczenia
+        )
+    except PodatkiError as blad:
+        return None, str(blad)
     return dochod.quantize(_GROSZ), None
 
 
