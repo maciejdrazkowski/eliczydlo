@@ -15360,6 +15360,7 @@ def _polecenie_straty_dodaj(args: argparse.Namespace) -> int:
             rok_powstania=args.rok_powstania,
             kwota_tekst=args.kwota,
             odliczono_przed_tekst=args.odliczono_przed,
+            jednorazowe_przed_programem_tekst=args.jednorazowe_przed_programem,
             uwagi=args.uwagi,
         )
     except BladProgramuError as e:
@@ -15383,6 +15384,7 @@ def _polecenie_straty_z_ksiag(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"straty z-ksiag {args.rok_powstania}"),
             rok_powstania=args.rok_powstania,
             odliczono_przed_tekst=args.odliczono_przed,
+            jednorazowe_przed_programem_tekst=args.jednorazowe_przed_programem,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -22098,6 +22100,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczono-przed", required=True,
         help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
     )
+    straty_dodaj.add_argument(
+        "--jednorazowe-przed-programem", required=True,
+        help="tak albo nie: czy przed programem użyto już odliczenia jednorazowego (art. 9 ust. 3 pkt 2)",
+    )
     straty_dodaj.add_argument("--uwagi", default=None)
     straty_z_ksiag = straty_sub.add_parser(
         "z-ksiag", help="strata wyliczona z zamkniętych ksiąg roku (dochód ujemny)"
@@ -22106,6 +22112,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_z_ksiag.add_argument(
         "--odliczono-przed", required=True,
         help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
+    )
+    straty_z_ksiag.add_argument(
+        "--jednorazowe-przed-programem", required=True,
+        help="tak albo nie: czy przed programem użyto już odliczenia jednorazowego (art. 9 ust. 3 pkt 2)",
     )
     straty_odlicz = straty_sub.add_parser("odlicz", help="odliczenie straty od dochodu roku")
     straty_odlicz.add_argument("--strata", type=int, required=True, help="numer z `straty lista`")

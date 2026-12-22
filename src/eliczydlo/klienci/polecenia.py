@@ -10182,6 +10182,7 @@ def dodaj_strate(
     rok_powstania: int,
     kwota: str | None,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     uwagi: str | None,
     kontekst: Kontekst,
 ) -> int:
@@ -10193,6 +10194,7 @@ def dodaj_strate(
         rok_powstania=rok_powstania,
         kwota_tekst=kwota,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
         uwagi=uwagi,
     )
 
@@ -10203,6 +10205,7 @@ def wylicz_strate_z_ksiag(
     *,
     rok_powstania: int,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Strata wyliczona z zamkniętych ksiąg roku: ta sama funkcja co `straty z-ksiag`."""
@@ -10212,6 +10215,7 @@ def wylicz_strate_z_ksiag(
         kontekst=kontekst,
         rok_powstania=rok_powstania,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
     )
 
 

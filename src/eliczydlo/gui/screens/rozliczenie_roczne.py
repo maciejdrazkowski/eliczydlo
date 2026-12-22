@@ -950,6 +950,7 @@ class EkranRozliczenieRoczne(QWidget):
                 ("rok", "Rok powstania straty"),
                 ("kwota", "Strata (zł)"),
                 ("odliczono_przed", "Odliczono przed programem (zł; wpisz 0, gdy nic)"),
+                ("jednorazowe_przed_programem", "Użyto już odliczenia jednorazowego przed programem? (tak/nie)"),
                 ("uwagi", "Uwagi (nieobowiązkowe)"),
             ),
             "Zapisz stratę",
@@ -968,6 +969,7 @@ class EkranRozliczenieRoczne(QWidget):
             rok_powstania=rok_powstania,
             kwota=wartosci["kwota"],
             odliczono_przed=wartosci["odliczono_przed"],
+            jednorazowe_przed_programem=wartosci["jednorazowe_przed_programem"],
             uwagi=wartosci["uwagi"] or None,
             opis=f"Dodanie straty z {rok_powstania} roku.",
         )
@@ -979,6 +981,7 @@ class EkranRozliczenieRoczne(QWidget):
             (
                 ("rok", "Rok powstania straty"),
                 ("odliczono_przed", "Odliczono przed programem (zł; wpisz 0, gdy nic)"),
+                ("jednorazowe_przed_programem", "Użyto już odliczenia jednorazowego przed programem? (tak/nie)"),
             ),
             "Wylicz",
         )
@@ -995,6 +998,7 @@ class EkranRozliczenieRoczne(QWidget):
             polecenia.wylicz_strate_z_ksiag,
             rok_powstania=rok_powstania,
             odliczono_przed=wartosci["odliczono_przed"],
+            jednorazowe_przed_programem=wartosci["jednorazowe_przed_programem"],
             opis=f"Wyliczenie straty z ksiąg roku {rok_powstania}.",
         )
 
