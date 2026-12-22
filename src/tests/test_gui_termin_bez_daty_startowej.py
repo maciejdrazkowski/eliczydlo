@@ -16,13 +16,10 @@ wartość, której właściciel nigdy nie podał:
   a dzisiejsza data znaczy „płatne natychmiast": rozrachunek stawał się
   przeterminowany w dniu dekretu.
 
-## Zakres celowo NIEPEŁNY: tor KPiR w kreatorze zostaje
+## Kreator: JDG tak samo jak spółka
 
-W kreatorze zmienia
-się WYŁĄCZNIE tor ksiąg rachunkowych. Termin na fakturze JDG jest
-zachowaniem zastanym i jego zmiana to osobna decyzja produktowa — dlatego test niżej mierzy WPROST, że pole JDG dalej startuje
-dzisiejszą datą. To jest asercja na ODŁOŻENIE, nie na poprawność:
-gdyby ktoś „przy okazji" zmienił też tor KPiR, ma o tym wiedzieć.
+W kreatorze pole terminu jest puste w obu torach. JDG nie ma blokady wysyłki
+(CLI też jej nie ma), a brak wyboru daje fakturę bez `Platnosc/TerminPlatnosci`.
 
 MUTACJA-DOWOD (cele, każdy do zmierzenia osobno):
   1. `dialogi_ksef.ZadekretujFaktureSprzedazyDialog` — powrót do
@@ -32,6 +29,8 @@ MUTACJA-DOWOD (cele, każdy do zmierzenia osobno):
      `test_dialog_dekretacji_zakupu_startuje_bez_terminu`.
   3. `kreator_faktury._wystaw` — usunięcie blokady wysyłki czerwieni
      `test_kreator_spolki_nie_wysyla_faktury_bez_terminu`.
+  4. `kreator_faktury.KreatorFakturyDialog` — powrót do `QDateEdit(QDate.currentDate())`
+     w torze JDG czerwieni `test_kreator_jdg_ma_pole_terminu_bez_daty_startowej`.
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDateEdit, QDialogButtonBox
+from PySide6.QtWidgets import QDialogButtonBox
 
 from eliczydlo.core import config as core_config
 from eliczydlo.gui.dialogi_ksef import (
@@ -55,7 +54,6 @@ from eliczydlo.gui.dialogi_ksef import (
     ZadekretujFaktureSprzedazyDialog,
     ZadekretujFaktureZakupuDialog,
 )
-from eliczydlo.gui import kreator_faktury as modul_kreatora
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -195,35 +193,25 @@ def test_kreator_spolki_ma_pole_terminu_bez_daty_startowej(
         watek.wait()
 
 
-def test_kreator_jdg_zostaje_z_dzisiejsza_data(
-    qtbot, tmp_path, _rejestr_podmiotow_pod_tmp, pomost_zadan, monkeypatch
+def test_kreator_jdg_ma_pole_terminu_bez_daty_startowej(
+    qtbot, tmp_path, _rejestr_podmiotow_pod_tmp, pomost_zadan, zapadka_okien_bledu
 ):
-    """Asercja na ODŁOŻENIE, nie na poprawność — patrz docstring modułu.
-    Tor KPiR nie został w tej paczce ruszony i ma to być widać.
-
-    Dzień jest WSTRZYKNIĘTY, nie brany z zegara (
-    `assert... == date.today` porównywało dwa odczyty tego
-    samego zegara, więc przechodziło także wtedy, gdyby kreator brał
-    datę skądkolwiek indziej — byle też „teraz". Podmieniona jest nazwa
-    `QDate` W MODULE kreatora, bo `kreator_faktury` woła
-    `QDate.currentDate` przez tę nazwę w chwili budowy pola."""
-    dzien = date(2026, 3, 17)
-
-    class _ZamrozonyQDate(QDate):
-        @staticmethod
-        def currentDate() -> QDate:
-            return QDate(dzien.year, dzien.month, dzien.day)
-
-    monkeypatch.setattr(modul_kreatora, "QDate", _ZamrozonyQDate)
-
+    """JDG jak CLI bez `--termin`: pole startuje PUSTE, a brak wyboru to faktura bez terminu. Dzisiejsza data
+    trafiałaby do FA(3) i do KSeF jako „płatne natychmiast". Blokady „Brak terminu płatności” w JDG nie ma,
+    bo CLI jej w torze KPiR nie stosuje, więc wysyłka dochodzi do kontroli pozycji. Element `TerminPlatnosci`
+    przy `termin_platnosci=None` nie powstaje: `test_faktury_fa3.test_faktura_bez_terminu_platnosci_nie_dodaje_elementu_platnosc`."""
     jdg = _podmiot(tmp_path, "jdg", _rejestr_podmiotow_pod_tmp)
     dialog, watek = _kreator(qtbot, pomost_zadan, jdg)
     try:
-        assert not isinstance(
-            dialog._termin_platnosci, PoleDatyBezWartosciPoczatkowej
-        )
-        assert isinstance(dialog._termin_platnosci, QDateEdit)
-        assert dialog._termin_wybrany() == dzien
+        assert isinstance(dialog._termin_platnosci, PoleDatyBezWartosciPoczatkowej)
+        assert dialog._termin_platnosci.wybrano() is False
+        assert dialog._termin_wybrany() is None
+
+        dialog._pole_nip.setText("1111111111")
+        dialog._pole_nazwa.setText("Gmina Testowa")
+        dialog._pole_miejsce.setText("Gdańsk")
+        dialog._przycisk_wystaw.click()
+        assert [w.tytul for w in zapadka_okien_bledu.statyczne] == ["Brak pozycji"]
     finally:
         watek.zatrzymaj()
         watek.wait()
