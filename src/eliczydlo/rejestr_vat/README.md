@@ -152,8 +152,8 @@ wołający:
   (`data_przyjecia`); bez ewidencji podaje go człowiek (`--rok-oddania`). Rodzaju
   środka (`--nieruchomosc tak|nie`) ewidencja nie niesie, więc człowiek podaje go zawsze,
   poleceniem `korekty-vat dane-srodka` (okno i strona mają ten sam zapis) albo przy zmianie
-  przeznaczenia. Dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204). Dane
-  już zapisane inaczej to odmowa: korekty liczą się z jednych danych. Bez danych odmowa,
+  przeznaczenia. Dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204). Zmiana
+  przeznaczenia z innymi danymi niż zapisane to odmowa, bo korekty liczą się z jednych danych. Bez danych odmowa,
   nie wartość domyślna.
   Korekta z proporcji (zakup z częściowym odliczeniem ze źródłem art. 90 ust. 4 albo 8, środek trwały; art. 91 ust. 1
   i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
