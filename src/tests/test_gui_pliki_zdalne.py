@@ -690,6 +690,29 @@ def test_srodowisko_ksef_okna_zdalnego_startuje_z_configu_serwera_a_nie_z_qsetti
     assert StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="2222222222").ksef_srodowisko == "test"
 
 
+def test_okno_zdalne_zbudowane_przez_przelacznik_startuje_z_serwera_mimo_prod_na_laptopie(qtbot, okno):
+    """Stary wybór „prod” w QSettings laptopa dla tej firmy nie przesłania „test” z configu serwera,
+    gdy okno zdalne buduje `gui/przelaczanie.PrzelacznikPodmiotu.zbuduj_okno`. To przełącznik ustawia
+    `srodowisko_tylko_w_sesji=self._watek.tryb_zdalny`. Bez tej flagi faktura z okna mogłaby pójść do KSeF
+    produkcyjnego. Config fikstury ma `ksef.srodowisko_domyslne = "test"`."""
+    from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
+
+    nip = okno.cfg.firma_nip
+    stary_laptop = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=nip)
+    stary_laptop.ksef_srodowisko = "prod"
+    stary_laptop.zsynchronizuj()
+
+    przelacznik = PrzelacznikPodmiotu(okno.cfg, okno.watek)
+    try:
+        przelacznik.zbuduj_okno()
+        assert przelacznik.okno is not None
+        assert przelacznik._stan.ksef_srodowisko == "test"
+    finally:
+        if przelacznik.okno is not None:
+            przelacznik.okno.close()
+            przelacznik.okno.deleteLater()
+
+
 def test_zmiana_srodowiska_w_ustawieniach_idzie_zdalnie_a_laptop_nic_nie_zapamietuje(qtbot, okno, monkeypatch):
     from eliczydlo.gui.screens import ustawienia as ustawienia_modul
     from eliczydlo.gui.stan_aplikacji import StanAplikacji
