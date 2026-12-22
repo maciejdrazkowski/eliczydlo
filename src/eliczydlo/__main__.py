@@ -17420,7 +17420,7 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     if not wiersze:
-        print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
+        print(uslugi_rezydencja.ZDANIE_BRAK_REZYDENCJI)
         return 0
     for linia in uslugi_rezydencja.linie_listy(wiersze):
         print(linia)

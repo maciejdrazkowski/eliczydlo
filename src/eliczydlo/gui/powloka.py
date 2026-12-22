@@ -2190,6 +2190,7 @@ class NaglowekAplikacji(QWidget):
         podmioty: Sequence[tuple[str, str]],
         srodowisko: str = "test",
         rok: int | None = None,
+        rok_rozpoczecia: int | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -2240,13 +2241,12 @@ class NaglowekAplikacji(QWidget):
         # niezależnie od tego, czy rysuje przyciski. Znika cel do
         # KLIKNIĘCIA, nie sposób zmiany wartości.
         self.wybor_roku.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        # Dolna granica zależy od roku, który pasek ma pokazać: firma zaczęta
-        # przed 2020 musi móc wybrać własny rok (C090#1). Ten sam wzór ma
-        # `EkranUstawienia._selektor_roku` — dwa selektory tej samej wartości
-        # z różnymi zakresami to pierwszy krok do roku, który da się ustawić
-        # w jednym miejscu, a w drugim już nie.
+        # Dolna granica zależy od roku, który pasek ma pokazać, i od roku rozpoczęcia działalności: firma
+        # zaczęta przed 2020 musi móc wybrać swój rok (C090#1). Ten sam zakres ma
+        # `EkranUstawienia._selektor_roku`, bo dwa selektory tej samej wartości z różnymi zakresami
+        # to pierwszy krok do roku, który da się ustawić w jednym miejscu, a w drugim już nie.
         rok_poczatkowy = rok if rok is not None else 2026
-        self.wybor_roku.setRange(dolna_granica_roku(rok_poczatkowy), 2100)
+        self.wybor_roku.setRange(dolna_granica_roku(rok_poczatkowy, rok_rozpoczecia), 2100)
         # Przedrostek „Rok " ZDJĘTY — mierzony koszt 52 px, a
         # niesiona informacja zerowa: tuż obok, sklejona z tym polem przez
         # `_para`, stoi ikona kalendarza, która mówi dokładnie to samo.
