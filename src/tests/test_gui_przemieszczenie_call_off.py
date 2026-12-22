@@ -170,3 +170,48 @@ def test_zdarzenie_wysylki_z_okna_wykonuje_wlasciwe_polecenie(
             "FROM rejestr_vat_przemieszczenie"
         ).fetchall(),
     ) == przemieszczenia
+
+
+def test_wysylka_call_off_z_okna_zapisuje_adres_opis_i_ilosc(
+    qtbot, watek_z_wysylka, pomost_zadan, monkeypatch,
+):
+    """Dialog zbiera adres magazynu, opis i ilość (art. 109 ust. 11c). Okno ma je przekazać do `polecenia.zapisz_call_off`,
+    a nie tylko zebrać: bez tego każda wysyłka z okna kończy się błędem."""
+    cfg, watek, sciezka_bazy = watek_z_wysylka
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
+        ekran.odswiez()
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._nabywca.setText("Muster GmbH")
+        self._nr_vat_nabywcy.setText("DE987654321")
+        self._nr_vat_wlasny.setText("DE123456789")
+        self._data_wysylki.setText("2027-02-01")
+        self._data_wprowadzenia.setText("2027-02-01")
+        self._wartosc.setText("2000,00")
+        self._adres_magazynu.setText("Hauptstrasse 5, 80331 München")
+        self._opis.setText("zawory kulowe")
+        self._ilosc.setText("40 sztuk")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef.CallOffDialog, "exec", _exec)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_CALL_OFF,
+    ):
+        ekran._przycisk_call_off.click()
+    assert _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT adres_magazynu, opis, ilosc FROM rejestr_vat_call_off WHERE wartosc = '2000.00'"
+        ).fetchall(),
+    ) == [("Hauptstrasse 5, 80331 München", "zawory kulowe", "40 sztuk")]

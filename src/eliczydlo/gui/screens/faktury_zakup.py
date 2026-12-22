@@ -1580,6 +1580,9 @@ class EkranFakturyZakupu(QWidget):
                 data_wysylki=parametry["data_wysylki"],
                 data_wprowadzenia=parametry["data_wprowadzenia"],
                 wartosc=parametry["wartosc"],
+                adres_magazynu=parametry["adres_magazynu"],
+                opis=parametry["opis"],
+                ilosc=parametry["ilosc"],
             ),
             opis="Magazyn call-off (wysyłka do magazynu)",
         )
