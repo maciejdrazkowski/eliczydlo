@@ -577,6 +577,44 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
     assert len(_zadania(baza_ksiegowa)) == 1
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_kwartalna_nie_dostaje_formularza_wysylki_v7k_z_danymi_osoby(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
+):
+    """Spółka czynna w metodzie kwartalnej dostaje zdanie o podpisie zamiast formularza z danymi autoryzującymi
+    osoby fizycznej, jak przy V7M. Formularz dopytania i wysyłki nie stoją na stronie. Profil z `firma_czynna`
+    zmienia się na kwartalny przez zapis o tej samej dacie (UPDATE, nie drugi wiersz)."""
+    csrf = zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    kartoteka = klient.post(
+        "/vat-jpk/spolka/ustal",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": "2026-01-01",
+            "status_vat": "czynny",
+            "podstawa": "VAT-R przyjęty 20.02.2027",
+        },
+    )
+    assert kartoteka.status_code == 200, kartoteka.text[:300]
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert 'action="/vat-jpk/wyslij-v7k"' not in strona.text
+    assert 'action="/vat-jpk/dopytaj-status"' not in strona.text
+    assert 'id="wysylka-v7k-bez-danych-autoryzujacych"' in strona.text
+
+
 def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_niezarejestrowana):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(

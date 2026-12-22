@@ -5,6 +5,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Wysyłka JPK_V7K na stronie: formularz z danymi autoryzującymi dostaje tylko osoba fizyczna, jak V7M. Spółka czynna dostaje zdanie o podpisie zamiast formularza, którego zlecenie zawsze padałoby w kolejce.
+- Usunięcie wpisu obniżenia (art. 108d) podaje ten sam komunikat na stronie, w oknie i w CLI: plik JPK z P_67 za ten okres trzeba wygenerować ponownie.
+- Formularz ulgi składkowej i dobrowolnej chorobowej wspólnika zaczyna od pustej pozycji, więc nie wysyła pierwszej opcji przez pomyłkę.
 - SME na stronie i w oknie: profil pokazuje każde państwo z datą końca zwolnienia i datę dezaktywacji numeru EX. Komunikat rezygnacji podaje ostatni dzień zwolnienia każdego rezygnującego państwa, tak jak `sme pokaz` w CLI. Wcześniej rezygnacja z jednego państwa nie mówiła, do kiedy zwolnienie w nim trwa.
 - Wydruk PIT-28 na stronie po zapisie zeznania XML pokazuje pozycje 232 do 238 (ryczałt należny, zaliczki zapłacone, do zapłaty, nadpłata), tak jak CLI i okno. Plik pobiera się osobnym przyciskiem. Wcześniej strona oddawała sam plik, bez kwoty do zapłaty.
 - Wspólnicy spółki cywilnej na stronie: miesiąc w złym formacie (np. `01-2027`) pokazuje komunikat zamiast błędu 500. Formularz poprawki zapisuje wspólnika, którego dane są na ekranie; zmiana wspólnika idzie tylko przez „Pokaż dane wspólnika”.

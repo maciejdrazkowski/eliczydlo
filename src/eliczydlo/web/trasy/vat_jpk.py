@@ -1121,8 +1121,8 @@ def wyslij_v7k(
     tryb: str = Form("dane_autoryzujace"),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7K do kolejki workera — kwartalny odpowiednik
-    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409),
-    dopóki firma nie jest czynnym podatnikiem VAT."""
+    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409), gdy metoda rozliczenia za okres
+    nie jest kwartalna (`stan_metody_jpk`)."""
     token = operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     if tryb not in TRYBY_AUTORYZACJI:
