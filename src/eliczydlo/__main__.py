@@ -1098,8 +1098,8 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
     if dni > 366:
         print(
-            "  Okres dłuższy niż rok — to jest dopuszczalne (pierwszy okres "
-            "wolno połączyć z rokiem następnym)."
+            "  Okres dłuższy niż rok: dopuszczalny tylko jako pierwszy okres spółki z drugiej połowy roku "
+            "albo po zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza."
         )
     conn.close()
     return 0
