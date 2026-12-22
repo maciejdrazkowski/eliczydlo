@@ -735,6 +735,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        # `faktury ponow-wysylke` woła adapter, a ten przechodzi do usługi wysyłki zapisanej treści.
+        (_MODUL_ADAPTERA, "ponow_wysylke_zapisanej"),
         (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),

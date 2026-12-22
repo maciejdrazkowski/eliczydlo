@@ -54,6 +54,7 @@ RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
         "ksef_dosylka",
+        "ksef_ponow_wysylke",
         "ksef_identyfikator_zbiorczy",
         "faktura_wystaw",
         "faktura_wystaw_z_planu",
@@ -129,6 +130,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "ksef_dosylka": {"srodowisko": "str?"},
+    "ksef_ponow_wysylke": {"faktura_id": "int"},
     "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",

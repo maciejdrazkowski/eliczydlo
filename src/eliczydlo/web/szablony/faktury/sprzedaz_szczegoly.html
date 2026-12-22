@@ -30,6 +30,20 @@
   </form>
   <div id="wynik-email" aria-live="polite"></div>
 </section>
+{% if f.ponowienie %}
+<section>
+  <h3>Ponów wysyłkę</h3>
+  <p class="przytlumiony">Próba wysyłki tej faktury została zamknięta jako nie doszła. Ponowienie wyśle do KSeF dokładnie tę samą treść XML, bez zmian w formularzu. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-target="#wynik-ponow">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ponow }}">
+    <label for="potwierdzenie-ponow">Potwierdzenie</label>
+    <input type="text" id="potwierdzenie-ponow" name="potwierdzenie" autocomplete="off" required>
+    <button type="submit">Ponów wysyłkę</button>
+  </form>
+  <div id="wynik-ponow" aria-live="polite"></div>
+</section>
+{% endif %}
 {% if f.offline %}
 <section>
   <h3>Przypadek trybu offline</h3>
