@@ -2253,9 +2253,10 @@ def _lista_b_z_zasilkiem(cfg, conn, kontekst, chory: int) -> tuple[int, uslugi_p
     wynik = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=chory, brutto_tekst="0"
     )
-    assert conn.execute(
+    wiersz = conn.execute(
         "SELECT zasilek_platnika FROM pozycja_listy_plac WHERE id = ?", (wynik.id,)
-    ).fetchone() == ("3451.60",)
+    ).fetchone()
+    assert tuple(wiersz) == ("3451.60",)
     return lista_id, wynik
 
 
