@@ -2818,3 +2818,20 @@ def test_brak_xml_art17_nie_daje_pozycji(cfg, conn):
 
     assert korekty_vat.wyjasnienia_okresu(conn, "2026-12") == ()
     assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+
+
+@pytest.mark.parametrize("rok", [2002, 0])
+def test_popraw_oddanie_poza_zakresem_lat_odmawia_przed_zapisem(conn, rok):
+    # Ustawa o VAT z 2004 r. obejmuje lata 2004-2100. Rok 2002 i 0 dostają tę samą odmowę co przy zmianie przeznaczenia,
+    # `korekty.rok_oddania_zly`, przed zapisem. Zapisane oddanie 03.2025 zostaje. Bez poprawki rok 2002 przeszedłby
+    # zapis, a rok 0 wywaliłby `ValueError` z `date(0, ...)`.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=rok, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert blad.value.kod == "korekty.rok_oddania_zly"
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, 3)

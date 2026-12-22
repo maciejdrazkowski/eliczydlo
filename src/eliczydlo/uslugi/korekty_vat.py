@@ -925,11 +925,8 @@ def zmiana_przeznaczenia(
             )
         _odmowa_innej_wartosci_skladnika(conn, zakup)
         data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
-        if rok_oddania is not None and not 2004 <= rok_oddania <= 2100:
-            raise NieprawidloweDaneError(
-                f"Rok oddania {rok_oddania} jest poza zakresem 2004-2100 (ustawa o VAT z 2004 r.).",
-                kod="korekty.rok_oddania_zly",
-            )
+        if rok_oddania is not None:
+            _wymagaj_roku_oddania(rok_oddania)
         if miesiac_oddania is not None and not 1 <= miesiac_oddania <= 12:
             raise NieprawidloweDaneError(
                 f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania}.",
@@ -1080,6 +1077,16 @@ def _czy_maly_srodek(conn: sqlite3.Connection, zakup: sqlite3.Row) -> bool:
     return _wartosc_poczatkowa(conn, zakup) <= prog
 
 
+def _wymagaj_roku_oddania(rok_oddania: int) -> None:
+    """Rok oddania leży w zakresie ustawy o VAT z 2004 r. Ta sama odmowa przy zmianie przeznaczenia i przy poprawie
+    oddania, bo oba zapisują rok, od którego liczy się okres korekty."""
+    if not 2004 <= rok_oddania <= 2100:
+        raise NieprawidloweDaneError(
+            f"Rok oddania {rok_oddania} jest poza zakresem 2004-2100 (ustawa o VAT z 2004 r.).",
+            kod="korekty.rok_oddania_zly",
+        )
+
+
 def _odmowa_zmiany_przed_oddaniem(
     conn: sqlite3.Connection, faktura_zakupu_id: int, rok: int, miesiac: int | None
 ) -> None:
@@ -1130,6 +1137,7 @@ def popraw_oddanie_korekty(
             f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania}.",
             kod="korekty.miesiac_oddania_zly",
         )
+    _wymagaj_roku_oddania(rok_oddania)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
         if not zakup["srodek_trwaly"]:
