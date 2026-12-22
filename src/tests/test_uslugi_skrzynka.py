@@ -1179,3 +1179,16 @@ def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
     terminy, brak = skrzynka._wplaty_pit_i_ryczaltu(cfg_start, conn, date(2026, 12, 10))
     assert brak is None
     assert [t.data for t in terminy] == [date(2027, 1, 20)]
+
+
+def test_udane_powtorzenie_zdejmuje_nieudana_operacje_z_kolejki(cfg: Konfiguracja, conn: sqlite3.Connection):
+    """Nieudany zrzut kopii (27.08.2026, 02:10) jest w Skrzynce jako jedna pozycja. Udany zrzut tej samej
+    operacji na tej samej encji `backup` (28.08.2026, 03:00) zdejmuje ją. Liczba pozycji: 1, potem 0."""
+    _dodaj_nieudana_operacje(conn)
+    assert len(skrzynka._pozycje_nieudanych(conn)) == 1
+
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES ('2026-08-28T03:00:00.000Z', 'backup_wyslij', 'backup')"
+    )
+    conn.commit()
+    assert skrzynka._pozycje_nieudanych(conn) == ()

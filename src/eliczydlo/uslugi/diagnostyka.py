@@ -221,13 +221,19 @@ def zdarzenia_od(conn: sqlite3.Connection, *, od: datetime) -> int:
 
 
 def nieudane_operacje(conn: sqlite3.Connection, *, limit: int = 50) -> tuple[sqlite3.Row, ...]:
-    """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty". Odczyt,
-    nic nie mutuje. Zwracanie `sqlite3.Row` do GUI ma precedens:
-    `uslugi.ksef.otwarte_proby`."""
+    """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty". Wpis zostaje otwarty, dopóki
+    później nie ma udanego biegu tej samej operacji na tym samym obiekcie (ta sama `encja` i
+    `encja_id`). Bez tego odfiltrowania martwe wpisy zapełniałyby listę na zawsze. Odczyt,
+    nic nie mutuje. Zwracanie `sqlite3.Row` do GUI ma precedens: `uslugi.ksef.otwarte_proby`."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM dziennik_zdarzen WHERE operacja LIKE '%.nieudana' "
-        "ORDER BY id DESC LIMIT ?",
+        "SELECT n.* FROM dziennik_zdarzen AS n WHERE n.operacja LIKE '%.nieudana' "
+        "AND NOT EXISTS ("
+        "  SELECT 1 FROM dziennik_zdarzen AS u"
+        "  WHERE u.id > n.id"
+        "    AND u.operacja = substr(n.operacja, 1, length(n.operacja) - length('.nieudana'))"
+        "    AND u.encja = n.encja AND u.encja_id IS n.encja_id"
+        ") ORDER BY n.id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return tuple(wiersze)
