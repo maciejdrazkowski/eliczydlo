@@ -364,6 +364,13 @@ def test_ekrany_ksiag_pokazuja_dane_z_bazy_spolki(qtbot, dwie_formy, pomost_zada
         assert obroty._tabela.rowCount() == 3
         assert obroty._tabela.item(2, 1).text() == "RAZEM"
         assert obroty._etykieta_werdykt.text().startswith("Wn = Ma")
+        # Kwoty z ręcznego rachunku: dekret Wn 100 / Ma 700 na 1230,00 zł. Kolumny: 4 obroty Wn, 5 obroty Ma,
+        # 6 saldo Wn, 7 saldo Ma. Konto 100 ma wszystko po stronie Wn, konto 700 odwrotnie, zera to "0,00".
+        # Wiersze szukamy po numerze konta w kolumnie 0, bo kolejność nie jest częścią tej asercji.
+        wiersz_konta = {obroty._tabela.item(r, 0).text(): r for r in range(2)}
+        r100, r700 = wiersz_konta["100"], wiersz_konta["700"]
+        assert [obroty._tabela.item(r100, k).text() for k in (4, 5, 6, 7)] == ["1230,00", "0,00", "1230,00", "0,00"]
+        assert [obroty._tabela.item(r700, k).text() for k in (4, 5, 6, 7)] == ["0,00", "1230,00", "0,00", "1230,00"]
     finally:
         watek.zatrzymaj()
         watek.wait()
