@@ -147,7 +147,7 @@ def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     pierwszy = _wgraj(klient, csrf, "a.pdf", PDF)
     drugi = _wgraj(klient, csrf, "a.pdf", PDF)
     assert pierwszy.status_code == drugi.status_code == 200
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     trzeci = _wgraj(klient, csrf, "inna-nazwa.pdf", PDF, token=TOKEN + "x")
     assert trzeci.status_code == 200 and "już jest w rejestrze" in trzeci.text
