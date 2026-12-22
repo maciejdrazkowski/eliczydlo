@@ -547,5 +547,5 @@ def uzupelnij_mk_zakupu(
     return (
         f"Zakup {numer} (#{faktura_zakupu_id}) ma DokumentZakupu MK i odliczenie z zapłat w wierszu {okres}. "
         "Kwoty, prawo do odliczenia i wpis KPiR zostają. Bez wpisanej zapłaty ten zakup nie wejdzie do JPK: "
-        "zapłaty wpisz `podatki vat-kasowy zaplata-zakup`."
+        "zapłaty wpisz `podatki vat-kasowy zaplata-zakup --faktura NR`."
     )
