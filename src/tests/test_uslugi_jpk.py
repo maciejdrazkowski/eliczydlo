@@ -1512,6 +1512,38 @@ def test_generator_korekty_po_zlozeniu_bierze_wolny_numer(tmp_path, conn, kontek
     assert pierwsza.read_bytes() == bajty_pierwszej
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_pierwotny_wyslany_na_prod_nie_jest_nadpisywany_przy_nowej_generacji(tmp_path, conn, kontekst, rodzaj):
+    """Pierwotne złożenie, które poszło na bramkę produkcyjną bez przyjętego UPO (próba nierozstrzygnięta),
+    jest dowodem: kolejna generacja dostaje nowy plik `_ponownie`, a bajty pierwszego zostają (C031#6)."""
+    cfg = _cfg(tmp_path)
+    if rodzaj == "v7m":
+        okres, prefiks, tabela, proba = "2026-08", "JPK_V7M", "jpk_v7m_deklaracja", "proba_wysylki_jpk"
+        generuj = uslugi_jpk.generuj_v7m
+        _wstaw_deklaracje(conn, tmp_path, okres)
+    else:
+        okres, prefiks, tabela, proba = "2026-10", "JPK_V7K", "jpk_v7k_deklaracja", "proba_wysylki_jpk_v7k"
+        generuj = uslugi_jpk.generuj_v7k
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+
+    generuj(cfg, conn, okres, kontekst=kontekst)
+    pierwsza = Path(conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()[0])
+    bajty_pierwszej = pierwsza.read_bytes()
+    # Wysyłka na bramkę produkcyjną zapisana w dzienniku prób, bez zamknięcia (nierozstrzygnięta).
+    conn.execute(
+        f"INSERT INTO {proba} (okres, srodowisko, tryb_autoryzacji) VALUES (?, 'prod', 'dane_autoryzujace')",
+        (okres,),
+    )
+    conn.commit()
+
+    generuj(cfg, conn, okres, kontekst=kontekst)
+    druga = Path(conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()[0])
+
+    assert druga.name == f"{prefiks}_{okres}_ponownie.xml"
+    assert druga.exists()
+    assert pierwsza.read_bytes() == bajty_pierwszej
+
+
 def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, kontekst):
     """Uzasadnienie korekty jest w pliku (P_ORDZU), a rejestry go nie znają. Kontrola zgodności bierze je
     z pliku, więc korekta z nadpłatą nie jest „nieaktualna”. Zmiana kwot nadal odmawia."""

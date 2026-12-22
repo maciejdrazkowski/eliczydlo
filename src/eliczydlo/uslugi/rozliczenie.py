@@ -2629,6 +2629,9 @@ class ZobowiazanieDoZaplaty:
     #: ekran WWW formatuje je sam, a `*_tekst` zostają dla okna i CLI.
     kwota: Decimal | None = None
     zaplacono: Decimal | None = None
+    #: Kwota należna za sam miesiąc, bez odjęcia wpłat, tam gdzie `kwota` może nieść też zaległość z wcześniejszych
+    #: miesięcy (zaliczka CIT, liczona narastająco). `None` znaczy, że `kwota` już jest należna za sam miesiąc.
+    kwota_za_miesiac: Decimal | None = None
     #: Dlaczego kwoty nie ma (`""`, gdy kwota jest znana). Ten sam powód, który stoi w
     #: `nazwa` pozycji, bez prefiksu nazwy, żeby komunikat kodu QR mógł go zacytować
     #: bez powtórzenia nazwy zobowiązania.
@@ -2852,6 +2855,7 @@ def _zobowiazanie_cit(
         status=_status_zobowiazania(nalezna, wplacono),
         kwota=nalezna,
         zaplacono=wplacono,
+        kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
     )
 
 
@@ -3485,6 +3489,61 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
     ) is not None
 
 
+#: Nazwa pozycji składek społecznych właściciela JDG poza DRA: płatnik na rachunek składkowy ZUS, bez listy płac.
+NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
+
+
+def skladki_spoleczne_jdg_poza_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy właściciel JDG płaci za `okres` składki społeczne poza DRA. Tak, gdy działalność jest w formie JDG (nie
+    księgi spółki i nie spółka cywilna), za ten miesiąc nie ma DRA płatnika (`uslugi.zus.dra_za_okres`: JDG z osobami
+    ma ją także bez wypłaty, z blokiem właściciela) i nie ma okresu wspólnika. Spółka i wspólnik mają te składki
+    w DRA, więc tu ich nie ma."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    if uslugi_spolka.jest_spolka_cywilna(cfg) or _prowadzi_ksiegi(cfg):
+        return False
+    return not okres_wspolnika_w_miesiacu(conn, okres) and not uslugi_zus.dra_za_okres(cfg, conn, okres)
+
+
+def _zobowiazanie_skladek_spolecznych_jdg(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> ZobowiazanieDoZaplaty | None:
+    """Składki społeczne właściciela JDG za `okres` poza DRA (`skladki_spoleczne_jdg_poza_dra`): kwota z trybu składek
+    (`uslugi.zus.skladki_spoleczne_jdg_do_zaplaty`), termin jak DRA (20. dnia miesiąca następującego) i wpłata rodzaju
+    `skladki_spoleczne_wlasciciela`. Miesiąc bez składek (zbieg, ulga na start) nie ma pozycji: zero nie jest zobowiązaniem.
+    Kwoty, której kartoteka nie daje, to pozycja bez kwoty z powodem, a nie zero."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    if not skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
+        return None
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    try:
+        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        return _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA, str(blad), zaplacono
+        )
+    if nalezne == 0 and zaplacono == 0:
+        return None
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        nazwa=NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+        kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
+        termin=uslugi_zus.termin_dra(cfg, okres).isoformat(),
+        odbiorca=uslugi_podatki.ODBIORCA_ZUS,
+        rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(nalezne, zaplacono),
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
 def platnosci_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3732,7 +3791,7 @@ def _platnosci_miesiaca_jdg(
     *,
     dzisiaj: date | None,
 ) -> PlatnosciMiesiaca:
-    """Krok 6 JDG: PIT-36L, składka zdrowotna i VAT. Zobowiązania płatnika dokłada
+    """Krok 6 JDG: PIT-36L, składka zdrowotna, składki społeczne właściciela poza DRA i VAT. Zobowiązania płatnika dokładają
     `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma.
 
     Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycji PIT-36L. Składka zdrowotna
@@ -3849,6 +3908,12 @@ def _platnosci_miesiaca_jdg(
     zus = _zobowiazanie_skladek_wspolnika(cfg, conn, okres, dzisiaj)
     kwota_zus = zus.kwota if zus is not None else Decimal("0")
     wplacono_zus = zus.zaplacono if zus is not None and zus.zaplacono is not None else Decimal("0")
+    # Składki społeczne właściciela JDG poza DRA: w DRA ich nie ma, więc nie wchodzą tu podwójnie.
+    spolecznie = _zobowiazanie_skladek_spolecznych_jdg(cfg, conn, okres)
+    kwota_spolecznie = spolecznie.kwota if spolecznie is not None else Decimal("0")
+    wplacono_spolecznie = (
+        spolecznie.zaplacono if spolecznie is not None and spolecznie.zaplacono is not None else Decimal("0")
+    )
 
     # Sumy: kwartalnik poza miesiącem 3 kwartału wnosi zero (vat=None),
     # kwota VAT nieznana unieważnia sumę i „pozostało” (myślnik), jak w
@@ -3856,24 +3921,31 @@ def _platnosci_miesiaca_jdg(
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
-    if wynik is None or skladka_kwota is None or kwota_vat is None or kwota_zus is None:
+    if (
+        wynik is None
+        or skladka_kwota is None
+        or kwota_vat is None
+        or kwota_zus is None
+        or kwota_spolecznie is None
+    ):
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus
+        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
         pozostalo = (
             max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
             + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
+            + max(kwota_spolecznie - wplacono_spolecznie, Decimal("0"))
         )
         razem_tekst = f"{formatuj_kwote(razem)} zł"
         pozostalo_tekst = f"{formatuj_kwote(pozostalo)} zł"
-    zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat + wplacono_zus
+    zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat + wplacono_zus + wplacono_spolecznie
 
     return PlatnosciMiesiaca(
         okres=okres,
-        pozycje=tuple(p for p in (pit, skladka, zus, vat) if p is not None),
+        pozycje=tuple(p for p in (pit, skladka, zus, spolecznie, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(zarejestrowano)} zł",
         pozostalo_tekst=pozostalo_tekst,

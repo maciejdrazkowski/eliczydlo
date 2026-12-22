@@ -146,11 +146,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
         "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."
     ),
-    ("eliczydlo.uslugi.zus", "zpa_dostepne"): (
-        "predykat „ZPA dostępne” (spółka z KRS, `forma_prawna = sp_zoo`): tylko odczyt, okno i strona pokazują "
-        "ZPA na liście. CLI `zus zgloszenie-platnika` i ZPA z `zgloszenie_zus` mają ten sam warunek w "
-        "`zgloszenie_platnika_zpa`, która odmawia przed zbudowaniem XML-a, więc JDG nie zgłosi ZPA z żadnego wejścia."
-    ),
     ("eliczydlo.uslugi.zus", "wymog_dra_rca"): (
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
@@ -678,6 +673,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
+        (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
         (_MODUL_ADAPTERA, "wpisz_ogloszenie_likwidacji"),
         (_MODUL_ADAPTERA, "zapisz_umowe_placowa"),
         (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),
@@ -710,8 +706,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "pobierz_zwolnienie_sme"),
         (_MODUL_ADAPTERA, "pobierz_stan_sme"),
         (_MODUL_ADAPTERA, "zapisz_zwolnienie_sme"),
+        (_MODUL_ADAPTERA, "rezygnuj_zwolnienie_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
     }
