@@ -40,7 +40,7 @@ python -m pytest -q -p no:cacheprovider tests/test_<plik_zmienionego_modulu>.py
 - Testy okna wymagają PySide6, a na maszynie bez ekranu zmiennej `QT_QPA_PLATFORM=offscreen`. Bez PySide6 pliki testów okna pomijają się same.
 - Testy oznaczone `ksef_test`, `rclone_test` i `siec_test` są domyślnie wyłączone, bo wołają prawdziwe usługi. Kiedy je uruchomić, opisuje `src/tests/POMINIETE.md`. Nie kieruj ich na KSeF w środowisku `prod`.
 - Co musi spełniać test i wzorzec z `tests/golden/`, określa `AGENTS.md` („Testy i kontrola jakości”).
-- Typy: `python -m mypy eliczydlo/<pakiet>` z katalogu `src`; pakiety `core` i `uslugi` są sprawdzane w trybie `strict`.
+- Typy: `python -m mypy eliczydlo/<pakiet>` z katalogu `src`; pakiety `core`, `uslugi`, `klienci`, `worker`, `konta`, `web` i `proxy` są sprawdzane z pełnym zestawem ścisłych flag (`src/pyproject.toml`).
 
 ## Przygotowanie zmiany
 
@@ -59,4 +59,4 @@ Nowe nazwy pisz tak samo: weź termin z ustawy, rozporządzenia, objaśnień alb
 
 ## Wydania
 
-Wydanie powstaje z tagu `v*`. Każdy z trzech workflow (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`) po zielonym teście dołącza do wydania swój plik albo tylko zakłada wydanie (serwer). Opis wydania to sekcja wersji w `CHANGELOG.md`, składana przez `src/scripts/notka_wydania.py`. Sekcja „Nieopublikowane” staje się numerem wydania: nagłówek `## X.Y.Z (RRRR-MM-DD)` i wpis w `CHANGELOG.md` muszą być w commicie, który dostaje tag.
+Wydanie powstaje z tagu `v*`. Każdy z trzech workflow (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`) po zielonym teście dołącza do wydania swój plik albo tylko zakłada wydanie (serwer). Opis wydania to sekcja wersji w `CHANGELOG.md`, składana przez `src/scripts/notka_wydania.py`. Sekcja „Nieopublikowane” staje się numerem wydania: nagłówek `## X.Y.Z (RRRR-MM-DD)` i wpis w `CHANGELOG.md` muszą być w commicie, który dostaje tag. Wersja w `src/pyproject.toml` (`version`) musi być równa tagowi; inaczej `src/scripts/notka_wydania.py` odmawia (kod 1) i wydania nie da się złożyć.

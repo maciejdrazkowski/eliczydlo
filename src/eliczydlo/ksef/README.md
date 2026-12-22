@@ -53,8 +53,11 @@ Numer seryjny to numer X.509 certyfikatu offline w hex, wielkimi literami.
 Certyfikat offline czyta się z `ksef-offline-{środowisko}.p12` w katalogu sekretów, bez hasła
 (tak zapisuje go `ksef certyfikat-wniosek --typ offline`). Brak pliku nie blokuje wystawienia,
 ale faktura offline bez numeru KSeF nie dostaje PDF-u (`faktury.wizualizacja.pdf_bez_kodu_ii`).
-Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje, a przyczynę
-pokazuje odświeżenie PDF-u przed dosyłką.
+Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje. Przed dosyłką nie da się o ten PDF poprosić.
+Przyczynę odmowy PDF-u pokazuje wynik `ksef dosylka` (`wizualizacja.powod_odmowy`).
+Ta ochrona nie działa w księgach spółki: `uslugi/ksiegi_dokumenty.py` nie przekazuje do PDF-u trybu offline ani
+certyfikatu, więc faktura wystawiona tam offline dostaje PDF bez KOD II i bez numeru KSeF. Takiego PDF-u nie
+wydawaj nabywcy.
 
 ## Dosyłka faktur offline24
 
@@ -67,7 +70,7 @@ DOKŁADNIE ten sam plik XML, który powstał przy `faktury wystaw --tryb offline
 budowania faktury — treść offline nie może się zmienić między wystawieniem a dosłaniem), aktualizuje
 status/numer KSeF/UPO. Termin dosyłki offline24 (następny dzień roboczy po dniu wystawienia,
 art. 106nda ust. 2) liczy `dosylka.termin_dosylki_offline24` — korzysta z niego skrzynka pracy
-(źródło „Dosyłki offline"), która pokazuje faktury niedosłane po tym terminie. Operuje
+(źródło „Dosyłki offline24”). Skrzynka pokazuje fakturę niedosłaną od razu po wystawieniu, z terminem, a po terminie jako „po terminie”. Operuje
 bezpośrednio na SQL `faktura_sprzedazy`, tak jak `pull.py` operuje na `faktura_zakupu` — bez
 importu modułu `faktury`.
 
@@ -83,9 +86,9 @@ art. 106nh ust. 1), a art. 106nha przenosi tylko na awarię i komunikat. Bez dat
 zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
 ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
-a po wpisaniu daty — jako „po terminie" dla wszystkich przypadków.
+a po wpisaniu daty — skrzynka liczy termin: do jego upływu pokazuje „czeka na wysłanie”, a po nim „po terminie”.
 
-Po udanej dosyłce CLI (`eliczydlo.__main__._polecenie_ksef_dosylka`) uzupełnia kolumnę 3 (nr KSeF)
+Po udanej dosyłce (`uslugi.ksef.dosylka_i_eksportuj`; CLI tylko drukuje wynik) uzupełnia kolumnę 3 (nr KSeF)
 odpowiadającego wpisu KPIR przez `kpir.zamkniecie.uzupelnij_nr_ksef` — działa niezależnie od tego,
 czy miesiąc jest już zamknięty (dowód: `tests/test_integracja_faktury_kpir.py`, scenariusz z
 zamkniętym miesiącem). Testy: `tests/test_ksef_dosylka.py` (mock).
@@ -166,7 +169,7 @@ Testy: `tests/test_ksef_rozstrzygnij.py`.
 
 `pull._zapytaj_metadane` i `rozstrzygnij._zapytaj_o_nasze_faktury` pytają KSeF stronami
 (`pageOffset`/`pageSize`) i idą po kolejne strony, dopóki odpowiedź niesie `hasMore: true`.
-Implementacja była poprawna od / ale bez testu ćwiczącego więcej niż jedną stronę — luka
+Implementacja była poprawna, ale bez testu ćwiczącego więcej niż jedną stronę — luka
 zamknięta testami `test_pull_scala_faktury_z_wielu_stron_odpowiedzi`
 (`tests/test_ksef_pull.py`) i `test_zapytaj_o_nasze_faktury_scala_wyniki_z_wielu_stron`
 (`tests/test_ksef_rozstrzygnij.py`): obie sprawdzają, że druga strona jest w ogóle poproszona i że
@@ -174,15 +177,7 @@ wynik ze WSZYSTKICH stron trafia do jednego, sklejonego rezultatu.
 
 ### Wiele otwartych prób na jedną fakturę
 
-Przy normalnej pracy nie powinno się to zdarzyć — `ksef.proba.odmow_gdy_otwarta` blokuje drugą
-wysyłkę, dopóki pierwsza otwarta próba tej samej faktury nie zostanie zamknięta. Ale
-`otwarta_proba`/`odmow_gdy_otwarta` patrzą tylko na NAJNOWSZĄ nierozstrzygniętą próbę
-(`ORDER BY id DESC LIMIT 1`) — więc gdyby w bazie z jakiegoś powodu (ręczny SQL, stan sprzed
-naprawy błędu) istniały DWIE otwarte próby na tę samą fakturę, blokada nadal działa (zawsze
-znajdzie tę najnowszą), ale samo ROZSTRZYGANIE nie sprawdzało dotąd, czy próba, którą się właśnie
-zamyka, ma siostrzaną otwartą próbę — a to jest realna ścieżka do dwóch RÓŻNYCH numerów KSeF na tej
-samej fakturze: rozstrzygnięcie próby A zapisuje `nr_ksef=X`, rozstrzygnięcie próby B (dla tej samej
-faktury) nadpisywałoby go cicho numerem Y, gdyby akurat znalazło inny wynik.
+Baza nie dopuszcza dwóch otwartych prób na jedną fakturę: unikalny indeks z migracji 0025 (`WHERE zakonczono_ts IS NULL`) odrzuca drugą. Przy normalnej pracy druga próba nie powstaje, bo `ksef.proba.odmow_gdy_otwarta` blokuje wysyłkę, dopóki pierwsza otwarta próba tej samej faktury nie zostanie zamknięta. Druga próba może powstać dopiero po zamknięciu pierwszej. Wtedy `rozstrzygnij` mogłoby zapisać numer KSeF inny niż już zapisany w fakturze: punkt 1 poniżej odmawia takiego zapisu.
 
 Dwie poprawki w `rozstrzygnij.py`, obie „program ma odmawiać, gdy nie wie, a nie zgadywać":
 
@@ -197,16 +192,14 @@ Dwie poprawki w `rozstrzygnij.py`, obie „program ma odmawiać, gdy nie wie, a 
    zgłosić. Teraz więcej niż jedno dopasowanie daje `nierozstrzygniete` z jawnym opisem obu numerów
    KSeF. Test: `test_wiele_dopasowan_w_ksef_daje_nierozstrzygniete`.
 
-Poza tymi dwiema poprawkami: rozstrzygnięcie jednej próby NIE dotyka próby siostrzanej — jeżeli
-próba A zostanie zamknięta jako „nie doszła" (nie zmienia statusu ani `nr_ksef` faktury), próba B
-zostaje nietknięta i nadal blokuje wysyłkę (`odmow_gdy_otwarta` zawsze znajdzie najnowszą otwartą).
+Poza tymi dwiema poprawkami: rozstrzygnięcie „nie doszła” nie zmienia statusu ani `nr_ksef` faktury. Zamyka próbę, a faktura wraca do wysyłki.
 Podwójne zaksięgowanie do KPIR nie grozi — `uslugi.ksef._uzupelnij_kolumne3` jest idempotentne
 (kolumna 3 raz wypełniona nie jest nadpisywana).
 
 ### Routing błędu domenowego w oknie prób KSeF
 
-`gui.dialogi_proby_ksef.PrzerwaneWysylkiDialog` rejestruje wszystkie trzy swoje polecenia
-(`_POL_LISTA`, `_POL_ZAPYTAJ`, `_POL_ZAPISZ_RECZNIE`) w `RouterBledow` już od pierwszej wersji —
+`gui.dialogi_proby_ksef.PrzerwaneWysylkiDialog` rejestruje wszystkie cztery swoje polecenia
+(`_POL_LISTA`, `_POL_ZAPYTAJ`, `_POL_ZAPISZ_RECZNIE`, `_POL_ODRZUC_ZAJETY`) w `RouterBledow` już od pierwszej wersji —
 ścieżka udana (trzy wyniki „Zapytaj KSeF") miała testy, ale ścieżka błędu (np. próba rozstrzygnięta
 przez inny proces MIĘDZY odświeżeniem listy dialogu a kliknięciem — `wczytaj_probe` rzuca wtedy
 `KsefError` z kodem `ksef.rozstrzygnij`, „już rozstrzygnięta") nie miała żadnego testu. Domknięte testem
@@ -227,7 +220,7 @@ bezpieczne czekają tyle, ile mówi KSeF, i ponawiają.
   Ponawia wyłącznie wywołania z listy `BEZPIECZNE_WYWOLANIA` (metoda i
   ścieżka jak w OpenAPI): uwierzytelnienie (`/auth/*`), certyfikaty MF,
   otwarcie i zamknięcie sesji, status sesji, listy faktur sesji, UPO,
-  `/invoices/query/metadata` i `/invoices/ksef/{ksefNumber}`. Wywołanie
+  `/invoices/query/metadata`, `/invoices/ksef/{ksefNumber}`, `GET /collective-identifiers/ksef/{ksefNumber}`, `POST /collective-identifiers/invoices` (członkowie identyfikatora zbiorczego) oraz `/certificates/limits`, `/certificates/enrollments/data`, `/certificates/enrollments/{referenceNumber}` i `/certificates/retrieve`. Wywołanie
   spoza listy wraca z pierwszą odpowiedzią, także gdy jest to 429.
 - **Nigdy POST faktury:** wysłanie faktury
   (`POST /sessions/online/{referenceNumber}/invoices`) idzie do KSeF wprost,
@@ -304,7 +297,7 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   Zakres `(HWM, teraz]` jest świadomie sprawdzany ponownie przy każdym pull-u — scenariusz "do
   Teraz" z `pobieranie-faktur/hwm.md` (CIRFMF/ksef-api) — duplikaty odfiltrowane po `nr_ksef`.
 - **Idempotencja**: `nr_ksef` jest kluczem naturalnym (`UNIQUE` w `faktura_zakupu`); faktura już
-  obecna w bazie nigdy nie jest pobierana ponownie.
+  obecna w bazie nie jest pobierana ponownie, poza wierszem z niezgodnym skrótem (patrz „Naprawa wiersza”).
 - **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i oznaczona
   `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
 - **Niezgodny skrót**: faktura, której bajty nie zgadzają się z własnym skrótem SHA-256 z nagłówka KSeF
@@ -320,8 +313,8 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   a skrót wiersza i dokumentu w rejestrze dostaje wartość z nowych bajtów (`naprawione`). Zaksięgowany wiersz
   zostaje bez zmian i jest zgłoszony na liście `skrot_niezgodny`. Naprawa nie wymaga migracji.
   Naprawa przelicza też `data_wykonania` z nowych bajtów. Błąd jednego wiersza (sieć, odpowiedź KSeF 4xx/5xx,
-  odczyt pliku) nie przerywa naprawy ani pobierania nowych faktur: powód idzie do `naprawa_bledy` (CLI, okno,
-  strona, dziennik `ksef_pull_naprawa_blad`), a wiersz zostaje bez zmian do następnego pobrania.
+  odczyt pliku) nie przerywa naprawy ani pobierania nowych faktur: powód idzie do `naprawa_bledy` (CLI, strona,
+  dziennik `ksef_pull_naprawa_blad`; okno tych powodów nie pokazuje), a wiersz zostaje bez zmian do następnego pobrania.
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki
@@ -345,7 +338,6 @@ zadanie codziennie kończy się błędem, którego nikt nie ogląda.
 Po zarejestrowaniu zadania rozstrzyga `python -m eliczydlo harmonogram sprawdz`, nie
 `Get-ScheduledTaskInfo`. Zadanie, które codziennie wywala się na wygasłym tokenie, wygląda w
 Harmonogramie identycznie jak działające — milczy tylko `dziennik_zdarzen` (`ksef_pull_koniec`).
-Szczegóły: [].
 
 ### Środowisko testowe nie jest izolowane
 
@@ -398,7 +390,7 @@ Tytuł składa `bank/przelew_zbiorczy.py`, a lista „Do zapłaty” (`uslugi.ko
 
 ### Generowanie identyfikatora (`ksef/zbiorcze.py::generuj`)
 
-Nabywca także może wygenerować identyfikator dla swoich faktur zakupu: `POST /collective-identifiers` z body `invoices` (`ksefNumber` każdej faktury). Woła to `ksef identyfikator-zbiorczy`, okno (Faktury zakupu, lista „Do zapłaty”) i strona (zlecenie `ksef_identyfikator_zbiorczy`). Zestaw sprawdza się przed uwierzytelnieniem i wywołaniem API:
+Nabywca także może wygenerować identyfikator dla swoich faktur zakupu: `POST /collective-identifiers` z body `invoices` (`ksefNumber` każdej faktury). Woła to `ksef identyfikator-zbiorczy`, okno (ekran Kontrahenci, karta „Do zapłaty — rachunki do sprawdzenia”) i strona (zlecenie `ksef_identyfikator_zbiorczy`). Zestaw sprawdza się przed uwierzytelnieniem i wywołaniem API:
 
 - co najmniej dwie różne faktury (API: `minItems` 2), najwyżej 500 (domyślny limit KSeF),
 - wszystkie z KSeF (faktura spoza KSeF nie ma numeru), wszystkie od jednego sprzedawcy (KSeF odrzuca mieszany zestaw kodem 71004, więc program nie wysyła go wcale),
