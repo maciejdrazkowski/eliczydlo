@@ -29,11 +29,12 @@ from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
 
@@ -430,6 +431,42 @@ def test_zaliczki_zaplacone_a_podatek_z_zeznania_wyzszy_daja_doplate(tmp_path, c
         "--data <dzień obciążenia rachunku> --kwota <kwota>"
     )
     assert [p for p in wynik.pozycje if p.czego_brak == "odsetki"] == []
+
+
+def test_uklad_ratalny_doplaty_zdejmuje_kwote_z_pozycji_z_zeznania(tmp_path, conn):
+    # Rok jak wyżej: zaliczka 19 000 zł zapłacona w terminie, podatek z zeznania 25 000 zł, dopłata
+    # 25 000 − 19 000 = 6 000 zł, termin 02.05.2028. Decyzja z 20.04.2028 rozłożyła 4 000 zł z dopłaty za 2027 na
+    # ratę z terminem 01.06.2028. Na 03.05.2028 rata nie jest po terminie, więc zaległa jest tylko reszta:
+    # 6 000 − 4 000 = 2 000 zł. Gdyby decyzja nie pasowała do pozycji z zeznania, lista żądałaby 6 000 zł.
+    oznacz_podmiot(conn)
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2027, 2, 10),
+        okres="2027-01",
+        kwota=Decimal("19000"),
+    )
+    _zeznanie_zlozone(conn, "25000", "2028-05-02 10:00")
+    cfg = _cfg(tmp_path)
+    decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        zobowiazanie="doplata-zeznania",
+        okres="2027",
+        rodzaj="podatek",
+        data_decyzji="2028-04-20",
+        doreczono=None,
+        kwota="4000",
+        raty=[("2028-06-01", "4000")],
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 3))
+
+    assert [(p.czego_brak, p.okres, p.brakuje) for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == [
+        ("wpłata", "2027-12", Decimal("2000"))
+    ]
 
 
 def test_odsetki_od_dwoch_transz_po_wplacie_czesciowej_wynosza_658_zl(tmp_path, conn):
