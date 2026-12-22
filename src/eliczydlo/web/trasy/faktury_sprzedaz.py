@@ -992,7 +992,10 @@ def _ctx_kreatora(
         "baner_wznowienia": baner_wznowienia,
         "blad": blad,
         "token_nip": operacje.nowy_token(),
-        "token_kurs_nbp": operacje.nowy_token(),
+        # Osobny token na każdy przycisk kursu: pobranie kursu VAT i kursu KPiR to dwa różne zadania, a jeden
+        # token dla obu dawał konflikt 409 przy drugim kliknięciu (`kolejka.zlec` porównuje rodzaj i parametry).
+        "token_kurs_nbp_vat": operacje.nowy_token(),
+        "token_kurs_nbp_pit": operacje.nowy_token(),
     }
 
 

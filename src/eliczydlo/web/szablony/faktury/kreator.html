@@ -119,7 +119,7 @@
         <input type="text" id="tabela_vat" name="tabela_vat" value="{{ p.tabela_vat }}" placeholder="np. 172/A/NBP/2026">
         <label for="data_publikacji_vat">Data publikacji tabeli, kurs VAT</label>
         <input type="date" id="data_publikacji_vat" name="data_publikacji_vat" value="{{ p.data_publikacji_vat }}">
-        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat", "token_kurs_nbp": "{{ token_kurs_nbp }}"}'>Pobierz kurs VAT z NBP</button>
+        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat", "token_kurs_nbp": "{{ token_kurs_nbp_vat }}"}'>Pobierz kurs VAT z NBP</button>
       </div>
       <div class="pole">
         <label for="kurs_pit">Kurs KPiR, art. 11a PIT (kurs)</label>
@@ -128,7 +128,7 @@
         <input type="text" id="tabela_pit" name="tabela_pit" value="{{ p.tabela_pit }}" placeholder="np. 172/A/NBP/2026">
         <label for="data_publikacji_pit">Data publikacji tabeli, kurs KPiR</label>
         <input type="date" id="data_publikacji_pit" name="data_publikacji_pit" value="{{ p.data_publikacji_pit }}">
-        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit", "token_kurs_nbp": "{{ token_kurs_nbp }}"}'>Pobierz kurs KPiR z NBP</button>
+        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit", "token_kurs_nbp": "{{ token_kurs_nbp_pit }}"}'>Pobierz kurs KPiR z NBP</button>
         <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP). Wynik pojawi się pod formularzem i tylko Ty przepisujesz kurs, tabelę i datę publikacji do pól. Dzień szukania kursu liczy program z dat sprzedaży i wystawienia.</p>
         <div id="wynik-kurs-nbp" aria-live="polite"></div>
       </div>

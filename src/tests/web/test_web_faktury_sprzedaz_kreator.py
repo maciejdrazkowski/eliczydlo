@@ -883,6 +883,25 @@ def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_ses
 
 
 @DWA_TORY
+def test_kurs_vat_i_kurs_pit_maja_osobne_tokeny_i_nie_koliduja(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C228#7: oba przyciski kursu dzieliły jeden token, więc pobranie kursu KPiR po kursie VAT (inne rodzaj i parametry)
+    dawało `kolejka.konflikt_tokenu` 409. Kreator wydaje osobny token na każdy przycisk, więc oba zlecenia idą bez konfliktu.
+    Mutacja z powrotem do jednego tokenu daje w tym teście 409 na drugim `POST`."""
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    wartosci = dict(re.findall(r'"rodzaj": "(vat|pit)", "token_kurs_nbp": "([^"]+)"', html))
+    assert set(wartosci) == {"vat", "pit"} and wartosci["vat"] != wartosci["pit"]
+
+    wspolne = {"csrf": csrf_sesji, "waluta": "EUR", "data_wystawienia": "2026-11-05", "data_sprzedazy": "2026-10-30",
+                "usluga_budowlana": "nie", "poz_id": ["a"], "stawka_a": "zw"}
+    odp_vat = klient.post("/faktury-sprzedaz/kurs-nbp", data={**wspolne, "token_kurs_nbp": wartosci["vat"], "rodzaj": "vat"})
+    odp_pit = klient.post("/faktury-sprzedaz/kurs-nbp", data={**wspolne, "token_kurs_nbp": wartosci["pit"], "rodzaj": "pit"})
+
+    assert odp_vat.status_code == 200, odp_vat.text
+    assert odp_pit.status_code == 200, odp_pit.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 2
+
+
+@DWA_TORY
 def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
     """Drugie sprawdzenie NIP na tym samym ekranie idzie z nowym tokenem. Kolejka odmawia tego samego tokenu przy
     innych danych (`kolejka.konflikt_tokenu`, 409), więc bez odswieżenia drugi NIP dostawał odmowę. Formularz niesie
