@@ -28,7 +28,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 
 from decimal import Decimal
 
@@ -46,6 +46,7 @@ from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 from eliczydlo.uslugi.bank import DecyzjaPropozycji
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+from tests.test_bank_roznice_kursowe import _stan_sprzed_poprawki
 
 ROK = 2026
 OKRES = f"{ROK}-01"
@@ -1393,6 +1394,60 @@ def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost
 
         assert all(lista == () for lista in listy)
         assert all(tabela.rowCount() == 0 for tabela in tabele)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_roznice_kursowe_z_watku_bazy_pokazuja_wiersz_i_poprawka_przelicza_kpir(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Ekran Bank czyta różnice kursowe przez wątek bazy, tak jak strona i CLI. Stan po migracji 0280: faktura
+    zakupu 1000,00 EUR (netto po kursie NBP 4310,00 zł) i zapłata 2100,00 zł z konta w złotych z kwotą w walucie
+    1000,00 EUR. Wiersz ma się pokazać bez okna błędu, a „Popraw kwotę…” ma się włączyć.
+    Poprawka na 500,00 EUR: część NBP 4310,00 x 500 / 1000 = 2155,00 zł, różnica 2100,00 - 2155,00 = -55,00 zł,
+    czyli przychód 55,00 zł w kol. 10. Stary wpis 2210,00 zł idzie w storno: kol. 10 to 2210 - 2210 + 55 = 55,00 zł."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=_stan_sprzed_poprawki)
+    bledy: list[BaseException] = []
+    okna: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.pokaz_blad_domenowy", lambda rodzic, wyjatek: bledy.append(wyjatek)
+    )
+    for metoda in ("warning", "critical", "information"):
+        monkeypatch.setattr(QMessageBox, metoda, lambda *a, _m=metoda, **k: okna.append(_m))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: okna.append("exec") or 0)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText(OKRES)
+        ekran._pokaz()
+        qtbot.waitUntil(lambda: ekran._tabela_roznic.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_roznic.item(0, 3).text() == "1000.00 EUR"
+
+        ekran._tabela_roznic.selectRow(0)
+        assert ekran._przycisk_popraw_roznice.isEnabled()
+
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("500.00", True))
+        ekran._popraw_roznice()
+        qtbot.waitUntil(lambda: ekran._tabela_roznic.item(0, 3).text() == "500.00 EUR", timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            roznice = conn.execute(
+                "SELECT kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln FROM roznica_kursowa"
+            ).fetchall()
+            kol10 = [
+                Decimal(k)
+                for (k,) in conn.execute(
+                    "SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+                )
+            ]
+        finally:
+            conn.close()
+        assert [tuple(r) for r in roznice] == [("500.00", "2155.00", "2100.00")]
+        assert kol10 == [Decimal("2210"), Decimal("-2210"), Decimal("55")]
+        assert bledy == []
+        assert okna == []
     finally:
         watek.zatrzymaj()
         watek.wait()

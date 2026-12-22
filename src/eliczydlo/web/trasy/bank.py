@@ -161,7 +161,9 @@ def _strona(
         )
     )
     roznice, odmowa_roznic = odczyt_lub_odmowa(
-        lambda: polecenia.wiersze_roznic_do_poprawy(kon.cfg, kon.conn)
+        lambda: polecenia.wiersze_roznic_do_poprawy(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: różnice kursowe")
+        )
     )
     kontekst: dict[str, Any] = {
         "okres": okres,

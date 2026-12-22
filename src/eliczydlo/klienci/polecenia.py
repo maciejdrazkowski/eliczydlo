@@ -5652,9 +5652,12 @@ def zatwierdz_dopasowanie(
     )
 
 
-def wiersze_roznic_do_poprawy(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[WierszDoPoprawy, ...]:
-    """Czytane przez okno, stronę i `bank roznica-kursowa lista`: ta sama lista wierszy. `cfg` nieużywane
-    (sygnatura jednolita z resztową ekranu Bank)."""
+def wiersze_roznic_do_poprawy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszDoPoprawy, ...]:
+    """Czytane przez okno, stronę i `bank roznica-kursowa lista`: ta sama lista wierszy. Wątek bazy
+    przekazuje `kontekst` każdemu poleceniu, więc sygnatura go przyjmuje; `cfg` i `kontekst` są tu nieużywane."""
+    del cfg, kontekst
     return uslugi_bank.wiersze_roznic_do_poprawy(conn)
 
 
