@@ -912,7 +912,7 @@ class NaliczonyPrzedUtrata:
     (`brak`, wtedy cały VAT był w kosztach KPiR). W dniu wpływu faktury czynności były
     zwolnione (albo program nie wie, czym firma była), więc ten VAT nie wchodzi do p_48 ani do
     JPK (art. 86 ust. 1 ustawy o VAT, odliczenie tylko w zakresie czynności
-    opodatkowanych; okres rozliczeniowy wg art. 86 ust. 10b pkt 1)."""
+    opodatkowanych; okres rozliczeniowy wg art. 86 ust. 10b pkt 1, a dla samonaliczenia wg ust. 10 i 10b pkt 3)."""
 
     faktura_zakupu_id: int
     okres: str
@@ -929,10 +929,19 @@ class NaliczonyPrzedUtrata:
     #: Dzień decyzji właściciela z `ustaw_zwiazek_zakupu` (art. 91 ust. 7d), `None`
     #: gdy decyzji nie ma i zakup czeka w pozycji „Do decyzji”.
     data_decyzji: date | None = None
+    #: Dzień obowiązku podatkowego samonaliczenia (dostawa art. 17, import usług), gdy wpływu nie ma.
+    #: Wtedy to on, a nie wpływ, porównuje się z dniem utraty (art. 86 ust. 10 i 10b pkt 3 ustawy o VAT).
+    #: `None` dla zakupu z datą wpływu i dla zakupu bez niej.
+    dzien_obowiazku: date | None = None
 
     def zdanie(self) -> str:
-        wplyw = self.data_wplywu.isoformat() if self.data_wplywu is not None else "brak daty wpływu"
-        return f"{self.dowod} (wpływ {wplyw}, VAT {formatuj_kwote(self.vat)} zł)"
+        if self.dzien_obowiazku is not None:
+            wplyw = f"obowiązek {self.dzien_obowiazku.isoformat()}"
+        elif self.data_wplywu is not None:
+            wplyw = f"wpływ {self.data_wplywu.isoformat()}"
+        else:
+            wplyw = "brak daty wpływu"
+        return f"{self.dowod} ({wplyw}, VAT {formatuj_kwote(self.vat)} zł)"
 
 
 @dataclass(frozen=True)
@@ -988,7 +997,7 @@ def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
 def naliczony_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[NaliczonyPrzedUtrata, ...]:
-    """Zakupy `rok` z wpływem przed dniem utraty, a status VAT w dniu wpływu nie był
+    """Zakupy `rok` z wpływem (samonaliczenie: z obowiązkiem) przed dniem utraty, a status VAT w tym dniu nie był
     `czynny`, także te z prawem `brak` (rejestr VAT dla zakupu zwolnionego domyślnie
     niesie `brak`, a VAT i tak był w kosztach KPiR, więc decyzja go przenosi do P_48).
 
@@ -1002,15 +1011,21 @@ def naliczony_przed_utrata(
     właściciela, dlatego zakup idzie do pozycji „Do decyzji”, a nie do odliczenia.
     Decyzja (`ustaw_zwiazek_zakupu`) przenosi jego VAT do P_48 miesiąca utraty
     (`korekty_zakupu`); okres zakupu w rejestrze zostaje bez zmian.
-    Wpływ bez daty (`NULL`) też jest wyłączany: nie wiadomo, po której stronie dnia
-    utraty leży."""
+    Zakup bez daty wpływu (`NULL`) zostaje na liście, jak dotąd: nie wiadomo, po której stronie
+    dnia utraty leży. Samonaliczenie (dostawa art. 17, import usług) nie ma wpływu w rejestrze, więc
+    porównuje się jego dzień obowiązku podatkowego z `faktura_zakupu.data_obowiazku`. Ten sam dzień
+    wyznacza okres wiersza rejestru, więc lista i P_48 liczą jeden dzień, a `prawo_domyslne_zakupu`
+    dla tego dnia daje to samo. Kolumny `data_wplywu` tu nie wypełniamy: trafia ona do JPK.
+    Prawo do odliczenia z samonaliczenia powstaje w okresie obowiązku (art. 86 ust. 2 pkt 4 lit. a i b,
+    ust. 10 i 10b pkt 3 ustawy o VAT).
+    WNT ma własną tabelę (`rejestr_vat_nabycie_towarow`), więc tu nie wchodzi."""
     dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
     if dzien_utraty is None:
         return ()
     dane = _rok(cfg, conn, rok)
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.okres, r.dowod_zakupu, r.data_wplywu, r.k_41, r.k_43, "
-        "r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat, f.reprezentacja, z.data_decyzji "
+        "r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat, f.reprezentacja, z.data_decyzji, f.data_obowiazku "
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
@@ -1019,13 +1034,24 @@ def naliczony_przed_utrata(
         (f"{rok:04d}-%",),
     ).fetchall()
     wynik: list[NaliczonyPrzedUtrata] = []
-    for faktura_id, okres, dowod, wplyw, k_41, k_43, prawo, proporcja, vat_faktury_txt, reprezentacja, decyzja in wiersze:
+    for (
+        faktura_id, okres, dowod, wplyw, k_41, k_43, prawo, proporcja, vat_faktury_txt, reprezentacja, decyzja,
+        obowiazek,
+    ) in wiersze:
         data_wplywu: date | None = None
+        dzien_obowiazku: date | None = None
+        # Dzień porównywany z utratą i statusem: wpływ, a bez niego (samonaliczenie) dzień obowiązku.
+        dzien_porownania: date | None = None
         if wplyw is not None:
             data_wplywu = date.fromisoformat(wplyw)
-            if data_wplywu >= dzien_utraty:
+            dzien_porownania = data_wplywu
+        elif obowiazek is not None:
+            dzien_obowiazku = date.fromisoformat(obowiazek)
+            dzien_porownania = dzien_obowiazku
+        if dzien_porownania is not None:
+            if dzien_porownania >= dzien_utraty:
                 continue
-            if _status_na_dzien(cfg, conn, data_wplywu, dane) == "czynny":
+            if _status_na_dzien(cfg, conn, dzien_porownania, dane) == "czynny":
                 continue
         vat_faktury = Decimal(str(vat_faktury_txt))
         if prawo == "brak":
@@ -1054,6 +1080,7 @@ def naliczony_przed_utrata(
                 dzien_utraty=dzien_utraty,
                 prawo_do_odliczenia=prawo,
                 data_decyzji=date.fromisoformat(decyzja) if decyzja is not None else None,
+                dzien_obowiazku=dzien_obowiazku,
             )
         )
     return tuple(wynik)
@@ -1063,7 +1090,7 @@ def prawo_domyslne_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
 ) -> Literal["pelne", "brak", "nieustalony"]:
     """Prawo do odliczenia zakupu, gdy użytkownik go nie podał, według dnia wpływu faktury
-    (art. 86 ust. 10b pkt 1 ustawy o VAT). `pelne`: czynny podatnik, a także zakup z dnia utraty
+    (art. 86 ust. 10b pkt 1 ustawy o VAT); dla samonaliczenia podaje się dzień obowiązku, jak w `naliczony_przed_utrata`. `pelne`: czynny podatnik, a także zakup z dnia utraty
     zwolnienia albo późniejszy, bo od tego dnia każda sprzedaż podlega VAT (art. 113 ust. 5).
     `brak`: zwolniony, niezarejestrowany (art. 88 ust. 4 ustawy o VAT: odliczenia nie stosuje się do
     podatników niezarejestrowanych jako czynni) albo utrata przed dniem utraty, czyli VAT nie odlicza się
@@ -1205,8 +1232,8 @@ def _zakup_przed_utrata(
         if w.faktura_zakupu_id == faktura_zakupu_id:
             return w
     raise NieprawidloweDaneError(
-        "Zakup nie jest wyłączony z P_48: wpływ przypada w dniu utraty albo później, "
-        "albo w okresie, w którym status VAT był czynny. Nie ma czego ustalać."
+        "Zakup nie jest wyłączony z P_48: dzień wpływu (dla samonaliczenia obowiązku) przypada w dniu utraty "
+        "albo później, albo w okresie, w którym status VAT był czynny. Nie ma czego ustalać."
     )
 
 

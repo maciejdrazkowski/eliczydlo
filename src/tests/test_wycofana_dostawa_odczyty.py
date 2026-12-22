@@ -1,13 +1,25 @@
 """Odczyty pomijające wycofaną dostawę art. 17 (filtr `anulowany_powod IS NULL`).
 
-Tu jest test tylko dla odczytu, do którego dostawa art. 17 może realnie dojść: licznik białej listy w
-`uslugi/kontrahenci.py`. Pozostałe odczyty z D3 nie mają testu, bo dostawa art. 17 nie może spełnić ich warunków
-bez obejścia zapisu. Warunki są opisane w raporcie W68-recenzja-F.md.
+Licznik białej listy w `uslugi/kontrahenci.py` ma test dla wycofanej dostawy. Odczyty zwolnienia
+(`naliczony_przed_utrata`, `_zakup_przed_utrata`) mają test z dostawą z czerwca, zapisaną przez bramkę tylko na czas
+zapisu (`_dostawa_art17` w test_vat_utrata_cd.py). Pozostałe odczyty nie mają testu: dostawa art. 17 nie spełnia
+ich warunków bez obejścia zapisu (termin z XML, wpis pojazdu, źródło KSeF, rozpięta płatność, rachunek z XML).
 """
 
 from __future__ import annotations
 
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.uslugi import kontrahenci
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from tests.conftest import kontekst_testowy
+from tests.test_vat_utrata_cd import (  # noqa: F401 (fixtury i pomocnicze)
+    _dostawa_art17,
+    _sprzedaz_utraty,
+    cfg_conn,
+    cfg_conn_kpir,
+)
 from tests.test_zakup_towaru_art17 import _dodaj, _wycofaj, cfg, conn  # noqa: F401 (fixtury)
 
 
@@ -33,3 +45,23 @@ def test_wycofana_dostawa_nie_liczy_sie_w_licznikach_bialej_listy(cfg, conn):
     _wycofaj(cfg, conn, dostawa)
 
     assert kontrahenci.liczniki_bialej_listy(conn, okres="2026-10") == (0, 0, 1)
+
+
+def test_wycofana_dostawa_z_czerwca_znika_z_listy_i_nie_przyjmuje_decyzji(cfg_conn_kpir, monkeypatch):
+    """Dostawa art. 17 z obowiązkiem 10.06.2026 jest na liście „Do decyzji” (utrata 05.08). Po wycofaniu 03.11
+    (storno w KPiR) nie ma jej w `naliczony_przed_utrata` i `ustaw_zwiazek_zakupu` odmawia: nie ma aktywnego wiersza
+    rejestru. Pilnuje filtra `anulowany_powod IS NULL` w obu odczytach zwolnienia."""
+    cfg, conn = cfg_conn_kpir
+    _sprzedaz_utraty(conn)
+    czerwiec = _dostawa_art17(
+        cfg, conn, monkeypatch,
+        numer_faktury="DE-0001", data_wystawienia="2026-06-10", data_wykonania="2026-06-10", data_zaplaty="",
+    )
+    assert [w.faktura_zakupu_id for w in uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)] == [czerwiec]
+
+    _wycofaj(cfg, conn, czerwiec)
+
+    assert uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026) == ()
+    with pytest.raises(NieprawidloweDaneError, match="nie ma aktywnego wiersza"):
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, czerwiec, kontekst=kontekst_testowy("decyzja"))
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
