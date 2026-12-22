@@ -33,6 +33,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
 - Okno i serwer: wynik zapisu zwolnienia SME z państwami oraz podgląd JPK_KR_PD z zagranicznym kontrahentem są przesyłane przez łącze.
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
+- Ulga na złe długi (art. 18f CIT) przy zaliczkach kwartalnych: odwrócenie zmniejszenia po zapłacie liczy termin zaliczki za kwartał (art. 25 ust. 1c), a nie za miesiąc. Odwrócenie wymaga kartoteki CIT, bo termin zaliczki z niej wynika.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 - Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
 - Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK). Program pokazuje wtedy uwagę, że wniosek wpisuje się zmianą umowy na uczestnictwo.

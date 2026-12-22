@@ -6975,6 +6975,7 @@ def ujmij_zly_dlug(
     człowieka (napis, pusty = brak); etap i kwotę ustala `uslugi.cit.ujmij_zly_dlug`. Odmowa usługi nic nie
     zapisuje."""
     return uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst,
         rozrachunek_id=rozrachunek_id,

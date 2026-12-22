@@ -688,6 +688,7 @@ def kandydaci_zlych_dlugow(
 
 
 def ujmij_zly_dlug(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -769,7 +770,7 @@ def ujmij_zly_dlug(
             else:
                 kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo, koszt_tekst)
         else:
-            return _ujmij_korekty_odwrotne(conn, r, koszt_tekst, zlozenie_zeznania)
+            return _ujmij_korekty_odwrotne(cfg, conn, r, koszt_tekst, zlozenie_zeznania)
         okres = ksiegi_model.okres_dla_daty(conn, data_ujecia)
         if okres is None:
             raise NieprawidloweDaneError(
@@ -820,21 +821,43 @@ def ujmij_zly_dlug(
     return roznica_id
 
 
-def _termin_zaliczki_za_miesiac(dzien: date) -> date:
-    """Termin zaliczki CIT za miesiąc `dzien` (art. 25 ust. 1a): 20. dnia następnego miesiąca,
-    przesunięty na dzień roboczy jak każdy termin w terminarzu."""
-    rok, miesiac = (dzien.year + 1, 1) if dzien.month == 12 else (dzien.year, dzien.month + 1)
-    return terminarz_model.przesun_na_dzien_roboczy(date(rok, miesiac, 20))
+def _termin_zaliczki_dla_dnia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: OkresObrotowy, dzien: date
+) -> date:
+    """Termin płatności zaliczki CIT, w której zmniejszenie z dnia `dzien` może jeszcze obowiązywać
+    (art. 25 ust. 21 i 22).
+
+    Zaliczka miesięczna płaci się do 20. dnia miesiąca następnego po miesiącu `dzien` (ust. 1a), a kwartalna
+    do 20. dnia miesiąca następnego po kwartale, w którym wypada `dzien` (ust. 1c). Okres zaliczkowy, do którego
+    należy `dzien`, kończy się pierwszym miesiącem kalendarza zaliczek od `dzien` włącznie: przy zaliczkach
+    kwartalnych to koniec kwartału, a ostatni miesiąc okresu zawsze jest na liście. Termin przesuwa się na
+    dzień roboczy jak każdy termin w terminarzu."""
+    miesiac = f"{dzien.year:04d}-{dzien.month:02d}"
+    kalendarz = [m for m in miesiace_zaliczek(cfg, conn, okres_id=okres.id) if m >= miesiac]
+    if not kalendarz:
+        raise NieprawidloweDaneError(
+            f"Okres „{okres.nazwa}” nie ma zaliczek CIT (ryczałt od dochodów spółek), więc termin zaliczki, "
+            "od którego zależy odwrócenie zmniejszenia, nie istnieje. Program tego nie zgaduje.",
+            kod="cit.zly_dlug_bez_zaliczek",
+        )
+    rok, mies = int(kalendarz[0][:4]), int(kalendarz[0][5:7])
+    rok, mies = (rok + 1, 1) if mies == 12 else (rok, mies + 1)
+    return terminarz_model.przesun_na_dzien_roboczy(date(rok, mies, 20))
 
 
 def _data_odwrocenia(
-    conn: sqlite3.Connection, wplata: _WplataZlegoDlugu, dzien_90: date, zlozenie: date | None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wplata: _WplataZlegoDlugu,
+    dzien_90: date,
+    zlozenie: date | None,
 ) -> date:
     """Dzień wiersza, który zdejmuje zmniejszenie z tej jednej wpłaty (art. 18f ust. 5-8, art. 25 ust. 21-23).
 
     Zmniejszenie wolno utrzymać tylko do dnia złożenia zeznania za okres (ust. 5) i do terminu zaliczki
-    za miesiąc 90. dnia (art. 25 ust. 21). Wpłata przed terminem zaliczki znosi zmniejszenie w miesiącu
-    90. dnia, a zeznanie za okres nie ma go wtedy wcale. Wpłata w okresie 90. dnia po tym terminie
+    za okres zaliczkowy 90. dnia (art. 25 ust. 21): miesiąc przy zaliczkach miesięcznych, kwartał przy
+    kwartalnych (ust. 1c). Wpłata przed tym terminem znosi zmniejszenie w okresie 90. dnia, a zeznanie za
+    okres nie ma go wtedy wcale. Wpłata w okresie 90. dnia po tym terminie
     odwraca korektę w dniu wpłaty. Wpłata po końcu okresu wymaga dnia złożenia zeznania, którego program
     nie zgaduje: przed nim zeznanie za okres nie mogło mieć zmniejszenia, więc wiersz idzie na ostatni
     dzień okresu; po nim odwraca korektę w dniu wpłaty."""
@@ -845,7 +868,7 @@ def _data_odwrocenia(
             "więc korekta nie ma gdzie wejść.",
             kod="cit.zly_dlug_okres",
         )
-    przed_zaliczka = wplata.data_wplaty <= _termin_zaliczki_za_miesiac(dzien_90)
+    przed_zaliczka = wplata.data_wplaty <= _termin_zaliczki_dla_dnia(cfg, conn, okres, dzien_90)
     if wplata.data_wplaty <= okres.data_do:
         return dzien_90 if przed_zaliczka else wplata.data_ujecia
     if zlozenie is None:
@@ -867,6 +890,7 @@ def _data_odwrocenia(
 
 
 def _ujmij_korekty_odwrotne(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     r: ksiegi_rozrachunki.Rozrachunek,
     koszt_tekst: str | None,
@@ -894,7 +918,7 @@ def _ujmij_korekty_odwrotne(
         )
     okresy: list[tuple[_WplataZlegoDlugu, date, OkresObrotowy]] = []
     for wplata in oczekujace:
-        data = _data_odwrocenia(conn, wplata, _dzien_90(r), zlozenie_zeznania)
+        data = _data_odwrocenia(cfg, conn, wplata, _dzien_90(r), zlozenie_zeznania)
         okres = ksiegi_model.okres_dla_daty(conn, data)
         if okres is None:
             raise NieprawidloweDaneError(
