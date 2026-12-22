@@ -11,6 +11,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Faktury 0 WDT i 0 EX do nabywcy z UE albo spoza UE odtwarzają się z XML, więc da się je skorygować, wystawić plan i odtworzyć PDF. Nabywca bierze się z `KodUE`+`NrVatUE` albo `KodKraju`+`NrID`, a faktura w walucie obcej waluty i kursy z bazy. Brak kursu w bazie to odmowa z powodem. Korekta faktury w walucie obcej nadal odmawia, przed numerem i wysyłką.
 - Okno „Powiąż…” i jego potwierdzenie nie piszą już, że powiązania nie da się cofnąć: błędne powiązanie zdejmuje się przyciskiem „Odwiąż…” w sekcji „Powiązane”, o ile zapis w księgach nie stoi na tym dokumencie.
+- Lista encji do powiązania dokumentu (okno, strona i CLI `dokumenty encje`) pokazuje kwotę w walucie tej encji: faktura w EUR z kodem `EUR`, złoty z `zł`, a pozycja wyciągu bez znanej waluty tylko liczbę. Dotychczas każda kwota miała `zł`, także w EUR, a nagłówek kolumny brzmiał „Kwota (zł)”.
 - Okno faktur zaliczkowych po wystawieniu czyści też pola okresu rozliczeniowego (od i do), jak resztę formularza, więc stary okres nie zostaje przy kolejnej fakturze.
 - Poprawka danych środka przy złożonym JPK: kontrola sprawdza pełny okres RRRR-MM, więc poprawka przechodzi, gdy złożony JPK jest za wcześniejszy okres, a odmawia dla okresu korekty z komunikatem, który go podaje (wcześniej odmawiała zawsze).
 - Zakup z połową VAT z pojazdu i udziałem 50 % zapisanym przy wierszu liczy się w korekcie rocznej K_45 i nie idzie już do wyjaśnień jako pojazd bez wiersza.

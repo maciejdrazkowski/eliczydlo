@@ -194,6 +194,17 @@ _TYPY_ENCJI: tuple[tuple[str, str], ...] = (
 _ETYKIETY_ENCJI: dict[str, str] = {**dict(_TYPY_ENCJI), "wplata": "Wpłata", "umowa": "Umowa"}
 
 
+def _kwota_encji(encja: EncjaDoPowiazania) -> str:
+    """Kwota encji z jej walutą: `zł` dla PLN, kod ISO dla obcej waluty. Bez znanej waluty sama liczba, bo
+    `zł` byłby zgadywaniem (pozycja wyciągu nie niesie waluty w tym zapytaniu)."""
+    if encja.kwota is None:
+        return ""
+    liczba = formatuj_kwote(encja.kwota)
+    if encja.waluta is None:
+        return liczba
+    return f"{liczba} zł" if encja.waluta == "PLN" else f"{liczba} {encja.waluta}"
+
+
 def _opis_encji(dokument: DokumentPowiazany) -> str:
     opis = f"{_ETYKIETY_ENCJI.get(dokument.encja_typ, dokument.encja_typ)} nr {dokument.encja_id}"
     return f"{opis} ({dokument.encja_nazwa})" if dokument.encja_nazwa else opis
@@ -286,7 +297,7 @@ class _PowiazDialog(QDialog):
         self._stan.setWordWrap(True)
 
         self._tabela = QTableWidget(0, 5)
-        self._tabela.setHorizontalHeaderLabels(["Id", "Numer", "Kontrahent", "Data", "Kwota (zł)"])
+        self._tabela.setHorizontalHeaderLabels(["Id", "Numer", "Kontrahent", "Data", "Kwota"])
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -328,7 +339,7 @@ class _PowiazDialog(QDialog):
         self._encje = lista.pozycje
         self._tabela.setRowCount(len(self._encje))
         for wiersz, encja in enumerate(self._encje):
-            kwota = "" if encja.kwota is None else formatuj_kwote(encja.kwota)
+            kwota = _kwota_encji(encja)
             for kolumna, tekst in enumerate((str(encja.encja_id), encja.numer, encja.kontrahent, encja.data, kwota)):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
         self._tabela.clearSelection()
