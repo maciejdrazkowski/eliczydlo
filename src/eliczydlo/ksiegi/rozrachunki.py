@@ -111,23 +111,37 @@ def _wklad(strona: str, kwota_grosze: int) -> int:
 # ---------------------------------------------------------------------
 
 
+def _klucz_kontrahenta(nip: str) -> str:
+    """Identyfikator kontrahenta w tej samej postaci, co `kontrahenci_cache`
+    i `uslugi.dokumenty._nip_w_zapisie`: bez białych znaków i myślników,
+    wielkimi literami, bez przedrostka PL.
+
+    Litery kraju zostają. `CZ12345678` i `12345678` to dwa różne podmioty;
+    wycięcie liter zrobiłoby z nich jedno konto.
+    """
+    czysty = "".join(znak for znak in nip.upper() if not znak.isspace() and znak != "-")
+    if czysty.startswith("PL"):
+        czysty = czysty[2:]
+    return czysty
+
+
 def numer_analityczny(konto_syntetyczne: str, nip: str) -> str:
     """Numer konta analitycznego kontrahenta: `200.1122003017`.
 
-    NIP jest brany DOSŁOWNIE, po odcięciu białych znaków, myślników i
-    prefiksu kraju — bo dokładnie tym kluczem jest kluczowany
-    `kontrahenci_cache` (migracja 0010). Gdyby ten moduł normalizował
-    NIP inaczej niż kartoteka kontrahentów, analityka rozrachunków
-    przestałaby się z nią schodzić i ten sam kontrahent miałby dwa konta.
+    Klucz idzie przez `_klucz_kontrahenta`, bo dokładnie tym kluczem jest
+    kluczowany `kontrahenci_cache` (migracja 0010). Gdyby ten moduł
+    normalizował NIP inaczej niż kartoteka kontrahentów, analityka
+    rozrachunków przestałaby się z nią schodzić i ten sam kontrahent miałby
+    dwa konta.
     """
-    oczyszczony = "".join(znak for znak in nip.strip() if znak.isdigit())
-    if not oczyszczony:
+    klucz = _klucz_kontrahenta(nip)
+    if not any(znak.isdigit() for znak in klucz):
         raise ValueError(
-            f"„{nip}” nie zawiera ani jednej cyfry, więc nie jest NIP-em. "
-            "Analityka rozrachunków jest kluczowana NIP-em kontrahenta — bez "
-            "niego konto nie wskazuje, kto jest dłużnikiem."
+            f"„{nip}” nie zawiera ani jednej cyfry, więc nie jest identyfikatorem "
+            "kontrahenta. Analityka rozrachunków jest kluczowana NIP-em kontrahenta — "
+            "bez niego konto nie wskazuje, kto jest dłużnikiem."
         )
-    return f"{konto_syntetyczne.strip()}.{oczyszczony}"
+    return f"{konto_syntetyczne.strip()}.{klucz}"
 
 
 def zapewnij_konto_rozrachunkowe(
@@ -338,13 +352,23 @@ _SQL_ROZRACHUNKI = f"""
         COALESCE((
             SELECT SUM(rr.kwota_grosze)
               FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS zr  ON zr.id = rr.zapis_id
+              JOIN dekret AS dr ON dr.id = zr.dekret_id
              WHERE rr.rozrachunek_id = r.id
+               AND dr.data_operacji <= ?
         ), 0)               AS rozliczono_g
       FROM rozrachunek AS r
       JOIN zapis AS z  ON z.id = r.zapis_id
       JOIN dekret AS d ON d.id = z.dekret_id
      WHERE d.status IN ({_STATUSY_SQL})
 """
+
+
+def _granica_rozliczen(na_dzien: date | None) -> str:
+    """Rozliczenie wchodzi do stanu rozrachunku na dzień X, gdy jego zapis
+    (wpłata) ma datę operacji nie późniejszą niż X. Bez dnia — wszystkie.
+    `9999-12-31` to najpóźniejsza data, jaką zapisujemy jako ISO-tekst."""
+    return "9999-12-31" if na_dzien is None else na_dzien.isoformat()
 
 
 def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
@@ -391,14 +415,13 @@ def rozrachunki(
     """
     _ustaw_row_factory(conn)
     sql = _SQL_ROZRACHUNKI
-    parametry: list[object] = [*STATUSY_W_KSIEGACH]
+    parametry: list[object] = [_granica_rozliczen(na_dzien), *STATUSY_W_KSIEGACH]
     if na_dzien is not None:
         sql += " AND d.data_operacji <= ?"
         parametry.append(na_dzien.isoformat())
     if nip is not None:
-        oczyszczony = "".join(znak for znak in nip.strip() if znak.isdigit())
         sql += " AND z.konto_numer LIKE ?"
-        parametry.append(f"%.{oczyszczony}")
+        parametry.append(f"%.{_klucz_kontrahenta(nip)}")
     if konto_syntetyczne is not None:
         sql += " AND (z.konto_numer = ? OR z.konto_numer LIKE ?)"
         parametry.append(konto_syntetyczne)
@@ -423,7 +446,8 @@ def rozrachunek(conn: sqlite3.Connection, rozrachunek_id: int) -> Rozrachunek:
     miejsca, w którym gorzej widać, o który rozrachunek chodziło."""
     _ustaw_row_factory(conn)
     wiersz = conn.execute(
-        _SQL_ROZRACHUNKI + " AND r.id = ?", (*STATUSY_W_KSIEGACH, rozrachunek_id)
+        _SQL_ROZRACHUNKI + " AND r.id = ?",
+        (_granica_rozliczen(None), *STATUSY_W_KSIEGACH, rozrachunek_id),
     ).fetchone()
     if wiersz is None:
         raise KsiegiError(
@@ -803,7 +827,7 @@ def zgodnosc_z_ksiega(
     conn: sqlite3.Connection,
     *,
     na_dzien: date,
-    konto_syntetyczne: str = KONTO_ODBIORCY,
+    konto_syntetyczne: str,
 ) -> ZgodnoscZKsiega:
     """Liczy obie strony kotwicy NIEZALEŻNIE i porównuje.
 

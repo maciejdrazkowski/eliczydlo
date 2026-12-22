@@ -148,6 +148,16 @@ def test_numer_analityczny_odmawia_dla_napisu_bez_cyfr():
         rozr.numer_analityczny("200", "brak")
 
 
+def test_zagraniczny_identyfikator_z_litera_kraju_nie_zlewa_sie_z_cyframi():
+    """CZ12345678 i HU12345678 to dwa podmioty. Bez litery kraju oba dawały
+    200.12345678 i dzieliły jedno konto. Prefiks CZ zostaje, PL się odcina,
+    spacje i myślniki znikają, małe litery stają się wielkimi."""
+    assert rozr.numer_analityczny("200", "CZ12345678") == "200.CZ12345678"
+    assert rozr.numer_analityczny("200", "HU12345678") == "200.HU12345678"
+    assert rozr.numer_analityczny("200", "12345678") == "200.12345678"
+    assert rozr.numer_analityczny("200", "cz 12-345-678") == "200.CZ12345678"
+
+
 def test_konto_kontrahenta_powstaje_raz_i_dziedziczy_rodzaj(conn: sqlite3.Connection):
     numer = _konto(conn, _NIP_A)
     assert numer == "200.1122003017"
@@ -816,6 +826,32 @@ def test_kotwica_lapie_nadplate_nierozdysponowana(conn: sqlite3.Connection):
     assert wynik.roznica == Decimal("-270.00")
 
 
+def test_kotwica_na_dzien_nie_widzi_wplaty_z_pozniejszej_daty(conn: sqlite3.Connection):
+    """Faktura 1000,00 z 20.11, wpłata 1000,00 z 05.12 domyka ją. Na 30.11
+    wpłata jeszcze nie weszła do ksiąg: saldo konta 200 = 1000,00 (Wn), więc
+    suma otwartych rozrachunków też musi być 1000,00. Bez obcięcia rozliczeń
+    po dacie zapisu suma wychodzi 0, a różnica 1000,00."""
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(
+            conn, brutto="1000.00", netto="800.00", vat="200.00", data=date(2027, 11, 20)
+        ),
+        termin=date(2027, 12, 15),
+    )
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="1000.00", data=date(2027, 12, 5)),
+    )
+
+    wynik = rozr.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 11, 30), konto_syntetyczne="200")
+    assert wynik.saldo_ksiegi == Decimal("1000.00")
+    assert wynik.suma_rozrachunkow == Decimal("1000.00")
+    assert wynik.zgodne
+    otwarte = rozr.rozrachunki(conn, na_dzien=date(2027, 11, 30), tylko_otwarte=True)
+    assert [r.pozostalo for r in otwarte] == [Decimal("1000.00")]
+
+
 def test_kotwica_dla_zobowiazan_ma_znak_ujemny(conn: sqlite3.Connection):
     konto = _konto(conn, _NIP_B, syntetyczne="210")
     dekret_id = dziennik.zaksieguj(
@@ -840,6 +876,47 @@ def test_kotwica_dla_zobowiazan_ma_znak_ujemny(conn: sqlite3.Connection):
 # =====================================================================
 # 6. Powiązanie z pozycją wyciągu — bez zmian w `bank/**`
 # =====================================================================
+
+
+def test_zamkniecie_widzi_rozjazd_na_koncie_dostawcy(conn: sqlite3.Connection):
+    """Zobowiązanie 1230,00 wobec dostawcy (Ma 210) otwarte jako rozrachunek,
+    potem zapłata zaksięgowana ręcznie na 210 bez rozliczenia. Saldo 210 = 0,
+    suma otwartych = -1230,00 (Ma), różnica 1230,00. Zamknięcie kontroluje
+    konta 200 i 210; przed poprawką kontrolowało tylko 200, więc problemu
+    nie było wcale."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+    from eliczydlo.uslugi.zamkniecie_okresu import okres_obrotowy_miesiaca
+
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 12, 10),
+        data_zaksiegowania=date(2027, 12, 10),
+        opis="Faktura zakupu",
+        pozycje=[
+            PozycjaDekretu("402", "Wn", Decimal("1230.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("1230.00")),
+        ],
+    )
+    rozr.otworz_rozrachunek(
+        conn, zapis_id=_zapis_konta(conn, dekret_id, konto), termin=date(2027, 12, 20)
+    )
+    dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 12, 15),
+        data_zaksiegowania=date(2027, 12, 15),
+        opis="Zapłata zaksięgowana ręcznie",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal("1230.00")),
+            PozycjaDekretu("130", "Ma", Decimal("1230.00")),
+        ],
+    )
+
+    problemy = uslugi_rozliczenie._problemy_ksiag(
+        conn, "2027-12", okres_obrotowy_miesiaca(conn, "2027-12")
+    )
+    rozjazdy = [p for p in problemy if p.kod == "rozrachunki_niezgodne_z_ksiega"]
+    assert [p.numer_dokumentu for p in rozjazdy] == ["210"]
 
 
 def _pozycja_wyciagu(conn: sqlite3.Connection, **nadpisania) -> int:

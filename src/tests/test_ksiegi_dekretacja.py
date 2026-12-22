@@ -351,7 +351,7 @@ def test_storno_zeruje_saldo_i_domyka_rozrachunek(conn: sqlite3.Connection):
 
     po_stornie = rozrachunki.rozrachunek(conn, wynik.rozrachunek_id)
     assert po_stornie.rozliczony, "storno ma zdjąć całą kwotę rozrachunku"
-    zgodnosc = rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 4, 30))
+    zgodnosc = rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 4, 30), konto_syntetyczne="200")
     assert zgodnosc.saldo_ksiegi == Decimal("0")
     zgodnosc.sprawdz()
 

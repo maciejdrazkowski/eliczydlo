@@ -109,6 +109,7 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
@@ -1009,8 +1010,15 @@ def _problemy_ksiag(
             )
         )
 
-    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(conn, na_dzien=na_dzien)
-    if not zgodnosc.zgodne:
+    # Konta rozrachunkowe zespołu 2: 200 należności, 210 zobowiązania. Samo 200
+    # przepuszczało rozjazd na 210 (zakup stornowany, zapłata zaksięgowana
+    # ręcznie) i zamknięcie miesiąca przechodziło bez problemu.
+    for konto in (ksiegi_rozrachunki.KONTO_ODBIORCY, ksiegi_rozrachunki.KONTO_DOSTAWCY):
+        zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
+            conn, na_dzien=na_dzien, konto_syntetyczne=konto
+        )
+        if zgodnosc.zgodne:
+            continue
         problemy.append(
             Problem(
                 kod="rozrachunki_niezgodne_z_ksiega",

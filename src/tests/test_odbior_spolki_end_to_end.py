@@ -585,7 +585,7 @@ def test_krok5_wyciag_domyka_rozrachunek_odbiorcy_bez_udzialu_czlowieka(
     # Rozrachunki i księga mówią to samo — kontrola, której żaden z
     # dwóch rejestrów nie przechodzi sam z siebie.
     uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
-        przebieg.conn, na_dzien=_KONIEC
+        przebieg.conn, na_dzien=_KONIEC, konto_syntetyczne="200"
     ).sprawdz()
 
 # ---------------------------------------------------------------------

@@ -266,7 +266,7 @@ def test_faktura_spolki_dochodzi_do_dekretu_rejestru_vat_i_rozrachunku(
     assert Decimal(str(wiersz["k_20"])) == Decimal("230.00")
 
     # Kotwica arytmetyczna rozrachunków: suma otwartych = saldo konta.
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
 
 
 def test_zestawienie_obrotow_i_sald_domyka_sie_po_dekretacji(
@@ -1331,7 +1331,7 @@ def test_storno_faktury_zdejmuje_naleznosc_i_pozwala_zadekretowac_od_nowa(
     )
     assert pierwszy.rozrachunek_id is not None
     assert ksiegi_rozrachunki.rozrachunek(conn, pierwszy.rozrachunek_id).rozliczony
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
 
     drugi = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
@@ -1385,7 +1385,7 @@ def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
     rozliczenia = ksiegi_rozrachunki.rozliczenia(conn, zadekretowana.rozrachunek_id)
     assert [r.wyciag_pozycja_id for r in rozliczenia] == [pozycja_id]
 
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
 
 
 def test_domkniecie_nie_pisze_ani_jednej_kolumny_do_wyciagu(
@@ -1440,7 +1440,7 @@ def test_wplata_czesciowa_zostawia_rozrachunek_otwarty_na_reszte(
     rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, zadekretowana.rozrachunek_id)
     assert rozrachunek.rozliczono == Decimal("500.00")
     assert rozrachunek.pozostalo == Decimal("730.00")
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
 
 
 def test_pozycja_faktury_niezadekretowanej_jest_pomijana_z_powodem(

@@ -691,7 +691,7 @@ def zgodnosc_rozrachunkow_z_ksiega(
     conn: sqlite3.Connection,
     *,
     na_dzien: date,
-    konto_syntetyczne: str = ksiegi_rozrachunki.KONTO_ODBIORCY,
+    konto_syntetyczne: str,
 ) -> ZgodnoscZKsiega:
     """Kotwica rozrachunków: suma otwartych = saldo konta.
 
