@@ -239,8 +239,7 @@ def test_vies_zapisuje_dowod_w_dzienniku(conn, cfg, kontekst):
         return httpx.Response(
             200,
             json={
-                "isValid": True,
-                "userError": "VALID",
+                "valid": True,
                 "name": "FIRMA UE GMBH",
                 "address": "WEG 1, BERLIN",
                 "requestIdentifier": "VIES-REF-42",
@@ -265,8 +264,7 @@ def test_vies_odmowna_tez_zostaje_w_dzienniku(conn, cfg, kontekst):
         return httpx.Response(
             200,
             json={
-                "isValid": False,
-                "userError": "INVALID",
+                "valid": False,
                 "vatNumber": "123456789",
                 "requestDate": "2026-12-06T10:00:00Z",
             },

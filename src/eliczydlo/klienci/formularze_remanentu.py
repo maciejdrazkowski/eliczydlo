@@ -4,7 +4,7 @@ Jedno miejsce reguł wpisu pozycji spisu dla okna (`gui/screens/zamkniecia.py`)
 i strony (`web/trasy/remanenty.py`), wzorem `formularze_faktury` z:
 walidacja i odmowa są tutaj, nie w widżecie ani w szablonie. Kwoty i ilości
 parsuje `core.kwoty.parsuj_kwote`; iloczyn `ilość × cena` liczy
-`kpir.model.PozycjaRemanentu.wartosc`, a sumę — ta funkcja (strona ani okno
+`kpir.model.PozycjaRemanentu.wartosc`, a sumę `kpir.model.wartosc_spisu` (strona ani okno
 nie dodają niczego same).
 
 Trzy stany spisu, te same co domena (`kpir.model.zapisz_pozycje_remanentu`):
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from eliczydlo.bledy import NieprawidloweDaneError
 
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
-from eliczydlo.kpir.model import PozycjaRemanentu
+from eliczydlo.kpir.model import PozycjaRemanentu, wartosc_spisu
 
 # `Decimal` tylko dla adnotacji (reguła 3: `klienci/**` nie importuje `decimal` w czasie działania).
 if TYPE_CHECKING:
@@ -38,48 +38,37 @@ class SpisRemanentu:
     wartosc: Decimal
 
 
-#: Wartości, jakie okno wstawia do nowego, niewypełnionego wiersza (ilość 1, j.m. szt., cena 0,00).
-#: Wiersz z samymi nimi, bez nazwy i bez wartości z arkusza, nie jest wpisem: nikt go nie wypełnił.
-_WARTOSCI_NOWEGO_WIERSZA = {"ilosc": "1", "jm": "szt.", "cena": "0,00"}
-
-
-def _wiersz_niewpisany(wiersz: WierszSpisu) -> bool:
-    nazwa, ilosc, jm, cena, arkusz = (tekst.strip() for tekst in wiersz)
-    return (
-        not nazwa
-        and not arkusz
-        and ilosc in ("", _WARTOSCI_NOWEGO_WIERSZA["ilosc"])
-        and jm in ("", _WARTOSCI_NOWEGO_WIERSZA["jm"])
-        and cena in ("", _WARTOSCI_NOWEGO_WIERSZA["cena"])
-    )
+def _wiersz_pusty(wiersz: WierszSpisu) -> bool:
+    """Wiersz bez żadnego wpisu, który coś znaczy. Jednostka miary nie liczy się:
+    formularz wpisuje ją z góry jako „szt.”, więc sama nic nie oznacza."""
+    nazwa, ilosc, _jm, cena, arkusz = wiersz
+    return not any(pole.strip() for pole in (nazwa, ilosc, cena, arkusz))
 
 
 def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRemanentu:
-    """Spis z wierszy formularza. Wiersz niewpisany (bez nazwy, bez wartości z arkusza,
-    z samymi pustymi albo domyślnymi wartościami nowego wiersza) jest pomijany. Wiersz
-    z ilością, ceną albo wartością z arkusza, a bez nazwy, to odmowa z jego numerem: po
-    cichu pominięta pozycja zmieniałaby sumę remanentu.
-
-    Odmowy: `NieprawidloweDaneError` z kodem `remanent.pozycja_bez_nazwy`, z kodem
-    `remanent.niezgodnosc_z_arkuszem` (wartość z arkusza nie zgadza się z ilość × cena)
-    albo z kodem `remanent.brak_pozycji_spisu` (brak pozycji bez deklaracji pustego
-    spisu); zła ilość albo cena to kod `kwoty.nieprawidlowa_kwota`."""
+    """Spis z wierszy formularza. Wiersz całkowicie pusty jest pomijany; wiersz
+    z czymkolwiek wpisanym bez nazwy składnika jest odmową, a nie cichym pominięciem
+    (inaczej zniknęłaby z remanentu cena albo wartość z arkusza, a zapis jest nieodwracalny).
+    Odmowy: `NieprawidloweDaneError` z kodem `remanent.niezgodnosc_z_arkuszem` (wartość
+    z arkusza nie zgadza się z ilość × cena), `remanent.brak_pozycji_spisu` (brak pozycji
+    bez deklaracji pustego spisu, albo pozycje przy zaznaczonym pustym spisie) i
+    `remanent.pozycja_bez_nazwy`; zła ilość albo cena to kod `kwoty.nieprawidlowa_kwota`."""
     if spis_pusty:
-        if any(not _wiersz_niewpisany(w) for w in wiersze):
+        if any(not _wiersz_pusty(w) for w in wiersze):
             raise NieprawidloweDaneError(
                 "Zaznaczono „spis wykonany — nic nie było do wymienienia”, a wpisano pozycje — "
                 "wybierz jedno z dwojga.", kod="remanent.brak_pozycji_spisu")
         return SpisRemanentu(pozycje=[], wartosc=parsuj_kwote("0"))
     pozycje: list[PozycjaRemanentu] = []
     for numer, wiersz in enumerate(wiersze, start=1):
+        if _wiersz_pusty(wiersz):
+            continue
         nazwa_surowa, ilosc_tekst, jm_tekst, cena_tekst, arkusz_tekst = wiersz
         nazwa = nazwa_surowa.strip()
         if not nazwa:
-            if _wiersz_niewpisany(wiersz):
-                continue
             raise NieprawidloweDaneError(
-                f"Wiersz {numer} spisu ma ilość, cenę albo wartość z arkusza, a nie ma nazwy — "
-                "podaj nazwę towaru albo wyczyść ten wiersz.", kod="remanent.pozycja_bez_nazwy")
+                f"Wiersz {numer} ma wpisane ilość, cenę albo wartość z arkusza, ale nie ma nazwy składnika. "
+                "Uzupełnij nazwę albo usuń wiersz, żeby nie zniknął z remanentu.", kod="remanent.pozycja_bez_nazwy")
         # Spis z natury na 31.12 nie ma stawki VAT, więc każdy składnik to składnik remanentu KPiR.
         pozycja = PozycjaRemanentu(
             nazwa=nazwa,
@@ -101,4 +90,4 @@ def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRema
             "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis wykonany — nic nie było do wymienienia”. "
             "Spis z natury wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia DU/2025/1299) — "
             "remanent bez żadnego z nich nie jest sporządzonym spisem.", kod="remanent.brak_pozycji_spisu")
-    return SpisRemanentu(pozycje=pozycje, wartosc=sum((p.wartosc for p in pozycje), parsuj_kwote("0")))
+    return SpisRemanentu(pozycje=pozycje, wartosc=wartosc_spisu(pozycje))

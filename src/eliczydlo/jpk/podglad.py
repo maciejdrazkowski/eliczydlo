@@ -252,6 +252,9 @@ class PodgladJPK:
     udzial_108c: str | None = None
     #: Zdanie o tym, że deklaracja kwartalna nie jest porównywana z ewidencją miesiąca; `None` poza takim plikiem.
     kontrola_kwartalna: str | None = None
+    #: Pola P_ z wartością w pliku, których kontrola nie objęła (`zgodne is None`: brak wzoru w programie
+    #: albo deklaracja kwartalna). Komunikat je wymienia, bo „zgadza się” dotyczyłoby tylko reszty.
+    nie_objete: tuple[str, ...] = ()
 
     @property
     def zgodne(self) -> bool:
@@ -296,10 +299,13 @@ class PodgladJPK:
                 "i podatkiem należnym z ewidencji)"
             )
         if self.zgodne:
-            wiersze.append("Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją.")
+            wiersze.append("Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją.")
         else:
             wiersze.append("Kontrola: ROZBIEŻNOŚCI:")
             wiersze.extend(f"  - {r}" for r in self.rozbieznosci)
+        if self.nie_objete:
+            wiersze.append("Pola w pliku, których kontrola nie objęła (program nie zna ich wzoru):")
+            wiersze.extend(f"  - {p}" for p in self.nie_objete)
         return "\n".join(wiersze)
 
 
@@ -691,6 +697,11 @@ def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
         suma_netto_zakupu=sum((sumy_k.get(k, _ZERO) for k in _ZAKUP_NETTO_K), _ZERO),
         rozbieznosci=tuple(rozbieznosci),
         kontrola_kwartalna=_KONTROLA_KWARTALNA if kwartalny else None,
+        nie_objete=tuple(
+            f"{p.kod} {p.nazwa}: {p.wartosc} zł"
+            for p in pola
+            if p.zgodne is None and p.wartosc and p.kod not in _POLA_WYBORU and p.kod not in _POLA_TEKSTOWE
+        ),
     )
 
 

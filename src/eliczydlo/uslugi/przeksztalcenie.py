@@ -61,9 +61,10 @@ class StanPrzeksztalcenia:
     konsekwencje: tuple[str, ...]
 
 
-def konsekwencje(rodzaj_ksiegi: str, data_wpisu: date) -> tuple[str, ...]:
+def konsekwencje(rodzaj_ksiegi: str, data_wpisu: date, koniec_9: date | None) -> tuple[str, ...]:
     """Zdania o skutkach wpisu dla bazy o podanym rodzaju ksiąg. Terminy liczy ta funkcja,
-    a nie tekst; tekst tylko je podaje."""
+    a nie tekst; tekst tylko je podaje. `koniec_9` to koniec wyłączenia 9 % z lat podatkowych spółki
+    (`podatki_cit.koniec_wylaczenia_9_procent`), `None`, gdy okresu od wpisu jeszcze nie ma."""
     termin_ksiag = data_wpisu + timedelta(days=DNI_NA_OTWARCIE_KSIAG)
     if rodzaj_ksiegi == "kpir":
         zdania = [
@@ -75,12 +76,23 @@ def konsekwencje(rodzaj_ksiegi: str, data_wpisu: date) -> tuple[str, ...]:
             "(art. 14 ust. 5 ustawy o VAT): `python -m eliczydlo przeksztalcenie spis`.",
         ]
     else:
+        if koniec_9 is not None:
+            cit = (
+                f"CIT: stawki 9 % nie stosuje się od {data_wpisu.isoformat()} do {koniec_9.isoformat()} "
+                "(dwa pierwsze lata podatkowe spółki wg założonych okresów obrotowych, art. 19 ust. 1a pkt 2 "
+                "ustawy o CIT), więc program liczy 19 %."
+            )
+        else:
+            cit = (
+                "CIT: stawki 9 % nie stosuje się w dwóch pierwszych latach podatkowych spółki "
+                "(art. 19 ust. 1a pkt 2 ustawy o CIT). Daty tych lat podaje założony okres obrotowy od dnia wpisu: "
+                "bez niego program nie liczy zaliczki CIT (`python -m eliczydlo ksiegi okres otworz`)."
+            )
         zdania = [
             f"Księgi spółki od {data_wpisu.isoformat()}: otwarcie w ciągu {DNI_NA_OTWARCIE_KSIAG} dni, "
             f"do {termin_ksiag.isoformat()} (art. 12 ust. 1 pkt 3 ustawy o rachunkowości). "
             "Do czasu otwarcia termin jest w skrzynce.",
-            f"CIT: stawki 9 % nie stosuje się w {data_wpisu.year} i {data_wpisu.year + 1} roku "
-            "(art. 19 ust. 1a pkt 2 ustawy o CIT), więc program liczy 19 %.",
+            cit,
         ]
     zdania.append(_SUKCESJA)
     zdania.append(_WSPOLNIK)
@@ -93,7 +105,11 @@ def stan(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanPrzeksztalcenia:
     return StanPrzeksztalcenia(
         data_wpisu=wpis,
         jdg=cfg.rodzaj_ksiegi == "kpir",
-        konsekwencje=konsekwencje(cfg.rodzaj_ksiegi, wpis) if wpis is not None else (),
+        konsekwencje=(
+            konsekwencje(cfg.rodzaj_ksiegi, wpis, podatki_cit.koniec_wylaczenia_9_procent(conn, wpis))
+            if wpis is not None
+            else ()
+        ),
     )
 
 
@@ -119,6 +135,20 @@ def zapisz(
             f"({cfg.data_rozpoczecia.isoformat()}).",
             kod="przeksztalcenie.data_przed_startem",
         )
+    if cfg.rodzaj_ksiegi == "kpir":
+        # Księga JDG kończy się dzień przed wpisem do KRS. Wpis KPiR z tą datą albo późniejszy znaczy, że data jest
+        # za wczesna, a program nie przesuwa wpisów, więc odmawia, zamiast zostawiać księgę z wpisami po dacie wpisu.
+        pierwszy_po = conn.execute(
+            "SELECT MIN(data_zdarzenia) FROM kpir_wpis WHERE data_zdarzenia >= ?",
+            (data_wpisu.isoformat(),),
+        ).fetchone()[0]
+        if pierwszy_po is not None:
+            raise NieprawidloweDaneError(
+                f"Data wpisu {data_wpisu.isoformat()} jest za wczesna: w KPiR są wpisy z {pierwszy_po} i późniejsze, "
+                "a księga JDG kończy się dzień przed wpisem do KRS. Program nie przesuwa wpisów KPiR, "
+                "więc popraw datę albo najpierw wpisy.",
+                kod="przeksztalcenie.kpir_po_dacie",
+            )
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(
@@ -133,7 +163,9 @@ def zapisz(
             )
     return WynikPrzeksztalcenia(
         data_wpisu=data_wpisu,
-        konsekwencje=konsekwencje(cfg.rodzaj_ksiegi, data_wpisu),
+        konsekwencje=konsekwencje(
+            cfg.rodzaj_ksiegi, data_wpisu, podatki_cit.koniec_wylaczenia_9_procent(conn, data_wpisu)
+        ),
         dziennik_id=wpis_id,
     )
 

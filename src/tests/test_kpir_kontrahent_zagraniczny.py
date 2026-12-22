@@ -231,8 +231,12 @@ def test_k3a_wpisu_sprzed_poprawki_dostaje_numer_faktury_przy_generowaniu(conn):
     assert _wiersz_jpk(conn, wpis_id).findtext("K_3A") == "FV/2026/1"
 
 
-def test_k3a_przychodu_bez_dokumentu_zostaje_numer_kpir(conn):
-    # Wpis bez faktury nie ma dowodu: K_3A zostaje numerem wewnętrznym KPIR/rok/lp.
+def test_k3a_przychodu_zagranicznego_bez_faktury_odmawia_zamiast_numeru_kpir(conn):
+    # Wpis bez faktury nie ma dowodu i nie ma adresu do K_5B: kontrahent spoza Polski bierze adres tylko
+    # z faktury (`_kontrahent_z_faktury`). Generowanie przerywa się przed K_3A, więc program nie wstawia
+    # zastępczego numeru KPIR/rok/lp ani adresu.
     wpis_id = _przychod_bez_nr_ksef(conn, None)
 
-    assert _wiersz_jpk(conn, wpis_id).findtext("K_3A").startswith("KPIR/2026/")
+    with pytest.raises(VatJpkError) as blad:
+        _wiersz_jpk(conn, wpis_id)
+    assert blad.value.kod == "jpk.brak_adresu_kontrahenta"

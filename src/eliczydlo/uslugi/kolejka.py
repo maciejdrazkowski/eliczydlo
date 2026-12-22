@@ -169,6 +169,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "str?",
         "gtu": "str?",
         "tp": "bool?",
+        "potwierdzono_9a": "bool?",
         "tryb": "str?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota

@@ -248,13 +248,6 @@ def test_wiersz_bez_nazwy_z_samym_arkuszem_odmawia():
         zbierz_spis(wiersze, spis_pusty=False)
     assert blad.value.kod == "remanent.pozycja_bez_nazwy"
 
-def test_nowy_wiersz_okna_bez_zmian_nie_jest_pozycja():
-    """Domyślny wiersz okna (ilość 1, szt., cena 0,00) bez nazwy nie jest wpisem: suma zostaje 25,00 zł
-    (10 × 2,50)."""
-    spis = zbierz_spis([("Mąka", "10", "kg", "2,50", ""), ("", "1", "szt.", "0,00", "")], spis_pusty=False)
-    assert [p.nazwa for p in spis.pozycje] == ["Mąka"]
-    assert spis.wartosc == parsuj_kwote("25,00")
-
 def test_podglad_odmawia_wypelnionego_wiersza_bez_nazwy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     zle = [("Mąka", "10", "kg", "2,50", ""), ("", "10", "", "500,00", "")]
@@ -273,3 +266,23 @@ def test_strona_mowi_gdzie_wpisac_spis_ponad_limit_wierszy(klient, konto, zegar,
     assert odp.status_code == 200
     assert "Strona przyjmuje do 50 pozycji spisu" in odp.text
     assert "Okno nie ma limitu pozycji." in odp.text
+
+
+def test_wiersz_bez_nazwy_z_cena_odmawia_zamiast_znikac_z_remanentu():
+    """C102#4: pozycja bez nazwy, ale z ilością i ceną, nie znika po cichu. Ręcznie: 10 kg × 2,50 zł = 25,00 zł;
+    wiersz 2 szt. × 5000,00 zł bez nazwy to 10000,00 zł, których remanent nie może zgubić. Wiersz całkowicie pusty
+    (jednostka „szt.” z góry nic nie znaczy) nadal jest pomijany, więc spis zostaje na 25,00 zł."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis([("Mąka", "10", "kg", "2,50", ""), ("", "2", "szt.", "5000,00", "")], spis_pusty=False)
+    assert blad.value.kod == "remanent.pozycja_bez_nazwy"
+
+    spis = zbierz_spis([("Mąka", "10", "kg", "2,50", ""), ("", "", "szt.", "", "")], spis_pusty=False)
+    assert spis.wartosc == parsuj_kwote("25,00")
+
+
+def test_spis_pusty_odmawia_wiersza_z_sama_cena():
+    """C102#3 na poziomie wspólnej funkcji: zaznaczone „spis pusty” nie zjada wiersza z ceną bez nazwy.
+    Ręcznie: 5000,00 zł zapisane jako zero byłoby błędne o tę kwotę."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis([("", "", "szt.", "5000,00", "")], spis_pusty=True)
+    assert blad.value.kod == "remanent.brak_pozycji_spisu"
