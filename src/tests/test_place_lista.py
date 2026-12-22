@@ -650,6 +650,52 @@ def test_usuniecie_pozycji_i_listy_zdejmuje_je_z_sum(tmp_path, conn, kontekst):
     assert Decimal(kwoty["zaliczka"]) == Decimal("291")
 
 
+def test_delete_nie_rusza_zatwierdzonej_listy_nawet_bez_sprawdzenia_statusu(tmp_path, conn, kontekst):
+    # Warunek na status jest w samym DELETE: wołający, który nie sprawdził statusu, nie skasuje pozycji ani listy
+    # zatwierdzonej, a wynik 0 mówi mu o odmowie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    assert place_lista.usun_pozycje(conn, pozycja_id) == 0
+    assert place_lista.usun_liste(conn, lista_id) == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)
+    ).fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == 1
+
+
+def test_usuniecie_po_zatwierdzeniu_z_innego_polaczenia_odmawia_bez_zmiany(tmp_path, conn, kontekst, monkeypatch):
+    # Odczyt statusu sprzed zatwierdzenia (inne połączenie) zwraca roboczą listę. Usługa ma odmówić, bo DELETE
+    # z warunkiem na status nic nie usunął, a wyjątek wycofuje transakcję: pozycja i lista zostają.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    robocza = place_lista.odczytaj_liste(conn, lista_id)
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    monkeypatch.setattr(place_lista, "odczytaj_liste", lambda _conn, _id: robocza)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
+    assert blad.value.kod == "place.lista"
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.lista"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == 1
+
+
 def test_usuniecie_odmawia_pozycji_z_pozniejsza_pozycja_osoby_i_zatwierdzonej_listy(tmp_path, conn, kontekst):
     # Późniejsza pozycja tej osoby (powołanie po etacie) liczyła KUP z etatu: etat nie znika przed nią. Zatwierdzona
     # lista nie znika wcale.

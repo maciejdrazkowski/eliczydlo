@@ -3112,32 +3112,38 @@ def usun_pozycje_listy_plac(
 ) -> None:
     """Usuwa pozycję z ROBOCZEJ listy. Późniejsza pozycja tej osoby na tej liście liczyła KUP i pomniejszenie
     z tej pozycji, więc najpierw usuwa się ją. Zatwierdzona lista to odmowa bez zmiany w bazie."""
-    wiersz = conn.execute(
-        "SELECT p.lista_plac_id, u.ubezpieczony_id, p.umowa_placowa_id "
-        "FROM pozycja_listy_plac AS p JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        "WHERE p.id = ?",
-        (pozycja_id,),
-    ).fetchone()
-    if wiersz is None:
-        raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
-    lista_id, ubezpieczony_id, umowa_id = (int(x) for x in wiersz)
-    lista = lista_plac.odczytaj_liste(conn, lista_id)
-    if lista is None or lista.status != STATUS_ROBOCZY:
-        raise NieprawidloweDaneError(
-            f"Lista płac nr {lista_id} jest zatwierdzona: jej pozycji nie usuwa się. Zmiany wymagałyby "
-            "korekty DRA, która jest poza zakresem programu.",
-            kod="place.lista",
-        )
-    pozniejsza = lista_plac.pozniejsza_pozycja_osoby(conn, lista_id, ubezpieczony_id, pozycja_id)
-    if pozniejsza is not None:
-        raise NieprawidloweDaneError(
-            f"Pozycja nr {pozycja_id} nie jest ostatnią pozycją tej osoby na liście nr {lista_id} "
-            f"(późniejsza: nr {pozniejsza}). KUP i pomniejszenie późniejszej pozycji liczono z tej, więc "
-            "najpierw usuń późniejszą.",
-            kod="place.lista",
-        )
+    # Odczyt i sprawdzenia są w tej samej transakcji co DELETE: zatwierdzenie z innego połączenia nie wejdzie
+    # między nimi. DELETE i tak wymaga statusu roboczego, a zero usuniętych wierszy wycofuje transakcję.
     with operacja(conn, kontekst), transakcja(conn):
-        lista_plac.usun_pozycje(conn, pozycja_id)
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, u.ubezpieczony_id, p.umowa_placowa_id "
+            "FROM pozycja_listy_plac AS p JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+            "WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, ubezpieczony_id, umowa_id = (int(x) for x in wiersz)
+        lista = lista_plac.odczytaj_liste(conn, lista_id)
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest zatwierdzona: jej pozycji nie usuwa się. Zmiany wymagałyby "
+                "korekty DRA, która jest poza zakresem programu.",
+                kod="place.lista",
+            )
+        pozniejsza = lista_plac.pozniejsza_pozycja_osoby(conn, lista_id, ubezpieczony_id, pozycja_id)
+        if pozniejsza is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} nie jest ostatnią pozycją tej osoby na liście nr {lista_id} "
+                f"(późniejsza: nr {pozniejsza}). KUP i pomniejszenie późniejszej pozycji liczono z tej, więc "
+                "najpierw usuń późniejszą.",
+                kod="place.lista",
+            )
+        if lista_plac.usun_pozycje(conn, pozycja_id) != 1:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} została zatwierdzona w trakcie usuwania: jej pozycji nie usuwa się.",
+                kod="place.lista",
+            )
         dziennik.zapisz(
             conn,
             operacja="pozycja_listy_plac_usunieta",
@@ -3157,23 +3163,29 @@ def usun_liste_plac(
     """Usuwa ROBOCZĄ listę razem z pozycjami i ewidencją. Zatwierdzona lista nie liczyła roboczej w swoich sumach,
     więc usunięcie nie zmienia żadnej zatwierdzonej kwoty. Lista z nieobecnościami to odmowa: wpisy RSA najpierw
     usuwa się poleceniem `nieobecnosc-usun`. Zatwierdzona lista to odmowa bez zmiany w bazie."""
-    lista = lista_plac.odczytaj_liste(conn, lista_id)
-    if lista is None:
-        raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
-    if lista.status != STATUS_ROBOCZY:
-        raise NieprawidloweDaneError(
-            f"Lista płac nr {lista_id} jest zatwierdzona i nie znika z bazy: zmiany wymagałyby korekty DRA, "
-            "która jest poza zakresem programu.",
-            kod="place.lista",
-        )
-    if lista_plac.liczba_nieobecnosci_listy(conn, lista_id):
-        raise NieprawidloweDaneError(
-            f"Lista płac nr {lista_id} ma nieobecności. Usuń je najpierw (`place lista nieobecnosc-usun`), "
-            "potem usuń listę.",
-            kod="place.lista",
-        )
+    # Odczyt i sprawdzenia są w transakcji z DELETE (jak w `usun_pozycje_listy_plac`). DELETE ma warunek na status,
+    # więc zero usuniętych wierszy znaczy zmianę statusu w trakcie i wyjątek wycofuje całość.
     with operacja(conn, kontekst), transakcja(conn):
-        lista_plac.usun_liste(conn, lista_id)
+        lista = lista_plac.odczytaj_liste(conn, lista_id)
+        if lista is None:
+            raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+        if lista.status != STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest zatwierdzona i nie znika z bazy: zmiany wymagałyby korekty DRA, "
+                "która jest poza zakresem programu.",
+                kod="place.lista",
+            )
+        if lista_plac.liczba_nieobecnosci_listy(conn, lista_id):
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} ma nieobecności. Usuń je najpierw (`place lista nieobecnosc-usun`), "
+                "potem usuń listę.",
+                kod="place.lista",
+            )
+        if lista_plac.usun_liste(conn, lista_id) != 1:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} została zatwierdzona w trakcie usuwania i nie znika z bazy.",
+                kod="place.lista",
+            )
         dziennik.zapisz(
             conn,
             operacja="lista_plac_usunieta",

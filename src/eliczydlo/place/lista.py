@@ -671,15 +671,29 @@ def liczba_nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> int:
     ).fetchone()[0]
 
 
-def usun_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> None:
-    conn.execute("DELETE FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,))
+def usun_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> int:
+    """Usuwa pozycję tylko wtedy, gdy jej lista jest robocza. Zwraca liczbę usuniętych wierszy: 0 znaczy, że
+    lista jest zatwierdzona (albo pozycji nie ma). Usługa zamienia 0 na odmowę w tej samej transakcji."""
+    return conn.execute(
+        "DELETE FROM pozycja_listy_plac WHERE id = ? AND lista_plac_id IN "
+        "(SELECT id FROM lista_plac WHERE status = ?)",
+        (pozycja_id, STATUS_ROBOCZY),
+    ).rowcount
 
 
-def usun_liste(conn: sqlite3.Connection, lista_id: int) -> None:
-    """Usuwa roboczą listę z jej pozycjami, ewidencją i ekwiwalentami. Nieobecności usługa usuwa wcześniej."""
+def usun_liste(conn: sqlite3.Connection, lista_id: int) -> int:
+    """Usuwa roboczą listę z jej pozycjami, ewidencją i ekwiwalentami. Nieobecności usługa usuwa wcześniej.
+
+    Każde DELETE ma warunek na status roboczy: przy zatwierdzonej liście nic nie ginie, a wynikiem jest 0."""
     for tabela in ("ewidencja_czasu_pracy_listy", "ekwiwalent_urlopu_listy", "pozycja_listy_plac"):
-        conn.execute(f"DELETE FROM {tabela} WHERE lista_plac_id = ?", (lista_id,))
-    conn.execute("DELETE FROM lista_plac WHERE id = ?", (lista_id,))
+        conn.execute(
+            f"DELETE FROM {tabela} WHERE lista_plac_id = ? "
+            "AND lista_plac_id IN (SELECT id FROM lista_plac WHERE status = ?)",
+            (lista_id, STATUS_ROBOCZY),
+        )
+    return conn.execute(
+        "DELETE FROM lista_plac WHERE id = ? AND status = ?", (lista_id, STATUS_ROBOCZY)
+    ).rowcount
 
 
 def pozniejsza_pozycja_osoby(
