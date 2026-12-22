@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
+from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksef import proba as ksef_proba
@@ -69,6 +70,30 @@ class UzupelnienieKolumny3:
     eksport: list[Path] = field(default_factory=list)
     #: Błąd domknięcia (zapis kolumny 3, eksport) jako tekst; `None`, gdy domknięcie się udało.
     blad: str | None = None
+
+
+def zloz_wniosek_certyfikatu(
+    cfg: Konfiguracja,
+    srodowisko: str,
+    typ: str,
+    nazwa: str = "",
+    *,
+    numer_referencyjny: str | None = None,
+    conn: sqlite3.Connection | None = None,
+    client: httpx.Client | None = None,
+) -> ksef_certyfikaty.WynikWniosku:
+    """Wniosek o certyfikat KSeF (`ksef.certyfikaty.zloz_i_zapisz`): okno, strona przez kolejkę i CLI
+    dostają ten sam wynik. Wniosek nie pisze dziennika zdarzeń: dowodem złożenia jest plik w sekretach
+    i stan zadania kolejki, nie wpis."""
+    return ksef_certyfikaty.zloz_i_zapisz(
+        cfg,
+        srodowisko,
+        typ,
+        nazwa,
+        numer_referencyjny=numer_referencyjny,
+        conn=conn,
+        client=client,
+    )
 
 
 def opis_ksiegi_po_doszlej(kpir: UzupelnienieKolumny3) -> str:

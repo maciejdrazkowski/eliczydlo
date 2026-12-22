@@ -7767,6 +7767,7 @@ def _polecenie_ksef_certyfikat_wniosek(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import KsefError, SekretyError
     from eliczydlo.core import config as core_config
     from eliczydlo.ksef import certyfikaty
+    from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg = core_config.wczytaj(sciezka_config=args.config)
     srodowisko = args.srodowisko or cfg.ksef_srodowisko_domyslne
@@ -7793,7 +7794,7 @@ def _polecenie_ksef_certyfikat_wniosek(args: argparse.Namespace) -> int:
         return 1
 
     try:
-        wynik = certyfikaty.zloz_i_zapisz(
+        wynik = uslugi_ksef.zloz_wniosek_certyfikatu(
             cfg,
             srodowisko,
             args.typ,
@@ -8267,11 +8268,11 @@ def _polecenie_plik_ponow(args: argparse.Namespace) -> int:
     """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest
     zapisany, a plik na dysku nie wyszedł (zamknięty w Excelu, brak miejsca).
     Bajty leżą w bazie (`plik_oczekujacy`), więc nic nie jest regenerowane."""
-    from eliczydlo.core import plik_wyniku
+    from eliczydlo.uslugi import eksport as uslugi_eksport
 
     cfg, conn = _otworz_baze(args)
     try:
-        zapisane, bledy = plik_wyniku.ponow_oczekujace(conn)
+        zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
     finally:
         conn.close()
     if not zapisane and not bledy:
@@ -12601,13 +12602,11 @@ def _polecenie_kpir_eksportuj_ksiega(args: argparse.Namespace) -> int:
     """`kpir eksportuj ksiega` — CSV księgi za rok (ekran KPiR,
     „Eksportuj”), ta sama funkcja i ten sam plik `kpir-{rok}.csv` co
     adapter okna i eksport po zamknięciu miesiąca."""
-    from eliczydlo.kpir import eksport as kpir_eksport
+    from eliczydlo.uslugi import kpir as uslugi_kpir
 
     cfg, conn = _otworz_baze(args)
     try:
-        sciezka = kpir_eksport.eksportuj_kpir(
-            conn, args.rok, cfg.sciezka("eksport") / f"kpir-{args.rok}.csv"
-        )
+        sciezka = uslugi_kpir.eksportuj_ksiege(cfg, conn, args.rok)
     finally:
         conn.close()
     print(f"Eksport KPiR {args.rok}: {sciezka}")
