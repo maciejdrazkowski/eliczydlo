@@ -624,7 +624,7 @@ def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None
 
 def _xml_pracownika(tmp_path, conn, kontekst, cfg) -> bytes:
     _adres_pracownika(cfg, conn, kontekst)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     return wyniki[0].sciezka.read_bytes()
 
@@ -697,7 +697,7 @@ def test_zasilek_311_mlodej_bez_wynagrodzenia_zwolniony_idzie_do_p_113_nie_do_wi
     cfg = _cfg(tmp_path)
     _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_109") == "3000.00"
@@ -968,7 +968,7 @@ def test_pit11_w_trakcie_roku_tylko_na_wniosek(tmp_path, conn, kontekst):
     uslugi_place.zapisz_wniosek_pit11(
         conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 12, 20)
     )
-    assert len(uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=dzis)) == 1
+    assert len(uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=dzis).wyniki) == 1
 
 
 def test_korekta_pit11_po_zmianie_adresu_ma_osobny_plik(tmp_path, conn, kontekst):
@@ -981,14 +981,14 @@ def test_korekta_pit11_po_zmianie_adresu_ma_osobny_plik(tmp_path, conn, kontekst
     dane = dict(kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU)
     with pytest.raises(NieprawidloweDaneError, match="nie był wystawiony"):
         uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)
-    pierwszy = uslugi_place.wystaw_pit11(cfg, conn, **dane)[0]
+    pierwszy = uslugi_place.wystaw_pit11(cfg, conn, **dane).wyniki[0]
     bajty = pierwszy.sciezka.read_bytes()
     with pytest.raises(NieprawidloweDaneError, match="nie zmieniły się"):
         uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)
 
     conn.execute("UPDATE ubezpieczony SET adres_miejscowosc = 'Kraków'")
     conn.commit()
-    korekta = uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)[0]
+    korekta = uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane).wyniki[0]
 
     assert korekta.sciezka.name == pierwszy.sciezka.name.replace(".xml", "_korekta1.xml")
     assert _wartosc(korekta.sciezka.read_bytes(), "CelZlozenia") == "2"
@@ -1062,7 +1062,7 @@ def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_pa
     cfg = _cfg(tmp_path)
     _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst, brutto="60000,00", kwota="4000")
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_109") == "64000.00"
@@ -1071,3 +1071,37 @@ def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_pa
     assert _wartosc(xml, "P_114") is None
     assert Decimal(_wartosc(xml, "P_29") or "0") == 0
     assert Decimal(_wartosc(xml, "P_81") or "0") == 0
+
+
+def test_zbiorcze_wystawienie_pomija_wydana_informacje_i_wymienia_ja(tmp_path, conn, kontekst):
+    """C179#13: informacja za 2026 wydana jednej osobie (np. na wniosek w roku) nie blokuje zbiorczego wystawienia
+    reszty. Zbiorcze wystawienie wystawia PIT-11 drugiej osobie, a pierwsza (Testowa) wraca w wyniku jako pominięta.
+    Odmowa zostaje dla osoby wskazanej po PESEL-u. Przed poprawką zbiorcze wystawienie odmawiało całej partii."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    pesel_drugi = "85020212343"  # 1985-02-02, poprawna suma kontrolna
+    anna = _umowa(cfg, conn, kontekst)
+    jan = _umowa(cfg, conn, kontekst, imie="Jan", nazwisko="Drugi", pesel=pesel_drugi)
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    for umowa in (anna, jan):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=pesel_drugi)
+    katalog = tmp_path / "pit11"
+    uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
+    )
+
+    zbiorcze = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+
+    assert len(zbiorcze.wyniki) == 1
+    assert [w.nazwisko for w in zbiorcze.pominiete] == ["Testowa"]
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 2
+    with pytest.raises(NieprawidloweDaneError, match="już wydany") as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
+        )
+    assert blad.value.kod == "place.pit11"

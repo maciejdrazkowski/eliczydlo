@@ -57,8 +57,8 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
-from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
-from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikPit11
+from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikWystawieniaPit11
+from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikWystawieniaPit11
 
 _POL_STAN = "deklaracje_place_stan"
 _POL_ZAPISZ = "deklaracje_place_zapisz_pit4r"
@@ -488,9 +488,13 @@ class EkranDeklaracjePlace(QWidget):
         )
         self._wydruk_pit8ar.setPlainText(plik.wydruk)
 
-    def _pokaz_wystawione(self, wyniki: list[WynikPit11]) -> None:
-        linie = [f"Wystawiono PIT-11: {len(wyniki)} plik(ów)."]
-        linie.extend(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wyniki)
+    def _pokaz_wystawione(self, wystawienie: WynikWystawieniaPit11) -> None:
+        linie = [f"Wystawiono PIT-11: {len(wystawienie.wyniki)} plik(ów)."]
+        linie.extend(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wystawienie.wyniki)
+        linie.extend(
+            f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): PIT-11 już wydany."
+            for w in wystawienie.pominiete
+        )
         linie.append("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
         self._werdykt_wyniku.setText("\n".join(linie))
 

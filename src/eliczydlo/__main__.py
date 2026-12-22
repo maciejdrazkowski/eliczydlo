@@ -14255,7 +14255,7 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wyniki = uslugi_place.wystaw_pit11(
+        wystawienie = uslugi_place.wystaw_pit11(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place pit11"),
@@ -14270,8 +14270,13 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     nazwa = "Korekta PIT-11" if args.korekta else "PIT-11"
-    for wynik in wyniki:
+    for wynik in wystawienie.wyniki:
         print(f"{nazwa} za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
+    for pominieta in wystawienie.pominiete:
+        print(
+            f"Pominięto {pominieta.imie} {pominieta.nazwisko} (PESEL {pominieta.pesel_zamaskowany}): "
+            f"PIT-11 za {args.rok} już wydany; korektę wystaw po PESEL-u tej osoby."
+        )
     print("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
     return 0
 

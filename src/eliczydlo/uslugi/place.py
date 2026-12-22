@@ -6440,12 +6440,12 @@ def wystaw_pit11(
     pesel: str | None = None,
     korekta: bool = False,
     dzis: date | None = None,
-) -> list[WynikPit11]:
+) -> WynikWystawieniaPit11:
     """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
-    brak adresu, urzędu, już wydana informacja, istniejący plik albo wzór
-    niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia. Przychód PPK z przekazania bez listy
-    w swoim miesiącu też odmawia, bo PIT-11 nie ma skąd go wykazać.
+    brak adresu, urzędu, istniejący plik albo wzór niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w wyniku; po `pesel` to odmowa.
+    Przychód PPK z przekazania bez listy w swoim miesiącu też odmawia, bo PIT-11 nie ma skąd go wykazać.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -6475,9 +6475,13 @@ def wystaw_pit11(
     koniec = cfg.data_zakonczenia
     rok_trwa = (dzis or date.today()) <= date(rok, 12, 31) and (koniec is None or koniec.year != rok)
     planowane: list[tuple[int, Path, bytes]] = []
+    pominiete_ids: list[int] = []
     numery: dict[int, int] = {}
     for osoba_id, grupa in sorted(grupy.items()):
         wydane = place_pit11.skroty_wydanych(conn, rok, osoba_id)
+        if wydane and not korekta and pesel is None:
+            pominiete_ids.append(osoba_id)
+            continue
         if wydane and not korekta:
             raise NieprawidloweDaneError(
                 f"PIT-11 za {rok} dla tej osoby jest już wydany (rejestr informacji). "
@@ -6549,7 +6553,8 @@ def wystaw_pit11(
             with contextlib.suppress(OSError):
                 sciezka.unlink(missing_ok=True)
         raise
-    return wyniki
+    pominiete = tuple(w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids) if pominiete_ids else ()
+    return WynikWystawieniaPit11(wyniki=tuple(wyniki), pominiete=pominiete)
 
 
 def zapisz_wniosek_pit11(
@@ -6968,6 +6973,15 @@ class WierszPit11:
     adres_wpisany: bool
     kod_urzedu: str | None
     wydana: bool
+
+
+@dataclass(frozen=True)
+class WynikWystawieniaPit11:
+    """Wynik „wystaw PIT-11”. `pominiete` to osoby z już wydaną informacją, które wystawienie zbiorcze (bez PESEL-u)
+    pominęło i wymieniło w wyniku, zamiast odmawiać całej partii. Po PESEL-u taka osoba to odmowa."""
+
+    wyniki: tuple[WynikPit11, ...]
+    pominiete: tuple[WierszPit11, ...]
 
 
 def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]:
