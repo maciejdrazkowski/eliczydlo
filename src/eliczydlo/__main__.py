@@ -4983,6 +4983,7 @@ def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
             args.dokument,
             "\n".join(args.rata),
             kontekst=_kontekst(cfg, "podatki-lokalne zapisz"),
+            korekta=args.korekta,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -19449,6 +19450,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="RRRR-MM-DD;KWOTA",
         help="rata: termin i kwota po średniku, np. 15.05.2027;1234,56; powtórz dla każdej raty",
+    )
+    pl_zapisz.add_argument(
+        "--korekta",
+        action="store_true",
+        help="zastępuje wszystkie raty tego podatku za rok; bez tej flagi istniejący wpis zostaje",
     )
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
