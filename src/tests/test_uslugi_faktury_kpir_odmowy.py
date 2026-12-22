@@ -999,3 +999,23 @@ def test_blad_eksportu_przy_dokonczeniu_wraca_wynikiem_a_zapis_zostaje(conn, cfg
     assert powtorka.nie_dokonczono is None, "komenda dokończenia domyka eksport bez drugiego wpisu KPiR"
     assert powtorka.kpir_wpis_id is None and powtorka.rejestr_vat_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+
+
+def test_dokonczenie_bierze_date_wystawienia_z_xml_faktury(conn, cfg, monkeypatch, kontekst):
+    """Awaria bazy wyzerowała datę wystawienia wysłanej faktury, a XML z KSeF nosi ją w P_1 (2026-08-25). Dokończenie
+    czyta datę z dokumentu, zapisuje ją w wierszu i w dzienniku, potem księguje. Kwota policzona ręcznie: zwolnienie,
+    netto 1234,56 zł, dzień przychodu 25.08.2026, więc KPiR 1234,56 zł w sierpniu."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET data_wystawienia = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is not None and wynik.rejestr_vat_id is not None
+    assert wynik.faktura.data_wystawienia == date(2026, 8, 25)
+    assert conn.execute("SELECT data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "2026-08-25"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_uzupelnienie_daty_wystawienia'") == 1
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute("SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchall()
+    assert [(w["miesiac"], w["kol11_razem_przychod"]) for w in wpisy] == [("2026-08", "1234.56")]

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 import httpx
+from lxml import etree
 
 from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError, NieprawidloweDaneError, SekretyError
 from eliczydlo.core import dziennik
@@ -491,6 +492,22 @@ class WynikDokonczenia:
     nie_dokonczono: str | None = None
 
 
+def _data_wystawienia_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | None:
+    """Data wystawienia z dokumentu faktury (FA(3), P_1), gdy wiersz jej nie ma. `None`, gdy faktura nie ma
+    zapisanego pliku XML albo element nie jest datą: wtedy program nie zgaduje daty."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or not wiersz[0] or not Path(wiersz[0]).is_file():
+        return None
+    try:
+        korzen = etree.fromstring(Path(wiersz[0]).read_bytes())
+    except etree.XMLSyntaxError:
+        return None
+    try:
+        return date.fromisoformat(korzen.xpath("string(//*[local-name()='P_1'])").strip())
+    except ValueError:
+        return None
+
+
 def dokoncz_ksiegowanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -533,14 +550,23 @@ def dokoncz_ksiegowanie(
         # ta druga w dwóch różnych miejscach, zależnie od tego, czy
         # `data_sprzedazy` też jest pusta. Odmowa z nazwanym powodem
         # zamiast `TypeError` spod losowego numeru linii.
+        # Data wystawienia bywa pusta po awarii bazy, a dokument wysłany do KSeF już ją niesie (P_1). Program czyta ją
+        # z XML-u i zapisuje w wierszu, a bez XML-u nie zgaduje daty.
         data_wystawienia = faktura.data_wystawienia
+        data_z_xml: date | None = None
         if data_wystawienia is None:
-            raise FakturyError(
-                f"Faktura {faktura.numer} (id={faktura.faktura_id}) nie ma daty "
-                "wystawienia. Bez niej nie ma ani miesiąca wpisu w KPiR, ani "
-                "okresu rejestru VAT, więc księgowanie nie ruszy.\n"
-                "    Uzupełnij datę wystawienia tej faktury, potem powtórz:\n"
-                f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}", kod="faktury.bez_daty_wystawienia")
+            data_z_xml = _data_wystawienia_z_xml(conn, faktura_id)
+            if data_z_xml is None:
+                raise FakturyError(
+                    f"Faktura {faktura.numer} (id={faktura.faktura_id}) nie ma daty wystawienia, a w bazie ani w "
+                    "pliku XML faktury jej nie ma. Bez niej nie ma miesiąca wpisu w KPiR ani okresu rejestru VAT, "
+                    "więc księgowanie nie ruszy. Program nie zgaduje daty: przywróć plik XML tej faktury "
+                    "(z kopii zapasowej) i powtórz:\n"
+                    f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}",
+                    kod="faktury.bez_daty_wystawienia",
+                )
+            data_wystawienia = data_z_xml
+            faktura = replace(faktura, data_wystawienia=data_z_xml)
 
         # Dzień przychodu liczy się z dat faktury tą samą funkcją co przy
         # zwykłym wystawieniu (art. 14 ust. 1c PIT), nie z daty wystawienia:
@@ -584,6 +610,20 @@ def dokoncz_ksiegowanie(
                     "brak_rejestru_vat": faktura.brak_rejestru_vat,
                 },
             )
+
+            if data_z_xml is not None:
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET data_wystawienia = ? WHERE id = ?",
+                    (data_z_xml.isoformat(), faktura_id),
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="faktura_uzupelnienie_daty_wystawienia",
+                    encja="faktura_sprzedazy",
+                    dane_przed={"faktura_id": faktura_id, "data_wystawienia": None},
+                    dane_po={"data_wystawienia": data_z_xml.isoformat()},
+                    encja_id=faktura_id,
+                )
 
             if faktura.brak_kpir or faktura.brak_rejestru_vat:
                 _wycofaj_ujecie_odrzuconej(cfg, conn, faktura.faktura_id)
