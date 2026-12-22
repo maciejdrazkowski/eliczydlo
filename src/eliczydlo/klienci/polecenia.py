@@ -2035,8 +2035,10 @@ def wznow_plan_faktury(
                     "RRRR-MM-DD`, a potem wznów plan.",
                     kod="kartoteka.wznow_brak_terminu",
                 )
+            # Faktura offline nie jest w KSeF, więc ani słowo „w KSeF”, ani numer KSeF nie pasują.
+            wyslanie = "jest wystawiona offline" if status == "offline" else f"jest w KSeF (numer {nr_ksef})"
             try:
-                uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
+                wynik_dekretacji = uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
                     cfg,
                     conn,
                     faktura_id,
@@ -2050,8 +2052,6 @@ def wznow_plan_faktury(
                 # przyczyny — jak w torze KPiR niżej (reguła 6: wynik, nie wyjątek).
                 if odmowa.kod != "ksiegi.okres_zamkniety":
                     raise
-                # Faktura offline nie jest w KSeF, więc ani słowo „w KSeF”, ani numer KSeF nie pasują.
-                wyslanie = "jest wystawiona offline" if status == "offline" else f"jest w KSeF (numer {nr_ksef})"
                 return WynikWznowienia(
                     plan_id,
                     "wystawiana",
@@ -2062,6 +2062,19 @@ def wznow_plan_faktury(
                     "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie. Dekret i wiersz rejestru VAT "
                     "dostają datę sprzedaży, więc `faktury dokoncz-ksiegowanie` (także z terminem) "
                     "w tym samym zamkniętym okresie odmówi. Program nie przenosi operacji do innego okresu.",
+                )
+            # Dekret jest zatwierdzony: błąd eksportu po nim wraca w wyniku jak w torze KPiR, a nie jako wyjątek.
+            zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik_dekretacji)
+            if zastrzezenie is not None:
+                return WynikWznowienia(
+                    plan_id,
+                    "wystawiana",
+                    faktura_id,
+                    numer,
+                    f"Faktura {numer} {wyslanie}, ale zapis nie jest pełny. "
+                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie.\n"
+                    f"{zastrzezenie}\n"
+                    f"Gdy przyczyna zniknie, wznów plan poleceniem `faktury plan wznow --id {plan_id}`.",
                 )
         else:
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
