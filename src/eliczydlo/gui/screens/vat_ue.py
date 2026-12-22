@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Callable, cast
+from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -42,6 +42,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.nabycie import WynikNabycia
 from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
@@ -92,9 +93,10 @@ class _Formularz:
     odliczenie: QComboBox
     srodek: QComboBox
     #: Przy korekcie nabycia: czy przyczyna istniała od wystawienia (okres korekty zależy od tego).
-    przyczyna: QComboBox | None = None
+    #: Pole powstaje w każdym formularzu; czyta je tylko korekta.
+    przyczyna: QComboBox
     #: Potwierdzenie korekty JPK dla okresu, który ma złożony JPK (wpis z niego odmawia bez tego).
-    potwierdzenie: QCheckBox | None = None
+    potwierdzenie: QCheckBox
     #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
     proporcja_szacunkowa: QLineEdit | None = None
 
@@ -581,12 +583,14 @@ class EkranVatUe(QWidget):
             self._odswiez_stan()
         elif id_polecenia == _POL_WNT:
             w = cast(WynikNabycia, wynik)
+            self._wnt.potwierdzenie.setChecked(False)
             self._wynik.setPlainText(
                 f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
                 f"{w.opis_odliczenia}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_IMPORT:
             w = cast(WynikNabycia, wynik)
+            self._import.potwierdzenie.setChecked(False)
             self._wynik.setPlainText(
                 f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
                 f"{w.opis_odliczenia}.{w.uwaga_jpk}"
@@ -601,6 +605,7 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText("Prawo do odliczenia zapisane.")
         elif id_polecenia == _POL_KOREKTA_NABYCIA:
             w = cast(WynikNabycia, wynik)
+            self._korekta_nabycia.potwierdzenie.setChecked(False)
             self._wynik.setPlainText(
                 f"Korekta zapisana w okresie {w.okres}: netto {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
                 f"{w.opis_odliczenia}.{w.uwaga_jpk}"
@@ -614,14 +619,12 @@ class EkranVatUe(QWidget):
                 f"Usunąć nabycie id={self._oczekujace_id}? Zapis idzie do dziennika, a VAT-UE za okres trzeba "
                 f"wygenerować ponownie: {cast(str, wynik)}.",
                 _POL_USUN_NABYCIE,
-                polecenia.usun_nabycie_ue,
             )
         elif id_polecenia == _POL_OPIS_DOWODU:
             self._potwierdz(
                 f"Wycofać dowód wywozu faktury id={self._oczekujace_id}? Dostawa wróci do stanu bez dowodu: "
                 f"{cast(str, wynik)}.",
                 _POL_WYCOFANIE_DOWODU,
-                polecenia.wycofaj_dowod_ue,
             )
 
     def ustaw_odliczenie(self) -> None:
@@ -736,7 +739,7 @@ class EkranVatUe(QWidget):
         self._tabela.setRowCount(0)
         self._wynik.setPlainText("")
 
-    def _potwierdz(self, pytanie: str, id_zapisu: object, polecenie: Callable[..., Any]) -> None:
+    def _potwierdz(self, pytanie: str, id_zapisu: object) -> None:
         odpowiedz = QMessageBox.question(
             self,
             "Potwierdzenie",
@@ -757,12 +760,25 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText("Nic nie zmieniono: wybór zmienił się w trakcie pytania.")
             return
         self._ustaw_zajety(True)
+        # Każda droga zleca polecenie z `potwierdzone_w_dialogu` w tym samym wywołaniu `wyslij`, bo tylko
+        # wtedy wątek zdalny dostaje potwierdzenie (bez niego odmawia przed połączeniem).
         if id_zapisu == _POL_WYCOFANIE_DOWODU:
             self._kontekst.wyslij(
-                self._watek, id_zapisu, polecenie, id_rekordu, uzasadnienie, opis="Wycofanie dowodu wywozu"
+                self._watek,
+                id_zapisu,
+                potwierdzone_w_dialogu(self._watek, polecenia.wycofaj_dowod_ue),
+                id_rekordu,
+                uzasadnienie,
+                opis="Wycofanie dowodu wywozu",
             )
             return
-        self._kontekst.wyslij(self._watek, id_zapisu, polecenie, id_rekordu, opis="Usunięcie nabycia z UE")
+        self._kontekst.wyslij(
+            self._watek,
+            id_zapisu,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_nabycie_ue),
+            id_rekordu,
+            opis="Usunięcie nabycia z UE",
+        )
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_stan.setEnabled(not zajety)
