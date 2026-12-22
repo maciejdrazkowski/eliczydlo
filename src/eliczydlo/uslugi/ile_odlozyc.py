@@ -43,11 +43,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -88,6 +89,8 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_kurs_nie_z_dnia_art38ae",
         "podatki.cit_art38ae_poza_programem",
         "podatki.cit_stawka_bilansowa_nieustalona",
+        "podatki.cit_wplata_na_granicy_okresow",
+        *ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT,
     }
 )
 
@@ -633,7 +636,7 @@ def _cit_wiersz(
         # od wpłat. `zaplacono` idzie z tej samej funkcji, więc okres wpłat
         # zgadza się z okresem należnych.
         return Skladnik.kwota_z(zaliczka.podatek_narastajaco), zaliczka.zaplacono
-    except (PodatkiError, NieprawidloweDaneError) as blad:
+    except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ_CIT:
             raise
         return Skladnik.nieznana(str(blad)), Decimal("0")
@@ -653,7 +656,8 @@ def zestawienie_roczne(
     za cały rok (lata zamknięte); miesiące przyszłe nie są wliczane i
     `uwagi` mówi do kiedy liczone. Wpłacone zawsze czytane z ewidencji
     wpłat ZA miesiące roku (`podatki.wplaty`), niezależnie od daty
-    przelewu. Formy prawne rozstrzyga
+    przelewu. CIT spółki liczy się za jej rok obrotowy (okres, w którym leży
+    ostatni miesiąc zestawienia), a uwagi podają jego daty. Formy prawne rozstrzyga
     `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe` — jeden predykat,
     nie `cfg.rodzaj_ksiegi` (reguła twarda 6)."""
     dzis = dzisiaj if dzisiaj is not None else date.today()
@@ -757,6 +761,19 @@ def zestawienie_roczne(
         "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
         "(`podatki wplata`), bez odczytu mikrorachunku.",
     ]
+    if prowadzi_ksiegi:
+        # Ten sam okres, z którego `_cit_wiersz` bierze należne i zaliczki: rok
+        # obrotowy spółki, nie kalendarzowy. Bez tej uwagi wiersz CIT czytałby się
+        # jak suma roku kalendarzowego, a tak nie jest.
+        okres_obrotowy = _okres_obrotowy_miesiaca(conn, do_miesiaca)
+        if okres_obrotowy is not None:
+            uwagi.append(
+                "Wyjątek dla CIT spółki: zaliczki liczą się za rok obrotowy "
+                f"{okres_obrotowy.data_od:%d.%m.%Y}–{okres_obrotowy.data_do:%d.%m.%Y} "
+                f"(wpłaty ZA miesiące od początku tego okresu do {do_miesiaca}). "
+                "Wpłaty za miesiące spoza okresu, także z tego samego roku "
+                "kalendarzowego, się nie wliczają."
+            )
     if rok == dzis.year:
         uwagi.append(
             "Miesiąc bieżący jest niezamknięty — jego kwoty są szacunkiem "

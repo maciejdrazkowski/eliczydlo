@@ -263,6 +263,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0282_czynnosc_pozyczka_wspolnika",
         "0284_wplata_zaliczka_pit8ar",
         "0285_stawka_krajowa_pozycji",
+        "0287_wplata_okres_obrotowy_cit",
         "0292_uniewaznienie_korespondencji",
     ]
     assert druga_runda == []  # nic nowego do zastosowania

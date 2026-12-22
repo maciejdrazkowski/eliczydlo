@@ -646,28 +646,49 @@ def _wymagaj_dzien_w_okresie(okres: OkresObrotowy, na_dzien: date) -> None:
         )
 
 
+#: Konto podatku dochodowego. Jest kontem wynikowym, więc wynik z ksiąg jest już po tym
+#: podatku. CIT liczy się od wyniku PRZED nim, a podatek nie jest kosztem uzyskania
+#: przychodu (art. 16 ust. 1 pkt 15 ustawy o CIT). Analityka tego konta (`870.x`) to ten
+#: sam podatek, więc wyłącza się ją po numerze syntetycznym, a nie po pełnym numerze.
+KONTO_PODATEK_DOCHODOWY = "870"
+
+
+def _dekret_zamkniecia(conn: sqlite3.Connection, okres: OkresObrotowy) -> int | None:
+    """Dekret przeksięgowania wyniku okresu zamkniętego albo `None`.
+
+    Zamknięcie zdejmuje konta wynikowe tym dekretem, więc liczący wynik albo przychód
+    z obrotów musi go pominąć. Okres bez obrotów wynikowych nie ma dekretu i nie ma
+    czego pomijać."""
+    pieczec = ksiegi_zamkniecie.pieczec(conn, okres.id)
+    if pieczec is None or pieczec["dekret_wyniku_id"] is None:
+        return None
+    return int(pieczec["dekret_wyniku_id"])
+
+
 def wynik_rachunkowy(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> Decimal:
-    """Wynik finansowy okresu narastająco do dnia włącznie; dodatni = zysk.
+    """Wynik okresu przed CIT narastająco do dnia włącznie; dodatni = zysk.
 
-    DWA ŹRÓDŁA, i to nie jest nadmiarowość — to jest jedyny sposób, żeby
-    ta funkcja nie kłamała po zamknięciu okresu. Zamknięcie przeksięgowuje
-    konta wynikowe na 860 dekretem datowanym OSTATNIM DNIEM OKRESU
-    (`ksiegi.zamkniecie.przeksieguj_wynik`), więc od tego dnia salda
-    wynikowe są zerowe. Liczone z sald po zamknięciu dałyby wynik ZERO —
-    liczbę fałszywą, a wyglądającą jak spółka bez obrotów.
-
-    Dlatego: okres zamknięty i pytanie o jego ostatni dzień → wynik z
-    PIECZĘCI (`zamkniecie_okresu.wynik_finansowy`). Każdy inny przypadek
-    (okres otwarty, albo pytanie o dzień w środku okresu, przed dekretem
-    przeksięgowania) → z sald kont wynikowych."""
+    Liczony z obrotów OKRESU (od `okres.data_od`), a nie z sald kont. Salda zeruje
+    dekret zamknięcia, a obroty okresu zostają nienaruszone, więc wynik jest ten sam
+    przed zamknięciem i po nim. Dekret zamknięcia jest pomijany (`_dekret_zamkniecia`).
+    Obroty poprzednich okresów, także niezamkniętych, nie wchodzą do wyniku tego roku.
+    Konto `KONTO_PODATEK_DOCHODOWY` i jego analityka są pomijane, bo to podatek, a nie koszt."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
-    pieczec = ksiegi_zamkniecie.pieczec(conn, okres.id)
-    if pieczec is not None and na_dzien >= okres.data_do:
-        return Decimal(str(pieczec["wynik_finansowy"]))
-    salda = ksiegi_zamkniecie.salda_wynikowe(conn, na_dzien=na_dzien)
-    return z_groszy(-sum(saldo for _, saldo in salda))
+    salda = ksiegi_zamkniecie.salda_wynikowe(
+        conn,
+        na_dzien=na_dzien,
+        od=okres.data_od,
+        pomin_dekret_id=_dekret_zamkniecia(conn, okres),
+    )
+    return z_groszy(
+        -sum(
+            saldo
+            for numer, saldo in salda
+            if ksiegi_model.konto_syntetyczne(numer) != KONTO_PODATEK_DOCHODOWY
+        )
+    )
 
 
 def _koszt_podatkowy_raty(
@@ -1101,12 +1122,15 @@ def limit_przychodow_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
 def przychod_narastajaco(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> Decimal:
-    """Przychód okresu narastająco do dnia włącznie (suma obrotów Ma na kontach
-    zespołu 7, `ksiegi.zamkniecie.przychody_ma_groszy`)."""
+    """Przychód okresu narastająco do dnia włącznie: obroty kont przychodowych
+    (`ksiegi.zamkniecie.przychody_groszy`) bez dekretu zamknięcia tego okresu."""
     _wymagaj_dzien_w_okresie(okres, na_dzien)
     return z_groszy(
-        ksiegi_zamkniecie.przychody_ma_groszy(
-            conn, od=okres.data_od, na_dzien=na_dzien
+        ksiegi_zamkniecie.przychody_groszy(
+            conn,
+            od=okres.data_od,
+            na_dzien=na_dzien,
+            pomin_dekret_id=_dekret_zamkniecia(conn, okres),
         )
     )
 
@@ -1588,6 +1612,44 @@ class Zaliczka:
         return roznica
 
 
+def _rrrr_mm(dzien: date) -> str:
+    return f"{dzien.year:04d}-{dzien.month:02d}"
+
+
+def _miesiace_od_do(od_miesiaca: str, do_miesiaca: str) -> list[str]:
+    """Miesiące ('RRRR-MM') od `od_miesiaca` do `do_miesiaca` włącznie."""
+    indeks = int(od_miesiaca[:4]) * 12 + int(od_miesiaca[5:7]) - 1
+    koniec = int(do_miesiaca[:4]) * 12 + int(do_miesiaca[5:7]) - 1
+    return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(indeks, koniec + 1)]
+
+
+def _wymagaj_okresu_wplat_na_granicy(
+    conn: sqlite3.Connection, *, od_miesiaca: str, do_miesiaca: str
+) -> None:
+    """Odmowa, gdy zaliczka CIT za miesiąc dzielący granicę okresów nie wskazuje okresu.
+
+    Wpłata ma tylko miesiąc RRRR-MM, a granica wypada w jego środku, więc nie wiadomo, który
+    okres ją rozlicza. Program nie liczy jej ani do jednego, ani do obu. Wskazanie okresu zdejmuje
+    odmowę: wtedy wpłata liczy się tylko do wskazanego okresu (`wplaty.suma_zaplacona_za_okresy_do`).
+    Odmowa wskazuje polecenie, które wskazanie robi."""
+    for miesiac in _miesiace_od_do(od_miesiaca, do_miesiaca):
+        okresy = ksiegi_model.okresy_miesiaca(conn, miesiac)
+        if len(okresy) < 2:
+            continue
+        wplata_id = wplaty.wplata_bez_okresu_cit(conn, miesiac=miesiac)
+        if wplata_id is None:
+            continue
+        opis = " albo ".join(f"nr {o.id} („{o.nazwa}”)" for o in okresy)
+        raise NieprawidloweDaneError(
+            f"Wpłata CIT nr {wplata_id} za {miesiac} nie wskazuje okresu, a miesiąc dzieli granicę "
+            f"okresów: {opis}. Program nie zgaduje, do którego okresu ona należy, więc zaliczki "
+            "i ewidencja CIT obejmujące ten miesiąc są wstrzymane. CO ZROBIĆ: wskaż okres "
+            f"poleceniem `podatki wplata uzupelnij-okres --id {wplata_id} --okres-obrotowy N`, gdzie N "
+            f"to numer okresu: {opis}.",
+            kod=wplaty.KOD_WPLATA_NA_GRANICY,
+        )
+
+
 def zaliczka(
     conn: sqlite3.Connection,
     *,
@@ -1611,6 +1673,9 @@ def zaliczka(
     koniec = _ostatni_dzien_miesiaca(int(miesiac[:4]), int(miesiac[5:7]))
     na_dzien = min(koniec, okres.data_do)
     _wymagaj_dzien_w_okresie(okres, na_dzien)
+    _wymagaj_okresu_wplat_na_granicy(
+        conn, od_miesiaca=_rrrr_mm(okres.data_od), do_miesiaca=miesiac
+    )
 
     karta = profil(conn, na_dzien)
     stawka = stawka_cit(
@@ -1635,7 +1700,9 @@ def zaliczka(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
             rok=okres.data_od.year,
+            od_miesiaca=f"{okres.data_od.year:04d}-{okres.data_od.month:02d}",
             do_miesiaca=miesiac,
+            okres_obrotowy_id=okres.id,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
@@ -1721,6 +1788,9 @@ def ewidencja_roczna(
     poczatek_dzialalnosci: date | None,
 ) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
+    _wymagaj_okresu_wplat_na_granicy(
+        conn, od_miesiaca=_rrrr_mm(okres.data_od), do_miesiaca=_rrrr_mm(okres.data_do)
+    )
     karta = profil(conn, okres.data_do)
     stawka = stawka_cit(
         conn,
@@ -1747,7 +1817,9 @@ def ewidencja_roczna(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
             rok=okres.data_od.year,
+            od_miesiaca=f"{okres.data_od.year:04d}-{okres.data_od.month:02d}",
             do_miesiaca=ostatni,
+            okres_obrotowy_id=okres.id,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(okres.data_do),
         odliczenie_straty=odliczenie,

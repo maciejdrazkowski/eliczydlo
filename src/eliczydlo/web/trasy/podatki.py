@@ -227,6 +227,7 @@ def _widok_pit36l(dane: Any) -> dict[str, Any]:
 def _widok_wplat(dane: Any) -> dict[str, Any]:
     return {
         "rodzaje": [(kod, nazwa) for kod, nazwa in dane.rodzaje],
+        "okresy": [(numer, opis) for numer, opis in dane.okresy],
         "podsumowanie": dane.podsumowanie,
         "wiersze": [
             {
@@ -237,7 +238,10 @@ def _widok_wplat(dane: Any) -> dict[str, Any]:
                 "rodzaj": w.rodzaj_nazwa,
                 "przeklasyfikowalna": w.przeklasyfikowalna,
                 "uwagi": w.uwagi,
+                "okres_obrotowy": w.okres_obrotowy,
+                "wymaga_okresu": w.wymaga_okresu,
                 "token": operacje.nowy_token(),
+                "token_okresu": operacje.nowy_token(),
             }
             for w in dane.pozycje
         ],
@@ -447,12 +451,16 @@ def zapisz_wplate(
     okres: str = Form(""),
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
+    okres_obrotowy: str = Form(""),
 ) -> Response:
     """Zapis wpłaty podatku do ewidencji. Napisy idą PROSTO do usługi
     (parsowanie kwoty i daty siedzi po stronie domeny); odmowa usługi
     wraca jako komunikat, a ewidencja zostaje bez zmian."""
     if not rodzaj.strip():
         raise HTTPException(status_code=400, detail="Wybierz rodzaj wpłaty.")
+    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    okres_obrotowy_id = int(okres_obrotowy) if okres_obrotowy.strip() else None
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -466,11 +474,44 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
+                okres_obrotowy_id=okres_obrotowy_id,
             )
             zdanie = f" {wynik.zdanie}" if wynik.zdanie else ""
             return {"tekst": f"Zapisano wpłatę (wpis #{wynik.id}).{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
+
+
+@router.post("/podatki/wplata/okres")
+def ustal_okres_wplaty(
+    request: Request,
+    id_wplaty: str = Form(""),
+    okres_obrotowy: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Wskazanie okresu obrotowego zaliczki CIT wpłaconej przed podziałem okresów. Ta sama funkcja
+    co okno i `podatki wplata uzupelnij-okres`."""
+    if not id_wplaty.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wpłaty.")
+    if not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wybierz numer okresu obrotowego.")
+    numer = int(id_wplaty)
+    okres = int(okres_obrotowy)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustal_okres_wplaty_cit(
+                kon.cfg,
+                kon.conn,
+                numer,
+                okres,
+                kontekst=kon.kontekst(f"strona: okres zaliczki CIT wpłaty {numer} (okres {okres})"),
+            )
+            return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"podatki_wplata_okres:{numer}", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 

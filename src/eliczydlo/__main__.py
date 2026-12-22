@@ -2987,6 +2987,7 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
             kwota_tekst=args.kwota,
             uwagi=args.uwagi,
             plik=None if args.plik is None else Path(args.plik),
+            okres_obrotowy_id=args.okres_obrotowy,
         )
     except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
@@ -3004,6 +3005,27 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
         print(wynik.zdanie)
     if args.plik is not None:
         print("Potwierdzenie przelewu zapisane w dane/zalaczniki/ i w rejestrze dokumentów.")
+    return 0
+
+
+def _polecenie_podatki_wplata_uzupelnij_okres(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_podatki.ustal_okres_wplaty_cit(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "podatki wpłata uzupełnij-okres"),
+            id_wplaty=args.id,
+            okres_obrotowy_id=args.okres_obrotowy,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Wpłata nr {args.id}: zaliczka CIT wskazana do okresu nr {args.okres_obrotowy}.")
     return 0
 
 
@@ -3068,6 +3090,11 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
             f"{w.id:>4}  {w.data_wplaty.isoformat():<13}  {w.okres:<8}  "
             f"{w.kwota:>12}  {w.rodzaj_nazwa}"
             + (f"  ({w.uwagi})" if w.uwagi else "")
+            + (
+                f"  [okres obrotowy nr {w.okres_obrotowy_id}]"
+                if w.okres_obrotowy_id is not None
+                else ""
+            )
         )
 
     for rodzaj in wplaty.RODZAJE:
@@ -16557,10 +16584,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_dodaj.add_argument("--kwota", required=True)
     wplata_dodaj.add_argument("--uwagi", default=None)
     wplata_dodaj.add_argument(
+        "--okres-obrotowy",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "numer okresu obrotowego zaliczki CIT; wymagany, gdy miesiąc dzieli granicę okresów "
+            "(`ksiegi okres lista`)"
+        ),
+    )
+    wplata_dodaj.add_argument(
         "--plik",
         default=None,
         help="potwierdzenie przelewu (PDF, skan): kopia trafia do dane/zalaczniki/, nie do gita",
     )
+
+    wplata_uzupelnij = wplata_sub.add_parser(
+        "uzupelnij-okres",
+        help="wskaż okres obrotowy zaliczki CIT wpłaconej przed podziałem okresów",
+    )
+    wplata_uzupelnij.add_argument("--id", type=int, required=True)
+    wplata_uzupelnij.add_argument("--okres-obrotowy", type=int, required=True, metavar="N")
 
     wplata_usun = wplata_sub.add_parser("usun", help="usuń błędnie wpisaną wpłatę")
     wplata_usun.add_argument("--id", type=int, required=True)
@@ -21193,6 +21237,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_przeklasyfikuj(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
+            if args.wplata_polecenie == "uzupelnij-okres":
+                return _polecenie_podatki_wplata_uzupelnij_okres(args)
         if args.podatki_polecenie == "decyzja":
             if args.decyzja_polecenie == "dodaj":
                 return _polecenie_podatki_decyzja(args)

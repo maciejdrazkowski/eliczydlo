@@ -23,6 +23,7 @@ POWSTAJE (podział faktury na pozycje dekretu), i wołający ma je zrobić
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -241,6 +242,25 @@ def okres_dla_daty(conn: sqlite3.Connection, dzien: date) -> OkresObrotowy | Non
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchone()
     return None if wiersz is None else _z_wiersza(wiersz)
+
+
+def okresy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> list[OkresObrotowy]:
+    """Okresy, które mają choć jeden dzień w miesiącu `miesiac` (RRRR-MM), od najstarszego.
+
+    Dwa okresy w jednym miesiącu znaczą, że granica okresów wypada w jego środku, a wpłata
+    za ten miesiąc nie mówi, do którego z nich należy. Pusta lista znaczy miesiąc poza
+    okresami. Nachodzenie okresów odrzuca wyzwalacz `trg_okres_obrotowy_nakladanie_insert`."""
+    rok, numer = int(miesiac[:4]), int(miesiac[5:7])
+    pierwszy = date(rok, numer, 1)
+    ostatni = date(rok, numer, calendar.monthrange(rok, numer)[1])
+    _ustaw_row_factory(conn)
+    return [
+        _z_wiersza(w)
+        for w in conn.execute(
+            "SELECT * FROM okres_obrotowy WHERE data_od <= ? AND data_do >= ? ORDER BY data_od",
+            (ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchall()
+    ]
 
 
 def wymagaj_okres_otwarty(conn: sqlite3.Connection, dzien: date) -> OkresObrotowy:

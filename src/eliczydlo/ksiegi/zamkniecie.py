@@ -110,17 +110,45 @@ def czy_zamkniety(conn: sqlite3.Connection, okres_id: int) -> bool:
     return pieczec(conn, okres_id) is not None
 
 
+def _filtr_obrotow_wynikowych(
+    *, od: date | None, na_dzien: date, pomin_dekret_id: int | None
+) -> tuple[str, tuple[object, ...]]:
+    """Warunek na dekrety (`d`) do obrotów kont wynikowych: dekret w księgach,
+    data do `na_dzien` włącznie, opcjonalnie od `od`, bez dekretu `pomin_dekret_id`.
+
+    `pomin_dekret_id` to dekret przeksięgowania wyniku okresu zamkniętego. Zdejmuje
+    on konta wynikowe, więc każdy, kto liczy wynik albo przychód z obrotów, musi go
+    pominąć; sam jest zapisem zamknięcia, a nie obrotem okresu."""
+    warunki = [f"d.status IN ({_STATUSY_SQL})", "d.data_operacji <= ?"]
+    parametry: list[object] = [*STATUSY_W_KSIEGACH, na_dzien.isoformat()]
+    if od is not None:
+        warunki.append("d.data_operacji >= ?")
+        parametry.append(od.isoformat())
+    if pomin_dekret_id is not None:
+        warunki.append("d.id <> ?")
+        parametry.append(pomin_dekret_id)
+    return " AND ".join(warunki), tuple(parametry)
+
+
 def salda_wynikowe(
-    conn: sqlite3.Connection, *, na_dzien: date
+    conn: sqlite3.Connection,
+    *,
+    na_dzien: date,
+    od: date | None = None,
+    pomin_dekret_id: int | None = None,
 ) -> list[tuple[str, int]]:
     """Salda kont wynikowych w groszach ZE ZNAKIEM (Wn dodatnie), do dnia
     włącznie, z pominięciem sald zerowych.
 
-    Narastająco od początku ksiąg, a nie od początku okresu — bo celem
-    przeksięgowania jest wyzerowanie konta, a nie zdjęcie z niego kwoty
-    okresu. Rozbieżności między tymi dwiema liczbami nie ma, dopóki
-    okresy zamyka się po kolei, i właśnie tego pilnuje
-    `ksiegi.okres_poprzedni_otwarty`."""
+    Bez `od` i `pomin_dekret_id` saldo jest narastające od początku ksiąg, a nie
+    od początku okresu — bo celem przeksięgowania jest wyzerowanie konta, a nie
+    zdjęcie z niego kwoty okresu. Rozbieżności między tymi dwiema liczbami nie ma,
+    dopóki okresy zamyka się po kolei, i właśnie tego pilnuje
+    `ksiegi.okres_poprzedni_otwarty`. Z `od` liczą się same obroty okresu (patrz
+    `_filtr_obrotow_wynikowych`)."""
+    filtr, parametry = _filtr_obrotow_wynikowych(
+        od=od, na_dzien=na_dzien, pomin_dekret_id=pomin_dekret_id
+    )
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         f"""
@@ -131,42 +159,109 @@ def salda_wynikowe(
           JOIN dekret AS d ON d.id = z.dekret_id
           JOIN konto AS k ON k.numer = z.konto_numer
          WHERE k.rodzaj = 'wynikowe'
-           AND d.status IN ({_STATUSY_SQL})
-           AND d.data_operacji <= ?
+           AND {filtr}
          GROUP BY z.konto_numer
         HAVING saldo_g <> 0
          ORDER BY z.konto_numer
         """,
-        (*STATUSY_W_KSIEGACH, na_dzien.isoformat()),
+        parametry,
     ).fetchall()
     return [(str(w["numer"]), int(w["saldo_g"])) for w in wiersze]
 
 
-def przychody_ma_groszy(conn: sqlite3.Connection, *, od: date, na_dzien: date) -> int:
-    """Przychód okresu w groszach: suma obrotów Ma na kontach wynikowych
-    zespołu 7 od `od` do `na_dzien` włącznie.
-
-    Strona Ma, a nie saldo: zamknięcie okresu przeksięgowuje konta
-    wynikowe Wn-em (salda zerują się), a obrót Ma tego nie rusza, więc ta
-    suma daje ten sam przychód przed zamknięciem i po nim. Korekta
-    przychodu księgowana Wn-em tej sumy nie zmniejsza — to ograniczenie
-    zapisane tutaj, nie ukryte."""
+def _typy_kont(conn: sqlite3.Connection, numery: set[str]) -> dict[str, str]:
+    """Typ salda kont o podanych numerach z planu. `konto.numer` jest unikalny."""
+    if not numery:
+        return {}
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
+    znaki = ", ".join("?" for _ in numery)
+    wiersze = conn.execute(
+        f"SELECT numer, typ_salda FROM konto WHERE numer IN ({znaki})",
+        tuple(numery),
+    ).fetchall()
+    return {str(w["numer"]): str(w["typ_salda"]) for w in wiersze}
+
+
+#: Kody odmów `przychody_groszy`. Odmowa przychodu CIT jest odmową zaliczki, a nie wyjątkiem
+#: zestawienia: wołający, który liczy CIT, zamienia je na „nieznana” z powodem, zamiast przepuścić
+#: je dalej i zablokować wysyłkę JPK albo domknięcie miesiąca.
+KODY_ODMOWY_PRZYCHODU_CIT: frozenset[str] = frozenset(
+    {"ksiegi.przychod_konto_dwustronne", "ksiegi.konto_nieznane"}
+)
+
+
+def przychody_groszy(
+    conn: sqlite3.Connection,
+    *,
+    od: date,
+    na_dzien: date,
+    pomin_dekret_id: int | None = None,
+) -> int:
+    """Przychód okresu w groszach: obroty kont przychodowych od `od` do `na_dzien`
+    włącznie.
+
+    Przychodowe to konta zespołu 7 o saldzie Ma (700, 701, 750, 760). Typ salda bierze
+    się z konta SYNTETYCZNEGO, a nie z konta, na którym stoi zapis: analityka 700.1 jest
+    przychodem tak jak 700, bo plan nie dziedziczy typu salda po syntetyce. Koszty tego
+    zespołu (730, 755, 765) mają saldo Wn i do przychodu nie wchodzą, także wtedy,
+    gdy trafią na nie obroty Ma (storno kosztu). Konto syntetyczne z typem „dwustronne”
+    i obrotami odmawia, bo program nie wie, czy jego obroty Ma są przychodem. Storno
+    przychodu (Wn na koncie przychodowym) zmniejsza przychód. Dekret przeksięgowania wyniku zamkniętego okresu
+    zdejmuje konta zespołu 7 po obu stronach, więc `pomin_dekret_id` go wyłącza:
+    bez tego zamknięcie zawyżałoby przychód o koszty.
+
+    Konto `dwustronne` z obrotem netto zero (storno i przeksięgowanie zdjęły obroty) nie
+    wnosi niczego do przychodu, więc nie odmawia."""
+    filtr, parametry = _filtr_obrotow_wynikowych(
+        od=od, na_dzien=na_dzien, pomin_dekret_id=pomin_dekret_id
+    )
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
         f"""
-        SELECT COALESCE(SUM(z.kwota_grosze), 0) AS suma_g
+        SELECT z.konto_numer AS numer, k.nazwa AS nazwa,
+               COALESCE(SUM(CASE z.strona WHEN 'Ma' THEN z.kwota_grosze
+                                          ELSE -z.kwota_grosze END), 0) AS suma_g
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
           JOIN konto AS k ON k.numer = z.konto_numer
          WHERE k.rodzaj = 'wynikowe'
            AND z.konto_numer LIKE '7%'
-           AND z.strona = 'Ma'
-           AND d.status IN ({_STATUSY_SQL})
-           AND d.data_operacji BETWEEN ? AND ?
+           AND {filtr}
+         GROUP BY z.konto_numer
         """,
-        (*STATUSY_W_KSIEGACH, od.isoformat(), na_dzien.isoformat()),
-    ).fetchone()
-    return int(wiersz["suma_g"])
+        parametry,
+    ).fetchall()
+    typy = _typy_kont(
+        conn, {model.konto_syntetyczne(str(w["numer"])) for w in wiersze}
+    )
+    suma = 0
+    for w in wiersze:
+        numer = str(w["numer"])
+        syntetyczne = model.konto_syntetyczne(numer)
+        typ = typy.get(syntetyczne)
+        if typ is None:
+            raise KsiegiError(
+                f"W planie kont nie ma konta syntetycznego „{syntetyczne}” dla konta „{numer}”.",
+                kod="ksiegi.konto_nieznane",
+            )
+        if typ == "Wn":
+            continue
+        if typ == "dwustronne":
+            if int(w["suma_g"]) == 0:
+                continue
+            raise KsiegiError(
+                f"Konto „{numer}” ({w['nazwa']}) należy do konta „{syntetyczne}” z typem "
+                "salda „dwustronne” i ma obroty w tym okresie. Program nie wie, czy jego obroty "
+                "Ma są przychodem, więc odmawia zamiast je pominąć, i nie zmienia typu salda "
+                "istniejącego konta. Odmowa znika, gdy obroty tego konta netto wynoszą zero: storno "
+                "zapisów na nim (`ksiegi dekret storno`) albo przeksięgowanie na konto o typie Ma "
+                "(przychód) lub Wn (koszt) (`ksiegi dekret ksieguj`; nowe konto: `ksiegi konto dodaj`). "
+                "Korekta idzie w otwartym okresie: zamknięty okres nie przyjmuje ani storna, ani nowych "
+                "zapisów, więc tam odmowa zostaje.",
+                kod="ksiegi.przychod_konto_dwustronne",
+            )
+        suma += int(w["suma_g"])
+    return suma
 
 
 def _saldo_konta_groszy(
