@@ -2587,12 +2587,12 @@ def popraw_profil(
     *,
     kontekst: Kontekst,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -2649,7 +2649,7 @@ def popraw_profil(
             else ()
         )
         sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
-    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, po.kod_urzedu_skarbowego, po.nazwa_urzedu)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     if sprzeczne:
@@ -2728,12 +2728,12 @@ def zaplanuj_zmiane_profilu(
     *,
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -2807,9 +2807,9 @@ def zaplanuj_zmiane_profilu(
                 encja_id=zmiana.profil.id,
                 dane_po={
                     "obowiazuje_od": obowiazuje_od.isoformat(),
-                    "forma_opodatkowania": forma_opodatkowania,
-                    "status_vat": status_vat,
-                    "czestotliwosc_jpk": czestotliwosc_jpk,
+                    "forma_opodatkowania": zmiana.profil.forma_opodatkowania,
+                    "status_vat": zmiana.profil.status_vat,
+                    "czestotliwosc_jpk": zmiana.profil.czestotliwosc_jpk,
                     "podstawa_przejscia": podstawa_przejscia,
                 },
             )
@@ -2820,7 +2820,7 @@ def zaplanuj_zmiane_profilu(
         zmiany = tuple(_zdanie_zmiany_profilu(przed, po) for przed, po in zmiana.pary)
         if zmiana.nowy:
             zmiany = (*zmiany, _zdanie_nowego_profilu(zmiana))
-    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, zmiana.profil.kod_urzedu_skarbowego, zmiana.profil.nazwa_urzedu)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     return WynikZapisuProfilu(

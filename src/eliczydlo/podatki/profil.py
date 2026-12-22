@@ -692,12 +692,12 @@ def zaplanuj_zmiane_z_wynikiem(
     conn: sqlite3.Connection,
     *,
     obowiazuje_od: date,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -728,8 +728,10 @@ def zaplanuj_zmiane_z_wynikiem(
     `obowiazuje_od` zostają objęte starym profilem: zmiana nie wpływa na
     dane i rozliczenia zakończonych miesięcy.
 
-    Brak wartości w `nip_urzedu`, `wylaczenia_art113` i `metoda_kasowa` znaczy „bez zmian”: wartość bierze się z profilu,
-    który zmiana zastępuje. Czyszczenie NIP i odpowiedzi o wyłączenia to osobne flagi `wyczysc_*`. `od_dzialalnosci`
+    Brak wartości (`None`) w formie, statusie VAT, częstotliwości, danych urzędu, `nip_urzedu`, `wylaczenia_art113` i
+    `metoda_kasowa` znaczy „bez zmian”: wartość bierze się z profilu, który zmiana zastępuje. Bez takiego profilu brak
+    formy, statusu, częstotliwości albo danych urzędu to odmowa. Czyszczenie NIP i odpowiedzi o wyłączenia to osobne flagi
+    `wyczysc_*`. `od_dzialalnosci`
     (dzień rozpoczęcia działalności z configu) nie pozwala założyć profilu od 1 stycznia sprzed działalności."""
     if wyczysc_nip and nip_urzedu is not None:
         raise NieprawidloweDaneError(
@@ -752,6 +754,18 @@ def zaplanuj_zmiane_z_wynikiem(
         jan1 = obowiazuje_od.month == 1 and obowiazuje_od.day == 1
         otwarty = _profil_domykany(conn, obowiazuje_od)
         istniejacy = _profil_od_dnia(conn, obowiazuje_od) if jan1 and otwarty is None else None
+        # Brak formy, statusu, częstotliwości i danych urzędu to „bez zmian”: wartość bierze się z profilu, który zmiana
+        # zastępuje albo koryguje. Bez takiego profilu brak wartości to odmowa (`_bez_zmian`).
+        zastepowany_wiersz = otwarty if otwarty is not None else istniejacy
+        zastepowany = None if zastepowany_wiersz is None else _z_wiersza(zastepowany_wiersz)
+        forma_opodatkowania = _bez_zmian(forma_opodatkowania, zastepowany, "forma_opodatkowania", "formę opodatkowania")
+        status_vat = _bez_zmian(status_vat, zastepowany, "status_vat", "status VAT")
+        czestotliwosc_jpk = _bez_zmian(czestotliwosc_jpk, zastepowany, "czestotliwosc_jpk", "częstotliwość JPK")
+        kod_urzedu_skarbowego = _bez_zmian(
+            kod_urzedu_skarbowego, zastepowany, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
+        )
+        nazwa_urzedu = _bez_zmian(nazwa_urzedu, zastepowany, "nazwa_urzedu", "nazwę urzędu")
+        adres_urzedu = _bez_zmian(adres_urzedu, zastepowany, "adres_urzedu", "adres urzędu")
         powrot = (
             otwarty is not None
             and otwarty["czestotliwosc_jpk"] == "kwartalna"
@@ -775,17 +789,23 @@ def zaplanuj_zmiane_z_wynikiem(
         # Brak wartości to „bez zmian”: bierze się z profilu, który zmiana zastępuje albo koryguje. Sposób wpłat
         # obowiązuje cały rok (art. 44 ust. 6c PIT, art. 21 ust. 1b ustawy o ryczałcie), więc zmiana urzędu w środku roku
         # nie może go po cichu przestawić na miesięczny.
-        zastepowany_wiersz = otwarty if otwarty is not None else istniejacy
-        if zastepowany_wiersz is not None:
-            zastepowany = _z_wiersza(zastepowany_wiersz)
+        if zastepowany is not None:
             if nip_urzedu is None and not wyczysc_nip:
                 nip_urzedu = zastepowany.nip_urzedu
             if wylaczenia_art113 is None and not wyczysc_wylaczenia_art113:
                 wylaczenia_art113 = zastepowany.wylaczenia_art113
             # Metoda kasowa wymaga profilu kwartalnego czynnego (art. 99 ust. 2 ustawy o VAT), więc „tak” nie przechodzi
-            # na profil miesięczny ani zwolniony: tam przejęta odpowiedź byłaby odmową zmiany.
+            # na profil miesięczny ani zwolniony. Przejęcie po cichu skasowałoby zapisaną odpowiedź, więc zmiana odmawia
+            # i podatnik wpisuje odpowiedź jawnie.
             kwartalny_czynny = czestotliwosc_jpk == "kwartalna" and status_vat == "czynny"
-            if metoda_kasowa is None and (kwartalny_czynny or not zastepowany.metoda_kasowa):
+            if metoda_kasowa is None and zastepowany.metoda_kasowa and not kwartalny_czynny:
+                raise NieprawidloweDaneError(
+                    "Metoda kasowa „tak” z zastępowanego profilu nie przechodzi na ten profil: działa tylko przy "
+                    "czynnym VAT z kwartalnym JPK (art. 21 ust. 1 ustawy o VAT). Wpisz odpowiedź jawnie: "
+                    "`--metoda-kasowa nie`.",
+                    kod="podatki.profil.metoda_kasowa_zapisana",
+                )
+            if metoda_kasowa is None:
                 metoda_kasowa = zastepowany.metoda_kasowa
         if otwarty is not None:
             if wplaty_ryczaltu is None and forma_opodatkowania == otwarty["forma_opodatkowania"]:
@@ -972,12 +992,12 @@ def zaplanuj_zmiane(
     conn: sqlite3.Connection,
     *,
     obowiazuje_od: date,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -1125,16 +1145,32 @@ def wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...
         )
 
 
+def _bez_zmian(
+    wartosc: str | None, zapisany: ProfilPodatkowy | None, pole: str, opis: str
+) -> str:
+    """Brak wartości (`None`) w korekcie albo zmianie znaczy „bez zmian”: bierze się ją z zapisanego profilu
+    (`pole`). Bez zapisanego profilu nie ma skąd jej wziąć, więc brak wartości to odmowa, a nie wartość domyślna."""
+    if wartosc is not None:
+        return wartosc
+    if zapisany is None:
+        raise NieprawidloweDaneError(
+            f"Nie podano: {opis}. Nie ma zapisanego profilu, z którego by ją wziąć; załóż profil poleceniem "
+            "`podatki profil zapisz`, który podaje wszystkie pola.",
+            kod="podatki.profil",
+        )
+    return str(getattr(zapisany, pole))
+
+
 def _popraw_wiersz(
     conn: sqlite3.Connection,
     *,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
@@ -1149,15 +1185,16 @@ def _popraw_wiersz(
     """Korekta błędnie wpisanego profilu W MIEJSCU: ten sam wiersz, ten sam okres obowiązywania.
     Zwraca (przed, po), żeby wołający wpisał oba stany do dziennika.
 
-    Brak wartości zostawia zapisaną: pusty NIP, brak `wylaczenia_art113`, brak `metoda_kasowa` i brak
+    Brak wartości (`None`) zostawia zapisaną: forma, status VAT, częstotliwość JPK, dane urzędu, pusty NIP, brak
+    `wylaczenia_art113`, brak `metoda_kasowa` i brak
     `wplaty_ryczaltu`, `zaliczki_sposob`, `posrednik_art2pkt25b`, `wczesniejsza_dzialalnosc`. Wyczyszczenie NIP i odpowiedzi o wyłączenia
     to osobne, jawne flagi `wyczysc_*`. Metodę kasową przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma;
     jej zmianę robi wyłącznie `ustaw_metode_kasowa`. Sprawdza ją razem z nowymi wartościami: zmiana na
     miesięczny JPK przy odpowiedzi „tak” jest odmową.
 
     Odmawia, gdy za okres profilu złożono plik z danymi, które korekta zmienia (`_sprawdz_zlozone_przed_zmiana`):
-    złożony plik zostaje, a jego liczb program nie przelicza po cichu. Zmiana samej formy liniowy↔skala blokuje
-    tylko złożone zeznanie roczne, bo forma nie wchodzi do JPK_V7. Odpowiedź o wcześniejszej działalności nie wchodzi
+    złożony plik zostaje, a jego liczb program nie przelicza po cichu. Zmiana samej formy liniowy↔skala albo samego
+    sposobu zaliczek blokuje tylko złożone zeznanie roczne, bo te pola nie wchodzą do JPK_V7. Odpowiedź o wcześniejszej działalności nie wchodzi
     do żadnego złożonego pliku, więc korekta, która zmienia tylko ją, przechodzi także po złożeniu.
     Nie sprawdza roku jako całości: to robi `popraw` i `zaplanuj_zmiane` po zapisie (`_sprawdz_jedna_forma_roku`).
 
@@ -1165,6 +1202,14 @@ def _popraw_wiersz(
     może się z nimi rozjechać, więc wołający pyta `sprzeczne_z_profilem` i ostrzega."""
     with transakcja(conn):
         przed = _wczytaj(conn, profil_id)
+        forma_opodatkowania = _bez_zmian(forma_opodatkowania, przed, "forma_opodatkowania", "formę opodatkowania")
+        status_vat = _bez_zmian(status_vat, przed, "status_vat", "status VAT")
+        czestotliwosc_jpk = _bez_zmian(czestotliwosc_jpk, przed, "czestotliwosc_jpk", "częstotliwość JPK")
+        kod_urzedu_skarbowego = _bez_zmian(
+            kod_urzedu_skarbowego, przed, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
+        )
+        nazwa_urzedu = _bez_zmian(nazwa_urzedu, przed, "nazwa_urzedu", "nazwę urzędu")
+        adres_urzedu = _bez_zmian(adres_urzedu, przed, "adres_urzedu", "adres urzędu")
         nip = (nip_urzedu or "").strip() or None
         if wyczysc_nip and nip is not None:
             raise NieprawidloweDaneError(
@@ -1304,12 +1349,12 @@ def popraw(
     conn: sqlite3.Connection,
     *,
     profil_id: int,
-    forma_opodatkowania: str,
-    status_vat: str,
-    czestotliwosc_jpk: str,
-    kod_urzedu_skarbowego: str,
-    nazwa_urzedu: str,
-    adres_urzedu: str,
+    forma_opodatkowania: str | None,
+    status_vat: str | None,
+    czestotliwosc_jpk: str | None,
+    kod_urzedu_skarbowego: str | None,
+    nazwa_urzedu: str | None,
+    adres_urzedu: str | None,
     nip_urzedu: str | None = None,
     wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,

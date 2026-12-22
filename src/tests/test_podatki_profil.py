@@ -966,3 +966,48 @@ def test_zaplanuj_samego_sposobu_zaliczek_odmawia_przy_zlozonym_zeznaniu_bez_zap
         )
 
     assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]
+
+
+# --- brak formy, statusu, JPK i urzędu to „bez zmian” (uwaga 1): wartość bierze się z profilu, nie z formularza ---
+
+
+def test_popraw_bez_formy_statusu_jpk_i_urzedu_zostawia_zapisane(conn):
+    # Skala, czynny, miesięczna, urząd 1435. Sama odpowiedź o wcześniejszej działalności nie rusza żadnego z tych pól.
+    pid = _zapisz(conn, forma_opodatkowania="skala", status_vat="czynny")
+
+    przed, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania=None, status_vat=None, czestotliwosc_jpk=None,
+        kod_urzedu_skarbowego=None, nazwa_urzedu=None, adres_urzedu=None, wczesniejsza_dzialalnosc=True,
+    )
+
+    assert (po.forma_opodatkowania, po.status_vat, po.czestotliwosc_jpk) == ("skala", "czynny", "miesieczna")
+    assert (po.kod_urzedu_skarbowego, po.nazwa_urzedu, po.adres_urzedu) == (
+        "1435", "Urząd Skarbowy Warszawa-Śródmieście", "ul. Marszałkowska 100/102",
+    )
+    assert bool(po.wczesniejsza_dzialalnosc) is True
+    assert (przed.forma_opodatkowania, przed.kod_urzedu_skarbowego) == (po.forma_opodatkowania, po.kod_urzedu_skarbowego)
+
+
+def test_zaplanuj_bez_pol_przejmuje_forme_status_jpk_i_urzad_z_zastepowanego(conn):
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", status_vat="czynny")
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania=None, status_vat=None,
+        czestotliwosc_jpk=None, kod_urzedu_skarbowego=None, nazwa_urzedu=None, adres_urzedu=None,
+        zaliczki_sposob="kwartalne",
+    )
+
+    assert _wiersze(conn) == [
+        (pid, "2026-01-01", "2026-12-31", "skala", "1435"),
+        (nowy, "2027-01-01", None, "skala", "1435"),
+    ]
+    assert tuple(conn.execute(
+        "SELECT czestotliwosc_jpk, status_vat, zaliczki_sposob FROM profil_podatkowy WHERE id = ?", (nowy,)
+    ).fetchone()) == ("miesieczna", "czynny", "kwartalne")
+
+
+def test_zaplanuj_bez_formy_bez_zastepowanego_profilu_odmawia(conn):
+    with pytest.raises(NieprawidloweDaneError, match="Nie podano: formę opodatkowania"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), **{**_ZMIANA, "forma_opodatkowania": None})
+
+    assert _wiersze(conn) == []

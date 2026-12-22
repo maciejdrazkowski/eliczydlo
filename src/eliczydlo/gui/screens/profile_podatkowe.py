@@ -188,6 +188,16 @@ def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> 
         combo.addItem(etykieta, userData=wartosc)
 
 
+def _ustaw_wybor_startowy(combo: QComboBox, *, bez_zmian: bool) -> None:
+    """Start bez wyboru. Przy zmianie profilu pierwsza pozycja to „bez zmian” z pustą wartością: usługa bierze wtedy
+    wartość z zastępowanego profilu. Program nie zgaduje wartości, której człowiek nie wybrał."""
+    if bez_zmian:
+        combo.insertItem(0, "— bez zmian —", userData="")
+        combo.setCurrentIndex(0)
+    else:
+        combo.setCurrentIndex(-1)
+
+
 class _ProfilDialog(QDialog):
     """Formularz siedmiu pól obowiązkowych plus opcjonalny `nip_urzedu` i
     odpowiedź o wyłączenia z art. 113 ust. 13 (tylko przy zwolnieniu) — WSPÓLNY dla „+ Dodaj profil" i „Zaplanuj zmianę
@@ -210,6 +220,8 @@ class _ProfilDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tytul)
         self._korekta = korekta
+        # Zaplanowanie zmiany: forma, status VAT, JPK, urząd i jego dane mogą zostać „bez zmian”.
+        self._bez_zmian = zmiana and korekta is None
 
         # Początek profilu nie ma daty domyślnej: dzisiejsza data zmieniłaby skutek profilu bez wpisu człowieka.
         self._obowiazuje_od = QLineEdit()
@@ -219,15 +231,15 @@ class _ProfilDialog(QDialog):
         # (zaliczka PIT i składka zdrowotna zależą od nich). Ten sam kształt co w CLI, gdzie są wymagane.
         self._forma = QComboBox()
         _wypelnij_combo(self._forma, _formy_opodatkowania(date.today()))
-        self._forma.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._forma, bez_zmian=self._bez_zmian)
 
         self._status_vat = QComboBox()
         _wypelnij_combo(self._status_vat, _STATUSY_VAT)
-        self._status_vat.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._status_vat, bez_zmian=self._bez_zmian)
 
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
-        self._czestotliwosc_jpk.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._czestotliwosc_jpk, bez_zmian=self._bez_zmian)
         self._wplaty_ryczaltu = QComboBox()
         _wypelnij_combo(self._wplaty_ryczaltu, _WPLATY_RYCZALTU)
 
@@ -269,7 +281,7 @@ class _ProfilDialog(QDialog):
         for wpis in wykaz_urzedow:
             self._kod_urzedu.addItem(f"{wpis.kod} — {wpis.nazwa}", userData=wpis.kod)
             self._nazwy_urzedow[wpis.kod] = wpis.nazwa
-        self._kod_urzedu.setCurrentIndex(-1)
+        _ustaw_wybor_startowy(self._kod_urzedu, bez_zmian=self._bez_zmian)
         self._kod_urzedu.currentIndexChanged.connect(self._kod_urzedu_zmieniony)
         self._nazwa_urzedu = QLineEdit()
         self._adres_urzedu = QLineEdit()
@@ -365,8 +377,8 @@ class _ProfilDialog(QDialog):
         )
 
     def _sprobuj_zaakceptowac(self) -> None:
-        # Trzy pola wolnotekstowe urzędu są obowiązkowe (CLI je wymusza
-        # jako `required=True`); walidacja tutaj jest
+        # Dane urzędu są obowiązkowe przy zakładaniu profilu; przy zmianie pusty wybór to „bez zmian” (pusta wartość).
+        # Walidacja tutaj jest
         # WYŁĄCZNIE „niepuste", ta sama reguła co po stronie CLI —
         # `uslugi.podatki.zapisz_profil_podatkowy` i tak by odmówiła
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
@@ -381,11 +393,11 @@ class _ProfilDialog(QDialog):
             brakujace.append("status VAT")
         if self._czestotliwosc_jpk.currentData() is None:
             brakujace.append("częstotliwość JPK")
-        if not self.kod_urzedu_skarbowego():
+        if not self.kod_urzedu_skarbowego() and not self._bez_zmian:
             brakujace.append("kod urzędu skarbowego")
-        if not self._nazwa_urzedu.text().strip():
+        if not self._nazwa_urzedu.text().strip() and not self._bez_zmian:
             brakujace.append("nazwa urzędu")
-        if not self._adres_urzedu.text().strip():
+        if not self._adres_urzedu.text().strip() and not self._bez_zmian:
             brakujace.append("adres urzędu")
         if self._korekta is None and self._czestotliwosc_jpk.currentData() == "kwartalna" and self._metoda_kasowa.currentData() is None:
             brakujace.append("metoda kasowa (art. 21, przy kwartalnym JPK)")
@@ -1309,12 +1321,12 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.zaplanuj_zmiane_profilu_podatkowego,
             opis=f"Zaplanowanie zmiany profilu podatkowego od {dialog.obowiazuje_od_tekst()}.",
             obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
-            forma_opodatkowania=dialog.forma_opodatkowania(),
-            status_vat=dialog.status_vat(),
-            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
-            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
-            nazwa_urzedu=dialog.nazwa_urzedu(),
-            adres_urzedu=dialog.adres_urzedu(),
+            forma_opodatkowania=dialog.forma_opodatkowania() or None,
+            status_vat=dialog.status_vat() or None,
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk() or None,
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego() or None,
+            nazwa_urzedu=dialog.nazwa_urzedu() or None,
+            adres_urzedu=dialog.adres_urzedu() or None,
             nip_urzedu=dialog.nip_urzedu(),
             wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
@@ -1351,12 +1363,12 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.popraw_profil_podatkowy,
             opis=f"Poprawienie profilu podatkowego nr {profil.id}.",
             profil_id=profil.id,
-            forma_opodatkowania=dialog.forma_opodatkowania(),
-            status_vat=dialog.status_vat(),
-            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
-            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
-            nazwa_urzedu=dialog.nazwa_urzedu(),
-            adres_urzedu=dialog.adres_urzedu(),
+            forma_opodatkowania=dialog.forma_opodatkowania() or None,
+            status_vat=dialog.status_vat() or None,
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk() or None,
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego() or None,
+            nazwa_urzedu=dialog.nazwa_urzedu() or None,
+            adres_urzedu=dialog.adres_urzedu() or None,
             nip_urzedu=dialog.nip_urzedu(),
             wyczysc_nip=dialog.wyczysc_nip(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
