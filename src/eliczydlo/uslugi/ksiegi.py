@@ -35,6 +35,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
 from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
@@ -1100,6 +1101,21 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
             "Po zamknięciu nie da się ich zaksięgować w tym okresie, a przychód albo koszt "
             "znikniełby z bilansu i CIT. Zadekretuj je przed zamknięciem.",
             kod="ksiegi.okres_faktury_niezaksiegowane",
+        )
+
+    zakupy = [
+        z
+        for rok in range(okres.data_od.year, okres.data_do.year + 1)
+        for z in ksef_widok.faktury_zakupu_roku(conn, rok)
+        if z.mozna_zaksiegowac
+        and okres.data_od.isoformat() <= z.data_wystawienia <= okres.data_do.isoformat()
+    ]
+    if zakupy:
+        numery = ", ".join(z.numer_faktury for z in zakupy)
+        raise KsiegiError(
+            f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
+            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.",
+            kod="ksiegi.okres_faktury_zakupu_niezaksiegowane",
         )
 
     miesiac_od = okres.data_od.strftime("%Y-%m")

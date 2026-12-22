@@ -360,6 +360,32 @@ def test_zamkniecie_odmawia_gdy_faktura_okresu_nie_ma_dekretu(spolka, monkeypatc
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
 
 
+def test_zamkniecie_odmawia_gdy_faktura_zakupu_z_ksef_nie_zaksiegowana(spolka, monkeypatch):
+    """Faktura zakupu pobrana z KSeF z 10.08.2026, bez dekretu: okres się nie zamyka.
+
+    Koszt 123,00 zł brutto z tej faktury nie wejdzie do ksiąg 2026 roku po pieczęci, więc odmowa pada
+    przed pieczęcią i okres zostaje otwarty."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 1))
+    spolka.conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa)
+        VALUES ('KSEF-FZ/2026/7', 'FZ/2026/7', '2026-08-10', '2026-08-10', '2026-08-10',
+                '2026-08-10', 100.0, 23.0, 123.0, 'PLN', 'x.xml', 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+        """
+    )
+    spolka.conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2026/7" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
 def test_zamkniecie_odmawia_gdy_rata_bilansowa_nie_jest_zaksiegowana(spolka, monkeypatch):
     """Brakująca rata bilansowa blokuje zamknięcie: po pieczęci nie da się jej już wpisać.
 
