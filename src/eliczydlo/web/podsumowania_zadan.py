@@ -327,6 +327,7 @@ def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
         "zwykłą drogą — program sam niczego nie wpisuje.",
     ]
 
+
 def _wycena_zobowiazan_walutowych(wynik: dict[str, Any]) -> list[str]:
     wyceny = _lista(wynik.get("wyceny"))
     linie = [
