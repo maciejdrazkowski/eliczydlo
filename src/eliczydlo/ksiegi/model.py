@@ -390,6 +390,7 @@ def otworz_okres(
         podstawa_zamkniecia,
     )
     with transakcja(conn):
+        _wymagaj_bez_nakladania_i_wolnej_nazwy(conn, nazwa=nazwa, data_od=data_od, data_do=data_do)
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         cur = conn.execute(
             """
@@ -424,6 +425,28 @@ def otworz_okres(
             ),
         )
     return okres_id
+
+
+def _wymagaj_bez_nakladania_i_wolnej_nazwy(
+    conn: sqlite3.Connection, *, nazwa: str, data_od: date, data_do: date
+) -> None:
+    """Okres nie nachodzi na istniejący (dwa bilanse za ten sam dzień) i nazwa jest wolna.
+    Sprawdzane przed INSERT: wyzwalacz i UNIQUE zwróciłyby surowy `sqlite3.IntegrityError`,
+    a strona nie pokazuje go jako odmowy (web/formaty.py, ODMOWY_DOMENOWE)."""
+    nachodzace = okresy_nachodzace(conn, data_od, data_do)
+    if nachodzace:
+        n = nachodzace[0]
+        raise KsiegiError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) nachodzi na okres „{n.nazwa}” "
+            f"({n.data_od.isoformat()}–{n.data_do.isoformat()}). Dwa okresy obowiązujące tego samego dnia "
+            "dają dwa bilanse za ten sam dzień; popraw daty.",
+            kod="ksiegi.okres_nachodzi",
+        )
+    if conn.execute("SELECT 1 FROM okres_obrotowy WHERE nazwa = ?", (nazwa,)).fetchone() is not None:
+        raise KsiegiError(
+            f"Okres o nazwie „{nazwa}” już istnieje. Nazwy okresów są unikalne; podaj inną.",
+            kod="ksiegi.okres_nazwa_zajeta",
+        )
 
 
 def _wymagaj_przed_okresami_zamknietymi_i_bo(

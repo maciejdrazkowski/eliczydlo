@@ -86,7 +86,7 @@ def test_przelom_miesiaca_rozdziela_pit_i_vat():
     wystawienie = date(2026, 10, 20)
 
     pit = data_przychodu_pit(wykonanie, wystawienie)
-    vat = data_obowiazku_vat(wykonanie, wystawienie, usluga_budowlana=True)
+    vat = data_obowiazku_vat(wykonanie, wystawienie, usluga_budowlana=True, nabywca_rodzaj_id="nip")
 
     assert okres_miesieczny(pit) == "2026-09"
     assert okres_miesieczny(vat) == "2026-10"
@@ -97,8 +97,8 @@ def test_typowa_faktura_tego_samego_dnia_daje_ten_sam_miesiac():
     nowa reguła nie może ich ruszyć."""
     dzien = date(2026, 8, 25)
     assert data_przychodu_pit(dzien, dzien) == dzien
-    assert data_obowiazku_vat(dzien, dzien, usluga_budowlana=True) == dzien
-    assert data_obowiazku_vat(dzien, dzien, usluga_budowlana=False) == dzien
+    assert data_obowiazku_vat(dzien, dzien, usluga_budowlana=True, nabywca_rodzaj_id="nip") == dzien
+    assert data_obowiazku_vat(dzien, dzien, usluga_budowlana=False, nabywca_rodzaj_id="nip") == dzien
 
 
 def test_pit_bierze_najwczesniejsza_z_trzech_dat():
@@ -124,7 +124,7 @@ def test_usluga_niebudowlana_idzie_wedlug_wykonania():
     wykonanie = date(2026, 9, 28)
     wystawienie = date(2026, 10, 20)
     assert data_obowiazku_vat(
-        wykonanie, wystawienie, usluga_budowlana=False
+        wykonanie, wystawienie, usluga_budowlana=False, nabywca_rodzaj_id="nip"
     ) == wykonanie
 
 
@@ -139,7 +139,7 @@ def test_spoznione_fakturowanie_nie_przesuwa_vat_w_nieskonczonosc():
     wystawienie_po_terminie = date(2026, 12, 15)
 
     wynik = data_obowiazku_vat(
-        wykonanie, wystawienie_po_terminie, usluga_budowlana=True
+        wykonanie, wystawienie_po_terminie, usluga_budowlana=True, nabywca_rodzaj_id="nip"
     )
     assert wynik == wykonanie + TERMIN_FAKTURY_BUDOWLANEJ
     assert wynik == date(2026, 10, 1)
@@ -154,7 +154,7 @@ def test_faktura_w_ostatnim_dniu_terminu_liczy_sie_normalnie():
     ostatni_dzien = wykonanie + TERMIN_FAKTURY_BUDOWLANEJ
 
     assert data_obowiazku_vat(
-        wykonanie, ostatni_dzien, usluga_budowlana=True
+        wykonanie, ostatni_dzien, usluga_budowlana=True, nabywca_rodzaj_id="nip"
     ) == ostatni_dzien
 
 
@@ -166,7 +166,7 @@ def test_zaliczka_przed_wykonaniem_wyprzedza_obie_reguly():
     zaliczka = date(2026, 9, 20)
 
     assert data_obowiazku_vat(
-        wykonanie, wystawienie, usluga_budowlana=True, data_zaplaty=zaliczka
+        wykonanie, wystawienie, usluga_budowlana=True, nabywca_rodzaj_id="nip", data_zaplaty=zaliczka
     ) == zaliczka
 
 
@@ -178,23 +178,23 @@ def test_zaplata_po_wykonaniu_nie_zmienia_niczego():
     zaplata = date(2026, 11, 15)
 
     assert data_obowiazku_vat(
-        wykonanie, wystawienie, usluga_budowlana=True, data_zaplaty=zaplata
+        wykonanie, wystawienie, usluga_budowlana=True, nabywca_rodzaj_id="nip", data_zaplaty=zaplata
     ) == wystawienie
 
 
 def test_termin_faktury_przechodzi_na_dzien_roboczy_z_dnia_wolnego():
     # Ręcznie: 15.11.2026 to niedziela, więc termin z art. 106i ust. 1 to poniedziałek 16.11.2026.
-    assert termin_wystawienia_faktury(date(2026, 10, 20), usluga_budowlana=False) == date(2026, 11, 16)
+    assert termin_wystawienia_faktury(date(2026, 10, 20), usluga_budowlana=False, nabywca_rodzaj_id="nip") == date(2026, 11, 16)
     # Ręcznie: 15.10.2026 to czwartek, bez przesunięcia.
-    assert termin_wystawienia_faktury(date(2026, 9, 1), usluga_budowlana=False) == date(2026, 10, 15)
+    assert termin_wystawienia_faktury(date(2026, 9, 1), usluga_budowlana=False, nabywca_rodzaj_id="nip") == date(2026, 10, 15)
     # Ręcznie: 10.09 + 30 dni = sobota 10.10.2026, termin przechodzi na poniedziałek 12.10.2026.
-    assert termin_wystawienia_faktury(date(2026, 9, 10), usluga_budowlana=True) == date(2026, 10, 12)
+    assert termin_wystawienia_faktury(date(2026, 9, 10), usluga_budowlana=True, nabywca_rodzaj_id="nip") == date(2026, 10, 12)
 
 
 def test_obowiazek_vat_budowlany_z_soboty_terminu_przechodzi_na_poniedzialek():
     # Ręcznie: wykonanie 10.09.2026 + 30 dni = sobota 10.10.2026, termin 12.10.2026 (poniedziałek).
     # Faktura spóźniona (15.12.2026), więc obowiązek wychodzi z terminu, nie z wystawienia.
-    wynik = data_obowiazku_vat(date(2026, 9, 10), date(2026, 12, 15), usluga_budowlana=True)
+    wynik = data_obowiazku_vat(date(2026, 9, 10), date(2026, 12, 15), usluga_budowlana=True, nabywca_rodzaj_id="nip")
     assert wynik == date(2026, 10, 12)
     assert okres_miesieczny(wynik) == "2026-10"
 
@@ -211,6 +211,7 @@ def test_najem_wystawiony_przed_sprzedaza_daje_obowiazek_z_wystawienia():
         date(2026, 10, 31),
         date(2026, 9, 28),
         usluga_budowlana=False,
+        nabywca_rodzaj_id="nip",
         usluga_art19a_5pkt4=True,
         termin_platnosci=date(2026, 10, 30),
     )
@@ -224,6 +225,7 @@ def test_najem_spozniony_daje_obowiazek_z_terminem_platnosci():
         date(2026, 10, 31),
         date(2026, 11, 5),
         usluga_budowlana=False,
+        nabywca_rodzaj_id="nip",
         usluga_art19a_5pkt4=True,
         termin_platnosci=date(2026, 10, 30),
     )
@@ -237,6 +239,7 @@ def test_zaliczka_nie_rodzi_obowiazku_dla_najmu():
         date(2026, 10, 31),
         date(2026, 9, 28),
         usluga_budowlana=False,
+        nabywca_rodzaj_id="nip",
         data_zaplaty=date(2026, 9, 1),
         usluga_art19a_5pkt4=True,
         termin_platnosci=date(2026, 10, 30),
@@ -248,7 +251,11 @@ def test_najem_bez_terminu_platnosci_jest_odmowa():
     """Bez terminu płatności nie ma daty z ust. 7, więc funkcja odmawia zamiast zgadywać."""
     with pytest.raises(ValueError):
         data_obowiazku_vat(
-            date(2026, 10, 31), date(2026, 9, 28), usluga_budowlana=False, usluga_art19a_5pkt4=True
+            date(2026, 10, 31),
+            date(2026, 9, 28),
+            usluga_budowlana=False,
+            nabywca_rodzaj_id="nip",
+            usluga_art19a_5pkt4=True,
         )
 
 
@@ -267,3 +274,41 @@ def test_okresowa_bez_daty_sprzedazy_nie_zgaduje_dnia():
     """Bez daty sprzedaży nie ma końca okresu; funkcja odmawia zamiast brać datę wystawienia."""
     with pytest.raises(ValueError):
         dzien_przychodu_faktury(None, date(2026, 9, 28), okresowa=True)
+
+
+# Art. 19a ust. 5 pkt 3 lit. a w zw. z art. 106b ust. 1 pkt 1: reguła budowlana dotyczy usługi na rzecz podatnika
+# albo osoby prawnej. Konsument (`brak_id`) wpada w zasadę ogólną z art. 19a ust. 1.
+
+
+def test_budowlana_dla_nabywcy_spoza_ue_liczy_sie_z_wystawienia():
+    """Firma z Wielkiej Brytanii (`nr_id`) jest podatnikiem, więc usługa budowlana idzie z wystawieniem.
+    Ręcznie: wykonanie 28.11.2026, faktura 10.12.2026, termin 28.11 + 30 dni = 28.12, więc obowiązek 10.12.
+    Bez poprawki rodzaj `nr_id` wyłączał regułę i wynik to 28.11 (listopad)."""
+    wynik = data_obowiazku_vat(
+        date(2026, 11, 28), date(2026, 12, 10), usluga_budowlana=True, nabywca_rodzaj_id="nr_id"
+    )
+    assert wynik == date(2026, 12, 10)
+    assert okres_miesieczny(wynik) == "2026-12"
+
+
+def test_budowlana_dla_konsumenta_idzie_wedlug_wykonania():
+    """Remont dla osoby prywatnej (`brak_id`) wykonany 28.12.2026, faktura 5.01.2027. Konsument nie jest
+    podatnikiem z art. 106b ust. 1 pkt 1, więc obowiązek z wykonania: grudzień 2026, nie styczeń 2027.
+    Bez poprawki reguła budowlana dawała 5.01.2027."""
+    wynik = data_obowiazku_vat(
+        date(2026, 12, 28), date(2027, 1, 5), usluga_budowlana=True, nabywca_rodzaj_id="brak_id"
+    )
+    assert wynik == date(2026, 12, 28)
+    assert okres_miesieczny(wynik) == "2026-12"
+
+
+def test_termin_faktury_budowlanej_zalezy_od_nabywcy():
+    """Art. 106i ust. 3 pkt 1 idzie tylko za usługą z art. 19a ust. 5 pkt 3 lit. a. Dla konsumenta termin to
+    15. dzień następnego miesiąca. Ręcznie: wykonanie 28.12.2026, termin dla konsumenta 15.01.2027 (piątek).
+    Dla `nr_id` ten sam dzień to 28.12 + 30 dni = 27.01.2027 (środa)."""
+    assert termin_wystawienia_faktury(
+        date(2026, 12, 28), usluga_budowlana=True, nabywca_rodzaj_id="brak_id"
+    ) == date(2027, 1, 15)
+    assert termin_wystawienia_faktury(
+        date(2026, 12, 28), usluga_budowlana=True, nabywca_rodzaj_id="nr_id"
+    ) == date(2027, 1, 27)

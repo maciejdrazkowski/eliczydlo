@@ -20,6 +20,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.rejestr_vat import model as rv_model
 from tests.conftest import oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 from tests.test_ksef_pull import CONFIG_TOML, _auth_handlers, _fa3_xml, _meta
 
 NIP_DOSTAWCY = "1112223344"
@@ -247,8 +248,14 @@ def _faktura_zakupu(
             data_wykonania,
         ),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
-    return db.wymagany_lastrowid(cur)
+    return faktura_id
 
 
 def _wpisy_zakupu(conn: sqlite3.Connection) -> int:

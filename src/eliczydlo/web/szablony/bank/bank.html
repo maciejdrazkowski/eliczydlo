@@ -161,10 +161,11 @@
             <td class="liczba">{{ z.kwota }} zł</td>
             <td>#{{ z.faktura }}</td>
             <td>
-              <form method="post" action="/bank/znacznik-mpp" hx-post="/bank/znacznik-mpp" hx-target="#wynik-mpp-{{ z.id }}" class="rozstrzygniecie">
+              <form method="post" action="/bank/znacznik-mpp" hx-post="/bank/znacznik-mpp" hx-target="#wynik-mpp-{{ z.id }}-{{ z.faktura }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ z.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ z.id }}">
+                <input type="hidden" name="faktura_id" value="{{ z.faktura }}">
                 <fieldset>
                   <legend>Zapłacono w MPP?</legend>
                   <label><input type="radio" name="zaplata_mpp" value="tak" required> tak</label>
@@ -172,7 +173,7 @@
                 </fieldset>
                 <button type="submit">Ustaw znacznik</button>
               </form>
-              <div id="wynik-mpp-{{ z.id }}" aria-live="polite"></div>
+              <div id="wynik-mpp-{{ z.id }}-{{ z.faktura }}" aria-live="polite"></div>
             </td>
           </tr>
         {% endfor %}
@@ -589,6 +590,7 @@
       <button type="submit">Rozdziel wpłatę</button>
     </form>
     <div id="wynik-rozdzialu" aria-live="polite"></div>
+    <p>Cofnięcie przypisania, jak <code>bank cofnij-przypisanie</code>: pozycja traci fakturę albo przydziały wpłaty i wraca do przejrzenia, a różnica kursowa z KPiR dostaje storno w miesiącu pierwotnego wpisu. Odmawia, gdy pozycja jest rozliczona w księgach, miesiąc wpisu jest zamknięty albo po zapłacie z różnicą kursową faktura ma późniejszą.</p>
     <form method="post" action="/bank/cofnij-przypisanie" hx-post="/bank/cofnij-przypisanie" hx-target="#wynik-cofniecia-przypisania">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_cofnij_przypisanie }}">
@@ -623,6 +625,53 @@
       </form>
       <div id="wynik-cofniecia-rozliczenia" aria-live="polite"></div>
     {% endif %}
+    <h3>Cofnięcie „brak dopasowania”</h3>
+    <p>Cofa rozstrzygnięcie „brak dopasowania”, jak <code>bank cofnij-brak</code>: pozycja wyciągu wraca do przejrzenia i znów może dostać kandydata. Odmawia, gdy pozycja takiego rozstrzygnięcia nie ma.</p>
+    <form method="post" action="/bank/cofnij-brak" hx-post="/bank/cofnij-brak" hx-target="#wynik-cofniecia-brak">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_brak }}">
+      <div class="pole">
+        <label for="cofnij-brak-pozycja">Id pozycji wyciągu</label>
+        <input type="number" id="cofnij-brak-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <button type="submit">Cofnij „brak dopasowania”</button>
+    </form>
+    <div id="wynik-cofniecia-brak" aria-live="polite"></div>
+    <h3>Rozdział zapłaty zakupu</h3>
+    <p>Rozdziela jeden wydatek z wyciągu na kilka faktur zakupu, jak <code>bank rozdziel-zakupu</code>. Każdy przydział to <code>ID:KWOTA</code>, rozdzielone średnikiem, np. <code>12:1000,00; 13:230,00</code>. Odmawia, gdy suma przydziałów nie równa się wydatkowi albo któraś faktura jest już opłacona.</p>
+    <form method="post" action="/bank/rozdziel-zakupu" hx-post="/bank/rozdziel-zakupu" hx-target="#wynik-rozdzialu-zakupu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_rozdziel_zakupu }}">
+      <div class="pole">
+        <label for="rozdziel-zakupu-pozycja">Id wydatku z wyciągu</label>
+        <input type="number" id="rozdziel-zakupu-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <div class="pole">
+        <label for="rozdziel-zakupu-przydzialy">Faktury zakupu i kwoty (ID:KWOTA; ID:KWOTA)</label>
+        <input type="text" id="rozdziel-zakupu-przydzialy" name="przydzialy" autocomplete="off" required>
+      </div>
+      <fieldset class="pole">
+        <legend>Czy zapłacono w MPP? (wymagane, gdy faktura podlega MPP, a opis wyciągu tego nie mówi)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" id="rozdziel-mpp-tak" name="mpp" value="tak"><span>Tak, w MPP</span></label>
+          <label><input type="radio" id="rozdziel-mpp-nie" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
+        </div>
+      </fieldset>
+      <button type="submit">Rozdziel zapłatę</button>
+    </form>
+    <div id="wynik-rozdzialu-zakupu" aria-live="polite"></div>
+    <h3>Cofnięcie rozdziału zakupu</h3>
+    <p>Cofa rozdział wydatku na faktury zakupu, jak <code>bank cofnij-rozdzial-zakupu</code>: faktury wracają do nieopłaconych, a wydatek do przejrzenia.</p>
+    <form method="post" action="/bank/cofnij-rozdzial-zakupu" hx-post="/bank/cofnij-rozdzial-zakupu" hx-target="#wynik-cofniecia-rozdzialu-zakupu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozdzial_zakupu }}">
+      <div class="pole">
+        <label for="cofnij-rozdzial-zakupu-pozycja">Id wydatku z wyciągu</label>
+        <input type="number" id="cofnij-rozdzial-zakupu-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <button type="submit">Cofnij rozdział zakupu</button>
+    </form>
+    <div id="wynik-cofniecia-rozdzialu-zakupu" aria-live="polite"></div>
   </section>
 </div>
 {% endblock %}

@@ -74,6 +74,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
 _POL_PLAN_KONT = "ksiegi_plan_kont"
 _POL_ZASIEJ = "ksiegi_plan_kont_zasiej"
@@ -505,8 +506,13 @@ class EkranPlanKont(QWidget):
         dialog = FormularzZapisu("Zasiej wzorcowy plan kont", _POLA_ZASIEJ, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        # Zasianie zakłada wszystkie konta spółki naraz, więc zaakceptowany formularz to potwierdzenie
+        # (`zdalne.WYMAGAJA_POTWIERDZENIA`); bez owinięcia okno zdalne odmawia przed połączeniem.
         self._wyslij_zapis(
-            _POL_ZASIEJ, polecenia.zasiej_plan_kont, "Zasiewanie wzorcowego planu kont.", **dialog.wartosci()
+            _POL_ZASIEJ,
+            potwierdzone_w_dialogu(self._watek, polecenia.zasiej_plan_kont),
+            "Zasiewanie wzorcowego planu kont.",
+            **dialog.wartosci(),
         )
 
     def _dodaj(self) -> None:

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -271,8 +272,9 @@ def test_dokument_odrzucony_w_jednej_parze_moze_byc_duplikatem_w_innej(conn, tmp
 
 
 def test_nierozstrzygniete_duplikaty_okresu_filtruje_obie_strony_werdyktu(conn, tmp_path):
-    """`'duplikat'` i `'nie_duplikat'` obie ZAMYKAJĄ sprawę pary — obie
-    mają zniknąć z `nierozstrzygniete_duplikaty_okresu`."""
+    """Dla dokumentów bez wpisu w księdze obie decyzje zamykają sprawę pary: `'duplikat'` i
+    `'nie_duplikat'` znikają z `nierozstrzygniete_duplikaty_okresu`. Wyjątek, gdy oba mają wpis
+    w księdze i werdykt to `'duplikat'`, pokrywa `test_uslugi_rozliczenie_duplikaty_bramka.py`."""
     a = _dokument(conn, tmp_path, "a.pdf", data_dokumentu="2026-08-05")
     b = _dokument(conn, tmp_path, "b.xml", data_dokumentu="2026-08-05")
     c = _dokument(conn, tmp_path, "c.pdf", data_dokumentu="2026-08-05")
@@ -310,3 +312,17 @@ def test_rozstrzygniecie_pary_none_gdy_nierozstrzygnieta(conn, tmp_path):
     a = _dokument(conn, tmp_path, "a.pdf")
     b = _dokument(conn, tmp_path, "b.xml")
     assert uslugi_dokumenty.rozstrzygniecie_pary(conn, a, b) is None
+
+
+# --- okres: RRRR-MM z miesiącem 01-12 --------------------------------------
+
+
+@pytest.mark.parametrize("okres", ["2026-9", "2026/09", "2026-13", "26-09", ""])
+def test_zly_okres_odmawia_zamiast_pustej_listy_duplikatow(conn, tmp_path, okres):
+    """Pary są w sierpniu 2026, a zapis `2026-9` (albo `2026/09`) nie trafia w żaden dokument. Bez odmowy
+    lista wychodziłaby pusta i wyglądała jak „brak duplikatów”."""
+    _dokument(conn, tmp_path, "a.pdf")
+    _dokument(conn, tmp_path, "b.xml")
+
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
+        uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres=okres)

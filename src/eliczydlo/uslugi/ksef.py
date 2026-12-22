@@ -43,6 +43,8 @@ from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.faktury import (
     OdswiezenieWizualizacji,
     nie_dokonczono_po_wysylce,
@@ -359,6 +361,37 @@ class DosylkaPrzerwanaError(KsefError):
         self.pozycje = pozycje
 
 
+def _eksport_po_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> UzupelnienieKolumny3:
+    """Eksport lat, których dotyczy odrzucona faktura: roku wpisu KPiR i roku wystawienia.
+
+    Storno zmienia KPiR, rejestr VAT i dziennik spółki, a bez nowego eksportu CSV dalej pokazują przychód
+    odrzuconej faktury. Błąd wraca w `blad`, nie wyjątkiem, jak przy domknięciu po numerze KSeF."""
+    try:
+        lata = {
+            int(wiersz[0])
+            for wiersz in conn.execute(
+                "SELECT rok FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+                (faktura_id,),
+            ).fetchall()
+        }
+        wystawienie = conn.execute(
+            "SELECT data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()[0]
+        lata.add(date.fromisoformat(str(wystawienie)).year)
+        eksport = [sciezka for rok in sorted(lata) for sciezka in eksportuj_po_zmianie(cfg, conn, rok)]
+    except Exception as blad:
+        return UzupelnienieKolumny3(blad=f"{nazwa_bledu(blad)}: {blad}")
+    return UzupelnienieKolumny3(eksport=eksport)
+
+
+def _storno_przy_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Zdejmuje ujęcie faktury, którą KSeF odrzucił przy dosyłce, w tym samym tor co przy zastępczej."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        uslugi_ksiegi_dokumenty.wycofaj_ujecie_odrzuconej_dosylki(conn, faktura_id)
+    else:
+        uslugi_faktury.wycofaj_ujecie_odrzuconej_dosylki(cfg, conn, faktura_id)
+
+
 def dosylka_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -390,9 +423,14 @@ def dosylka_i_eksportuj(
             otwarta = None
             # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
             # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
-            kpir, wizualizacja = _domknij_po_numerze_ksef(
-                cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
-            )
+            if wynik.status == "odrzucona":
+                # Odrzucenie zmienia KPiR i rejestr (storno), więc eksport idzie za nim, mimo braku numeru KSeF.
+                kpir = _eksport_po_odrzuceniu(cfg, conn, wynik.faktura_id)
+                wizualizacja = OdswiezenieWizualizacji()
+            else:
+                kpir, wizualizacja = _domknij_po_numerze_ksef(
+                    cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
+                )
             pozycje.append(
                 WynikDosylkiPozycji(
                     dosylka=wynik,
@@ -415,6 +453,7 @@ def dosylka_i_eksportuj(
                 srodowisko=srodowisko,
                 http=http,
                 po_fakturze=po_fakturze,
+                storno_przy_odrzuceniu=lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id),
                 po_otwarciu_proby=po_otwarciu_proby,
             )
         except Exception as blad:

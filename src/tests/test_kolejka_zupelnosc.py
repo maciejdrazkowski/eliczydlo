@@ -2,7 +2,8 @@
 
 Operacja jest sieciowa, gdy adapter z `klienci/polecenia.py` sam albo
 przez dowolną wołaną funkcję pakietu (także metody klas, które tworzy)
-wywołuje `httpx.<cokolwiek>` albo `core.backup._rclone_uruchom`.
+wywołuje `httpx.<cokolwiek>` albo `core.backup._rclone_uruchom`, albo
+przekazuje dalej funkcję, która to robi (`_PRZEKAZANE_ZALEZNOSCI`).
 Lista NIE jest wpisana ręcznie: każda taka funkcja musi mieć rodzaj w
 kolejce, bo strona nie ma sieci i sama jej nie wykona.
 
@@ -60,6 +61,13 @@ _ADAPTERY_WOLANE_PRZEZ_ODPOWIEDNIK: dict[str, str] = {
     "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
     "koryguj_fakture": "koryguj_fakture_z_formularza",
     "zadekretuj_fakture_zakupu": "zadekretuj_fakture_zakupu_z_formularza",
+}
+
+#: Adaptery, które przekazują funkcję sieciową dalej jako wartość parametru (np. `pobierz_kurs=kurs_obowiazujacy`),
+#: a usługa woła ją przez ten parametr. Detektor widzi tylko wołania rozwiązywalne po nazwie, więc takiej drogi
+#: nie zobaczy. Wpis wskazuje przekazaną funkcję; test sprawdza, że ona sama sięga sieci i że adapter ją przekazuje.
+_PRZEKAZANE_ZALEZNOSCI: dict[Klucz, Klucz] = {
+    (polecenia.__name__, "wycen_zobowiazania_walutowe"): ("eliczydlo.kursy.nbp", "kurs_obowiazujacy"),
 }
 
 
@@ -127,6 +135,18 @@ def _sieciowa(klucz: Klucz) -> str | None:
     return None
 
 
+def _dowod_sieci(klucz: Klucz) -> str | None:
+    if (dowod := _sieciowa(klucz)) is not None:
+        return dowod
+    przekazana = _PRZEKAZANE_ZALEZNOSCI.get(klucz)
+    if przekazana is None:
+        return None
+    dowod = _sieciowa(przekazana)
+    if dowod is None:
+        return None
+    return f"{przekazana[0]}.{przekazana[1]} przekazana przez {klucz[1]}: {dowod}"
+
+
 def _adaptery_sieciowe() -> dict[str, str]:
     return {
         nazwa: dowod
@@ -134,7 +154,7 @@ def _adaptery_sieciowe() -> dict[str, str]:
         if isinstance(funkcja, types.FunctionType)
         and funkcja.__module__ == polecenia.__name__
         and not nazwa.startswith("_")
-        and (dowod := _sieciowa((funkcja.__module__, funkcja.__qualname__))) is not None
+        and (dowod := _dowod_sieci((funkcja.__module__, funkcja.__qualname__))) is not None
     }
 
 
@@ -144,6 +164,17 @@ def test_detektor_widzi_siec_tam_gdzie_plan_i_nie_widzi_jej_w_operacji_lokalnej(
     assert "wyslij_fakture_email" in sieciowe
     assert "rozstrzygnij_probe_ksef_recznie" not in sieciowe
     assert "zamknij_miesiac" not in sieciowe
+
+
+def test_przekazana_zaleznosc_siecie_i_adapter_ja_przekazuje():
+    for klucz, (modul, nazwa) in _PRZEKAZANE_ZALEZNOSCI.items():
+        assert _sieciowa((modul, nazwa)) is not None, (modul, nazwa)
+        nazwy = {
+            wezel.id
+            for wezel in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(parytet._obiekt(klucz)))))
+            if isinstance(wezel, ast.Name)
+        }
+        assert nazwa in nazwy, (klucz, nazwa)
 
 
 def test_trzy_listy_rodzajow_sa_rowne():

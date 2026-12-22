@@ -94,6 +94,7 @@ def _faktura(
     data: date = date(2026, 8, 25),
     data_sprzedazy: date | None = None,
     nabywca_rozlicza: bool = False,
+    potwierdzenie_wywozu: bool = False,
 ) -> DaneFaktury:
     # Przy np I wskazanie, kto rozlicza podatek, jest obowiązkowe; test podaje je jawnie.
     np_i = any(p.stawka_vat == "np I" for p in pozycje)
@@ -111,6 +112,7 @@ def _faktura(
         kurs=kurs,
         kurs_pit=kurs_pit,
         nabywca_rozlicza_podatek=nabywca_rozlicza if np_i else None,
+        potwierdzenie_wywozu=potwierdzenie_wywozu,
     )
 
 
@@ -201,18 +203,38 @@ def test_kurs_vat_opublikowany_w_dniu_obowiazku_to_odmowa():
 
 def test_dzien_kursu_vat_to_ostatni_dzien_roboczy_przed_obowiazkiem():
     # art. 31a ust. 1: 7.12.2026 to poniedziałek, dzień roboczy przed nim to piątek 4.12.
-    assert dzien_kursu_vat(date(2026, 12, 7), date(2026, 12, 7), usluga_budowlana=False) == date(2026, 12, 4)
+    assert dzien_kursu_vat(
+        date(2026, 12, 7), date(2026, 12, 7), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 12, 4)
     # Dostawa 1.12 (wtorek), faktura 10.12: obowiązek 1.12, kurs z poniedziałku 30.11.
-    assert dzien_kursu_vat(date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=False) == date(2026, 11, 30)
+    assert dzien_kursu_vat(
+        date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 11, 30)
     # Usługa budowlana: obowiązek z wystawieniem faktury (art. 19a ust. 5 pkt 3 lit. a), 10.12 -> kurs 9.12.
-    assert dzien_kursu_vat(date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=True) == date(2026, 12, 9)
+    assert dzien_kursu_vat(
+        date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=True, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 12, 9)
     # art. 31a ust. 2: faktura 3.12 wystawiona przed dostawą 10.12 -> kurs z dnia roboczego przed 3.12, czyli 2.12.
-    assert dzien_kursu_vat(date(2026, 12, 10), date(2026, 12, 3), usluga_budowlana=False) == date(2026, 12, 2)
+    assert dzien_kursu_vat(
+        date(2026, 12, 10), date(2026, 12, 3), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 12, 2)
+
+
+def test_kurs_vat_konsumenta_budowlanej_idzie_sprzed_dnia_wykonania():
+    # Remont dla osoby prywatnej (`brak_id`) wykonany 28.12.2026, faktura 5.01.2027. Konsument nie wchodzi w
+    # regułę budowlaną (art. 19a ust. 5 pkt 3 lit. a w zw. z art. 106b ust. 1), więc obowiązek to 28.12 (poniedziałek).
+    # Ręcznie: 24.12 i 25.12 to święta, 26.12 sobota, 27.12 niedziela, więc kurs z 23.12.2026 (środa).
+    # Bez poprawki reguła budowlana dawała obowiązek 5.01.2027 i kurs z 4.01.2027.
+    assert dzien_kursu_vat(
+        date(2026, 12, 28), date(2027, 1, 5), usluga_budowlana=True, nabywca_rodzaj_id="brak_id"
+    ) == date(2026, 12, 23)
 
 
 def test_dzien_kursu_pomija_swieta_ustawowe():
     # 6.01.2027 (Trzech Króli) to święto: dzień roboczy przed 7.01.2027 (czwartek) to wtorek 5.01.
-    assert dzien_kursu_vat(date(2027, 1, 7), date(2027, 1, 7), usluga_budowlana=False) == date(2027, 1, 5)
+    assert dzien_kursu_vat(
+        date(2027, 1, 7), date(2027, 1, 7), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2027, 1, 5)
     assert dzien_kursu_pit(date(2027, 1, 7), date(2027, 1, 7)) == date(2027, 1, 5)
 
 
@@ -363,7 +385,9 @@ def test_numer_vat_ue_z_prefiksem_kraju_to_odmowa():
 def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
     # Czynność bez WDT (np. usługa zwykła): sprzedaż 20.08, faktura 25.08, obowiązek 20.08
     # (art. 19a ust. 1), kurs z dnia roboczego przed 20.08, czyli 19.08. Tabela z 20.08 odrzucona.
-    assert dzien_kursu_vat(date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False) == date(2026, 8, 19)
+    assert dzien_kursu_vat(
+        date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 8, 19)
     z_dnia_sprzedazy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 20)
     )
@@ -391,7 +415,11 @@ def test_wdt_z_fakturą_po_dostawie_liczy_kurs_z_wystawienia_art_20():
     # powstaje z wystawieniem faktury, czyli 25.08. Kurs z dnia roboczego przed nim: 24.08.
     # Kurs z 19.08 (wczorajszy wg dostawy) jest odrzucony.
     assert dzien_kursu_vat(
-        date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False, wdt=True
+        date(2026, 8, 20),
+        date(2026, 8, 25),
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="vat_ue",
+        wdt=True,
     ) == date(2026, 8, 24)
     z_dnia_dostawy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
@@ -420,10 +448,18 @@ def test_wdt_obowiazek_do_15_dnia_nastepnego_miesiaca_nie_do_dostawy():
     # Gdyby liczono od dostawy, okres wyszedłby 2026-10. Faktura po 15.11 nie przesuwa
     # obowiązku na 15.11, bo obowiązek to min(wystawienie, 15. dzień następnego miesiąca).
     assert dzien_kursu_vat(
-        date(2026, 10, 29), date(2026, 11, 4), usluga_budowlana=False, wdt=True
+        date(2026, 10, 29),
+        date(2026, 11, 4),
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="vat_ue",
+        wdt=True,
     ) == date(2026, 11, 3)
     assert dzien_kursu_vat(
-        date(2026, 10, 29), date(2026, 11, 20), usluga_budowlana=False, wdt=True
+        date(2026, 10, 29),
+        date(2026, 11, 20),
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="vat_ue",
+        wdt=True,
     ) == date(2026, 11, 13)
 
 
@@ -526,6 +562,15 @@ def test_ostrzezenia_vat_ue_tylko_dla_wdt_i_np_ii():
     assert _faktura(pozycje=(_poz("np I", "100.00"),)).ostrzezenia_vat_ue == ()
 
 
+def test_np_i_z_odwrotnym_obciazeniem_bez_ostrzezen_np_ii_i_vat_ue():
+    # Usługa dla firmy z USA (np I), nabywca rozlicza podatek (odwrotne obciążenie). Stawka to np I,
+    # nie np II, a informacja podsumowująca VAT UE dotyczy tylko WDT i np II (art. 100 ust. 1 pkt 1 i 4
+    # ustawy o VAT), więc żadne ostrzeżenie VAT UE nie powstaje. Przed poprawką były dwa: o np II i o informacji.
+    faktura = _faktura(pozycje=(_poz("np I", "100.00"),), nabywca=_NABYWCA_SPOZA_UE, nabywca_rozlicza=True)
+    assert faktura.czy_odwrotne_obciazenie is True
+    assert faktura.ostrzezenia_vat_ue == ()
+
+
 @pytest.mark.parametrize(("cena", "obowiazkowy"), [("3529.41", False), ("3529.42", True)])
 def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool):
     """Próg 15 000 zł obejmuje równowartość w walucie (art. 108a ust. 1a ustawy o VAT), po kursie VAT 4,2500:
@@ -536,3 +581,24 @@ def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool
             (pozycja,), Decimal(cena), date(2026, 8, 25), nabywca_podatnik=True, kurs=Decimal("4.2500")
         ) is obowiazkowy
     )
+
+
+def test_eksport_do_nabywcy_z_ue_bez_potwierdzenia_wywozu_to_odmowa():
+    """Eksport 0 EX do nabywcy z UE (numer VAT UE) wymaga potwierdzenia wywozu poza UE (art. 2 pkt 8 lit. a
+    ustawy o VAT). Bez flagi program odmawia: sam nie zgaduje, gdzie towar wyjechał."""
+    with pytest.raises(ValueError, match="potwierdzeniem wywozu"):
+        _faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_UE)
+
+
+def test_eksport_do_nabywcy_z_ue_z_potwierdzeniem_wywozu_przechodzi():
+    """Z flagą ta sama faktura przechodzi: podstawa 0 EX to 1000,00 EUR (1 x 1000,00), VAT 0,00."""
+    dane = _faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_UE, potwierdzenie_wywozu=True)
+
+    assert dane.potwierdzenie_wywozu is True
+    assert dane.sumy_per_stawka()["0 EX"] == (Decimal("1000.00"), Decimal("0.00"))
+
+
+def test_potwierdzenie_wywozu_bez_stawki_0_ex_to_odmowa():
+    """Flaga wywozu bez stawki 0 EX nie ma czego potwierdzać, więc zostaje odrzucona zamiast cicho ignorowana."""
+    with pytest.raises(ValueError, match="tylko stawki 0 EX"):
+        _faktura(pozycje=(_poz("0 WDT", "1000.00"),), potwierdzenie_wywozu=True)

@@ -343,6 +343,7 @@ class PlanyFakturDialog(QDialog):
             + f"\nGTU: {plan.gtu or 'brak'}, TP: {'tak' if plan.tp else 'nie'}, "
             f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}, "
             f"usługa z art. 19a ust. 5 pkt 4: {'tak' if plan.pola.get('usluga_art19a_5pkt4') else 'nie'}, "
+            f"usługa z art. 19a ust. 3 i 4: {'tak' if plan.pola.get('usluga_art19a_ust3_4') else 'nie'}, "
             f"usługa okresowa: {'tak' if plan.pola.get('usluga_okresowa') else 'nie'}\n\n"
             f"Pozycje:\n{pozycje}\n\n"
             f"netto {podglad.netto}, VAT {podglad.vat}, brutto {podglad.brutto}",
@@ -729,6 +730,7 @@ _POLECENIA_SZABLONOW = (
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
 _WYBORY_TRYBU_VAT: tuple[tuple[str, str], ...] = (("vat", "vat"), ("zwolniony_113", "zwolniony_113"))
+_WYBORY_ROD_ZAL15: tuple[tuple[str, str], ...] = (("towar", "towar"), ("usluga", "usługa"))
 
 _NAGLOWKI_KARTOTEKI = ("Nr", "Nazwa", "JM", "Cena netto", "Stawka VAT", "Załącznik 15", "Stan")
 _POLA_POZYCJI_KARTOTEKI = (
@@ -737,6 +739,7 @@ _POLA_POZYCJI_KARTOTEKI = (
     Pole("cena_netto", "Cena netto", "np. 150,00"),
     Pole("stawka_vat", "Stawka VAT", wybory=_WYBORY_STAWEK),
     Pole("zalacznik_15", "Załącznik 15", wybory=_WYBORY_TAK_NIE),
+    Pole("towar_zal15", "Rodzaj z załącznika 15", "puste: nie podano", wybory=_WYBORY_ROD_ZAL15, opcjonalne=True),
 )
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
@@ -768,7 +771,14 @@ _POLA_SZABLONU_CYKLICZNEGO = (
         "Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa prawna i biurowa, telekomunikacja)",
         wybory=_WYBORY_TAK_NIE,
     ),
+    Pole(
+        "usluga_art19a_ust3_4",
+        "Usługa z art. 19a ust. 3 i 4 (rozliczana okresami, wymaga reguły okresu)",
+        wybory=_WYBORY_TAK_NIE,
+    ),
     Pole("usluga_okresowa", "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)", wybory=_WYBORY_TAK_NIE),
+    # Reguła okresu jest wymagana przy usłudze z art. 19a ust. 5 pkt 4 albo ust. 3 i 4; bez niej szablon odmawia (program nie zgaduje).
+    Pole("okres_regula", "Reguła okresu (art. 19a ust. 5 pkt 4 albo ust. 3 i 4)", "miesiac-sprzedazy albo puste", opcjonalne=True),
     *_POLA_ZNACZNIKOW_PODMIOTU,
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
@@ -783,6 +793,7 @@ _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("pozycja_cena_netto", "Pozycja: cena netto", "np. 500,00"),
     Pole("pozycja_stawka_vat", "Pozycja: stawka VAT", wybory=_WYBORY_STAWEK),
     Pole("pozycja_zalacznik_15", "Pozycja: załącznik 15", wybory=_WYBORY_TAK_NIE),
+    Pole("pozycja_towar_zal15", "Pozycja: rodzaj z załącznika 15", "puste: nie podano", wybory=_WYBORY_ROD_ZAL15, opcjonalne=True),
 )
 
 
@@ -882,7 +893,7 @@ class KartotekaPozycjiDialog(QDialog):
                 pozycja.jm,
                 formatuj_kwote(pozycja.cena_netto),
                 pozycja.stawka_vat,
-                "tak" if pozycja.zalacznik_15 else "nie",
+                "nie" if not pozycja.zalacznik_15 else ("tak" if pozycja.towar_zal15 is None else f"tak, {pozycja.towar_zal15}"),
                 "aktywna" if pozycja.aktywna else "wycofana",
             )
             for kolumna, tekst in enumerate(wartosci):
@@ -938,6 +949,7 @@ class KartotekaPozycjiDialog(QDialog):
             cena_netto=wartosci["cena_netto"],
             stawka_vat=wartosci["stawka_vat"],
             zalacznik_15=wartosci["zalacznik_15"] == "tak",
+            towar_zal15=wartosci["towar_zal15"] or None,
         )
 
     def _zmien_cene(self) -> None:
@@ -1139,6 +1151,7 @@ class SzablonyCykliczneDialog(QDialog):
             "cena_netto": w["pozycja_cena_netto"],
             "stawka_vat": w["pozycja_stawka_vat"],
             "zalacznik_15": w["pozycja_zalacznik_15"] == "tak",
+            "towar_zal15": w["pozycja_towar_zal15"] or None,
         }
         self._wyslij(
             _POL_SZABLONY_DODAJ,
@@ -1162,7 +1175,9 @@ class SzablonyCykliczneDialog(QDialog):
             tp=w["tp"] == "tak",
             usluga_budowlana=w["usluga_budowlana"] == "tak",
             usluga_art19a_5pkt4=w["usluga_art19a_5pkt4"] == "tak",
+            usluga_art19a_ust3_4=w["usluga_art19a_ust3_4"] == "tak",
             usluga_okresowa=w["usluga_okresowa"] == "tak",
+            okres_regula=w["okres_regula"].strip().replace("-", "_") or None,
             jst=w["jst"],
             jst_nip=w["jst_nip"],
             jst_nazwa=w["jst_nazwa"],

@@ -942,3 +942,23 @@ def test_zwrot_z_zaplaty_po_zlozeniu_ma_data_zaplaty_i_bez_p68_przechodzi_xsd(
     assert b"<KorektaPodstawyOpodt>1</KorektaPodstawyOpodt><DataZaplaty>2026-06-10</DataZaplaty>" in wynik.xml_bytes
     assert b"<K_19>1000.00</K_19>" in wynik.xml_bytes
     assert b"<P_68>" not in wynik.xml_bytes
+
+
+def test_faktura_offline_odrzucona_w_dosylce_nie_wchodzi_do_jpk_za_okres(conn):
+    # Faktura offline 1000 zł netto + 230 zł VAT (23 %) trafia do rejestru przy wystawieniu. KSeF odrzuca ją
+    # w dosyłce: wiersz rejestru zostaje do zastępczej, więc JPK za listopad 2026 go nie wykazuje.
+    # Ręcznie: K_19 = 0,00 zł, bo 1000 zł netto i 230 zł VAT są do wyjęcia z okresu.
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", data="2026-11-05", status="offline", nr_ksef=None,
+        pozycje=(("23", "1000.00", "230.00"),),
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = 'test' WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+
+    dane = jpk_dane.zbierz(conn, "2026-11")
+
+    assert dane.sprzedaz == ()
+    assert sum((w.kwoty.get("k_19", Decimal("0")) for w in dane.sprzedaz), Decimal("0")) == Decimal("0.00")

@@ -60,10 +60,12 @@
   {% endcall %}
 
   <h3>Zapis deklaracji</h3>
+  <p class="przytlumiony">Wynagrodzenie płatnika (0,3 %) przysługuje tylko za miesiąc wpłacony w terminie. Gdy zapisanej wpłaty zaliczki PIT-8AR za miesiąc nie ma, podaj odpowiedź: 03:tak (wpłacono w terminie) albo 03:nie (po terminie). Program nie zgaduje.</p>
   {% call formularz("/deklaracje-place/pit8ar/zapisz", "wynik-pit8ar-zapisz", token_zapisz_pit8ar, "Zapisz PIT-8AR i pokaż wydruk") %}
     <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("terminowo", "Wpłacono w terminie (MM:tak,MM:nie)", wymagane=False, podpowiedz="np. 03:tak,04:nie", prefiks="zapisz-pit8ar-") }}
   {% endcall %}
-  {{ przycisk_pobrania("/deklaracje-place/pit8ar/pobierz", token_pobierz_pit8ar, "Pobierz XML PIT-8AR", [("rok", rok)]) }}
+  {{ przycisk_pobrania("/deklaracje-place/pit8ar/pobierz", token_pobierz_pit8ar, "Pobierz XML PIT-8AR", [("rok", rok)], pola_tekst=[("terminowo", "Wpłacono w terminie (MM:tak,MM:nie)")]) }}
 </section>
 
 <section aria-labelledby="naglowek-pit11">
