@@ -172,11 +172,11 @@ def _koniec_przyjetego_roku(okres_przed: ksiegi_model.OkresObrotowy, dzien_przed
     """Ostatni dzień pierwszego okresu likwidacji: koniec przyjętego roku podatkowego (CIT art. 8 ust. 6).
 
     Gdy okres obejmujący dzień przed otwarciem trzeba skrócić, jego pierwotny koniec jest końcem przyjętego
-    roku. Gdy już kończy się dniem przed otwarciem, przyjęty rok kończy się tego samego dnia i miesiąca rok
-    później: rok podatkowy trwa co do zasady dwanaście miesięcy, więc okres likwidacji jest jednym rokiem."""
+    roku. Gdy już kończy się dniem przed otwarciem, okres likwidacji trwa dwanaście miesięcy od dnia otwarcia,
+    a koniec wypada na ostatni dzień miesiąca także w roku przestępnym: otwarcie 1.03.2027 daje 29.02.2028."""
     if okres_przed.data_do > dzien_przed:
         return okres_przed.data_do
-    return dodaj_miesiace(dzien_przed, 12)
+    return ksiegi_model.koniec_okresu_miesiecy(dzien_przed + timedelta(days=1), 12)
 
 
 def _okres_likwidacji_istniejacy(
