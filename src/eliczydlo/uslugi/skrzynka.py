@@ -5135,8 +5135,8 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                             "Kwartał od uprzedniego powiadomienia do nadania numeru EX. Składa się go razem z informacją "
                             "za kwartał nadania numeru, w jego terminie (art. 113b ust. 16 ustawy o VAT)."
                         )
-                        + (_UWAGA_PO_TERMINIE if przeterminowana else "")
-                    ),
+                    )
+                    + (_UWAGA_PO_TERMINIE if przeterminowana else ""),
                     termin=termin_kw,
                     termin_tekst=termin_kw.strftime("%d.%m.%Y"),
                     zrodlo="VAT",
