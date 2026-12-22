@@ -1031,6 +1031,14 @@ def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) ->
         data = date.fromisoformat(data_otrzymania)
     except (NieprawidloweDaneError, ValueError) as blad:
         raise FakturyError(f"Zła kwota albo data zaliczki: {blad}", kod="faktury.zaliczka_dane") from blad
+    # Nowa zaliczka musi mieć dodatnią kwotę (`DaneFaktury` odmawia zera). Zero niesie tylko korekta KOR_ZAL, która
+    # zwraca całość; tę funkcję wołają wyłącznie nowe ZAL, więc odmowa jest tu, przed numerem i wysyłką.
+    if kwota <= 0:
+        raise FakturyError(
+            "Kwota zapłaty zaliczki musi być dodatnia. Zerową zaliczkę zwraca korekta zaliczki do 0,00 (KOR_ZAL), "
+            "a nowa zaliczka z kwotą 0 nie ma czego dokumentować.",
+            kod="faktury.zaliczka_dane",
+        )
     # Stawka zawężona do Literal zaliczki (S_P). Inna wartość to odmowa po polsku, nie wyjątek z `__post_init__`.
     stawka_zawezona = next((s for s in STAWKI_ZALICZKI if s == stawka), None)
     if stawka_zawezona is None:

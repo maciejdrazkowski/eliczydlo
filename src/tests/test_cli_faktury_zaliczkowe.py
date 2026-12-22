@@ -56,6 +56,20 @@ def test_zaliczka_bez_daty_otrzymania_odmawia_przed_numerem(spolka, capsys):
     assert _ile(spolka, "faktura_sprzedazy") == 0
 
 
+def test_zaliczka_z_kwota_zero_odmawia_bez_sladu_stosu(spolka, capsys):
+    """Nowa zaliczka z kwotą 0,00 to odmowa `BŁĄD:` przed numerem: zero niesie tylko korekta KOR_ZAL. Przed
+    poprawką `DaneFaktury` rzucał ValueError dopiero przy budowie treści, czyli jako ślad stosu."""
+    kod = main([
+        "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+        "--kwota-zaplaty", "0", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+    ])
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD:" in wyjscie
+    assert "musi być dodatnia" in wyjscie
+    assert _ile(spolka, "faktura_sprzedazy") == 0
+
+
 def test_zaliczka_offline_z_awaria_przekazuje_przypadek_do_uslugi(spolka, monkeypatch):
     """`--tryb offline --awaria komunikat` nie może zostać zwykłym offline24: przy komunikacie o awarii
     faktury nie przesyła się do KSeF (art. 106nha pkt 2). Test sprawdza przekazanie przypadek do usługi:
