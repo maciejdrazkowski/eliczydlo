@@ -31,6 +31,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import obliczenia, rejestr_regul
 
@@ -454,6 +455,9 @@ def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal
         dochod += obliczenia.dochod(
             Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16) - Decimal(natura)
         )
+    # Zmiany kosztu z korekt błędu rachunkowego do zamkniętych miesięcy roku (migracja 0473) zmniejszają dochód
+    # narastająco, tak jak koszty wpisów.
+    dochod -= kpir_model.suma_poprawy_kosztu(conn, f"{rok}-01", miesiac)
     # Ta sama funkcja co w zaliczce JDG: narastająco, za miesiąc ze spisem albo od miesiąca remanentu końcowego roku.
     # Dochod spolki idzie do wspólników przez udziały raz, a zeznanie i składka czytają ten sam wynik.
     return dochod + kpir_remanent_miesieczny.roznica_narastajaco(conn, miesiac)

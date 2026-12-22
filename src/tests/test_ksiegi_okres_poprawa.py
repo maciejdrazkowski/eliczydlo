@@ -382,6 +382,26 @@ def test_cli_zaklada_okres_z_podstawa_zamkniecia_i_zdejmuje_ja_przy_poprawie(tmp
         conn.close()
 
 
+def test_cli_popraw_okres_ze_zla_data_to_blad_bez_sladu_stosu(tmp_path: Path, capsys):
+    """`--do 2027-06-31` nie jest datą: komenda wypisuje BŁĄD i kończy się kodem 1. Zły zapis daty nie może
+    dojść do `date.fromisoformat` w środku wywołania usługi, bo `main` łapie tylko błędy programu."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    kod = main([
+        "--config", str(wynik.plik_config), "ksiegi", "okres", "popraw", "1",
+        "--nazwa", "2027", "--od", "2027-01-01", "--do", "2027-06-31",
+    ])
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("BŁĄD: ") and "--do" in wyjscie
+
+
 def test_cli_odrzuca_podstawe_spoza_listy(tmp_path: Path):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",

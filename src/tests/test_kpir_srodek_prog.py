@@ -131,7 +131,9 @@ def _ksieguj(
     podstawa_czesciowego: str | None = None,
     srodek: bool = False,
     miesiac: str = "2026-08",
+    rodzaj_samochodu: str | None = None,
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
+    # Przy pojazd_86a bez `rodzaj_samochodu` program odmawia, gdy koszt wchodzi do KPiR (wartość do progu <= 10 000 zł).
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
@@ -143,6 +145,7 @@ def _ksieguj(
         proporcja=proporcja,
         podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek,
+        samochod=None if rodzaj_samochodu is None else uslugi_kpir.samochod_zakupu_z_pol(rodzaj_samochodu, None),
     )
 
 
@@ -238,6 +241,9 @@ def test_prog_liczy_sie_od_wartosci_poczatkowej_z_vat_nieodliczonym(
         proporcja=proporcja,
         podstawa_czesciowego="pojazd_86a" if odliczenie == "czesciowe" else None,
         srodek=True,
+        # Test bada wartość do progu, nie limit: przy pojazd_86a rodzaj podany wprost (`bez_limitu`). Powyżej progu
+        # ten rodzaj nie zmienia kosztu (koszt zero), poniżej nie zmienia kwoty, bo limit `bez_limitu` jej nie ogranicza.
+        rodzaj_samochodu="bez_limitu",
     )
     assert _kolumny(conn, f)["13"] == Decimal(kol13)
 

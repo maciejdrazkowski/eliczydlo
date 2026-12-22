@@ -355,13 +355,16 @@ def suma_kosztow_rok(conn: sqlite3.Connection, rok: int) -> Decimal:
         "WHERE k.rok = ?",
         (rok,),
     ).fetchall()
-    return sum(
+    koszty = sum(
         (
             kolumny.koszty_do_dochodu(Decimal(r[0]), Decimal(r[1]), Decimal(r[2]), Decimal(r[3]))
             for r in rows
         ),
         Decimal("0"),
     )
+    # Zmiany kosztu z korekt błędu rachunkowego w zamkniętych miesiącach roku (migracja 0473) wchodzą do roku,
+    # w którym leżą miesiące kosztu pierwotnego, nie roku otrzymania korekty.
+    return koszty + kpir_model.suma_poprawy_kosztu(conn, f"{rok:04d}-01", f"{rok:04d}-12")
 
 
 def dochod_roczny(conn: sqlite3.Connection, rok: int) -> Decimal:
@@ -567,6 +570,21 @@ def _wynagrodzenia_natura_do_pieczeci(conn: sqlite3.Connection, rok: int) -> lis
     return [[r[0], _norm_kwota(r[1])] for r in rows]
 
 
+def _poprawy_kosztu_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
+    """Zmiany kosztu z korekt błędu rachunkowego do miesięcy `rok` (migracja 0473), których wpis korekty też
+    leży w `rok`. Pieczęć opisuje księgę w chwili zamknięcia, więc korekta wpisana później (w roku korekty)
+    nie zmienia skrótu zamkniętego roku. Jej wpływ na koszt roku pierwotnego pokazuje `suma_kosztow_rok`.
+    Sekcja pojawia się tylko wtedy, gdy są wpisy (patrz `tresc_ksiegi_do_hashowania`), więc pieczęcie lat bez takich
+    korekt zostają bez zmian."""
+    rows = conn.execute(
+        "SELECT p.miesiac_pierwotny, p.kwota FROM poprawa_kosztu_zakupu AS p "
+        "JOIN kpir_wpis AS k ON k.id = p.kpir_wpis_id "
+        "WHERE p.miesiac_pierwotny LIKE ? AND k.rok = ? ORDER BY p.id",
+        (f"{rok:04d}-%", rok),
+    ).fetchall()
+    return [[r[0], _norm_kwota(r[1])] for r in rows]
+
+
 def tresc_ksiegi_do_hashowania(conn: sqlite3.Connection, rok: int) -> str:
     """Kanoniczna, deterministyczna serializacja treści księgi za `rok`,
     wejście do `hash_tresci_roku`. Listy (nie słowniki) w STAŁEJ
@@ -585,6 +603,9 @@ def tresc_ksiegi_do_hashowania(conn: sqlite3.Connection, rok: int) -> str:
     natura = _wynagrodzenia_natura_do_pieczeci(conn, rok)
     if natura:
         dane["wynagrodzenia_natura"] = natura
+    poprawy = _poprawy_kosztu_do_pieczeci(conn, rok)
+    if poprawy:
+        dane["poprawy_kosztu"] = poprawy
     return json.dumps(dane, ensure_ascii=True, separators=(",", ":"))
 
 
