@@ -28,7 +28,7 @@ Przykładowy `config.toml` w korzeniu repozytorium zawiera dane fikcyjne. Plik w
 
 ## Testy
 
-Pełny zestaw biegnie w GitHub Actions (`.github/workflows/tests.yml`): przy pushu na `main` i po ręcznym uruchomieniu na gałęzi. Lokalnie uruchamiaj testy celowane, bo pełny bieg trwa długo i jest jednowątkowy celowo (testy okna przy równoległości przekraczają limity oczekiwania na sygnały):
+Pełny zestaw biegnie w GitHub Actions (`.github/workflows/tests.yml`): przy pushu na `main`, gdy zmieni się plik z listy `paths` tego workflow (kod, testy, `config.toml`, README, AGENTS, CHANGELOG i inne), oraz po ręcznym uruchomieniu (`workflow_dispatch`) na wybranej gałęzi. Zmiana samego `CONTRIBUTING.md` go nie uruchamia. Lokalnie uruchamiaj testy celowane, bo pełny bieg trwa długo i jest jednowątkowy celowo (testy okna przy równoległości przekraczają limity oczekiwania na sygnały):
 
 ```bash
 cd src
