@@ -1123,3 +1123,49 @@ def test_faktura_w_zlotych_ponad_limit_o_grosz_odmawia(cfg, conn):
     assert blad.value.kod == "sme.limit_przekroczony"
 
 
+def test_drugie_wywolanie_po_wysylce_nie_liczy_faktury_dwa_razy(cfg, conn):
+    """Faktura 25 000 euro jest już wysłana, więc jej wiersz stoi w bazie. Obrót przed nią: 60 000 euro (FV/2026/1).
+    Ręcznie: 60 000,00 + 25 000,00 = 85 000,00 euro, pod limitem 100 000,00. Przed poprawką wiersz własny dodawał
+    się drugi raz: 60 000 + 25 000 + 25 000 = 110 000 euro i faktura dostawała odmowę po wysyłce."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="60000.00", kraj="DE", waluta="EUR")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-06-02", netto="25000.00", kraj="DE", waluta="EUR")
+
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/2", dzien=date(2026, 6, 2), netto="25000.00", waluta="EUR"), "FV/2026/2"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+
+def test_obrot_80k_i_faktura_25k_odmawia_przed_numerem(cfg, conn):
+    """Obrót 80 000 euro (FV/2026/1) i nowa faktura 25 000 euro: 80 000,00 + 25 000,00 = 105 000,00 euro, ponad
+    limit 100 000,00. Odmowa przed numerem, bez wiersza własnego w bazie (przed wysyłką)."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="80000.00", kraj="DE", waluta="EUR")
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/2", dzien=date(2026, 6, 2), netto="25000.00", waluta="EUR"), "FV/2026/2"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+
+def test_trzecia_faktura_liczy_dwie_poprzednie_raz(cfg, conn):
+    """Obrót przed FV/2026/3: 60 000 + 25 000 = 85 000 euro (obie wysłane, każda liczy się raz).
+    15 000,00 euro daje 100 000,00, czyli równo z limitem, więc przechodzi. 15 000,01 daje 100 000,01: odmowa."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="60000.00", kraj="DE", waluta="EUR")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-06-02", netto="25000.00", kraj="DE", waluta="EUR")
+
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/3", dzien=date(2026, 7, 1), netto="15000.00", waluta="EUR"), "FV/2026/3"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/3", dzien=date(2026, 7, 1), netto="15000.01", waluta="EUR"), "FV/2026/3"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+

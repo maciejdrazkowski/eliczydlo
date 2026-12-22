@@ -841,6 +841,11 @@ def _suma(sprzedaz: Iterable[SprzedazUE]) -> Decimal:
     return sum((s.eur for s in sprzedaz), _ZERO).quantize(_GROSZ, ROUND_HALF_UP)
 
 
+def _to_ta_faktura(sprzedaz: SprzedazUE, numer: str) -> bool:
+    """Wiersz faktury o tym numerze (raport kasy ma `faktura_id` `None`, więc nigdy nie jest pomijany)."""
+    return sprzedaz.faktura_id is not None and sprzedaz.numer == numer
+
+
 def _rok(conn: sqlite3.Connection, rok: int) -> tuple[SprzedazUE, ...]:
     return _sprzedaz_w_przedziale(conn, date(rok, 1, 1), date(rok, 12, 31))[0]
 
@@ -1055,7 +1060,11 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
         )
     netto = podsumuj_pozycje(dane.pozycje, dzien, nabywca_podatnik=dane.nabywca.czy_podatnik).netto
     wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto)
-    przed = _suma(s for s in _rok(conn, dzien.year) if s.dzien <= dzien)
+    # Po wysyłce do KSeF wiersz tej faktury już jest w bazie, więc drugie wywołanie (budowa danych po
+    # wystawieniu) nie może go dodać do obrotu przed nią. Liczy się tylko to, co było przed nią.
+    przed = _suma(
+        s for s in _rok(conn, dzien.year) if s.dzien <= dzien and not _to_ta_faktura(s, numer)
+    )
     if przed + wartosc > limit:
         raise FakturyError(
             f"Ta sprzedaż ({formatuj_kwote(wartosc)} euro) przekroczy limit obrotu UE "
