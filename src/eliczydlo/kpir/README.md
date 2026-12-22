@@ -293,8 +293,10 @@ składek za siebie spółka nie płaci.
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
 pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
-niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
-a do kosztu w 100% wchodzi także VAT nieodliczony z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
+niezwiązanych z działalnością) program liczy, gdy przy księgowaniu zakupu wybrano
+`--samochod uzywanie_mieszane` (także w oknie i na stronie). Limit obejmuje wtedy netto razem
+z VAT nieodliczonym. Bez wybranego ograniczenia do kosztu wchodzi w całości także VAT nieodliczony
+z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
 
 ## Samochód osobowy (KŚT 741)
 
@@ -316,8 +318,8 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
 - `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
-Do kosztu w 100% wchodzi też VAT nieodliczony z art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to
-połowa VAT).
+Bez wybranego ograniczenia do kosztu wchodzi w całości także VAT nieodliczony z art. 86a, jeśli odliczenie jest
+częściowe (przy proporcji 100 % to połowa VAT). Przy wybranym ograniczeniu ten VAT podlega mu razem z netto.
 
 ## Wykaz stawek i metody amortyzacji
 
