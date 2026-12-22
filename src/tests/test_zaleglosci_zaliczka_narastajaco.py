@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36l_roczny, pit37
+from eliczydlo.podatki import deklaracja, pit36l_roczny, pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -414,6 +414,37 @@ def test_kwartalna_zaliczka_z_zawieszonym_marcem_zostaje_w_calosci(tmp_path, con
     ]
 
 
+def test_ekrany_i_wydruk_zawieszonego_miesiaca_powstaja_bez_kodu_tytulu(tmp_path, conn):
+    # Miesiąc zawieszony w całości nie ma tytułu do składek z działalności (art. 36a ust. 2 u.s.u.s.), więc kodu tytułu nie ma.
+    # Marzec jest miesiącem płatności zaliczki kwartalnej: podatek narastająco 10 000 × 19 % = 1 900 zł, składki marca 0 zł.
+    _przygotuj_rok(conn, koszt_lutego=None, zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-03-01", "2027-03-31", "wniosek testowy"),
+    )
+    cfg = _cfg(tmp_path)
+
+    zaliczka = uslugi_podatki.dane_zaliczki(cfg, conn, "2027-03")
+    assert zaliczka.wynik.zaliczka_biezaca == Decimal("1900")
+    assert zaliczka.kod_tytulu_ubezpieczenia_dra == "—"
+    assert "zawieszona" in zaliczka.skladki_spoleczne_wyjasnienie
+
+    karta = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2027-03", dzisiaj=date(2027, 4, 21))
+    assert karta.kod_tytulu_ubezpieczenia_dra == "—"
+    assert "zawieszona" in karta.wyjasnienie_skladek_spolecznych
+
+    wydruk = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2027-01",
+        miesiac_docelowy="2027-03",
+        nip_firmy=NIP,
+        od_dzialalnosci=date(2027, 1, 1),
+        koniec_dzialalnosci=None,
+    )
+    assert "| **Zaliczka do zapłaty za 2027-03** | **1900 zł** |" in wydruk
+    assert "nie składasz za siebie DRA" in wydruk
+
+
 def test_zaliczki_zaplacone_a_podatek_z_zeznania_wyzszy_daja_doplate(tmp_path, conn):
     # Art. 45 ust. 4 pkt 1 ustawy o PIT. Dochód stycznia 100 000 zł: zaliczka 19 000 zł, termin 22.02.2027, zapłacona
     # w terminie (10.02.2027). Zeznanie złożone 02.05.2028 (30.04 to niedziela, 1.05 święto) z podatkiem 25 000 zł.
@@ -546,11 +577,12 @@ def test_uklad_zaliczkowy_i_uklad_doplaty_nie_zdejmuja_tej_samej_kwoty_dwa_razy(
     ]
 
 
-def test_wplata_zaliczki_po_zeznaniu_pokrywa_odsetki_i_zdejmuje_ich_pozycje(tmp_path, conn):
-    # Art. 53a § 1 OP. Zaliczki jak w teście odsetek do złożenia zeznania: 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027,
-    # zeznanie złożone 10.04.2028, podatek 19 000 zł. Odsetki do 10.04.2028 to 777 zł (jak w tym teście). Wpłata zaliczki
-    # 777 zł z 11.04.2028 jest po dniu złożenia, więc najpierw pokrywa odsetki: pozycja odsetek znika, a należność z zeznania
-    # zostaje 19 000 − 777 + 777 = 19 000 zł. Bez tej reguły należność spadłaby do 18 223 zł, a odsetki zostałyby 777 zł.
+def test_wplata_zaliczki_po_zeznaniu_dzieli_sie_na_odsetki_i_zaleglosc(tmp_path, conn):
+    # Zaliczki jak w teście odsetek do złożenia zeznania: 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027, zeznanie złożone
+    # 10.04.2028, podatek 19 000 zł. Niezapłacona zaliczka to zaległość 19 000 zł, odsetki do 10.04.2028 to 777 zł (art. 53a § 1 OP).
+    # Wpłata 777 zł z 11.04.2028 nie pokrywa zaległości z odsetkami (19 777 zł), więc dzieli się proporcjonalnie (art. 55 § 2 OP):
+    # na odsetki 777 × 777 / 19 777 = 30,53 zł, na zaległość 777 − 30,53 = 746,47 zł. Odsetek zostaje 777 − 30,53 = 746,47 zł.
+    # Należność z zeznania zmniejsza tylko część zaliczona na zaległość: 19 000 − 746,47 = 18 253,53 zł.
     # Dzisiaj 03.05.2028: termin zeznania 02.05.2028 minął, więc należność jest już pozycją.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
@@ -565,9 +597,11 @@ def test_wplata_zaliczki_po_zeznaniu_pokrywa_odsetki_i_zdejmuje_ich_pozycje(tmp_
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 5, 3))
 
-    assert [p for p in wynik.pozycje if p.czego_brak == "odsetki"] == []
+    assert [(p.okres, p.odsetki, p.odsetki_zaplacone) for p in wynik.pozycje if p.czego_brak == "odsetki"] == [
+        ("2027-01", Decimal("746.47"), Decimal("30.53"))
+    ]
     assert [(p.okres, p.brakuje) for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == [
-        ("2027-12", Decimal("19000"))
+        ("2027-12", Decimal("18253.53"))
     ]
 
 
@@ -619,12 +653,13 @@ def test_remanent_koncowy_zmniejsza_dochod_roku_do_zera_bez_doplaty(tmp_path, co
     # remanent początkowy 10 000 zł, końcowy 0 zł: dochód roku 10 000 − 10 000 = 0 zł, podatek 0 zł. Zeznanie złożone
     # 28.04.2028 bez pliku, więc podatek liczy `pit36l_roczny`. Należność z zeznania to max(0 − wpłaty, 0) = 0, dopłaty nie ma.
     # Ostatnia asercja pilnuje, żeby wyliczenie za 2027 nie wpadło w „nie sprawdzono” (wtedy brak dopłaty byłby pusty).
+    # Scena bez VAT: u podatnika czynnego grudzień stałby w „nie sprawdzono” z braku nadwyżki z poprzedniej deklaracji.
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2027, 1, 1),
         obowiazuje_do=None,
         forma_opodatkowania="liniowy",
-        status_vat="czynny",
+        status_vat="niezarejestrowany",
         czestotliwosc_jpk="miesieczna",
         zaliczki_sposob=None,
         wczesniejsza_dzialalnosc=None,
@@ -766,12 +801,22 @@ def _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch) -> None:
     )
 
 
-def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(conn, monkeypatch):
+def _cfg_spolki(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa Sp. z o.o.", "nip": NIP, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+        },
+    )
+
+
+def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(tmp_path, conn, monkeypatch):
     # Społka, dziś 25.07.2026. Termin zaliczki to 20. dzień następnego miesiąca (art. 25 ust. 1a ustawy o CIT):
     # 20.02, 20.03, 20.04, 20.05, 20.06 (sobota, więc 22.06) i 20.07. Każda transza 10 000 zł ma swój termin.
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
 
-    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, date(2026, 7, 25))
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 7, 25))
 
     (pozycja,) = pozycje
     assert (pozycja.okres, pozycja.brakuje) == ("2026-01", Decimal("60000"))
@@ -785,19 +830,20 @@ def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(conn, monkeypa
     )
 
 
-def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca_terminu(conn, monkeypatch):
+def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca_terminu(tmp_path, conn, monkeypatch):
     # Te same zaliczki co wyżej, bez wpłat, dziś 10.05.2027. Bez złożenia CIT-8 za 2026 odsetki liczą się do końca
     # jego terminu: 31.03.2027 (środa). Po odnotowaniu CIT-8 15.04.2027 odsetki liczą się do 15.04.2027, a zaległość
     # zostaje w całości, 60 000 zł, bo wpłaty CIT za rok jej nie pokrywają (art. 53a OP).
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
     dzisiaj = date(2027, 5, 10)
+    cfg = _cfg_spolki(tmp_path)
 
-    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, dzisiaj)
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
     (bez_zlozenia,) = pozycje
     assert bez_zlozenia.odsetki_do == date(2027, 3, 31)
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-04-15", okres="2026")
-    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, dzisiaj)
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
     (po_zlozeniu,) = pozycje
     assert po_zlozeniu.odsetki_do == date(2027, 4, 15)
     assert po_zlozeniu.brakuje == Decimal("60000")
@@ -892,7 +938,11 @@ def test_wyliczenie_bez_pliku_zeznania_mowi_ze_liczy_sie_bez_ulg_i_malzonka(tmp_
     # Uwaga 2. Liniowy, dochód 100 000 zł, zeznanie złożone bez pliku w rejestrze. Wyliczenie programu: 100 000 × 19 % =
     # 19 000 zł. Zaliczka 19 000 zł niezapłacona, więc dopłata z wyliczenia to 19 000 zł. Zdanie mówi, że to wyliczenie
     # bez ulg i małżonka, a nie kwota z zeznania. Bez ulg i małżonka w programie wyliczenie nie odmawia.
+    # Wyliczenie roczne wymaga zamkniętych miesięcy i remanentu końcowego (0 zł, jak początkowy).
     _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2027-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2027, data_spisu=date(2027, 12, 31), wartosc=Decimal("0"))
     _zeznanie_bez_pliku(conn)
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))

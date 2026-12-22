@@ -12,6 +12,8 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Miesiąc zawieszony w całości nie przerywa już wyliczenia zaliczki PIT: zaliczka kwartalna za kwartał z zawieszonym ostatnim miesiącem zostaje w zaległościach, a ekran zaliczki, karta składki zdrowotnej i wydruk za zawieszony miesiąc powstają z „—” w miejscu kodu tytułu. Wcześniej program kończył na pustym kodzie tytułu, a zaległości za cały rok trafiały do „nie sprawdzono”.
+- Należność z zeznania złożonego bez pliku liczy się także wtedy, gdy nie ma danych zeznania PIT-36 (adresu), a przy podatku liniowym także przy zbiegu z etatem bez wpisanego PIT-11. Wcześniej program odmawiał i pokazywał same zaliczki z zastrzeżeniem, że podatku z zeznania nie zna.
 - Faktura zaliczkowa z pozycją z załącznika nr 15 jest wystawiana, a znacznik podzielonej płatności (P_18A) liczy się od kwoty zaliczki (próg 15 000 zł). Wcześniej program jej odmawiał.
 - Bank: przelew, którego opis wskazuje fakturę zakupu zapłaconą gotówką albo kartą, trafia do przejrzenia z tą fakturą i powodem, że nie ma już czego zapłacić. Wcześniej był na liście bez wyjaśnienia. Program nie przypisuje go sam.
 - Dekret i bilans otwarcia z kwotą 0,00 zł: program odmawia i wskazuje konto. Wcześniej polecenie kończyło się surowym błędem bazy.
