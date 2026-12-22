@@ -25,6 +25,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaległości: zawieszenie za miesiąc nie zdejmuje z listy DRA płatnika z osobami zgłoszonymi ani zaliczki za kwartał, w którym inny miesiąc nie był zawieszony.
 - Zaległości: zaliczka ryczałtu za kwartał z wpłatami kwartalnymi jest na liście po terminie, także za kwartał zakończenia działalności. Po końcu działalności lista nie żąda DRA właściciela za miesiąc, w którym nie ma składek.
 - Zaległości: zdanie o zaległej zaliczce PIT pisze „minął”, nie „minał”.
+- Status osoby (prawo do emerytury lub renty, stopień niepełnosprawności): kod tytułu w DRA, RCA i ZUA bierze status z miesiąca, którego dotyczy dokument, a nie z karty osoby. Zmiana statusu wymaga daty „obowiązuje od” (CLI `place osoba status --od`, okno i strona). Brak daty to odmowa z komunikatem, bez daty domyślnej.
 - Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
 - IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).
 - KPiR: komunikat o braku źródła proporcji zakupu wskazuje funkcję `uzupelnij_podstawe_czesciowego` i komendę `korekty-vat zrodlo uzupelnij --faktura-zakup ID --podstawa ŹRÓDŁO` z numerem tej faktury.

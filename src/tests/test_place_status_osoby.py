@@ -11,11 +11,14 @@ wyłącza emerytów ani rencistów z ubezpieczeń, więc status idzie tylko do k
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.test_zus_kedu_platnika import (
@@ -26,6 +29,7 @@ from tests.test_zus_kedu_platnika import (
     _cfg,
     _godziny_zlecenia,
     _lista,
+    _lista_z_pozycjami,
     _pole,
     _profil_liniowy,
     _stopa,
@@ -204,3 +208,91 @@ def test_osoba_bez_umowy_odmawia(tmp_path, conn, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="Nie ma takiej osoby") as blad:
         _ustaw(cfg, conn, kontekst, pesel="85122000017")
     assert blad.value.kod == "place.osoba"
+
+
+def test_status_od_czerwca_2027_idzie_do_rca_od_tego_miesiaca(tmp_path, conn, kontekst):
+    # Anna z umową 011000 i statusem 0 0. Lista za marzec 2027 (wypłata 10.04.2027) zatwierdzona przed zmianą.
+    # Emerytura ze stopniem 3 obowiązuje od 1.06.2027, więc marzec zostaje przy 011000, a czerwiec (wypłata 10.07.2027)
+    # dostaje 011013: piąty znak 1 (emerytura), szósty 3 (znaczny). Okres DRA to miesiąc wypłaty, kody są w RCA.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2027-03", wyplata="2027-04-10", numer="03/2027",
+        pozycje=((umowa_id, "6000.00"),),
+    )
+    _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3", od_dnia_tekst="2027-06-01")
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2027-06", wyplata="2027-07-10", numer="06/2027",
+        pozycje=((umowa_id, "6000.00"),),
+    )
+
+    marzec = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-04", dzis=date(2027, 4, 10))
+    anna_marzec = _blok_rca(etree.fromstring(marzec.xml), PESEL_PRACOWNIK)
+    assert _pole(anna_marzec, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(anna_marzec, "k:B/k:p1/k:p2") == "0"
+    assert _pole(anna_marzec, "k:B/k:p1/k:p3") == "0"
+
+    czerwiec = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-07", dzis=date(2027, 7, 10))
+    anna_czerwiec = _blok_rca(etree.fromstring(czerwiec.xml), PESEL_PRACOWNIK)
+    assert _pole(anna_czerwiec, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(anna_czerwiec, "k:B/k:p1/k:p2") == "1"
+    assert _pole(anna_czerwiec, "k:B/k:p1/k:p3") == "3"
+
+
+def test_osoba_bez_wpisow_historii_ma_status_z_karty(tmp_path, conn, kontekst):
+    # Osoba bez żadnego wiersza historii ma status z karty, jak przed migracją 0302: karta 1 i 2 daje 011012.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    conn.execute("DELETE FROM ubezpieczony_status_historia")
+    conn.execute(
+        "UPDATE ubezpieczony SET prawo_emerytury_renty = '1', stopien_niepelnosprawnosci = '2' WHERE pesel = ?",
+        (PESEL_PRACOWNIK,),
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    anna = _blok_rca(etree.fromstring(wynik.xml), PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p1/k:p2") == "1"
+    assert _pole(anna, "k:B/k:p1/k:p3") == "2"
+
+
+def test_wpisy_historii_pozniejsze_niz_miesiac_odmawiaja(tmp_path, conn, kontekst):
+    # Jedyny wpis od 1.06.2027: status za grudzień 2026 nie jest znany. Program nie zgaduje go z późniejszego wpisu.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    uid = place_kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]
+    conn.execute("DELETE FROM ubezpieczony_status_historia WHERE ubezpieczony_id = ?", (uid,))
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="3", od_dnia=date(2027, 6, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest znany") as blad:
+        place_kartoteka.kod_tytulu_dla_osoby(conn, uid, "011000", "2026-12")
+    assert blad.value.kod == "place.status"
+
+
+def test_zmiana_statusu_bez_daty_odmawia_bez_zapisu(tmp_path, conn, kontekst):
+    # Brak daty od to odmowa z komunikatem, nie data domyślna: karta, historia i dziennik zostają bez zmian.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+
+    with pytest.raises(NieprawidloweDaneError, match="Podaj datę") as blad:
+        _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3", od_dnia_tekst="   ")
+    assert blad.value.kod == "place.status"
+    karta = conn.execute(
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE pesel = ?",
+        (PESEL_PRACOWNIK,),
+    ).fetchone()
+    assert tuple(karta) == ("0", "0")
+    uid = place_kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM ubezpieczony_status_historia WHERE ubezpieczony_id = ?", (uid,)
+    ).fetchone() == (1,)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'status_osoby_zapisany'"
+    ).fetchone() == (0,)

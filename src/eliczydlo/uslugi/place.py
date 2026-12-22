@@ -1290,6 +1290,12 @@ def zapisz_status_osoby(
         raise NieprawidloweDaneError(
             "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
         )
+    if not od_dnia_tekst.strip():
+        raise NieprawidloweDaneError(
+            "Podaj datę, od której status obowiązuje (RRRR-MM-DD, pierwszy dzień miesiąca). "
+            "Program nie wpisuje daty domyślnej.",
+            kod="place.status",
+        )
     od_dnia = _data(od_dnia_tekst, "Status obowiązuje od")
     if od_dnia.day != 1:
         raise NieprawidloweDaneError(
