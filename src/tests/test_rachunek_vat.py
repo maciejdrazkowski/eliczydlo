@@ -196,6 +196,31 @@ def _obnizenie(conn, cfg, kontekst, **zmiany) -> int:
     return ur.dodaj_obnizenie(cfg, conn, kontekst=kontekst, **parametry)
 
 
+def test_obnizenie_z_zobowiazania_innego_niz_p51_deklaracji_odmawia(conn, cfg, kontekst):
+    # Deklaracja za 01.2027 ma P_51 = 10 000 zł. Z = 100 000 zł dałoby S = 100000 x 5,75 % x 20 / 360 = 319,44 zł,
+    # czyli 319 zł (zapłata 05.02.2027, termin 25.02.2027, n = 20). Program odmawia i nic nie zapisuje. Gdy P_51 to 0,
+    # każde Z jest odmową, bo w deklaracji nie ma czego obniżyć.
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-01', 'jpk.xml', '0', '0', '0', '10000', '0', '0')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="P_51"):
+        _obnizenie(conn, cfg, kontekst, zobowiazanie="100000", data_zaplaty="2027-02-05")
+    assert ur.obnizenia(conn) == ()
+
+    _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
+    assert [o.obnizenie for o in ur.obnizenia(conn)] == [Decimal("16")]
+
+    conn.execute("DELETE FROM obnizenie_zobowiazania_vat")
+    conn.execute("UPDATE jpk_v7m_deklaracja SET p_51_do_zaplaty = '0' WHERE okres = '2027-01'")
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError, match="P_51"):
+        _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
+
+
 def test_zaplata_z_rachunku_vat_10_dni_przed_terminem_liczy_obnizenie(conn, cfg, kontekst):
     _obnizenie(conn, cfg, kontekst)
     [wpis] = ur.obnizenia(conn)
@@ -547,6 +572,26 @@ def test_udzial_na_bazie_granica_95_procent(conn_czynny, cfg):
     assert niespelniony.naliczony == Decimal("1000")
     assert niespelniony.procent == Decimal("94.90")
     assert niespelniony.spelniony is False
+
+
+def test_ujemna_korekta_w_p48_nie_daje_orzeczenia_o_progu(conn_czynny, cfg, monkeypatch):
+    # Faktury okresu: VAT 1000 zł, z tego 500 zł zapłacone w MPP, 500 zł zwykłym przelewem. Korekta K_46 o -500 zł
+    # zmniejsza P_48 do 500 zł. Licznik 500 przez P_48 500 dałby 100 %, a udział z faktur okresu to 50 %: program
+    # nie orzeka i nie podaje procentu. Dane okresu są fikcyjne, bo korekty K_46 mają własny generator.
+    class _DaneOkresu:
+        p_48_podatek_naliczony = Decimal("500")
+        k_46 = Decimal("-500")
+        vat_naliczony_zaplacony_mpp = Decimal("500")
+        vat_naliczony_zaplacony_mpp_najwyzej = Decimal("500")
+        faktury_mpp_nierozstrzygniete = ()
+
+    monkeypatch.setattr(jpk_dane, "zbierz", lambda *_args, **_kwargs: _DaneOkresu())
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+
+    assert udzial is not None
+    assert udzial.spelniony is None
+    assert udzial.procent is None
+    assert "nie orzeka" in ur.opis_udzialu_108c(udzial)
 
 
 def test_zaplata_bez_znacznika_daje_nie_da_sie_orzec_tylko_gdy_moze_zmienic_wynik(conn_czynny, cfg):
