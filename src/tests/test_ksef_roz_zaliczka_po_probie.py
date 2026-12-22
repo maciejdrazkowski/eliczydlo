@@ -14,6 +14,7 @@ import pytest
 
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import kontekst_testowy
@@ -32,7 +33,7 @@ from tests.test_uslugi_faktury_kpir_odmowy import (  # noqa: F401  (fixtury pyte
 )
 
 
-def _roz_dane(numer: str) -> object:
+def _roz_dane(numer: str) -> DaneFaktury:
     """Faktura rozliczeniowa na pełne netto zamówienia (1000,00 zł), rozliczająca zaliczkę 615,00 zł brutto."""
     return _dane(numer, "1000.00")
 
