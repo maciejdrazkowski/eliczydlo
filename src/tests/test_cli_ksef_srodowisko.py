@@ -178,6 +178,22 @@ def test_pull_srodowisko_test_zgodne_z_domyslnym_nie_wymaga_flagi(repo, capsys, 
     assert "OSTRZEŻENIE" not in capsys.readouterr().out
     assert _wiersz_dziennika(repo) is None
 
+def test_pull_wypisuje_bledy_identyfikatorow_zbiorczych(repo, capsys, monkeypatch):
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych ma być widoczny w wydruku CLI,
+    a nie znikać po cichu, skoro pobranie samo się wykonało."""
+
+    def _atrapa(cfg, conn, *, kontekst, srodowisko, od_daty):
+        wynik = WynikPull(srodowisko=srodowisko, okno_od=datetime.now(), okno_do=datetime.now())
+        wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie: HTTP 403"]
+        return wynik
+
+    monkeypatch.setattr(uslugi_ksef, "pull_i_zapisz", _atrapa)
+
+    kod = _uruchom(repo, "ksef", "pull")
+
+    assert kod == 0
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in capsys.readouterr().out
+
 def test_dosylka_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     def _atrapa(*args, **kwargs):
         raise AssertionError(

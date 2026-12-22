@@ -90,7 +90,9 @@ def zapisz_pozyczke_wspolnika(
             "Kwota pożyczki musi być dodatnia i podana w złotych z groszami.",
             kod="pozyczka_wspolnika.kwota",
         )
-    rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(kierunek)
+    rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(
+        kierunek, wartosc_grosze=int(kwota * 100), na_dzien=data
+    )
     komunikat = _komunikat(rozstrzygniecie, data)
     kwota_g = int(kwota * 100)
 

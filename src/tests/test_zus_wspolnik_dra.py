@@ -33,6 +33,8 @@ def _wspolnik_od_wrzesnia(conn, tytul: str | None) -> None:
     podatki_wspolnik.zapisz_okres(
         conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek=tytul
     )
+    # Bez odpowiedzi o dobrowolną chorobową składki wspólnika odmawiają; te testy badają składki bez chorobowej.
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
     conn.commit()
 
 
@@ -130,6 +132,31 @@ def test_pozycja_zus_platnosci_rowna_ix02_bez_zdrowotnej_jdg(tmp_path, przecietn
     assert pozycja.kwota == wynik.do_zaplaty - wynik.skladka
     # W składzie pozycji jest zdrowotna wspólnika 810,00 zł, a resztę dają składki z tytułu 05 43 00 i FP/FS.
     assert pozycja.kwota > Decimal("810.00")
+
+
+def test_wspolnik_bez_odpowiedzi_o_chorobowa_odmawia_a_zgloszona_liczy_2_45(tmp_path, przecietne_2026):
+    """C065#10: wspólnik bez odpowiedzi o dobrowolną chorobową odmawia składek, bo program nie zgaduje.
+    Po „tak” podstawa 5 652,00 zł (60% prognozy 9 420,00 zł), chorobowa 2,45% = 138,474 → 138,47 zł.
+    Po „nie” chorobowa 0,00 zł."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as bez_odpowiedzi:
+        podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    assert bez_odpowiedzi.value.kod == podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA
+
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+    tak = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
+    conn.commit()
+    nie = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert (tak.podstawa, tak.chorobowe) == (Decimal("5652.00"), Decimal("138.47"))
+    assert nie.chorobowe == Decimal("0.00")
 
 
 def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):

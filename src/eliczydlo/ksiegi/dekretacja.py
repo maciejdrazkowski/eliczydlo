@@ -88,6 +88,8 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest
     # rozdrabnianie nazw: konto kosztowe faktury zakupu wskazuje
@@ -484,6 +486,18 @@ def ma_stornowany_dekret(conn: sqlite3.Connection, dokument_id: int) -> bool:
             (dokument_id,),
         ).fetchone()
         is not None
+    )
+
+
+def faktura_zakupu_ma_dekret(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura zakupu ma czynny dekret. Dekretacja nie zmienia `status_ksiegowania`, który
+    należy do KPiR, więc w spółce sam status niczego nie mówi. Czyta ją stąd pominięcie faktury; widok
+    listy faktur (`ksef.widok.faktury_zakupu_roku`) liczy ten sam warunek zapytaniem na całą listę."""
+    return any(
+        dekret_dokumentu(conn, int(w[0])) is not None
+        for w in conn.execute(
+            "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
+        ).fetchall()
     )
 
 

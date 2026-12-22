@@ -836,6 +836,31 @@ def test_kotwica_dla_zobowiazan_ma_znak_ujemny(conn: sqlite3.Connection):
     assert wynik.suma_rozrachunkow == Decimal("-500.00")
 
 
+def test_kotwica_na_dzien_nie_odejmuje_zaplaty_z_pozniejszego_miesiaca(
+    conn: sqlite3.Connection,
+):
+    """Faktura z 15.01 na 1230 zł, zapłacona 05.02. Na 31.01 saldo konta to 1230 zł
+    i tyle samo jest otwarte — zgodne. Bez filtra daty rozliczenia z lutego zdejmowały
+    kwotę także na 31.01 i kotwica widziała różnicę 1230 zł, której nie ma."""
+    rid = rozr.otworz_rozrachunek(
+        conn, zapis_id=_sprzedaz(conn, data=date(2027, 1, 15)), termin=_TERMIN
+    )
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="1230.00", data=date(2027, 2, 5)),
+    )
+
+    wynik = rozr.zgodnosc_z_ksiega(
+        conn, na_dzien=date(2027, 1, 31), konto_syntetyczne="200"
+    )
+    wynik.sprawdz()
+    assert wynik.saldo_ksiegi == Decimal("1230.00")
+    assert wynik.suma_rozrachunkow == Decimal("1230.00")
+    # Po dacie zapłaty rozrachunek jest zamknięty — rozliczenie dalej istnieje.
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
+
+
 # =====================================================================
 # 6. Powiązanie z pozycją wyciągu — bez zmian w `bank/**`
 # =====================================================================

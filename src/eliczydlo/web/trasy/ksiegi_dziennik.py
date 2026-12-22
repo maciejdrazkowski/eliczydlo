@@ -102,6 +102,7 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -116,6 +117,8 @@ def zaksieguj(
     typ_dowodu: str = Form(""),
     uzasadnienie_dowodu: str = Form(""),
     wykaz_dowodow: str = Form(""),
+    numer_dowodu: str = Form(""),
+    data_dowodu_tekst: str = Form(""),
     konto: list[str] = Form([]),
     strona: list[str] = Form([]),
     kwota: list[str] = Form([]),
@@ -141,6 +144,8 @@ def zaksieguj(
             typ_dowodu=typ_dowodu,
             uzasadnienie_dowodu=uzasadnienie_dowodu,
             wykaz_dowodow=wykaz_dowodow,
+            numer_dowodu=numer_dowodu,
+            data_dowodu_tekst=data_dowodu_tekst,
         )
         return f"Dekret {dekret_id} zaksięgowany."
 
@@ -153,6 +158,7 @@ def zaksieguj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -191,6 +197,7 @@ def storno(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -225,6 +232,7 @@ def bilans_otwarcia(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -254,6 +262,7 @@ def stawka(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 

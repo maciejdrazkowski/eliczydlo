@@ -157,6 +157,30 @@ def test_faktura_w_euro_kurs_kosztu_i_kurs_vat_z_dnia_obowiazku(cfg, conn):
     assert _rzad(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == [("4200.00", "966.00")]
 
 
+def test_dostawa_niezaplacona_ma_obowiazek_w_dniu_dostawy(cfg, conn, walidator):
+    """Dostawa 5.10.2026, faktura jeszcze niezapłacona (brak daty zapłaty). Obowiązek powstaje w dniu dostawy
+    (art. 19a ust. 1), więc VAT 10 000 × 23 % = 2 300 zł idzie do JPK za październik. Data zapłaty w bazie pusta."""
+    wynik = _dodaj(cfg, conn, data_zaplaty="")
+
+    assert wynik.okres_vat == "2026-10"
+    assert wynik.podatek_import_pln == Decimal("2300.00")
+    assert _rzad(conn, "SELECT data_zaplaty FROM faktura_zakupu") == [(None,)]
+    assert _rzad(conn, "SELECT k_31, k_32 FROM rejestr_vat_dostawa_art17") == [("10000.00", "2300.00")]
+    assert walidator.waliduj(_jpk(conn, cfg, "2026-10").xml_bytes).ok is True
+
+
+def test_import_uslug_bez_zaplaty_to_odmowa_bez_zapisu(cfg, conn):
+    """Import usług nadal wymaga daty zapłaty: dzień obowiązku z niej zależy. Pusta data ma komunikat
+    o tym, dlaczego jest potrzebna, a nie „Nie jest datą”."""
+    with pytest.raises(NieprawidloweDaneError, match="Podaj datę zapłaty"):
+        zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+            cfg, conn, kontekst=_kontekst(), numer_faktury="US-1", nazwa_dostawcy="Vendor Inc",
+            kraj_dostawcy="US", nr_vat_dostawcy="US123456789", data_wystawienia="2026-10-05",
+            data_wykonania="2026-10-05", data_zaplaty="", waluta="PLN", kwota_netto="1000,00",
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
 def test_zaplata_przed_dostawa_przesuwa_okres_vat(cfg, conn):
     """Zapłata 30.09 przed dostawą 5.10: obowiązek powstaje z zapłatą (art. 19a ust. 8), więc
     VAT trafia do JPK za wrzesień, a nie za październik."""
