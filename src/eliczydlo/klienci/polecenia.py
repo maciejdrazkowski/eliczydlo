@@ -1954,7 +1954,7 @@ class PodsumowanieFaktury:
     #: na liście pracodawców. To samo sprawdzenie robi wystawienie.
     ostrzezenie_9a: str | None
     #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
-    vat_panstwa: Decimal = Decimal("0.00")
+    vat_panstwa: Decimal
 
 
 def podsumuj_fakture_z_formularza(
