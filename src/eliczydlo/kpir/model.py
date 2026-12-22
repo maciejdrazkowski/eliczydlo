@@ -1059,12 +1059,17 @@ def zaksieguj_korekte_kosztu_vat(
 
 
 def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zdarzenia: date) -> int:
-    """Storno wpisu KPiR zakupu, który został wycofany (np. dostawa z art. 17). Wpis z kwotami kosztów
-    i przychodu ze znakiem minus idzie w miesiącu `data_zdarzenia`, a pierwotny wpis zostaje w księdze,
-    więc suma kosztów po obu wynosi zero. Kwoty i numer dowodu biorą się z pierwotnego wpisu, nie z
-    ponownego liczenia faktury. Zwraca id wpisu storna.
+    """Storno kosztu wycofanego zakupu (np. dostawa z art. 17). Wpis idzie w miesiącu `data_zdarzenia`,
+    a pierwotny wpis zostaje w księdze. Wpis storna ma `zrodlo_typ = 'dowod_wewnetrzny'` i wskazuje fakturę
+    zakupu w `storno_faktury_zakupu_id`, więc nie wygląda na księgowanie zakupu.
 
-    Odmowy: `KpirError` (brak wpisu zakupu, zamknięty miesiąc, brak remanentu)."""
+    Kwota storna to koszt pierwotnego wpisu. Zmniejsza koszty miesiąca `data_zdarzenia` najwyżej do ich
+    wysokości; nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Przykład: zakup
+    10 000 zł w marcu i storno w maju bez kosztów w maju daje kol. 10 = 10 000 zł. Kol. 4 i 5 biorą się
+    z pierwotnego wpisu. Zwraca id wpisu storna.
+
+    Odmowy: `KpirError` (brak wpisu zakupu, zamknięty miesiąc, brak remanentu, koszt w kilku kolumnach,
+    drugie storno tej samej faktury)."""
     miesiac = data_zdarzenia.strftime("%Y-%m")
     with transakcja(conn):
         _ustaw_row_factory(conn)
@@ -1080,14 +1085,37 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
         zero = Decimal("0")
-        kol = {
-            k: _fmt(zero - _dec(pierwotny[k]))
-            for k in (
-                "kol9_wartosc_sprzedanych_towarow", "kol10_pozostale_przychody", "kol11_razem_przychod",
-                "kol12_zakup_towarow", "kol13_koszty_uboczne_zakupu", "kol14_wynagrodzenia",
-                "kol15_pozostale_wydatki", "kol16_razem_wydatki",
+        # Koszt zakupu leży w jednej kolumnie kosztu, tak jak zapisał go `zaksieguj_fakture_zakupu`.
+        kolumny_kosztu = (
+            "kol12_zakup_towarow", "kol13_koszty_uboczne_zakupu", "kol14_wynagrodzenia", "kol15_pozostale_wydatki",
+        )
+        niezerowe = [k for k in kolumny_kosztu if _dec(pierwotny[k]) != zero]
+        if len(niezerowe) > 1:
+            raise KpirError(
+                f"Wpis zakupu id={pierwotny['id']} ma koszt w kilku kolumnach KPiR, a storno rozdziela kwotę "
+                "tylko w jednej. Program tego nie zgaduje.",
+                kod="kpir.storno_wiele_kolumn",
             )
-        }
+        juz_stornowany = conn.execute(
+            "SELECT id FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if juz_stornowany is not None:
+            raise KpirError(
+                f"Koszt faktury zakupu id={faktura_zakupu_id} jest już stornowany w KPiR (wpis id={juz_stornowany[0]}).",
+                kod="kpir.storno_juz_zaksiegowane",
+            )
+        koszt = sum((_dec(pierwotny[k]) for k in kolumny_kosztu), zero)
+        # Art. 22 ust. 7c i 7d: storno zmniejsza koszty miesiąca najwyżej do ich wysokości, nadwyżka to przychód.
+        koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+        redukcja = min(koszt, koszty_miesiaca)
+        przychod = koszt - redukcja
+        kol12 = zero - redukcja if "kol12_zakup_towarow" in niezerowe else zero
+        kol13 = zero - redukcja if "kol13_koszty_uboczne_zakupu" in niezerowe else zero
+        kol14 = zero - redukcja if "kol14_wynagrodzenia" in niezerowe else zero
+        kol15 = zero - redukcja if "kol15_pozostale_wydatki" in niezerowe else zero
+        kol16 = kol14 + kol15
+        kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+        kolumny.waliduj_razem_przychod(zero, przychod, przychod)
         lp = _nastepny_lp(conn, rok)
         cur = conn.execute(
             """
@@ -1097,8 +1125,8 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
                 kol11_razem_przychod, kol12_zakup_towarow,
                 kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
                 kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
-                zrodlo_typ, zrodlo_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny', NULL)
+                zrodlo_typ, zrodlo_id, storno_faktury_zakupu_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny', NULL, ?)
             """,
             (
                 rok,
@@ -1108,15 +1136,16 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
                 pierwotny["kol4_nr_dowodu"],
                 pierwotny["kol5_id_podatkowy_kraj"],
                 f"Storno wpisu {pierwotny['id']}: dostawa wycofana",
-                kol["kol9_wartosc_sprzedanych_towarow"],
-                kol["kol10_pozostale_przychody"],
-                kol["kol11_razem_przychod"],
-                kol["kol12_zakup_towarow"],
-                kol["kol13_koszty_uboczne_zakupu"],
-                kol["kol14_wynagrodzenia"],
-                kol["kol15_pozostale_wydatki"],
-                kol["kol16_razem_wydatki"],
                 _fmt(zero),
+                _fmt(przychod),
+                _fmt(przychod),
+                _fmt(kol12),
+                _fmt(kol13),
+                _fmt(kol14),
+                _fmt(kol15),
+                _fmt(kol16),
+                _fmt(zero),
+                faktura_zakupu_id,
             ),
         )
         wpis_id = db.wymagany_lastrowid(cur)
@@ -1125,7 +1154,12 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
             operacja="storno_zakupu_kpir",
             encja="kpir_wpis",
             encja_id=wpis_id,
-            dane_po={"storno_wpisu_id": pierwotny["id"], "faktura_zakupu_id": faktura_zakupu_id, **kol},
+            dane_po={
+                "storno_wpisu_id": pierwotny["id"],
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "redukcja_kosztu": _fmt(redukcja),
+                "przychod_z_storna": _fmt(przychod),
+            },
         )
     return wpis_id
 

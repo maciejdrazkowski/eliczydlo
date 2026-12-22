@@ -418,11 +418,13 @@ def test_wycofanie_dostawy_znakuje_wiersze_i_stornuje_koszt_w_kpir(cfg, conn):
     znacznik = [("błędna kwota netto", "2026-11-03")]
     assert _rzad(conn, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_dostawa_art17") == znacznik
     assert _rzad(conn, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_zakup") == znacznik
-    # Pierwotny wpis koszt 10000,00 zostaje w KPiR, storno -10000,00 idzie w miesiącu wycofania:
-    # suma kosztu po obu wpisach to zero.
-    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, zrodlo_typ FROM kpir_wpis ORDER BY id") == [
-        ("10000.00", "faktura_zakupu"),
-        ("-10000.00", "dowod_wewnetrzny"),
+    # Pierwotny wpis koszt 10000,00 zostaje w KPiR. Storno w listopadzie, bez kosztów tego miesiąca,
+    # nie zmniejsza kosztu poniżej zera: cała kwota 10000,00 idzie do przychodu w kol. 10 (art. 22 ust. 7d).
+    assert _rzad(
+        conn, "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki, zrodlo_typ FROM kpir_wpis ORDER BY id"
+    ) == [
+        ("0", "10000.00", "faktura_zakupu"),
+        ("10000.00", "0", "dowod_wewnetrzny"),
     ]
     assert _rzad(conn, "SELECT miesiac FROM kpir_wpis ORDER BY id") == [("2026-10",), ("2026-11",)]
 
@@ -612,3 +614,78 @@ def test_cli_dostawa_art17_anuluj_stornuje_i_drukuje_komunikat(cfg, tmp_path, ca
         assert _rzad(baza, "SELECT count(*) FROM kpir_wpis") == [(2,)]
     finally:
         baza.close()
+
+
+_ADRES_DOSTAWCY_RHEIN = "Musterstrasse 1, 50667 Koeln"
+
+
+def test_jpk_pkpir_po_wycofaniu_przechodzi_xsd_a_storno_bierze_kontrahenta_z_faktury(tmp_path, conn):
+    """Dostawa z Niemiec 10 000,00 zł netto w październiku, wycofana 3.11. Storno nie wskazywało faktury zakupu,
+    więc JPK_PKPiR za rok odmawiał (`jpk.brak_adresu_kontrahenta`). Teraz storno bierze K_5B z faktury. Ręcznie:
+    koszt 10 000,00 zł w październiku; w listopadzie nie ma kosztów, więc cała kwota storna idzie do kol. 10
+    = 10 000,00 zł. Adres pojawia się dwa razy: w wierszu zakupu i w wierszu storna."""
+    from eliczydlo.jpk import pkpir
+    from eliczydlo.kpir import zamkniecie_roku
+    from tests.test_jpk_pkpir import _XSD_SCIEZKA as xsd_pkpir
+    from tests.test_jpk_pkpir import _ZNACZNIK as znacznik
+    from tests.test_jpk_pkpir import _zapisz_config_pkpir
+
+    cfg_pkpir = core_config.wczytaj(sciezka_config=_zapisz_config_pkpir(tmp_path))
+    wynik = _dodaj(cfg_pkpir, conn)
+    zakupy_zagraniczne.uzupelnij_adres_dostawcy(
+        conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres=_ADRES_DOSTAWCY_RHEIN
+    )
+    _wycofaj(cfg_pkpir, conn, wynik.faktura_zakupu_id)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+
+    xml = pkpir.generuj(conn, cfg_pkpir, 2026, data_wytworzenia=znacznik).xml_bytes
+
+    assert WalidatorXSD(xsd_pkpir).waliduj(xml).ok
+    assert b"<K_8>10000.00</K_8>" in xml
+    assert xml.count(_ADRES_DOSTAWCY_RHEIN.encode()) == 2
+
+
+def test_storno_dzieli_kwote_do_kosztow_miesiaca_a_nadwyzke_daje_do_przychodu(cfg, conn):
+    """Zakup 10 000,00 zł w październiku. W listopadzie są koszty 4 000,00 zł (wpis dowodu wewnętrznego).
+    Storno 10 000,00 zł w listopadzie zmniejsza koszty listopada do ich wysokości (4 000,00 zł), a nadwyżka
+    6 000,00 zł idzie do kol. 10 (art. 22 ust. 7c i 7d). Ręcznie: 10 000 - 4 000 = 6 000."""
+    wynik = _dodaj(cfg, conn)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol9_wartosc_sprzedanych_towarow, "
+        "kol10_pozostale_przychody, kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
+        "kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ) "
+        "VALUES (2026, 99, '2026-11', '2026-11-02', 'Koszt listopadowy', '0', '0', '0', '0', '0', '0', "
+        "'4000.00', '4000.00', '0', 'dowod_wewnetrzny')"
+    )
+    conn.commit()
+
+    storno_id = kpir_model.zaksieguj_storno_zakupu(
+        conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 3)
+    )
+
+    assert _rzad(
+        conn,
+        f"SELECT kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, kol11_razem_przychod, "
+        f"kol15_pozostale_wydatki, kol16_razem_wydatki, storno_faktury_zakupu_id FROM kpir_wpis WHERE id = {storno_id}",
+    ) == [("0", "6000.00", "6000.00", "-4000.00", "-4000.00", wynik.faktura_zakupu_id)]
+
+
+def test_drugie_storno_tej_samej_faktury_to_odmowa_bez_wiersza(cfg, conn):
+    from eliczydlo.bledy import KpirError
+
+    wynik = _dodaj(cfg, conn)
+    kpir_model.zaksieguj_storno_zakupu(
+        conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 3)
+    )
+
+    with pytest.raises(KpirError, match="już stornowany") as blad:
+        kpir_model.zaksieguj_storno_zakupu(
+            conn, faktura_zakupu_id=wynik.faktura_zakupu_id, data_zdarzenia=date(2026, 11, 4)
+        )
+    assert blad.value.kod == "kpir.storno_juz_zaksiegowane"
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL") == [(1,)]
+
+
+

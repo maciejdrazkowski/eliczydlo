@@ -36,4 +36,12 @@ ALTER TABLE faktura_zakupu ADD COLUMN anulowano_data TEXT
 ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN stawka_krajowa TEXT
     CHECK (stawka_krajowa IS NULL OR stawka_krajowa IN ('23', '8', '5'));
 
+-- Storno kosztu wycofanego zakupu (`kpir.model.zaksieguj_storno_zakupu`) wskazuje fakturę zakupu tą kolumną, a nie
+-- przez `zrodlo_typ`: wpis zakupu ma `zrodlo_typ = 'faktura_zakupu'`, a storno zostaje `dowod_wewnetrzny`. Dzięki temu
+-- odczyty księgowania zakupu po `zrodlo_typ` nie biorą storna za zakup. JPK_PKPiR bierze z tej faktury kontrahenta.
+-- Jedno storno na fakturę: indeks częściowy, bo wiersze bez storna mają NULL.
+ALTER TABLE kpir_wpis ADD COLUMN storno_faktury_zakupu_id INTEGER REFERENCES faktura_zakupu (id);
+CREATE UNIQUE INDEX uq_kpir_storno_faktury_zakupu ON kpir_wpis (storno_faktury_zakupu_id)
+    WHERE storno_faktury_zakupu_id IS NOT NULL;
+
 COMMIT;
