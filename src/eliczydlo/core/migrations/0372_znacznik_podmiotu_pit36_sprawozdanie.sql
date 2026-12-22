@@ -11,6 +11,31 @@
 
 BEGIN;
 
+-- Strażnik `trg_zly_dlug_cit_niezmienny_update` (0196, odtworzony w 0310) odrzuca każdy UPDATE,
+-- a niżej ten sam wiersz dostaje znacznik podmiotu, także przy uzupełnianiu starych wierszy.
+-- Wyjątek jest wąski, jak w 0211: wolno zmienić wyłącznie pusty `entity_id` na podmiot, a każda
+-- inna kolumna musi zostać bez zmian (porównanie przez IS), więc kwota i powiązania wpisu dalej
+-- są nietykalne. Treść komunikatu bez zmian.
+DROP TRIGGER IF EXISTS trg_zly_dlug_cit_niezmienny_update;
+
+CREATE TRIGGER trg_zly_dlug_cit_niezmienny_update
+BEFORE UPDATE ON zly_dlug_cit
+WHEN NOT (
+    OLD.entity_id = ''
+    AND NEW.entity_id <> ''
+    AND NEW.id IS OLD.id
+    AND NEW.rozrachunek_id IS OLD.rozrachunek_id
+    AND NEW.etap IS OLD.etap
+    AND NEW.roznica_id IS OLD.roznica_id
+    AND NEW.data_ujecia IS OLD.data_ujecia
+    AND NEW.rozliczenie_id IS OLD.rozliczenie_id
+    AND NEW.podstawa_grosze IS OLD.podstawa_grosze
+    AND NEW.granica_rozliczenia_id IS OLD.granica_rozliczenia_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Wpis ulgi na złe długi jest częścią dowodu podatkowego i nie zmienia się po zapisie.');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_dekret_pomocniczy_faktury_entity_id
 AFTER INSERT ON dekret_pomocniczy_faktury
 WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
