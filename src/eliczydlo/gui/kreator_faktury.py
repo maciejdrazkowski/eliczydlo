@@ -1083,6 +1083,7 @@ class KreatorFakturyDialog(QDialog):
             "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._checkbox_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._checkbox_okresowa.isChecked(),
+            "potwierdzenie_wywozu": self._checkbox_potwierdzenie_wywozu.isChecked(),
             "waluta": self._pole_waluta.text().strip(),
             "nabywca_kod_kraju": self._pole_kraj_nabywcy.text().strip(),
             "nabywca_rodzaj_id": self._combo_rodzaj_id.currentText(),

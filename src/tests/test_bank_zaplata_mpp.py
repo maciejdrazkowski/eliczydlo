@@ -96,8 +96,8 @@ def _zakup(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
-        ) VALUES (?, ?, ?, 'Dostawca Sp. z o.o.', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', ?)
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, ?, ?, 'Dostawca Sp. z o.o.', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', ?, 'ok')
         """,
         (f"KSEF-{numer}", numer, _NIP, data, data, data, data, netto, vat, brutto, sciezka),
     )
@@ -482,8 +482,8 @@ def _zakup_w_euro(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, data_wykonania, netto, vat, brutto, waluta,
-            kurs_nbp, tabela_nbp, sciezka_xml
-        ) VALUES (?, ?, ?, 'Dostawca GmbH', '1122003017', ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?)
+            kurs_nbp, tabela_nbp, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, ?, ?, 'Dostawca GmbH', '1122003017', ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, 'ok')
         """,
         (
             f"KSEF-{numer}", numer, _NIP, "2026-12-15", "2026-12-15", "2026-12-15", "2026-12-15",

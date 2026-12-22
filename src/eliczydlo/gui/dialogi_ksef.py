@@ -205,6 +205,8 @@ class RaportPullDialog(QDialog):
 
         uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
         uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
+        uklad.addWidget(QLabel(f"Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}"))
+        uklad.addWidget(QLabel(f"Naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}"))
 
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikPull` od (usunięty stamtąd `print` w
@@ -223,7 +225,7 @@ class RaportPullDialog(QDialog):
             etykieta_zbiorcze.setWordWrap(True)
             uklad.addWidget(etykieta_zbiorcze)
 
-        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru:
+        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.skrot_niezgodny or wynik.naprawione:
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
             for nr in wynik.nowe:
@@ -232,6 +234,10 @@ class RaportPullDialog(QDialog):
                 lista.addItem(f"KWARANTANNA {nr}")
             for opis in wynik.konflikty_rejestru:
                 lista.addItem(f"KONFLIKT    {opis}")
+            for nr in wynik.naprawione:
+                lista.addItem(f"NAPRAWIONA  {nr}")
+            for opis in wynik.skrot_niezgodny:
+                lista.addItem(f"SKRÓT       {opis}")
             uklad.addWidget(lista)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
@@ -548,9 +554,11 @@ class PrzypadekOfflineDialog(QDialog):
         for kod, etykieta in _PRZYPADKI_OFFLINE_OKNO:
             self._combo.addItem(etykieta, kod)
         self._data = PoleDatyBezWartosciPoczatkowej(self)
+        self._poczatek = PoleDatyBezWartosciPoczatkowej(self)
         formularz = QFormLayout()
         formularz.addRow("Przypadek:", self._combo)
         formularz.addRow("Data zakończenia przyczyny:", self._data)
+        formularz.addRow("Początek niedostępności (tylko dla niedostępności KSeF):", self._poczatek)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(
@@ -566,6 +574,9 @@ class PrzypadekOfflineDialog(QDialog):
 
     def zakonczono(self) -> date | None:
         return self._data.wartosc()
+
+    def poczatek(self) -> date | None:
+        return self._poczatek.wartosc()
 
 
 class PotwierdzenieZmianySrodowiskaDialog(OknoPotwierdzenia):

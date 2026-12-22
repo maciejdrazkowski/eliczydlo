@@ -57,9 +57,9 @@ def _zakup(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Dostawca Sp. z o.o.', '1122003017', '2026-12-20', '2026-12-20',
-                  '2026-12-20', '2026-12-20', ?, ?, ?, 'PLN', 'x.xml')
+                  '2026-12-20', '2026-12-20', ?, ?, ?, 'PLN', 'x.xml', 'ok')
         """,
         (nr_ksef, numer, nip, netto, vat, brutto),
     )
