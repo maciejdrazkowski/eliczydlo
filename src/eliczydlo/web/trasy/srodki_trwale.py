@@ -32,6 +32,7 @@ from eliczydlo.kpir.srodki_trwale import (
     RODZAJE_SKLADNIKA,
     RODZAJE_STAWKI,
     SPOSOBY_NABYCIA,
+    opis_zapisu_zbycia,
 )
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
@@ -518,7 +519,7 @@ def zbadz_skladnik(
                 powod_innego=powod_innego or None,
             )
             return {
-                "tekst": f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
+                "tekst": f"{opis_zapisu_zbycia(wynik.zbycie)} "
                 f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
             }
 
@@ -601,15 +602,10 @@ def dodaj_wyposazenie(
                 cena_nabycia=cena.strip() or None,
                 uwagi=uwagi.strip() or None,
             )
-            return {"wynik": f"Zapisano wyposażenie nr {pozycja.id}: {pozycja.nazwa}."}
+            return {"tekst": f"Zapisano wyposażenie nr {pozycja.id}: {pozycja.nazwa}."}
 
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "wyposazenie_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-        opis = {
-            "rodzaj": "ok" if "wynik" in wynik else "blad",
-            "tytul": "Wyposażenie",
-            "tekst": str(wynik.get("wynik", wynik.get("blad", ""))),
-            "powtorka": "",
-        }
-        return _strona(request, kon, None, wynik=opis, status=200 if "wynik" in wynik else 400)
+        opis, _ = widok_wyniku(wynik, stan_operacji, "Wyposażenie")
+        return _strona(request, kon, None, wynik=opis, status=200 if "tekst" in wynik else 400)

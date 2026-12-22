@@ -528,3 +528,49 @@ def test_wyposazenie_bez_daty_przyjecia_to_odmowa_bez_pozycji(klient, konto, csr
     odp = klient.post("/srodki-trwale/wyposazenie", data=dane)
     assert odp.status_code == 400, odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(0,)]
+
+
+def test_zbycie_bez_wpisu_kpir_pokazuje_ostrzezenie_o_koszcie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Kradzież (przyczyna K) bez przychodu: kosztu nie ma, więc nie ma nowego wpisu KPiR. Wartość
+    # niezamortyzowana 6000,00 zł (bez zaksięgowanych odpisów) zostaje w ewidencji i nie idzie do księgi.
+    # Strona ma to powiedzieć, a nie pokazywać `id=None` jak przed poprawką.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="K",
+        dokument="Zgłoszenie kradzieży",
+        przychod="0,00",
+        wpis_kpir="",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert odp.status_code == 200, odp.text
+    assert "Zbycie zapisane bez nowego wpisu w KPiR" in odp.text
+    assert "id=None" not in odp.text
+    assert "UWAGA: Przyczyna zbycia to" in odp.text
+    assert "Wartość niezamortyzowana 6000.00 zł" in odp.text
+    assert "nie trafiła do księgi" in odp.text
+
+
+def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Drugie wysłanie tego samego tokenu (powrót w przeglądarce) nie zapisuje nic. Strona ma to
+    # powiedzieć, zamiast pokazać zwykły sukces dla innej pozycji.
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "p",
+        "nazwa": "Monitor 27 cali",
+        "data_nabycia": "2027-03-02",
+        "data_przyjecia": "2027-03-03",
+        "dowod": "FV/2027/11",
+        "cena": "899.00",
+        "uwagi": "",
+    }
+    assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
+    odp = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
+    assert odp.status_code == 200, odp.text
+    assert "To wynik wcześniejszego wysłania tego samego formularza" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(1,)]
