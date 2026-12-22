@@ -503,6 +503,8 @@ def test_korekta_pozycji_nowej_i_usunietej_niesie_tylko_jedna_strone(cfg_i_baza)
         conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_pierwotny.sha256, zlozono="2026-10-10"
     )
 
+    # Dowód wywozu wskazuje fakturę kluczem obcym bez ON DELETE (migracja 0168), więc idzie pierwszy.
+    conn.execute("DELETE FROM dowod_wdt_eksportu WHERE faktura_sprzedazy_id = ?", (usunieta,))
     conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (usunieta,))
     conn.execute("DELETE FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (usunieta,))
     conn.execute("DELETE FROM faktura_sprzedazy WHERE id = ?", (usunieta,))
