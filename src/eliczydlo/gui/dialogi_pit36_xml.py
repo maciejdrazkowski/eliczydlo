@@ -108,7 +108,7 @@ _WYBORY_ULGI: dict[str, tuple[tuple[str, str], ...]] = {
         ("kultu", "kultu"),
         ("krwiodawstwa", "krwiodawstwa"),
         ("ksztalcenia", "kształcenia"),
-        ("odbudowy", "odbudowy"),
+        ("odbudowy", "odbudowa Pałacu Saskiego, Pałacu Brühla i kamienic przy Królewskiej"),
         ("odrebna", "odrębna ustawa"),
     ),
 }
