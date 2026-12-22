@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -352,3 +352,74 @@ def test_odmowa_na_pytaniu_o_wysylke_po_zgodzie_na_9a_nie_zleca_wystawienia(
     assert len(pytania) == 1
     assert len(potwierdzenia) == 1
     assert zlecenia == []
+
+
+def test_wystawienie_zleca_srodowisko_z_paska_i_pokazuje_je_w_potwierdzeniu(
+    dialog, zlecenia, monkeypatch
+):
+    """Zlecenie niesie środowisko z paska (`StanAplikacji`), nie na sztywno. Sesja
+    z `srodowisko_tylko_w_sesji` omija QSettings, więc wynik nie zależy od maszyny."""
+    dialog._stan = StanAplikacji(
+        rok_domyslny=2026, srodowisko_domyslne="test", srodowisko_tylko_w_sesji=True
+    )
+    _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert zlecenia[0][3]["srodowisko"] == "test"
+    assert "w środowisku TEST" in potwierdzenia[0][1]
+
+
+def _plan_wsteczny() -> SimpleNamespace:
+    """Plan z datą wystawienia i sprzedaży wczorajszą, czyli inną niż dzisiejsza."""
+    wczoraj = (date.today() - timedelta(days=1)).isoformat()
+    return _plan(
+        pola={
+            "nabywca_nazwa": "Najemca Sp. z o.o.",
+            "data_wystawienia": wczoraj,
+            "data_sprzedazy": wczoraj,
+        }
+    )
+
+
+def test_plan_wsteczny_anulowana_data_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan_wsteczny()
+    monkeypatch.setattr(okno_planow.QInputDialog, "getText", lambda *a, **k: ("", False))
+
+    dialog._wystaw()
+
+    assert zlecenia == []
+    assert dialog._oczekujace_wystawienie is None
+
+
+def test_plan_wsteczny_zla_data_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan_wsteczny()
+    monkeypatch.setattr(okno_planow.QInputDialog, "getText", lambda *a, **k: ("2026-02-30", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]))
+
+    dialog._wystaw()
+
+    assert ostrzezenia == ["Zła data"]
+    assert zlecenia == []
+
+
+def test_plan_wsteczny_jawna_data_trafia_do_zlecenia(dialog, zlecenia, monkeypatch):
+    """Jawna data wystawienia wchodzi do zlecenia jako `data_wystawienia_nadpisana`,
+    a data sprzedaży zostaje pusta, bo pole sprzedaży jest puste."""
+    dialog._zaznaczony_plan = lambda: _plan_wsteczny()
+    nadpisana = date.today() - timedelta(days=2)
+    monkeypatch.setattr(
+        okno_planow.QInputDialog, "getText", lambda *a, **k: (nadpisana.isoformat(), True)
+    )
+    dialog._wystaw()
+    _pytania(monkeypatch, [])
+    _potwierdzenia_nieodwracalne(monkeypatch, [True])
+
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_przed_wystawieniem", "plany_faktur_wystaw"]
+    assert zlecenia[1][3]["data_wystawienia_nadpisana"] == nadpisana
+    assert zlecenia[1][3]["data_sprzedazy_nadpisana"] is None
