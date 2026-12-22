@@ -20,6 +20,7 @@ jest pełny (art. 113 ust. 9 nie dotyczy), żeby liczby poniżej były ręczne.
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -305,6 +306,13 @@ def test_ustalony_zakup_z_wczesniejszego_okresu_przechodzi_do_p48_miesiaca_utrat
     assert korekty_zakupu[0].dokument_zakupu == "WEW"
     assert korekty_zakupu[0].faktura_zakupu_id is None
     assert len(dane_okresu.zakup) == 3
+    # Udział MPP (art. 108c ust. 2): VAT Z0 zapłacony w MPP w całości liczy się jak zakup, z którego pochodzi
+    # (115 z 115), a nie znika razem z wierszem zakupu.
+    z_mpp = dataclasses.replace(
+        dane_okresu,
+        zaplacone_mpp=(jpk_dane.ZaplataMpp(faktura_zakupu_id=z0, vat_mpp=Decimal("115"), vat_faktury=Decimal("115")),),
+    )
+    assert z_mpp.vat_naliczony_zaplacony_mpp == Decimal("115")
     assert _pozycja_vat(cfg, conn, OKRES).kwota == Decimal("10695")
 
 

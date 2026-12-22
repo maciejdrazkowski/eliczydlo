@@ -178,6 +178,9 @@ class DaneOkresuJPK:
     zakupy_bez_znacznika_mpp: tuple[int, ...] = ()
     #: Zapłata podatku z rachunku VAT przed terminem za ten okres (art. 108d): pole P_67 deklaracji.
     obnizenie_108d: bool = False
+    #: VAT zakupów dopisanych do P_48 po decyzji (art. 91 ust. 7d) jako pary (id faktury zakupu, VAT). Wchodzą
+    #: zbiorczo w K_44/K_45, a udział MPP (art. 108c ust. 2) liczy je jak zakup, z którego pochodzą.
+    korekty_vat_zakupu: tuple[tuple[int, Decimal], ...] = ()
 
     # --- Ewidencja: sumy per K_xx (SprzedazCtrl/ZakupCtrl) ---
 
@@ -328,6 +331,9 @@ class DaneOkresuJPK:
                 if w.faktura_zakupu_id in zaplaty
             ),
             _ZERO,
+        ) + sum(
+            (zaplaty[fid].czesc_vat(vat) for fid, vat in self.korekty_vat_zakupu if fid in zaplaty),
+            _ZERO,
         )
 
     @property
@@ -338,19 +344,22 @@ class DaneOkresuJPK:
         zaplaty = {z.faktura_zakupu_id: z for z in self.zaplacone_mpp}
         bez = set(self.zakupy_bez_znacznika_mpp)
         suma = _ZERO
-        for w in self.zakup:
-            vat = w.kwoty.get("k_41", _ZERO) + w.kwoty.get("k_43", _ZERO)
-            if w.faktura_zakupu_id in bez:
+        pary = [
+            (w.faktura_zakupu_id, w.kwoty.get("k_41", _ZERO) + w.kwoty.get("k_43", _ZERO)) for w in self.zakup
+        ] + list(self.korekty_vat_zakupu)
+        for fid, vat in pary:
+            if fid in bez:
                 suma += vat
-            elif w.faktura_zakupu_id in zaplaty:
-                suma += zaplaty[w.faktura_zakupu_id].czesc_vat(vat)
+            elif fid in zaplaty:
+                suma += zaplaty[fid].czesc_vat(vat)
         return suma
 
     @property
     def faktury_mpp_nierozstrzygniete(self) -> tuple[int, ...]:
         """Faktury zakupu okresu z zapłatą bez oznaczenia MPP. Ich udziału nie da się orzec."""
         bez = set(self.zakupy_bez_znacznika_mpp)
-        return tuple(sorted({w.faktura_zakupu_id for w in self.zakup if w.faktura_zakupu_id in bez}))
+        ids = [w.faktura_zakupu_id for w in self.zakup] + [fid for fid, _ in self.korekty_vat_zakupu]
+        return tuple(sorted({fid for fid in ids if fid in bez}))
 
     @property
     def k_44(self) -> Decimal:
@@ -658,6 +667,11 @@ def znacznik_zakupu(*, nr_ksef: str | None, bfk: bool, dokument_zakupu: str | No
     return "BFK" if bfk else None
 
 
+def _vat_zakupu_ujety(w: sqlite3.Row) -> Decimal:
+    """VAT wiersza zakupu wchodzący do P_48: K_41 dla środków trwałych, K_43 dla pozostałych."""
+    return _kwoty_zakupu(w).get("k_41" if w["srodek_trwaly"] else "k_43", _ZERO)
+
+
 def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[WierszZakupu]:
     """Zbiorcza korekta podatku naliczonego (art. 91 ust. 7d) za zakupy dopisane do P_48 okresu `okres`.
 
@@ -666,11 +680,7 @@ def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[W
     kontrahenta; data to ostatni dzień okresu, w którym korekta wchodzi do deklaracji. Grupa bez VAT nie daje wiersza."""
     grupy: dict[str, list[Decimal]] = {"k_44": [], "k_45": []}
     for w in wiersze:
-        kwoty = _kwoty_zakupu(w)
-        if w["srodek_trwaly"]:
-            grupy["k_44"].append(kwoty.get("k_41", _ZERO))
-        else:
-            grupy["k_45"].append(kwoty.get("k_43", _ZERO))
+        grupy["k_44" if w["srodek_trwaly"] else "k_45"].append(_vat_zakupu_ujety(w))
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     koniec = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]).isoformat()
     return [
@@ -1125,6 +1135,7 @@ def zbierz(
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
+        korekty_vat_zakupu=tuple((int(w["faktura_zakupu_id"]), _vat_zakupu_ujety(w)) for w in wiersze_dopisane),
     )
 
 
