@@ -712,6 +712,8 @@ def test_znacznik_z_okna_zapisuje_wiersz(qtbot, watek_z_umowa, monkeypatch):
         podstawa="orzeczenie testowe",
     )
 
+    # Potwierdzenie zapisu jest modalne, więc test je tłumi.
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
     ekran._znacznik()
 
     def wiersze_znacznika() -> list[tuple[object, ...]]:
@@ -727,6 +729,99 @@ def test_znacznik_z_okna_zapisuje_wiersz(qtbot, watek_z_umowa, monkeypatch):
         lambda: wiersze_znacznika() == [("umiarkowany", "2026-01-01", None, "orzeczenie testowe")],
         timeout=5000,
     )
+
+
+def test_zfss_potwierdza_wybor(qtbot, watek_z_umowa, monkeypatch):
+    """Po zapisie ZFŚS okno mówi, jaki wybór poszł do bazy: tu „tak”, więc fundusz włączony."""
+    cfg, watek, _sciezka = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _okno, _tytul, tekst: komunikaty.append(tekst))
+
+    def wypelnij_i_zatwierdz(self):
+        self._wybor.setCurrentIndex(self._wybor.findData("tak"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZfssDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._zfss_dobrowolny()
+
+    qtbot.waitUntil(lambda: komunikaty == ["Fundusz na wniosek pracodawcy: włączony."], timeout=5000)
+
+
+def test_zapis_znacznika_pokazuje_numer(qtbot, watek_z_umowa, monkeypatch):
+    """Po zapisie znacznika okno podaje jego numer i pokazuje wiersz z tym numerem w tabeli „Znaczniki
+    niepełnosprawności”. Numer jest tym, którym zamyka się albo usuwa wpis, więc bez niego wpisu nie da się wskazać."""
+    cfg, watek, _sciezka = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _okno, _tytul, tekst: komunikaty.append(tekst))
+    _znacznik_w_oknie(
+        monkeypatch,
+        pesel=PESEL_PRACOWNIKA,
+        stopien="umiarkowany",
+        od="2026-01-01",
+        do="",
+        podstawa="orzeczenie testowe",
+    )
+
+    ekran._znacznik()
+
+    qtbot.waitUntil(lambda: komunikaty == ["Zapisano znacznik niepełnosprawności, numer 1."], timeout=5000)
+    qtbot.waitUntil(lambda: ekran._tabela_znacznikow.rowCount() == 1, timeout=5000)
+    wiersz = [ekran._tabela_znacznikow.item(0, k).text() for k in range(6)]
+    # Osoba z umowy testowej (Anna Testowa), bez końca: „Do” puste w formularzu daje „bez końca” w tabeli.
+    assert wiersz == ["1", "Anna Testowa", "umiarkowany", "2026-01-01", "bez końca", "orzeczenie testowe"]
+
+
+def test_zamkniecie_i_usuniecie_podaja_numer(qtbot, watek_z_umowa, monkeypatch):
+    """Zamknięcie znacznika z okna potwierdza jego numer i pokazuje nowy koniec w tabeli; usunięcie potwierdza
+    numer i czyści tabelę. Oba przez te same usługi co CLI."""
+    cfg, watek, _sciezka = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _okno, _tytul, tekst: komunikaty.append(tekst))
+    _znacznik_w_oknie(
+        monkeypatch,
+        pesel=PESEL_PRACOWNIKA,
+        stopien="umiarkowany",
+        od="2026-01-01",
+        do="",
+        podstawa="orzeczenie testowe",
+    )
+    ekran._znacznik()
+    qtbot.waitUntil(lambda: ekran._tabela_znacznikow.rowCount() == 1, timeout=5000)
+
+    def zamknij_w_oknie(self):
+        self._numer.setText("1")
+        self._do.setText("2026-09-30")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikZmianaDialog, "exec", zamknij_w_oknie)
+    ekran._zamknij_znacznik()
+    qtbot.waitUntil(
+        lambda: komunikaty[-1:] == ["Zamknięto znacznik nr 1. Nowy koniec jest w tabeli na ekranie."],
+        timeout=5000,
+    )
+    qtbot.waitUntil(lambda: ekran._tabela_znacznikow.item(0, 4).text() == "2026-09-30", timeout=5000)
+
+    def usun_w_oknie(self):
+        self._numer.setText("1")
+        self._powod.setText("orzeczenie wpisane dwa razy")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikZmianaDialog, "exec", usun_w_oknie)
+    ekran._usun_znacznik()
+    qtbot.waitUntil(
+        lambda: komunikaty[-1:] == ["Usunięto znacznik nr 1. Ślad z powodem jest w dzienniku."],
+        timeout=5000,
+    )
+    qtbot.waitUntil(lambda: ekran._tabela_znacznikow.rowCount() == 0, timeout=5000)
 
 
 def test_zestawienie_zfss_z_okna_pokazuje_odpis(qtbot, watek_z_umowa, monkeypatch):
@@ -1311,6 +1406,8 @@ def test_zfss_na_wniosek_z_okna_zapisuje_fundusz(qtbot, watek_z_umowa, monkeypat
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._ZfssDialog, "exec", wypelnij_i_zatwierdz)
+    # Potwierdzenie zapisu jest modalne, więc test je tłumi.
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
     ekran._zfss_dobrowolny()
 
     def fundusz() -> list[tuple[object, ...]]:
@@ -1365,6 +1462,8 @@ def test_zamknij_i_usun_znacznik_z_okna(qtbot, watek_z_umowa, monkeypatch):
         do="",
         podstawa="orzeczenie testowe",
     )
+    # Potwierdzenia zapisu są modalne, więc test je tłumi.
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
     ekran._znacznik()
 
     def zapytaj(zapytanie: str) -> list[tuple[object, ...]]:
