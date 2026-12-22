@@ -1126,3 +1126,73 @@ def test_cofnieta_para_nie_wraca_przy_dopasuj_wszystkie(conn):
     assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == (
         faktura_id
     )
+
+
+def _przypisz_pozycje_bez_ksiag(conn, pozycja_id: int, faktura_id: int) -> None:
+    """Przypisanie w stanie wyciągu, bez zapisu w księgach: test sprawdza tylko odmowę i cofnięcie w banku."""
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    conn.commit()
+
+
+def _dodaj_roznice_kursowa(conn, pozycja_id: int, faktura_id: int) -> None:
+    """Wiersz różnicy kursowej tej zapłaty w walucie obcej. Bez wpisu KPiR (kpir_wpis_id NULL), bo cofnięcie nie
+    potrzebuje storna, gdy różnica wyszła zero albo nie była księgowana."""
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_sprzedazy_id, data_platnosci, kwota_waluty, "
+        "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, '2026-09-05', '600.00', '2520.00', '2550.00', '4.2500', NULL)",
+        (pozycja_id, faktura_id),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize("odwrotnie", [False, True])
+def test_dwie_raty_w_zlotych_cofaja_sie_w_dowolnej_kolejnosci(conn, odwrotnie):
+    """Uwaga 1 recenzji W53. Faktura 1230,00 zł, dwie raty w złotych: 500,00 zł i 730,00 zł. Każda rata jest zwykłą
+    zapłatą bez różnicy kursowej, więc cofa się ją w dowolnej kolejności. Przed poprawką cofnięcie pierwszej pozycji
+    (mniejszy id) i drugiej odmawiało przy każdej innej zapłacie tej faktury."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="rata 1 za FV/2026/1")
+    druga = _dodaj_pozycje(conn, kwota=Decimal("730.00"), opis="rata 2 za FV/2026/1")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="sprzedaz")
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="sprzedaz")
+
+    kolejka = (druga, pierwsza) if odwrotnie else (pierwsza, druga)
+    for pozycja_id in kolejka:
+        dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL"
+    ).fetchone()[0] == 0
+
+
+def test_zaplata_walutowa_z_roznica_odmawia_do_cofniecia_pozniejszej(conn):
+    """Uwaga 1 recenzji W53. Faktura walutowa 1230,00 EUR: pierwsza zapłata ma różnicę kursową (wiersz
+    roznica_kursowa), druga, późniejsza, nie. Cofnięcie pierwszej odmawia, dopóki druga jest przypisana, bo różnica
+    liczy się od wcześniejszej zapłaty. Po cofnięciu drugiej pierwsza się cofa, a wiersz różnicy znika."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("23", "1000.00", "230.00"),), waluta="EUR"
+    )
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("600.00"), opis="eur rata 1", data_waluty="2026-09-05")
+    druga = _dodaj_pozycje(conn, kwota=Decimal("630.00"), opis="eur rata 2", data_waluty="2026-09-10")
+    _przypisz_pozycje_bez_ksiag(conn, pierwsza, faktura_id)
+    _dodaj_roznice_kursowa(conn, pierwsza, faktura_id)
+    _przypisz_pozycje_bez_ksiag(conn, druga, faktura_id)
+
+    with pytest.raises(BankError) as blad:
+        dop.cofnij_przypisanie(conn, pierwsza)
+
+    assert blad.value.kod == "bank.cofniecie_inna_zaplata"
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pierwsza,)).fetchone()[0] == (
+        faktura_id
+    )
+    assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pierwsza,)).fetchone()[0] == 1
+
+    dop.cofnij_przypisanie(conn, druga)
+    dop.cofnij_przypisanie(conn, pierwsza)
+
+    assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL").fetchone()[0] == 0

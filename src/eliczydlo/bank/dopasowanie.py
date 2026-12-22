@@ -1271,8 +1271,9 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
     wraca na `niepewne`, żeby automat nie przypiął tej samej pary z powrotem bez decyzji człowieka.
 
     Odmawia przed jakimkolwiek zapisem, gdy przypisanie jest już w księgach: pozycja ma rozliczenie rozrachunku
-    (`bank.cofniecie_rozliczone`, z poleceniem `ksiegi rozrachunki cofnij`), a jej faktura ma inną płatność
-    (`bank.cofniecie_inna_zaplata`). Cofnięcie zdejmuje tylko przypisanie w wyciągu, nie zapis w księgach."""
+    (`bank.cofniecie_rozliczone`, z poleceniem `ksiegi rozrachunki cofnij`), a jej faktura ma późniejszą płatność
+    przy pozycji z różnicą kursową (`bank.cofniecie_inna_zaplata`). Cofnięcie zdejmuje tylko przypisanie w wyciągu,
+    nie zapis w księgach."""
     conn.row_factory = sqlite3.Row
     with transakcja(conn):
         pozycja = conn.execute(
@@ -1290,14 +1291,25 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
             )
         if pozycja["faktura_sprzedazy_id"] is not None or pozycja["faktura_zakupu_id"] is not None:
             kolumna = "faktura_sprzedazy_id" if pozycja["faktura_sprzedazy_id"] is not None else "faktura_zakupu_id"
-            inna = conn.execute(
-                f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
-                (pozycja[kolumna], pozycja_id),
-            ).fetchone()
+            # Różnica kursowa tej pozycji liczy się od wcześniejszej zapłaty, więc późniejsza zapłata tej samej faktury
+            # musi zniknąć pierwsza. Bez różnicy (raty w złotych) kolejność cofania jest dowolna.
+            ma_roznice = conn.execute("SELECT 1 FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+            inna = None
+            if ma_roznice is not None:
+                inna = conn.execute(
+                    f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id > ? LIMIT 1",
+                    (pozycja[kolumna], pozycja_id),
+                ).fetchone()
+            if inna is None and ma_roznice is not None and kolumna == "faktura_sprzedazy_id":
+                inna = conn.execute(
+                    "SELECT pozycja_id AS id FROM wyciag_pozycja_przypisanie "
+                    "WHERE faktura_sprzedazy_id = ? AND pozycja_id > ? LIMIT 1",
+                    (pozycja[kolumna], pozycja_id),
+                ).fetchone()
             if inna is not None:
                 raise BankError(
-                    f"Ta faktura jest też przypisana do pozycji wyciągu id={inna['id']}. Najpierw cofnij późniejszą "
-                    "zapłatę; różnica kursowa liczy się od wcześniejszej zapłaty, więc tej pozycji nie cofa się pod nią.",
+                    f"Ta faktura ma późniejszą zapłatę w pozycji wyciągu id={inna['id']}. Różnica kursowa tej pozycji "
+                    "liczy się od wcześniejszej zapłaty, więc najpierw cofnij późniejszą, a potem tę pozycję.",
                     kod="bank.cofniecie_inna_zaplata",
                 )
         rozliczenie = conn.execute(
