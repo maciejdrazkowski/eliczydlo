@@ -599,6 +599,7 @@ def wylicz_narastajaco(
     *,
     rok: int | None = None,
     od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
     działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
@@ -638,6 +639,10 @@ def wylicz_narastajaco(
     nie wymagają profilu. Bez niej startem jest dzień najstarszego profilu w bazie
     (`podatki.profil.poczatek_dzialalnosci`). Luka w profilu po rozpoczęciu
     działalności dalej odmawia.
+
+    `data_zakonczenia` to koniec działalności z configu. Miesiąc po nim nie ma kartoteki ani składki zdrowotnej
+    (zero, jak w `sprawdz_okres_nie_po_zakonczeniu`), więc przebieg roczny przechodzi przez grudzień bez odmowy.
+    Zaliczka za taki miesiąc liczy się jak dotąd; składka i odliczenie składek nie.
 
     NAPRAWIONE: rozstrzyganie formy WYŁĄCZNIE na
     `miesiac_docelowy` (akapit wyżej) samo w sobie nie wykrywało, że
@@ -802,7 +807,7 @@ def wylicz_narastajaco(
         # liczy się z kartoteki, żeby jeden przebieg nie mógł mieszać
         # dwóch rozsądków odliczenia.
         tryb_miesiaca = podatki_skladki_spoleczne.odliczenie_miesiaca(
-            conn, miesiac
+            conn, miesiac, data_zakonczenia=data_zakonczenia
         )
         if miesiac == miesiac_docelowy and skladki_spoleczne_miesiac is not None:
             if skladki_spoleczne_miesiac != tryb_miesiaca.odliczenie_pit:
@@ -821,7 +826,7 @@ def wylicz_narastajaco(
         # zaliczka miesiąca odlicza przyrost sumy wpłat zapisanych do jego końca, a nie składkę należną za
         # miesiąc. Składka nieopłacona nie zmniejsza podstawy, a wpłata zmniejsza ją w miesiącu wpłaty.
         odliczenie_spol_narastajaco = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
-            conn, rok=rok_efektywny, do_miesiaca=miesiac
+            conn, rok=rok_efektywny, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
         dochod_miesiac = obliczenia.dochod(
@@ -833,7 +838,7 @@ def wylicz_narastajaco(
         # (4,9% liniowy / 9% skala,) — `skladka_za_miesiac` samo
         # NIE wie nic o formie (patrz jej docstring), więc rozstrzyga to
         # wywołujący, czyli tutaj.
-        if zawieszony:
+        if zawieszony or podatki_skladki_spoleczne.po_zakonczeniu(miesiac, data_zakonczenia):
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = miesiac, Decimal("0"), Decimal("0")
         elif forma == "skala":
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(

@@ -652,6 +652,7 @@ def wylicz(
         conn,
         rok=rok_dochodu,
         miesiac_startowy=zamkniecie_roku.miesiac_startowy_roku(conn, rok_dochodu),
+        data_zakonczenia=data_zakonczenia,
     )
     roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
