@@ -168,6 +168,10 @@ def test_kwartalne_liniowy_za_pierwszy_kwartal_2027_to_5700_zl(conn):
     # podatnika liczy się z limitu i potwierdzonego kursu. Zaliczka wypada dopiero za marzec.
     _kurs_2027(conn)
     _profil(conn, zaliczki_sposob="kwartalne")
+    # Limit czyta przychód 2026 z programu: bez księgi za 2026 program odmawia (nie zgaduje zera).
+    # 10 000 zł netto, bez rejestru VAT, mieści się w limicie 8 754 000 zł.
+    _remanent(conn, rok=2026)
+    _przychod(conn, "2026-12", "10000", rok=2026)
     _remanent(conn, rok=2027)
     for miesiac in ("2027-01", "2027-02", "2027-03"):
         _przychod(conn, miesiac, "10000", rok=2027)
