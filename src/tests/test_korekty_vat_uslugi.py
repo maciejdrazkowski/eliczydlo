@@ -1405,6 +1405,26 @@ def test_faktura_korygujaca_na_minus_nie_zatrzymuje_jpk_i_idzie_do_wyjasnien(con
     assert [(w.rodzaj, w.kwota) for w in wyjasnienia] == [("korekta_na_minus", Decimal("-230.00"))]
 
 
+def test_zakup_z_kilkoma_ratami_nie_liczy_k46_od_pierwszej_raty(conn, tmp_path):
+    # Zakup 1230 zł brutto (VAT 230) z dwiema ratami: 10.01.2027 i 10.05.2027. FA(3) nie podaje kwoty każdej
+    # raty, więc program nie wie, która część VAT jest po 90 dniach. Od pierwszej raty K_46 = −230 wypadłoby
+    # w 04.2027 (10.01 + 90 dni = 10.04). Teraz K_46 nie ma, a pozycja idzie do wyjaśnień w 04.2027 z kwotą 230,00.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci>"
+        "<TerminPlatnosci><Termin>2027-05-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        ("wiele_terminow", Decimal("230.00"))
+    ]
+
+
 def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
     # Zakup na metodzie kasowej (kasowa = 1) odlicza VAT dopiero przy zapłacie. Nieopłacony nie
     # jest VAT do odliczenia, więc korekta art. 89b go nie dotyczy.
