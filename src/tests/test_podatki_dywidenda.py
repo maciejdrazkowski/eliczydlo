@@ -90,6 +90,25 @@ def test_wiersz_dywidendy_zaokragla_do_pelnych_zlotych():
     assert pit8ar.podatek_wiersza_grosze(pit8ar.WIERSZ_DYWIDEND, Decimal("1234.56"), stawka) == 23500
 
 
+@pytest.mark.parametrize(
+    ("przychod", "podatek_grosze"),
+    [
+        # Podstawa najpierw do złotych (art. 63 § 1 OP): 1 002,50 zł to 1 003 zł, 1 003 × 0,19 = 190,57, czyli 191 zł.
+        # Bez zaokrąglenia podstawy wyszłoby 1 002,50 × 0,19 = 190,475 → 190 zł (test czerwony przed poprawką).
+        ("1002.50", 19100),
+        # 1 002,63 zł to 1 003 zł, tak samo 191 zł (bez zaokrąglenia podstawy: 190,4997 → 190 zł).
+        ("1002.63", 19100),
+        # 1 002,49 zł to 1 002 zł, 1 002 × 0,19 = 190,38, czyli 190 zł.
+        ("1002.49", 19000),
+        # 1 234,56 zł to 1 235 zł, 1 235 × 0,19 = 234,65, czyli 235 zł.
+        ("1234.56", 23500),
+    ],
+)
+def test_wiersz_dywidendy_zaokragla_podstawe_do_zlotych_przed_stawka(przychod, podatek_grosze):
+    stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, date(2027, 3, 10))
+    assert pit8ar.podatek_wiersza_grosze(pit8ar.WIERSZ_DYWIDEND, Decimal(przychod), stawka) == podatek_grosze
+
+
 def test_termin_wplaty_to_20_dnia_nastepnego_miesiaca():
     # Wypłata 15.07.2027 (czwartek): wpłata do 20.08.2027 (piątek), bez przesunięcia.
     assert terminarz_model.termin_zryczaltowanego_podatku(date(2027, 7, 15)).data == date(2027, 8, 20)
