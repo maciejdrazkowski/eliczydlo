@@ -35,7 +35,7 @@ ENCJA_PKD = "pkd_potwierdzenie"
 RODZAJE: dict[str, str] = {
     "wpis_krs": "wpis spółki do KRS (data wpisu)",
     "zbycie_udzialow": "zbycie udziałów (data umowy zbycia)",
-    "zmiana_krs": "zmiana danych w KRS, np. zarządu (data zgłoszenia zmiany)",
+    "zmiana_krs": "zmiana danych w KRS, np. zarządu (data zdarzenia, czyli dzień zmiany; od niej liczy się termin KRS)",
     "umowa_spolki": "umowa spółki (data zawarcia; forma s24 albo notarialna)",
     "uchwala_zatwierdzenia": "uchwała zatwierdzająca sprawozdanie (data uchwały, z podaniem dnia bilansowego)",
     "wykreslenie": "wykreślenie spółki z KRS (data wykreślenia; od tego dnia spółka nie ma okresów)",

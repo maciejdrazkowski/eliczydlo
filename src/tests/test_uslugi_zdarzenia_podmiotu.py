@@ -303,6 +303,31 @@ def test_nieznany_rodzaj_odmawia(spolka):
     assert blad.value.kod == "podmiot.zdarzenie_nieznane"
 
 
+def test_zmiana_krs_liczy_termin_od_dnia_zmiany_a_opis_to_mowi(spolka):
+    """Zarząd zmieniony 1.03.2027 (poniedziałek), wniosek do KRS złożony 6.03.2027. Termin z art. 22 ust. 1
+    ustawy o KRS to 7 dni od zdarzenia: 1.03 + 7 = 8.03.2027 (poniedziałek). CRBR z art. 60 ust. 1a pkt 1:
+    14 dni roboczych od zdarzenia, 19.03.2027 (ta sama liczba co przy wpisie 1.03.2027). Opis pola mówi,
+    że to dzień zmiany, a nie dzień złożenia wniosku, bo od niego liczy się termin."""
+    cfg, conn = spolka
+    assert "dzień zmiany" in uslugi_zdarzenia.RODZAJE["zmiana_krs"]
+    assert "zgłoszenia" not in uslugi_zdarzenia.RODZAJE["zmiana_krs"]
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zmiana_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    terminy = _terminy(cfg, conn, date(2027, 3, 2))
+    assert (date(2027, 3, 8), "Zgłoszenie zmiany do KRS z 2027-03-01") in terminy
+    assert any(d == date(2027, 3, 19) and opis.startswith("Aktualizacja CRBR po zmianie w KRS z 2027-03-01") for d, opis in terminy)
+
+
+def test_zmiana_kodu_pkd_po_potwierdzeniu_wraca_na_liste(spolka, monkeypatch):
+    """Potwierdzenie dotyczy kodu z chwili potwierdzenia (docstring modułu). Po zmianie kodu w konfiguracji
+    z 62.01.Z na 62.02.Z pozycja PKD wraca na listę od 1.01.2027, a potwierdzenie starego kodu nie wystarcza."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.02.Z"))
+    pozycje = {p.identyfikator for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 1)).pozycje}
+    assert _ID_PKD in pozycje
+
+
 def test_pcc_zaokragla_polowe_w_gore():
     """Podstawa 10 100 zł × 0,5 % = 50,50 zł → 51 zł (OP art. 63 § 1: 50 groszy i więcej w górę)."""
     assert podatki_pcc.podatek_od_umowy_spolki(1_010_000, 0, date(2027, 2, 20)) == 51
