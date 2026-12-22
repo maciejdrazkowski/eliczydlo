@@ -251,6 +251,29 @@ def test_wplata_w_dniu_14_i_15_lutego_zdejmuje_zaliczke(tmp_path, conn, dzien, d
     assert _doplata(wynik) == []
 
 
+def test_po_korekcie_zeznania_liczy_sie_ostatnie_zlozenie(tmp_path, conn):
+    """PIT-28 za 2026 złożony 11.01.2027 i skorygowany 10.03.2027. Korekta mogła objąć wpłatę z 25.01.2027, więc
+    wpłata z tą datą jest odmawiana i nie zostawia wiersza. Wpłata z datą 11.03.2027, po korekcie, jest przyjęta."""
+    cfg = _cfg(tmp_path)
+    for zlozono in ("2027-01-11", "2027-03-10"):
+        zlozenia_model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj="PIT-28",
+            zlozono=zlozono,
+            status="przyjete",
+            zrodlo="recznie",
+            okres="2026",
+        )
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        _zapisz_wplate(cfg, conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, "2027-01-25", "2026-11", "1000,00")
+    assert odmowa.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU) == []
+
+    wplata_id = _zapisz_wplate(cfg, conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, "2027-03-11", "2026-11", "1000,00")
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU)] == [wplata_id]
+
+
 def test_zaliczka_ryczaltu_przy_zlozonym_pit28_odmawia_przed_zlozeniem_a_po_przyjmuje(tmp_path, conn):
     """PIT-28 za 2026 złożony 11.01.2027 liczy zaliczki ryczałtu. Zaliczka za listopad z datą 5.01.2027 zmieniłaby
     złożony PIT-28: odmowa i brak wiersza. Z datą 25.01.2027 jest po złożeniu i zostaje przyjęta."""

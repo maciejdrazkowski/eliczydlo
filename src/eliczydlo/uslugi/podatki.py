@@ -971,11 +971,12 @@ def _zeznanie_obejmujace_wplate(
     else:
         return None
     for warunek, nazwa in kandydaci:
-        zlozono = zlozenia_model.data_zlozenia_warunkiem(conn, warunek, str(rok))
-        # Wpłata z datą po złożeniu nie zmienia zapisanego pliku zeznania, więc zostaje poza nim. Liczy się
+        zlozenia = zlozenia_model.daty_zlozen_warunkiem(conn, warunek, str(rok))
+        # Wpłata z datą po złożeniu nie zmienia zapisanego pliku zeznania, więc zostaje poza nim. Przy korekcie
+        # liczy się ostatnie złożenie, bo korekta mogła już objąć wpłatę zrobioną po pierwszym zeznaniu. Jest to
         # rzeczywista data złożenia: uznanie zeznania za złożone 15 lutego (art. 45 ust. 1 ustawy o PIT)
         # dotyczy terminu zaległości i odsetek, a nie tego, co już weszło do pliku.
-        if zlozono is not None and data_wplaty < zlozono:
+        if zlozenia and data_wplaty < zlozenia[-1]:
             return nazwa, rok
     return None
 
