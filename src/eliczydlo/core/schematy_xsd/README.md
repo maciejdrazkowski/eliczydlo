@@ -167,7 +167,7 @@ automatycznie w `test_core_xsd_realne.py`.
 
 ## Importy i include'y schem nie idą przez sieć
 
-Wszystkie cztery pliki wyżej deklarują `xsd:import` (a jeden z zaimportowanych — `xsd:include`)
+Trzy z czterech schematów z grafu poniżej (FA(3), JPK_V7M, JPK_PKPiR) deklarują `xsd:import` (a jeden z zaimportowanych plików także `xsd:include`); UPO nie ma importów. Importy idą
 na adresy `http://crd.gov.pl/...`. Domyślnie `xmlschema.XMLSchema(...)`
 (a więc i `WalidatorXSD`) przy KAŻDEJ walidacji faktycznie łączy się z siecią, żeby ściągnąć te
 zależne schemy — bez internetu walidacja nie działa wcale, a awaria serwera MF zapala cały
