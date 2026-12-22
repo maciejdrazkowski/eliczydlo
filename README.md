@@ -376,7 +376,7 @@ python -m pytest -q -p no:cacheprovider
 
 Bez PySide6 pliki testów okna pomijają się same. Testy uderzające w prawdziwe usługi (`ksef_test`, `rclone_test`, `siec_test`) są domyślnie wyłączone (`src/tests/POMINIETE.md`). Testy GUI wymagają `QT_QPA_PLATFORM=offscreen` na maszynie bez ekranu.
 
-Katalogi `src/tests/golden/` i `src/tests/golden_pole/` zawierają wzorce porównywane bajt w bajt (JPK, PIT, deklaracje) na danych fikcyjnych. Zestaw biegnie w GitHub Actions przy pushu na `main`, który zmienia kod programu, testy, narzędzia deweloperskie, pliki instalatora Windows albo sam workflow (lista `paths` w `.github/workflows/tests.yml`).
+Katalogi `src/tests/golden/` i `src/tests/golden_pole/` zawierają wzorce porównywane bajt w bajt (JPK, PIT, deklaracje) na danych fikcyjnych. Zestaw biegnie w GitHub Actions przy pushu na `main`, który zmienia pliki z listy `paths` w `.github/workflows/tests.yml`: kod programu, testy, narzędzia deweloperskie, instalator Windows oraz dokumenty czytane przez testy (instrukcje w `docs/`, README, AGENTS.md, CHANGELOG.md).
 
 ## Struktura
 
