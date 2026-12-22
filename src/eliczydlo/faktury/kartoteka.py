@@ -33,7 +33,7 @@ from typing import Any
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import PozycjaFaktury, podsumuj_pozycje
+from eliczydlo.faktury.model import PozycjaFaktury, podsumuj_pozycje, sprawdz_tryb_stawek
 
 #: Klucze jednego wiersza pozycji w kształcie formularza (`klienci
 #: .formularze_faktury.WierszPozycji`); taka lista idzie do JSON-a
@@ -167,6 +167,18 @@ def _napis(pole: str, wartosc: object, *, maks: int) -> str:
             kod="kartoteka.zle_dane",
         )
     return wynik
+
+
+def nip_szablonu(nabywca_nip: object) -> str:
+    """NIP nabywcy szablonu jako dziesięć cyfr. Myślniki i spacje się zdejmuje (jak w KPiR); inny zapis
+    to odmowa, bo plan z szablonu wystawia fakturę krajową z tym NIP-em, a XSD FA(3) chce dziesięciu cyfr."""
+    tekst = _napis("NIP nabywcy", nabywca_nip, maks=32).replace("-", "").replace(" ", "")
+    if len(tekst) != 10 or not (tekst.isascii() and tekst.isdigit()):
+        raise NieprawidloweDaneError(
+            f"Pole „NIP nabywcy” ma mieć 10 cyfr (myślniki i spacje można pominąć), otrzymano „{nabywca_nip}”.",
+            kod="kartoteka.zle_dane",
+        )
+    return tekst
 
 
 def _kwota(pole: str, wartosc: str) -> Decimal:
@@ -506,7 +518,7 @@ def dodaj_szablon(
     odmawiany z góry (nie istnieje w każdym miesiącu). Kody GTU sprawdza
     wołający (`rejestr_vat.model.kody_gtu`) i podaje posortowane."""
     nazwa_wzor = _napis("nazwa szablonu", nazwa, maks=256)
-    nip_wzor = _napis("NIP nabywcy", nabywca_nip, maks=32)
+    nip_wzor = nip_szablonu(nabywca_nip)
     nazwa_nabywcy = _napis("nazwa nabywcy", nabywca_nazwa, maks=512)
     adres_l1 = _napis("adres nabywcy, linia 1", nabywca_adres_l1, maks=512)
     adres_l2 = _napis("adres nabywcy, linia 2", nabywca_adres_l2, maks=512)
@@ -544,6 +556,10 @@ def dodaj_szablon(
             kod="kartoteka.zle_dane",
         )
     pozycje_tekst = _pozycje_szablonu_do_tekstu(pozycje)
+    try:
+        sprawdz_tryb_stawek(tryb_vat, [str(wiersz.get("stawka_vat", "")) for wiersz in pozycje])
+    except ValueError as e:
+        raise NieprawidloweDaneError(str(e), kod="kartoteka.zle_dane") from e
     cur = conn.execute(
         """
         INSERT INTO szablon_cykliczny (

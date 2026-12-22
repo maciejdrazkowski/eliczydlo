@@ -1957,3 +1957,18 @@ def test_cena_ujemna_pozycji_odmowa_bez_zmiany_kartoteki_i_dziennika(conn):
     assert conn.execute(
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_kartoteki_cena'"
     ).fetchone()[0] == 0
+
+
+def test_szablon_zapisuje_nip_dziesiecioma_cyframi_i_odmawia_zlego_trybu(conn):
+    """Szablon z NIP-em z kreskami zapisuje się jako 5260001246 (dziesięć cyfr: 526-000-12-46).
+    NIP o złej długości, zwolnienie z art. 113 z pozycją 23 i tryb vat z pozycją zw to odmowa
+    zapisu, bez wiersza w szablon_cykliczny."""
+    szablon_id = _szablon(conn, nabywca_nip="526-000-12-46")
+    assert fak_kartoteka.szablon_po_id(conn, szablon_id).nabywca_nip == "5260001246"
+    with pytest.raises(ValueError, match="10 cyfr"):
+        _szablon(conn, nabywca_nip="12345")
+    with pytest.raises(ValueError, match="stawkę 'zw'"):
+        _szablon(conn, pozycje=(_wiersz(stawka="23"),))
+    with pytest.raises(ValueError, match="nie może mieć pozycji ze stawką 'zw'"):
+        _szablon(conn, tryb_vat="vat", pozycje=(_wiersz(stawka="zw"),))
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 1
