@@ -51,7 +51,7 @@ _POLA = {
 }
 
 
-def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
+def _wstaw_plan(baza_ksiegowa: Any, *, usluga_art19a_5pkt4: bool = False, **zmiany) -> int:
     from eliczydlo.faktury import kartoteka as fak_kartoteka
 
     pola = dict(_POLA)
@@ -78,6 +78,7 @@ def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
         gtu="",
         tp=False,
         usluga_budowlana=False,
+        usluga_art19a_5pkt4=usluga_art19a_5pkt4,
     )
 
 
@@ -804,3 +805,15 @@ def test_szablon_daje_nowy_token_i_drugi_szablon_sie_zapisuje(klient, csrf_sesji
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2
+
+
+def test_strona_planow_z_usluga_art19a_pokazuje_plan_bez_bledu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Plan usługi z art. 19a ust. 5 pkt 4 (najem) ma podgląd na stronie. Podgląd nie sprawdza progu OSS,
+    bo plan nie niesie potwierdzenia OSS. Przed poprawką podgląd budował fakturę bez terminu i wywracał
+    całą stronę planów: `DaneFaktury` odrzuca usługę z art. 19a bez terminu płatności (`faktury/model.py`)."""
+    _wstaw_plan(baza_ksiegowa, usluga_art19a_5pkt4=True)
+
+    odp = klient.get("/faktury-sprzedaz/plany")
+
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1" in odp.text and "Najemca Sp. z o.o." in odp.text

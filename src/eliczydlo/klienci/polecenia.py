@@ -1456,7 +1456,6 @@ def wystaw_fakture_z_planu(
     plan_id: int,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
-    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
@@ -1606,7 +1605,6 @@ def wystaw_fakture_z_planu(
             nabywca_nip=plan.nabywca_nip,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
-            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             tryb=tryb,
             offline_przypadek=offline_przypadek,
             termin=termin,
@@ -1646,8 +1644,6 @@ class PodgladPlanu:
     brutto: Decimal
     #: Ostrzeżenie art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma.
     ostrzezenie_9a: str | None = None
-    #: Odmowa przesunięcia progu OSS (art. 22a ust. 2), która wymaga potwierdzenia przed wystawieniem.
-    ostrzezenie_oss: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1960,19 +1956,12 @@ def pobierz_plan_faktury(
         plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
     )
 
-    def zbuduj_dane(numer: str) -> DaneFaktury:
-        zbuduj, _pozycje = _przygotuj_dane_z_formularza(
-            cfg, nabywca_nip=plan.nabywca_nip, pola=dict(plan.pola), pozycje=list(plan.pozycje), termin=None
-        )
-        return zbuduj(numer)
-
     return PodgladPlanu(
         plan=plan,
         netto=netto,
         vat=vat,
         brutto=brutto,
         ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
-        ostrzezenie_oss=_ostrzezenie_przesuniecia_oss(conn, zbuduj_dane),
     )
 
 

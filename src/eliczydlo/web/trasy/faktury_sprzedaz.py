@@ -672,7 +672,6 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "srodowisko": srodowisko.upper(),
         "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
         "ostrzezenie_9a": podglad.ostrzezenie_9a or "",
-        "ostrzezenie_oss": podglad.ostrzezenie_oss or "",
         "status": plan.status,
         "token_wystaw": operacje.nowy_token(),
         "token_wznow": operacje.nowy_token(),
@@ -771,7 +770,6 @@ def wystaw_plan(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     potwierdzam_9a: str = Form(""),
-    potwierdzam_przesuniecie_oss: str = Form(""),
 ) -> Response:
     """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
     ta sama droga wystawienia co kreator. Odmowy (stan planu; potwierdzenie,
@@ -792,16 +790,9 @@ def wystaw_plan(
                 status_code=400,
                 detail=f"{podglad.ostrzezenie_9a} Zaznacz potwierdzenie art. 9a, aby wystawić fakturę z tego planu.",
             )
-        if podglad.ostrzezenie_oss and not potwierdzam_przesuniecie_oss.strip():
-            raise HTTPException(
-                status_code=400,
-                detail=f"{podglad.ostrzezenie_oss} Zaznacz potwierdzenie przesunięcia progu OSS, aby wystawić fakturę z tego planu.",
-            )
         parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
         if podglad.ostrzezenie_9a:
             parametry["potwierdzono_9a"] = True
-        if podglad.ostrzezenie_oss:
-            parametry["potwierdzono_przesuniecie_progu_oss"] = True
         if data_wystawienia.strip():
             parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
         if data_sprzedazy.strip():

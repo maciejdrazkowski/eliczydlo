@@ -414,17 +414,6 @@ class PlanyFakturDialog(QDialog):
             if odpowiedz9a != QMessageBox.StandardButton.Yes:
                 return
             potwierdzono_9a = True
-        potwierdzono_oss = False
-        if podglad.ostrzezenie_oss:
-            odpowiedz_oss = QMessageBox.question(
-                self,
-                "Próg OSS: przesunięcie na wcześniejsze faktury",
-                f"{podglad.ostrzezenie_oss}\n\nWystawić fakturę mimo to? Późniejsze faktury wymagają korekty "
-                "po przekroczeniu progu (art. 22a ust. 2 ustawy o VAT).",
-            )
-            if odpowiedz_oss != QMessageBox.StandardButton.Yes:
-                return
-            potwierdzono_oss = True
         # Czerwone potwierdzenie z tym, co faktycznie pójdzie do KSeF: sumy z podglądu
         # i daty po nadpisaniu (nadpisana data wystawienia nie rusza sprzedaży).
         data_wystawienia = nadpisana or date.fromisoformat(str(plan.pola["data_wystawienia"]))
@@ -455,7 +444,6 @@ class PlanyFakturDialog(QDialog):
             plan_id=plan.id,
             srodowisko=self._stan.ksef_srodowisko,
             potwierdzono_9a=potwierdzono_9a,
-            potwierdzono_przesuniecie_progu_oss=potwierdzono_oss,
             data_wystawienia_nadpisana=nadpisana,
             data_sprzedazy_nadpisana=nadpisana_sprzedazy,
         )
