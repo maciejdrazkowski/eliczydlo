@@ -34,6 +34,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wycofanie nabycia z UE nazywa tylko te pliki, w których wpis naprawdę jest: JPK za okres wpisu (także wysłany bez wyniku) i VAT-UE za okres informacji, tylko dla WNT. Wycofanie korekty nabycia nie wymienia pliku za miesiąc nabycia pierwotnego, jeśli korekta wchodzi do innego pliku.
 - Wycofanie jednego z dwóch dowodów wywozu nie zapowiada korekty, gdy drugi dowód w tym samym okresie trzyma wykazanie bez zmian.
 - Korekta WDT bez dowodu w terminie, która zmniejsza dostawę, jest opisana w VAT-UE jako zmniejszenie, a nie zwiększenie.
+- Pomoc poleceń, które czytają PESEL z wejścia standardowego (`place pit11-adres`, `pit11-wniosek`, `pit11-pobierz`, `osoba status`, `osoba dane`, `znacznik ustaw`, `umowa dodaj`, `podatki profil-ubezpieczonego`), mówi o tym w `--help` samego polecenia, a nie tylko na liście poleceń grupy.
 - Próg 50 000 zł z załącznika nr 15: od miesiąca przekroczenia wiersz VAT w płatnościach i wyliczeniach rozlicza miesiąc miesięcznie i podaje powód, zamiast „Bez wpłaty VAT w tym miesiącu”.
 - Popraw profil: złożony JPK_V7K za okres obowiązkowego przejścia na miesięczne jest ostrzeżeniem w CLI, oknie i na stronie, jak przy zmianie profilu.
 - Popraw formy w roku, który zaczął się w środku roku: liniowy albo skala przestawia wszystkie nieryczałtowe profile tego roku, z blokadą złożonych plików.
