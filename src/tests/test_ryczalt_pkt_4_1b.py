@@ -241,3 +241,31 @@ def test_korekta_pkt_4_ponizej_progu_schodzi_ze_stawki_8_5_procent(baza):
         "SELECT kwota, stawka_procent, korygowany_id FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
     ).fetchall()
     assert [(Decimal(str(k)), s, i) for k, s, i in wiersze] == [(Decimal("-500"), "8.5", wpis.id)]
+
+
+def test_korekta_pkt_4_w_pozniejszym_roku_schodzi_ze_stawki_wpisu(baza):
+    # Ręcznie: 2026 r. wpis 100 000 zł (8,5 %) i wpis 20 000 zł ponad próg (12,5 %). Rabat 5 000 zł do wpisu
+    # 12,5 % w 2027 r.: próg jest roczny, więc w 2027 r. nie ma nadwyżki do zdjęcia. Jeden wiersz -5 000 zł
+    # ze stawką wpisu 12,5 %, co daje 5 000 zł × 12,5 % = 625 zł mniej podatku w 2027 r.
+    _cfg, conn = baza
+    _wpisz(conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
+    wyzszy = _wpisz(conn, data=date(2026, 2, 1), kwota="20000", punkt="4", dowod="FV/b")
+    assert wyzszy.stawka_procent == "12.5"
+
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wyzszy.id,
+        kwota=Decimal("5000"),
+        numer_dowodu="FV/b-k",
+        data_uzyskania=date(2027, 1, 5),
+        data_wpisu=date(2027, 1, 5),
+        dzisiaj=DZISIAJ_2027,
+    )
+
+    wiersze = conn.execute(
+        "SELECT kwota, stawka_procent, korygowany_id, data_uzyskania FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
+    ).fetchall()
+    assert [(Decimal(str(k)), s, i, d) for k, s, i, d in wiersze] == [
+        (Decimal("-5000"), "12.5", wyzszy.id, "2027-01-05")
+    ]

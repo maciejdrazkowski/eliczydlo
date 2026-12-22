@@ -529,6 +529,11 @@ def skoryguj_przychod(
             # połknąć wyjątek), więc wpis czytamy tu, gdzie jest pewny.
             if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY:
                 _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+            # Próg liczy się w roku, na który przypada korekta. Podział między stawki ma sens tylko w roku wpisu,
+            # bo tam leży nadwyżka, z której schodzi kwota. Korekta w późniejszym roku zmniejsza przychód roku,
+            # w którym wystawiono fakturę korygującą (art. 14 ust. 1m ustawy o PIT), a stawka wiersza wynika z rodzaju
+            # przychodu, czyli ze stawki wpisu korygowanego.
+            if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY and data_uzyskania.year == wpis.data_uzyskania.year:
                 czesci = _podzial_korekty_pkt_4(conn, wpis=wpis, kwota=kwota, data_uzyskania=data_uzyskania)
             else:
                 czesci = [(wpis, kwota)]
