@@ -13,19 +13,22 @@ Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 
 import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
@@ -339,6 +342,38 @@ def test_dwa_okresy_wlasciciela_zwua_zdejmuje_tylko_swoj(tmp_path, conn, konteks
     assert wynik.termin == date(2027, 10, 7)
     assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-10-01-057000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zua_zlozone_z_pliku_bez_kodu_w_nazwie_nie_wraca_jako_zalegle(tmp_path, conn, kontekst):
+    """Wydane wersje zapisywały `ZUA-umowa-<id>-2027-01-04.xml`, bez kodu tytułu, a dziennik niósł nazwę, kod i skrót.
+    Złożenie odnotowane tym plikiem dalej zdejmuje ZUA umowy 011000 z 4.01.2027, a nie zdejmuje 041100 z tej samej daty."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    assert len(_zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20))) == 1
+    stary = tmp_path / f"ZUA-umowa-{umowa_id}-2027-01-04.xml"
+    stary.write_bytes(b"<KEDU>zgloszenie z wydanej wersji</KEDU>")
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="zgloszenie_zus_zapisane",
+            encja="zgloszenie_zus",
+            dane_po={
+                "rodzaj": "ZUA",
+                "plik": stary.name,
+                "sha256": hashlib.sha256(stary.read_bytes()).hexdigest(),
+                "kod_tytulu": "011000",
+                "data": "2027-01-04",
+                "termin": "2027-01-11",
+            },
+        )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10", plik_zlozony=stary,
+    )
+
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20)) == []
+    assert not uslugi_zus.zgloszenie_zlozone(
+        cfg, conn, rodzaj="ZUA", identyfikator=f"umowa-{umowa_id}-2027-01-04-041100"
+    )
 
 
 def test_korekta_daty_umowy_otwiera_zua_na_nowo(tmp_path, conn, kontekst):

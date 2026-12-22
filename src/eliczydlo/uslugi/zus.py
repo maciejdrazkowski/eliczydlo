@@ -1881,11 +1881,22 @@ def zgloszenie_zlozone(cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: s
     """Czy zgłoszenie o tym rodzaju i identyfikatorze (`identyfikator_zgloszenia`) jest złożone. Są dwie drogi, obie przez
     rejestr złożeń: wpis z tym identyfikatorem (`zlozenia dodaj --kanal inny --identyfikator <identyfikator>`) dla zgłoszenia
     złożonego poza programem, bez pliku; albo plik wytworzony przez program pod tą nazwą, którego skrót stoi w rejestrze jako
-    nieodrzucony. Brak obu to brak dowodu, więc zgłoszenie uchodzi za niezłożone."""
+    nieodrzucony. Brak obu to brak dowodu, więc zgłoszenie uchodzi za niezłożone.
+
+    Pliki z wydań, w których nazwa nie miała kodu tytułu (`ZUA-umowa-3-2027-01-04.xml`), rozpoznaje dziennik zdarzeń:
+    ma nazwę, kod i skrót każdego zapisanego zgłoszenia, więc złożone już zgłoszenie nie wraca na listę zaległych."""
     if any(
         z.rodzaj == rodzaj and z.identyfikator == identyfikator and z.status != "odrzucone"
         for z in uslugi_zlozenia.lista(conn)
     ):
+        return True
+    bez_kodu, _, kod = identyfikator.rpartition("-")
+    if conn.execute(
+        "SELECT 1 FROM v_zlozenie z JOIN dziennik_zdarzen d ON json_extract(d.dane_po, '$.sha256') = z.sha256_pliku "
+        "WHERE z.rodzaj = ? AND z.status <> 'odrzucone' AND d.operacja = 'zgloszenie_zus_zapisane' "
+        "AND json_extract(d.dane_po, '$.plik') = ? AND json_extract(d.dane_po, '$.kod_tytulu') = ? LIMIT 1",
+        (rodzaj, f"{rodzaj}-{bez_kodu}.xml", kod),
+    ).fetchone():
         return True
     sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, identyfikator=identyfikator)
     if not sciezka.is_file():
