@@ -1074,7 +1074,8 @@ class EkranSkrzynka(QWidget):
 
     def _pokaz_zapisane_zdarzenia(self) -> None:
         """Lista zapisanych dat z numerami wpisów: ta sama funkcja co CLI `zdarzenia lista` i strona."""
-        self._ustaw_zajety(True)
+        # Zdanie nad tabelą opisuje skrzynkę, a nie ten odczyt, więc zostaje jak było.
+        self._ustaw_zajety(True, zdanie_ladowania=False)
         self._kontekst.wyslij(self._watek, _POL_ZDARZENIA_WPISANE, polecenia.zdarzenia_podmiotu_z_id)
 
     def _pokaz_liste_zdarzen(self, wynik: object) -> None:
@@ -1414,7 +1415,7 @@ class EkranSkrzynka(QWidget):
         pozycja = self._zaznaczona
         return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
 
-    def _ustaw_zajety(self, zajety: bool) -> None:
+    def _ustaw_zajety(self, zajety: bool, *, zdanie_ladowania: bool = True) -> None:
         self._zajety = zajety
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
@@ -1427,7 +1428,8 @@ class EkranSkrzynka(QWidget):
         self._przycisk_usun_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         self._przycisk_wznow_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         if zajety:
-            self._zdanie_stanu.setText(_TEKST_LADOWANIA)
+            if zdanie_ladowania:
+                self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")
         else:
             self._zaslona.ukryj()

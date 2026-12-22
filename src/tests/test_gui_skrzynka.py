@@ -704,6 +704,62 @@ def test_blad_odczytu_czysci_liste_i_mowi_nie_wiadomo(
     assert ekran._lewa.isVisibleTo(ekran)
 
 
+def _zdarzenia_z_id_stub(cfg_, conn, *, kontekst):
+    """Odczyt dat z numerami wpisów; wątek przekazuje `kontekst` także tutaj."""
+    from types import SimpleNamespace
+
+    return ((1, SimpleNamespace(rodzaj="Wpis do KRS", data=date(2027, 7, 1))),)
+
+
+def test_odczyt_zapisanych_dat_nie_zostawia_napisu_ladowania(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """„Pokaż zapisane daty” nie zmienia zdania nad tabelą: po udanym odczycie zostaje zdanie bieżącej
+    skrzynki, a nie „Ładowanie…”, które wpisywał `_ustaw_zajety(True)` przed odczytem.
+
+    MUTACJA-DOWOD: przywrócenie `_ustaw_zajety(True)` bez `zdanie_ladowania=False` w `_pokaz_zapisane_zdarzenia`
+    zostawia „Ładowanie…” i asercja czerwieje."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(monkeypatch, _skrzynka_sztuczna((_pozycja(),)))
+    monkeypatch.setattr(polecenia, "zdarzenia_podmiotu_z_id", _zdarzenia_z_id_stub)
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    zdanie = ekran._zdanie_stanu.text()
+    assert zdanie != modul_ekranu._TEKST_LADOWANIA
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_ZDARZENIA_WPISANE):
+        ekran._pokaz_zapisane_zdarzenia()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    assert ekran._wycofanie_wybor.count() == 1
+    assert ekran._zdanie_stanu.text() == zdanie
+
+
+def test_blad_odczytu_zapisanych_dat_wraca_do_zdania_skrzynki(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Po błędzie odczytu dat ekran czyta skrzynkę od nowa i wraca zdanie bieżącej skrzynki, nie „Ładowanie…”."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(monkeypatch, _skrzynka_sztuczna((_pozycja(),)))
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    zdanie = ekran._zdanie_stanu.text()
+
+    def _wybuchnij(cfg_, conn, *, kontekst):
+        raise RuntimeError("baza zwróciła błąd")
+
+    monkeypatch.setattr(polecenia, "zdarzenia_podmiotu_z_id", _wybuchnij)
+    ekran._pokaz_zapisane_zdarzenia()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    assert ekran._zdanie_stanu.text() == zdanie
+
+
 # --- prowadzenie do ekranu naprawy --------------------------------------
 
 
