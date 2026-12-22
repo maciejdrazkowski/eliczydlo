@@ -3417,7 +3417,7 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
         udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
         if udzial is None:
             continue
-        if udzial.p48_z_danych is not None:
+        if udzial.p48_z_danych is not None and udzial.naliczony is not None:
             # Zaległość z tego okresu zostaje, a udziału nie ma, bo deklaracja nie zgadza się z danymi. Pozycja może
             # więc nie znika po cichu, tylko mówi, co zrobić.
             pozycje.append(

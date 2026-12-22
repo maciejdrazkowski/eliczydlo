@@ -318,6 +318,9 @@ def generuj(
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+        # Plik za ostatni miesiąc kwartału niesie deklarację z P_39. Plik za miesiąc 1 albo 2 P_39 nie potrzebuje.
+        if dane.z_deklaracja:
+            dane.kwartal_dane.wymagaj_p_39()
         # Zwrot nadwyżki idzie z deklaracji kwartalnej, a ta jest tylko w pliku za ostatni miesiąc kwartału.
         # Wybrany zwrot za inny miesiąc zostałby po cichu w P_62, więc odmowa przed zapisem.
         if zwrot_termin is not None and not dane.z_deklaracja:
