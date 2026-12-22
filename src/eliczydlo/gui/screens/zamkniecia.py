@@ -90,7 +90,7 @@ from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
     zbierz_spis,
 )
-from eliczydlo.kpir.model import PozycjaRemanentu
+from eliczydlo.kpir.model import CiaglaoscRemanentow, PozycjaRemanentu
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.uslugi.kpir import (
 
@@ -656,6 +656,23 @@ class _RemanentKoncowyDialog(QDialog):
         return sum(pozycja.wartosc for pozycja in self._pozycje_wynik)
 
 
+def _dopisek_ciaglosci(ciaglosc: CiaglaoscRemanentow) -> str:
+    """Zdanie o ciągłości remanentów po zapisie, tym samym tekstem co wiersz poleceń (`kpir.model`).
+
+    Przy niezgodności obie kwoty i różnica. Zgodność i brak danych też są w komunikacie, żeby okno
+    nie milczało o tym, co wiersz poleceń wypisuje."""
+    if ciaglosc.stan == "niezgodne":
+        return "\n\nUWAGA: " + polecenia.tekst_niezgodnosci_ciaglosci(ciaglosc)
+    if ciaglosc.stan == "zgodne":
+        return f"\n\nCiągłość remanentów {ciaglosc.rok_poprzedni}->{ciaglosc.rok}: zgodna."
+    if ciaglosc.stan == "brak_danych":
+        return (
+            f"\n\nCiągłość remanentów {ciaglosc.rok_poprzedni}->{ciaglosc.rok}: "
+            "nie do sprawdzenia jeszcze (brakuje remanentu po jednej ze stron)."
+        )
+    return ""
+
+
 class EkranZamkniecia(QWidget):
     def __init__(
         self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None
@@ -788,14 +805,23 @@ class EkranZamkniecia(QWidget):
 
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
-        uklad.addWidget(self._etykieta_miesiac)
-        uklad.addLayout(pasek_miesiac)
-        uklad.addWidget(self._stos_miesiac)
-        uklad.addWidget(self._werdykt_miesiac)
-        uklad.addWidget(self._etykieta_rok)
-        uklad.addWidget(self._tabela_rok)
-        uklad.addWidget(self._werdykt_rok)
-        uklad.addLayout(pasek_rok)
+        # Miesiąc i rok to KPiR (`kpir.model`, `kpir.zamkniecie_roku`). Spółka z o.o. ich nie ma: bez
+        # chowania tych sekcji przycisk remanentu świeci, a odmowa `wymagaj_ksiege_podatkowej` przychodzi
+        # dopiero po wpisaniu spisu i potwierdzeniu. Predykat ten sam co sekcja okresu obrotowego.
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
+        self._sekcja_kpir = QWidget()
+        uklad_kpir = QVBoxLayout(self._sekcja_kpir)
+        uklad_kpir.setContentsMargins(0, 0, 0, 0)
+        uklad_kpir.addWidget(self._etykieta_miesiac)
+        uklad_kpir.addLayout(pasek_miesiac)
+        uklad_kpir.addWidget(self._stos_miesiac)
+        uklad_kpir.addWidget(self._werdykt_miesiac)
+        uklad_kpir.addWidget(self._etykieta_rok)
+        uklad_kpir.addWidget(self._tabela_rok)
+        uklad_kpir.addWidget(self._werdykt_rok)
+        uklad_kpir.addLayout(pasek_rok)
+        uklad.addWidget(self._sekcja_kpir)
+        self._sekcja_kpir.setVisible(not self._ksiegi_handlowe)
         uklad.addWidget(self._zbuduj_sekcje_ksiegi())
         # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
         self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
@@ -940,7 +966,7 @@ class EkranZamkniecia(QWidget):
             self,
             "Remanent zapisany",
             "Remanent początkowy zapisany jako pozycja nr 1 księgi. "
-            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
+            "Wyeksportowano: " + self._opis_plikow(wynik.eksport) + _dopisek_ciaglosci(wynik.ciaglosc),
         )
 
     def _pokaz_wynik_remanentu_koncowego(self, wynik: WynikRemanentuKoncowego) -> None:
@@ -948,7 +974,9 @@ class EkranZamkniecia(QWidget):
         QMessageBox.information(
             self,
             "Remanent zapisany",
-            "Remanent końcowy zapisany. Wyeksportowano: " + self._opis_plikow(wynik.eksport),
+            "Remanent końcowy zapisany. Wyeksportowano: "
+            + self._opis_plikow(wynik.eksport)
+            + _dopisek_ciaglosci(wynik.ciaglosc),
         )
 
     def _opis_plikow(self, sciezki: list[Path]) -> str:
@@ -1230,7 +1258,6 @@ class EkranZamkniecia(QWidget):
         ekran Polityka rachunkowości pyta o tor. Dla KPiR zostaje schowana, nie zastępowana inną treścią."""
         sekcja = QWidget()
         self._sekcja_ksiegi = sekcja
-        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(self._cfg)
         sekcja.setVisible(self._ksiegi_handlowe)
 
         self._combo_okres = QComboBox()

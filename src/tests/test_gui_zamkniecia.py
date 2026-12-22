@@ -24,6 +24,7 @@ import sqlite3
 import threading
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
@@ -1112,11 +1113,19 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         assert ekran._przycisk_zamknij_miesiac.isEnabled()
 
         ekran._przycisk_zamknij_miesiac.click()
+        # Stan stycznia wraca dopiero teraz. Znacznik idzie do kolejki ZA zleceniem zamknięcia, które
+        # klik mógł dopisać: gdy wątek go obsłuży, wszystko zlecone kliknięciem już się wykonało.
+        zdarzenie_styczen.set()
+        zdarzenie_kolejka_oproznona = threading.Event()
+
+        def _znacznik_kolejki(cfg, conn, *, kontekst):
+            zdarzenie_kolejka_oproznona.set()
+
+        watek.wykonaj("test_znacznik_kolejki", _znacznik_kolejki, opis="test")
+        qtbot.waitUntil(zdarzenie_kolejka_oproznona.is_set, timeout=5000)
 
         assert wywolania_zamkniecia == []
         assert len(wolania_ostrzezenia) == 1
-
-        qtbot.wait(200)
         assert (
             _z_dysku(
                 sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-12")
@@ -1343,3 +1352,61 @@ def test_spis_pusty_bez_pozycji_zatwierdza_pusta_liste(qtbot):
 
     assert okno.result() == QDialog.DialogCode.Accepted
     assert okno.pozycje() == []
+
+
+def _cfg_spolki(tmp_path) -> Konfiguracja:
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["firma"]["forma_prawna"] = "sp_zoo"
+    return cfg
+
+
+def test_sekcje_kpir_chowane_dla_spolki_a_okres_pokazany(qtbot, tmp_path, watek_gotowy):
+    """C102#8: spółka z o.o. nie dostaje sekcji miesiąca i roku (KPiR). Bez tego przycisk remanentu
+    początkowego jest aktywny, a odmowa `wymagaj_ksiege_podatkowej` przychodzi dopiero po wpisaniu spisu
+    i potwierdzeniu. JDG ma sekcje miesiąca i roku widoczne, a sekcja okresu obrotowego odwrotnie."""
+    _, watek, _ = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    ekran_jdg = EkranZamkniecia(_cfg(tmp_path), watek, stan)
+    qtbot.addWidget(ekran_jdg)
+    ekran_spolka = EkranZamkniecia(_cfg_spolki(tmp_path), watek, stan)
+    qtbot.addWidget(ekran_spolka)
+
+    assert ekran_jdg._etykieta_miesiac.parentWidget().isHidden() is False
+    assert ekran_jdg._sekcja_ksiegi.isHidden() is True
+    assert ekran_spolka._etykieta_miesiac.parentWidget().isHidden() is True
+    assert ekran_spolka._sekcja_ksiegi.isHidden() is False
+
+
+def test_wynik_remanentu_poczatkowego_pokazuje_niezgodnosc_ciaglosci(
+    qtbot, monkeypatch, watek_gotowy
+):
+    """C102#6: po zapisie remanentu okno ma powiedzieć, że początkowy nie zgadza się z końcowym roku
+    poprzedniego, tak jak wiersz poleceń. Ręcznie: początkowy 2026 = 4000,00 zł, końcowy 2025 =
+    40000,00 zł, różnica 4000,00 − 40000,00 = −36000,00 zł."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2])
+    )
+    wynik = SimpleNamespace(
+        wpis_id=1,
+        eksport=[],
+        ciaglosc=kpir_model.CiaglaoscRemanentow(
+            stan="niezgodne",
+            rok=ROK,
+            rok_poprzedni=ROK - 1,
+            remanent_poczatkowy=Decimal("4000.00"),
+            remanent_koncowy_poprzedni=Decimal("40000.00"),
+            roznica=Decimal("-36000.00"),
+        ),
+    )
+
+    ekran._pokaz_wynik_remanentu_poczatkowego(wynik)
+
+    assert len(komunikaty) == 1
+    assert "NIE zgadza się" in komunikaty[0]
+    assert "(4000.00 zł)" in komunikaty[0]
+    assert "(40000.00 zł)" in komunikaty[0]
+    assert "różnica -36000.00 zł" in komunikaty[0]
