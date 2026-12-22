@@ -2,10 +2,10 @@
 # idzie jako artefakt `zrzuty`, z osobnym podkatalogiem na skrypt. Job niczego
 # nie commituje i nie wypycha, nie używa sekretów.
 #
-# Skrypty piszą tylko do katalogu podanego argumentem, więc do checkoutu nic
-# nie trafia. `docs/zrzuty/` ten workflow nie zmienia: kadry do README i strony
-# przenosi się ręcznie po pobraniu artefaktu, bo ich nazwy nie są nazwami
-# wyjściowymi skryptów.
+# Wynik skrypty zapisują do katalogu podanego argumentem, a dane robocze idą do
+# katalogu tymczasowego. Do checkoutu nic nie trafia. `docs/zrzuty/` ten workflow
+# nie zmienia: kadry do README i strony przenosi się ręcznie po pobraniu artefaktu,
+# bo ich nazwy nie są nazwami wyjściowymi skryptów.
 #
 # Gdy skrypt padnie, job jest czerwony, ale kolejne skrypty i wysyłka artefaktu
 # idą dalej. Dzięki temu czerwony bieg pokazuje też to, co zdążyło powstać.
@@ -99,12 +99,12 @@ jobs:
         # bez roota. Gdy Chrome w obrazie brakuje, pakiet jest pobierany z Google.
         run: |
           set -euo pipefail
-          if ! command -v google-chrome-stable >/dev/null; then
+          if ! command -v google-chrome >/dev/null; then
             curl -fsSL -o "$RUNNER_TEMP/google-chrome.deb" \
               https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
           fi
-          chrome="$(command -v google-chrome-stable)"
+          chrome="$(command -v google-chrome)"
           test -x "$chrome"
           "$chrome" --version
           echo "CHROMIUM=$chrome" >> "$GITHUB_ENV"
