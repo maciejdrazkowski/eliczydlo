@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zasiłek chorobowy: odmowa przy przekroczeniu okresu zasiłkowego (182 albo 270 dni) podaje, ile dni zostało. Dni z umów tej samej osoby liczą się razem, dni na dwóch równoległych umowach tylko raz, a niezdolność w ciąży po przerwie do 60 dni odcina okresy sprzed tej przerwy (art. 9 ust. 2 ustawy zasiłkowej).
+- Odpis ZFŚS: pierwsza rata (do 31 maja) zaokrąglana w górę do grosza, więc nie jest niższa niż 75 % odpisu. Przy 54 etatach w 2026 r. pierwsza rata to 119 200,62 zł, a druga 39 733,53 zł.
 - Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
 - Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
 - Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.
