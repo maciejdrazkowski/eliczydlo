@@ -4120,6 +4120,7 @@ def zapisz_profil_podatkowy(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -4144,6 +4145,7 @@ def zapisz_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -4167,6 +4169,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
@@ -4194,6 +4197,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
     )
 
@@ -4265,6 +4269,28 @@ def podstawa_zaliczek_uproszczonych(
 ) -> PodstawaUproszczona | None:
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
+
+
+def zapisz_przychod_roku_malego_podatnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    kwota: str | None,
+) -> Decimal:
+    """Przychód roku `rok` wraz z należnym VAT, wpisany przez podatnika, gdy program nie zna go z ewidencji
+    (art. 5a pkt 20 PIT). Ten sam zapis co `maly-podatnik przychod zapisz` w CLI. `cfg` jest pierwszy, jak u każdego
+    adaptera: okno, strona i CLI wołają go tak samo."""
+    return uslugi_maly_podatnik.zapisz_przychod(conn, kontekst=kontekst, rok=rok, kwota=kwota)
+
+
+def przychod_malego_podatnika_zdaniem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> str:
+    """Przychód roku `rok` do limitu zdaniem: kwota, jej źródło i obie wartości. Ten sam odczyt co
+    `maly-podatnik przychod pokaz` w CLI, okno i strona. Czysty odczyt."""
+    return uslugi_maly_podatnik.przychod_zdaniem(conn, rok=rok)
 
 
 def zaplac_fakture_kasowo(
@@ -4383,6 +4409,7 @@ def popraw_profil_podatkowy(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu. Osobna czynność od
@@ -4407,6 +4434,7 @@ def popraw_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
     )
 

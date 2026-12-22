@@ -41,6 +41,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.profil import PODSTAWY_POWROTU_NA_MIESIECZNE, WYLACZENIA_ART113_UST13, jpk_kwartalny
+from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -3267,6 +3268,48 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_maly_podatnik_przychod_zapisz(args: argparse.Namespace) -> int:
+    """`maly-podatnik przychod zapisz` — przychód roku wpisany przez podatnika, gdy program nie zna go z ewidencji.
+    Ten sam zapis co okno i strona (`uslugi.maly_podatnik.zapisz_przychod`)."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        przychod = uslugi_maly.zapisz_przychod(
+            conn,
+            kontekst=_kontekst(cfg, f"maly-podatnik przychod zapisz --rok {args.rok}"),
+            rok=args.rok,
+            kwota=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(
+        f"Przychód za {args.rok} r.: {format(przychod, 'f').replace('.', ',')} zł, wraz z należnym VAT "
+        "(przy zwolnieniu z VAT bez VAT). Do limitu małego podatnika liczy się większa z kwot: ta i ewidencja."
+    )
+    return 0
+
+
+def _polecenie_maly_podatnik_przychod_pokaz(args: argparse.Namespace) -> int:
+    """`maly-podatnik przychod pokaz`: przychód roku do limitu: kwota, jej źródło i obie wartości. Ta sama treść
+    co okno i strona (`uslugi.maly_podatnik.przychod_zdaniem`)."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        tekst = uslugi_maly.przychod_zdaniem(conn, rok=args.rok)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    print(tekst)
+    return 0
+
+
 def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
     """`maly-podatnik kurs zapisz` — pobiera kurs NBP z dnia wskazanego przepisem dla roku
     i zapisuje go jako potwierdzony. Bez kursu nie ma limitu małego podatnika, więc nie ma
@@ -4387,6 +4430,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            wczesniejsza_dzialalnosc=_metoda_kasowa_z_argumentu(args.wczesniejsza_dzialalnosc),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -4435,6 +4479,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            wczesniejsza_dzialalnosc=_metoda_kasowa_z_argumentu(args.wczesniejsza_dzialalnosc),
             podstawa_przejscia=args.podstawa_przejscia,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -4482,6 +4527,7 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            wczesniejsza_dzialalnosc=_metoda_kasowa_z_argumentu(args.wczesniejsza_dzialalnosc),
             podstawa_przejscia=args.podstawa_przejscia,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -4672,6 +4718,12 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
             f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}, "
             f"metoda kasowa: {podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa)}"
         )
+        wczesniejsza = (
+            "nie podano"
+            if p.wczesniejsza_dzialalnosc is None
+            else ("tak" if p.wczesniejsza_dzialalnosc else "nie")
+        )
+        print(f"      wcześniejsza działalność: {wczesniejsza}")
         print(f"      urząd {p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}, {p.adres_urzedu}")
 
     print()
@@ -20673,7 +20725,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     # przychodzi z bramy `_brama_cit` przy wykonaniu.
     maly_parser = subparsers.add_parser(
         "maly-podatnik",
-        help="status małego podatnika: kurs euro na rok (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)",
+        help="status małego podatnika: kurs euro i przychód roku (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)",
     )
     maly_sub = maly_parser.add_subparsers(dest="maly_podatnik_polecenie")
     maly_kurs_parser = maly_sub.add_parser("kurs", help="kurs euro potwierdzający limit na rok")
@@ -20684,6 +20736,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
     maly_kurs_zapisz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
     maly_kurs_pokaz = maly_kurs_sub.add_parser("pokaz", help="ostatni potwierdzony kurs roku")
     maly_kurs_pokaz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+    maly_przychod_parser = maly_sub.add_parser(
+        "przychod",
+        help="przychód roku, gdy program nie zna go z ewidencji (art. 5a pkt 20 PIT)",
+    )
+    maly_przychod_sub = maly_przychod_parser.add_subparsers(dest="maly_podatnik_przychod_polecenie")
+    maly_przychod_zapisz = maly_przychod_sub.add_parser(
+        "zapisz",
+        help="wpisz przychód roku wraz z należnym VAT (przy zwolnieniu z VAT bez VAT)",
+    )
+    maly_przychod_zapisz.add_argument(
+        "--rok", type=int, required=True, help="rok przychodu, czyli rok przed rokiem zaliczek"
+    )
+    maly_przychod_zapisz.add_argument("--kwota", required=True, metavar="KWOTA", help="przychód w złotych")
+    maly_przychod_pokaz = maly_przychod_sub.add_parser(
+        "pokaz", help="przychód roku do limitu: kwota, jej źródło i obie wartości (ewidencja, wpis ręczny)"
+    )
+    maly_przychod_pokaz.add_argument(
+        "--rok", type=int, required=True, help="rok przychodu, czyli rok przed rokiem zaliczek"
+    )
     maly_zerowa_parser = maly_sub.add_parser(
         "zerowa-sprzedaz",
         help="potwierdzenie, że sprzedaż VAT za rok była zerowa (bez wpisów sprzedaży w ewidencji)",
@@ -21942,6 +22013,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro)",
     )
+    profil_zapisz.add_argument(
+        "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
+        help=PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru to brak odpowiedzi",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -22009,6 +22084,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro); brak wyboru zostawia obecną odpowiedź",
     )
+    profil_zaplanuj.add_argument(
+        "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
+        help=PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru zostawia obecną odpowiedź",
+    )
 
     profil_popraw = profil_sub.add_parser(
         "popraw",
@@ -22053,6 +22132,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_popraw.add_argument(
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik z art. 2 pkt 25 lit. b ustawy o VAT; brak wyboru zostawia zapisaną odpowiedź",
+    )
+    profil_popraw.add_argument(
+        "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
+        help=(
+            PYTANIE_WCZESNIEJSZA_DZIALALNOSC
+            + "; brak wyboru zostawia zapisaną odpowiedź. Sama ta odpowiedź przechodzi także po złożeniu JPK albo PIT"
+        ),
     )
     profil_popraw.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
@@ -27935,6 +28021,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_maly_podatnik_kurs_zapisz(args)
             if args.maly_podatnik_kurs_polecenie == "pokaz":
                 return _polecenie_maly_podatnik_kurs_pokaz(args)
+        if args.maly_podatnik_polecenie == "przychod":
+            if args.maly_podatnik_przychod_polecenie == "zapisz":
+                return _polecenie_maly_podatnik_przychod_zapisz(args)
+            if args.maly_podatnik_przychod_polecenie == "pokaz":
+                return _polecenie_maly_podatnik_przychod_pokaz(args)
         if args.maly_podatnik_polecenie == "zerowa-sprzedaz":
             if args.maly_zerowa_polecenie == "potwierdz":
                 return _polecenie_maly_podatnik_zerowa_potwierdz(args)
