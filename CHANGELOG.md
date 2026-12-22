@@ -219,6 +219,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Płace, zaliczka zawsze w pełnych złotych (art. 63 § 1 OP), także po pomniejszeniu z art. 31b: zapis pozycji nie pokazuje groszy.
 - Płace, blokada miesiąca przez pozycję sprzed migracji 0268 dotyczy tylko PIT-2, którego pomniejszenia nie zapisano. Zlecenie, dzieło i umowa bez PIT-2 liczyą się dalej, a stały KUP starej pozycji wynika z zapisanych kolumn.
 - Płace, zatwierdzenie listy z pozycją studenta do 26 lat policzoną przed migracją 0268 (ze składką zdrowotną) odmawia i każe usunąć pozycję i dodać ją ponownie. Dotychczas przechodziła ze starą składką.
+- Płace, zatwierdzona lista studenta do 26 lat z pozycją policzoną przed migracją 0268 (kod 041100 i zdrowotna) nie wchodzi już po cichu do DRA i RCA. Oba zestawienia za ten miesiąc odmawiają i wymieniają osobę, listę i pozycję z kwotą zdrowotnej. Zatwierdzonej listy program nie przelicza: trzeba ustalić z płatnikiem, czy składki są błędem, i poprawić listę oraz deklarację poza programem.
+- Płace, komunikat o nieobecności na roboczej liście każe najpierw usunąć pozycję tej umowy (`place lista pozycja-usun`), a potem nieobecność. Wcześniej twierdził, że pozycji program nie usuwa.
+- Płace, usunięcie roboczej listy albo pozycji sprawdza status w tej samej transakcji, w której kasuje. Wcześniej zatwierdzenie z drugiego okna albo strony mogło między sprawdzeniem a usunięciem skasować listę zatwierdzoną.
 
 ### Zmieniono
 
