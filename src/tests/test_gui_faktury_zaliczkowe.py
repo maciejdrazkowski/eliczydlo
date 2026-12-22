@@ -107,6 +107,7 @@ def _wypelnij_zaliczke(ekran: EkranFakturyZaliczkowej) -> None:
     ekran._data_wystawienia.setText("2026-08-25")
     ekran._pozycja_nazwa.setText("Projekt")
     ekran._pozycja_cena.setText("3000,00")
+    ekran._pozycja_stawka.setText("23")
     ekran._kwota_zaplaty.setText("1230,00")
     ekran._stawka_zaliczki.setText("23")
     ekran._data_otrzymania.setText("2026-08-25")
@@ -160,8 +161,8 @@ def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
     ekran._tryb_vat.setCurrentText(tryb)
-    # Zwolnienie z art. 113 wymaga stawki „zw” we wszystkich pozycjach, a formularz startuje z 23.
-    # Bez tego podgląd odmawia przed dialogiem i adapter nie dostaje wywołania.
+    # Zwolnienie z art. 113 wymaga stawki „zw” we wszystkich pozycjach. Okno nie wpisuje stawki samo,
+    # więc test podaje ją jawnie; bez tego podgląd odmawia przed dialogiem i adapter nie dostaje wywołania.
     ekran._pozycja_stawka.setText(stawka_pozycji)
     _zgoda_w_dialogu(monkeypatch, zgoda=True)
 

@@ -80,8 +80,8 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc = QLineEdit(_ILOSC_Z_GORY)
         self._pozycja_jm = QLineEdit(_JM_Z_GORY)
         self._pozycja_cena = QLineEdit()
-        self._pozycja_stawka = QLineEdit("23")
-        # Bez wartości z góry: tryb VAT decyduje o JPK, więc program nie wybiera go za użytkownika.
+        self._pozycja_stawka = QLineEdit()
+        # Bez wartości z góry: stawka i tryb VAT decydują o JPK, więc program nie wybiera ich za użytkownika.
         self._tryb_vat = QComboBox()
         self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
