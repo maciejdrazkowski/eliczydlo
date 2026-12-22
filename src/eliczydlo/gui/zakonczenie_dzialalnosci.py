@@ -33,6 +33,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir.srodki_trwale import WierszWykazu
 from eliczydlo.uslugi.przeksztalcenie import StanPrzeksztalcenia, WynikPrzeksztalcenia
 from eliczydlo.uslugi.zakonczenie import StanZakonczenia, WykazZakonczenia, WynikSpisu, WynikZakonczenia
 
@@ -312,7 +313,9 @@ class SekcjaZakonczenia(QGroupBox):
             )
         elif id_polecenia == _POL_WYKAZ:
             assert isinstance(wynik, WykazZakonczenia)
-            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
+            QMessageBox.information(
+                self, "Wykaz składników", _tekst_wykazu(wynik.skladniki, wynik.wyplacone_wspolnikom_zl)
+            )
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_stan_zakonczenia, opis="Stan zakończenia.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -506,7 +509,8 @@ class SekcjaPrzeksztalcenia(QGroupBox):
             )
         elif id_polecenia == self._id(_POL_PRZ_WYKAZ):
             assert isinstance(wynik, tuple)
-            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
+            # JDG nie ma wspólników, więc wykaz przekształcenia nie niesie kwoty wypłaconej wspólnikom.
+            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik, None))
         self._kontekst.wyslij(self._watek, self._id(_POL_PRZ_STAN), polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -523,17 +527,17 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         pokaz_blad_domenowy(self, wyjatek)
 
 
-def _tekst_wykazu(wykaz: WykazZakonczenia) -> str:
-    """Wykaz jako tekst: jeden składnik w wierszu. Brak składników to zdanie, nie pusta lista. Spółka cywilna
-    dostaje też kwotę wypłaconych wspólnikom, bo to jest część wykazu z art. 24 ust. 3a."""
+def _tekst_wykazu(skladniki: tuple[WierszWykazu, ...], wyplacone_wspolnikom_zl: str | None) -> str:
+    """Wykaz jako tekst: jeden składnik w wierszu. Brak składników to zdanie, nie pusta lista. Kwota wypłacona
+    wspólnikom idzie osobno: tylko spółka cywilna ją ma (art. 24 ust. 3a ustawy o PIT), JDG przekazuje `None`."""
     linie = [
         f"{w.lp}. {w.nazwa}; nabycie {w.data_nabycia.isoformat()}; wartość początkowa "
         f"{formatuj_kwote(w.wartosc_poczatkowa)} zł; metoda {w.metoda_amortyzacji}; "
         f"odpisy {formatuj_kwote(w.suma_odpisow)} zł; w kosztach {formatuj_kwote(w.zaliczone_do_kosztow)} zł"
-        for w in wykaz.skladniki
+        for w in skladniki
     ] or ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
-    if wykaz.wyplacone_wspolnikom_zl is not None:
+    if wyplacone_wspolnikom_zl is not None:
         linie.append(
-            f"Wypłacone środki pieniężne należe wspólnikom na dzień zakończenia: {wykaz.wyplacone_wspolnikom_zl}."
+            f"Wypłacone środki pieniężne należe wspólnikom na dzień zakończenia: {wyplacone_wspolnikom_zl}."
         )
     return "\n".join(linie)
