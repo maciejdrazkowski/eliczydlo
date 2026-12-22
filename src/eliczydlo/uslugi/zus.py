@@ -1183,6 +1183,19 @@ def _kod_jdg_z_dzialalnosci_w_roku(conn: sqlite3.Connection, rok_skladkowy: int)
     )
 
 
+def _zdanie_o_rocznym_na_ryczalcie(okres: str) -> str:
+    """Droga do rocznego rozliczenia, gdy rok kalendarzowy przed kwietniem był na ryczałcie. Ten sam tekst idzie do
+    odmowy pliku i do zdania przy kwocie, która tego rozliczenia nie zawiera, więc obie drogi są zgodne."""
+    rok = int(okres[:4]) - 1
+    return (
+        f"rok kalendarzowy {rok} był na ryczałcie, a jego roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j "
+        "i 2ka ustawy o świadczeniach) liczy `ryczalt zdrowotna-roczna --rok "
+        f"{rok} --miesiace N` (N to miesiące podlegania ubezpieczeniu w roku; okno i strona: Ryczałt). Tę składkę i "
+        "dopłatę wykazuje blok XII DRA za kwiecień, a DRA składa się w ePłatniku albo PUE ZUS, bo program bloku XII "
+        "do pliku nie wpisuje."
+    )
+
+
 def _roczne_rozliczenie_wlasciciela(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu.RocznaSkladkaWlasciciela | None:
@@ -1205,9 +1218,7 @@ def _roczne_rozliczenie_wlasciciela(
         return None
     if formy is not None and "ryczalt" in {f for m, f in formy.items() if m != styczen}:
         raise NieprawidloweDaneError(
-            f"DRA za {okres} nie powstaje: rok składkowy {int(okres[:4]) - 1}/{int(okres[:4])} był na ryczałcie, a "
-            "jego roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach) ma "
-            "być w bloku XII. Program tego rozliczenia jeszcze nie liczy, więc bez niego plik zaniżałby dopłatę.",
+            f"DRA za {okres} nie powstaje: {_zdanie_o_rocznym_na_ryczalcie(okres)} Plik nie powstał.",
             kod="zus.dra_roczne_ryczalt",
         )
     _kod_jdg_z_dzialalnosci_w_roku(conn, int(okres[:4]) - 1)

@@ -146,6 +146,10 @@ def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_odmawia(tmp_path):
     finally:
         conn.close()
     assert blad.value.kod == "zus.dra_roczne_ryczalt"
+    # Komunikat mówi o roku kalendarzowym na ryczałcie, podaje polecenie z kwotami i miejsce złożenia DRA.
+    assert "rok kalendarzowy 2025 był na ryczałcie" in str(blad.value)
+    assert "ryczalt zdrowotna-roczna --rok 2025 --miesiace N" in str(blad.value)
+    assert "w ePłatniku albo PUE ZUS" in str(blad.value)
 
 
 def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, monkeypatch):
