@@ -6,8 +6,13 @@ Liczby policzone ręcznie (rok 2026, owner 05 10 00 od 14.07.2026, wrzesień 202
 * zdrowotna JDG: podstawa minimalna 4 806,00 zł × 9 % = 432,54 zł (wzorzec z test_zus_kedu);
 * zdrowotna wspólnika: 100 % przeciętnego wynagrodzenia z fikstury 9 000,00 zł × 9 % = 810,00 zł (art. 81 ust. 2za);
 * tytuł wspólnika (05 43 00): najniższa podstawa pełnego ZUS = 60 % prognozy 9 420,00 zł = 5 652,00 zł (art. 18 ust. 8);
-  emerytalna 19,52 % = 1 103,27 zł, rentowa 8 % = 452,16 zł, chorobowa dobrowolna nie jest opłacana (0,00),
-  FP/FS 0,00, bo właściciel z PESEL-em testowym ma 82 lata, powyżej progu 60 lat (art. 261).
+  emerytalna 19,52 % = 1 103,27 zł, rentowa 8 % = 452,16 zł, wypadkowa 1,67 % = 94,39 zł (stopa do dziewięciu
+  ubezpieczonych, 50 % najwyższej stopy 3,33 %), chorobowa dobrowolna nie jest opłacana (0,00).
+  IV.p37 = 1 103,27 + 452,16 + 94,39 = 1 649,82 zł. Pozycja ZUS = 1 649,82 + zdrowotna wspólnika 810,00 = 2 459,82 zł.
+* właściciel z PESEL-em testowym 44051401458 ma 82 lata, powyżej progu 60 lat (art. 261): FP i FS są zerem.
+* właściciel urodzony 1990-01-01 (PESEL 90010112349) ma 36 lat: FP 1,00 % + FS 1,45 % = 2,45 % × 5 652,00 zł
+  = 138,474 zł, czyli 138,47 zł (ustawa budżetowa 2026, art. 259-261 ustawy o rynku pracy).
+* etat: fikstury bez etatu albo z 4 000,00 zł (poniżej minimum, art. 9 ust. 1a); etat 5 000,00 zł odmawia.
 """
 
 from __future__ import annotations
@@ -105,6 +110,8 @@ def test_wybor_wspolnika_skladki_z_kodem_0543_od_najnizszej_podstawy(tmp_path, p
     assert tryb.rentowe == Decimal("452.16")
     assert tryb.chorobowe == Decimal("0.00")
     assert tryb.fp_fs == Decimal("0.00")
+    assert tryb.wypadkowe == Decimal("94.39")
+    assert tryb.suma == Decimal("1649.82")
 
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
@@ -112,11 +119,12 @@ def test_wybor_wspolnika_skladki_z_kodem_0543_od_najnizszej_podstawy(tmp_path, p
     assert wynik.kod_tytulu == "054300"
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0543"
     assert Decimal(_pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p2")) == Decimal("5652.00")
-    assert Decimal(_pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37")) == tryb.suma
+    assert Decimal(_pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37")) == tryb.suma == Decimal("1649.82")
     assert wynik.skladka_wspolnika == Decimal("810.00")
     assert Decimal(_pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2")) == wynik.skladka + Decimal("810.00")
     # IX.02 = składki wspólnika i FP/FS z trybu + zdrowotna JDG + zdrowotna wspólnika.
     assert wynik.do_zaplaty == tryb.suma_do_zaplaty + wynik.skladka + Decimal("810.00")
+    assert wynik.do_zaplaty == Decimal("2892.36")
     _sprawdz_xsd(wynik)
 
 
@@ -133,8 +141,8 @@ def test_pozycja_zus_platnosci_rowna_ix02_bez_zdrowotnej_jdg(tmp_path, przecietn
 
     assert pozycja is not None and pozycja.rodzaj == RODZAJ_SKLADKI_ZUS_PLATNIKA
     assert pozycja.kwota == wynik.do_zaplaty - wynik.skladka
-    # W składzie pozycji jest zdrowotna wspólnika 810,00 zł, a resztę dają składki z tytułu 05 43 00 i FP/FS.
-    assert pozycja.kwota > Decimal("810.00")
+    # 1 649,82 zł składek z tytułu 05 43 00 i 810,00 zł zdrowotnej wspólnika; FP/FS zerem (wiek 82 lata).
+    assert pozycja.kwota == Decimal("2459.82")
 
 
 def test_wspolnik_bez_odpowiedzi_o_chorobowa_odmawia_a_zgloszona_liczy_2_45(tmp_path, przecietne_2026):
@@ -245,3 +253,30 @@ def test_wspolnik_z_etatem_od_minimalnej_odmawia_skladek_dra_platnosci_i_zua(tmp
     assert zua.value.kod == podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY
     assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
     conn.close()
+
+
+def test_wspolnik_ponizej_progu_wieku_placi_fp_i_fs(tmp_path, przecietne_2026):
+    """Właściciel urodzony 1990-01-01 (PESEL 90010112349, suma kontrolna zgodna) ma 36 lat w 2026 r., czyli poniżej
+    progu z art. 261 ustawy o rynku pracy. FP 1,00 % + FS 1,45 % = 2,45 % od 5 652,00 zł = 138,474 zł → 138,47 zł.
+    IX.02 = 1 649,82 + 138,47 + 432,54 (zdrowotna JDG) + 810,00 = 3 030,83 zł; pozycja ZUS = 3 030,83 − 432,54 = 2 598,29 zł.
+    Bez FP w programie IX.02 wynosiłby 2 892,36 zł, a tryb składek nie miałby `fp_fs`."""
+    _plik, cfg, conn = _baza(
+        tmp_path,
+        zakres=("zdrowotne",),
+        pesel="90010112349",
+        data_urodzenia="1990-01-01",
+        podstawa_er_z_etatu=None,
+    )
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    assert tryb.fp_fs == Decimal("138.47")
+    assert tryb.suma_do_zaplaty == Decimal("1788.29")
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    pozycja = uslugi_rozliczenie._zobowiazanie_skladek_wspolnika(cfg, conn, "2026-09", DZIS)
+    conn.close()
+
+    assert wynik.do_zaplaty == Decimal("3030.83")
+    assert pozycja is not None and pozycja.kwota == Decimal("2598.29")
+    _sprawdz_xsd(wynik)
