@@ -6506,12 +6506,22 @@ def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
         )
         return 1
     try:
+        poczatek = date.fromisoformat(args.poczatek) if args.poczatek else None
+    except ValueError:
+        conn.close()
+        print(
+            f"BŁĄD: --poczatek {args.poczatek!r} nie jest datą "
+            "w zapisie RRRR-MM-DD."
+        )
+        return 1
+    try:
         wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             kontekst=_kontekst(cfg, "ksef przypadek"),
             faktura_id=args.faktura,
             offline_przypadek=args.awaria,
             zakonczono=zakonczono,
+            poczatek=poczatek,
             dzisiaj=date.today(),
         )
     except KsefError as e:
@@ -16291,6 +16301,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "ust. 4), następny dzień roboczy dla niedostępności "
             "(art. 106nh ust. 2). ksef dosylka tej daty nie wymaga, bo "
             "wysyłka przed terminem jest legalna"
+        ),
+    )
+    przypadek_parser.add_argument(
+        "--poczatek",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "tylko z --awaria niedostepnosc: data początku niedostępności KSeF z komunikatu MF. "
+            "Faktura wystawiona przed tą datą nie podlega niedostępności (art. 106nh ust. 1 "
+            "ustawy o VAT), a bez tej daty program nie przyjmuje przejścia na niedostępność"
         ),
     )
     ksef_sub.add_parser(

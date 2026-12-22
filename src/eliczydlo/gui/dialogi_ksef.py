@@ -541,9 +541,11 @@ class PrzypadekOfflineDialog(QDialog):
         for kod, etykieta in _PRZYPADKI_OFFLINE_OKNO:
             self._combo.addItem(etykieta, kod)
         self._data = PoleDatyBezWartosciPoczatkowej(self)
+        self._poczatek = PoleDatyBezWartosciPoczatkowej(self)
         formularz = QFormLayout()
         formularz.addRow("Przypadek:", self._combo)
         formularz.addRow("Data zakończenia przyczyny:", self._data)
+        formularz.addRow("Początek niedostępności (tylko dla niedostępności KSeF):", self._poczatek)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(
@@ -559,6 +561,9 @@ class PrzypadekOfflineDialog(QDialog):
 
     def zakonczono(self) -> date | None:
         return self._data.wartosc()
+
+    def poczatek(self) -> date | None:
+        return self._poczatek.wartosc()
 
 
 class PotwierdzenieZmianySrodowiskaDialog(OknoPotwierdzenia):

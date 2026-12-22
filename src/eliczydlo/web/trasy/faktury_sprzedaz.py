@@ -1456,6 +1456,7 @@ def przypadek_offline(
     token_operacji: str = Form(""),
     offline_przypadek: str = Form(""),
     zakonczono: str = Form(""),
+    poczatek: str = Form(""),
 ) -> Response:
     """Deklaracja przypadku trybu offline i daty zakończenia przyczyny (art. 106nha ustawy
     o VAT), ta sama funkcja co `ksef przypadek`. Pola wchodzą bez wartości domyślnych:
@@ -1467,6 +1468,9 @@ def przypadek_offline(
         data_zakonczenia = (
             date.fromisoformat(data_iso(zakonczono, "data zakończenia przyczyny")) if zakonczono.strip() else None
         )
+        data_poczatku = (
+            date.fromisoformat(data_iso(poczatek, "początek niedostępności")) if poczatek.strip() else None
+        )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.zadeklaruj_przypadek_offline(
@@ -1475,6 +1479,7 @@ def przypadek_offline(
                 faktura_id=faktura_id,
                 offline_przypadek=przypadek,
                 zakonczono=data_zakonczenia,
+                poczatek=data_poczatku,
                 kontekst=kon.kontekst(f"strona: przypadek trybu offline faktury {w.numer}"),
             )
             return {"tekst": _opis_przypadku(wynik)}

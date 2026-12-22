@@ -73,11 +73,13 @@ importu modułu `faktury`.
 
 Zmiana przypadku po wystawieniu i data zakończenia przyczyny:
 `python -m eliczydlo ksef przypadek --faktura ID [--awaria awaria|niedostepnosc|komunikat]
-[--zakonczono RRRR-MM-DD]` — jedna funkcja `uslugi.ksef.zadeklaruj_przypadek_offline` (reguła 4),
+[--zakonczono RRRR-MM-DD] [--poczatek RRRR-MM-DD]` — jedna funkcja `uslugi.ksef.zadeklaruj_przypadek_offline` (reguła 4),
 kolumny `offline_przypadek`/`offline_przypadek_zakonczono` (migracja 0052/0053) i dziennik zdarzeń
 zmieniają się razem. Data zakończenia pochodzi z komunikatu MF (art. 106ne ust. 1 i 4) i jest
 walidowana: nie z przyszłości, nie przed datą wystawienia, tylko dla przypadków z dosyłką liczoną
-od zakończenia. Termin liczy `terminarz.swieta.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
+od zakończenia. Przejście offline24 na `niedostepnosc` wymaga `--poczatek` (data początku niedostępności
+z komunikatu MF): faktura musi być wystawiona w okresie niedostępności (początek nie później niż wystawienie,
+art. 106nh ust. 1), a art. 106nha przenosi tylko na awarię i komunikat. Bez daty program odmawia i zostawia termin offline24. Termin liczy `terminarz.swieta.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
 zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
 ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
