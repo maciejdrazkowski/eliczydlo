@@ -26,6 +26,7 @@ from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu
 from eliczydlo.gui.screens import ksiegi_dziennik as ekran_modul
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
@@ -99,8 +100,13 @@ def _przechwyc(monkeypatch, modul, nazwa: str) -> list[str]:
 
 
 def _formularz_dekretu_zaakceptowany(monkeypatch, naglowek: dict[str, str], pozycje: list[dict[str, str]]) -> None:
-    monkeypatch.setattr(FormularzDekretu, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(FormularzDekretu, "wartosci", lambda self: (dict(naglowek), [dict(p) for p in pozycje]))
+    """Podmienia tylko `exec`: użytkownik wpisuje pola, a `wartosci()` czyta je prawdziwie z widżetów."""
+
+    def wpisz_i_zatwierdz(self: FormularzDekretu) -> QDialog.DialogCode:
+        self.ustaw_wartosci(naglowek, pozycje)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(FormularzDekretu, "exec", wpisz_i_zatwierdz)
 
 
 def _formularz_zaakceptowany(monkeypatch, wartosci: dict[str, str]) -> None:
@@ -169,6 +175,11 @@ def test_zaksieguj_dekret_z_okna_zapisuje_zapisy(qtbot, przygotuj, monkeypatch):
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == ["Dekret zaksięgowany."]
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
+    # Zapisy idą z widżetów pozycji: konto, strona i kwota w groszach, w kolejności wpisania.
+    assert _zapytaj(
+        sciezka_bazy,
+        "SELECT konto_numer, strona, kwota_grosze FROM zapis WHERE dekret_id = (SELECT max(id) FROM dekret) ORDER BY lp",
+    ) == [("130", "Wn", 10000), ("700", "Ma", 10000)]
 
 
 def test_niezbilansowany_dekret_odmawia_bez_zapisu(qtbot, przygotuj, monkeypatch):
@@ -201,8 +212,11 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
     qtbot.addWidget(ekran)
     _czekaj_na_odczyt(qtbot, watek, ekran)
     assert ekran._przycisk_storno.isEnabled() is False  # nic nie zaznaczono
-    ekran._tabela.selectRow(0)
+    # Wiersz 0 to bilans otwarcia; storno idzie z trzeciego wiersza (Faktura zakupu z 2026-04-05).
+    ekran._tabela.selectRow(2)
     assert ekran._przycisk_storno.isEnabled()
+    zaznaczony = ekran._wiersze[2]
+    assert zaznaczony.data_operacji == f"{ROK}-04-05"
 
     dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
     _formularz_zaakceptowany(monkeypatch, {"data_zaksiegowania_tekst": f"{ROK}-06-30", "opis_storna": "Storno testowe"})
@@ -212,6 +226,17 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == ["Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont."]
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
+    # Stornowany jest zaznaczony dekret, nie pierwszy w tabeli.
+    assert _zapytaj(sciezka_bazy, "SELECT id FROM dekret WHERE status = 'stornowany'") == [(zaznaczony.id,)]
+    storno_id = int(
+        _zapytaj(sciezka_bazy, "SELECT id FROM dekret WHERE storno_do_dekretu_id = ?", (zaznaczony.id,))[0][0]
+    )
+    # Storno czerwone: te same konta i strony co w dekrecie, kwoty przeciwne.
+    assert _zapytaj(
+        sciezka_bazy,
+        "SELECT konto_numer, strona, kwota_grosze FROM zapis WHERE dekret_id = ? ORDER BY lp",
+        (storno_id,),
+    ) == [("402", "Wn", -40000), ("222", "Wn", -9200), ("210", "Ma", -49200)]
 
 
 def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_zadan, monkeypatch):
@@ -384,8 +409,42 @@ def test_odmowa_bilansu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przyg
     assert pozycje == pozycje_zle
 
 
+def test_bilans_otwarcia_w_pierwszym_okresie_zapisuje_zapisy(qtbot, przygotuj, monkeypatch):
+    """Udany bilans z okna: 130 Wn i 800 Ma po 5000,00 zł (500 000 groszy na każdej stronie). Dekret ma
+    rodzaj `bilans_otwarcia`, datę pierwszego dnia okresu i opis z formularza. Program nie wpisuje kont ani
+    kwot za użytkownika, więc zapisy muszą wyjść dokładnie z pozycji formularza."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=False)
+    _otworz_okres_pierwszy(sciezka_bazy)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _formularz_dekretu_zaakceptowany(
+        monkeypatch,
+        {"opis_bilansu": "Bilans testowy"},
+        [
+            {"konto": "130", "strona": "Wn", "kwota": "5000,00"},
+            {"konto": "800", "strona": "Ma", "kwota": "5000,00"},
+        ],
+    )
+    komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+
+    ekran.bilans()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == ["Bilans otwarcia zaksięgowany."]
+    assert _zapytaj(
+        sciezka_bazy,
+        "SELECT rodzaj, opis, data_operacji FROM dekret WHERE id = (SELECT max(id) FROM dekret)",
+    ) == [("bilans_otwarcia", "Bilans testowy", f"{ROK}-01-01")]
+    assert _zapytaj(
+        sciezka_bazy,
+        "SELECT konto_numer, strona, kwota_grosze FROM zapis WHERE dekret_id = (SELECT max(id) FROM dekret) ORDER BY lp",
+    ) == [("130", "Wn", 500000), ("800", "Ma", 500000)]
+
+
 def _otworz_okres_pierwszy(sciezka_bazy: Path) -> None:
-    """Pierwszy okres 2026 i plan kont bez bilansu otwarcia: odmowa bilansu ma być tylko z bilansowania."""
+    """Pierwszy okres 2026, osoba odpowiedzialna i plan kont bez bilansu otwarcia. Osoba jest potrzebna
+    dopiero po bilansowaniu, więc odmowa bilansu nadal pada z bilansowania."""
     conn = db.polacz(sciezka_bazy)
     try:
         kontekst = kontekst_testowy(reason="test pierwszego okresu", nip=NIP_TESTOWY_SPOLKA)
@@ -396,6 +455,7 @@ def _otworz_okres_pierwszy(sciezka_bazy: Path) -> None:
             data_od=date(ROK, 1, 1),
             data_do=date(ROK, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
         conn.commit()
     finally:
