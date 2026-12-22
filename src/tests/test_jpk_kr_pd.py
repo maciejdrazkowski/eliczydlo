@@ -358,6 +358,39 @@ def test_sprzedaz_z_grudnia_zaksiegowana_w_styczniu_nie_blokuje_pliku(spolka_jpk
     assert [d["D_11"] for d in dzienniki] == ["1000.00", "1000.00"]
 
 
+def test_konto_z_samym_dekretem_i_stornem_trafia_do_zois_i_dziennika(spolka_jpk):
+    # Ręcznie: 123,00 zł na konto 400 (Wn) i storno czerwone tego dekretu. Obroty 400 to 123,00 + (-123,00) = 0,00,
+    # więc samo zestawienie go nie pokazuje. Dziennik ma zapisy na 400 i 100, a każdy Z_3 musi być w S_1 ZOiS.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    dekret_id = ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup pomyłkowy",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+    )
+    ksiegi.stornuj_dekret(
+        conn, kontekst=kontekst, dekret_id=dekret_id, data_zaksiegowania=date(_ROK, 3, 11),
+        opis="Storno pomyłkowego zakupu",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    konta_zapisow = {el.text for el in etree.fromstring(wynik.xml_bytes).iter() if etree.QName(el).localname == "Z_3"}
+    assert "400" in konta_zapisow
+    assert konta_zapisow <= set(_wiersze_zois(wynik.xml_bytes))
+
+
 def test_numer_dowodu_z_dekretu_bez_dokumentu_idzie_do_pliku(spolka_jpk):
     # Zakup 123,00 z dowodem FZ/77 z 8.03.2026 (typ zewnętrzny obcy, data operacji 10.03.2026) i sprzedaż 1000,00
     # bez dokumentu. Ręcznie: D_4 zakupu = FZ/77, D_5 = "Dowód zewnętrzny obcy", D_7 = 2026-03-08.
