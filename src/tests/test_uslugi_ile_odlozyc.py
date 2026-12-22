@@ -301,6 +301,24 @@ def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
     assert zdrowotna.roznica == Decimal("747.50")
 
 
+def test_zestawienie_bez_wpisu_p39_za_luty_daje_nieznany_wiersz_vat(tmp_path, conn):
+    """Brak wpisu P_39 za luty to jeden nieznany miesiąc: wiersz VAT jest „nieznany” z powodem, a zestawienie
+    nie wywraca się w całości. Wiersze pozostałe (PIT, składka, CIT) zostają w odpowiedzi."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.execute("DELETE FROM jpk_nadwyzka_otwarcia WHERE okres = '2026-02'")
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert len(dane.wiersze) == 4
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "nieznana"
+    assert "za 2026-02" in vat.nalezne.powod
+    assert vat.nalezne.napis() == "—"
+
+
 def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     """Na 2026-03-25 należne liczone są do marca, choć rejestr VAT ma
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
