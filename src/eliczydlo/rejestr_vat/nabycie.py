@@ -1366,6 +1366,22 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
                     numer_przemieszczenia=numer,
                 )
             )
+            # Tak jak dla faktury: dowód po terminie okresu następnego znaczy, że tam dostawa była ze stawką krajową,
+            # a korekta tego okresu ją usuwa (art. 42 ust. 12 pkt 2 i 12a ustawy o VAT).
+            okres_nastepny = _okres_nastepny("WDT", okres_terminu, kwartalny=kwartalny)
+            if dowod > termin_deklaracji(okres_nastepny):
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "korekta",
+                        None,
+                        f"Dowód wywozu dla przemieszczenia {numer} przyszedł po terminie za {okres_nastepny}, więc tam "
+                        f"dostawa była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
+                        f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
+                        f"złóż korektę JPK za {okres_nastepny}",
+                        numer_przemieszczenia=numer,
+                    )
+                )
         for wyk in wykazania_pozycji:
             if wyk.zerowa:
                 continue

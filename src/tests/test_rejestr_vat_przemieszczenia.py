@@ -1884,6 +1884,22 @@ def _korekty_ewidencji_skrzynki(conn, dzisiaj):
     ]
 
 
+def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg_i_baza):
+    # SA3: WEW jak faktura. Przemieszczenie 20 000 zł z 15.03.2027 (miesięcznie), dowód 1.07.2027. Termin za marzec to
+    # 26.04.2027 (25.04 to niedziela), więc 0 % w marcu wraca korektą (art. 42 ust. 12a). Termin za maj to 25.06.2027, więc
+    # w maju dostawa była ze stawką krajową, a korekta maja ją usuwa (art. 42 ust. 12 pkt 2). Oczekiwane: dwie pozycje,
+    # marzec i maj, z poleceniem korekty każdego okresu.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    _dowod(conn, data="2027-07-01")
+    korekty = [
+        p
+        for p in rv_nabycie.brakujace_wywozu_przemieszczen(conn, date(2027, 7, 2))
+        if p.numer_przemieszczenia == "WEW/2027/0001" and p.rodzaj_pozycji == "korekta"
+    ]
+    assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-03", "złóż korektę JPK za 2027-05"]
+
+
 def _wystapienia_wew_w_roku(conn, rok: int, numer: str) -> list[tuple[str, dict[str, Decimal]]]:
     """Okresy roku, w których `wywoz_przemieszczen_do_okresu` (JPK i VAT-UE) wykazuje WDT z przemieszczenia, z kwotami K."""
     wynik: list[tuple[str, dict[str, Decimal]]] = []
