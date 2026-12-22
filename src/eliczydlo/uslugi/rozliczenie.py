@@ -1806,6 +1806,16 @@ NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
     "zeznaniem osoby fizycznej opodatkowanej liniowo.",
 )
 
+#: Zdania „nie dotyczy” dla spółki cywilnej. Dochód dzielą wspólnicy według udziałów (art. 8
+#: ust. 1 ustawy o PIT), więc PIT i składka to ich zobowiązania, nie spółki.
+NIE_DOTYCZY_SPOLKI_CYWILNEJ: tuple[str, ...] = (
+    "PIT-36L — nie dotyczy spółki cywilnej: dochód dzielą wspólnicy według udziałów, "
+    "a PIT liczy każdy wspólnik osobno (art. 8 ust. 1 ustawy o PIT).",
+    "Składka zdrowotna — nie dotyczy spółki cywilnej: art. 66 ust. 1 ustawy o świadczeniach "
+    "opieki zdrowotnej finansowanych ze środków publicznych wymienia OSOBY podlegające "
+    "ubezpieczeniu; spółka cywilna nie jest taką osobą, a składkę płaci wspólnik z udziału w dochodzie.",
+)
+
 #: Zastrzeżenie karty i zobowiązania CIT — bliźniacze do
 #: `deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE` toru PIT.
 #: `WyliczeniaMiesiaca` pokazuje zastrzeżenie
@@ -2055,6 +2065,28 @@ def _wyliczenia_miesiaca_ksiegi(
     )
 
 
+def _wyliczenia_miesiaca_spolki_cywilnej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> WyliczeniaMiesiaca:
+    """Krok 4 spółki cywilnej: sam VAT i dwa zdania „nie dotyczy”. PIT i składka należą do
+    wspólników i nie są w tym podmiocie zobowiązaniami, więc karty ich nie pokazują.
+    Tor JDG tej gałęzi nie przechodzi: `dane_zaliczki` odmawia spółce przez `wymagaj_kpir`."""
+    kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
+    kwota_vat = kwoty_vat[0]
+    razem_tekst = (
+        _KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł"
+    )
+    return WyliczeniaMiesiaca(
+        okres=okres,
+        pozycje=(_vat_wyliczenie(kwoty_vat),),
+        nie_dotyczy=NIE_DOTYCZY_SPOLKI_CYWILNEJ,
+        razem_tekst=razem_tekst,
+        wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
+        policzono_ts="",
+        razem=kwota_vat,
+    )
+
+
 def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
     (ekran Wyliczenia).
@@ -2113,6 +2145,8 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
 
     Spółka dostaje więc dwie karty (zaliczka CIT i VAT) oraz zdania
     `nie_dotyczy` w miejsce dwóch kart, których nie ma."""
+    if uslugi_spolka.jest_spolka_cywilna(cfg):
+        return _wyliczenia_miesiaca_spolki_cywilnej(cfg, conn, okres)
     if _prowadzi_ksiegi(cfg):
         return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
