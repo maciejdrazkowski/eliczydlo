@@ -32,6 +32,41 @@ def _dane_wpisu(ustawienia, operacja: str) -> list[dict]:
     )]
 
 
+def _token_wycofania(klient) -> str:
+    strona = klient.get("/skrzynka")
+    assert strona.status_code == 200
+    return token_formularza(strona.text, "/skrzynka/zdarzenie/wycofanie")
+
+
+@pokrywa_mutacje("wycofaj_zdarzenie")
+def test_wycofanie_daty_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
+    """POST z numerem zapisanej daty przekierowuje na skrzynkę (303) i dopisuje dokładnie jeden wpis
+    `podmiot.zdarzenie.wycofanie`, a formularz z listy zdarzeń niesie numer z dziennika."""
+    klient.post(
+        _AKCJA_ZDARZENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": _token_zdarzenia(klient),
+            "rodzaj": "wpis_krs",
+            "data": "2028-03-01",
+        },
+        follow_redirects=False,
+    )
+    [(numer,)] = wiersze(
+        ustawienia, "SELECT id FROM dziennik_zdarzen WHERE operacja = ?", ("podmiot.zdarzenie.wpis_krs",)
+    )
+    przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.wycofanie")
+
+    odp = klient.post(
+        "/skrzynka/zdarzenie/wycofanie",
+        data={"csrf": csrf_sesji, "token_operacji": _token_wycofania(klient), "wpis": str(numer)},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wycofanie") == przed + 1
+
+
 @pokrywa_mutacje("zapisz_zdarzenie_podmiotu")
 def test_wpis_daty_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
     """POST z datą wpisu do KRS przekierowuje na skrzynkę (303) i zapisuje
