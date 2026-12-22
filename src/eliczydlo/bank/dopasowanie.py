@@ -2284,7 +2284,9 @@ def rozdziel_zaplate_zakupu(
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Cofa rozdział zapłaty zakupu (`rozdziel_zaplate_zakupu`): kasuje przydziały i oddaje pozycję do przejrzenia.
-    Odmawia, gdy pozycja nie jest rozdzielona albo rozdział wszedł już do rozliczeń rozrachunków."""
+    Odmawia, gdy pozycja nie jest rozdzielona, gdy rozdział wszedł już do rozliczeń rozrachunków albo gdy pozycja ma
+    czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`). Dekret czynny znaczy, że księgi już zdjęły dług tą wpłatą;
+    przydziały zdjęte teraz i ponowne domknięcie pod inną fakturą zaksięgowałyby ją drugi raz."""
     with transakcja(conn):
         przydzialy = conn.execute(
             "SELECT faktura_zakupu_id, kwota_grosze, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup "
@@ -2304,6 +2306,20 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 f"Zapłata id={pozycja_id} jest już rozliczona w księgach (rozrachunek). Cofnięcie rozdziału nie "
                 "zdejmuje tego rozliczenia, więc nie zostało wykonane.",
                 kod="bank.cofniecie_rozliczone",
+            )
+        dekret = conn.execute(
+            "SELECT d.id FROM wyciag_pozycja_dekret_wplaty AS l "
+            "JOIN dekret AS d ON d.id IN (l.dekret_id, l.dekret_roznicy_id) "
+            "WHERE l.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+            "ORDER BY d.id LIMIT 1",
+            (pozycja_id,),
+        ).fetchone()
+        if dekret is not None:
+            raise BankError(
+                f"Zapłata id={pozycja_id} ma czynny dekret wpłaty {dekret[0]}, więc księgi już zdjęły dług tą wpłatą "
+                "i rozdziału nie cofa się. Najpierw storno dekretu "
+                f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]}`), potem cofnij rozdział.",
+                kod="bank.cofniecie_dekret_czynny",
             )
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,))
         dziennik.zapisz(
