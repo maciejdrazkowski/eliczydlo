@@ -1922,7 +1922,7 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
         miejsce_wystawienia="Warszawa",
         sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
         nabywca=Podmiot(
-            nip="DE136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
+            nip="136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
             rodzaj_id="vat_ue",
         )
         if stawka != "23"
