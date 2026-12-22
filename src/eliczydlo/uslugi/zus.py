@@ -330,11 +330,6 @@ def _dane_podatnika(cfg: Konfiguracja) -> tuple[str, str, date]:
     wartości, bo to dane osobowe."""
     imie = cfg.podatnik_imie.strip()
     nazwisko = cfg.podatnik_nazwisko.strip()
-    if not imie or not nazwisko:
-        raise NieprawidloweDaneError(
-            "config.toml [podatnik] imie i nazwisko muszą być wypełnione — "
-            "DRA identyfikuje płatnika nazwiskiem i imieniem.", kod="zus.dra_kedu"
-        )
     try:
         data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
     except ValueError:

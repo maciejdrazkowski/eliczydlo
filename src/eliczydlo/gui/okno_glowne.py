@@ -454,6 +454,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Historia": "historia",
     "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
     "Rozliczenie miesiąca": "zamkniecie_krok7",
