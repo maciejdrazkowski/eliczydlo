@@ -22,6 +22,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -113,6 +114,25 @@ def test_zaliczka_kolejnego_miesiaca_odejmuje_wczesniejsza(conn, cfg):
     assert [z.zaliczka for z in wynik] == [Decimal("95.00"), Decimal("95.00")]
 
 
+def test_strata_miesiaca_daje_zaliczke_zero_a_nie_wyjatek_z_bazy(conn, cfg):
+    # Koszty 5 000,00 zł i brak przychodu: dochód spółki -5 000,00 zł, udziały po 1/2 dają -2 500,00 zł każdemu.
+    # Podstawa i zaliczka nie są ujemne (CHECK w migracji 0134), więc wynik to zero, a zapis się udaje.
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = podatki_wspolnicy.policz_zaliczki(
+        conn,
+        miesiac="2027-01",
+        wspolnicy=podatki_wspolnicy.wczytaj_wspolnikow(conn),
+        dochod_spolki=Decimal("-5000.00"),
+        kontekst=kontekst_testowy("t"),
+    )
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("-2500.00"), Decimal("-2500.00")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("0"), Decimal("0")]
+    assert [z.zaliczka for z in wynik] == [Decimal("0"), Decimal("0")]
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 2
+
+
 def test_zaliczki_zapisane_w_bazie_i_czytane_z_niej(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn)
@@ -122,6 +142,20 @@ def test_zaliczki_zapisane_w_bazie_i_czytane_z_niej(conn, cfg):
 
     assert [z.zaliczka for z in zapisane] == [Decimal("1900.00"), Decimal("1900.00")]
     assert [z.nazwa for z in zapisane] == ["Wspólnik A", "Wspólnik B"]
+
+
+def test_zaliczka_mowi_wprost_ze_nie_uwzglednia_skladek_wspolnika(conn, cfg):
+    # Program nie zna składek wspólnika, a art. 30c ust. 2 ustawy o PIT pozwala je odjąć: każda zaliczka niesie
+    # zastrzeżenie, które idzie na CLI, okno i stronę razem z kwotą, więc kwota nie wygląda na pełną.
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(
+        cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01"
+    )
+
+    assert all("art. 30c ust. 2" in z.zastrzezenie for z in wynik)
+    assert all("składek" in z.zastrzezenie for z in uslugi_spolka.zaliczki(cfg, conn, "2027-01"))
 
 
 def test_ponowne_liczenie_tego_samego_miesiaca_odmawia_bez_drugiego_zapisu(conn, cfg):
