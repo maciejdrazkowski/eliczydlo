@@ -194,10 +194,12 @@ class EkranRemanenty(QWidget):
         # docstring w `powloka.py` (rola martwa pod tekstem bogatym).
         self._naglowek = naglowek_ekranu("Księgowość — Remanenty")
 
-        # --- selektor roku (wzorem selektora okresu w `kontrola_miesiaca`) ---
+        # --- rok z nagłówka: pole tylko do odczytu, ustawia je `ustaw_rok` z `OknoGlowne` ---
         self._pole_rok = QSpinBox()
         self._pole_rok.setRange(2000, 2100)
         self._pole_rok.setValue(date.today().year)
+        self._pole_rok.setEnabled(False)
+        self._pole_rok.setToolTip("Rok podatkowy z nagłówka programu. Zmienia się w pasku górnym, nie tutaj.")
         self._przycisk_pokaz = QPushButton("Pokaż")
         self._przycisk_pokaz.clicked.connect(self._pokaz)
 
@@ -443,6 +445,11 @@ class EkranRemanenty(QWidget):
 
     # --- pobieranie danych ---
 
+    def ustaw_rok(self, rok: int) -> None:
+        """Rok z nagłówka (`StanAplikacji.rok_podatkowy`). Pole go tylko pokazuje, więc ekran nie może mieć
+        innego roku niż reszta okna (`OknoGlowne._rok_zmieniony` sam mówi, że dwa lata naraz są błędem)."""
+        self._pole_rok.setValue(rok)
+
     def _rok(self) -> int:
         return int(self._pole_rok.value())
 
@@ -671,7 +678,6 @@ class EkranRemanenty(QWidget):
         self._przycisk_eksportuj.setToolTip(powod_eksportu)
 
         self._przycisk_pokaz.setEnabled(not zajety)
-        self._pole_rok.setEnabled(not zajety)
 
         if dane is not None:
             # Kolejność zachowana, duplikaty usunięte: rok zamknięty daje

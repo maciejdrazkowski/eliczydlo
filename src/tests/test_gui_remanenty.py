@@ -595,3 +595,25 @@ def test_zgodny_remanent_nie_ostrzega(qtbot, watek_gotowy, monkeypatch):
     ekran._ostrzez_o_niezgodnosci(ciaglosc)
 
     assert ostrzezenia == []
+
+
+# --- rok ekranu z nagłówka programu ------------------------------------
+
+
+def test_rok_ekranu_idzie_z_naglowka_nie_z_zegara(qtbot, watek_gotowy):
+    """Nagłówek programu na 2025, a zegar w chwili budowy okna może być inny. Ekran ma pokazać rok z nagłówka
+    (`ustaw_rok`), a pole nie może być zmienione ręcznie, bo wtedy ekran pokazałby inny rok niż reszta okna.
+    Ręcznie: nagłówek 2025 daje `_rok() == 2025`; sam zegar dawałby rok bieżący, czyli inny.
+
+    MUTACJA-DOWOD: `_pole_rok` z `date.today().year` bez `ustaw_rok` — rok ekranu zostaje z zegara.
+    """
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRemanenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran.ustaw_rok(2025)
+    assert ekran._rok() == 2025
+    assert not ekran._pole_rok.isEnabled()
+
+    ekran._ustaw_stan_przyciskow(False)
+    assert not ekran._pole_rok.isEnabled(), "odblokowanie po odświeżeniu pozwoliłoby zmienić rok ręcznie"
