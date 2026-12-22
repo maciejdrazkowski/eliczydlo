@@ -405,9 +405,10 @@ def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, konte
     - wpłata PPK z listy 10/2026 nie ma dnia przekazania, więc przychód przypada na termin z ustawy o PPK
       (15.12.2026, art. 28 ust. 4): 1,5% × 1000 = 15,00 zł wchodzi do listy z wypłatą w grudniu. Bez takiej
       listy program odmawia PIT-11, więc lista 12/2026 jest w scenie (brutto 0, Anna nie pracowała).
-      Podstawa 0 + 15 − 250 < 0, zaliczka 0.
-    PIT-11 za 2026, wiersz 1: P_29 przychód 6000 + 1000 + 90 + 15 = 7105,00; P_30 KUP 3 × 250 = 750,00
-    (KUP idzie też od wpłaty PPK, także bez wynagrodzenia w pozycji); P_31 = 7105 − 750 = 6355,00;
+      KUP idzie też od wpłaty PPK, ale nie więcej niż przychód ze stosunku pracy w tym miesiącu: 15,00 zł zamiast
+      250,00 zł. Podstawa 0 + 15 − 15 = 0, zaliczka 0.
+    PIT-11 za 2026, wiersz 1: P_29 przychód 6000 + 1000 + 90 + 15 = 7105,00; P_30 KUP 250 + 250 + 15 = 515,00;
+    P_31 = 7105 − 515 = 6590,00;
     P_33 zaliczka 591 + 84 + 0 = 675 zł.
     """
     cfg = _cfg(tmp_path)
@@ -453,8 +454,8 @@ def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, konte
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "7105.00"
-    assert _wartosc(xml, "P_30") == "750.00"
-    assert _wartosc(xml, "P_31") == "6355.00"
+    assert _wartosc(xml, "P_30") == "515.00"
+    assert _wartosc(xml, "P_31") == "6590.00"
     assert _wartosc(xml, "P_33") == "675"
 
 
@@ -1799,18 +1800,20 @@ def test_brutto_z_praw_autorskich_wieksze_od_brutta_odmawia_i_zostawia_slad(tmp_
     assert blad.value.kod == "place.autorskie"
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'") == 0
 
+    # KUP 50 % od 2000,00 zł po składkach 13,71 % (274,20 zł): (2000 − 274,20) / 2 = 862,90 zł. Kwota z praw autorskich nie może
+    # być mniejsza niż dwa takie KUP, czyli 1725,80 zł, więc obie poprawki są powyżej tej granicy.
     uslugi_place.ustaw_autorskie_pozycji_listy_plac(
-        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="1500,00"
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="2000,00"
     )
     uslugi_place.ustaw_autorskie_pozycji_listy_plac(
-        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="1200,50"
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="1800,50"
     )
     slad = conn.execute(
         "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
         "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie' AND encja_id = ? ORDER BY id",
         (pozycja,),
     ).fetchall()
-    assert slad == [("0", "1500.00"), ("1500.00", "1200.50")]
+    assert [tuple(w) for w in slad] == [("0", "2000.00"), ("2000.00", "1800.50")]
 
 
 def test_dzielo_z_kup_autorskim_bez_brutta_odmawia_pit11_i_nie_przyjmuje_kwoty(tmp_path, conn, kontekst):

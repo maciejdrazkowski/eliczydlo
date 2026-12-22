@@ -54,7 +54,7 @@ _CONFIG = (
     "[podatnik]\n"
     'imie = "Jan"\nnazwisko = "Kowalski"\n'
     'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-    "[dzialalnosc]\ndata_rozpoczecia = 2025-01-01\nstatus_vat = 'zwolniony'\n"
+    "[dzialalnosc]\ndata_rozpoczecia = 2025-01-01\nstatus_vat = 'niezarejestrowany'\n"
     '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
     'biezace = "biezace"\n'
     '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
@@ -428,6 +428,7 @@ def test_zaleglosc_vat_za_sierpien_po_utracie_zwolnienia_liczy_zakup_przed_utrat
     wspolne = dict(
         forma_opodatkowania="liniowy",
         czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -443,6 +444,8 @@ def test_zaleglosc_vat_za_sierpien_po_utracie_zwolnienia_liczy_zakup_przed_utrat
     _zakup(conn, numer="F/Z3", wplyw="2026-08-10", netto="1000.00", vat="230.00")
     zlozenia_model.zapisz(conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono="2026-08-28 10:00",
                           status="przyjete", zrodlo="recznie", okres="2026-08")
+
+    _bez_nadwyzki(conn, OKRES)
 
     def zaleglosc_vat() -> Decimal:
         # Termin VAT za sierpień to 25.09; zakres zaległości sięga do wczoraj, więc dzisiaj musi być 26.09.
@@ -471,6 +474,7 @@ def test_zaleglosc_vat_za_trzeci_kwartal_po_utracie_zwolnienia_liczy_zakup_przed
     wspolne = dict(
         forma_opodatkowania="liniowy",
         czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -479,6 +483,8 @@ def test_zaleglosc_vat_za_trzeci_kwartal_po_utracie_zwolnienia_liczy_zakup_przed
                           status_vat="zwolniony", **wspolne)
     podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 8, 5), status_vat="czynny", **wspolne)
     z1 = _scenariusz_utraty(conn)
+
+    _bez_nadwyzki(conn, "2026-09")
 
     def zaleglosc_vat_kwartalna() -> Decimal:
         wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 27))

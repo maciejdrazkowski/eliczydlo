@@ -8,14 +8,17 @@ Liczby sprawdza się w bazie (wiersze `faktura_sprzedazy` i `plan_faktury`) i w 
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury import kartoteka as fak_kartoteka
+from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import kontekst_testowy
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
@@ -52,6 +55,13 @@ def _plan_cykliczny(conn) -> int:
         co_ile_miesiecy=1,
         dzien_wystawienia=25,
         od=date(2026, 8, 25),
+        # Odpowiedzi JST i GV są wymagane: „nie” bez podmiotu to odpowiedź, a brak odpowiedzi to odmowa.
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
     return fak_kartoteka.wstaw_plan(
         conn,
@@ -130,7 +140,7 @@ def test_plan_po_nieudanej_wysylce_i_ponowieniu_daje_jedna_fakture(cfg, conn, wy
     assert w_trakcie.value.kod == "kartoteka.plan_w_trakcie"
 
     # Ponowienie wysyła ten sam XML i wskazuje plan do domknięcia.
-    ponowienie = faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    ponowienie = uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
     assert ponowienie.plan_do_wznowienia == plan_id
     assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
 
@@ -172,3 +182,106 @@ def test_plan_czeka_ze_szkicem_po_probie_odmawia_zatwierdzenia_i_wskazuje_szkic(
     assert len(wysylki) == 1, "odmowa zatwierdzenia nie wysyła faktury"
     assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "czeka"
     assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1
+
+
+def _plan_po_probie_w_czeka(cfg, conn) -> tuple[int, int]:
+    """Plan z szkicem po próbie, cofnięty do `czeka` jak po dawnym wznowieniu. Zwraca (plan_id, faktura_id)."""
+    plan_id = _plan_cykliczny(conn)
+    faktura_id = _wystaw_z_planu_do_przerwania(cfg, conn, plan_id)
+    conn.execute("UPDATE plan_faktury SET status = 'czeka', faktura_id = NULL, numer = NULL WHERE id = ?", (plan_id,))
+    conn.commit()
+    return plan_id, faktura_id
+
+
+def test_plan_zatwierdza_sie_ponownie_gdy_faktura_z_planu_odrzucona_przez_ksef(cfg, conn, wysylki):
+    """Odrzucona faktura nie jest w obiegu i nie ma numeru w rejestrze, więc plan wolno zatwierdzić ponownie."""
+    plan_id, faktura_id = _plan_po_probie_w_czeka(cfg, conn)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = ? WHERE id = ?",
+        ("KSeF odrzucił (test)", faktura_id),
+    )
+    conn.commit()
+
+    uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst_testowy())
+
+    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "wystawiana"
+    assert len(wysylki) == 1, "zatwierdzenie planu nie wysyła faktury"
+
+
+@pytest.mark.parametrize("status", ["wyslana", "przyjeta", "offline"])
+def test_plan_nie_zatwierdza_sie_gdy_faktura_z_planu_jest_w_obiegu(cfg, conn, wysylki, status):
+    """Faktura z planu wysłana, przyjęta albo offline jest w obiegu: druga z tego planu by ją zdublowała."""
+    plan_id, faktura_id = _plan_po_probie_w_czeka(cfg, conn)
+    conn.execute("UPDATE faktura_sprzedazy SET status = ? WHERE id = ?", (status, faktura_id))
+    conn.commit()
+
+    with pytest.raises(FakturyError) as odmowa:
+        uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst_testowy())
+
+    assert odmowa.value.kod == "kartoteka.szkic_po_probie_planu"
+    assert status in str(odmowa.value)
+    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "czeka"
+    assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1
+    assert len(wysylki) == 1
+
+
+def _zamknij_szkic_po_probie(cfg, conn, monkeypatch, faktura_id: int) -> None:
+    """Zamknięcie szkicu jak `faktury zamknij-szkic`: KSeF nie zna faktury w oknie, więc zamknięcie idzie.
+    Karencja liczy się od próby, więc jej czas jest cofnięty, a nie czekamy na zegar."""
+    conn.execute(
+        "UPDATE proba_wysylki_ksef SET rozpoczeto_ts = '2026-08-25T10:00:00.000Z' WHERE faktura_id = ?", (faktura_id,)
+    )
+    conn.commit()
+    monkeypatch.setattr(
+        ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
+    )
+    monkeypatch.setattr(ksef_rozstrzygnij, "_zapytaj_o_nasze_faktury", lambda *_a, **_k: [])
+    polecenia.zamknij_szkic_nie_do_ponowienia(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        uzasadnienie="sprawdzono w aplikacji KSeF: faktury nie ma",
+        potwierdzono=True,
+    )
+
+
+def test_plan_po_zamknieciu_szkicu_zostaje_odrzucona_i_nie_wystawia_drugiej(cfg, conn, wysylki, monkeypatch):
+    """Szkic zamknięty po próbie, która nie doszła: wznowienie oznacza plan `odrzucona`, komunikat mówi o zamknięciu
+    (nie o odrzuceniu przez KSeF) i pokazuje, jak wystawić zastępczą. Nic nie wysyła i nie zakłada drugiej faktury."""
+    plan_id = _plan_cykliczny(conn)
+    faktura_id = _wystaw_z_planu_do_przerwania(cfg, conn, plan_id)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    _zamknij_szkic_po_probie(cfg, conn, monkeypatch, faktura_id)
+    _postarz_plan(conn, plan_id)
+
+    wznowienie = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst_testowy())
+
+    assert wznowienie.stan == "odrzucona"
+    assert wznowienie.faktura_id == faktura_id
+    assert conn.execute("SELECT status, faktura_id FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone() == (
+        "odrzucona",
+        faktura_id,
+    )
+    assert f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła" in wznowienie.opis
+    assert "KSeF odrzucił" not in wznowienie.opis
+    assert f"--zastepuje {numer}" in wznowienie.opis
+    assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1, "wznowienie nie zakłada drugiej faktury"
+    assert len(wysylki) == 1, "wznowienie nie wysyła faktury"
+
+
+def test_plan_odrzucony_przez_ksef_bez_zapisu_zamkniecia_mowi_o_odrzuceniu(cfg, conn, wysylki):
+    """Kontrola rozróżnienia: ten sam status faktury `odrzucona` bez wpisu `faktura_szkic_zamkniety` to odrzucenie
+    przez KSeF, więc komunikat mówi o odrzuceniu."""
+    plan_id = _plan_cykliczny(conn)
+    faktura_id = _wystaw_z_planu_do_przerwania(cfg, conn, plan_id)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _postarz_plan(conn, plan_id)
+
+    wznowienie = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst_testowy())
+
+    assert wznowienie.stan == "odrzucona"
+    assert "KSeF odrzucił" in wznowienie.opis
+    assert "--zastepuje" not in wznowienie.opis
+    assert len(wysylki) == 1

@@ -832,10 +832,15 @@ def test_automat_nie_przypisuje_wplaty_ponad_brutto_faktury_kasowej(conn):
     assert raport.dopasowane_automatycznie == ()
     assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
     (wiersz,) = [w for w in raport.do_przejrzenia if w.pozycja_id == pozycja_id]
-    assert "przekroczy" in wiersz.kandydat.powod
+    # Faktura w pełni zapłacona ręcznie: reszta zero odmawia przed sprawdzeniem brutto, więc automat nie
+    # dostaje też odmowy przekroczenia (kolejność z 55dda061b).
+    assert "faktura nie ma już czego zapłacić" in wiersz.kandydat.powod
 
 
-def test_zatwierdz_odmawia_wplaty_ponad_brutto_faktury_kasowej_z_numerem_faktury(conn):
+def test_zatwierdz_odmawia_wplaty_rownej_recznej_zaplacie_kasowej_z_numerem_faktury(conn):
+    """Ręczna zapłata 1230,00 zł z 5 września i pozycja wyciągu 1230,00 zł z tego samego dnia to jedna wpłata
+    policzona dwa razy (7e0fe785d). Duplikat idzie przed resztą i przed brutto, więc zatwierdzenie odmawia kodem
+    duplikatu i nie zapisuje przypisania."""
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
     _kasowa_z_zaplata_reczna(conn, faktura_id, "1230.00")
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
@@ -843,8 +848,27 @@ def test_zatwierdz_odmawia_wplaty_ponad_brutto_faktury_kasowej_z_numerem_faktury
     with pytest.raises(BankError) as blad:
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
 
+    assert blad.value.kod == "bank.kasowa_reczna_ta_sama_wplata"
+    assert "tą samą wpłatą" in str(blad.value)
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+
+def test_zatwierdz_odmawia_wplaty_ponad_brutto_faktury_kasowej_z_numerem_faktury(conn):
+    """Ręczna zapłata 500,00 zł, potem przelew 1230,00 zł z innego dnia. Reszta 730,00 zł wymaga zgody na nadpłatę,
+    którą dajemy, więc odmawia dopiero przekroczenie brutto (zapłacone 500 zł + 1230 zł > brutto 1230 zł)."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _kasowa_z_zaplata_reczna(conn, faktura_id, "500.00")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu", data_waluty="2026-09-06"
+    )
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", zgoda_na_nadplate=True
+        )
+
     assert blad.value.kod == "bank.kasowa_przekroczenie_brutto"
-    assert str(blad.value).startswith("Faktura FV/2026/1: brutto 1230.00 zł, zapłacone już 1230.00 zł.")
+    assert str(blad.value).startswith("Faktura FV/2026/1: brutto 1230.00 zł, zapłacone już 500.00 zł.")
     assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
 
 
@@ -990,7 +1014,9 @@ def test_dwie_faktury_zakupu_ta_sama_kwota_z_nip_w_opisie_sa_niepewne_bez_zapisu
 
     assert kandydat is not None
     assert kandydat.pewnosc == "niepewne"
-    assert "2 faktur zakupu pasuje kwotą I mają potwierdzenie" in kandydat.powod
+    # Sam NIP bez numeru faktury i KSeF w opisie to gałąź bez potwierdzenia tekstowego (7eccae182).
+    assert "2 faktur zakupu pasuje kwotą 1230.00 — brak jednoznacznego potwierdzenia tekstowego" in kandydat.powod
+    assert "sam NIP nie wystarcza" in kandydat.powod
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
     assert wiersz["faktura_zakupu_id"] is None

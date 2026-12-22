@@ -82,6 +82,8 @@ MAPA: dict[str, Wpis] = {
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
     # Ponowienie wysyłki szkicu z zamkniętą próbą: okno, strona i CLI wołają tę samą funkcję (rodzaj `ksef_ponow_wysylke`).
     "ponow_wysylke_zapisanej": Wpis("faktury_sprzedaz", "2"),
+    # Zamknięcie szkicu po próbie: okno, strona i CLI wołają tę samą usługę (strona przez kolejkę, rodzaj `ksef_zamknij_szkic`).
+    "zamknij_szkic_nie_do_ponowienia": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
     "wykonaj_ksef_identyfikator_zbiorczy": Wpis("kontrahenci", "2"),
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.

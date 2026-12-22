@@ -29,6 +29,7 @@ from eliczydlo.gui import dialogi_plany_faktur as okno_planow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci.polecenia import ZnacznikPlanu
 
 NIP_A = "1111111111"
 NIP_NABYWCY = "5250001009"
@@ -117,12 +118,14 @@ def _potwierdzenia_nieodwracalne(monkeypatch, odpowiedzi) -> list[tuple[str, str
 
 def _podglad(ostrzezenie: str | None) -> SimpleNamespace:
     """Podgląd jak z adaptera z sumami `Decimal`. Ręcznie: 2 × 500,00 zł netto = 1000,00,
-    VAT 23 % = 230,00, brutto 1230,00."""
+    VAT 23 % = 230,00, brutto 1230,00. Odpowiedzi JST i GV są jawne („nie”), tak jak w planie bez podmiotów."""
     return SimpleNamespace(
         ostrzezenie_9a=ostrzezenie,
         netto=Decimal("1000.00"),
         vat=Decimal("230.00"),
         brutto=Decimal("1230.00"),
+        jst=ZnacznikPlanu(znacznik="JST", tak=False),
+        gv=ZnacznikPlanu(znacznik="GV", tak=False),
     )
 
 
@@ -149,6 +152,10 @@ def _plan(**zmiany) -> SimpleNamespace:
             "miejsce_wystawienia": "Warszawa",
             "data_wystawienia": date.today().isoformat(),
             "data_sprzedazy": date.today().isoformat(),
+            # Flagi usług z nagłówka planu. Okno czyta je przez `.get`, więc brak klucza wyglądałby jak „nie” bez atrapy.
+            "usluga_art19a_5pkt4": False,
+            "usluga_art19a_ust3_4": False,
+            "usluga_okresowa": False,
         },
     }
     dane.update(zmiany)

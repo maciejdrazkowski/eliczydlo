@@ -54,25 +54,48 @@ def _zasiej_zakup(baza, **zmiany) -> int:
     return wstaw_fakture_zakupu(baza, **zmiany)
 
 
-def _zasiej_zakup_z_dowodem(baza, waluta: str = "PLN") -> None:
+_NAMESPACE_FA3 = "http://crd.gov.pl/wzor/2025/06/25/13775/"  # jak `faktury.fa3._NS_MAIN`
+
+
+def _zapisz_xml_zakupu(ustawienia, baza, faktura_id: int = 1) -> Path:
+    """Plik FA(3) zakupu z KSeF pod ścieżką absolutną w katalogu danych, jak zapisuje `ksef pull`. Program czyta z
+    niego P_16 i bez pliku odmawia zapisu (`faktury.zakup_bez_xml`). P_16 = 2: dostawca nie jest na metodzie kasowej,
+    więc zakup księguje się jak dotąd. Zwraca ścieżkę zapisaną w `faktura_zakupu.sciezka_xml`."""
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "koszty"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / f"zakup-{faktura_id}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE_FA3}">'
+        "<Fa><Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    baza.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    baza.commit()
+    return sciezka
+
+
+def _zasiej_zakup_z_dowodem(ustawienia, baza, waluta: str = "PLN") -> None:
     """Dekretacja wymaga okresu obrotowego, planu kont i dowodu w rejestrze
-    dokumentów (`dokument`)."""
+    dokumentów (`dokument`) oraz pliku XML zakupu z KSeF (P_16)."""
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(baza, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
     osoba.ustal(baza, nazwa="Anna Testowa", od=date(2026, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(baza, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
     wstaw_fakture_zakupu(baza, waluta=waluta)
+    sciezka = _zapisz_xml_zakupu(ustawienia, baza)
     baza.execute(
         "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
-        "VALUES ('faktura_zakupu', 'FV/ZAKUP/1', 'zakup-1.xml', 'ksef', 'faktura_zakupu', 1)"
+        "VALUES ('faktura_zakupu', 'FV/ZAKUP/1', ?, 'ksef', 'faktura_zakupu', 1)",
+        (str(sciezka),),
     )
     baza.commit()
 
 
 def _zasiej_zakup_w_kpir(ustawienia, baza) -> None:
-    """Księgowanie do KPiR wymaga remanentu początkowego roku (pozycja nr 1)."""
+    """Księgowanie do KPiR wymaga remanentu początkowego roku (pozycja nr 1) i pliku XML zakupu z KSeF (P_16)."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza)
     wstaw_fakture_zakupu(baza)
+    _zapisz_xml_zakupu(ustawienia, baza)
 
 
 @DWA_TORY
@@ -117,7 +140,7 @@ def test_kwarantanna_xsd_nie_ksieguje_do_kpir_przez_post(klient, csrf_sesji, baz
 def test_kwarantanna_xsd_nie_zadekretuje_przez_zadanie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Dekretacja faktury w kwarantannie: strona przyjmuje zlecenie (poprawne pola), a zadanie kończy się
     błędem bez dekretu i bez wiersza rejestru VAT."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
     baza_ksiegowa.commit()
 
@@ -296,7 +319,7 @@ def test_formularz_zaksiegowania_ma_pola_korekty(klient, csrf_sesji, baza_ksiego
 @SPOLKA
 def test_formularz_zadekretowania_nie_ma_pol_korekty(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Trasa `/zadekretuj` nie czyta pól korekty kosztu KPiR, więc nie ma ich w jej formularzu."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     html = klient.get("/faktury-zakup/1?rok=2026").text
     (zadekretuj,) = re.findall(r'action="/faktury-zakup/1/zadekretuj".*?</form>', html, re.S)
     assert 'name="przyczyna_korekty"' not in zadekretuj
@@ -448,11 +471,12 @@ def test_zaksiegowanie_po_odmowie_miesiaca_przyjmuje_poprawke_tym_samym_tokenem(
     przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
 
     odmowa = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, miesiac="2026-07"))
-    poprawka = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
 
     assert odmowa.status_code == 400, odmowa.text
     assert "nie może wejść do KPiR przed wystawieniem" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+
+    poprawka = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
     assert poprawka.status_code == 200, poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'") == 1
 
@@ -582,7 +606,10 @@ def test_dostawa_towaru_art17_z_tego_samego_formularza_daje_k_31_k_32_i_k_42_k_4
 def test_faktura_zagraniczna_bez_wyboru_odliczenia_to_odmowa_i_brak_zapisu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Brak wyboru odliczenia odmawia tylko u czynnego podatnika. Nieczynny nie odlicza VAT wcale (art. 88 ust. 4),
+    więc pusty wybór jest dla niego poprawny: scena ustawia czynnego, żeby odmowa się wykonała."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, odliczenie=""))
 
@@ -1205,7 +1232,7 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
 ):
     """Strona nie ma sieci: POST zleca rodzaj `faktura_zakup_zadekretuj`, a dekret i rejestr VAT powstają w
     zadaniu. Drugi POST z tym samym tokenem dostaje to samo zadanie, więc dekret jest jeden."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     dane = _dane_dekretu(csrf_sesji)
 
     pierwszy = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
@@ -1235,7 +1262,7 @@ def test_dekretacja_zaliczkowa_zlecana_bez_konta_kosztu(
     Przed poprawką trasa odmawiała brakiem konta kosztu, więc zlecenie w ogóle nie powstawało.
 
     Dane fikcyjne: konto zaliczek 221, zaliczki id 7 i 9 wpisane w polu jako „7, 9”."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     dane = _dane_dekretu(csrf_sesji, konto_kosztu="", konto_zaliczek="221", zaliczki="7, 9")
 
     odpowiedz = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
@@ -1257,7 +1284,7 @@ def test_dekretacja_odmawia_zlych_zaliczek_i_braku_kont_przed_zadaniem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """Zaliczka, która nie jest liczbą, i brak obu kont to 400 przed zleceniem: nic nie trafia do kolejki."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
 
     zla_zaliczka = klient.post(
         "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, zaliczki="7, dziewięć")
@@ -1275,7 +1302,7 @@ def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
 ):
     """Odmowa ma wyjść z TRASY (jej zdanie), nie dopiero z usługi: dowód
     dokumentu jest w bazie, więc usługa przyjęłaby poprawne pola."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     for zmiana, zdanie in (
         ({"konto_kosztu": " "}, "Podaj konto kosztu"),
         ({"termin": ""}, "Podaj termin płatności"),
@@ -1299,7 +1326,7 @@ def test_zakup_w_walucie_obcej_z_kursem_z_faktury_zadekretuje_w_zlotych(
     """Faktura w EUR z kursem z dnia roboczego przed wystawieniem: dekret powstaje
     w złotych, kurs zostaje przy dekrecie, a rejestr VAT dostaje te same złotówki.
     Kurs jest w fakturze, więc sieć nie jest potrzebna."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa, waluta="EUR")
     baza_ksiegowa.execute(
         "UPDATE faktura_zakupu SET kurs_nbp = '4,3100', tabela_nbp = '173/A/NBP/2026' WHERE id = 1"
     )
@@ -1328,7 +1355,7 @@ def test_zakup_w_walucie_obcej_bez_kursu_i_bez_nbp_odmawia_i_nie_zapisuje(
 ):
     """Faktura bez kursu, a NBP nie odpowiada: strona pokazuje powód odmowy
     i nie zapisuje dekretu, wiersza rejestru VAT ani kursu."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa, waluta="EUR")
     monkeypatch.setattr(
         nbp,
         "pobierz",
@@ -1353,7 +1380,7 @@ def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ul
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """Proporcja `0,5` (50 %) idzie do zadania napisem z formularza i wraca w rejestrze VAT jako ułamek 0.5."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
 
     odp = klient.post(
         "/faktury-zakup/1/zadekretuj",
@@ -1376,7 +1403,7 @@ def test_zadekretowana_faktura_nie_oferuje_dekretu_ani_pominiecia(
 ):
     """Czynny dekret zostaje w księgach, a status faktury dalej mówi „niezaksięgowana”. Ekran więc chowa
     „Zadekretuj” i „Nie księguję”, a pominięcie usługa odmawia."""
-    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
 
@@ -1503,12 +1530,13 @@ def _dane_kursu(csrf: str, **zmiany: str) -> dict[str, str]:
 
 
 def test_strona_zakup_mowi_co_program_robi_bez_dowodu_wywozu(klient, csrf_sesji, baza_ksiegowa):
-    """Bez dowodu wywozu JPK za okres powstaje bez tej dostawy, a stawka krajowa idzie tylko do JPK (art. 42 ust. 12).
-    Stare zdanie, że bez dowodu JPK i VAT-UE nie wychodzą, nie wraca na stronę."""
+    """Bez dowodu wywozu WDT z przemieszczenia idzie ze stawką krajową w okresie z art. 42 ust. 12, a dowód po terminie
+    wykazuje się korektą (zdanie zgodne z `wywoz_przemieszczen_do_okresu`). Stare zdanie, że bez dowodu JPK i VAT-UE
+    nie wychodzą, nie wraca na stronę."""
     tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
 
-    assert "Bez dowodu w terminie JPK za okres powstaje bez tej dostawy" in tekst
-    assert "stawka krajowa idzie tylko do JPK" in tekst
+    assert "Bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12" in tekst
+    assert "po terminie program wykazuje go korektą" in tekst
     assert "VAT-UE nie wychodzą" not in tekst
 
 
@@ -1630,7 +1658,8 @@ def test_podsumowanie_zakupu_w_walucie_pokazuje_kurs_i_zasilony_rejestr():
         },
     }
 
-    linie = podsumuj("faktura_zakup_zadekretuj", wynik)
+    # Zadanie w kolejce zapisuje wynik pod kluczem `wynik` (worker/petla.py), a `podsumuj` czyta ten klucz.
+    linie = podsumuj("faktura_zakup_zadekretuj", {"wynik": wynik})
 
     assert "Zadekretowano: dekret 41." in linie
     assert (
@@ -1997,6 +2026,7 @@ def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
             nr_ksef=f"KSEF-Z{numer}",
             numer=f"FV/Z/{numer}",
         )
+        _zapisz_xml_zakupu(ustawienia, baza_ksiegowa, faktura_id=faktura_id)
         polecenia.zaksieguj_fakture_zakupu(
             ustawienia.cfg,
             baza_ksiegowa,
@@ -2053,12 +2083,13 @@ def test_anulowanie_wewnetrznego_bez_powodu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/dokument-wewnetrzny/anuluj", data={**dane, "powod": ""})
-    poprawka = klient.post(
-        "/faktury-zakup/dokument-wewnetrzny/anuluj", data={**dane, "powod": "pomyłka przy wpisie"}
-    )
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny WHERE anulowany_powod IS NULL") == 1
+
+    poprawka = klient.post(
+        "/faktury-zakup/dokument-wewnetrzny/anuluj", data={**dane, "powod": "pomyłka przy wpisie"}
+    )
     assert poprawka.status_code == 200, poprawka.text
     assert "Anulowano WEW/2026/0001" in poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_wewnetrzny") == ("pomyłka przy wpisie",)
@@ -2078,10 +2109,11 @@ def test_anulowanie_przemieszczenia_bez_powodu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/przemieszczenie/anuluj", data={**dane, "powod": ""})
-    poprawka = klient.post("/faktury-zakup/przemieszczenie/anuluj", data={**dane, "powod": "pomyłka w dacie"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie WHERE anulowany_powod IS NULL") == 1
+
+    poprawka = klient.post("/faktury-zakup/przemieszczenie/anuluj", data={**dane, "powod": "pomyłka w dacie"})
     assert poprawka.status_code == 200, poprawka.text
     assert "Anulowano przemieszczenie WEW/2027/0001" in poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_przemieszczenie") == ("pomyłka w dacie",)
@@ -2102,11 +2134,12 @@ def test_dowod_wywozu_bez_opisu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/przemieszczenie/dowod", data={**dane, "dokument": ""})
-    poprawka = klient.post("/faktury-zakup/przemieszczenie/dowod", data={**dane, "dokument": "CMR 123/2027"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert "Podaj opis dowodu" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 0
+
+    poprawka = klient.post("/faktury-zakup/przemieszczenie/dowod", data={**dane, "dokument": "CMR 123/2027"})
     assert poprawka.status_code == 200, poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 1
 
@@ -2139,10 +2172,11 @@ def test_powrot_wylaczenia_przed_wyjazdem_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-powrot-wylaczenia-poprawka"), "dowod": "WEW/2027/0001"}
 
     odmowa = klient.post("/faktury-zakup/wylaczenie/powrot", data={**dane, "data": "2027-02-05"})
-    poprawka = klient.post("/faktury-zakup/wylaczenie/powrot", data={**dane, "data": "2027-03-20"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert wiersz(ustawienia, "SELECT data_powrotu FROM rejestr_vat_przemieszczenie") == (None,)
+
+    poprawka = klient.post("/faktury-zakup/wylaczenie/powrot", data={**dane, "data": "2027-03-20"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT data_powrotu FROM rejestr_vat_przemieszczenie") == ("2027-03-20",)
 
@@ -2161,10 +2195,11 @@ def test_ustanie_wylaczenia_przed_wyjazdem_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/wylaczenie/ustanie", data={**dane, "data": "2027-02-05"})
-    poprawka = klient.post("/faktury-zakup/wylaczenie/ustanie", data={**dane, "data": "2027-03-10"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 1
+
+    poprawka = klient.post("/faktury-zakup/wylaczenie/ustanie", data={**dane, "data": "2027-03-10"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersze(
         ustawienia, "SELECT rodzaj, okres, podstawa, wylaczenie_id, k_21 FROM rejestr_vat_przemieszczenie ORDER BY id"
@@ -2188,10 +2223,11 @@ def test_anulowanie_wysylki_call_off_bez_powodu_zwalnia_token_i_poprawka_sie_uda
     }
 
     odmowa = klient.post("/faktury-zakup/call-off/anuluj", data={**dane, "powod": ""})
-    poprawka = klient.post("/faktury-zakup/call-off/anuluj", data={**dane, "powod": "pomyłka w adresie"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off WHERE anulowany_powod IS NULL") == 1
+
+    poprawka = klient.post("/faktury-zakup/call-off/anuluj", data={**dane, "powod": "pomyłka w adresie"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off") == ("pomyłka w adresie",)
 
@@ -2220,12 +2256,13 @@ def test_anulowanie_przejecia_bez_powodu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/call-off/anuluj-zdarzenie", data={**dane, "powod": ""})
-    poprawka = klient.post("/faktury-zakup/call-off/anuluj-zdarzenie", data={**dane, "powod": "pomyłka w dacie"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(
         ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie WHERE anulowany_powod IS NULL"
     ) == 1
+
+    poprawka = klient.post("/faktury-zakup/call-off/anuluj-zdarzenie", data={**dane, "powod": "pomyłka w dacie"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_call_off_zdarzenie") == ("pomyłka w dacie",)
 
@@ -2250,13 +2287,12 @@ def test_wysylka_call_off_bez_adresu_zwalnia_token_i_poprawka_sie_uda(
     }
 
     odmowa = klient.post("/faktury-zakup/call-off", data=dane)
-    poprawka = klient.post(
-        "/faktury-zakup/call-off", data={**dane, "adres_magazynu": "Lagerstrasse 1, 10115 Berlin"}
-    )
 
     assert odmowa.status_code == 400, odmowa.text
     assert "wymaga adresu magazynu" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off", data={**dane, "adres_magazynu": "Lagerstrasse 1, 10115 Berlin"})
     assert poprawka.status_code == 200, poprawka.text
     assert "Zapisano wysyłkę call-off id=1" in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off") == 1
@@ -2273,11 +2309,12 @@ def test_przejecie_po_terminie_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-przejecie-poprawka"), "call_off_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/call-off/przejecie", data={**dane, "data": "2028-01-11"})
-    poprawka = klient.post("/faktury-zakup/call-off/przejecie", data={**dane, "data": "2027-08-15"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert "Termin przejęcia minął" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/przejecie", data={**dane, "data": "2027-08-15"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie") == ("przejecie", "2027-08-15")
 
@@ -2285,17 +2322,21 @@ def test_przejecie_po_terminie_zwalnia_token_i_poprawka_sie_uda(
 @pokrywa_mutacje("powrot_call_off")
 @JDG
 def test_powrot_po_terminie_zwalnia_token_i_poprawka_sie_uda(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    # Daty testu leżą w przyszłości względem zegara maszyny, więc dzień podmieniamy jak w innych testach zdarzeń.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-poprawka").status_code == 200
     dane = {**_podstawa(csrf_sesji, "token-call-off-powrot-poprawka"), "call_off_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/call-off/powrot", data={**dane, "data": "2028-01-11"})
-    poprawka = klient.post("/faktury-zakup/call-off/powrot", data={**dane, "data": "2027-08-15"})
 
     assert odmowa.status_code == 400, odmowa.text
+    assert "Powrót towaru musi być w terminie" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_call_off_zdarzenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/powrot", data={**dane, "data": "2027-08-15"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie") == ("powrot", "2027-08-15")
 
@@ -2311,10 +2352,11 @@ def test_ustanie_call_off_z_nieznanym_powodem_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-ustanie-poprawka"), "call_off_id": "1", "data": "2027-09-01"}
 
     odmowa = klient.post("/faktury-zakup/call-off/ustanie", data={**dane, "powod": "inny"})
-    poprawka = klient.post("/faktury-zakup/call-off/ustanie", data={**dane, "powod": "utrata"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/ustanie", data={**dane, "powod": "utrata"})
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie") == (
         "wdt",
@@ -2334,11 +2376,12 @@ def test_rozliczenie_call_off_w_dniu_terminu_zwalnia_token_i_poprawka_sie_uda(
     dane = {**_podstawa(csrf_sesji, "token-call-off-rozlicz-poprawka"), "call_off_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/call-off/rozlicz", data={**dane, "na_dzien": "2028-01-10"})
-    poprawka = klient.post("/faktury-zakup/call-off/rozlicz", data={**dane, "na_dzien": "2028-01-11"})
 
     assert odmowa.status_code == 400, odmowa.text
     assert "Termin przejęcia trwa do 2028-01-10" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
+
+    poprawka = klient.post("/faktury-zakup/call-off/rozlicz", data={**dane, "na_dzien": "2028-01-11"})
     assert poprawka.status_code == 200, poprawka.text
     assert "WEW/2028/0001" in poprawka.text
     assert wiersz(ustawienia, "SELECT rodzaj, data_przemieszczenia FROM rejestr_vat_przemieszczenie") == (
@@ -2360,10 +2403,12 @@ def test_regula_z_zlym_nipem_zwalnia_token_i_poprawka_sie_uda(
         "srodek_trwaly": "nie",
     }
 
+    # Odmowa `odpowiedz_wyniku` ma status 200 jak w pulpicie (okres_miesiaca.py), a treść niesie `blad`.
     odmowa = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "111"})
     poprawka = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "1112223344"})
 
-    assert odmowa.status_code == 400, odmowa.text
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
     assert "dziesięcioma cyframi" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
     assert poprawka.status_code == 200, poprawka.text
@@ -2376,6 +2421,18 @@ def test_regula_z_zlym_nipem_zwalnia_token_i_poprawka_sie_uda(
 def test_usuniecie_nieznanej_reguly_zwalnia_token_i_poprawka_sie_uda(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Usunięcie reguły, której nie ma, to odmowa przed zapisem. Poprawka to ten sam formularz z tym samym tokenem
+    i tymi samymi danymi, wysłany po utworzeniu reguły: wykonuje się tylko dlatego, że odmowa zwolniła token.
+    Odmowa ma status 200 (`odpowiedz_wyniku`)."""
+    dane = _podstawa(csrf_sesji, "token-regula-usun-poprawka")
+
+    odmowa = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "1"})
+
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
+    assert "Brak reguły księgowania zakupu id=1" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
+
     polecenia.dodaj_regule_zakupu(
         ustawienia.cfg,
         baza_ksiegowa,
@@ -2384,15 +2441,11 @@ def test_usuniecie_nieznanej_reguly_zwalnia_token_i_poprawka_sie_uda(
         kolumna_kosztu="15",
         prawo_do_odliczenia="pelne",
     )
-    dane = _podstawa(csrf_sesji, "token-regula-usun-poprawka")
-
-    odmowa = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "99"})
-    poprawka = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "1"})
-
-    assert odmowa.status_code == 400, odmowa.text
-    assert "Brak reguły księgowania" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 1
+
+    poprawka = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "1"})
     assert poprawka.status_code == 200, poprawka.text
+    assert "Reguła #1 usunięta" in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
@@ -2401,8 +2454,19 @@ def test_usuniecie_nieznanej_reguly_zwalnia_token_i_poprawka_sie_uda(
 def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
 ):
+    """Odrzucenie propozycji, której jeszcze nie ma, to odmowa przed zapisem. Ten sam formularz z tym samym tokenem
+    i tymi samymi danymi wykonuje się po powstaniu propozycji: to dowód zwolnienia tokenu."""
     ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    dane = _podstawa(csrf_sesji, "token-propozycja-odrzuc-poprawka")
+
+    odmowa = klient.post("/faktury-zakup/propozycja-odrzuc", data={**dane, "nip": "1112223344"})
+
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
+    assert "Brak propozycji reguły dla NIP 1112223344" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM odrzucona_propozycja_reguly") == 0
+
     for numer in (1, 2):
         faktura_id = wstaw_fakture_zakupu(
             baza_ksiegowa,
@@ -2410,6 +2474,7 @@ def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
             nr_ksef=f"KSEF-Z{numer}",
             numer=f"FV/Z/{numer}",
         )
+        _zapisz_xml_zakupu(ustawienia, baza_ksiegowa, faktura_id=faktura_id)
         polecenia.zaksieguj_fakture_zakupu(
             ustawienia.cfg,
             baza_ksiegowa,
@@ -2419,14 +2484,8 @@ def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
             kolumna_kosztu="15",
             odliczenie="pelne",
         )
-    dane = _podstawa(csrf_sesji, "token-propozycja-odrzuc-poprawka")
 
-    odmowa = klient.post("/faktury-zakup/propozycja-odrzuc", data={**dane, "nip": "9999999999"})
     poprawka = klient.post("/faktury-zakup/propozycja-odrzuc", data={**dane, "nip": "1112223344"})
-
-    assert odmowa.status_code == 400, odmowa.text
-    assert "Brak propozycji reguły dla NIP 9999999999" in odmowa.text
-    assert liczba(ustawienia, "SELECT count(*) FROM odrzucona_propozycja_reguly") == 0
     assert poprawka.status_code == 200, poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM odrzucona_propozycja_reguly") == 1
 
@@ -2465,7 +2524,8 @@ def test_formularz_zagraniczny_mowi_co_dzieje_sie_z_adresem_przy_art17(
 
     tekst = klient.get("/faktury-zakup?rok=2026").text
 
-    assert "przy art. 17 idzie do faktury" in tekst
+    # Etykieta w `zakup.html` mówi, że adres idzie do faktury też przy art. 17, a nie każe zostawić go pustym.
+    assert "przy art. 17 idzie też do faktury" in tekst
     assert "Przy dostawie towaru art. 17 zostaw puste" not in tekst
 
 
@@ -2691,10 +2751,11 @@ def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_t
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odmowa = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
-    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
 
     assert odmowa.status_code == 400, odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
     assert poprawka.status_code == 200, poprawka.text
     assert "Koszt w KPiR: 775.80 zł." in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
@@ -2802,6 +2863,9 @@ def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke(
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    # Dostawca z Irlandii bez adresu nie zapisze się przez formularz (`zakupy_zagraniczne`), więc scena zeruje adres
+    # w bazie: tak wygląda faktura zapisana bez adresu, którą uzupełnia dopiero ta usługa.
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET sprzedawca_adres = NULL WHERE id = 1")
     dane = {**_podstawa(csrf_sesji, "token-adres-dostawcy-0123456789"), "faktura_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/zagraniczna-adres", data={**dane, "adres": " "})

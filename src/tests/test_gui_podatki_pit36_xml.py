@@ -32,7 +32,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import pit36_dane, pit36_xml
 from eliczydlo.podatki import profil as podatki_profil
 
-NIP_MALZONKA = "5260250274"
+NIP_MALZONKA = "1111111111"
 ROK = 2026
 
 

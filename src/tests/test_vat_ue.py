@@ -131,6 +131,7 @@ def _tekst(el: etree._Element, tns: str, pole: str) -> str:
 
 def test_stan_z_rejestru_sumuje_per_pozycje_i_zaokragla_raz(cfg_i_baza):
     _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
     _zestaw_wrzesniowy(conn)
 
     stan = vat_dane.zbierz(conn, _OKRES)
@@ -238,6 +239,7 @@ def test_korekta_wprowadzajaca_k_21_bez_dowodu_nie_wchodzi_z_dowodem_wchodzi(cfg
 
 def test_pozycja_zaokraglona_do_zera_jest_pominieta_z_ostrzezeniem(cfg_i_baza):
     _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
     _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "0.40"),))
 
     stan = vat_dane.zbierz(conn, _OKRES)
@@ -268,6 +270,7 @@ def test_wdt_z_faktury_bez_stawki_krajowej_pomija_dostawe_z_ostrzezeniem(cfg_i_b
     # 1000 zł WDT z 15.09.2026 bez dowodu: obowiązek we wrześniu, stawka krajowa za listopad (art. 42 ust. 12 pkt 2).
     # Za listopad JPK odmawia, a VAT-UE nie odmawia: dostawy nie ma w informacji i jest ostrzeżenie z numerem FV/2026/1.
     cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
     _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),), z_dowodem=False)
 
     stan = vat_dane.zbierz(conn, "2026-11")
@@ -288,6 +291,7 @@ def test_wdt_bez_dowodu_nie_blokuje_informacji_z_dowodem(cfg_i_baza):
     # WDT 20 000 zł z dowodem i 5 000 zł bez dowodu, ten sam nabywca z DE. Plik niesie 20 000 zł (pozycja 20000),
     # a 5 000 zł wypada do ostrzeżenia z zapowiedzią korekty VAT-UEK. Suma 25 000 zł nie trafia do pliku.
     cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
     _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
     _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "5000.00"),), z_dowodem=False)
 
@@ -312,6 +316,7 @@ def test_po_dowodzie_vat_uek_niesie_wdt_za_okres_powstania(cfg_i_baza):
     # deklaracji za wrzesień (25.10), więc art. 42 ust. 12a: korekta VAT-UEK za wrzesień, a nie za listopad.
     # Liczby: BYŁO 20000 (sama dostawa z dowodem), JEST 20000 + 5000 = 25000.
     cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
     _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
     bez_dowodu = _faktura(
         conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "5000.00"),), z_dowodem=False

@@ -944,12 +944,15 @@ def wiersze_roku_z_brakami_w_ksiegach(
     }
     wiersze = faktury_roku(conn, rok)
     po_zatwierdzeniu = uslugi_faktury.braki_po_zatwierdzeniu(conn, [w.id for w in wiersze])
+    # Korekta FK w spółce nie ma ponowienia: dekretacja jej nie księguje, a wysłanie po raz drugi zostawiłoby
+    # korektę w KSeF bez storna. Przycisk znika, a odmowa usługi stoi przed wysyłką (`faktury koryguj` wznawia szkic).
     return tuple(
         replace(
             w,
             braki_ksiegowania=", ".join(
                 z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
             ),
+            ponowienie_mozliwe=w.ponowienie_mozliwe and w.seria != "FK",
         )
         for w in wiersze
     )
@@ -2955,19 +2958,6 @@ def waluta_pozycji_wyciagu(conn: sqlite3.Connection, pozycja_id: int) -> str | N
     return waluta_wyciagu(conn, str(wiersz[0]))
 
 
-def kwota_roznicy_zaplaty_zl(conn: sqlite3.Connection, dekret_roznicy_id: int | None) -> Decimal:
-    """Różnica kursowa już zaksięgowana dekretem `dekret_roznicy_id`, w złotych (dodatnia, koszt).
-
-    Zero, gdy dekretu nie ma albo jest stornowany: wtedy zapłata zdejmuje dług w całości. Dekret różnicy ma dwa
-    zapisy o tej samej kwocie (755 Wn i 130 Ma), więc wystarczy największy z nich."""
-    if dekret_roznicy_id is None or not _dekret_czynny(conn, dekret_roznicy_id):
-        return Decimal("0")
-    grosze = conn.execute(
-        "SELECT COALESCE(MAX(kwota_grosze), 0) FROM zapis WHERE dekret_id = ?", (dekret_roznicy_id,)
-    ).fetchone()[0]
-    return Decimal(int(grosze)) / Decimal(100)
-
-
 def _nip_faktury(
     conn: sqlite3.Connection, *, tabela: str, kolumna: str, faktura_id: int
 ) -> str:
@@ -3393,7 +3383,6 @@ def domknij_rozrachunki_z_wyciagu(
                             zapis_id=int(powiazana["zapis_rozrachunkowy_id"]),
                             kwota=kwota_powiazana,
                             wyciag_pozycja_id=pozycja.pozycja_id,
-                            roznica_kursowa=kwota_roznicy_zaplaty_zl(conn, powiazana["dekret_roznicy_id"]),
                             waluta_pozycji=waluta_pozycji,
                         )
                 except KsiegiError as odmowa:
@@ -3522,7 +3511,6 @@ def domknij_rozrachunki_z_wyciagu(
                         zapis_id=wplata.zapis_rozrachunkowy_id,
                         kwota=None,
                         wyciag_pozycja_id=pozycja.pozycja_id,
-                        roznica_kursowa=roznica_kursowa,
                         waluta_pozycji=waluta_pozycji,
                     )
                     # Powiązanie zapisywane w tej samej transakcji co dekret: bez niego kolejne domknięcie po `cofnij`

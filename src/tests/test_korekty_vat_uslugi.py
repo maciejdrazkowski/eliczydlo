@@ -1036,6 +1036,7 @@ def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
     # w 06.2026: różnica udziału to 50 % z 23 000 zł = 11 500 zł. Od nabycia do końca 60 miesięcy
     # zostaje 43 miesiące (06.2026-12.2029), więc 11 500 * 43 / 60 = 8 241,67 zł (art. 90b ust. 1 pkt 2
     # i ust. 4). Jedno K_44 w 2026-06, bez rat z art. 91 (jednej piątej co rok).
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
@@ -1086,6 +1087,7 @@ def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
 def test_pojazd_zmiana_na_pelne_z_ewidencja_ma_termin_vat26_do_konca_miesiaca_zmiany(conn):
     # Ten sam pojazd 50 %, zmiana 15.06.2026 na pełne z ewidencją przebiegu. Informacja VAT-26 aktualizowana najpóźniej
     # do końca miesiąca zmiany (art. 86a ust. 14 ustawy o VAT): termin 30.06.2026 za zakup tej faktury.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
@@ -1113,6 +1115,7 @@ def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
     # Konstrukcja wykluczająca użytek prywatny (art. 86a ust. 4 pkt 2 i ust. 9) to podstawa pełnego odliczenia, ale
     # obowiązek VAT-26 z ust. 12 dotyczy pojazdu z ewidencją, więc terminu nie ma. K_44 liczy się jak przy ewidencji:
     # 11 500 * 43 / 60 = 8 241,67 zł w 2026-06.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
@@ -1137,6 +1140,7 @@ def test_pojazd_w_walucie_obcej_koryguje_vat_w_zlotych_nie_w_eur(conn):
     # VAT w złotych: 1 150 * 4,5 = 5 175 zł. Odliczone 50 % = 2 587,50 zł. Zmiana na 100 % w 06.2026:
     # od nabycia minęło 17 miesięcy, zostaje 43 z 60 (art. 90b ust. 1 pkt 1 i ust. 4):
     # 2 587,50 * 43 / 60 = 1 854,375, czyli 1 854,38 zł. Gdyby brano VAT w EUR, wyszłoby 412,08 zł.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="5000.00", vat="1150.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
@@ -1219,6 +1223,7 @@ def test_pojazd_zmiana_z_pelnego_na_pol_na_pol_daje_k44_z_art_90b(conn):
     # Nabycie 01.2026, VAT 23 000 zł odliczony w całości (pojazd 100 %, ewidencja przebiegu). Od 07.2026 użytek
     # mieszany: odliczenie 50 % (art. 86a ust. 1). Korekta w dół: 23 000 * 50 % * 54/60 = 10 350 zł w 2026-07.
     # 54 miesiące to 07.2026-12.2030, czyli reszta 60 miesięcy od 01.2026 (art. 90b ust. 1 pkt 1 i ust. 4).
+    oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2026-01-20", przyjecie_ksef="2026-01-20"
     )
@@ -2438,6 +2443,7 @@ def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):
     # korekta w dół to 23 000 × (1 − 0,3) × 54/60 = 14 490,00 zł w 2026-07 (art. 90b ust. 1 pkt 1 i ust. 4).
     # Porównanie ze stałą 0,5 odrzuciłoby zmianę na 0,3 jako „inną proporcję”.
     _udzial_z_rejestru(monkeypatch, Decimal("0.3"))
+    oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2026-01-20", przyjecie_ksef="2026-01-20"
     )
@@ -2547,6 +2553,7 @@ def test_pojazd_bez_rodzaju_to_odmowa_bez_wpisu(conn):
 )
 def test_pojazd_powyzej_15000_granica_60_miesiecy_od_nabycia(conn, data_zmiany, oczekiwane):
     # Nabycie 01.2021, netto 100 000 zł, VAT 23 000 zł, 50 %: wartość początkowa 111 500 zł, więc okres 60 miesięcy.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2021, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="100000.00", vat="23000.00", data="2021-01-20", przyjecie_ksef="2021-01-20"
     )
@@ -2572,6 +2579,7 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
     # Pojazd do 15 000 zł (10 000 + 1 150 nieodliczone = 11 150 zł), nabycie 01.2021. Zmiana 15.01.2022 to 12. miesiąc
     # od nabycia. Okno z art. 90b ust. 6 ma 12 miesięcy, czyli kończy się przed tym miesiącem: K_44 nie ma. Zmiana
     # i tak zapisuje się w rejestrze. (W 11. miesiącu korekta jest: 939,17 zł, test wyżej.)
+    oznacz_profil_vat(conn, obowiazuje_od=date(2021, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="10000.00", vat="2300.00", data="2021-01-20", przyjecie_ksef="2021-01-20"
     )
@@ -2961,7 +2969,7 @@ def test_zmiana_pojazdu_na_brak_to_odmowa_bez_zapisu(conn):
 def test_pojazd_z_proporcja_zero_nie_zmienia_sie_na_pol_na_pol(conn):
     # Rok 2026 tylko ze sprzedazą zwolnioną (40 000 zł): proporcja art. 90 wynosi 0, więc pojazd 100 % wchodzi
     # z prawem 'brak' (odliczenie 0 zł). Zmiana na 50 % nadal daje 0 zł (0,5 x 0), więc nie ma czego korygować: odmowa bez zapisu.
-    zwolnione = _dodaj_fakture_sprzedazy(conn, numer="ZW/2026", pozycje=(("zw", "40000.00", "0.00"),), data="2026-06-10")
+    zwolnione = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("zw", "40000.00", "0.00"),), data="2026-06-10")
     rv.zasilanie_sprzedaz(conn, zwolnione)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
@@ -3028,7 +3036,8 @@ def test_pojazd_50_z_proporcja_60_zmiana_na_pelne_z_ewidencja_daje_korekte_w_gor
     _sprzedaz_2026_proporcja_60(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=50)
-    assert tuple(_wiersz_zakupu_pojazdu(conn, faktura)) == ("czesciowe", "0.3", "69.00")
+    prawo, odliczenie, k_43 = _wiersz_zakupu_pojazdu(conn, faktura)
+    assert (prawo, Decimal(odliczenie), k_43) == ("czesciowe", Decimal("0.3"), "69.00")
 
     _zmien(
         conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
@@ -3139,7 +3148,8 @@ def test_nierozstrzygniety_okres_zawieszenia_odmawia_generatora_i_nie_przepada_w
     # Kwiecień zawieszony w całości (art. 99 ust. 7b pkt 5). Zakup 1230 zł brutto z plikiem XML, którego nie da się przeczytać:
     # termin 90 dni (art. 89b ust. 1a) nieznany, więc K_46 w 04.2027 nie da się policzyć i zawieszenie nie rozstrzyga okresu.
     # Zachowania: generator V7M odmawia `jpk.v7m_nieustalony` (a nie cicho pomija), a zaległości pokazują okres jako
-    # nierozstrzygnięty (`nie_sprawdzono`), nie go nie ma.
+    # nierozstrzygnięty (`nie_sprawdzono`), nie go nie ma. Termin JPK za kwiecień to 25.05.2027 (wtorek), a zaległości
+    # obejmują terminy do wczoraj, więc okres wchodzi do nich od 26.05.2027.
     from eliczydlo.bledy import VatJpkError
     from eliczydlo.uslugi import jpk as uslugi_jpk
     from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -3159,20 +3169,20 @@ def test_nierozstrzygniety_okres_zawieszenia_odmawia_generatora_i_nie_przepada_w
         uslugi_jpk.generuj_v7m(cfg, conn, "2027-04", kontekst=kontekst_testowy())
     assert blad.value.kod == "jpk.v7m_nieustalony"
 
-    zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 20))
-    assert any(n.okres == "2027-04" for n in zaleglosci.nie_sprawdzono)
+    zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 26))
+    assert any(n.okres == "2027-04" and n.obowiazek == "JPK_V7M" for n in zaleglosci.nie_sprawdzono)
 
 
 def test_zbycie_srodka_w_okresie_korekty_idzie_do_wyjasnien_bez_kwoty(conn):
-    # Komputer: zakup 1000 zł netto + VAT 230 zł z proporcją 60 % (odliczenie 0,6), przyjęty 2026-06. Od 2026 do 2031
-    # okres korekty (art. 91 ust. 2, wartość 1 230 zł ≤ 15 000 zł zatem pozycja jest mała). Zbycie 2028-03-15 wypada w okresie
-    # korekty. Program zna datę zbycia z ewidencji, ale nie liczy jednorazowej korekty (art. 91 ust. 4 i 5), więc zbycie idzie
+    # Serwer: zakup 20 000 zł netto + VAT 4 600 zł z proporcją 60 % (odliczenie 0,6), przyjęty 2026-06. Wartość początkowa
+    # 20 000 + 4 600 × 0,4 = 21 840 zł jest powyżej 15 000 zł, więc okres korekty to 5 lat, od 2026 do 2030 (art. 91 ust. 2).
+    # Środek do 15 000 zł nie miałby okresu w 2028 r. Zbycie 2028-03-15 wypada w okresie korekty. Program zna datę zbycia z ewidencji, ale nie liczy jednorazowej korekty (art. 91 ust. 4 i 5), więc zbycie idzie
     # do wyjaśnień w 03.2028 bez kwoty K_44. Korekta roczna K_45 tego zakupu nie zawiera: to zakup z środkiem trwałym.
     oznacz_profil_vat(conn)
-    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.6"), podstawa_czesciowego="art90", srodek_trwaly=True)
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
-        conn, "Komputer", "340", date(2026, 6, 4), Decimal("1230.00"), faktura_zakupu_id=faktura,
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("21840.00"), faktura_zakupu_id=faktura,
         sposob_nabycia="D", dokument_przyjecia="FV/1",
     )
     # Zbycie ustawiam wprost na wierszu, bo pełna ścieżka zbycia (`zbadz_skladnik`) księguje też skutki PIT, których ten test nie
@@ -3183,7 +3193,7 @@ def test_zbycie_srodka_w_okresie_korekty_idzie_do_wyjasnien_bez_kwoty(conn):
     )
 
     pozycje = korekty_vat.wyjasnienia_okresu(conn, "2028-03")
-    assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [("zbycie_w_okresie_korekty", faktura, Decimal("230.00"))]
+    assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [("zbycie_w_okresie_korekty", faktura, Decimal("4600.00"))]
     assert korekty_vat.wyjasnienia_okresu(conn, "2028-04") == ()
     assert korekty_vat.korekty_roczne(conn, 2027).zakup == {}
 
@@ -3224,6 +3234,7 @@ def test_zmiana_bez_zmiany_prawa_to_odmowa(conn):
 
 def test_zmiany_pojazdu_nie_po_kolei_to_odmowa(conn):
     # Zmiana z 15.06.2026 jest już w rejestrze. Zmiana z 1.03.2026 wpisana później to odmowa: zmiany idą w kolejności dat.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20")
     _wejscie_nabycia(conn, faktura, udzial=50)
     _zmien(
@@ -3439,6 +3450,7 @@ def test_pojazd_zmiana_na_pelne_ze_spozniona_vat26_przesuwa_k44_na_miesiac_zloze
     # Zmiana 15.06.2026 na pełne z ewidencją, VAT-26 złożony 12.08.2026, czyli po 30.06.2026 (koniec miesiąca zmiany,
     # art. 86a ust. 14). Pojazd jest wyłącznie firmowy dopiero od 1.08.2026 (art. 86a ust. 13), więc K_44 idzie w sierpniu.
     # Miesiące od 01.2025 do 08.2026: 19, pozostało 60 − 19 = 41. K_44 = 23 000 × (1 − 0,5) × 41 / 60 = 7 858,33 zł.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _pojazd_50_proc_nabyty_01_2025(conn)
 
     _zmien(
@@ -3453,6 +3465,7 @@ def test_pojazd_vat26_w_pierwszym_dniu_roboczym_po_niedzieli_jest_w_terminie(con
     # Zmiana 10.05.2026 na pełne z ewidencją, VAT-26 złożony 01.06.2026. Koniec maja to 31.05.2026, niedziela, więc
     # termin z art. 12 § 5 Ordynacji przesuwa się na poniedziałek 01.06.2026. Złożenie jest w terminie, skutek idzie od maja.
     # Miesiące od 01.2025 do 05.2026: 16, pozostało 60 − 16 = 44. K_44 = 23 000 × (1 − 0,5) × 44 / 60 = 8 433,33 zł.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _pojazd_50_proc_nabyty_01_2025(conn)
 
     _zmien(
@@ -3715,7 +3728,7 @@ def _import_uslug_niemiec(cfg, conn):
     # netto 10 000 zł, stawka 23 %, VAT 2 300 zł.
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-IMP-1", nazwa_dostawcy="Kleinunternehmer Beispiel",
-        kraj_dostawcy="DE", nr_vat_dostawcy="BRAK", data_wystawienia="2026-09-08", data_wykonania="2026-09-08",
+        adres_dostawcy="Testowa 1, Berlin", kraj_dostawcy="DE", nr_vat_dostawcy="BRAK", data_wystawienia="2026-09-08", data_wykonania="2026-09-08",
         data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000.00", odliczenie="pelne", stawka_vat="23",
         potwierdzam_art_28b=True,
     )
@@ -3725,7 +3738,7 @@ def _dostawa_art17_niemiec(cfg, conn):
     # Dostawa towaru z art. 17 od niemieckiego dostawcy: wystawienie i dostawa 08.09.2026, netto 10 000 zł, VAT 2 300 zł.
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-ART17-1", nazwa_dostawcy="Dostawca Rhein GmbH",
-        kraj_dostawcy="DE", nr_vat_dostawcy="DE123456789", data_wystawienia="2026-09-08",
+        adres_dostawcy="Testowa 1, Berlin", kraj_dostawcy="DE", nr_vat_dostawcy="DE123456789", data_wystawienia="2026-09-08",
         data_wykonania="2026-09-08", data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000,00",
         odliczenie="pelne", towar_art17=True, stawka_vat="23", oswiadczenie_art17=True,
     )
@@ -3980,6 +3993,8 @@ def test_brak_xml_faktura_z_korekta_na_minus_zaplacona_po_korekcie_nie_daje_pozy
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, nr_ksef=_NR_KSEF_PIERWOTNEJ, netto="1000.00", vat="230.00", data="2026-08-05")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = '' WHERE id = ?", (faktura,))
+    conn.commit()
     _kor_zakupu_z_xml(conn, tmp_path, data="2026-12-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ)
     _zaplata_gotowka(conn, faktura, "2026-10-15", "1107.00")
 
@@ -3993,7 +4008,7 @@ def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-05")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura,))
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', sciezka_xml = '' WHERE id = ?", (faktura,))
     conn.commit()
     _zaplata_gotowka(conn, faktura, "2026-10-15", "1230.00")
 
@@ -4002,8 +4017,9 @@ def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata
 
 
 def test_zakup_starszy_niz_okno_bez_xml_nie_blokuje_jpk(conn):
-    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, z prawdziwym plikiem XML bez terminu płatności (`_dodaj_fakture_zakupu` pisze `plik_xml_zakupu`). Zapłata gotową 1230 zł
-    # 10.02.2028. JPK za 2028-02: okno dwóch lat zaczyna się 01.02.2026, więc zakup jest starszy niż okno, a zapłata
+    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, po wpisie do rejestru bez pliku XML
+    # (pusta ścieżka). Zapłata gotówką 1230 zł 10.02.2028.
+    # JPK za 2028-02: okno dwóch lat zaczyna się 01.02.2026, więc zakup jest starszy niż okno, a zapłata
     # wypada w 2028-02. Bez XML termin jest nieznany (art. 89b ust. 1), więc K_46 i K_47 się nie liczą: `wiersze_okresu`
     # nie ma kwoty k_46 ani k_47 i nie rzuca. Pozycja `brak_xml` zostaje, bo zapłata nie jest w terminie: 90 dni od
     # wystawienia to 15.04.2026, a zapłata 10.02.2028 jest po nim. Bez poprawki `zaplaty_zakupu_z_xml` rzucało odmowę
@@ -4011,6 +4027,8 @@ def test_zakup_starszy_niz_okno_bez_xml_nie_blokuje_jpk(conn):
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-01-15")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = '' WHERE id = ?", (faktura,))
+    conn.commit()
     _zaplata_gotowka(conn, faktura, "2028-02-10", "1230.00")
 
     _, zakup = korekty_vat.wiersze_okresu(conn, "2028-02")

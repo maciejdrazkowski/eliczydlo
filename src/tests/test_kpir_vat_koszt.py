@@ -153,6 +153,8 @@ def test_kol13_zawiera_vat_nieodliczony_dla_kazdego_odliczenia(conn, cfg, odlicz
         odliczenie=odliczenie,
         proporcja=proporcja,
         podstawa_czesciowego="pojazd_86a" if odliczenie == "czesciowe" else None,
+        # Pojazd wymaga rodzaju limitu; „bez limitu” zostawia w koszcie całe netto i VAT nieodliczony.
+        rodzaj_samochodu="bez_limitu" if odliczenie == "czesciowe" else None,
     )
     assert _kol13(conn, f) == Decimal(kol13)
 

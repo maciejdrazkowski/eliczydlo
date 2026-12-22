@@ -1210,6 +1210,7 @@ def test_adres_dostawcy_z_dokumentu_nie_jest_nadpisywany(cfg, conn):
 def test_okno_faktur_zaznacza_brak_adresu_tylko_dla_faktury_spoza_ksef_bez_adresu(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     bez_adresu = _dodaj(cfg, conn, _FAKTURA_USA)
+    _bez_adresu(conn, bez_adresu.faktura_zakupu_id)
     z_adresem = _dodaj(
         cfg, conn, ("2026-10-06", "US-2026/11", ("Atlas Consulting Inc.", "US", "123456789"), "PLN", "500.00", None, None, None, None),
         adres_dostawcy=_ADRES_USA,

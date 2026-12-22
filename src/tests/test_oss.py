@@ -356,14 +356,15 @@ def test_pozycja_z_cli_dochodzi_do_progu_bez_flagi_odmawia_z_flaga_wystawia(cfg_
     """Pozycja z `--pozycja` w składni OSS (te same pola co w oknie) niesie oznaczenie WSTO i przechodzi do kontroli
     progu, zamiast odmawiać `oss.pozycja_bez_oznaczenia`. Ręcznie: krajowo 31.03 za 40 000 zł, dostawa WSTO z 1.03
     za 5 000 zł do konsumenta z DE: 40 000 + 5 000 = 45 000 zł > 42 000 zł, więc bez potwierdzenia odmowa z fakturą
-    z 31.03; z potwierdzeniem dostawa się zapisuje. Bez obsługi oznaczenia w parserze ta pozycja nie miałaby OSS i test padłby."""
+    z 31.03; z potwierdzeniem dostawa przechodzi. Do 1.03 suma to 5 000 zł, pod progiem, więc sama dostawa jest krajowa:
+    stawka 23 %, bez stawki państwa i źródła (puste człony). Bez obsługi oznaczenia w parserze ta pozycja nie miałaby OSS i test padłby."""
     from eliczydlo.__main__ import _parsuj_pozycje
 
     cfg, conn = cfg_i_baza
     _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
               stawka_panstwa=None, zrodlo=None)
-    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:np I:nie::wsto:19:test: DE 19 %"])
-    assert pozycje[0].oss == OssPozycja("wsto", Decimal("19"), "test: DE 19 %")
+    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:23:nie::wsto::"])
+    assert pozycje[0].oss == OssPozycja("wsto")
     dostawa = _dane(pozycje=pozycje, nabywca_kod="DE", data=date(2027, 3, 1))
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, dostawa)
@@ -979,13 +980,13 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
         dekretacja.KwotyDokumentu(
             netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
         ),
-        nip="5260250274",
+        nip="1111111111",
     )
     # Ręcznie: brutto 172,50 na należność kontrahenta (200 z NIP-em), netto 150,00 na 700, podatek państwa
     # 22,50 na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS). Zerowy VAT krajowy wypada. Bez konta podatek
     # państwa mógłby pójść na 221 i test by przeszedł.
     assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
-        ("200.5260250274", "Wn", Decimal("172.50")),
+        ("200.1111111111", "Wn", Decimal("172.50")),
         ("700", "Ma", Decimal("150.00")),
         ("220", "Ma", Decimal("22.50")),
     ]

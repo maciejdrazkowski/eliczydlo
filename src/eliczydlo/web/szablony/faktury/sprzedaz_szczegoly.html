@@ -33,7 +33,14 @@
 {% if f.ponowienie %}
 <section>
   <h3>Ponów wysyłkę</h3>
-  <p class="przytlumiony">Próba wysyłki tej faktury została zamknięta jako nie doszła. Ponowienie wyśle do KSeF dokładnie tę samą treść XML, bez zmian w formularzu. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
+  <p class="przytlumiony">Próba wysyłki tej faktury została zamknięta jako nie doszła. Ponowienie wyśle do KSeF dokładnie tę samą treść XML, bez zmian w formularzu. Wysyłka jest nieodwracalna.</p>
+  {% if podsumowanie_ponow %}
+  <p class="przytlumiony">Numer: <strong>{{ podsumowanie_ponow.numer }}</strong>. Środowisko próby: <strong>{{ (podsumowanie_ponow.srodowisko or "brak") | upper }}</strong>. Data wystawienia (P_1) z zapisanej treści: <strong>{{ podsumowanie_ponow.data_wystawienia.isoformat() if podsumowanie_ponow.data_wystawienia else "brak w zapisanej treści" }}</strong>.</p>
+  {% if podsumowanie_ponow.ostrzezenie_daty %}
+  <p class="przytlumiony"><strong>UWAGA: {{ podsumowanie_ponow.ostrzezenie_daty }}</strong></p>
+  {% endif %}
+  {% endif %}
+  <p class="przytlumiony">Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-target="#wynik-ponow">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ponow }}">
@@ -42,6 +49,26 @@
     <button type="submit">Ponów wysyłkę</button>
   </form>
   <div id="wynik-ponow" aria-live="polite"></div>
+</section>
+{% endif %}
+{% if f.zamkniecie %}
+<section>
+  <h3>Zamknij szkic</h3>
+  <p class="przytlumiony">Próby wysyłki tej faktury nie da się ponowić, więc zamknięcie odrzuci szkic z powodem. Program najpierw zapyta KSeF o każdą próbę tego szkicu: gdy KSeF zna fakturę, gdy nie odpowiada albo gdy od próby nie minęło 30 minut, zamknięcie się nie uda i nic się nie zapisze. Po zamknięciu faktura nie jest w obrocie; zastępuje ją nowe wystawienie tej serii z zastępczą.</p>
+  {% if f.srodowisko_proby == "prod" %}
+  <p class="przytlumiony"><strong>Środowisko produkcyjne: zamknięcie dotyczy produkcyjnego KSeF.</strong></p>
+  {% endif %}
+  <p class="przytlumiony">Potwierdź, wpisując dokładnie: <strong>{{ fraza_zamkniecia }}</strong>.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic" hx-post="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic" hx-target="#wynik-zamknij">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zamknij }}">
+    <label for="uzasadnienie-zamknij">Uzasadnienie: co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić</label>
+    <input type="text" id="uzasadnienie-zamknij" name="uzasadnienie" autocomplete="off" required>
+    <label for="potwierdzenie-zamknij">Potwierdzenie</label>
+    <input type="text" id="potwierdzenie-zamknij" name="potwierdzenie" autocomplete="off" required>
+    <button type="submit">Zamknij szkic</button>
+  </form>
+  <div id="wynik-zamknij" aria-live="polite"></div>
 </section>
 {% endif %}
 {% if f.offline %}

@@ -47,7 +47,7 @@ _NABYWCA_UE = Podmiot(
     kod_kraju="DE", rodzaj_id="vat_ue",
 )
 _NABYWCA_PL = Podmiot(
-    nip="5260250274", nazwa="Nabywca Testowy", adres_l1="ul. Krakowska 2", adres_l2="02-001 Warszawa",
+    nip="1111111111", nazwa="Nabywca Testowy", adres_l1="ul. Krakowska 2", adres_l2="02-001 Warszawa",
 )
 _NABYWCA_NORWEGIA = Podmiot(
     nip="NO123456789MVA", nazwa="Norsk AS", adres_l1="Storgata 1", adres_l2="0155 Oslo",
@@ -250,7 +250,7 @@ def test_p19a_ust_9_tylko_w_roku_rozpoczecia(data, rok_rozpoczecia, podstawa):
         data_wystawienia=data.isoformat(), data_sprzedazy=data.isoformat(), miejsce_wystawienia="Warszawa",
         sprzedawca_nip="1122003017", sprzedawca_nazwa="kowalski.example Jan Kowalski",
         sprzedawca_adres_l1="ul. Testowa 1", sprzedawca_adres_l2="00-001 Warszawa",
-        nabywca_nip="5260250274", nabywca_nazwa="Nabywca Testowy", nabywca_adres_l1="ul. Krakowska 2",
+        nabywca_nip="1111111111", nabywca_nazwa="Nabywca Testowy", nabywca_adres_l1="ul. Krakowska 2",
         nabywca_adres_l2="02-001 Warszawa", tryb_vat="zwolniony_113",
     )
     pozycje = (_poz("zw", "500.00"),)

@@ -205,8 +205,9 @@ def test_storno_zapisuje_nowy_dekret_i_odmawia_bez_zapisu(
 def test_wycofaj_vat_odmawia_dekretu_bez_storna_i_nic_nie_zapisuje(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """G-1. Wycofanie wiersza VAT jest tylko po stornie. Dekret zatwierdzony (nie stornowany) odmawia: 400, bez wpisu
-    `rejestr_vat_zakup_wycofany` w dzienniku. Formularz jest na stronie dziennika."""
+    """G-1. Wycofanie wiersza VAT jest tylko po stornie. Dekret zatwierdzony (nie stornowany) odmawia komunikatem
+    błędu w wyniku, z kodem 200 jak każda odmowa `akcje.uruchom` na tym ekranie, bez wpisu `rejestr_vat_zakup_wycofany`
+    w dzienniku. Formularz jest na stronie dziennika."""
     zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
     dekret = int(wiersze(ustawienia, "SELECT min(id) FROM dekret WHERE status = 'zatwierdzony'")[0][0])
 
@@ -217,8 +218,11 @@ def test_wycofaj_vat_odmawia_dekretu_bez_storna_i_nic_nie_zapisuje(
         f"{ADRES}/wycofaj-vat",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_WYCOFAJ, "dekret": str(dekret)},
     )
-    assert odp.status_code == 400, odp.text
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" in odp.text
     assert "nie jest stornowany" in odp.text
+    assert "wycofany" not in odp.text
+    assert "HX-Refresh" not in odp.headers
     assert int(
         wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_zakup_wycofany'")[0][0]
     ) == 0
@@ -364,7 +368,12 @@ def test_osoba_po_odmowie_zapisuje_sie_tym_samym_tokenem(
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "nazwa": "Anna Nowak"},
     )
     assert "Anna Nowak" in poprawka.text
-    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Anna Nowak", "2026-01-01")]
+    # Zasiew spółki wpisuje już „Anna Testowa” od 1990-01-01 (tests/conftest.py). Nowa osoba od 2026-01-01 dochodzi
+    # obok, bo `ustal` przyjmuje jeden wpis na dzień i nie przepisuje poprzedniego.
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag ORDER BY od") == [
+        ("Anna Testowa", "1990-01-01"),
+        ("Anna Nowak", "2026-01-01"),
+    ]
 
 
 # --- bilans otwarcia na stronie tylko w pierwszym okresie ---

@@ -154,7 +154,7 @@ def test_jdg_po_ponowieniu_dokoncz_dopisuje_kpir_i_vat_bez_drugiej_wysylki(cfg, 
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id) == 0
 
-    faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
     assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
 
     wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
@@ -194,6 +194,13 @@ def test_plan_cykliczny_w_wystawianie_zglasza_wznowienie_i_wznowienie_nie_wysyla
         co_ile_miesiecy=1,
         dzien_wystawienia=25,
         od=date(2026, 8, 25),
+        # Odpowiedzi JST i GV są wymagane: „nie” bez podmiotu to odpowiedź, a brak odpowiedzi to odmowa.
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
     plan_id = fak_kartoteka.wstaw_plan(
         conn,
@@ -217,7 +224,7 @@ def test_plan_cykliczny_w_wystawianie_zglasza_wznowienie_i_wznowienie_nie_wysyla
     )
     conn.commit()
 
-    wynik = faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    wynik = uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
     assert wynik.plan_do_wznowienia == plan_id
     assert len(wysylki) == 2
 
@@ -262,7 +269,7 @@ def test_spolka_po_ponowieniu_dekretacja_zasila_dekret_i_vat_bez_kpir(spolka, mo
     )
     faktura_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
 
-    faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
     assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 0

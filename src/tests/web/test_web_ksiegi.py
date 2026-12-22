@@ -186,7 +186,8 @@ def test_ksiega_konta_csv_bez_numeru_i_z_nieistniejacym_kontem_nie_zapisuje_plik
 def test_ksiega_konta_csv_zapisuje_zapisy_konta(klient, csrf_sesji, konto, ustawienia, baza_ksiegowa, forma_prawna):
     """Udane pobranie księgi konta 130 z zasiewu: bilans otwarcia 5000,00 Wn i wpłata 1230,00 Wn z 20.05.2026.
     Saldo narastające ręcznie: 5000,00 + 1230,00 = 6230,00. Plik ma kropkę dziesiętną i dwa miejsca po przecinku
-    (`ksiegi/eksport.py::_kwota`), więc liczby w nim są w tej postaci."""
+    (`ksiegi/eksport.py::_kwota`), więc liczby w nim są w tej postaci. Pierwszy wiersz danych to saldo sprzed okresu,
+    0,00; dekret otwarcia jest zwykłym wierszem księgi (`ksiegi/ksiega_glowna.py`, `KsiegaKonta`), więc saldo idzie 5000,00."""
     zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
 
     odp = klient.post(
@@ -199,7 +200,8 @@ def test_ksiega_konta_csv_zapisuje_zapisy_konta(klient, csrf_sesji, konto, ustaw
     # Cztery wiersze nagłówka pliku i wiersz nazw kolumn, potem zapisy: data, konto, strona, kwota, saldo, opis.
     zapisy = [[w[0], w[3], w[4], w[5], w[6], w[8]] for w in wiersze[5:]]
     assert zapisy == [
-        ["2026-01-01", "130", "", "", "5000.00", "bilans otwarcia"],
+        ["2026-01-01", "130", "", "", "0.00", "bilans otwarcia"],
+        ["2026-01-01", "130", "Wn", "5000.00", "5000.00", "Bilans otwarcia"],
         ["2026-05-20", "130", "Wn", "1230.00", "6230.00", "Wpłata odbiorcy"],
     ]
 

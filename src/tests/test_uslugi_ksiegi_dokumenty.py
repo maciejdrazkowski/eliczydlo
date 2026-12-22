@@ -2024,9 +2024,10 @@ def test_rozrachunek_rozliczony_recznie_idzie_do_pominietych_a_reszta_sie_domyka
 def test_odmowa_domenowa_jednej_pozycji_nie_przerywa_domkniecia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """C196#11: odmowa domenowa przy jednej pozycji (tu: wpłata bez NIP-u kontrahenta, konto analityczne
-    200.<NIP> nie ma jak powstać) idzie do pominiętych z powodem. Druga pozycja domyka się normalnie.
-    Bez poprawki `zadekretuj` rzucał KsiegiError i wyjątek wychodził z całego domknięcia.
+    """C196#11: odmowa domenowa przy jednej pozycji (tu: wypływ -1230,00 zł przypisany do faktury sprzedaży, więc
+    zapłata nie zdejmuje należności) idzie do pominiętych z powodem. Druga pozycja domyka się normalnie.
+    Odmawia dopiero rozliczenie, po dekrecie wpłaty, więc dekret tej pozycji ma się wycofać razem z nim.
+    Bez poprawki KsiegiError wychodził z całego domknięcia.
     """
     cfg, conn = spolka
     f_pierwsza = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1")
@@ -2037,10 +2038,8 @@ def test_odmowa_domenowa_jednej_pozycji_nie_przerywa_domkniecia(
     ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_druga, termin=_TERMIN
     )
-    pozycja_pierwszej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_pierwsza, kwota="1230.00")
+    pozycja_pierwszej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_pierwsza, kwota="-1230.00")
     pozycja_drugiej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_druga, kwota="1230.00")
-    conn.execute("UPDATE faktura_sprzedazy SET nabywca_nip = '' WHERE id = ?", (f_pierwsza,))
-    conn.commit()
 
     wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
         cfg, conn, kontekst=kontekst_testowy()
@@ -2048,7 +2047,7 @@ def test_odmowa_domenowa_jednej_pozycji_nie_przerywa_domkniecia(
 
     assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_drugiej]
     assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_pierwszej]
-    assert "NIP-u nie podano" in wynik.pominiete[0].powod
+    assert "nie zdejmuje długu tego kierunku" in wynik.pominiete[0].powod
     # Dwie faktury (po jednym dekrecie) i jedna wpłata z drugiej pozycji; odmowa nie zostawia dekretu.
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 3
     ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
@@ -2127,7 +2126,8 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
     """Lustro `uslugi.faktury.wystaw_i_zaksieguj` dla spółki: w miejscu,
     w którym tamta kompozycja robi wpis KPiR, ta robi DEKRET. Reszta
     drogi — wystawienie, PDF, rejestr VAT — jest ta sama, bo nie zależy
-    od formy prawnej.
+    od formy prawnej. PDF tu nie powstaje: faktura offline bez numeru KSeF
+    i bez certyfikatu offline nie ma czym podpisać KODU II.
 
     Tryb `offline` zamiast `online`, żeby pomiar nie zależał od atrapy
     KSeF: przedmiotem tego testu jest szew między wystawieniem a
@@ -2160,7 +2160,8 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
     ]
     assert wynik.rozrachunek_id is not None
     assert wynik.rejestr_vat_id > 0
-    assert wynik.sciezka_pdf.is_file()
+    assert wynik.sciezka_pdf is None
+    assert wynik.nie_dokonczono is None
 
     # Most dokument -> dekret zamknięty tą samą drogą, którą chodzi
     # dopasowanie bankowe.
@@ -4102,7 +4103,9 @@ def test_wycofanie_odmawia_gdy_faktura_ma_czynny_dekret(
     faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
     pierwszy = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
     _stornuj(conn, pierwszy.dekret_id)
-    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+    _dekret_zakupu(
+        cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     with pytest.raises(KsiegiError) as blad:
         _wycofaj_vat(cfg, conn, pierwszy.dekret_id)
@@ -4205,6 +4208,7 @@ def test_rozdzielona_wplata_domyka_kazda_fakture_osobno(
     Po poprawce: dwa domknięcia, po jednym rozliczeniu na fakturę, cztery dekrety (dwie faktury i dwie wpłaty).
     """
     cfg, conn = spolka
+    _wstaw_rachunek_wyciagu_pln(conn)
     faktura_a = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1", netto="813.01", vat="186.99", brutto="1000.00")
     faktura_b = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2", netto="186.99", vat="43.01", brutto="230.00")
     for faktura_id in (faktura_a, faktura_b):

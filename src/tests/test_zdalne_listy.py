@@ -88,6 +88,7 @@ ZAPISY_OKNA = frozenset(
         "odwiaz_dokument_z_encja",
         "przyjmij_srodek_trwaly",
         "odrzuc_numer_zajety",
+        "zamknij_szkic_nie_do_ponowienia",
         "rozstrzygnij_probe_ksef",
         "rozstrzygnij_probe_ksef_recznie",
         "sprawdz_integralnosc_bazy",
@@ -371,6 +372,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_dane_pulpitu",
         "pobierz_stan_sme",
         "lista_obnizen_zobowiazania_vat",
+        # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera.
+        "podsumowanie_ponowienia",
     }
 
 
@@ -451,7 +454,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 131
+    assert len(ZAPISY_OKNA) == 132
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

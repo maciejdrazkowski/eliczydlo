@@ -55,6 +55,7 @@ RODZAJE: frozenset[str] = frozenset(
         "ksef_pull",
         "ksef_dosylka",
         "ksef_ponow_wysylke",
+        "ksef_zamknij_szkic",
         "ksef_identyfikator_zbiorczy",
         "faktura_wystaw",
         "faktura_wystaw_z_planu",
@@ -133,6 +134,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "ksef_dosylka": {"srodowisko": "str?"},
     "ksef_ponow_wysylke": {"faktura_id": "int"},
+    # Zamknięcie szkicu po próbie: wszystkie trzy argumenty adaptera bez wartości domyślnej, więc wymagane.
+    "ksef_zamknij_szkic": {"faktura_id": "int", "uzasadnienie": "str", "potwierdzono": "bool"},
     "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",

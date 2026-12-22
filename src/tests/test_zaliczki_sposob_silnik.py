@@ -338,8 +338,13 @@ def test_kwartalne_w_roku_startu_bez_wczesniejszej_dzialalnosci_liczy_zaliczke(c
     _remanent(conn)
     for miesiac in ("2026-01", "2026-02", "2026-03"):
         _przychod(conn, miesiac, "10000")
-    wynik = deklaracja.wylicz_narastajaco(conn, "2026-03", "2026-03", rok=2026, od_dzialalnosci=date(2026, 1, 1))
-    assert wynik.zaliczka_biezaca == Decimal("5700")
+    zaliczki = {
+        m: deklaracja.wylicz_narastajaco(
+            conn, "2026-01", m, rok=2026, od_dzialalnosci=date(2026, 1, 1)
+        ).zaliczka_biezaca
+        for m in ("2026-01", "2026-02", "2026-03")
+    }
+    assert zaliczki == {"2026-01": Decimal("0"), "2026-02": Decimal("0"), "2026-03": Decimal("5700")}
 
 
 # --- art. 44 ust. 6e: zaliczki uproszczone nie przysługują, gdy działalność podjęto w roku podatkowym

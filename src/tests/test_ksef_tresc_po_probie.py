@@ -29,7 +29,8 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _RZECZYWISTY_DATETIME = datetime
 _NR_KSEF = "1122003017-260825-ABCDEF123456-01"
@@ -337,7 +338,7 @@ def test_ponow_wysylke_wysyla_zapisany_xml_bez_zmian(cfg, conn, wysylki, monkeyp
     _ustaw_zegar(monkeypatch, godzina=10)
     faktura_id = _proba_niedoszla(cfg, conn, cena="500.00")
 
-    wynik = faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    wynik = uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
 
     assert wynik.numer == "FV/2026/1"
     assert wynik.nr_ksef == _NR_KSEF
@@ -363,7 +364,7 @@ def test_ponow_wysylke_odmawia_szkicu_bez_proby(cfg, conn, wysylki, monkeypatch)
     faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0]
 
     with pytest.raises(FakturyError) as odmowa:
-        faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+        uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
 
     assert odmowa.value.kod == "faktury.ponow_bez_proby"
     assert wysylki == []

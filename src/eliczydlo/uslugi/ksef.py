@@ -20,7 +20,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import httpx
@@ -570,6 +570,34 @@ def domknij_ksiegi_po_numerze(
             cfg, conn, faktura_id=faktura_id, nr_ksef=wiersz["nr_ksef"]
         )
         return kpir
+
+
+def zamknij_szkic_nie_do_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str,
+    potwierdzono: bool = False,
+    http: httpx.Client | None = None,
+    teraz: datetime | None = None,
+) -> WynikRozstrzygnieciaProby:
+    """Zamyka szkic po próbie bez wyniku, którego nie wolno ponowić (brak albo zmiana XML, błąd w treści).
+
+    Najpierw odpytanie KSeF o próbę; gdy KSeF zna fakturę albo nie odpowiada, odmowa. Po zamknięciu faktura ma
+    status `odrzucona`, więc `faktury wystaw --zastepuje` wystawia zastępczą. Szkic offline w tym zamknięciu nie wchodzi:
+    ta furtka dotyczy tylko szkicu, który był wysyłany online."""
+    with operacja(conn, kontekst):
+        wynik = ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+            cfg, conn, faktura_id, uzasadnienie=uzasadnienie, potwierdzono=potwierdzono, http=http, teraz=teraz
+        )
+        # Faktura bez numeru KSeF nie ma kolumny 3 do uzupełnienia ani PDF-u do odświeżenia.
+        return WynikRozstrzygnieciaProby(
+            rozstrzygniecie=wynik,
+            kpir=UzupelnienieKolumny3(),
+            wizualizacja=OdswiezenieWizualizacji(),
+        )
 
 
 def rozstrzygnij_probe_recznie(

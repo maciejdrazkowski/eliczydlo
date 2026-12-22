@@ -41,10 +41,9 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
 
 from __future__ import annotations
 
-from decimal import Decimal
 import uuid
 from datetime import date
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -75,6 +74,7 @@ from eliczydlo.core.kwoty import (
     parsuj_liste_id,
     parsuj_proporcje_ulamek,
 )
+from eliczydlo.faktury.wystaw import PodsumowaniePonowienia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -87,6 +87,10 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.model import OPISY_PODSTAW_CZESCIOWEGO
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
+
+if TYPE_CHECKING:
+    # Decimal tylko w adnotacji pola `ParametryZakupuZagranicznego`; okno nie liczy na kwotach.
+    from decimal import Decimal
 
 #: (kod kolumny KPIR, etykieta) — te same cztery kody co
 #: `kpir.model.zaksieguj_fakture_zakupu(kolumna_kosztu=...)` dopuszcza
@@ -631,12 +635,20 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
     """Potwierdzenie ponowienia wysyłki szkicu, którego próba została zamknięta jako nie doszła. Do KSeF idzie
     dokładnie ten sam zapisany XML (bez formularza), w środowisku tej próby. Wysyłka jest nieodwracalna, więc dialog mówi to wprost."""
 
-    def __init__(self, numer: str, srodowisko: str, parent: QWidget | None = None) -> None:
+    def __init__(self, podsumowanie: PodsumowaniePonowienia, parent: QWidget | None = None) -> None:
+        """`podsumowanie` to odczyt usługi (`polecenia.podsumowanie_ponowienia`): numer, środowisko próby, data P_1
+        i ostrzeżenie o dacie. Dialog nie czyta bazy, tylko pokazuje to, co pobrał adapter przez wątek roboczy."""
+        srodowisko = podsumowanie.srodowisko or ""
+        numer = podsumowanie.numer
+        data = podsumowanie.data_wystawienia.isoformat() if podsumowanie.data_wystawienia else "brak w zapisanej treści"
         skutki = (
             f"Faktura {numer}: do KSeF pójdzie dokładnie ta sama treść XML, która była w przerwanej próbie.\n"
             f"Środowisko próby: {srodowisko.upper()}.\n"
+            f"Data wystawienia (P_1) z zapisanej treści: {data}.\n"
             "Numer KSeF trafi do faktury, a dowód do dziennika zdarzeń."
         )
+        if podsumowanie.ostrzezenie_daty:
+            skutki += f"\nUWAGA: {podsumowanie.ostrzezenie_daty}"
         if srodowisko == "prod":
             skutki += "\nŚrodowisko produkcyjne: faktura trafi do KSeF nieodwracalnie."
         super().__init__(
@@ -645,6 +657,55 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
             skutki=skutki,
             napis_potwierdzenia="Ponów wysyłkę",
         )
+
+
+class ZamknijSzkicDialog(QDialog):
+    """Zamknięcie szkicu po próbie, której nie da się ponowić. Odrzuca fakturę z powodem, więc dialog wymaga
+    uzasadnienia i pisemnej frazy z numerem i środowiskiem próby. Przycisk czeka, aż oba pola będą wpisane.
+    Odpytanie KSeF i decyzję podejmuje usługa, nie dialog: dialog tylko zbiera i pokazuje skutek."""
+
+    def __init__(self, numer: str, srodowisko: str, fraza: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._fraza = fraza
+        self.setWindowTitle(f"Zamknij szkic: {numer}")
+        uklad = QVBoxLayout(self)
+        skutki = QLabel(
+            f"Faktura {numer} zostanie odrzucona z powodem i nie wejdzie do obrotu. Zastępczą wystawia się osobno.\n"
+            f"Środowisko próby: {srodowisko.upper()}. Przed zamknięciem program zapyta KSeF o każdą próbę tego szkicu.\n"
+            "Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zostanie zapisane."
+        )
+        skutki.setWordWrap(True)
+        uklad.addWidget(skutki)
+        if srodowisko == "prod":
+            uklad.addWidget(QLabel("Środowisko produkcyjne: zamknięcie dotyczy produkcyjnego KSeF."))
+
+        formularz = QFormLayout()
+        self._pole_uzasadnienie = QLineEdit()
+        self._pole_uzasadnienie.setPlaceholderText("co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić")
+        self._pole_fraza = QLineEdit()
+        self._pole_fraza.setPlaceholderText(fraza)
+        formularz.addRow("Uzasadnienie:", self._pole_uzasadnienie)
+        formularz.addRow("Potwierdzenie:", self._pole_fraza)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zamknij szkic")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_uzasadnienie.textChanged.connect(self._odswiez)
+        self._pole_fraza.textChanged.connect(self._odswiez)
+        self._odswiez()
+
+    def _odswiez(self, *_argumenty: object) -> None:
+        gotowe = bool(self.uzasadnienie()) and self._pole_fraza.text().strip() == self._fraza
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def uzasadnienie(self) -> str:
+        return self._pole_uzasadnienie.text().strip()
 
 
 #: Przypadki trybu offline, które okno proponuje (art. 106ne, 106ng, 106nh ustawy o VAT);

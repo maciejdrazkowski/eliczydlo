@@ -19,6 +19,7 @@ ADAPTERY: dict[str, str] = {
     "ksef_pull": "wykonaj_ksef_pull",
     "ksef_dosylka": "wykonaj_ksef_dosylke",
     "ksef_ponow_wysylke": "ponow_wysylke_zapisanej",
+    "ksef_zamknij_szkic": "zamknij_szkic_nie_do_ponowienia",
     "ksef_identyfikator_zbiorczy": "wykonaj_ksef_identyfikator_zbiorczy",
     "faktura_wystaw": "wystaw_fakture_z_formularza",
     "faktura_wystaw_z_planu": "wystaw_fakture_z_planu",

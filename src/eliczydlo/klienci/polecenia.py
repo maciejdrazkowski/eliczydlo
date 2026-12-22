@@ -150,7 +150,14 @@ from eliczydlo.faktury.widok import (
     faktury_roku,
     szkic_do_wznowienia,
 )
-from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
+from eliczydlo.faktury.wystaw import (
+    FakturaOdrzuconaError,
+    OfflinePrzypadek,
+    PodsumowaniePonowienia,
+    TrybWystawienia,
+    WynikPonowienia,
+)
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -517,6 +524,19 @@ def pobierz_faktury_sprzedazy(
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, rok)
     return uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, rok)
+
+
+def podsumowanie_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+) -> PodsumowaniePonowienia:
+    """Odczyt przed ponowieniem: numer, środowisko próby i data P_1 z zapisanej treści, z ostrzeżeniem o dacie. Okno i strona
+    czytają go przez wątek roboczy, a CLI `faktury ponow-wysylke` tą samą funkcją, więc potwierdzenie pokazuje to samo co
+    wysyłka. Odczyt nic nie zapisuje; `kontekst` jest tu tylko dla spójności sygnatury z resztą adapterów."""
+    return faktury_wystaw.podsumowanie_ponowienia(conn, faktura_id, dzisiaj=zegar.teraz().date())
 
 
 def dokoncz_ksiegowanie(
@@ -2082,10 +2102,11 @@ def wznow_plan_faktury(
     1. plan bez faktury: przerwanie przed numerem, nic nie wyszło, plan wraca do `czeka`;
     2. otwarta próba KSeF: pytamy KSeF po numerze (`rozstrzygnij`). „doszła” domyka
        księgi, „nierozstrzygnięte” odmawia i zostawia plan. „nie doszła” nie zmienia
-       faktury, więc decyduje jej status poniżej: `robocza` wraca do `czeka`, a `offline`
-       domyka księgi jak każda wystawiona offline;
-    3. faktura `robocza` bez otwartej próby: nie wyszła, plan wraca do `czeka`;
-    4. faktura `odrzucona`: KSeF odmówił, plan dostaje `odrzucona`;
+       faktury, więc decyduje jej status poniżej: `robocza` z próbą zostaje `wystawiana` (ponowienie wysyłki
+       domyka go), a `offline` domyka księgi jak każda wystawiona offline;
+    3. faktura `robocza` bez żadnej próby wysyłki: nie wyszła, plan wraca do `czeka`;
+    4. faktura `odrzucona`: KSeF odmówił albo szkic zamknięto po próbie (`faktury zamknij-szkic`, wpis
+       `faktura_szkic_zamkniety`); plan dostaje `odrzucona`, a komunikat mówi, które z tych dwóch było;
     5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
     6. `przyjeta`, `wyslana` z numerem i `offline`: dokańczamy księgi (jeśli brakuje),
        bez wysyłki, i plan dostaje `wystawiona`."""
@@ -2163,7 +2184,7 @@ def wznow_plan_faktury(
             "wystawiana",
             faktura_id,
             numer,
-            f"Faktura {numer} ma próbę wysyłki bez wyniku, więc plan zostaje `wystawiana` i powiązany z tym "
+            f"Faktura {numer} ma próbę wysyłki, która nie doszła do KSeF, więc plan zostaje `wystawiana` i powiązany z tym "
             "szkicem. Nie wraca do `czeka`: druga faktura z tego planu byłaby drugą sprzedażą.\n"
             f"CO ZROBIĆ: ponów wysyłkę `python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`, "
             f"a potem wznów plan `python -m eliczydlo faktury plan wznow --id {plan_id}`.",
@@ -2183,7 +2204,22 @@ def wznow_plan_faktury(
             "do `czeka`; wystawienie weźmie ten sam numer.",
         )
     if status == "odrzucona":
+        zamknieto_szkic = ksef_rozstrzygnij.szkic_zamkniety_po_probie(conn, faktura_id)
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
+        if zamknieto_szkic:
+            # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
+            # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
+            # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
+            return WynikWznowienia(
+                plan_id,
+                "odrzucona",
+                faktura_id,
+                numer,
+                f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`). "
+                f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
+                f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
+                f"{numer}` z danymi zastępczej, z nowym numerem.",
+            )
         return WynikWznowienia(
             plan_id,
             "odrzucona",
@@ -2675,6 +2711,35 @@ def rozstrzygnij_probe_ksef_recznie(
         uzasadnienie=uzasadnienie,
         nr_ksef=nr_ksef,
         potwierdzono=True,
+    )
+
+
+def fraza_zamkniecia_szkicu(srodowisko: str, numer: str) -> str:
+    """Pisemne potwierdzenie zamknięcia szkicu po próbie: okno, strona i CLI budują ten sam napis. Nazywa
+    środowisko próby, bo dla `prod` to decyzja o produkcyjnym numerze faktury."""
+    return f"ZAMKNIJ SZKIC {srodowisko.upper()} {numer}"
+
+
+def zamknij_szkic_nie_do_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str,
+    potwierdzono: bool,
+    client: httpx.Client | None = None,
+) -> uslugi_ksef.WynikRozstrzygnieciaProby:
+    """Zamknięcie szkicu po próbie, której nie da się ponowić: ta sama usługa co `faktury zamknij-szkic`, okno i strona.
+    `potwierdzono` zbiera klient (CLI flagą `--potwierdzam`, okno i strona własnym dialogiem), a usługa odmawia bez niego."""
+    return uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst,
+        uzasadnienie=uzasadnienie,
+        potwierdzono=potwierdzono,
+        http=client,
     )
 
 

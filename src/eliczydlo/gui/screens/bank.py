@@ -369,6 +369,10 @@ class _DialogRozstrzygniecia(QDialog):
         self._kwota_waluty: str | None = None
         self._data_zlecenia: str | None = None
         self._mpp: bool | None = None
+        # Odpowiedzi zapisuje dopiero `_sprobuj_zaakceptowac`; bez wartości startowej accesor czytany po
+        # zaakceptowanym oknie bez tej ścieżki (np. atrapa `exec`) rzucałby AttributeError.
+        self._potwierdz_srodek: bool = False
+        self._zgoda_na_nadplate: bool = False
 
         opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
         opis.setWordWrap(True)

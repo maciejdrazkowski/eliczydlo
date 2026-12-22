@@ -852,6 +852,7 @@ def test_odtworzenie_niesie_rodzaj_towar_usluga_z_zalacznika_15():
     bo XML go nie niesie. Bez poprawki `dane_z_fa3` nie zna tego argumentu, a plan z tej faktury gubi rodzaj.
     Oczekiwane: 2 × 30 000,00 zł netto towaru z pierwszej pozycji; druga pozycja to usługa."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/7",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

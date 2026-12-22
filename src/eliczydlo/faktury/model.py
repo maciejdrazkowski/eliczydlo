@@ -17,6 +17,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.oss.model import OssPozycja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit, termin_wystawienia_faktury
@@ -1277,11 +1278,13 @@ class DaneFaktury:
             return
         dni = (self.data_sprzedazy - self.data_wystawienia).days
         if dni > 60:
-            raise ValueError(
+            # Odmowa domenowa (`BladProgramuError`), a nie gołe ValueError: CLI zamienia ją na komunikat z kodem 1.
+            raise NieprawidloweDaneError(
                 f"Data sprzedaży {self.data_sprzedazy.isoformat()} jest {dni} dni po dacie wystawienia "
                 f"{self.data_wystawienia.isoformat()}. Faktury nie wystawia się wcześniej niż 60. dnia przed "
                 "dostawą albo otrzymaniem zapłaty (art. 106i ust. 7 ustawy o VAT). Sprawdź datę sprzedaży "
-                "albo datę wystawienia."
+                "albo datę wystawienia.",
+                kod="faktury.wyprzedzenie_wystawienia",
             )
 
     def _sprawdz_walute(self) -> None:

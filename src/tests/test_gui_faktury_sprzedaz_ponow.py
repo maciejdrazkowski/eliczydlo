@@ -16,7 +16,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import httpx
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -28,6 +28,7 @@ from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -177,6 +178,39 @@ def _odswiez(qtbot, pomost_zadan, ekran) -> None:
         ekran.odswiez()
 
 
+def _przechwyc_wyslij(monkeypatch, ekran) -> list[tuple[tuple, dict]]:
+    """Zapisuje zlecenia okna i ich nie wykonuje: test widzi, co okno zleca, a do wątku nic nie idzie."""
+    wyslane: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append((a, k)))
+    return wyslane
+
+
+def _zapamietaj_wyslij(monkeypatch, ekran) -> list[tuple[tuple, dict]]:
+    """Zapisuje zlecenia okna i przepuszcza je do wątku, jak w działającym programie."""
+    wyslane: list[tuple[tuple, dict]] = []
+    oryginalne = ekran._kontekst.wyslij
+
+    def _wyslij(*a, **k):
+        wyslane.append((a, k))
+        return oryginalne(*a, **k)
+
+    monkeypatch.setattr(ekran._kontekst, "wyslij", _wyslij)
+    return wyslane
+
+
+def _podsumowanie(sciezka_bazy, faktura_id: int):
+    """Odczyt, który wykonuje wątek roboczy w kroku 1: ta sama funkcja co `polecenia.podsumowanie_ponowienia`."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return faktury_wystaw.podsumowanie_ponowienia(conn, faktura_id, dzisiaj=date.today())
+    finally:
+        conn.close()
+
+
+def _teksty(okno) -> str:
+    return "\n".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
+
+
 def test_przycisk_ponowienia_jest_tylko_dla_szkicu_z_zamknieta_proba(qtbot, watek_ponow, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, _ = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
@@ -196,7 +230,8 @@ def test_przycisk_ponowienia_jest_tylko_dla_szkicu_z_zamknieta_proba(qtbot, wate
     assert not ekran._przycisk_ponow.isEnabled()
 
 
-def test_ponowienie_bez_potwierdzenia_nic_nie_zleca(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+def test_ponowienie_czyta_podsumowanie_a_anulowanie_nic_nie_zleca(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    """Krok 1 zleca tylko odczyt podsumowania. Anulowany dialog kroku 2 nie zleca wysyłki."""
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -206,14 +241,15 @@ def test_ponowienie_bez_potwierdzenia_nic_nie_zleca(qtbot, watek_ponow, pomost_z
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: _wiersz(sciezka_bazy, faktura_id))
     _wycisz_okna(monkeypatch)
     monkeypatch.setattr(dialogi_ksef.PotwierdzeniePonowieniaDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
-
-    wyslane: list[tuple] = []
-    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append((a, k)))
+    wyslane = _przechwyc_wyslij(monkeypatch, ekran)
 
     ekran._ponow_wysylke()
+    assert [a[1] for a, _ in wyslane] == [ekran_modul._POL_PODSUMOWANIE_PONOW], "krok 1 to tylko odczyt podsumowania"
+    assert len(zapisane) == 1
 
-    assert wyslane == [], "anulowanie potwierdzenia nie zleca ponowienia"
-    assert len(zapisane) == 1, "bez potwierdzenia żadne żądanie nie wychodzi"
+    ekran._pokaz_potwierdzenie_ponowienia(_podsumowanie(sciezka_bazy, faktura_id))
+    assert [a[1] for a, _ in wyslane] == [ekran_modul._POL_PODSUMOWANIE_PONOW], "anulowanie nie zleca ponowienia"
+    assert len(zapisane) == 1, "anulowanie potwierdzenia nie wysyła do KSeF"
 
 
 def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_ponow, pomost_zadan, monkeypatch):
@@ -226,6 +262,7 @@ def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_pon
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: _wiersz(sciezka_bazy, faktura_id))
     _wycisz_okna(monkeypatch)
     monkeypatch.setattr(dialogi_ksef.PotwierdzeniePonowieniaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    wyslane = _zapamietaj_wyslij(monkeypatch, ekran)
 
     with qtbot.waitSignal(
         pomost_zadan.wynik_gotowy,
@@ -234,6 +271,7 @@ def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_pon
     ):
         ekran._ponow_wysylke()
 
+    assert [a[1] for a, _ in wyslane] == [ekran_modul._POL_PODSUMOWANIE_PONOW, ekran_modul._POL_PONOW], "najpierw odczyt, potem wysyłka"
     assert len(zapisane) == 2
     assert zapisane[1] == zapisane[0], "okno wysyła bajt w bajt ten sam XML co pierwsza próba"
     conn = db.polacz(sciezka_bazy)
@@ -266,3 +304,102 @@ def test_okno_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal(qtbot, watek_pon
 
     ekran._pokaz_wynik_ponowienia(SimpleNamespace(**{**vars(wynik), "plan_do_wznowienia": None}))
     assert "Plan cykliczny" not in komunikaty[1]
+
+
+def test_dialog_ponowienia_pokazuje_date_p1_i_ostrzezenie(qtbot):
+    """Dialog mówi, jaką datę wystawienia (P_1) pośle KSeF, i ostrzega, gdy ta data nie jest dzisiejsza."""
+    z_ostrzezeniem = faktury_wystaw.PodsumowaniePonowienia(
+        faktura_id=1,
+        numer="FV/2026/1",
+        srodowisko="test",
+        data_wystawienia=date(2026, 8, 25),
+        ostrzezenie_daty="Ponowienie wyśle datę wystawienia 2026-08-25 z pierwszej próby, a dziś jest 2026-12-22.",
+    )
+    dialog = dialogi_ksef.PotwierdzeniePonowieniaDialog(z_ostrzezeniem)
+    qtbot.addWidget(dialog)
+    tekst = _teksty(dialog)
+    assert "Data wystawienia (P_1) z zapisanej treści: 2026-08-25" in tekst
+    assert "Środowisko próby: TEST." in tekst
+    assert "UWAGA: Ponowienie wyśle datę wystawienia 2026-08-25" in tekst
+
+    dzisiejsze = faktury_wystaw.PodsumowaniePonowienia(**{**vars(z_ostrzezeniem), "ostrzezenie_daty": None})
+    bez_ostrzezenia = dialogi_ksef.PotwierdzeniePonowieniaDialog(dzisiejsze)
+    qtbot.addWidget(bez_ostrzezenia)
+    assert "UWAGA" not in _teksty(bez_ostrzezenia)
+
+
+def test_zamknij_szkic_przycisk_czynny_dopiero_z_uzasadnieniem_i_frazy(qtbot):
+    """Zatwierdzenie zamknięcia szkicu wymaga niepustego uzasadnienia i dokładnej frazy z numerem i środowiskiem."""
+    fraza = polecenia.fraza_zamkniecia_szkicu("test", "FV/2026/1")
+    assert fraza == "ZAMKNIJ SZKIC TEST FV/2026/1"
+    dialog = dialogi_ksef.ZamknijSzkicDialog("FV/2026/1", "test", fraza)
+    qtbot.addWidget(dialog)
+    przycisk = dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+    assert not przycisk.isEnabled(), "bez uzasadnienia i frazy nic nie zatwierdza"
+
+    dialog._pole_fraza.setText(fraza)
+    assert not przycisk.isEnabled(), "sama fraza bez uzasadnienia nie wystarcza"
+
+    dialog._pole_uzasadnienie.setText("   ")
+    assert not przycisk.isEnabled(), "białe znaki nie są uzasadnieniem"
+
+    dialog._pole_uzasadnienie.setText("sprawdzono w aplikacji KSeF")
+    dialog._pole_fraza.setText("ZAMKNIJ SZKIC TEST FV/2026/9")
+    assert not przycisk.isEnabled(), "fraza z innym numerem nie zatwierdza"
+
+    dialog._pole_fraza.setText("zamknij szkic test fv/2026/1")
+    assert not przycisk.isEnabled(), "fraza porównywana jest dokładnie"
+
+    dialog._pole_fraza.setText(fraza)
+    assert przycisk.isEnabled()
+
+
+def test_przycisk_zamknij_szkic_czynny_tylko_dla_zamkniecie_mozliwe(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_ponow
+    faktura_id, _ = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+
+    wiersz = _wiersz(sciezka_bazy, faktura_id)
+    assert wiersz.zamkniecie_mozliwe, "szkic z zamkniętą próbą „nie doszła” można zamknąć"
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+    ekran._selekcja_zmieniona()
+    assert ekran._przycisk_zamknij_szkic.isEnabled()
+
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id + 99, numer="FV/2026/9", status="robocza", ponowienie_mozliwe=False,
+        zamkniecie_mozliwe=False, srodowisko_proby="test", sciezka_pdf=None, braki_ksiegowania="",
+        potrzebuje_kursu=False))
+    ekran._selekcja_zmieniona()
+    assert not ekran._przycisk_zamknij_szkic.isEnabled()
+
+
+def test_zatwierdzone_zamkniecie_szkicu_zleca_uzasadnienie_i_potwierdzenie(qtbot, watek_ponow, pomost_zadan, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_ponow
+    faktura_id, zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    wiersz = _wiersz(sciezka_bazy, faktura_id)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+    _wycisz_okna(monkeypatch)
+    fraza = polecenia.fraza_zamkniecia_szkicu(wiersz.srodowisko_proby or "", wiersz.numer)
+
+    def _wypelnij_i_zatwierdz(self):
+        self._pole_uzasadnienie.setText("sprawdzono w aplikacji KSeF")
+        self._pole_fraza.setText(fraza)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef.ZamknijSzkicDialog, "exec", _wypelnij_i_zatwierdz)
+    wyslane = _przechwyc_wyslij(monkeypatch, ekran)
+
+    ekran._zamknij_szkic()
+
+    assert len(wyslane) == 1, "po zatwierdzeniu okno zleca dokładnie jedno zamknięcie"
+    (a, k), = wyslane
+    assert a[1] == ekran_modul._POL_ZAMKNIJ_SZKIC
+    assert k["faktura_id"] == faktura_id
+    assert k["uzasadnienie"] == "sprawdzono w aplikacji KSeF"
+    assert k["potwierdzono"] is True
+    assert len(zapisane) == 1, "zamknięcie szkicu nie wysyła faktury (zleca tylko zapytanie i zapis)"

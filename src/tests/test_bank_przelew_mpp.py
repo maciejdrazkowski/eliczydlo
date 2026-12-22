@@ -178,7 +178,7 @@ def test_zakup_mpp_bez_vat_w_opisie_nie_jest_pewny_w_automacie(conn, tmp_path):
     do_przejrzenia = [w for w in raport.do_przejrzenia if w.pozycja_id == pozycja_id]
     assert len(do_przejrzenia) == 1
     assert do_przejrzenia[0].kandydat is not None and do_przejrzenia[0].kandydat.faktura_id == faktura
-    assert "podlega MPP" in do_przejrzenia[0].kandydat.powod
+    assert "opis wyciągu nie mówi, czy zapłacono w MPP" in do_przejrzenia[0].kandydat.powod
     wiersz = conn.execute(
         "SELECT faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
     ).fetchone()

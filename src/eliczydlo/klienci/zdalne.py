@@ -137,6 +137,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
+        # Czyste funkcje tekstu: odpowiedź JST albo GV i zdanie o zapisie znaczników z wyniku zapisu, bez bazy i bez zapisu.
+        "opis_odpowiedzi",
+        "opis_zapisu_znacznikow",
         "pozycje_wywozu_ue",
         # Opis przed skasowaniem nabycia albo wycofaniem dowodu: tylko odczyt, okno pyta przed zapisem.
         "opis_nabycia_do_potwierdzenia_ue",
@@ -340,6 +343,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_dane_pulpitu",
         "pobierz_stan_sme",
         "lista_obnizen_zobowiazania_vat",
+        # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera, a nie z kopii okna.
+        "podsumowanie_ponowienia",
     }
 )
 
@@ -783,6 +788,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
     "ponow_wysylke_zapisanej": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # Zamknięcie szkicu odpytuje KSeF, więc idzie z klientem dokładanym na serwerze, jak wysyłka.
+    "zamknij_szkic_nie_do_ponowienia": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Identyfikator zbiorczy KSeF: wysyłka do KSeF, więc klienta HTTP dokłada serwer (jak przy dosyłce).
     "wykonaj_ksef_identyfikator_zbiorczy": OpisZapisu(dokladane_na_serwerze=("http",)),
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
@@ -899,6 +906,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "cofnij_wycene_zobowiazania",
         "rozstrzygnij_probe_ksef_recznie",
         "odrzuc_numer_zajety",
+        "zamknij_szkic_nie_do_ponowienia",
         "zamknij_probe_jpk",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",

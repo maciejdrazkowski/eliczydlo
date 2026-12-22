@@ -137,6 +137,14 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   Po przyjęciu księgowanie domyka `faktury dokoncz-ksiegowanie`. Szkic bez wpisu `faktura_zbudowana` wznawia się
   tylko, gdy skrót wiersza `dokument` zgadza się z plikiem pod `sciezka_xml` (`proba._zapisana_tresc_z_dokumentu`).
 
+- **Zamknięcie szkicu, którego nie da się ponowić** (`python -m eliczydlo faktury zamknij-szkic --id N --uzasadnienie "..." --potwierdzam`,
+  dla `prod` także `--potwierdzam-srodowisko`): szkic (`robocza`, online, bez numeru KSeF), w którym każda próba jest otwarta albo
+  zamknięta jako „nie doszła”, zamyka się jako `odrzucona` z powodem. Najpierw to samo zapytanie KSeF o KAŻDĄ próbę
+  szkicu (okno każdej), bo każda mogła dojść. Znaleziona faktura, błąd albo brak odpowiedzi, a także karencja 30 minut
+  od pierwszej próby, to odmowa i nic nie zapisane. Zamknięta próba zostaje z historią (wynik i czas bez zmian), zamyka
+  się tylko otwarta. Świeży odczyt w transakcji sprawdza, że zestaw prób się nie zmienił. Ta sama usługa jest w oknie
+  („Zamknij szkic…”) i na stronie (rodzaj kolejki `ksef_zamknij_szkic`, potwierdzenie frazą `ZAMKNIJ SZKIC ŚRODOWISKO NUMER`).
+
 - **`rozstrzygnij`** pyta `POST /invoices/query/metadata` z `subjectType=Subject1` (podmiot 1 =
   sprzedawca, czyli my — `pull` używa `Subject2`, bo tam chodzi o zakupy), w oknie ±48 h wokół
   `rozpoczeto_ts`, po `dateType=Invoicing`. Naszą fakturę rozpoznaje po `invoiceNumber` (numer

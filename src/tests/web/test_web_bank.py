@@ -119,6 +119,8 @@ def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_dopasowanie", "oznacz_bez_dopasowania")
 def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Walutę wyciągu program bierze z kartoteki rachunku, więc rachunek PL0 w PLN musi istnieć.
+    _rachunek_pl0(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2")
     do_faktury = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez tytulu fala3")
     bez_dopasowania = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("12.34"), opis="oplata bankowa fala3")
@@ -356,6 +358,7 @@ def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(klient, 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
 def test_rozstrzygniecie_bez_uwag_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Samo potwierdzenie bez uwag przeładowuje widok (`HX-Refresh`), jak dotąd."""
+    _rachunek_pl0(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/3")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez uwag fala3")
     odp = klient.post(
@@ -1256,11 +1259,11 @@ def test_rozdzial_wplaty_na_strone_zapisuje_przydzialy_w_groszach_i_odmawia_zlej
     )
     assert dobra.status_code == 200, dobra.text
     assert "wpłata rozdzielona na 2 faktur" in dobra.text
-    assert baza_ksiegowa.execute(
+    assert [tuple(w) for w in baza_ksiegowa.execute(
         "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie "
         "WHERE pozycja_id = ? ORDER BY faktura_sprzedazy_id",
         (wplata,),
-    ).fetchall() == [(fv1, 123000), (fv2, 12300)]
+    ).fetchall()] == [(fv1, 123000), (fv2, 12300)]
 
 
 @pokrywa_mutacje("cofnij_przypisanie")
@@ -2255,8 +2258,19 @@ def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
     }
     odp = klient.post("/bank/roznica-uzupelnij", data=dane)
 
-    # Skutek: jeden wiersz różnicy w bazie.
+    # Rachunek w walucie faktury wymaga kursu NBP, więc strona tylko zleca zadanie `bank_roznica_uzupelnij`.
+    # Wiersz różnicy powstaje dopiero, gdy worker je wykona (tu tym samym procesem, z podmienionym kursem).
     assert odp.status_code == 200
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT rodzaj, stan FROM kolejka_zadan").fetchall()] == [
+        ("bank_roznica_uzupelnij", "oczekuje")
+    ]
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+    zadanie = worker_petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    # Skutek: jeden wiersz różnicy w bazie.
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()[0] == 1

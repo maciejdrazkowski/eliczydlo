@@ -70,6 +70,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError, PodatkiError, SekretyError, nazwa_bledu
 from eliczydlo.ksef.proba import (
+    ma_probe,
     odmow_gdy_inna_tresc,
     odmow_gdy_otwarta,
     otworz_probe,
@@ -212,16 +213,29 @@ def _sprawdz_zastepowana(
 
 
 def _wymagaj_szkicu(
-    conn: sqlite3.Connection, szkic: numeracja.SzkicFaktury, xml_bytes: bytes | None = None
+    conn: sqlite3.Connection,
+    szkic: numeracja.SzkicFaktury,
+    xml_bytes: bytes | None = None,
+    *,
+    ponowienie: bool = False,
 ) -> None:
     """Szkic nadal czeka na wystawienie, a przy podanych bajtach XML nadal niesie treść tego wystawienia.
-    Dwa procesy naraz (strona i plan cykliczny) podejmują ten sam szkic, więc drugi musi ustąpić."""
+    Dwa procesy naraz (strona i plan cykliczny) podejmują ten sam szkic, więc drugi musi ustąpić.
+
+    Przy ponowieniu drugi proces wysłał już tę fakturę albo zamknął szkic: powtórka po numer to druga faktura,
+    więc komunikat mówi tylko, żeby sprawdzić status, a nie powtarzać polecenia."""
     status = conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)).fetchone()[0]
     ta_tresc = xml_bytes is None or conn.execute(
         "SELECT 1 FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ? AND hash_sha256 = ?",
         (szkic.id, dokumenty_model.skrot(xml_bytes)),
     ).fetchone() is not None
     if status != "robocza" or not ta_tresc:
+        if ponowienie:
+            raise FakturyError(
+                f"Faktura {szkic.numer} (id={szkic.id}) została już obsłużona przez inny proces (drugie kliknięcie "
+                f"albo drugi klient), więc ponowienie nic nie wysłało. Sprawdź jej status w liście faktur. "
+                "NIE wystawiaj nowej faktury za tę sprzedaż: dostałaby kolejny numer i zdublowałaby ją.",
+                kod="faktury.ponowienie_zajete")
         raise FakturyError(
             f"Numer {szkic.numer} zajęło w tej samej chwili drugie wystawianie faktury. Ta faktura nie została "
             "wystawiona ani wysłana. Sprawdź listę faktur i powtórz polecenie, a dostanie kolejny numer.",
@@ -700,6 +714,59 @@ def _sprawdz_metode_kasowa_faktury(
     return True
 
 
+def _sprawdz_wejscie_wobec_szkicu_po_probie(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    seria: numeracja.Seria,
+    koryguje_fakture_id: int | None,
+    typ_korekty: int | None,
+    zastepuje_fakture_id: int | None,
+    zaliczki_ids: tuple[int, ...],
+) -> None:
+    """Szkic tej serii i roku, którego próba wysyłki nie ma wyniku, wznawia się tylko tą samą operacją.
+
+    Wystawienie podejmuje pierwszy niedokończony szkic roku i serii. Gdyby nowe wejście (korygowana faktura, typ
+    korekty, zastępowana faktura, zaliczki ROZ) różniło się od zapisanego w szkicu, szkic zmieniłby operację po
+    wysłaniu, a KSeF dostałby drugą korektę albo drugą fakturę tej samej sprzedaży. Odmowa stoi PRZED rezerwacją
+    numeru i przed wysyłką, z id szkicu i numerem oraz z dwiema drogami: ponowienie tej samej treści albo zamknięcie
+    szkicu (`faktury zamknij-szkic`). Szkic bez próby nie ma czego pilnować i przyjmuje zmianę wejścia."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is None or not ma_probe(conn, szkic.id):
+        return
+    zapisane = conn.execute(
+        "SELECT koryguje_fakture_id, typ_korekty, zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?",
+        (szkic.id,),
+    ).fetchone()
+    zapisana_zaliczki = tuple(
+        int(w[0])
+        for w in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id", (szkic.id,)
+        ).fetchall()
+    )
+    podane_zaliczki = tuple(sorted(zaliczki_ids))
+    # Brak `zastepuje_fakture_id` znaczy dziedziczenie wskazania ze szkicu (`zastepowana_wystawienia`), więc nie jest zmianą.
+    zastepuje_zgodne = zastepuje_fakture_id is None or zapisane[2] == zastepuje_fakture_id
+    zgodne = (
+        zapisane[0] == koryguje_fakture_id
+        and zapisane[1] == typ_korekty
+        and zastepuje_zgodne
+        and zapisana_zaliczki == podane_zaliczki
+    )
+    if zgodne:
+        return
+    raise FakturyError(
+        f"Szkic {szkic.numer} (id={szkic.id}) był już wysyłany do KSeF w próbie bez wyniku, a nowe wystawienie "
+        "ma inną operację (inna korygowana faktura, typ korekty, zastępowana faktura albo zaliczki). "
+        "Nic nie wysłano i nie zarezerwowano nowego numeru.\n"
+        f"CO ZROBIĆ: (1) ponowić tę samą operację: `python -m eliczydlo faktury ponow-wysylke --id {szkic.id}` "
+        "wyśle zapisaną treść bez zmian; (2) zamknąć szkic jako odrzucony: "
+        f"`python -m eliczydlo faktury zamknij-szkic --id {szkic.id} --uzasadnienie \"...\" --potwierdzam`, "
+        "potem wystawić nową operację.",
+        kod="faktury.szkic_po_probie_inna_operacja",
+    )
+
+
 def _sprawdz_szkic_nie_nalezy_do_planu(conn: sqlite3.Connection, rok: int, seria: numeracja.Seria) -> None:
     """Szkic przypisany do planu w `wystawiana` należy do tego planu. Inne wystawienie podjęłoby go
     z nową treścią (`wystaw` wznawia pierwszy niedokończony szkic roku i serii), a KSeF dostałby tę
@@ -774,7 +841,7 @@ def _wyslij_szkic(
     # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
     # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
     with transakcja(conn):
-        _wymagaj_szkicu(conn, szkic, xml_bytes)
+        _wymagaj_szkicu(conn, szkic, xml_bytes, ponowienie=ponowienie)
         proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
 
     try:
@@ -981,6 +1048,15 @@ def wystaw(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
             "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
     _sprawdz_szkic_nie_nalezy_do_planu(conn, rok, seria)
+    _sprawdz_wejscie_wobec_szkicu_po_probie(
+        conn,
+        rok=rok,
+        seria=seria,
+        koryguje_fakture_id=koryguje_fakture_id,
+        typ_korekty=typ_korekty,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        zaliczki_ids=zaliczki_ids,
+    )
     sprawdz_przed_numerem(
         cfg,
         conn,
@@ -1159,7 +1235,13 @@ def wystaw(
         _wymagaj_szkicu(conn, szkic)
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
         # Przed zapisem dokumentu i pliku: wpis dziennika `faktura_zbudowana` wciąż opisuje treść wysłaną w próbie.
-        odmow_gdy_inna_tresc(conn, szkic.id, szkic.numer, xml_bytes)
+        odmow_gdy_inna_tresc(
+            conn,
+            szkic.id,
+            szkic.numer,
+            xml_bytes,
+            polecenie_zastepcze=POLECENIE_ZASTEPCZEJ[seria].format(numer=szkic.numer),
+        )
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET

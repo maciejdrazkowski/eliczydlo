@@ -37,7 +37,7 @@ from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_pit11_bez_wy
 from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
 
 NIP_PODATNIKA = "1122003017"
-NIP_MALZONKA = "5260250274"
+NIP_MALZONKA = "1111111111"
 NS_PIT36 = "{http://crd.gov.pl/wzor/2026/10/13/14405/}"
 NS_PIT_O = "{http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO3X/}"
 ROK = 2026
