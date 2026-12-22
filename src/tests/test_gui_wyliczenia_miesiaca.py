@@ -78,7 +78,7 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str, opis: st
             kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
             zrodlo_typ, miesiac_zamkniety
         ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', ?,
-                  0, 0, 0, 100, 0, 0, 0, 100, 0, 0, '', 'dowod_wewnetrzny', 0)
+                  0, 0, 0, 100, 0, 0, 0, 0, 0, 0, '', 'dowod_wewnetrzny', 0)
         """,
         (rok, nastepny_lp, miesiac, f"{miesiac}-15", opis),
     )
@@ -282,14 +282,12 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
 
 
 def test_pokaz_zrodla_wypisuje_wpis_kpir(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    cfg, watek, _ = _uruchom_watek(
-        qtbot,
-        pomost_zadan,
-        tmp_path,
-        przygotuj=lambda conn: _wpis_kosztowy(
-            conn, rok=ROK, miesiac=OKRES, opis="zakup materiałów biurowych"
-        ),
-    )
+    def _przygotuj(conn):
+        _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES, opis="zakup materiałów biurowych")
+        # Wpis z innego miesiąca: źródła sierpnia nie mogą go pokazać.
+        _wpis_kosztowy(conn, rok=ROK, miesiac=f"{ROK}-07", opis="wpis lipcowy")
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj)
     try:
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
@@ -305,7 +303,14 @@ def test_pokaz_zrodla_wypisuje_wpis_kpir(qtbot, tmp_path, pomost_zadan, monkeypa
         )
         ekran._pokaz_zrodla()
         qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert "zakup materiałów biurowych" in wolania[0][2]
+        tekst = wolania[0][2]
+        assert "zakup materiałów biurowych" in tekst
+        # Kol. 12 = 100 zł (towary), kol. 13, 14, 15 i 16 = 0: linia ma pokazać 100,00 zł raz i bez wydatków.
+        assert "przychód 0,00 zł, towary 100,00 zł" in tekst
+        assert "koszty uboczne" not in tekst
+        assert "wydatki" not in tekst
+        assert tekst.count("100,00 zł") == 1
+        assert "wpis lipcowy" not in tekst
     finally:
         watek.zatrzymaj()
         watek.wait()
