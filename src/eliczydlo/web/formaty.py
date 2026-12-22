@@ -36,13 +36,19 @@ def _z_separatorem(napis: str) -> str:
     return f"{wynik},{grosze}" if grosze else wynik
 
 
-def kwota(wartosc: Any) -> str:
+def waluta_do_napisu(kod: str) -> str:
+    """Kod waluty faktury (`PLN`, `EUR`) → napis przy kwocie: `zł` dla złotówek, kod dla reszty."""
+    kod = kod.strip().upper()
+    return WALUTA if kod in ("", "PLN") else kod
+
+
+def kwota(wartosc: Any, waluta: str = WALUTA) -> str:
     """`Decimal("12950.5")` → `12 950,50 zł` (separator tysięcy U+202F,
-    reszta jak w oknie); `None` → pusty napis, bo brak kwoty nie jest
-    zerem."""
+    reszta jak w oknie); `waluta` to napis przy kwocie (`EUR` dla faktury w euro);
+    `None` → pusty napis, bo brak kwoty nie jest zerem."""
     if wartosc is None:
         return ""
-    return f"{_z_separatorem(formatuj_kwote(wartosc))} {WALUTA}"
+    return f"{_z_separatorem(formatuj_kwote(wartosc))} {waluta}"
 
 
 def euro(wartosc: Any) -> str:

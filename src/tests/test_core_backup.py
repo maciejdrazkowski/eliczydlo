@@ -448,6 +448,9 @@ def test_check_kod_5_nie_twierdzi_ze_wykryl_niezgodnosc(cfg, tmp_path, monkeypat
 
     with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
+    # Produkt zwraca kod przy kodzie 5 w `check` (core/backup.py, gałąź cryptcheck),
+    # więc test sprawdza kod, a nie tylko treść: usunięcie kodu nie może przejść po cichu.
+    assert exc.value.kod == "backup.cel_niedostepny"
     tekst = str(exc.value)
     assert "niezgodność" not in tekst, "Nie doszło do sprawdzenia — to nie to samo."
     assert "NIE jest zweryfikowana" in tekst, "Ale kopia NADAL nie jest potwierdzona."
