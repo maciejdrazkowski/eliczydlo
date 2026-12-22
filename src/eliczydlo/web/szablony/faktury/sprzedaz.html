@@ -66,6 +66,23 @@
 </section>
 
 <section>
+  <h2>Storno raportu kasy (RO)</h2>
+  <p>Dla raportu z zamkniętego miesiąca, którego nie wolno usunąć. Program wpisuje nowy RO z kwotami ze znakiem minus w miesiącu podanego dnia storna; oryginał zostaje w rejestrze, a storno go równoważy. Dzień storna musi być w otwartym miesiącu i nie może być wcześniej niż dzień raportu.</p>
+  <form method="post" action="/faktury-sprzedaz/raport-kasy/storno" hx-post="/faktury-sprzedaz/raport-kasy/storno" hx-target="#wynik-storna-raportu-kasy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_storno_raportu_kasy }}">
+    <label for="rk_storno_numer">Numer raportu do storna, np. RO/2026/0003</label>
+    <input type="text" id="rk_storno_numer" name="numer" required>
+    <label for="rk_storno_data">Dzień storna</label>
+    <input type="date" id="rk_storno_data" name="data_storna" required>
+    <label for="rk_storno_potwierdzenie">Wpisz ten sam numer, aby potwierdzić storno</label>
+    <input type="text" id="rk_storno_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Wpisz storno raportu kasy</button>
+  </form>
+  <div id="wynik-storna-raportu-kasy" aria-live="polite"></div>
+</section>
+
+<section>
   <h2>Zapłata na metodzie kasowej</h2>
   <p>Zapłata spoza wyciągu bankowego za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Zapłata z dopasowanego wyciągu wchodzi do rozliczenia sama. Żadne pole nie ma wartości domyślnej: brak id, dnia albo kwoty to odmowa.</p>
   <form method="post" action="/faktury-sprzedaz/zaplata-kasowa" hx-post="/faktury-sprzedaz/zaplata-kasowa" hx-target="#wynik-zaplaty-kasowej">

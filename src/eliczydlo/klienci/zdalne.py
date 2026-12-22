@@ -408,6 +408,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_podpis",
     "zapisz_raport_kasy",
     "usun_raport_kasy",
+    "storno_raportu_kasy",
     "zapisz_teksty_sprawozdania",
     "zapisz_zatrudnienie",
     "zapisz_zdarzenie_podmiotu",
@@ -741,6 +742,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "anuluj_dokument_wewnetrzny",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
+        # Storno wpisuje do rejestru VAT ujemny RO (wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
+        "storno_raportu_kasy",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

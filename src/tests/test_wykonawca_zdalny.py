@@ -504,6 +504,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "usun_odliczenie_straty_cit8",
         "usun_strate",
         "usun_raport_kasy",
+        "storno_raportu_kasy",
         "zasiej_plan_kont",
         "stornuj_dekret",
         "anuluj_dokument_wewnetrzny",

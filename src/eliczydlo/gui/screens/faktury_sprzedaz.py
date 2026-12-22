@@ -69,6 +69,7 @@ _POL_WEZWANIE_PRZYGOTUJ = "faktury_sprzedazy_wezwanie_przygotuj"
 _POL_WEZWANIE_WYSTAW = "faktury_sprzedazy_wezwanie_wystaw"
 _POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
 _POL_USUN_RAPORT_KASY = "faktury_sprzedazy_usun_raport_kasy"
+_POL_STORNO_RAPORT_KASY = "faktury_sprzedazy_storno_raportu_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
@@ -233,6 +234,10 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_usun_raport_kasy.setToolTip(
             "Usuwa błędny raport kasy (RO) po numerze. Zamknięty miesiąc odmawia; ślad zostaje w dzienniku."
         )
+        self._przycisk_storno_raportu_kasy = QPushButton("Storno raportu kasy…")
+        self._przycisk_storno_raportu_kasy.setToolTip(
+            "Storno błędnego raportu kasy (RO) po numerze, także z zamkniętego miesiąca: wpisuje ujemny wiersz w otwartym miesiącu."
+        )
         self._przycisk_zadekretuj.setEnabled(False)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
 
@@ -249,6 +254,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_szablony)
         pasek.addWidget(self._przycisk_raport_kasy)
         pasek.addWidget(self._przycisk_usun_raport_kasy)
+        pasek.addWidget(self._przycisk_storno_raportu_kasy)
         pasek.addWidget(self._przycisk_dosylka)
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
@@ -306,6 +312,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_szablony.clicked.connect(self._otworz_szablony)
         self._przycisk_raport_kasy.clicked.connect(self._dodaj_raport_kasy)
         self._przycisk_usun_raport_kasy.clicked.connect(self._usun_raport_kasy)
+        self._przycisk_storno_raportu_kasy.clicked.connect(self._storno_raportu_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
@@ -413,6 +420,9 @@ class EkranFakturySprzedazy(QWidget):
                 "Usunięcie raportu kasy (RO)",
                 f"Usunięto raport {wynik}. Ślad zostaje w dzienniku zdarzeń.",
             )
+            self.odswiez()
+        if id_polecenia == _POL_STORNO_RAPORT_KASY:
+            QMessageBox.information(self, "Storno raportu kasy (RO)", wynik)
             self.odswiez()
         if id_polecenia == _POL_DOSYLKA:
             self._pokaz_wynik_dosylki(wynik)
@@ -609,6 +619,31 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Usunięcie raportu kasy {numer.strip()}",
         )
 
+    def _storno_raportu_kasy(self) -> None:
+        numer, zatwierdzono = QInputDialog.getText(
+            self,
+            "Storno raportu kasy (RO)",
+            "Numer raportu do storna, np. RO/2026/0003:",
+        )
+        if not zatwierdzono or not numer.strip():
+            return
+        data, zatwierdzono = QInputDialog.getText(
+            self,
+            "Storno raportu kasy (RO)",
+            "Dzień storna w formacie RRRR-MM-DD (w otwartym miesiącu, nie przed dniem raportu):",
+        )
+        if not zatwierdzono or not data.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STORNO_RAPORT_KASY,
+            potwierdzone_w_dialogu(self._watek, polecenia.storno_raportu_kasy),
+            dowod=numer.strip(),
+            data_storna=data.strip(),
+            opis=f"Storno raportu kasy {numer.strip()}",
+        )
+
     def _pokaz_wynik_raportu_kasy(self, wynik) -> None:
         QMessageBox.information(self, "Raport kasy (RO)", wynik.opis)
 
@@ -678,6 +713,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_odswiez.setEnabled(not zajety)
         self._przycisk_raport_kasy.setEnabled(not zajety)
         self._przycisk_usun_raport_kasy.setEnabled(not zajety)
+        self._przycisk_storno_raportu_kasy.setEnabled(not zajety)
         self._przycisk_dosylka.setEnabled(not zajety)
         self._selekcja_zmieniona()
         self._ustaw_przycisk_przerwane_wysylki(self._otwarte_proby)
