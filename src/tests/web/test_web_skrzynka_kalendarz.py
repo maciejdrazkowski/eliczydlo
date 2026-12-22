@@ -72,11 +72,17 @@ def test_kalendarz_odmawia_zly_zakres_bez_pliku_i_wpisu(klient, csrf_sesji, usta
     assert liczba_dziennika(ustawienia, "kalendarz_zapisany") == przed
 
 
+def _bez_dtstamp(ics: bytes) -> bytes:
+    """DTSTAMP to moment wytworzenia z bieżącej sekundy. Bez tej linii dwa pobrania z tymi samymi
+    danymi są równe, a różnica w czasie nie jest błędem."""
+    return b"\r\n".join(linia for linia in ics.split(b"\r\n") if not linia.startswith(b"DTSTAMP:"))
+
+
 @TORY
 def test_kalendarz_powtorka_tokenu_buduje_plik_od_nowa(klient, csrf_sesji, ustawienia):
     """`plik_po_operacji` nie pamięta wyniku pod tokenem: drugi POST z tym samym
-    tokenem buduje plik od nowa. Bez zmiany danych to ten sam bajt, a każde pobranie
-    zostawia wpis `kalendarz_zapisany` w dzienniku, bo usługa zapisuje go przy każdym wywołaniu."""
+    tokenem buduje plik od nowa. Bez zmiany danych treść jest ta sama poza DTSTAMP,
+    a każde pobranie zostawia wpis `kalendarz_zapisany` w dzienniku, bo usługa zapisuje go przy każdym wywołaniu."""
     token = _token(klient)
     dane = {
         "csrf": csrf_sesji,
@@ -89,5 +95,5 @@ def test_kalendarz_powtorka_tokenu_buduje_plik_od_nowa(klient, csrf_sesji, ustaw
 
     assert pierwszy.status_code == 200
     assert drugi.status_code == 200
-    assert drugi.content == pierwszy.content
+    assert _bez_dtstamp(drugi.content) == _bez_dtstamp(pierwszy.content)
     assert liczba_dziennika(ustawienia, "kalendarz_zapisany") == 2
