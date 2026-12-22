@@ -81,7 +81,7 @@ zamknięcie idzie po numerze z listy, a skan jest opcjonalny.
 
 Piąta sekcja, też poza okresem: dokumenty już powiązane z encją („Powiązane”). Błędne wskazanie
 cofa się tu przyciskiem „Odwiąż…” po potwierdzeniu z numerem dokumentu i nazwą encji. To ta sama
-usługa co CLI `dokumenty odwiaz` i strona; odmowa usługi pokazuje komunikat i odblokowuje ekran."""
+    usługa co CLI `dokumenty odwiaz` i strona; odmowa usługi pokazuje komunikat i odblokowuje ekran."""
 
 from __future__ import annotations
 
@@ -1181,7 +1181,9 @@ class EkranDokumenty(QWidget):
         tresc = (
             f"Dokument #{dokument.dokument_id}, numer {dokument.numer or 'bez numeru'}, zostanie odwiązany od "
             f"encji {_opis_encji(dokument)}. Dokument wróci do leżących bez księgowania.\n\n"
-            "Program odmawia, gdy faktura ma zapis w księgach albo dokument jest przypięty do wpłaty lub umowy."
+            "Program odmawia, gdy zapis w księgach stoi na tym dokumencie (jego czynny dekret, dokument źródłowy faktury "
+            "albo jedyny dokument encji) albo gdy dokument jest przypięty do wpłaty lub umowy. Skan dopięty do "
+            "zaksięgowanej faktury odpina się bez storna."
         )
         odpowiedz = QMessageBox.question(
             self,

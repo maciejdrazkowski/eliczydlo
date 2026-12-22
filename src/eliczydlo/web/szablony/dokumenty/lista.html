@@ -192,7 +192,7 @@
 </section>
 <section aria-labelledby="odwiaz-tytul">
   <h2 id="odwiaz-tytul">Odwiąż dokument od encji</h2>
-  <p>Zdejmuje błędne powiązanie. Odmowa, gdy faktura ma zapis w księgach oparty na tym dokumencie: najpierw storno.</p>
+  <p>Zdejmuje błędne powiązanie. Odmowa tylko wtedy, gdy zapis w księgach stoi na tym dokumencie (jego dekret, dokument źródłowy faktury albo jedyny dokument encji); odmowa podaje, jakie polecenia najpierw wykonać. Skan dopięty do zaksięgowanej faktury odpina się bez storna.</p>
   <form method="post" action="/dokumenty/odwiaz" hx-post="/dokumenty/odwiaz" hx-target="#wynik-odwiaz">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_odwiazania }}">

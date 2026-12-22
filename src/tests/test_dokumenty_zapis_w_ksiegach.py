@@ -263,6 +263,68 @@ def test_odwiazanie_odmawia_gdy_faktura_ma_zapis_w_ksiegach(conn):
     assert conn.execute("SELECT encja_typ FROM dokument WHERE id = ?", (dokument,)).fetchone()[0] is None
 
 
+def test_skan_dopiety_do_zaksiegowanej_faktury_odpina_sie_bez_storna(conn):
+    """G-2. Zapis w księgach stoi na dokumencie źródłowym (XML z KSeF, czynny dekret). Skan dopięty do tej samej faktury
+    nie jest podstawą zapisu, więc odwiązanie go przechodzi, a źródło zostaje powiązane z fakturą i z zapisem.
+    Dane fikcyjne."""
+    faktura = _faktura_zakupu(conn, numer="FZ/2027/9")
+    zrodlo = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-g2-zrodlo", numer="FZ/2027/9")
+    _zadekretuj(conn, dokument_id=zrodlo, opis="Faktura zakupu FZ/2027/9")
+    skan = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, hash_sha256, sciezka, zrodlo,
+                              encja_typ, encja_id)
+        VALUES ('faktura_zakupu', 'FZ/2027/9', 'hash-g2-skan', 'skan.pdf', 'recznie',
+                'faktura_zakupu', ?)
+        """,
+        (faktura,),
+    ).lastrowid
+    conn.commit()
+
+    uslugi_dokumenty.odwiaz(conn, int(skan), kontekst=kontekst_testowy())
+
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (skan,)).fetchone()) == (
+        None,
+        None,
+    )
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (zrodlo,)).fetchone()) == (
+        "faktura_zakupu",
+        faktura,
+    )
+    assert _predykat(conn, faktura) is True
+
+
+def test_odwiazanie_zrodla_zaksiegowanej_faktury_podaje_dosłowne_kroki(spolka):
+    """G-2. Odmowa może iść z dwóch powodów i każdy ma swój krok. Przy czynnym dekrecie na źródle kroki to storno.
+    Po stornie zapis zostaje w wierszu rejestru VAT zakupu, więc źródło nadal blokuje, a krokiem jest wycofanie wiersza,
+    bez kolejnego storna (dekretu już nie ma). Dane fikcyjne: netto 1000,00, VAT 230,00."""
+    cfg, conn = spolka
+    faktura = _faktura_zakupu(conn, numer="FZ/2027/10")
+    zrodlo = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-g2-kroki", numer="FZ/2027/10")
+    dekret = _zadekretuj_zwykla_droga(cfg, conn, faktura)
+
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.odwiaz(conn, zrodlo, kontekst=kontekst_testowy())
+    assert blad.value.kod == "dokumenty.zapis_w_ksiegach"
+    komunikat = str(blad.value)
+    assert "jego czynny dekret księguje tę encję" in komunikat
+    assert "najpierw storno dekretu: `python -m eliczydlo ksiegi dekret storno --dekret <id dekretu>" in komunikat
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno"),
+        dekret_id=dekret,
+        data_zaksiegowania=date(2027, 4, 1),
+        opis="Storno FZ/2027/10",
+    )
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.odwiaz(conn, zrodlo, kontekst=kontekst_testowy())
+    komunikat = str(blad.value)
+    assert "jest dokumentem źródłowym faktury" in komunikat
+    assert "python -m eliczydlo ksiegi dekret wycofaj-vat --dekret <id dekretu>" in komunikat
+    assert "storno dekretu" not in komunikat
+
+
 def test_dwa_dokumenty_jednej_faktury_to_jeden_koszt(conn):
     """XML i PDF tej samej faktury wskazują tę samą encję. To jeden koszt, więc para nie jest kandydatem na
     duplikat nawet bez werdyktu, zanim i po zapisie."""

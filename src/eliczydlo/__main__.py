@@ -7283,8 +7283,8 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
-    """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy faktura ma zapis w księgach oparty
-    na tym dokumencie; wtedy najpierw storno zapisu. Dziennik zapisuje wartości przed i po."""
+    """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy zapis w księgach stoi na tym
+    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu). Dziennik zapisuje wartości przed i po."""
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
     cfg, conn = _otworz_baze(args)
@@ -20482,7 +20482,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     dokumenty_odwiaz_parser = dokumenty_sub.add_parser(
         "odwiaz",
-        help="zdejmij błędne powiązanie dokumentu z encją (odmowa, gdy faktura ma zapis w księgach)",
+        help="zdejmij błędne powiązanie dokumentu z encją (odmowa, gdy zapis w księgach stoi na tym dokumencie)",
     )
     dokumenty_odwiaz_parser.add_argument(
         "--id", type=int, required=True, help="numer dokumentu w rejestrze"

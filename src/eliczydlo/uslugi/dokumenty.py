@@ -59,6 +59,7 @@ from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import po_wycofaniu, transakcja
 from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.uslugi.wejscie import operacja
@@ -725,11 +726,72 @@ def powiaz_z_encja(
         )
 
 
+def _powod_zapisu_na_dokumencie(conn: sqlite3.Connection, dokument: Dokument) -> str | None:
+    """Dlaczego zapis w księgach encji dokumentu stoi na TYM dokumencie, albo `None`, gdy stoi na innym.
+
+    Trzy drogi: czynny dekret zadekretowany z tego dokumentu, dokument źródłowy faktury (`zrodlo` ksef albo
+    wystawienie, albo numer KSeF), jedyny dokument encji. Skan dopięty później do zaksięgowanej faktury żadnej
+    z nich nie spełnia: zapis stoi na dokumencie źródłowym, więc skan wraca do leżących."""
+    if dokument.encja_typ is None or dokument.encja_id is None:
+        return None
+    if ksiegi_dekretacja.dekret_dokumentu(conn, dokument.id) is not None:
+        return "jego czynny dekret księguje tę encję"
+    if dokument.zrodlo in ("ksef", "wystawienie") or dokument.nr_ksef is not None:
+        return "jest dokumentem źródłowym faktury"
+    if len(model.po_encji(conn, encja_typ=dokument.encja_typ, encja_id=dokument.encja_id)) == 1:
+        return "jest jedynym dokumentem tej encji"
+    return None
+
+
+def _kroki_storna(conn: sqlite3.Connection, dokument: Dokument) -> str:
+    """Dosłowne polecenia zdjęcia zapisu przed odwiązaniem, wyprowadzone z tego, co faktycznie stoi w bazie.
+
+    Storno jest krokiem tylko wtedy, gdy został czynny dekret. Wycofanie wiersza VAT zakupu jest krokiem, gdy wiersz
+    został po stornie (JPK mógł już pójść), bo sam storno go nie zdejmuje. Zapis w KPiR albo na środku
+    trwałym nie jest dekretem ani wierszem rejestru, więc program nie podaje dla niego polecenia, tylko mówi,
+    gdzie go zdjąć."""
+    if dokument.encja_typ != "faktura_zakupu" or dokument.encja_id is None:
+        return (
+            "najpierw storno dekretu: `python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> "
+            "--data-ksiegowania RRRR-MM-DD --opis \"...\"`, i dopiero potem odwiązanie. "
+            "Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`."
+        )
+    faktura_id = int(dokument.encja_id)
+    ma_dekret = ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, faktura_id)
+    ma_wiersz = (
+        conn.execute("SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()
+        is not None
+    )
+    kroki = []
+    if ma_dekret:
+        kroki.append(
+            "najpierw storno dekretu: `python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> "
+            "--data-ksiegowania RRRR-MM-DD --opis \"...\"`"
+        )
+    if ma_wiersz:
+        kroki.append(
+            ("potem" if ma_dekret else "najpierw")
+            + " wycofanie wiersza rejestru VAT zakupu: "
+            "`python -m eliczydlo ksiegi dekret wycofaj-vat --dekret <id dekretu>`"
+        )
+    if not kroki:
+        return (
+            "Zapis stoi na wpisie, który nie jest dekretem ani wierszem rejestru VAT (KPiR albo środek trwały), "
+            "więc program go nie zdejmuje. Zdejmij go w ekranie, który go zapisał, i dopiero potem odwiąż dokument."
+        )
+    return (
+        f"{', '.join(kroki)}, i dopiero potem odwiązanie. "
+        "Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`."
+    )
+
+
 def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) -> None:
     """Zdejmuje błędne powiązanie dokumentu z encją (ten sam wpis, którego `powiaz_z_encja` nie może przepiąć).
 
-    Odmowa, gdy faktura ma zapis w księgach oparty na tym dokumencie: najpierw storno zapisu, potem odwiązanie.
-    Odmowa też, gdy dokument jest przypięty do wpłaty albo umowy, bo wtedy wpis zna dokument i zdjęcie zostawiłoby
+    Gdy encja ma zapis w księgach, odmowa tylko wtedy, gdy zapis stoi na TYM dokumencie (`_powod_zapisu_na_dokumencie`):
+    czynny dekret z niego, dokument źródłowy faktury albo jedyny dokument encji. Skan dopięty do zaksięgowanej
+    faktury odpina się i wraca do leżących. Odmowa mówi, jakie dosłowne polecenia zdejmą zapis.
+    Odmowa też, gdy dokument jest przypięty do wpłaty lub umowy, bo wtedy wpis zna dokument i zdjęcie zostawiłoby
     wpis bez dowodu. Dziennik zapisuje wartości przed i po, żeby dało się odtworzyć, co było powiązane."""
     with operacja(conn, kontekst), transakcja(conn):
         dokument = model.po_id(conn, dokument_id)
@@ -746,10 +808,10 @@ def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) ->
                 "Odwiązanie zostawiłoby wpis bez dowodu; usuń wpis albo dołącz inny plik.",
                 kod="dokumenty.przypiety_do_wpisu",
             )
-        if zapisany_w_ksiegach(conn, dokument):
+        if zapisany_w_ksiegach(conn, dokument) and (powod := _powod_zapisu_na_dokumencie(conn, dokument)):
             raise DokumentyError(
                 f"{dokument.encja_typ} nr {dokument.encja_id} ma zapis w księgach oparty na dokumencie "
-                f"#{dokument_id}. Najpierw storno tego zapisu, potem odwiązanie.",
+                f"#{dokument_id} ({powod}). {_kroki_storna(conn, dokument)}",
                 kod="dokumenty.zapis_w_ksiegach",
             )
         model.odwiaz(conn, dokument_id)
