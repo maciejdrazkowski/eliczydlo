@@ -378,7 +378,11 @@ def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(re
     id_faktury = _zasiej_fakture_zakupu(repo)
     conn = db.polacz(repo / "dane" / "k.db")
     try:
-        conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (id_faktury,))
+        # Data wykonania jest w bazie, jak przy każdej fakturze pobranej dziś: bez niej kurs VAT wymagałby pliku XML.
+        conn.execute(
+            "UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000', data_wykonania = data_wystawienia WHERE id = ?",
+            (id_faktury,),
+        )
         conn.commit()
     finally:
         conn.close()
