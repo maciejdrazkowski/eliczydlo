@@ -103,7 +103,7 @@ zapasową hasła.
 
 ### Weryfikacja po każdej wysyłce
 
-`wyslij_do_celow()` po `rclone copy` zawsze uruchamia `rclone check` na tym samym zakresie plików
+`wyslij_do_celow()` po `rclone copy` zawsze uruchamia `rclone cryptcheck` na tym samym zakresie plików
 i traktuje niezerowy kod wyjścia (niezgodność sum kontrolnych albo błąd samego rclone) jako
 `BackupError` — wysyłka bez potwierdzonej zgodności nie jest uznawana za backup.
 

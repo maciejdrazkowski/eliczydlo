@@ -291,6 +291,9 @@ te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.m
   w rejestrze VAT (miesiąc, w którym import wykazano). K_42/K_43 idą z wiersza sprzedaży importu.
 - Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
 - Zapłata przed wykonaniem jest traktowana jak zapłata całej faktury: program nie dzieli faktury na zaliczkę i resztę.
+- Miejsce świadczenia: program nie rozpoznaje go sam. Bez potwierdzenia, że usługa ma miejsce świadczenia w Polsce (art. 28b ust. 1; `--potwierdzam-art-28b`, pole w oknie i na stronie), import to odmowa. Usługi o innym miejscu świadczenia, np. związane z nieruchomością jak hotel za granicą, nie wchodzą do rejestru.
+- Zwolnienie u usługodawcy (art. 43 ust. 1, 113a) wyłącza import dopiero od 1.01.2027 (art. 17 ust. 1k w brzmieniu DU/2026/1270, art. 9 tej ustawy). Przed tą datą wybór „zwolniona” to odmowa, bo import usług nadal obowiązuje.
+- Usługodawca bez numeru VAT UE: w polu numeru wpisz `BRAK`, tak jak w JPK. Wiersz idzie wtedy do K_27/K_28 (nie jest podatnikiem VAT UE), a `NrDostawcy` w JPK to BRAK. Program nie zgaduje, czy to podatnik: BRAK to wybór człowieka, bez niego z UE jest odmowa.
 - Nieobsługiwane: import usług budowlanych, dla których obowiązek powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a). Program nie ma tu znacznika, więc taką fakturę trzeba sprawdzić ręcznie.
 
 ### Dokument wewnętrzny — nieodpłatne przekazanie i świadczenie bez faktury

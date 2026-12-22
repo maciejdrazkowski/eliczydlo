@@ -25,7 +25,7 @@ def conn(tmp_path):
 
 
 def _osoba(conn, **nadpisz):
-    pola = dict(imie="Jan", nazwisko="Kowalski", pesel="12345678901", rola="wlasciciel")
+    pola = dict(imie="Jan", nazwisko="Kowalski", pesel="12345678903", rola="wlasciciel")
     pola.update(nadpisz)
     return ub.zapisz_ubezpieczonego(conn, **pola)
 
@@ -49,13 +49,27 @@ def test_zapisz_ubezpieczonego_zwraca_id(tmp_path, conn):
     lista = ub.lista_ubezpieczonych(conn)
     assert len(lista) == 1
     assert lista[0].id == uid
-    assert lista[0].pesel == "12345678901"
+    assert lista[0].pesel == "12345678903"
+
+
+def test_pesel_z_bledna_cyfra_kontrolna_odmawia_przy_zapisie(tmp_path, conn):
+    # Ręcznie: w 87010112345 cyfry 8701011234 z wagami 1,3,7,9,1,3,7,9,1,3 dają sumę 81, reszta 1,
+    # cyfra kontrolna 10 - 1 = 9. W numerze jest 5, więc to literówka: osoba nie trafia do kartoteki.
+    with pytest.raises(NieprawidloweDaneError, match="cyfrę kontrolną"):
+        _osoba(conn, pesel="87010112345")
+    assert ub.lista_ubezpieczonych(conn) == ()
+
+
+def test_pesel_z_poprawna_cyfra_kontrolna_przechodzi_przy_zapisie(tmp_path, conn):
+    # Ta sama suma 81 daje cyfrę kontrolną 9, więc 87010112349 zapisuje się.
+    _osoba(conn, pesel="87010112349")
+    assert ub.lista_ubezpieczonych(conn)[0].pesel == "87010112349"
 
 
 def test_duplikat_pesel_rzuca_czytelny_blad(tmp_path, conn):
-    _osoba(conn, pesel="12345678901")
+    _osoba(conn, pesel="12345678903")
     with pytest.raises(PodatkiError, match="123456"):
-        _osoba(conn, imie="Inny", nazwisko="Inny", pesel="12345678901")
+        _osoba(conn, imie="Inny", nazwisko="Inny", pesel="12345678903")
 
 
 def test_maskuj_pesel_pokazuje_szesc_pierwszych_cyfr(tmp_path, conn):
@@ -85,6 +99,21 @@ def test_zakres_skladek_zwraca_dokladnie_zapisane(tmp_path, conn):
 
     okres = ub.okresy_osoby(conn, uid)[0]
     assert set(okres.zakres_skladek) == {"zdrowotne", "emerytalne", "rentowe"}
+
+
+@pytest.mark.parametrize(
+    ("wejscie", "w_bazie"),
+    [("5652,00", "5652.00"), ("4 806,00", "4806.00"), ("5652,00 zł", "5652.00")],
+)
+def test_podstawa_deklarowana_z_przecinkiem_zapisuje_kwote_do_grosza(tmp_path, conn, wejscie, w_bazie):
+    """Przecinek jest separatorem dziesiętnym jak w reszcie kwot. Ręcznie: „5652,00” to 5652.00,
+    „4 806,00” (spacja tysięcy) to 4806.00, „5652,00 zł” to 5652.00. Bez poprawki każde z tych wejść
+    odmawiało, bo `Decimal` nie czyta przecinka."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, podstawa_deklarowana=wejscie)
+    assert conn.execute(
+        "SELECT podstawa_deklarowana FROM okres_ubezpieczenia WHERE id = ?", (oid,)
+    ).fetchone()[0] == w_bazie
 
 
 def test_okres_bez_zakresu_skladek_odmawia(tmp_path, conn):

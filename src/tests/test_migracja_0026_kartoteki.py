@@ -461,7 +461,7 @@ def test_profil_nie_ma_domyslnej_formy_opodatkowania(conn):
 # --- blokady schematu: ubezpieczenia ------------------------------------
 
 
-def _ubezpieczony(conn, pesel: str = "87010112345", rola: str = "wlasciciel") -> int:
+def _ubezpieczony(conn, pesel: str = "87010112349", rola: str = "wlasciciel") -> int:
     kursor = conn.execute(
         "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) "
         "VALUES ('Anna', 'Kowalska', ?, ?)",
@@ -508,7 +508,7 @@ def test_okresy_ubezpieczenia_nie_moga_nachodzic(conn):
 
 
 def test_okresy_roznych_osob_moga_sie_pokrywac(conn):
-    a = _ubezpieczony(conn, "87010112345")
+    a = _ubezpieczony(conn, "87010112349")
     b = _ubezpieczony(conn, "90020212345")
     _okres(conn, a, "2024-07-01", "2026-06-30")
     _okres(conn, b, "2024-07-01", "2026-06-30")

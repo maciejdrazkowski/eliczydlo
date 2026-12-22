@@ -95,6 +95,35 @@ _POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
 _POL_REGULA_USUN = "faktury_zakupu_regula_usun"
 _POL_PROPOZYCJA_ODRZUC = "faktury_zakupu_propozycja_odrzuc"
 
+#: Polecenia, które zajmują ekran (`_ustaw_zajety(True)`) i muszą go zwolnić także wtedy, gdy
+#: usługa odmówi. Jedna krotka dla rejestracji w routerze i dla zdjęcia zajętości w `_blad`:
+#: dwie osobne listy rozjechały się i zostawiały ekran zablokowany po odmowie.
+_POLECENIA_ZAJMUJACE = (
+    _POL_PULL,
+    _POL_ZAKSIEGUJ,
+    _POL_KURS,
+    _POL_ZADEKRETUJ,
+    _POL_POMIN,
+    _POL_REPREZENTACJA,
+    _POL_ZAGRANICZNY,
+    _POL_ODLICZENIE_IMPORTU,
+    _POL_PODPOWIEDZ_REGULY,
+    _POL_REGULA_DODAJ,
+    _POL_REGULA_USUN,
+    _POL_PROPOZYCJA_ODRZUC,
+    _POL_WEWNETRZNY,
+    _POL_ANULUJ_WEWNETRZNY,
+    _POL_PRZEMIESZCZENIE,
+    _POL_CALL_OFF,
+    _POL_CALL_OFF_ZDARZENIE,
+    _POL_CALL_OFF_LISTA,
+    _POL_ZAPLATA_KASOWA,
+    _POL_RR_ROLNIK,
+    _POL_RR_WYSTAW,
+    _POL_RR_ZAPLAC,
+    _POL_RR_PDF,
+)
+
 #: Etykiety JEDNEGO przycisku przełączającego (nie dwóch obok siebie).
 #: Droga powrotna musi być w oknie: ekran, który wchodzi w stan i sam
 #: z niego nie wychodzi, zmusza właściciela do otwarcia konsoli po
@@ -237,6 +266,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_reprezentacja.setEnabled(False)
         self._przycisk_cofnij_reprezentacje = QPushButton("Cofnij reprezentację")
         self._przycisk_cofnij_reprezentacje.setEnabled(False)
+        # Reprezentacja to koszt PIT (KPiR). `oznacz_zakup_jako_reprezentacje` odmawia dla ksiąg handlowych
+        # (`wymagaj_ksiege_podatkowej`), więc na spółce przyciski nie są ofertą.
+        self._przycisk_reprezentacja.setVisible(not self._ksiegi_handlowe)
+        self._przycisk_cofnij_reprezentacje.setVisible(not self._ksiegi_handlowe)
         self._przycisk_xml = QPushButton("Otwórz XML")
         self._przycisk_xml.setEnabled(False)
         self._przycisk_odswiez = QPushButton("Odśwież")
@@ -349,28 +382,12 @@ class EkranFakturyZakupu(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        router.zarejestruj(_POL_LISTA, self._blad)
-        router.zarejestruj(_POL_PULL, self._blad)
-        router.zarejestruj(_POL_ZAKSIEGUJ, self._blad)
-        router.zarejestruj(_POL_KURS, self._blad)
-        router.zarejestruj(_POL_ZADEKRETUJ, self._blad)
-        router.zarejestruj(_POL_POMIN, self._blad)
-        router.zarejestruj(_POL_REPREZENTACJA, self._blad)
-        router.zarejestruj(_POL_ZAGRANICZNY, self._blad)
-        router.zarejestruj(_POL_ODLICZENIE_IMPORTU, self._blad)
-        router.zarejestruj(_POL_REGULY, self._blad)
-        router.zarejestruj(_POL_PODPOWIEDZ_REGULY, self._blad)
-        router.zarejestruj(_POL_PROPOZYCJE_REGUL, self._blad)
-        router.zarejestruj(_POL_REGULA_DODAJ, self._blad)
-        router.zarejestruj(_POL_REGULA_USUN, self._blad)
-        router.zarejestruj(_POL_PROPOZYCJA_ODRZUC, self._blad)
-        router.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
-        router.zarejestruj(_POL_RR_ROLNIK, self._blad)
-        router.zarejestruj(_POL_RR_WYSTAW, self._blad)
-        router.zarejestruj(_POL_RR_ZAPLAC, self._blad)
-        router.zarejestruj(_POL_RR_LISTA, self._blad)
-        router.zarejestruj(_POL_RR_ROLNICY, self._blad)
-        router.zarejestruj(_POL_RR_PDF, self._blad)
+        for id_polecenia in (_POL_LISTA, _POL_REGULY, _POL_PROPOZYCJE_REGUL, _POL_RR_LISTA, _POL_RR_ROLNICY):
+            router.zarejestruj(id_polecenia, self._blad)
+        # Każde polecenie, które zajmuje ekran, ma właściciela: inaczej odmowa trafia do `OknoGlowne`
+        # i zasłona zostaje do restartu.
+        for id_polecenia in _POLECENIA_ZAJMUJACE:
+            router.zarejestruj(id_polecenia, self._blad)
 
     def _buduj_panel_rr(self) -> QWidget:
         """Faktury VAT RR z ewidencji: tabela i wydruk PDF zaznaczonej faktury.
@@ -886,25 +903,7 @@ class EkranFakturyZakupu(QWidget):
             return
         if id_polecenia == _POL_PODPOWIEDZ_REGULY:
             self._wiersz_do_zaksiegowania = None
-        if id_polecenia in (
-            _POL_PULL,
-            _POL_ZAKSIEGUJ,
-            _POL_ZADEKRETUJ,
-            _POL_ZAGRANICZNY,
-            _POL_REGULA_DODAJ,
-            _POL_REGULA_USUN,
-            _POL_PROPOZYCJA_ODRZUC,
-            _POL_KURS,
-            _POL_RR_ROLNIK,
-            _POL_RR_WYSTAW,
-            _POL_RR_ZAPLAC,
-            _POL_RR_PDF,
-            _POL_PODPOWIEDZ_REGULY,
-            _POL_ZAPLATA_KASOWA,
-            _POL_ANULUJ_WEWNETRZNY,
-        ):
-            self._ustaw_zajety(False)
-        if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):
+        if id_polecenia in _POLECENIA_ZAJMUJACE:
             self._ustaw_zajety(False)
         if id_polecenia == _POL_PULL and isinstance(wyjatek, httpx.TransportError):
             # Stan 6, nie stan 5: `httpx.TransportError` (i jego podklasy —
@@ -1025,7 +1024,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_pomin.setEnabled(
             wolny
             and wiersz is not None
-            and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
+            and (wiersz.pominieta or wiersz.mozna_pominac)
         )
         niezaksiegowana = wiersz is not None and not wiersz.pominieta and wiersz.status_ksiegowania == "niezaksiegowana"
         self._przycisk_reprezentacja.setEnabled(wolny and niezaksiegowana)
@@ -1040,7 +1039,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_pomin.setEnabled(
             wolny
             and wiersz is not None
-            and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
+            and (wiersz.pominieta or wiersz.mozna_pominac)
         )
 
     def _otworz_xml(self) -> None:

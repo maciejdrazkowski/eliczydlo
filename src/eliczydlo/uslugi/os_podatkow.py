@@ -56,9 +56,9 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import wplaty
-from eliczydlo.podatki.ubezpieczenie import wymagaj_zbiegu_tytulow
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -1064,38 +1064,26 @@ def _pozycja_vat(
     )
 
 
-def _powod_zbiegu(conn: sqlite3.Connection, zamkniete: tuple[str, ...]) -> str | None:
-    """Powód braku potwierdzonego zbiegu tytułów za zamknięte miesiące, albo None.
-
-    Dochód z księgi bez zbiegu byłby zgadnięty (składki społeczne „zero"), więc
-    zbiegu wymagają tylko pozycje dochodowe. Reszta osi się nie zatrzymuje."""
-    try:
-        wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
-    except PodatkiError as blad:
-        return str(blad)
-    return None
-
-
 def _dochod_z_ksiegi(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
 ) -> tuple[Decimal | None, str | None]:
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Bez potwierdzonego zbiegu tytułów zwraca powód zamiast kwoty (tak jak przy
-    braku modułu stawek): pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej.
-    Składka społeczna z modułu stawek jest kwotą MIESIĘCZNĄ (`skladki_spoleczne_miesiac`
-    w deklaracji), więc odejmuje się ją za każdy zamknięty miesiąc."""
+    Składki społeczne odejmuje się z kartoteki ubezpieczeń za każdy zamknięty miesiąc,
+    tak samo jak silnik zaliczki (`skladki_spoleczne.odliczenie_miesiaca`). Odmowa
+    silnika (brak kartoteki, zakres składek, którego program nie liczy) zwraca powód
+    zamiast kwoty: pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
     try:
-        modul_stawek = stawki.pobierz_modul_stawek(rok)
+        stawki.pobierz_modul_stawek(rok)
     except PodatkiError as blad:
         if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
             raise
         return None, (
             f"Brak zakodowanych stawek podatkowych dla roku {rok} — bez modułu stawek "
-            "program nie zna kwoty składek społecznych wchodzącej do dochodu tego roku. "
+            "program nie policzy dochodu do progu tego roku. "
             f"Dopisz podatki/stawki_{rok}.py."
         )
     if not zamkniete:
@@ -1103,16 +1091,17 @@ def _dochod_z_ksiegi(
             "brak zamkniętych miesięcy księgi w tym roku: nie ma dochodu do porównania, "
             "a wpisy z miesięcy otwartych nie są liczone"
         )
-    powod_zbiegu = _powod_zbiegu(conn, zamkniete)
-    if powod_zbiegu is not None:
-        return None, powod_zbiegu
     przychod = Decimal("0")
     koszty = Decimal("0")
+    skladki = Decimal("0")
     for okres in zamkniete:
         przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
         przychod += przychod_m
         koszty += koszty_m
-    skladki = modul_stawek.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI * len(zamkniete)
+        try:
+            skladki += podatki_skladki.odliczenie_miesiaca(conn, okres).odliczenie_pit
+        except PodatkiError as blad:
+            return None, str(blad)
     dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
     return dochod.quantize(_GROSZ), None
 
@@ -1123,7 +1112,7 @@ def os_podatkow(
     """Komplet osi progów roku `rok` na dzień `dzisiaj` — czysty odczyt.
 
     Odmowy w górę (bez zamiany na kwoty): `uslugi.kpir.wymagaj_kpir` dla ksiąg
-    handlowych. Brak zbiegu tytułów (`wymagaj_zbiegu_tytulow`) nie odmawia osi:
+    handlowych. Odmowa składek społecznych (`odliczenie_miesiaca`) nie odmawia osi:
     pozycje dochodowe (skala, danina) dostają „nieznany" z powodem, a VAT i terminy
     liczą się dalej.
 

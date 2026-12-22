@@ -395,7 +395,10 @@ def test_zatwierdzenie_ppe_tworzy_zaliczke_ryczaltu(cfg, conn):
         "zaliczka_ryczaltu",
         "2026-08",
     )
-    assert bank_reguly._z_tytulu("PPE 26K03 / NIP 1122003017", podatek=True)[:2] == (None, None)
+    assert bank_reguly._z_tytulu("PPE 26K03 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_ryczaltu",
+        "2026-09",
+    )
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPE 26M08 / NIP 1122003017", rachunek=MIKRO)
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie propozycji ryczałtu")
@@ -740,13 +743,13 @@ def test_dwie_identyczne_reczne_wplaty_sa_niejednoznaczne(cfg, conn):
 
 def test_symbole_innych_formularzy_nie_daja_zaliczki(cfg, conn):
     """Uwaga 3: PIT-4R i CIT 6R to inne formularze, DRA i goły VAT nic nie wnoszą.
-    Pauza Unicode w symbolu (PIT—36L) to ten sam symbol co PIT-36L."""
+    Pauza Unicode w symbolu (PIT—36L) to ten sam symbol co PIT-36L, czyli zeznanie roczne bez rodzaju wpłaty."""
     assert bank_reguly._z_tytulu("PIT-4R 26M11", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("PIT 4R 26M11", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("CIT 6R 26M11", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("DRA 26M11", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("VAT 26M11", podatek=True)[0] is None
-    assert bank_reguly._z_tytulu("PIT\u201436L 26M11", podatek=True)[0] == "zaliczka_pit"
+    assert bank_reguly._z_tytulu("PIT\u201436L 26M11", podatek=True)[:2] == (None, "2026-11")
 
 
 def test_pozycja_z_decyzja_znika_z_listy_nierozliczonych(cfg, conn):
@@ -851,7 +854,7 @@ def test_tytul_goly_cit_i_pit_bez_okresu_nie_daje_rodzaju_wplaty():
     assert bank_reguly._z_tytulu("CIT 26M11", podatek=True)[:2] == ("zaliczka_cit", "2026-11")
     for tytul in ("CIT", "PIT"):
         assert bank_reguly._z_tytulu(tytul, podatek=True)[0] is None, tytul
-    assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
+    assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[:2] == (None, "2026-11")
 
 
 def test_tytul_pit_skali_z_okresem_miesiecznym_daje_zaliczke_pit():
@@ -866,6 +869,35 @@ def test_tytul_pit_skali_z_okresem_miesiecznym_daje_zaliczke_pit():
     )
     assert bank_reguly._z_tytulu("PIT 26M11 / NIP 1122003017", podatek=True)[0] == "zaliczka_pit"
     assert bank_reguly._z_tytulu("PIT 26R", podatek=True)[0] is None
+
+
+def test_cit8_i_pit36l_to_zeznania_nie_daja_rodzaju_wplaty():
+    """Wykaz MF: CIT-8 (cz. I, Lp. 4) i PIT-36L (cz. II, Lp. 8) to zeznania. Dopłata z zeznania nie jest zaliczką,
+    więc tytuł z tym symbolem nie daje rodzaju, także gdy ma okres roczny `26R` albo brak okresu."""
+    assert bank_reguly._z_tytulu("CIT-8 za 2026", podatek=True)[:2] == (None, None)
+    assert bank_reguly._z_tytulu("CIT 8 za 2026", podatek=True)[:2] == (None, None)
+    assert bank_reguly._z_tytulu("CIT-8 26R", podatek=True)[:2] == (None, None)
+    assert bank_reguly._z_tytulu("PIT-36L 26R", podatek=True)[:2] == (None, None)
+
+
+def test_tytul_zlozony_przez_program_wraca_z_tym_samym_rodzajem_i_okresem():
+    """Tytuły, które program składa na mikrorachunek (`podatki.mikrorachunek.tytul_przelewu`), rozpoznanie
+    czyta z tym samym rodzajem i okresem. Oczekiwane wartości z ręcznego rozpisania: miesiąc 11 albo 8 roku 2026,
+    kwartał 3 (wrzesień 2026)."""
+    from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+
+    nip = "1122003017"
+    przypadki = (
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=2026, miesiac=11, nip=nip), ("zaliczka_cit", "2026-11")),
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_SKALA, rok=2026, miesiac=11, nip=nip), ("zaliczka_pit", "2026-11")),
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=2026, miesiac=11, nip=nip), ("zaliczka_pit", "2026-11")),
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU, rok=2026, miesiac=8, nip=nip), ("zaliczka_ryczaltu", "2026-08")),
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU, rok=2026, kwartal=3, nip=nip), ("zaliczka_ryczaltu", "2026-09")),
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY, rok=2026, kwartal=3, nip=nip), ("vat", "2026-09")),
+        (podatki_mikrorachunek.tytul_przelewu(podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok=2026, miesiac=11, nip=nip), ("vat", "2026-11")),
+    )
+    for tytul, oczekiwane in przypadki:
+        assert bank_reguly._z_tytulu(tytul, podatek=True)[:2] == oczekiwane, tytul
 
 
 def test_goly_pit_skali_na_mikrorachunku_daje_zaliczke_pit(cfg, conn):
@@ -885,7 +917,7 @@ def test_tytul_z_okresem_rocznym_lub_kwartalnym_nie_daje_rodzaju_wplaty():
     assert bank_reguly._z_tytulu("PIT-36L 26R", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("CIT-8 26R", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("PPL 26K1", podatek=True)[0] is None
-    assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
+    assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[:2] == (None, "2026-11")
 
 
 def test_plik_mt940_z_mikrorachunkiem_w_polu_86_daje_propozycje(cfg, conn):
@@ -1482,6 +1514,22 @@ def test_cofniecie_odrzucenia_wraca_pozycje_do_nierozliczonych_z_dziennikiem(cfg
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'bank_propozycja_cofnieta'"
     ).fetchone()[0]
     assert wpisy == 1
+
+
+def test_druga_pozycja_tego_samego_przelewu_nie_tworzy_drugiej_wplaty(cfg, conn):
+    """Ten sam przelew zaimportowany dwa razy (MT940 i CSV, inny opis, więc inny hash) daje dwie pozycje.
+    Pierwsze zatwierdzenie tworzy wpłatę i ją dowiązuje. Drugie ma być odmową: zaliczka 1073,00 zł nie może
+    liczyć się dwa razy. Odmowa nie zostawia decyzji ani drugiej wpłaty."""
+    pierwsza = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    uslugi_bank.zatwierdz_propozycje(cfg, conn, pierwsza, kontekst=_kontekst("pierwsze zatwierdzenie"))
+    druga = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017 (CSV)", rachunek=MIKRO)
+
+    with pytest.raises(BankError, match="powiązana z inną pozycją") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, druga, kontekst=_kontekst("drugie zatwierdzenie"))
+
+    assert wyjatek.value.kod == "bank.wplata_juz_powiazana"
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+    assert bank_reguly.decyzja_pozycji(conn, druga) is None
 
 
 def test_cofniecie_bez_decyzji_odmawia(cfg, conn):

@@ -283,6 +283,9 @@ class Platnosc:
     #: (art. 22p ust. 1 pkt 2 ustawy o PIT, art. 117ba § 1 OP). `False` także dla dostawcy zagranicznego i dostaw
     #: rozliczanych przez nabywcę; `None`, gdy program tego nie wie.
     dostawca_czynny: bool | None = None
+    #: Zapłata w mechanizmie podzielonej płatności. Przelew spoza wykazu w MPP nie wyłącza kosztu
+    #: (art. 22p ust. 4 pkt 3 PIT). Brak znacznika w wyciągu to `False`, jak dotąd.
+    zaplata_mpp: bool = False
 
 
 @dataclass(frozen=True)
@@ -317,9 +320,9 @@ def komunikat_kosztu(
     od zlecenia przelewu, i tylko gdy dostawca był czynnym podatnikiem VAT. Od 1.01.2027 taka zapłata jedynie rodzi
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
-    Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
-    płatności MPP (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to
-    osobna kontrola przelewu."""
+    Wyłączenie liczy się w miesiącu płatności. Płatność oznaczona jako MPP nie wyłącza kosztu
+    jako przelew spoza wykazu (art. 22p ust. 4 pkt 3 PIT). Komunikat nie ocenia zapłaty poza MPP
+    (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to osobna kontrola przelewu."""
     prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
     if brutto <= prog:
         return KomunikatKosztu(
@@ -369,7 +372,7 @@ def komunikat_kosztu(
                 "przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
-        if przed_zmiana and not zaw_nr_w_terminie:
+        if przed_zmiana and not zaw_nr_w_terminie and not p.zaplata_mpp:
             zbior = wylaczone if p.dostawca_czynny else nieustalone
             zbior[(p.data.year, p.data.month)] = (
                 zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota

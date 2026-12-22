@@ -120,9 +120,27 @@ def test_zlozenie_odnotowuje_viu_do_za_kwartal(klient, konto, zegar, ustawienia,
             "identyfikator": "",
         },
     )
-    assert "Złożenie VIU-DO odnotowane: wpis rejestru złożeń id=" in odp.text
+    assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r.: wpis rejestru złożeń id=" in odp.text
     wiersz = baza_ksiegowa.execute("SELECT rodzaj, okres, kanal FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()
     assert tuple(wiersz) == ("VIU-DO", "2027-03", "inny")
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_bez_pola_kwartal_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Formularz bez pola `kwartal` to odmowa, a nie zapis za I kwartał (domyślna wartość była "1")."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-bez-kwartalu-0123",
+            "rok": "2027",
+            "zlozono": "2027-04-20",
+            "identyfikator": "",
+        },
+    )
+    assert "Kwartał to 1, 2, 3 albo 4." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("zloz_viu_do")

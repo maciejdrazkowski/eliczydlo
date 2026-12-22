@@ -648,6 +648,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    potwierdzam_art_28b: bool = False,
 ) -> WynikZakupuZagranicznego:
     """Dodaje fakturę zakupu spoza KSeF i księguje ją (KPiR + rejestr VAT).
 
@@ -671,7 +672,11 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `usluga_zwolniona`: od 1.01.2027 obowiązkowe (art. 17 ust. 1k), wcześniej
     musi być puste. `odliczenie`: prawo do odliczenia VAT z importu (`pelne`,
     `pojazd-50`, `proporcja-art90`, `brak`); wymagane, gdy import ma VAT, i zbędne
-    przy usłudze zwolnionej.
+    przy usłudze zwolnionej. `stawka_vat`: stawka importu usługi (`23`, `8` albo `5`);
+    wymagana, gdy import ma VAT, i nie ma domyślnej (program nie zgaduje stawki).
+    `potwierdzam_art_28b`: nabywca potwierdza, że usługa ma miejsce świadczenia w Polsce (art. 28b);
+    bez tego potwierdzenia to odmowa, bo usługa o innym miejscu świadczenia nie jest importem w Polsce.
+    Wpis `BRAK` w polu numeru to wybór użytkownika dla usługodawcy bez numeru VAT UE: wiersz idzie do K_27/K_28.
 
     Odmowy: `rejestr_vat.zakup_poza_ksef` (dane faktury),
     `rejestr_vat.import_uslug_odliczenie` (prawo do odliczenia),
@@ -740,6 +745,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         opis=opis,
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
+        stawka=stawka_vat,
+        potwierdzenie_art_28b=potwierdzam_art_28b,
     )
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")

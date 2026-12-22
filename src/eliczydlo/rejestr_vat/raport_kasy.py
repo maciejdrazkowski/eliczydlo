@@ -157,7 +157,26 @@ def zapisz(
                 kolumny_k.get("k_20"),
             ),
         )
-        return wymagany_lastrowid(cur), dowod
+        rejestr_id = wymagany_lastrowid(cur)
+        # Zapis raportu to wiersz, którego nic nie poprawia; bez śladu nie da się ustalić, kto i kiedy
+        # wpisał sprzedaż do JPK. Wpis idzie w tej samej transakcji co INSERT.
+        core_dziennik.zapisz(
+            conn,
+            operacja="zapis_raportu_kasy",
+            encja="rejestr_vat_raport_kasy",
+            encja_id=rejestr_id,
+            dane_po={
+                "dowod": dowod,
+                "okres": raport.okres,
+                "data_raportu": raport.data_raportu.isoformat(),
+                "stawka": raport.stawka,
+                "brutto": str(raport.brutto),
+                "netto": str(raport.netto),
+                "podatek": str(raport.podatek),
+                **kolumny_k,
+            },
+        )
+        return rejestr_id, dowod
 
 
 def sprzedaz_konsumentom(conn: sqlite3.Connection, rok: int) -> Decimal:

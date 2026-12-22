@@ -181,6 +181,12 @@ _POLA_TEKSTOWE = frozenset({"P_61", "P_ORDZU"})
 #: Pola UPO, bez których plik nie jest UPO: to one są dowodem złożenia.
 _WYMAGANE_UPO = frozenset({"Numer referencyjny", "Data i czas wpływu", "Skrót złożonego dokumentu"})
 _ZERO = Decimal("0")
+#: Zdanie przy deklaracji kwartalnej w pliku za ostatni miesiąc kwartału.
+_KONTROLA_KWARTALNA = (
+    "Kwoty deklaracji kwartalnej (P_) pokrywają trzy miesiące kwartału, więc nie są "
+    "porównywane z ewidencją tego miesiąca. Kontrola obejmuje sumy P_37, P_38 i P_48 "
+    "oraz sumy kontrolne ewidencji."
+)
 
 
 @dataclass(frozen=True)
@@ -244,6 +250,8 @@ class PodgladJPK:
     #: Zdanie o udziale zapłat MPP w podatku naliczonym (art. 108c ust. 2), niezależnie od zwrotu na rachunek VAT. Wylicza je usługa
     #: z bazy, nie plik, więc `None` także tam, gdzie podgląd idzie z samych bajtów.
     udzial_108c: str | None = None
+    #: Zdanie o tym, że deklaracja kwartalna nie jest porównywana z ewidencją miesiąca; `None` poza takim plikiem.
+    kontrola_kwartalna: str | None = None
 
     @property
     def zgodne(self) -> bool:
@@ -271,6 +279,8 @@ class PodgladJPK:
                 "kwartału zawiera tylko ewidencję; deklaracja kwartalna pójdzie "
                 "w pliku za ostatni miesiąc kwartału (art. 99 ust. 2 ustawy o VAT)."
             )
+        if self.kontrola_kwartalna:
+            wiersze.append(self.kontrola_kwartalna)
         if self.udzial_108c:
             wiersze.append(self.udzial_108c)
         wiersze.append("Sumy kontrolne ewidencji:")
@@ -443,10 +453,12 @@ def _sumy_ewidencji(ewidencja: etree._Element) -> tuple[dict[str, Decimal], int,
 
 
 def _pola_deklaracji(
-    pozycje: etree._Element, sumy_k: dict[str, Decimal]
+    pozycje: etree._Element, sumy_k: dict[str, Decimal], *, kwartalny: bool
 ) -> tuple[list[PoleDeklaracji], list[str]]:
     """Pola P_ z wartościami z pliku wraz z kontrolą; drugi element to zdania
-    o rozbieżnościach."""
+    o rozbieżnościach. Przy `kwartalny` pola P_xx nie są porównywane z K_xx:
+    deklaracja kwartalna niesie kwoty trzech miesięcy, a ewidencja pliku jednego.
+    Sumy P_37, P_38 i P_48 z pól tego samego pliku zostają kontrolowane."""
     wartosci: dict[str, Decimal] = {}
     surowe: dict[str, str] = {}
     for pole in pozycje:
@@ -477,7 +489,7 @@ def _pola_deklaracji(
                 (wartosci.get(p, _ZERO) for p in _ODEJMOWANE_POLA.get(kod, ())), _ZERO
             )
             zrodlo = "suma pól " + ", ".join(_SUMY_POL[kod])
-        elif kod[2:].isdigit() and f"K_{kod[2:]}" in NAZWY_K:
+        elif not kwartalny and kod[2:].isdigit() and f"K_{kod[2:]}" in NAZWY_K:
             wyliczono = pole_deklaracji(sumy_k.get(f"K_{kod[2:]}", _ZERO))
             zrodlo = f"suma K_{kod[2:]} bez faktur FP"
         if wyliczono is None:
@@ -648,8 +660,9 @@ def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
                 kod="jpk.podglad_nie_jpk",
             )
     sumy_k, liczba_fp, wiersze_sprzedazy, wiersze_zakupu = _sumy_ewidencji(ewidencja)
+    kwartalny = pozycje is not None and _kod_systemowy_naglowka(root) == "JPK_V7K (3)"
     if pozycje is not None:
-        pola, rozbieznosci = _pola_deklaracji(pozycje, sumy_k)
+        pola, rozbieznosci = _pola_deklaracji(pozycje, sumy_k, kwartalny=kwartalny)
     else:
         # Plik V7K z samą ewidencją: pól P_ nie ma z czego czytać, ale sumy
         # kontrolne ewidencji (SprzedazCtrl/ZakupCtrl) są i podlegają kontroli.
@@ -677,6 +690,7 @@ def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
         suma_netto_sprzedazy=sum((sumy_k.get(k, _ZERO) for k in _SPRZEDAZ_NETTO_K), _ZERO),
         suma_netto_zakupu=sum((sumy_k.get(k, _ZERO) for k in _ZAKUP_NETTO_K), _ZERO),
         rozbieznosci=tuple(rozbieznosci),
+        kontrola_kwartalna=_KONTROLA_KWARTALNA if kwartalny else None,
     )
 
 
