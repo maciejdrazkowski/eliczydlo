@@ -459,6 +459,9 @@ def test_podsumowanie_zamkniecia_mowi_o_okresie_obrotowym(spolka) -> None:
     rachunkowości, art. 12 ust. 2), nie miesiąc — model widoku kroku 7
     musi więc nieść jego identyfikator i nazwę, a kwoty podsumowania
     muszą być kwotami toru CIT."""
+    # Deklaracji za lipiec w programie nie ma, więc VAT za sierpień ma kwotę tylko po wpisie człowieka.
+    # Bez wpisu nazwa wiersza VAT niesie powód, a ten test mierzy same nazwy.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, _OKRES, "0", kontekst=kontekst_testowy("zamknięcie spółki"))
     podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(
         spolka.cfg, spolka.conn, _OKRES
     )
@@ -472,6 +475,8 @@ def test_podsumowanie_jdg_zostaje_bez_okresu_obrotowego(jdg) -> None:
     """Druga gałąź tej samej funkcji: jednoosobowa działalność okresów
     obrotowych nie ma i pola mają to mówić pustką, a nie liczbą z
     cudzej tabeli."""
+    # Jak w teście spółki: wpis człowieka (zero) za sierpień, żeby VAT miał kwotę, a nie powód braku.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(jdg.conn, _OKRES, "0", kontekst=kontekst_testowy("zamknięcie JDG"))
     podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(
         jdg.cfg, jdg.conn, _OKRES
     )
@@ -531,6 +536,8 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
 
     Dawniej wystarczało, że za okres była jakakolwiek wpłata każdego rodzaju z toru, więc 100,00 zł
     przy należnej kwocie większej niż 100,00 zł już zamykało krok. Pozycje czyta ten sam kod co ekran Płatności."""
+    # Nadwyżka za sierpień wpisana przez człowieka (zero), bo deklaracji za lipiec w programie nie ma.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, _OKRES, "0", kontekst=kontekst_testowy("krok 6 spółki"))
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
     )
@@ -549,6 +556,8 @@ def test_wplata_z_nastepnego_roku_zamyka_krok_6_za_poprzedni_okres(spolka_kwarta
     Wpłata za wrzesień zrobiona 20.01.2027 ma zamknąć krok 6 za wrzesień 2026. Dawniej `lista(rok=...)`
     filtrowała po ROKU WPŁATY, więc wpłata z 2027 nie liczyła się do 2026 i krok został na „Oczekuje”."""
     conn = spolka_kwartalna.conn
+    # Nadwyżka za wrzesień wpisana przez człowieka (zero): bez niej VAT za kwartał nie ma kwoty.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-09", "0", kontekst=kontekst_testowy("wpłata z 2027"))
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
@@ -566,6 +575,8 @@ def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwarta
     """Ta sama faktura, VAT za wrzesień należny 230,00 zł. Wpłata 229,00 zł (o złotówkę za mało) nie
     zamyka kroku 6: zostaje „Oczekuje”. Dawniej sama obecność wpłaty rodzaju VAT dawała „Zakończone”."""
     conn = spolka_kwartalna.conn
+    # Nadwyżka za wrzesień wpisana przez człowieka (zero): bez niej VAT za kwartał nie ma kwoty.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-09", "0", kontekst=kontekst_testowy("wpłata o złotówkę"))
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
     # Zaliczka CIT liczy się z księg: sprzedaż 1000,00 zł netto (VAT 230,00 zł) musi być zadekretowana,
