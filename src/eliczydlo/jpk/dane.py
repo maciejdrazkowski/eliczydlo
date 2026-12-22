@@ -1349,11 +1349,66 @@ def _vat_faktury_mpp(conn: sqlite3.Connection) -> dict[int, Decimal | None]:
     }
 
 
+def _rozdziel_vat_przelewu(
+    vat_w_opisie: Decimal | None, faktury: list[tuple[int, Decimal | None]]
+) -> tuple[dict[int, Decimal], set[int]]:
+    """Podział `/VAT/` jednego przelewu między jego faktury zakupu oznaczone MPP. `faktury` to pary (id faktury,
+    VAT w złotych albo `None`, gdy nieznany). Zwraca VAT przypisany każdej fakturze i zbiór faktur bez przypisania.
+    Przelew niesie jedno `/VAT/` na cały przelew, więc nie wolno przypisać go w całości każdej fakturze:
+    - `/VAT/` równy VAT jednej faktury z przelewu idzie tylko do niej; pozostałe nie dostają VAT,
+    - `/VAT/` równy sumie VAT wszystkich faktur z przelewu: każda dostaje swój VAT,
+    - w każdym innym przypadku (także bez `/VAT/`, albo gdy VAT którejś faktury jest nieznany) żadna nie dostaje VAT.
+    Dwie faktury o tym samym VAT równym `/VAT/` to niejednoznaczność: program nie zgaduje, którą z nich wybrać."""
+    if vat_w_opisie is None or not faktury:
+        return {}, {fid for fid, _ in faktury}
+    pasujace = [fid for fid, vat in faktury if vat is not None and vat == vat_w_opisie]
+    if len(pasujace) == 1:
+        przypisany = {pasujace[0]: vat_w_opisie}
+        return przypisany, {fid for fid, _ in faktury if fid != pasujace[0]}
+    if all(vat is not None for _, vat in faktury) and sum((vat for _, vat in faktury), _ZERO) == vat_w_opisie:
+        return {fid: vat for fid, vat in faktury if vat is not None}, set()
+    return {}, {fid for fid, _ in faktury}
+
+
+def _przydzialy_mpp(
+    conn: sqlite3.Connection,
+) -> tuple[dict[int, Decimal], dict[int, Decimal | None], set[int]]:
+    """Przydziały rozdziału zakupu (`wyciag_pozycja_przypisanie_zakup`) oceniane jak zapłaty z ich przelewu, bo
+    przelew jest jeden, a faktur wiele. Zwraca: VAT przypisany MPP każdej fakturze (`_rozdziel_vat_przelewu`), VAT w
+    złotych faktur z przypisaniem i zbiór faktur, których zapłata nie rozstrzyga progu. Przydział z `zaplata_mpp`
+    NULL idzie do tego zbioru tak jak pojedyncza zapłata; przydział `0` nie wchodzi nigdzie (zapłata poza MPP)."""
+    grupy: dict[int, list[tuple[int, Decimal | None]]] = {}
+    opisy: dict[int, str] = {}
+    bez: set[int] = set()
+    for pozycja_id, fid, mpp, opis, waluta, vat, sciezka in conn.execute(
+        "SELECT a.pozycja_id, a.faktura_zakupu_id, a.zaplata_mpp, p.opis, f.waluta, f.vat, f.sciezka_xml "
+        "FROM wyciag_pozycja_przypisanie_zakup AS a "
+        "JOIN wyciag_pozycja AS p ON p.id = a.pozycja_id "
+        "JOIN faktura_zakupu AS f ON f.id = a.faktura_zakupu_id "
+        "ORDER BY a.pozycja_id, a.faktura_zakupu_id"
+    ).fetchall():
+        if mpp is None:
+            bez.add(fid)
+        elif mpp == 1:
+            grupy.setdefault(pozycja_id, []).append((fid, _vat_faktury_pln(waluta, vat, sciezka)))
+            opisy[pozycja_id] = opis or ""
+    przypisany: dict[int, Decimal] = {}
+    vat_faktur: dict[int, Decimal | None] = {}
+    for pozycja_id, faktury in grupy.items():
+        przelew_vat, nieprzypisane = _rozdziel_vat_przelewu(kwota_vat_w_opisie(opisy[pozycja_id]), faktury)
+        for fid, wartosc in przelew_vat.items():
+            przypisany[fid] = przypisany.get(fid, _ZERO) + wartosc
+        bez.update(nieprzypisane)
+        vat_faktur.update(faktury)
+    return przypisany, vat_faktur, bez
+
+
 def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
-    """Faktury zakupu z wyciągiem oznaczonym `zaplata_mpp = 1`, z VAT przelanym w MPP: suma podpól `/VAT/`
-    opisów tych linii, porównana z VAT faktury w złotych. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto),
-    więc się jej nie bierze. Linia bez `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`.
-    Faktura w walucie obcej bez VAT w złotych też nie wchodzi tu: nie ma z czym porównać kwoty z `/VAT/`."""
+    """Faktury zakupu zapłacone w MPP z VAT przelanym w MPP, z zapłat bezpośrednich (`wyciag_pozycja.faktura_zakupu_id`,
+    `zaplata_mpp = 1`) i z przydziałów rozdziału (`_przydzialy_mpp`). Suma podpól `/VAT/` opisów porównana z VAT
+    faktury w złotych. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto), więc się jej nie bierze. Linia bez
+    `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`. Faktura w walucie obcej bez VAT w złotych
+    też nie wchodzi tu: nie ma z czym porównać kwoty z `/VAT/`."""
     vat_faktury = _vat_faktury_mpp(conn)
     vat_mpp: dict[int, Decimal] = {}
     for fid, opis in conn.execute(
@@ -1362,6 +1417,10 @@ def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
         kwota_vat = kwota_vat_w_opisie(opis or "")
         if kwota_vat is not None:
             vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + kwota_vat
+    przypisany, vat_przydzialow, _ = _przydzialy_mpp(conn)
+    for fid, czesc in przypisany.items():
+        vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + czesc
+        vat_faktury[fid] = vat_przydzialow[fid]
     wynik: list[ZaplataMpp] = []
     for fid in sorted(vat_mpp):
         vat_fakt = vat_faktury.get(fid)
@@ -1372,7 +1431,8 @@ def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
 
 def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
     """Faktury zakupu, których zapłata nie rozstrzyga progu: bez znacznika (`zaplata_mpp IS NULL`) albo oznaczona
-    MPP bez podpola `/VAT/` w opisie wyciągu albo faktura w walucie obcej bez VAT w złotych."""
+    MPP bez podpola `/VAT/` w opisie wyciągu albo faktura w walucie obcej bez VAT w złotych. Dotyczy to zapłat
+    bezpośrednich i przydziałów rozdziału (`_przydzialy_mpp`)."""
     bez: set[int] = {
         fid
         for (fid,) in conn.execute(
@@ -1386,6 +1446,7 @@ def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
         if kwota_vat_w_opisie(opis or "") is None:
             bez.add(fid)
     bez.update(fid for fid, vat in _vat_faktury_mpp(conn).items() if vat is None)
+    bez.update(_przydzialy_mpp(conn)[2])
     return tuple(sorted(bez))
 
 
