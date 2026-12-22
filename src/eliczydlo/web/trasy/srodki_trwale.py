@@ -29,6 +29,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
+    OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
     RODZAJE_STAWKI,
     SPOSOBY_NABYCIA,
@@ -161,6 +162,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
         "powody_innego": [{"kod": k, "opis": o} for k, o in POWODY_INNEGO_ZBYCIA.items()],
         "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
+        "rodzaje_przyjecia": [("", "bez podanego rodzaju (środek trwały)"), *RODZAJE_SKLADNIKA.items()],
+        "rodzaje_wnip": [("", "nie dotyczy"), *OPISY_RODZAJOW_WNIP.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
         # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
@@ -252,6 +255,8 @@ def przyjmij(
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
     rodzaj_stawki: str = Form(""),
     potwierdzam_niemieszkalny: str = Form(""),
+    rodzaj_skladnika: str = Form(""),
+    rodzaj_wnip: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -267,6 +272,12 @@ def przyjmij(
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
     rodzaj = rodzaj_stawki.strip() or None
+    rodzaj_skladnika_wybor = rodzaj_skladnika.strip() or None
+    if rodzaj_skladnika_wybor is not None and rodzaj_skladnika_wybor not in RODZAJE_SKLADNIKA:
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj składnika z listy.")
+    rodzaj_wnip_wybor = rodzaj_wnip.strip() or None
+    if rodzaj_wnip_wybor is not None and rodzaj_wnip_wybor not in OPISY_RODZAJOW_WNIP:
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj WNiP z listy.")
     if rodzaj is not None and rodzaj not in RODZAJE_STAWKI:
         raise HTTPException(status_code=400, detail="Wybierz rodzaj stawki z listy.")
     if rodzaj is not None and metoda == "jednorazowa":
@@ -351,6 +362,8 @@ def przyjmij(
                 uzywany=bool(uzywany),
                 uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
                 potwierdzam_niemieszkalny=bool(potwierdzam_niemieszkalny),
+                rodzaj_skladnika=rodzaj_skladnika_wybor,
+                rodzaj_wnip=rodzaj_wnip_wybor,
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 

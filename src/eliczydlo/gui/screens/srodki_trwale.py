@@ -578,6 +578,8 @@ class EkranSrodkiTrwale(QWidget):
             wartosc_poczatkowa=wartosc,
             stawka_amortyzacji_roczna=stawka,
             rodzaj_stawki=dialog.rodzaj_stawki(),
+            rodzaj_skladnika=dialog.rodzaj_skladnika(),
+            rodzaj_wnip=dialog.rodzaj_wnip(),
             faktura_zakupu_id=dialog.faktura_zakupu_id(),
             metoda=dialog.metoda(),
             kategoria_samochodu=dialog.kategoria_samochodu(),

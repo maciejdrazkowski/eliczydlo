@@ -177,6 +177,8 @@
     {{ pole("data_przyjecia", "Data przyjęcia", typ="date") }}
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
     {{ pole("stawka", "Stawka amortyzacji roczna (%), puste = z Wykazu stawek", wymagane=False, tryb="decimal") }}
+    {{ wybor_pola("rodzaj_skladnika", "Rodzaj składnika (WNiP: wartość niematerialna i prawna)", rodzaje_przyjecia, wybrana="") }}
+    {{ wybor_pola("rodzaj_wnip", "Rodzaj WNiP (art. 22m ustawy o PIT; wymagany przy WNiP)", rodzaje_wnip, wybrana="") }}
     {{ wybor_pola("metoda", "Metoda amortyzacji", [("liniowa", "liniowa (art. 22i)"), ("degresywna", "degresywna (art. 22k ust. 1)"), ("jednorazowa", "jednorazowa (art. 22k ust. 7)")], wybrana="liniowa") }}
     {{ wybor_pola("rodzaj_stawki", "Rodzaj stawki podanej wprost (obniżona albo indywidualna)", [("", "bez podanego rodzaju (stawka z Wykazu)"), ("obnizona", "obniżona (art. 22i ust. 5)"), ("indywidualna", "indywidualna (art. 22j)")], wybrana="") }}
     {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", limity_samochodu, wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}

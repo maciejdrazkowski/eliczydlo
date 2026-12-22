@@ -41,6 +41,14 @@ RODZAJE_WNIP = {
     "pozostale": rejestr_regul.WNIP_OKRES_POZOSTALE,
 }
 
+#: Opisy rodzajów WNiP dla okna i strony (jeden tekst, nie dwa).
+OPISY_RODZAJOW_WNIP = {
+    "licencja_program": "licencja na program komputerowy",
+    "licencja_film_emisja": "licencja na film albo emisję",
+    "prace_rozwojowe": "prace rozwojowe",
+    "pozostale": "pozostałe WNiP",
+}
+
 #: Kategorie samochodu osobowego z art. 23 ust. 1 pkt 4 lit. a–c, z kluczem limitu w rejestrze.
 #: Odpowiedź „to nie jest samochód osobowy” przy KŚT 745. W ewidencji zostaje jako brak kategorii.
 SAMOCHOD_NIEOSOBOWY = "nie_osobowy"

@@ -54,6 +54,7 @@ from eliczydlo.kpir.srodki_trwale import (
 
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
+    OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
     SPOSOBY_NABYCIA,
     PozycjaPlanuOdpisow,
@@ -88,6 +89,14 @@ class PrzyjmijSrodekDialog(QDialog):
         self._rodzaj_stawki.addItem("bez podanego rodzaju (stawka z Wykazu)", None)
         self._rodzaj_stawki.addItem("obniżona (art. 22i ust. 5)", "obnizona")
         self._rodzaj_stawki.addItem("indywidualna (art. 22j)", "indywidualna")
+        self._rodzaj_skladnika = QComboBox()
+        self._rodzaj_skladnika.addItem("bez podanego rodzaju (środek trwały)", None)
+        for kod, opis in RODZAJE_SKLADNIKA.items():
+            self._rodzaj_skladnika.addItem(opis, kod)
+        self._rodzaj_wnip = QComboBox()
+        self._rodzaj_wnip.addItem("nie dotyczy", None)
+        for kod, opis in OPISY_RODZAJOW_WNIP.items():
+            self._rodzaj_wnip.addItem(opis, kod)
         self._metoda = QComboBox()
         self._metoda.addItem("liniowa (art. 22i)", "liniowa")
         self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
@@ -125,6 +134,8 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)
         formularz.addRow("Rodzaj stawki (przy stawce podanej wprost):", self._rodzaj_stawki)
+        formularz.addRow("Rodzaj składnika:", self._rodzaj_skladnika)
+        formularz.addRow("Rodzaj WNiP (wymagany przy WNiP):", self._rodzaj_wnip)
         formularz.addRow("Metoda amortyzacji:", self._metoda)
         formularz.addRow("Kategoria samochodu osobowego:", self._kategoria)
         formularz.addRow("", self._uzywany)
@@ -171,6 +182,14 @@ class PrzyjmijSrodekDialog(QDialog):
     def rodzaj_stawki(self) -> str | None:
         """`obnizona` albo `indywidualna`, gdy użytkownik wybrał; `None` = bez podanego rodzaju."""
         return self._rodzaj_stawki.currentData()
+
+    def rodzaj_skladnika(self) -> str | None:
+        """`wnip` albo `srodek_trwaly`; `None` = bez podanego rodzaju (zwykły środek)."""
+        return self._rodzaj_skladnika.currentData()
+
+    def rodzaj_wnip(self) -> str | None:
+        """Rodzaj WNiP z `OPISY_RODZAJOW_WNIP`; wymagany, gdy składnik jest WNiP."""
+        return self._rodzaj_wnip.currentData()
 
     def metoda(self) -> str:
         return self._metoda.currentData()
