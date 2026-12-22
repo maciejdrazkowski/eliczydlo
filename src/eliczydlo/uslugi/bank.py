@@ -702,6 +702,19 @@ def _wplata_do_dowiazania(
     jest bliskością: stała składka zdrowotna ma tę samą kwotę co miesiąc, a
     każdy miesiąc to osobna wpłata. Druga wpłata za ten sam przelew to błąd
     uwagi 2, a wybór jednej z kilku to zgadywanie."""
+    # Wpłata już dowiązana do innej pozycji o tym samym rodzaju, okresie, kwocie i dacie to ten sam przelew
+    # zaimportowany drugi raz (np. z MT940 i z CSV, inny hash opisu). Druga wpłata podwoiłaby zaliczkę.
+    for w in conn.execute(
+        "SELECT id, data_wplaty, kwota FROM wplata WHERE wyciag_pozycja_id IS NOT NULL AND rodzaj = ? AND okres = ?",
+        (rodzaj, okres),
+    ).fetchall():
+        if Decimal(str(w["kwota"])) == kwota and str(w["data_wplaty"]) in daty:
+            raise BankError(
+                f"Wpłata id={w['id']} tego rodzaju, okresu, kwoty i daty jest już powiązana z inną pozycją "
+                "wyciągu. Druga wpłata za ten sam przelew to podwójne zaliczenie, więc program jej nie zapisze. "
+                "Jeśli to naprawdę drugi przelew, rozstrzygnij pozycję ręcznie.",
+                kod="bank.wplata_juz_powiazana",
+            )
     dokladne: list[int] = []
     bliskie: list[int] = []
     for w in conn.execute(
