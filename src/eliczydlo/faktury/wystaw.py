@@ -526,7 +526,11 @@ def _sprawdz_budowlana_nabywca(dane: DaneFaktury) -> None:
     """Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko na rzecz podatnika albo osoby
     prawnej (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 ustawy o VAT). Nabywca bez identyfikatora
     (BrakID) tego warunku nie spełnia, a program nie zgaduje, kim jest: odmowa idzie przed rezerwacją numeru.
-    Faktury zapisane wcześniej ta kontrola nie rusza."""
+    Korekta nie podlega tej odmowie: korekta faktury zapisanej wcześniej dziedziczy flagę z korygowanej
+    (`faktury/korekta.py`), a art. 106j ust. 1 ustawy o VAT nakazuje ją wystawić. Faktury zapisane wcześniej
+    ta kontrola nie rusza."""
+    if dane.korekta is not None:
+        return
     if dane.usluga_budowlana and dane.nabywca.rodzaj_id == "brak_id":
         raise FakturyError(
             "Faktury nie wystawiono. Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko dla "

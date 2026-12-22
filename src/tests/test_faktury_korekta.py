@@ -1015,3 +1015,43 @@ def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ks
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_korekta_faktury_brakid_z_flaga_budowlana_nie_jest_odmawiana(cfg, conn, ksef, monkeypatch):
+    """Faktura BrakID z flagą usługi budowlanej zapisana przed kontrolą odmowy: ta kontrola odmawia tylko zwykłej
+    fakturze, nie jej korekcie, bo korekta dziedziczy flagę z korygowanej (art. 106j ust. 1 ustawy o VAT).
+    Ręcznie: FV/2026/1 na 600,00 zł netto, VAT 23 % = 138,00 zł, brutto 738,00 zł. Korekta do 900,00 zł netto
+    to +300,00 zł netto, +69,00 zł VAT, +369,00 zł brutto."""
+    konsument = Podmiot(
+        nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id",
+    )
+    # Faktura zapisana przed kontrolą odmowy: wystawiona z jej ominięciem.
+    monkeypatch.setattr(faktury_wystaw, "_sprawdz_budowlana_nabywca", lambda _dane: None)
+    pierwotna = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: replace(
+            _fv(numer, nabywca=konsument, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+            usluga_budowlana=True,
+        ),
+        kontekst=kontekst_testowy("korekta"),
+        rok=2026,
+        nabywca_nip="",
+        srodowisko="test",
+        tp=False,
+        http=ksef,
+    )
+    monkeypatch.undo()
+    assert pierwotna.wystawienie.status == "przyjeta"
+
+    wynik = _koryguj(cfg, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("900.00")})
+
+    assert (wynik.wystawienie.numer, wynik.wystawienie.status) == ("FK/2026/1", "przyjeta")
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+    flaga = conn.execute(
+        "SELECT usluga_budowlana FROM faktura_sprzedazy WHERE id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()[0]
+    assert flaga == 1
+    assert b"<BrakID>1</BrakID>" in wynik.wystawienie.sciezka_xml.read_bytes()
