@@ -19,7 +19,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import oss as uslugi_oss
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
 
 _OKRES = "2026-10"
@@ -30,6 +30,9 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Bez profilu VAT metoda JPK za miesiąc jest nieznana (reguła 5), a WDT z dowodem nie wchodzi do pliku.
+    # Testy liczą JPK miesięczny, jak w opisach przy każdym teście (termin za październik to 25.11).
+    oznacz_profil_vat(polaczenie)
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
