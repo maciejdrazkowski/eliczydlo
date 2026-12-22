@@ -408,7 +408,7 @@ def test_wystaw_w_trybie_zdalnym_wysyla_potwierdzone_z_ekranu(qtbot, watek_gotow
 
     ekran._przycisk_wystaw.click()
     assert len(wyslane) == 1 and wyslane[0][1] == ekran_modul._POL_PODGLAD
-    ekran._pokaz_potwierdzenie(object())
+    ekran._pokaz_potwierdzenie(SimpleNamespace(ostrzezenie_9a=None))
 
     assert len(wyslane) == 2
     _watek, id_polecenia, polecenie = wyslane[1]
