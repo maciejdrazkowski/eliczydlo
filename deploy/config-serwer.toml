@@ -30,8 +30,11 @@ adres = ""
 # Szata graficzna PDF faktury (faktury.wizualizacja.marka_z_konfiguracji).
 # Ścieżki względem katalogu tego pliku; obrazy NIE są w gicie
 # (.gitignore: *.png) — leżą w marka/ obok configu, na serwerze w /var/lib/eliczydlo/marka/.
-logo = "marka/logo.png"               # logo firmy
-znak_wodny = "marka/znak-wodny.png"   # blady znak wodny
+# DO UZUPEŁNIENIA przy wdrożeniu, nieobowiązkowe: logo i znak wodny. Wgraj obraz do
+# /var/lib/eliczydlo/marka/ i wpisz ścieżkę względną (np. "marka/logo.png"). Puste to faktura bez logo.
+logo = ""
+znak_wodny = ""
+
 kolory = ["#1F4E79", "#2E86C1"]       # gradient paska i pola „Do zapłaty”
 kontakt = ["tel. 500 100 200", "kontakt@kowalski.example", "www.kowalski.example"]
 
