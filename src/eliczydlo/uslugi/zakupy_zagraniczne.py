@@ -590,16 +590,19 @@ def _dodaj_towar_art17(
     rok = towar_art17.dzien_obowiazku(data_wykonania, data_zaplaty).year
     if rok >= 2027:
         # Od 1.01.2027 art. 17 ust. 1k wyłącza pkt 4 i 5 dla dostawy zwolnionej u dostawcy (art. 43 ust. 1,
-        # art. 113a ust. 1), więc odpowiedź jest konieczna: bez niej program nie wie, czy dostawa jest objęta.
+        # art. 113a ust. 1 albo przepisy z art. 82 ust. 3), więc odpowiedź jest konieczna: bez niej program nie wie,
+        # czy dostawa jest objęta.
         if usluga_zwolniona is None:
             raise NieprawidloweDaneError(
-                "Od 1.01.2027 podaj, czy dostawca zastosował zwolnienie (art. 43 ust. 1 albo art. 113a ust. 1 "
-                "ustawy o VAT). Od tej odpowiedzi zależy, czy dostawa jest objęta art. 17 ust. 1 pkt 5 (ust. 1k).",
+                "Od 1.01.2027 podaj, czy dostawca zastosował zwolnienie (art. 43 ust. 1, art. 113a ust. 1 albo przepisy "
+                "wydane na podstawie art. 82 ust. 3 ustawy o VAT). Od tej odpowiedzi zależy, czy dostawa jest objęta "
+                "art. 17 ust. 1 pkt 5 (ust. 1k).",
                 kod=_KOD_ART17,
             )
         if usluga_zwolniona:
             raise NieprawidloweDaneError(
-                "Dostawa zwolniona u dostawcy (art. 43 ust. 1 albo art. 113a ust. 1): art. 17 ust. 1 pkt 5 się "
+                "Dostawa zwolniona u dostawcy (art. 43 ust. 1, art. 113a ust. 1 albo przepisy z art. 82 ust. 3): "
+                "art. 17 ust. 1 pkt 5 się "
                 "nie stosuje (ust. 1k). Nie zapisuj jej jako zakupu z odwrotnym obciążeniem.",
                 kod=_KOD_ART17,
             )

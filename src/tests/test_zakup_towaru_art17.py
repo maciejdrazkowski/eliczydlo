@@ -99,6 +99,16 @@ def _jpk(conn, cfg, okres):
     return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0))
 
 
+def test_dostawa_art17_od_2027_bez_odpowiedzi_o_zwolnieniu_wymienia_art_82(cfg, conn):
+    """Od 1.01.2027 odpowiedź o zwolnieniu u dostawcy jest obowiązkowa, a odmowa wymienia art. 82 ust. 3, bo ust. 1k
+    wyłącza pkt 5 także dla dostawy zwolnionej na tej podstawie."""
+    with pytest.raises(NieprawidloweDaneError, match="art. 82 ust. 3") as blad:
+        _dodaj(cfg, conn, data_wykonania="2027-03-10", data_zaplaty="")
+
+    assert blad.value.kod == "rejestr_vat.zakup_towaru_art17"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
 def test_adres_dostawcy_przy_art17_zapisuje_sie_w_fakturze_zakupu(cfg, conn):
     """Adres dostawcy przy dostawie z art. 17 idzie do faktury zakupu w tym samym zapisie co ona, zamiast odmowy
     i polecenia `kpir zaksieguj adres-dostawcy`. Dane fikcyjne: 10 000,00 zł netto, stawka 23 %, K_32 = 2 300,00 zł."""

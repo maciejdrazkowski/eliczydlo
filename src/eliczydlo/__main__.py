@@ -17849,7 +17849,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--tabela-vat", default=None, help="numer tabeli NBP VAT (np. 123/A/NBP/2026)")
     zagraniczny_parser.add_argument(
         "--usluga-zwolniona", default=None, choices=["tak", "nie"],
-        help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
+        help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a albo przepisy z art. 82 ust. 3); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
     )
     zagraniczny_parser.add_argument(
         "--potwierdzam-art-28b",

@@ -337,8 +337,8 @@ def przygotuj(
     if d_obow >= DATA_ZWOLNIENIA_ART_17_1K and usluga_zwolniona is None:
         raise NieprawidloweDaneError(
             f"Obowiązek podatkowy powstaje {d_obow.isoformat()}, czyli po 1.01.2027. Podaj, czy "
-            "usługa jest zwolniona u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1 ustawy "
-            "o VAT). Tak wyłącza import usług (art. 17 ust. 1k), więc wpływa na JPK_V7M.",
+            "usługa jest zwolniona u usługodawcy (art. 43 ust. 1, art. 113a ust. 1 albo przepisy wydane na podstawie "
+            "art. 82 ust. 3 ustawy o VAT). Tak wyłącza import usług (art. 17 ust. 1k), więc wpływa na JPK_V7M.",
             kod="rejestr_vat.zakup_poza_ksef",
         )
     if d_obow < DATA_ZWOLNIENIA_ART_17_1K and usluga_zwolniona is not None:

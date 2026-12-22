@@ -104,6 +104,17 @@ def test_status_z_configu_wystarcza_gdy_nie_ma_profilu(tmp_path, conn):
     assert conn.execute("SELECT k_29, k_30 FROM rejestr_vat_import_uslug").fetchall() == [("1000.00", "230.00")]
 
 
+def test_import_od_2027_bez_odpowiedzi_o_zwolnieniu_wymienia_art_82(cfg, conn):
+    """Od 1.01.2027 pytanie o zwolnienie u dostawcy obejmuje też przepisy wydane na podstawie art. 82 ust. 3, bo ust. 1k
+    wyłącza pkt 4 i 5 również dla nich. Pytanie i odmowa mają to mówić wprost. Obowiązek 10.03.2027."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(NieprawidloweDaneError, match="art. 82 ust. 3") as blad:
+        _dodaj(cfg, conn, ("2027-03-10", "DA-2027-82", _DOSTAWCA_A, "PLN", "1000.00", None, None, None, None))
+
+    assert blad.value.kod == "rejestr_vat.zakup_poza_ksef"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'").fetchone()[0] == 0
+
+
 def test_zmiana_prawa_po_zaksiegowaniu_wpisuje_korekte_kosztu(cfg, conn):
     """Decyzja właściciela: pełne → brak zwiększa koszt o 230,00 zł jawnym wpisem KPiR w miesiącu
     zmiany (ten sam mechanizm co korekta po utracie zwolnienia), bez cichego przeliczenia."""
