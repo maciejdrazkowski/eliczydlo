@@ -64,7 +64,7 @@ from typing import NamedTuple
 
 from lxml import etree
 
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, VatJpkError
 
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
@@ -699,7 +699,7 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
 def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
     """Czy sprzedawca w XML faktury zakupu zaznaczył metodę kasową (FA(3) `Adnotacje/P_16` = 1).
 
-    Zakup z KSeF bez pliku XML to `ValueError` z opisem, co przywrócić: bez XML nie wiadomo, czy odliczenie
+    Zakup z KSeF bez pliku XML to `VatJpkError` z opisem, co przywrócić: bez XML nie wiadomo, czy odliczenie
     idzie z zapłaty, więc program nie zgaduje. Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta),
     więc brak pliku to `False`. Plik, który jest, a nie czyta się jako FA(3), to też `ValueError`."""
     wiersz = conn.execute(
@@ -711,11 +711,13 @@ def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int)
     sciezka, zrodlo, nr_ksef, numer = wiersz
     if not sciezka or not Path(sciezka).is_file():
         if zrodlo == "ksef":
-            raise ValueError(
+            raise VatJpkError(
                 f"Faktura zakupu {numer} z KSeF nie ma pliku XML ({sciezka or 'ścieżka pusta'}), więc nie wiadomo, "
-                "czy sprzedawca rozlicza VAT metodą kasową (P_16). Od tego zależy odliczenie, a program nie zgaduje. "
-                f"Przywróć plik XML z kopii zapasowej (`eliczydlo backup`) albo pobierz fakturę ponownie z KSeF "
-                f"po numerze {nr_ksef}, potem powtórz zapis."
+                "czy sprzedawca rozlicza VAT metodą kasową (P_16). Od tego zależy odliczenie, a program nie zgaduje.\n"
+                "CO ZROBIĆ: przywróć ten plik XML z własnej kopii katalogu faktur pod ścieżkę zapisaną w bazie "
+                "(`backup zrzut` kopiuje tylko bazę), potem powtórz zapis. Program nie ma polecenia, które pobierze "
+                f"jedną fakturę ponownie: `ksef pull` pomija numery już znane (numer KSeF {nr_ksef}).",
+                kod="faktury.zakup_bez_xml",
             )
         return False
     fa = _fa_z_dokumentu(Path(sciezka), f"faktury zakupu #{faktura_zakupu_id}", "metody kasowej")

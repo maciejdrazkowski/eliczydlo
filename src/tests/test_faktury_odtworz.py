@@ -466,15 +466,22 @@ def _wstaw_zakup(conn: sqlite3.Connection, *, zrodlo: str, sciezka_xml: str) -> 
 
 
 def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_path):
-    """Zakup z KSeF bez XML na dysku: nie wiadomo, czy sprzedawca ma P_16, więc odtworz odmawia (ValueError)
+    """Zakup z KSeF bez XML na dysku: nie wiadomo, czy sprzedawca ma P_16, więc odtworz odmawia (VatJpkError z kodem)
     i podaje, co zrobić: przywrócić plik albo pobrać fakturę ponownie po numerze KSeF. Bez poprawki zwracał
     `False` i odliczenie szło bez dowodu."""
+    from eliczydlo.bledy import VatJpkError
     from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
 
     faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
 
-    with pytest.raises(ValueError, match="nie ma pliku XML.*pobierz fakturę ponownie z KSeF po numerze"):
+    with pytest.raises(VatJpkError) as blad:
         metoda_kasowa_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "nie ma pliku XML" in str(blad.value)
+    assert "przywróć ten plik XML" in str(blad.value)
+    assert "`ksef pull` pomija numery" in str(blad.value)
+    assert "eliczydlo backup" not in str(blad.value)
 
 
 def test_zakup_z_ksef_bez_pliku_odmawia_platnosci_z_xml(conn, tmp_path):
