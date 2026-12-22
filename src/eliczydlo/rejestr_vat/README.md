@@ -167,6 +167,9 @@ wołający:
   piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
   grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Środek z udziałem
   pojazdu `nieznany` (migracja 0452) nie dostaje kwoty, tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  Środek trwały z udziałem pojazdu (wiersz pojazdu albo źródło `pojazd_86a`) i środek z WNT albo importu towarów z częściowym
+  prawem też idą do wyjaśnień w pierwszym okresie roku następnego (rodzaje `srodek_pojazd` i `srodek_nabycia`), bez kwoty K_44:
+  program nie liczy ich korekty z proporcji, a wpis nabycia nie niesie roku oddania. Kwot K_44 dla nabycia program jeszcze nie liczy.
   Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
   danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
   ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.

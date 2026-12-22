@@ -886,6 +886,23 @@ def test_wnt_pojazd_50_proc_srodek_daje_k41_polowe_vat(cfg_i_baza):
     assert dane.podatek_naliczony == Decimal("11500.00")
 
 
+def test_wnt_srodek_z_czesciowym_prawem_idzie_do_wyjasnien_bez_kwoty_k44(cfg_i_baza):
+    # WNT 100 000 zł netto, VAT 23 000 zł, środek trwały z proporcją 50 %. Wpis nabycia nie niesie roku oddania, więc
+    # korekty z proporcji (art. 91 ust. 2) program nie liczy i nie zgaduje kwoty. Pozycja idzie do wyjaśnień w 01.2027
+    # z VAT 23 000 zł, a K_45 nabycia środka nie bierze (`srodek_trwaly = 0`), więc nie ma podwójnego liczenia.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {}
+    assert korekty_vat.wiersze_okresu(conn, "2027-01")[1] == ()
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2027-01")
+    assert [(p.rodzaj, p.strona, p.faktura_id, p.kwota) for p in pozycje] == [
+        ("srodek_nabycia", "nabycie", wynik.id, Decimal("23000"))
+    ]
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-02") == ()
+
+
 def test_wnt_pelne_odliczenie_daje_pelny_vat_w_k43(cfg_i_baza):
     # Pełne prawo: K_43 = VAT 23 000 zł.
     _cfg, conn = cfg_i_baza

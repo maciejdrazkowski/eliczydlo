@@ -703,6 +703,8 @@ class WyjasnienieKorekty:
         "udzial_nieznany",
         "zmiana_przeznaczenia",
         "proporcja_roku_nieznana",
+        "srodek_pojazd",
+        "srodek_nabycia",
     ]
     strona: Literal["sprzedaz", "zakup", "nabycie"]
     faktura_id: int
@@ -3002,6 +3004,7 @@ def _korekty_okresu(
         ).fetchone()
         zakup.append(_wiersz_zakupu(r, {"k_44": kwota}))
     _podstawy_nieznane_k45(conn, okres, wyjasnienia)
+    _srodki_bez_korekty_k44(conn, okres, wyjasnienia)
     sprzedaz = _sprzedaz_zle_dlugi(conn, okres, wyjasnienia)
     return tuple(sprzedaz), tuple(zakup), wyjasnienia
 
@@ -3058,6 +3061,79 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
                 dowod=_dowod(conn, "zakup", faktura_id),
                 kwota=rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
                 powod=powod,
+            )
+        )
+
+
+_POWOD_SRODKA_POJAZDU = (
+    "Środek trwały z udziałem pojazdu (art. 86a ust. 1 i 3 w związku z art. 90): korekty z proporcji za każdy rok "
+    "okresu korekty (art. 91 ust. 1 i 2) program nie liczy dla pojazdu i nie zgaduje kwoty z udziału. Rozlicz ją ręcznie "
+    "w K_44 za każdy rok okresu korekty."
+)
+_POWOD_SRODKA_NABYCIA = (
+    "Środek trwały z WNT albo importu towarów z częściowym prawem: wpis nabycia nie niesie roku oddania, więc "
+    "korekty z proporcji (art. 91 ust. 1 i 2) program nie liczy i nie zgaduje kwoty. Rozlicz ją ręcznie w K_44 za każdy "
+    "rok okresu korekty."
+)
+
+
+def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
+    """Środki trwałe z częściowym odliczeniem, których korekty z proporcji (K_44) program nie liczy, bo nie zna kwoty: zakup
+    z udziałem pojazdu (wiersz pojazdu albo źródło `pojazd_86a`) i nabycie WNT albo importu towarów. Idą do wyjaśnień
+    w pierwszym okresie roku następnego po roku zakupu (art. 91 ust. 3), tak samo jak zakup bez źródła. Korekta roczna K_45
+    czyta tylko zakupy bez środków trwałych, więc jeden zakup nie wchodzi równocześnie do K_44 i K_45."""
+    if okres[5:7] not in ("01", "03"):
+        return
+    rok = int(okres[:4]) - 1
+    zakupy = conn.execute(
+        "SELECT r.faktura_zakupu_id FROM rejestr_vat_zakup r WHERE r.okres >= ? AND r.okres <= ? "
+        "AND r.srodek_trwaly = 1 AND r.prawo_do_odliczenia <> 'brak' "
+        "AND (r.podstawa_czesciowego = 'pojazd_86a' "
+        "OR r.faktura_zakupu_id IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd)) "
+        "ORDER BY r.faktura_zakupu_id",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    nabycia = conn.execute(
+        "SELECT id, podatek_pln FROM rejestr_vat_nabycie_towarow WHERE okres >= ? AND okres <= ? "
+        "AND srodek_trwaly = 1 AND prawo_do_odliczenia = 'czesciowe' AND wycofane_dnia IS NULL ORDER BY id",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    if not zakupy and not nabycia:
+        return
+    kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego "
+            "zależy, w którym okresie środek z częściowym odliczeniem idzie do wyjaśnień, więc uzupełnij profil podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    if okres[5:7] != ("03" if kwartalny else "01"):
+        return
+    for (faktura_id,) in zakupy:
+        faktura_id = int(faktura_id)
+        wyjasnienia.append(
+            WyjasnienieKorekty(
+                okres=okres,
+                rodzaj="srodek_pojazd",
+                strona="zakup",
+                faktura_id=faktura_id,
+                dowod=_dowod(conn, "zakup", faktura_id),
+                kwota=rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
+                powod=_POWOD_SRODKA_POJAZDU,
+            )
+        )
+    for nabycie_id, podatek in nabycia:
+        nabycie_id = int(nabycie_id)
+        dowod = conn.execute("SELECT dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]
+        wyjasnienia.append(
+            WyjasnienieKorekty(
+                okres=okres,
+                rodzaj="srodek_nabycia",
+                strona="nabycie",
+                faktura_id=nabycie_id,
+                dowod=str(dowod),
+                kwota=_dec(podatek),
+                powod=_POWOD_SRODKA_NABYCIA,
             )
         )
 
