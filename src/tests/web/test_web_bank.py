@@ -1078,6 +1078,67 @@ def test_cofniecie_przypisania_na_stronie_zdejmuje_fk_i_pisze_dziennik(klient, c
     assert operacje[-1] == "dopasowanie_platnosci_cofniete"
 
 
+@pokrywa_mutacje("rozdziel_zaplate_zakupu")
+def test_rozdzial_zakupu_na_stronie_dzieli_wydatek_na_dwie_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: wydatek 1 230,00 zł z rachunku w PLN rozdzielony polem „Rozdział zapłaty zakupu” na FZ/K1 (1 000,00 zł)
+    i FZ/K2 (230,00 zł). Skutek w bazie: dwa przydziały w groszach, suma równa wydatkowi."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_1 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K1", numer="FZ/K1", nip=NIP_A, brutto="1000.00", vat="0.00")
+    faktura_2 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K2", numer="FZ/K2", nip=NIP_A, brutto="230.00", vat="0.00")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-1230.00"), opis="Przelew za dwie faktury")
+
+    odp = klient.post(
+        "/bank/rozdziel-zakupu",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "przydzialy": f"{faktura_1}:1000,00; {faktura_2}:230,00",
+            "token_operacji": TOKEN + "r",
+        },
+    )
+
+    assert odp.status_code == 200 and "wydatek rozdzielony na 2 faktur zakupu" in odp.text
+    przydzialy = baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+        "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+        (pozycja_id,),
+    ).fetchall()
+    assert [tuple(w) for w in przydzialy] == [(faktura_1, 100000), (faktura_2, 23000)]
+
+
+@pokrywa_mutacje("cofnij_rozdzial_zakupu")
+def test_cofniecie_rozdzialu_zakupu_na_stronie_zdejmuje_przydzialy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: rozdział wydatku 1 230,00 zł (FZ/K1 1 000,00 zł, FZ/K2 230,00 zł), potem cofnięcie z sekcji
+    „Cofnięcie rozdziału zakupu”. Skutek w bazie: brak przydziałów, więc faktury wracają do nieopłaconych."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_1 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K1", numer="FZ/K1", nip=NIP_A, brutto="1000.00", vat="0.00")
+    faktura_2 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K2", numer="FZ/K2", nip=NIP_A, brutto="230.00", vat="0.00")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-1230.00"), opis="Przelew za dwie faktury")
+    rozdzial = klient.post(
+        "/bank/rozdziel-zakupu",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "przydzialy": f"{faktura_1}:1000,00; {faktura_2}:230,00",
+            "token_operacji": TOKEN + "r",
+        },
+    )
+    assert rozdzial.status_code == 200
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 2
+
+    odp = klient.post(
+        "/bank/cofnij-rozdzial-zakupu",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "c"},
+    )
+
+    assert odp.status_code == 200 and "rozdział zakupu cofnięty" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+
+
 @pokrywa_mutacje("cofnij_brak_dopasowania")
 def test_cofniecie_brak_dopasowania_na_stronie_zdejmuje_wpis_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona: wpłata 1 230,00 zł płacąca FV/2026/1 oznaczona „brak dopasowania” (omyłkowo), potem cofnięcie z sekcji

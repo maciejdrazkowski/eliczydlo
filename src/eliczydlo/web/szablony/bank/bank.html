@@ -374,6 +374,34 @@
       <button type="submit">Cofnij „brak dopasowania”</button>
     </form>
     <div id="wynik-cofniecia-brak" aria-live="polite"></div>
+    <h3>Rozdział zapłaty zakupu</h3>
+    <p>Rozdziela jeden wydatek z wyciągu na kilka faktur zakupu, jak <code>bank rozdziel-zakupu</code>. Każdy przydział to <code>ID:KWOTA</code>, rozdzielone średnikiem, np. <code>12:1000,00; 13:230,00</code>. Odmawia, gdy suma przydziałów nie równa się wydatkowi albo któraś faktura jest już opłacona.</p>
+    <form method="post" action="/bank/rozdziel-zakupu" hx-post="/bank/rozdziel-zakupu" hx-target="#wynik-rozdzialu-zakupu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_rozdziel_zakupu }}">
+      <div class="pole">
+        <label for="rozdziel-zakupu-pozycja">Id wydatku z wyciągu</label>
+        <input type="number" id="rozdziel-zakupu-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <div class="pole">
+        <label for="rozdziel-zakupu-przydzialy">Faktury zakupu i kwoty (ID:KWOTA; ID:KWOTA)</label>
+        <input type="text" id="rozdziel-zakupu-przydzialy" name="przydzialy" autocomplete="off" required>
+      </div>
+      <button type="submit">Rozdziel zapłatę</button>
+    </form>
+    <div id="wynik-rozdzialu-zakupu" aria-live="polite"></div>
+    <h3>Cofnięcie rozdziału zakupu</h3>
+    <p>Cofa rozdział wydatku na faktury zakupu, jak <code>bank cofnij-rozdzial-zakupu</code>: faktury wracają do nieopłaconych, a wydatek do przejrzenia.</p>
+    <form method="post" action="/bank/cofnij-rozdzial-zakupu" hx-post="/bank/cofnij-rozdzial-zakupu" hx-target="#wynik-cofniecia-rozdzialu-zakupu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozdzial_zakupu }}">
+      <div class="pole">
+        <label for="cofnij-rozdzial-zakupu-pozycja">Id wydatku z wyciągu</label>
+        <input type="number" id="cofnij-rozdzial-zakupu-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <button type="submit">Cofnij rozdział zakupu</button>
+    </form>
+    <div id="wynik-cofniecia-rozdzialu-zakupu" aria-live="polite"></div>
   </section>
 </div>
 {% endblock %}

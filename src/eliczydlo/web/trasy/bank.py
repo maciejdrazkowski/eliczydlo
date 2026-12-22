@@ -187,6 +187,8 @@ def _strona(
         "token_domknij": operacje.nowy_token(),
         "token_cofnij": operacje.nowy_token(),
         "token_cofnij_brak": operacje.nowy_token(),
+        "token_rozdziel_zakupu": operacje.nowy_token(),
+        "token_cofnij_rozdzial_zakupu": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
@@ -658,6 +660,74 @@ def cofnij_przypisanie(
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij:{pozycja}", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan)
+
+
+@router.post("/bank/rozdziel-zakupu")
+def rozdziel_zakupu(
+    request: Request,
+    pozycja_id: str = Form(""),
+    przydzialy: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Rozdział JEDNEGO wydatku z wyciągu na kilka faktur zakupu w złotych (jak CLI `bank rozdziel-zakupu`). Pole
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Zły kształt to 400 przed zużyciem tokenu."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    podzial: list[tuple[int, str]] = []
+    for para in (czesc.strip() for czesc in przydzialy.split(";") if czesc.strip()):
+        id_txt, dwukropek, kwota = para.partition(":")
+        if not dwukropek or not id_txt.strip().isdigit() or not kwota.strip():
+            raise HTTPException(status_code=400, detail="Podaj przydziały jako ID:KWOTA, np. 12:1000,00; 13:230,00.")
+        podzial.append((int(id_txt), kwota.strip()))
+    if not podzial:
+        raise HTTPException(status_code=400, detail="Podaj przynajmniej jeden przydział ID:KWOTA.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.rozdziel_zaplate_zakupu(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                przydzialy=podzial,
+                kontekst=kon.kontekst(f"strona: rozdział zapłaty zakupu #{pozycja} na faktury zakupu"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_rozdziel_zakupu:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Rozdział zapłaty zakupu", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/cofnij-rozdzial-zakupu")
+def cofnij_rozdzial_zakupu(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie rozdziału wydatku na faktury zakupu (jak CLI `bank cofnij-rozdzial-zakupu`): przydziały znikają, a
+    wydatek wraca do przejrzenia. Odmowa (wydatek bez rozdziału) wraca jako wynik operacji, bez zmiany danych."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_rozdzial_zakupu(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozdziału zakupu, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij_rozdzial_zakupu:{pozycja}", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Cofnięcie rozdziału zakupu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/cofnij-brak")
