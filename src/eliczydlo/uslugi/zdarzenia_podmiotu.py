@@ -253,3 +253,36 @@ def pkd_potwierdzony(cfg: Konfiguracja, conn: sqlite3.Connection) -> bool:
         json.loads(str(wpis["dane_po"]))["pkd"] == pkd
         for wpis in dziennik.wpisy(conn, ENCJA_PKD)
     )
+
+
+@dataclass(frozen=True)
+class PoczatekSpolki:
+    """Najwcześniejszy ślad istnienia spółki. `z_configu` znaczy, że o dacie decyduje
+    `data_rozpoczecia` z `[dzialalnosc]` configu, a nie wpis KRS. Przy równej dacie wygrywa KRS.
+    `krs` to najwcześniejszy wpis KRS, niezależnie od tego, które źródło wygrało (`None`, gdy go nie ma)."""
+
+    data: date
+    z_configu: bool
+    krs: date | None
+
+
+def poczatek_spolki_zrodlo(cfg: Konfiguracja, conn: sqlite3.Connection) -> PoczatekSpolki | None:
+    """Najwcześniejszy dzień, od którego spółka istnieje: wpis do KRS ze zdarzeń podmiotu albo
+    data rozpoczęcia z `[dzialalnosc]` configu, z podaniem, które z nich wygrało. `None`, gdy nie
+    ma żadnej z nich.
+
+    Najwcześniejszy ślad, bo o tym, czy był rok poprzedni, decyduje samo istnienie spółki: spółka
+    wpisana do KRS wcześniej niż zaczęła działać już wtedy istniała."""
+    dane = cfg.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
+    krs = min((zdarzenie.data for zdarzenie in odczytaj(conn, "wpis_krs")), default=None)
+    if isinstance(dane, date) and (krs is None or dane < krs):
+        return PoczatekSpolki(data=dane, z_configu=True, krs=krs)
+    if krs is None:
+        return None
+    return PoczatekSpolki(data=krs, z_configu=False, krs=krs)
+
+
+def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Sama data z `poczatek_spolki_zrodlo`, bez źródła."""
+    zrodlo = poczatek_spolki_zrodlo(cfg, conn)
+    return None if zrodlo is None else zrodlo.data

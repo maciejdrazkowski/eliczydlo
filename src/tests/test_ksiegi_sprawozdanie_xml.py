@@ -290,3 +290,47 @@ def test_wskazowka_zlozenia_niesie_kanal_inny_rok_i_krs() -> None:
     assert "zlozenia dodaj --kanal inny" in tekst
     assert "--okres 2027" in tekst
     assert "--uwagi 'KRS 0000123456'" in tekst
+
+
+@pytest.mark.parametrize("zalacznik", ["5", "4"])
+def test_p5b_brak_okolicznosci_zagrozenia_to_kod_1(tmp_path: Path, zalacznik: str) -> None:
+    # P_5B pyta, czy NIE istnieją okoliczności zagrożenia: brak okoliczności to 1 (XSD, obie wzory).
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, zalacznik)
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500")
+    )
+
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert dokument.xpath("string(//*[local-name()='P_5B'])") == "1"
+    assert dokument.xpath("//*[local-name()='P_5C']") == []
+    conn.close()
+
+
+@pytest.mark.parametrize("zalacznik", ["5", "4"])
+def test_p5b_okolicznosci_zagrozenia_to_kod_2_i_opis_w_p5c(tmp_path: Path, zalacznik: str) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, zalacznik)
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    uslugi_ksiegi.zapisz_teksty_sprawozdania(
+        conn,
+        kontekst=kontekst,
+        rok=2027,
+        uproszczenia="Nie stosowano uproszczeń wymagających opisu.",
+        kontynuacja="tak",
+        zagrozenie="tak",
+        zagrozenie_opis="Utrata głównego odbiorcy w 2028 r.",
+        informacja_dodatkowa="Brak zdarzeń po dniu bilansowym istotnych dla sprawozdania.",
+    )
+    _podpis(conn, kontekst, okres_2027)
+
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500")
+    )
+
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert dokument.xpath("string(//*[local-name()='P_5B'])") == "2"
+    assert dokument.xpath("string(//*[local-name()='P_5C'])") == "Utrata głównego odbiorcy w 2028 r."
+    conn.close()

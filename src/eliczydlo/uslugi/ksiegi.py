@@ -1091,7 +1091,23 @@ def pieczec_okresu(conn: sqlite3.Connection, okres_id: int) -> sqlite3.Row | Non
     return ksiegi_zamkniecie.pieczec(conn, okres_id)
 
 
+def _wymagaj_roku_poprzedniego(cfg: Konfiguracja, conn: sqlite3.Connection, spr: Sprawozdanie) -> None:
+    """Odmowa bez roku poprzedniego z datą powstania spółki; reguła w `zdarzenia_podmiotu`."""
+    # Import w ciele funkcji: `zdarzenia_podmiotu` ciągnie `uslugi.ustawienia` i łańcuch
+    # usług księgowych, który wraca do tego modułu.
+    from eliczydlo.uslugi import zdarzenia_podmiotu
+
+    poczatek = zdarzenia_podmiotu.poczatek_spolki_zrodlo(cfg, conn)
+    ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
+        spr,
+        poczatek_spolki=None if poczatek is None else poczatek.data,
+        data_z_configu=poczatek is not None and poczatek.z_configu,
+        data_krs=None if poczatek is None else poczatek.krs,
+    )
+
+
 def sprawozdanie(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     okres_id: int,
@@ -1103,9 +1119,13 @@ def sprawozdanie(
     Kontrola aktywa = pasywa NIE jest tu wołana — tak samo jak przy
     `obroty_i_salda`. Wołający dostaje sprawozdanie razem z metodą
     `sprawdz` i decyduje, czy niezgodność ma zatrzymać jego pracę, czy
-    zostać pokazana jako to, czym jest."""
+    zostać pokazana jako to, czym jest.
+
+    Na koniec okresu bez kolumny roku poprzedniego odmawia, gdy spółka
+    istniała przed tym okresem (`wymagaj_roku_poprzedniego`)."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=na_dzien)
+    _wymagaj_roku_poprzedniego(cfg, conn, spr)
     # Załącznik nr 5 jest uproszczeniem tylko dla jednostki mikro i małej. Spółka
     # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
     if spr.zalacznik == "5" and _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
@@ -1273,6 +1293,7 @@ def _ocena(
 
 
 def progi_jednostki(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     okres_id: int,
@@ -1284,6 +1305,7 @@ def progi_jednostki(
     człowieka. Bez niego badanie da się ocenić tylko dla okresu bez roku poprzedniego."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
+    _wymagaj_roku_poprzedniego(cfg, conn, spr)
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     pozycje = list(ocena.pozycje)
     podpis = conn.execute(
@@ -1639,6 +1661,7 @@ def sprawozdanie_xml(
             kod="ksiegi.brak_okresu_roku",
         )
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None, zalaczniki=ZALACZNIKI_XML)
+    _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     if ocena.kategoria == "inna":
@@ -1790,6 +1813,7 @@ def eksportuj_sprawozdanie(
     wynik w `dane_po`.
 
     Zapis pliku idzie przez `core.plik_wyniku.zapisz_wpis_z_plikiem`: wpis i bajty w jednej transakcji, plik po commicie."""
+    _wymagaj_roku_poprzedniego(cfg, conn, sprawozdanie)
     katalog = cfg.sciezka("biezace") / str(sprawozdanie.na_dzien.year) / "sprawozdanie"
     sciezka = katalog / ksiegi_eksport.nazwa_pliku_sprawozdania(sprawozdanie)
     with operacja(conn, kontekst):

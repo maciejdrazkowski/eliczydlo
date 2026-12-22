@@ -84,6 +84,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_SPRAWOZDANIE = "ksiegi_sprawozdanie"
+_POL_DZIEN_DOKUMENTACJI = "ksiegi_sprawozdanie_dzien_dokumentacji"
 _POL_EKSPORT = "ksiegi_sprawozdanie_eksport"
 _POL_DOKUMENTACJA = "ksiegi_sprawozdanie_dokumentacja_polityki"
 _POL_PROGI = "ksiegi_sprawozdanie_progi"
@@ -150,6 +151,9 @@ class EkranSprawozdanie(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._dane: DaneSprawozdania | None = None
+        #: Dzień dokumentacji polityki z ostatniego okresu. Niezależny od sprawozdania, więc
+        #: przycisk działa też, gdy bilans odmawia.
+        self._dzien_dokumentacji: date | None = None
 
         self._naglowek = naglowek_ekranu("Sprawozdanie finansowe")
         self._etykieta_zakres = QLabel(_ZAKRES)
@@ -278,6 +282,7 @@ class EkranSprawozdanie(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SPRAWOZDANIE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_DZIEN_DOKUMENTACJI, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EKSPORT, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOKUMENTACJA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PROGI, self._blad)
@@ -288,11 +293,16 @@ class EkranSprawozdanie(QWidget):
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
+        self._dane = None
         self._ustaw_wydruki(False)
+        self._ustaw_dokumentacje(False)
         self._etykieta_werdykt.setText("")
         self._zaslona.pokaz("Wczytywanie sprawozdania…")
         self._kontekst.wyslij(
             self._watek, _POL_SPRAWOZDANIE, polecenia.pobierz_sprawozdanie
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_DZIEN_DOKUMENTACJI, polecenia.dzien_dokumentacji_polityki
         )
 
     def _ocen_progi(self) -> None:
@@ -332,9 +342,11 @@ class EkranSprawozdanie(QWidget):
         )
 
     def _ustaw_wydruki(self, wlaczone: bool) -> None:
-        """Wydruk CSV, plik XML i dokumentacja polityki zależą od tych samych ksiąg, więc włączają się razem."""
+        """Wydruk CSV i plik XML zależą od tego samego sprawozdania, więc włączają się razem."""
         self._przycisk_eksport.setEnabled(wlaczone)
         self._przycisk_xml.setEnabled(wlaczone)
+
+    def _ustaw_dokumentacje(self, wlaczone: bool) -> None:
         self._przycisk_dokumentacja.setEnabled(wlaczone)
 
     def _eksportuj(self) -> None:
@@ -345,17 +357,17 @@ class EkranSprawozdanie(QWidget):
         )
 
     def _wydruk_dokumentacji(self) -> None:
-        """Dokumentacja polityki na dzień wyświetlanego sprawozdania. Zapis idzie
-        przez to samo polecenie, co CLI `ksiegi polityka dokumentacja`."""
-        if self._dane is None:
+        """Dokumentacja polityki na dzień ostatniego okresu. Zapis idzie przez to samo
+        polecenie, co CLI `ksiegi polityka dokumentacja`."""
+        if self._dzien_dokumentacji is None:
             return
-        self._przycisk_dokumentacja.setEnabled(False)
+        self._ustaw_dokumentacje(False)
         self._zaslona.pokaz("Zapisywanie dokumentacji polityki…")
         self._kontekst.wyslij(
             self._watek,
             _POL_DOKUMENTACJA,
             polecenia.wydruk_dokumentacji_polityki,
-            na_dzien=date.fromisoformat(self._dane.na_dzien),
+            na_dzien=self._dzien_dokumentacji,
         )
 
     def _eksportuj_xml(self) -> None:
@@ -383,6 +395,7 @@ class EkranSprawozdanie(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._dane = None
+        self._dzien_dokumentacji = None
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_polityka.setText("")
         self._etykieta_wynik.setText("")
@@ -392,6 +405,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_pozycje.setText("")
         self._przycisk_odswiez.setEnabled(True)
         self._ustaw_wydruki(False)
+        self._ustaw_dokumentacje(False)
         self._zaslona.ukryj()
         self._stos.setCurrentWidget(self._przewijanie)
         for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
@@ -399,6 +413,11 @@ class EkranSprawozdanie(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DZIEN_DOKUMENTACJI:
+            assert isinstance(wynik, str)
+            self._dzien_dokumentacji = date.fromisoformat(wynik) if wynik else None
+            self._ustaw_dokumentacje(self._dzien_dokumentacji is not None)
             return
         if id_polecenia == _POL_SPRAWOZDANIE:
             self._przycisk_odswiez.setEnabled(True)
@@ -411,7 +430,7 @@ class EkranSprawozdanie(QWidget):
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Sprawozdanie zapisane", f"Zapisano {plik}.")
         elif id_polecenia == _POL_DOKUMENTACJA:
-            self._ustaw_wydruki(self._dane is not None)
+            self._ustaw_dokumentacje(self._dzien_dokumentacji is not None)
             self._zaslona.ukryj()
             self._panel_pliku.ustaw_pliki([str(wynik)])
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
@@ -498,13 +517,20 @@ class EkranSprawozdanie(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_DZIEN_DOKUMENTACJI:
+            self._dzien_dokumentacji = None
+            self._ustaw_dokumentacje(False)
+            pokaz_blad_domenowy(self, wyjatek)
+            return
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         if id_polecenia == _POL_SPRAWOZDANIE:
             self._etykieta_stan.setText("Nie udało się wczytać sprawozdania.")
             self._etykieta_werdykt.setText("")
-        elif id_polecenia in (_POL_EKSPORT, _POL_XML, _POL_DOKUMENTACJA):
+        elif id_polecenia in (_POL_EKSPORT, _POL_XML):
             self._ustaw_wydruki(self._dane is not None)
+        elif id_polecenia == _POL_DOKUMENTACJA:
+            self._ustaw_dokumentacje(self._dzien_dokumentacji is not None)
         elif id_polecenia == _POL_PROGI:
             self._przycisk_progi.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)

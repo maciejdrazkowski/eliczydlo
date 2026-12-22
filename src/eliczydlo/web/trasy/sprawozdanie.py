@@ -16,8 +16,8 @@ handlowe (KPiR: 404).
 
 from __future__ import annotations
 
-from datetime import date
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
@@ -66,7 +66,8 @@ def _strona(
         dane = polecenia.pobierz_sprawozdanie(kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie finansowe"))
         sprawozdanie_blad = ""
     except KsiegiError as blad:
-        # Brak zatrudnienia albo załącznika ponad progami to odmowa: pokazujemy ją zamiast stron błędu.
+        # Brak zatrudnienia, roku poprzedniego albo załącznika ponad progami to odmowa: pokazujemy ją
+        # zamiast stron błędu. Odmowa to nie brak okresu, więc pusty `okres_nazwa` tu nic nie znaczy.
         dane = polecenia.DaneSprawozdania("", "", "", "", (), (), (), "", "", "", "", True)
         sprawozdanie_blad = str(blad)
     try:
@@ -88,6 +89,7 @@ def _strona(
         "sumy": f"Suma aktywów: {dane.suma_aktywow}. Suma pasywów: {dane.suma_pasywow}.",
         "zgadza_sie": dane.zgadza_sie,
         "sprawozdanie_blad": sprawozdanie_blad,
+        "brak_okresu": not dane.okres_nazwa and not sprawozdanie_blad,
         "progi": progi,
         "progi_blad": progi_blad,
         "kurs_eur": kurs_eur,
@@ -262,14 +264,14 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
 
 @router.post(f"{EKRAN.sciezka}/dokumentacja-polityki")
 def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> Response:
-    """Dokumentacja polityki na dzień wyświetlanego sprawozdania, ten sam dzień co
-    okno (`na_dzien` z `pobierz_sprawozdanie`)."""
+    """Dokumentacja polityki na dzień ostatniego okresu, ten sam dzień co okno
+    (`dzien_dokumentacji_polityki`). Odmowa sprawozdania jej nie blokuje."""
 
     def wykonaj(kon: KontekstEkranu) -> Path:
-        dane = polecenia.pobierz_sprawozdanie(
+        dzien = polecenia.dzien_dokumentacji_polityki(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dokumentacja polityki")
         )
-        if not dane.okres_nazwa:
+        if not dzien:
             raise KsiegiError(
                 "Brak okresu obrotowego, więc nie ma dnia, na który opisać politykę.",
                 kod="ksiegi.okres_brak",
@@ -278,7 +280,7 @@ def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> R
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst("strona: dokumentacja polityki"),
-            na_dzien=date.fromisoformat(dane.na_dzien),
+            na_dzien=date.fromisoformat(dzien),
         )
 
     return plik_po_operacji(

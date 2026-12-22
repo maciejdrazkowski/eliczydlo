@@ -29,8 +29,9 @@ wpisywane, bo schemat ich nie wymaga: wymagane są sumy grup i wynik. Gdyby sche
 wymagał pozycji, której program nie liczy, wpis zero wymagałby zer obrotów na
 kontach tej pozycji; w obu schematach takiego przypadku nie ma.
 
-Kwoty w złotych z groszami, zapis `RRRR.GG`. Brak roku poprzedniego to zero, bo
-schemat wymaga obu kwot, a program traktuje brak roku poprzedniego jako zero.
+Kwoty w złotych z groszami, zapis `RRRR.GG`. Schemat wymaga obu kwot, więc brak roku
+poprzedniego jest zerem TYLKO dla spółki, która powstała w tym okresie. Ten warunek sprawdza
+usługa przez `ksiegi_sprawozdanie.wymagaj_roku_poprzedniego`, zanim moduł cokolwiek zbuduje.
 """
 
 from __future__ import annotations
@@ -64,6 +65,11 @@ FORMA_SP_ZOO = "17"
 #: `TWybor1_2` z opisów pól schematu: 1 tak, 2 nie.
 TAK = "1"
 NIE = "2"
+
+#: `P_5B` pyta, czy NIE istnieją okoliczności zagrożenia: 1 brak okoliczności, 2 wystąpiły.
+#: Pytanie jest przeczące, więc „tak” zagrożenia daje kod 2 (sprawdzone w obu schematach).
+ZAGROZENIE_BRAK = "1"
+ZAGROZENIE_WYSTAPILO = "2"
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
@@ -209,7 +215,7 @@ def _informacje_ogolne(
     p.el(parent, ns, "P_4", teksty.uproszczenia)
     p5 = p.el(parent, ns, "P_5")
     p.el(p5, ns, "P_5A", TAK if teksty.kontynuacja else NIE)
-    p.el(p5, ns, "P_5B", TAK if teksty.zagrozenie else NIE)
+    p.el(p5, ns, "P_5B", ZAGROZENIE_WYSTAPILO if teksty.zagrozenie else ZAGROZENIE_BRAK)
     if teksty.zagrozenie and teksty.zagrozenie_opis is not None:
         p.el(p5, ns, "P_5C", teksty.zagrozenie_opis)
     p6 = p.el(parent, ns, "P_6")

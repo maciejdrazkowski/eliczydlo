@@ -677,7 +677,7 @@ def _wiersze(
 
 
 def _bez_zer(wiersze: list[WierszSprawozdania]) -> tuple[WierszSprawozdania, ...]:
-    """Pozycja zerowa w każdej kolumnie znika; brak roku poprzedniego jest zerem."""
+    """Pozycja zerowa w każdej kolumnie znika; brak roku poprzedniego nie podtrzymuje wiersza."""
     return tuple(
         w
         for w in wiersze
@@ -784,6 +784,54 @@ def sporzadz(
         okres_poprzedni=okres_poprzedni,
         kontrole_poprzedniego=None if poprzednia is None else poprzednia.kontrole(),
     )
+
+
+def wymagaj_roku_poprzedniego(
+    spr: Sprawozdanie, *, poczatek_spolki: date | None, data_z_configu: bool, data_krs: date | None
+) -> None:
+    """Bilans i RZiS na koniec okresu mają kolumnę roku poprzedniego (art. 46 ust. 1 i art. 47 ust. 1
+    ustawy o rachunkowości). Gdy okresu poprzedniego nie ma w księgach, kolumna jest pusta.
+    Pusta kolumna jest zerem tylko w spółce, która powstała w tym okresie. Gdy data powstania
+    nie jest znana albo spółka istniała przed początkiem okresu, program odmawia i nie wpisuje zer.
+    `data_z_configu` mówi, że ta data pochodzi z `data_rozpoczecia` w configu, a nie z KRS. `data_krs` to
+    najwcześniejszy wpis KRS (`None`, gdy go nie ma). Odmowa radzi poprawkę configu tylko wtedy, gdy zmiana
+    configu może usunąć odmowę: nie ma wpisu KRS albo wpis KRS jest w okresie lub po nim."""
+    okres = spr.okres
+    if spr.okres_poprzedni is not None or spr.na_dzien != okres.data_do:
+        return
+    if poczatek_spolki is None:
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” nie ma okresu poprzedniego w księgach, a nie wiadomo, kiedy "
+            "spółka powstała: brak wpisu do KRS i brak data_rozpoczecia w [dzialalnosc] configu. "
+            "Program nie zgaduje, czy kolumna roku poprzedniego ma być zerowa. Wpisz jedno z tych danych.",
+            kod="ksiegi.brak_daty_powstania",
+        )
+    if poczatek_spolki < okres.data_od:
+        if not data_z_configu:
+            zrodlo = "Data pochodzi z wpisu KRS, więc zmiana data_rozpoczecia w [dzialalnosc] configu jej nie usuwa."
+        elif data_krs is not None and data_krs < okres.data_od:
+            zrodlo = (
+                "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu, ale wpis KRS z "
+                f"{data_krs.isoformat()} też jest przed okresem, więc zmiana data_rozpoczecia jej nie usunie: "
+                "wpis KRS z tej daty utrzymuje odmowę."
+            )
+        else:
+            zrodlo = (
+                "Data pochodzi z data_rozpoczecia w [dzialalnosc] configu. Jeśli jest błędna, popraw "
+                "data_rozpoczecia w configu i sprawdź sprawozdanie ponownie."
+            )
+        raise KsiegiError(
+            f"Spółka istnieje od {poczatek_spolki.isoformat()}, a w księgach nie ma okresu poprzedniego "
+            f"przed „{okres.nazwa}” ({okres.data_od.isoformat()}). Kolumna roku poprzedniego "
+            "(art. 46 ust. 1 i art. 47 ust. 1 ustawy o rachunkowości) nie może być zerowa, a program "
+            "nie ma danych roku poprzedniego, więc tego sprawozdania nie sporządzi. "
+            "Nie otwieraj okresu wcześniejszego niż polityka rachunkowości, żeby obejść tę odmowę: "
+            "okresu nie da się w programie usunąć, a kolejne sprawozdania mogą wyjść z zerami albo z błędnym bilansem. "
+            "Sprawozdanie za ten rok sporządź poza programem, z roku poprzedniego, według zatwierdzonego "
+            "sprawozdania za rok poprzedni. Dane bieżące są w `ksiegi obroty --okres N --csv`. "
+            + zrodlo,
+            kod="ksiegi.brak_okresu_poprzedniego",
+        )
 
 
 #: Wielkości, po których liczy się status jednostki (art. 3 ust. 1 pkt 1a i 1b

@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import KsiegiError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -32,6 +33,11 @@ _START_2026 = date(2026, 1, 1)
 _KONIEC_2026 = date(2026, 12, 31)
 _START_2027 = date(2027, 1, 1)
 _KONIEC_2027 = date(2027, 12, 31)
+
+
+def cfg_spolki(tmp_path: Path):
+    """Konfiguracja spółki z fixtur: `tmp_path / "spolka"`, tę samą ścieżkę co `_zaloz`."""
+    return core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
 
 
 def _zaloz(tmp_path: Path, konto_emerytalne: str | None):
@@ -171,7 +177,7 @@ def _rzis(sprawozdanie) -> dict[str, object]:
     return {w.pozycja: w for w in sprawozdanie.rzis}
 
 
-def test_rok_poprzedni_i_wiersze_w_tym(spolka) -> None:
+def test_rok_poprzedni_i_wiersze_w_tym(spolka, tmp_path: Path) -> None:
     """Każda kwota roku bieżącego i poprzedniego ma właściwy wiersz.
 
     B.V: 500 zł na 405, z tego 300 zł na 405.EMER (wiersz „w tym").
@@ -179,7 +185,7 @@ def test_rok_poprzedni_i_wiersze_w_tym(spolka) -> None:
     wartością sprzedanych towarów 500 zł. Rok poprzedni B.VI: 150 zł.
     """
     conn, _, okres_2027 = spolka
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2027)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
 
     assert sprawozdanie.okres_poprzedni is not None
     assert sprawozdanie.okres_poprzedni.nazwa == "2026"
@@ -211,7 +217,7 @@ def test_rok_poprzedni_i_wiersze_w_tym(spolka) -> None:
     sprawozdanie.sprawdz()
 
 
-def test_pozycja_zerowa_w_obu_latach_znika_a_w_jednym_zostaje(spolka) -> None:
+def test_pozycja_zerowa_w_obu_latach_znika_a_w_jednym_zostaje(spolka, tmp_path: Path) -> None:
     """Art. 50 ust. 3: znika tylko pozycja zerowa w obu kolumnach.
 
     A.I (przychody netto) ma 0 zł w 2027, ale 1 000 zł w 2026, więc
@@ -219,7 +225,7 @@ def test_pozycja_zerowa_w_obu_latach_znika_a_w_jednym_zostaje(spolka) -> None:
     nie ma.
     """
     conn, _, okres_2027 = spolka
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2027)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     rzis = _rzis(sprawozdanie)
 
     assert "B.II" not in rzis
@@ -229,11 +235,11 @@ def test_pozycja_zerowa_w_obu_latach_znika_a_w_jednym_zostaje(spolka) -> None:
     assert rzis["B.III"].kwota_poprzedni == Decimal("400.00")
 
 
-def test_pierwszy_okres_ksiag_nie_ma_roku_poprzedniego(spolka) -> None:
+def test_pierwszy_okres_ksiag_nie_ma_roku_poprzedniego(spolka, tmp_path: Path) -> None:
     """Pierwszy okres nie ma roku porównawczego: kolumny nie ma (None),
     a zero w jedynym roku znika."""
     conn, okres_2026, _ = spolka
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2026)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
 
     assert sprawozdanie.okres_poprzedni is None
     assert sprawozdanie.kontrole_poprzedniego is None
@@ -251,7 +257,7 @@ def test_konto_405_bez_analityki_emerytalnej_jest_odmowa(tmp_path: Path) -> None
     _ksieguj_2027(conn, kontekst, z_emerytalnym=False)
 
     with pytest.raises(KsiegiError) as blad:
-        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2027)
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert blad.value.kod == "ksiegi.brak_analityki_emerytalnej"
     assert "405" in str(blad.value)
     conn.close()
@@ -286,11 +292,11 @@ def test_konto_emerytalne_musi_byc_analityka_405(tmp_path: Path, zle: str) -> No
     conn.close()
 
 
-def test_csv_ma_kolumne_roku_poprzedniego(spolka) -> None:
+def test_csv_ma_kolumne_roku_poprzedniego(spolka, tmp_path: Path) -> None:
     """Wydruk CSV niesie rok poprzedni obok roku bieżącego, a brak roku
     poprzedniego to pusta komórka, nie zero."""
     conn, _, okres_2027 = spolka
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2027)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     wiersze = list(csv.reader(io.StringIO(
         ksiegi_eksport.sprawozdanie_csv(sprawozdanie).decode("utf-8")
     )))
