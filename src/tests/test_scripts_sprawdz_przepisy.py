@@ -761,6 +761,69 @@ def test_main_zwraca_jeden_gdy_zrodla_niedostepne(monkeypatch: pytest.MonkeyPatc
     assert sprawdz_przepisy.main(["--od", OD]) == 1
 
 
+def test_pelny_bieg_odpytuje_kazde_zrodlo_i_zapisuje_wynik_kazdej_kontroli() -> None:
+    """Pełny bieg czyta każde źródło (ELI, frazy tytułów, trzy kanały ZUS, GUS, KSeF) i zostawia wpis
+    o rejestrze reguł i certyfikacie. Liczba zgłoszeń tego nie pokaże: zera z kontroli też dają zero."""
+    zrodla = zrodla_zlote()
+    raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
+    wymagane = {
+        sprawdz_przepisy.adres_zmian(OD),
+        sprawdz_przepisy.ADRES_RSS_GUS,
+        sprawdz_przepisy.ADRES_RELEASEY_KSEF,
+        *(adres for adres, _nazwa in sprawdz_przepisy.ADRESY_RSS_ZUS),
+        *(sprawdz_przepisy.adres_szukania(fraza.fraza) for fraza in sprawdz_przepisy.FRAZY_TYTULOW),
+    }
+    assert wymagane <= set(zrodla.odebrane)
+    # Na 15.06.2026 w rejestrze nie ma braków, więc kontrola zapisuje zero zgłoszeń.
+    assert "rejestr reguł na 2026-06-15: braki zgłoszone 0" in raport.sprawdzone
+    assert any(wpis.startswith("certyfikat MF mf-prod.pem:") for wpis in raport.sprawdzone)
+
+
+def test_pelny_bieg_zglasza_braki_rejestru_z_data_grudnia(rejestr_z_brakami: None) -> None:
+    """Pełny bieg 15.12.2027 (przez `sprawdz()`, nie przez `sprawdz_brak_wartosci` osobno): trzy braki na 1.01.2028."""
+    raport = sprawdz_przepisy.sprawdz(zrodla_zlote(), od=OD, dzisiaj=date(2027, 12, 15))
+    braki = sorted(z.tytul for z in raport.zmiany if z.zrodlo == "Rejestr reguł programu")
+    assert braki == sorted(
+        [
+            "Przepisy: brak fp_stawka na 2028-01-01",
+            "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01",
+            "Przepisy: brak ryczalt_zdrowotna_przecietne_iv_kw na 2028-01-01",
+        ]
+    )
+    assert "rejestr reguł na 2027-12-15: braki zgłoszone 3" in raport.sprawdzone
+
+
+def test_main_z_zglos_tworzy_zgloszenia_z_etykieta_przepisy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Krok `czujka-przepisy.yml` woła `main --zglos`: każda zmiana trafia do `gh issue create --label przepisy`.
+    Bez `--zglos` `main` nie woła `gh`. Atrapa dostaje tylko wywołania `gh`; `openssl` z sprawdzania certyfikatu
+    idzie do prawdziwego programu."""
+    zrodla = zrodla_zlote()
+    sprawdz_oryginalny = sprawdz_przepisy.sprawdz
+    monkeypatch.setattr(
+        sprawdz_przepisy,
+        "sprawdz",
+        lambda _pobierz, od=None: sprawdz_oryginalny(zrodla, od=od, dzisiaj=DZIEN_BIEGU),
+    )
+    gh = FikcyjnyGh(otwarte=[])
+    uruchom_oryginalny = subprocess.run
+
+    def rozdziel(polecenie, *args, **kwargs):
+        if polecenie[0] == "gh":
+            return gh(*polecenie[1:])
+        return uruchom_oryginalny(polecenie, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", rozdziel)
+    assert sprawdz_przepisy.main(["--od", OD]) == 0
+    assert gh.wywolania == []
+    assert sprawdz_przepisy.main(["--od", OD, "--zglos"]) == 0
+    tworzenie = [w for w in gh.wywolania if w[:2] == ("issue", "create")]
+    oczekiwane = sorted(z.tytul for z in sprawdz_oryginalny(zrodla, od=OD, dzisiaj=DZIEN_BIEGU).zmiany)
+    assert len(oczekiwane) == 8
+    assert len(tworzenie) == 8
+    assert all(w[w.index("--label") + 1] == "przepisy" for w in tworzenie)
+    assert sorted(w[w.index("--title") + 1] for w in tworzenie) == oczekiwane
+
+
 # --- Frazy: próbki z 15.12.2026 są znane, pozycja spoza listy daje jedno zgłoszenie ---
 
 
@@ -903,6 +966,18 @@ def test_brak_wartosci_nie_zglasza_w_oknach_z_pokryciem(rejestr_z_brakami: None)
     """15.10.R i 15.05.R: odsetki są na początek następnego półrocza, więc brak zgłoszeń."""
     assert _tytuly_braku(date(2027, 10, 15)) == []
     assert _tytuly_braku(date(2027, 5, 15)) == []
+
+
+def test_odsetki_z_oknem_do_30_06_zglaszane_z_maja_a_nie_z_kwietnia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stopa odsetek tylko do 30.06.2027: od 1.05 czujka pyta o 1.07, więc 15.05 zgłasza brak na 1.07,
+    a 30.04 jeszcze nie. Bez bloku `cel` w `sprawdz_brak_wartosci` 15.05 da pustą listę i test jest czerwony."""
+    regula = sprawdz_przepisy.rr.Regula(
+        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 1, 1), date(2027, 6, 30), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2013/403", "art. 11c"),),
+    )
+    monkeypatch.setattr(sprawdz_przepisy.rr, "REGULY", (regula,))
+    assert _tytuly_braku(date(2027, 4, 30)) == []
+    assert _tytuly_braku(date(2027, 5, 15)) == ["Przepisy: brak odsetki_handlowe_stopa na 2027-07-01"]
 
 
 def test_brak_przecietnego_wynagrodzenia_na_nowy_rok_jak_inne_klucze(rejestr_z_brakami: None) -> None:
@@ -1342,6 +1417,8 @@ def test_akt_bez_wpisu_w_pamieci_to_ostrzezenie() -> None:
 def test_zapisz_odnosniki_aktow_zapisuje_daty_i_odnosniki_z_metadanych(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Zapis bierze odnośniki zmieniające, t.j. i wykonawcze; `Akty zmienione` aktu bazowego to nie jego odnośniki."""
     plik = tmp_path / "przepisy_odnosniki.json"
+    # Fixture `pamiec_odnosnikow` zapisuje pamięć pod tą samą ścieżką; ten test zaczyna od braku pliku.
+    plik.unlink()
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(
@@ -1360,11 +1437,144 @@ def test_zapisz_odnosniki_aktow_zapisuje_daty_i_odnosniki_z_metadanych(tmp_path:
         ),
     )
     raport = _czujka.Raport()
-    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport,
+        zrodla,
+        przyjete=frozenset({"DU/2026/1800", "DU/2026/1695", "DU/2026/592"}),
+        akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")},
+    )
     assert sprawdz_przepisy.wczytaj_odnosniki(plik)[ELI_PIT] == sprawdz_przepisy.StanAktu(
         "1991-07-26", "1992-01-01", frozenset({"DU/2026/1800", "DU/2026/1695", "DU/2026/592"})
     )
     assert raport.ostrzezenia == []
+
+
+def _metadane_pit_z_odnosnikami(zmieniajace: list[str]) -> str:
+    return json.dumps(
+        {
+            "announcementDate": "1991-07-26",
+            "entryIntoForce": "1992-01-01",
+            "references": {"Akty zmieniające": [{"id": eli} for eli in zmieniajace]},
+        }
+    )
+
+
+def test_zapisz_odnosniki_bez_podanego_nowego_odmawia_i_nie_rusza_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Odnośnik DU/2026/1900, który wyszedł po ostatnim zgłoszeniu, nie trafia do pamięci bez podania w poleceniu.
+
+    Dotąd `--zapisz-odnosniki` zapisywał wszystkie bieżące odnośniki, więc taki odnośnik wyciszył zgłoszenie na zawsze.
+    """
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    sprawdz_przepisy.zapisz_odnosniki(
+        {ELI_PIT: sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))}, plik
+    )
+    przed = plik.read_text(encoding="utf-8")
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800", "DU/2026/1900"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+
+    assert plik.read_text(encoding="utf-8") == przed
+    assert any("DU/2026/1900" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert raport.sprawdzone == []
+
+
+def test_zapisz_odnosniki_z_podanym_nowym_zapisuje_go_do_pamieci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Po obejrzeniu zgłoszenia DU/2026/1900 podany w poleceniu trafia do pamięci; DU/2026/1800 zostaje."""
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    sprawdz_przepisy.zapisz_odnosniki(
+        {ELI_PIT: sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))}, plik
+    )
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800", "DU/2026/1900"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport, zrodla, przyjete=frozenset({"DU/2026/1900"}), akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")}
+    )
+
+    assert sprawdz_przepisy.wczytaj_odnosniki(plik)[ELI_PIT].odnosniki == frozenset({"DU/2026/1800", "DU/2026/1900"})
+    assert raport.ostrzezenia == []
+
+
+def test_zapisz_odnosniki_z_literowka_w_poleceniu_nic_nie_zapisuje(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Podany odnośnik, którego nie ma w metadanych, to błąd polecenia: plik nie powstaje."""
+    plik = tmp_path / "przepisy_odnosniki.json"
+    # Fixture `pamiec_odnosnikow` zapisuje pamięć pod tą samą ścieżką; asercja „plik nie powstaje” wymaga braku pliku.
+    plik.unlink()
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport, zrodla, przyjete=frozenset({"DU/2026/9999"}), akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")}
+    )
+
+    assert not plik.exists()
+    assert any("DU/2026/9999" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+
+
+def test_zapisz_odnosniki_aktow_inicjuje_akt_spoza_pliku_bez_podawania(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plik ma pierwszy akt, lista dwa. Drugi dostaje wpis z całym bieżącym stanem odnośników, bez podawania w poleceniu.
+
+    Dotąd jego odnośniki liczyły się jako nieprzyjęte, więc polecenie odmawiało zapisu, a czujka zalecała polecenie,
+    które się nie udawało. Pierwszy akt zostaje bez zmian.
+    """
+    eli_vat = "DU/2004/535"
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    sprawdz_przepisy.zapisz_odnosniki(
+        {ELI_PIT: sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))}, plik
+    )
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(eli_vat),
+        json.dumps(
+            {
+                "announcementDate": "2004-02-11",
+                "entryIntoForce": "2004-05-01",
+                "references": {
+                    "Akty zmieniające": [{"id": "DU/2026/1901"}],
+                    "Akty wykonawcze": [{"id": "DU/2026/1902"}],
+                },
+            }
+        ),
+    )
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport,
+        zrodla,
+        akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test"), eli_vat: sprawdz_przepisy.AktBazowy("test")},
+    )
+
+    stan = sprawdz_przepisy.wczytaj_odnosniki(plik)
+    assert stan[ELI_PIT] == sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))
+    assert stan[eli_vat] == sprawdz_przepisy.StanAktu(
+        "2004-02-11", "2004-05-01", frozenset({"DU/2026/1901", "DU/2026/1902"})
+    )
+    assert raport.ostrzezenia == []
+    assert f"{eli_vat}: zainicjowano wpis aktu w przepisy_odnosniki.json, odnośników: 2" in raport.sprawdzone
+
+
+def test_zapisz_odnosniki_aktow_bez_pliku_nadal_odmawia(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Brakujący plik to brak pamięci, nie poprawnie wczytany stan: nowe odnośniki bez podania nadal odmawiają."""
+    plik = tmp_path / "brak.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+
+    assert not plik.exists()
+    assert any("DU/2026/1800" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert raport.sprawdzone == []
 
 
 def test_plik_odnosnikow_w_repo_ma_stan_kazdego_aktu_bazowego() -> None:

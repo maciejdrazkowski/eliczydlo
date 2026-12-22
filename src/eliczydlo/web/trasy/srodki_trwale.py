@@ -18,7 +18,6 @@ token operacji. Przyjęcie i metadane JPK_ST: sam token.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -48,7 +47,7 @@ from eliczydlo.web.ekrany import (
     sprawdz_potwierdzenie,
     strona_ekranu,
 )
-from eliczydlo.web.formaty import kwota
+from eliczydlo.web.formaty import kwota, kwota_lub_tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
@@ -184,7 +183,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "id": str(cel.id),
             "nazwa": cel.nazwa,
             # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
-            "odpis_miesieczny": kwota(plan[0].kwota if plan else Decimal("0")),
+            "odpis_miesieczny": kwota_lub_tekst(plan[0].kwota if plan else None, "brak raty w planie"),
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
@@ -259,6 +258,7 @@ def przyjmij(
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
     rodzaj_stawki: str = Form(""),
     potwierdzam_niemieszkalny: str = Form(""),
+    potwierdzam_placowke: str = Form(""),
     rodzaj_skladnika: str = Form(""),
     rodzaj_wnip: str = Form(""),
 ) -> Response:
@@ -366,6 +366,7 @@ def przyjmij(
                 uzywany=bool(uzywany),
                 uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
                 potwierdzam_niemieszkalny=bool(potwierdzam_niemieszkalny),
+                potwierdzam_placowke=bool(potwierdzam_placowke),
                 rodzaj_skladnika=rodzaj_skladnika_wybor,
                 rodzaj_wnip=rodzaj_wnip_wybor,
             )
@@ -592,6 +593,7 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: str = Form(""),
     dokument_przyjecia: str = Form(""),
     wydatki_nabycia: str = Form(""),
+    potwierdzam_placowke: str = Form(""),
 ) -> Response:
     srodek = _id(id)
     if srodek is None:
@@ -605,7 +607,8 @@ def uzupelnij_dane_jpk_st(
     data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
     dokument = dokument_przyjecia.strip() or None
     wydatki = _kwota(wydatki_nabycia, "Wydatki na nabycie") if wydatki_nabycia.strip() else None
-    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None:
+    placowka = bool(potwierdzam_placowke)
+    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None and not placowka:
         raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
     with otworz(request, EKRAN) as kon:
 
@@ -621,6 +624,7 @@ def uzupelnij_dane_jpk_st(
                 sposob_nabycia=sposob_nabycia,
                 dokument_przyjecia=dokument,
                 wydatki_nabycia=wydatki,
+                potwierdzam_placowke=placowka,
             )
             return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
 

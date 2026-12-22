@@ -7,6 +7,8 @@ jest podstawiony na datę przed końcem roku, żeby test nie zależał od dnia u
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 
 from eliczydlo.klienci import polecenia
@@ -15,7 +17,7 @@ from tests.conftest import kontekst_testowy
 from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 TOKEN_WPISU_KWIECIEN = "token-wpisu-kwiecien-0123456789"
@@ -75,6 +77,30 @@ def test_usun_pit8ar_kasuje_reczny_wpis_w_bazie(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
 
 
+@pokrywa_mutacje("wpisz_przychod_pit8ar")
+def test_wpis_pit8ar_po_zapisie_odswieza_widok_zeby_formularz_dostal_nowy_token(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Bez tego token z udanego wpisu zostaje w formularzu, a kolejny wpis z innymi danymi
+    dostaje ich wynik („powtórka”), zamiast zapisu."""
+    odp = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@pokrywa_mutacje("wpisz_przychod_pit8ar")
+def test_wpis_pit8ar_odmowa_zwalnia_token_do_poprawki(klient, konto, csrf_sesji, ustawienia):
+    """Miesiąc 13 to odmowa przed zapisem (1-12), więc ten sam token wraca do poprawionego wpisu:
+    miesiąc 3, kwota 126,32 zł, jeden wiersz w bazie."""
+    zla = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="13", kwota="126,32")
+    assert "komunikat-blad" in zla.text, zla.text
+
+    poprawka = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+
+    assert "Wpisano przychód PIT-8AR za 2025 r.: wiersz 17, miesiąc 3." in tekst_widoczny(poprawka.text), poprawka.text
+    assert wiersze(ustawienia, "SELECT wiersz, miesiac, kwota FROM pit8ar_przychod") == [(17, 3, "126.32")]
+
+
 def _zatwierdzona_lista_zlecenia(ustawienia, conn) -> None:
     """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście z ryczałtem: źródło wiersza 6."""
     cfg = ustawienia.cfg
@@ -113,13 +139,16 @@ def test_wpis_pit8ar_wiersz_6_przy_liscie_z_ryczaltem_to_odmowa(
 def test_zapis_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
     klient, konto, csrf_sesji, ustawienia, monkeypatch
 ):
+    # Przychód za 2026 jest, więc odmowę daje koniec roku, a nie brak wpisów.
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2026", wiersz="17", miesiac="3", kwota="126,32")
     monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2025")
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2026")
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "się nie skończył" in tekst_widoczny(odp.text)
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))
-    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
     assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 0
 
 
@@ -127,13 +156,34 @@ def test_zapis_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
 def test_pobranie_pit8ar_przed_koncem_roku_to_odmowa_bez_pliku(
     klient, konto, csrf_sesji, ustawienia, monkeypatch
 ):
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2026", wiersz="17", miesiac="3", kwota="126,32")
     monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
 
-    odp = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    odp = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2026")
 
     assert "komunikat-blad" in odp.text, odp.text
+    assert "się nie skończył" in tekst_widoczny(odp.text)
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))
-    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
+def test_zapis_pit8ar_po_koncu_roku_zostawia_plik_i_wpis_dziennika(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(odp.text)
+    pliki = list(ustawienia.cfg.sciezka("biezace").glob("2025/pit8ar/*-PIT-8AR_2025.xml"))
+    assert len(pliki) == 1
+    xml = pliki[0].read_bytes()
+    wpisy = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'pit8ar_zapisany'")
+    assert [json.loads(w[0])["sha256"] for w in wpisy] == [hashlib.sha256(xml).hexdigest()]
 
 
 @pokrywa_mutacje("zapisz_pit8ar")
@@ -159,3 +209,17 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
     assert drugi.content != pierwszy.content
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(2,)]
     assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 2
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
+def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_i_nowy_token(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    # Wydruk i SHA-256 są tylko w tej odpowiedzi, więc widok się nie przeładowuje.
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-pit8ar-zapisz") != TOKEN + "z"

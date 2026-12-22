@@ -1333,3 +1333,10 @@ def test_czynny_od_lat_nad_limitem_nie_daje_utraty_w_roku(conn, tmp_path: Path):
 
     assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026) is None
     assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 3, 10)) is None
+
+
+def test_pusty_status_w_configu_bez_profilu_to_nieustalony_nie_zgadniety(conn, tmp_path: Path):
+    # Start firmy zostawia `[dzialalnosc] status_vat = ""` (uslugi/inicjacja.py), a profilu jeszcze nie ma.
+    # Status na dzień nie jest ani czynny, ani zwolniony, ani niezarejestrowany: program go nie zgaduje.
+    cfg = _cfg(tmp_path, status_vat="")
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 5)) == "nieustalony"

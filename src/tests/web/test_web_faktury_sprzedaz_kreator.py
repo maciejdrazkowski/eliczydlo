@@ -158,6 +158,7 @@ def test_podsumowanie_pokazuje_sumy_z_modelu_faktury_i_nie_zostawia_sladu(
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "zw", False)]
         ),
         date(2026, 8, 25),
+        nabywca_podatnik=True,
     )
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
 
@@ -182,6 +183,7 @@ def test_przelaczniki_wierszy_skladaja_sie_w_listy_przez_poz_id(klient, csrf_ses
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "23", True)]
         ),
         date(2026, 8, 25),
+        nabywca_podatnik=True,
     )
     dane = _formularz(csrf_sesji)
     for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
@@ -699,9 +701,44 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
+@DWA_TORY
+def test_podsumowanie_faktury_walutowej_pokazuje_walute_kurs_i_daty(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Faktura WDT w EUR: 2 × 500,00 EUR netto, VAT 0,00 EUR, brutto 1 000,00 EUR (liczone ręcznie). Przed
+    poprawką kwoty dostały napis zł, a ekran nie pokazywał waluty, kursu VAT ani dat."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(
+            csrf_sesji,
+            waluta="EUR",
+            tryb_vat="vat",
+            poz_stawka_vat=["0 WDT", "zw"],
+            nabywca_kod_kraju="DE",
+            nabywca_rodzaj_id="vat_ue",
+            nabywca_nip="123456789",
+            kurs_vat="4,2500",
+            tabela_vat="172/A/NBP/2026",
+            data_publikacji_vat="2026-09-30",
+            kurs_pit="4,2600",
+            tabela_pit="172/A/NBP/2026",
+            data_publikacji_pit="2026-09-30",
+        ),
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Waluta faktury" in tekst and "EUR" in tekst
+    assert "4,2500, tabela 172/A/NBP/2026, publikacja 2026-09-30" in tekst
+    assert "1\u202f000,00 EUR" in tekst
+    assert "1\u202f000,00 zł" not in tekst
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
 @JDG
-def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Podatnik dostaje fakturę do paragonu tylko z NIP na paragonie (art. 106b ust. 5 ustawy o VAT)."""
+def test_fp_dla_nabywcy_z_zagranicznym_identyfikatorem_przechodzi_do_podsumowania(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    """Art. 106b ust. 5 ustawy o VAT: paragon niesie numer nabywcy (tu identyfikator spoza UE, `nr_id`), więc faktura
+    do paragonu przechodzi do podsumowania. Przed poprawką podsumowanie odmawiało z 400 przed zadaniem."""
     dane = _formularz(
         csrf_sesji, nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US",
         faktura_do_paragonu="tak",
@@ -709,7 +746,22 @@ def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, 
 
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
 
-    assert odp.status_code == 400 and "art. 106b ust. 5" in odp.text
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@JDG
+def test_fp_z_wdt_dla_nabywcy_z_vat_ue_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Raport kasy nie niesie 0 WDT: FP z tą stawką odmawia podsumowanie (400), a kolejka pozostaje pusta."""
+    dane = _formularz(
+        csrf_sesji, tryb_vat="vat", poz_stawka_vat=["0 WDT", "zw"], nabywca_kod_kraju="DE",
+        nabywca_rodzaj_id="vat_ue", vat_ue_posrednik="nie", nabywca_nip="123456789",
+        faktura_do_paragonu="tak",
+    )
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 400 and "raport kasy nie niesie takiej sprzedaży" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
@@ -886,6 +938,26 @@ def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_ses
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry == {"waluta": "EUR", "na_dzien": "2026-11-05"}
+
+
+@DWA_TORY
+def test_kurs_vat_i_kurs_pit_z_jednego_ekranu_nie_koliduja(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C228#7: kurs KPiR pobrany po kursie VAT (inne rodzaj i parametry) z tym samym tokenem dawał
+    `kolejka.konflikt_tokenu` 409. Kreator wydaje token w polu `token_kurs_nbp`, a po każdej odpowiedzi `ui.js`
+    wstawia tam nowy (tu drugi `POST` dostaje inny token, jak po tej podmianie), więc powstają dwa zlecenia."""
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    token = re.search(r'name="token_kurs_nbp" value="([^"]+)"', html).group(1)  # type: ignore[union-attr]
+
+    wspolne = {"csrf": csrf_sesji, "waluta": "EUR", "data_wystawienia": "2026-11-05", "data_sprzedazy": "2026-10-30",
+               "usluga_budowlana": "nie", "poz_id": ["a"], "stawka_a": "zw"}
+    odp_vat = klient.post("/faktury-sprzedaz/kurs-nbp", data={**wspolne, "token_kurs_nbp": token, "rodzaj": "vat"})
+    odp_pit = klient.post(
+        "/faktury-sprzedaz/kurs-nbp", data={**wspolne, "token_kurs_nbp": "token-po-podmianie-0123456789", "rodzaj": "pit"}
+    )
+
+    assert odp_vat.status_code == 200, odp_vat.text
+    assert odp_pit.status_code == 200, odp_pit.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 2
 
 
 @DWA_TORY

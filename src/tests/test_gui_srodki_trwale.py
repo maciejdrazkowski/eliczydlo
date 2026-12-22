@@ -892,6 +892,52 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert srodek["sposob_nabycia"] == "D"
     assert srodek["data_nabycia"] == "2026-07-01"
 
+
+def test_uzupelnij_potwierdzenie_placowki_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Wiersz KST 110 bez potwierdzenia (sprzed migracji 0351): sam znacznik w formularzu zapisuje potwierdzenie
+    # tym samym poleceniem co CLI i strona, a potem odpis z ekranu przestaje odmawiać.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Placówka",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    watek.conn.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek_id,))
+    watek.conn.commit()
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+
+    def _exec_z_potwierdzeniem(self):
+        self._placowka.setChecked(True)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.UzupelnijDaneJpkStDialog, "exec", _exec_z_potwierdzeniem)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_JPK_ST, ekran_modul._POL_LISTA, timeout=5000
+    ):
+        ekran._przycisk_jpk_st.click()
+
+    def _odczyt(c):
+        return c.execute(
+            "SELECT potwierdzenie_placowki FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+
+    assert _z_dysku(sciezka_bazy, _odczyt)[0] == 1
+
+
 def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -1073,3 +1119,85 @@ def test_model_pokazuje_kolumne_zbycia_z_data_i_przyczyna(qtbot):
     assert model.headerData(9, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole) == "Zbycie"
     assert model.data(model.index(0, 9), Qt.ItemDataRole.DisplayRole) == "2026-10-31 (S)"
     assert model.data(model.index(1, 9), Qt.ItemDataRole.DisplayRole) == ""
+
+
+def _zakup_w_skrzynce_srodka(conn, cfg) -> int:
+    # Faktura zakupu netto 12 000,00 zł i VAT 2 760,00 zł, zaksięgowana z flagą środka i prawem „brak”. Powyżej progu
+    # koszt w KPiR jest zerowy, więc zakup czeka w skrzynce przyjęcia. Wartość minimalna środka to
+    # 12 000,00 + 2 760,00 = 14 760,00 zł (cały VAT nieodliczony, brak prawa).
+    from tests.conftest import kontekst_testowy
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            status_walidacji_xsd
+        ) VALUES (1, 'KSEF-ZAKUP-SRODEK', 'FV/ZAKUP/SRODEK', '1112223344', 'Dostawca Testowy', '1122003017',
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '12000.00', '2760.00', '14760.00', 'PLN', 'zakup.xml', 'ok')
+        """
+    )
+    conn.commit()
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, 1, kontekst=kontekst_testowy("zakup na skrzynkę środka"), miesiac="2026-08",
+        odliczenie="brak", srodek_trwaly=True,
+    )
+    return 1
+
+
+def test_przyjecie_z_okna_wiaze_zakup_z_listy(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Zakup wybrany z listy w oknie trafia do przyjęcia jako `faktura_zakupu_id`, a po przyjęciu nie wisi już w skrzynce.
+    # Liczby ręcznie: wartość 14 760,00 zł (netto 12 000,00 + VAT 2 760,00), stawka 20 %.
+    import sqlite3
+
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    conn_setup = db.polacz(sciezka_bazy)
+    try:
+        faktura = _zakup_w_skrzynce_srodka(conn_setup, cfg)
+    finally:
+        conn_setup.close()
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    def _exec_z_faktura(self):
+        self._pole_nazwa.setText("Serwer")
+        self._pole_kst.setText("491")
+        self._data_przyjecia.setDate(QDate(2026, 8, 10))
+        self._pole_wartosc.setText("14 760,00")
+        self._pole_stawka.setText("20")
+        self._faktura.setCurrentIndex(self._faktura.findData(faktura))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.PrzyjmijSrodekDialog, "exec", _exec_z_faktura)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+    ekran._przycisk_przyjmij.click()
+    qtbot.waitUntil(
+        lambda: any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.wyniki)
+        or any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.bledy),
+        timeout=5000,
+    )
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
+    qtbot.waitUntil(lambda: any(i == _POL_PRZYJMIJ for i, _ in pomost_zadan.wyniki), timeout=5000)
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT faktura_zakupu_id, wartosc_poczatkowa, stawka_amortyzacji_roczna FROM srodek_trwaly"
+        ).fetchone()
+
+    srodek = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek is not None
+    assert srodek["faktura_zakupu_id"] == faktura
+    assert Decimal(srodek["wartosc_poczatkowa"]) == Decimal("14760.00")
+    assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.20")
+    assert _z_dysku(sciezka_bazy, uslugi_kpir.zakupy_bez_przyjetego_srodka) == ()

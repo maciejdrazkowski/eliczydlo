@@ -216,6 +216,9 @@ def faktury_zakup(request: Request) -> Response:
         otwarte_call_off = polecenia.otwarte_call_off(
             kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: otwarte wysyłki call-off")
         )
+        zdarzenia_call_off = polecenia.zdarzenia_call_off(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: zdarzenia wysyłek call-off")
+        )
     return strona_ekranu(
         request,
         kon,
@@ -224,6 +227,7 @@ def faktury_zakup(request: Request) -> Response:
             "rok": str(rok),
             "punkty_wylaczen": OPISY_PUNKTOW_WYLACZEN,
             "otwarte_call_off": [_widok_otwartej_wysylki(w) for w in otwarte_call_off],
+            "zdarzenia_call_off": zdarzenia_call_off,
             "lata": lata_do_wyboru(kon.rok_biezacy, rok),
             "kolumny": KOLUMNY,
             "wiersze": widok,
@@ -919,7 +923,7 @@ def przejecie_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.przejecie_call_off(
+            zdarzenie = polecenia.przejecie_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off przejecie"),
@@ -927,7 +931,9 @@ def przejecie_call_off(
                 data=data.strip(),
                 wartosc=wartosc.strip(),
             )
-            return {"wynik": f"Zapisano przejęcie wysyłki call-off id={numer}."}
+            return {
+                "wynik": f"Zapisano przejęcie wysyłki call-off id={numer}, numer zdarzenia {zdarzenie} (do anulowania)."
+            }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
@@ -947,7 +953,7 @@ def powrot_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.powrot_call_off(
+            zdarzenie = polecenia.powrot_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off powrot"),
@@ -955,7 +961,10 @@ def powrot_call_off(
                 data=data.strip(),
                 wartosc=wartosc.strip(),
             )
-            return {"wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT."}
+            return {
+                "wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT, numer zdarzenia {zdarzenie} "
+                "(do anulowania)."
+            }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_powrot", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (powrót)", wynik, stan)
@@ -969,6 +978,7 @@ def ustanie_call_off(
     data: str = Form(""),
     powod: str = Form(""),
     wartosc: str = Form(""),
+    nr_vat_wlasny: str = Form(""),
 ) -> Response:
     """Warunki call-off przestały być spełnione przed terminem dla całego albo części towaru (art. 13k):
     ta sama funkcja co `rejestr-vat call-off ustanie`."""
@@ -984,6 +994,7 @@ def ustanie_call_off(
                 data=data.strip(),
                 powod=powod.strip(),
                 wartosc=wartosc.strip(),
+                nr_vat_wlasny=nr_vat_wlasny.strip(),
             )
             return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
@@ -997,6 +1008,7 @@ def rozlicz_call_off(
     token_operacji: str = Form(""),
     call_off_id: str = Form(""),
     na_dzien: str = Form(""),
+    nr_vat_wlasny: str = Form(""),
 ) -> Response:
     """Rozliczenie wysyłki po terminie: WDT z art. 13 ust. 3 (art. 13l). Ta sama funkcja co
     `rejestr-vat call-off rozlicz`."""
@@ -1010,6 +1022,7 @@ def rozlicz_call_off(
                 kontekst=kon.kontekst("strona: call-off rozlicz"),
                 call_off_id=numer,
                 na_dzien=na_dzien.strip(),
+                nr_vat_wlasny=nr_vat_wlasny.strip(),
             )
             return {"wynik": f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 

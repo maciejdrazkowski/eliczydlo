@@ -75,10 +75,10 @@ def _wstaw_fakture_zakupu(plik: Path, *, waluta: str = "PLN") -> int:
                 nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
                 nabywca_nip, data_wystawienia, data_przyjecia_ksef,
                 data_nadania_numeru, data_trwalego_zapisu, netto, vat,
-                brutto, waluta, sciezka_xml, hash_sha256_ksef
+                brutto, waluta, sciezka_xml, hash_sha256_ksef, status_walidacji_xsd
             ) VALUES ('KSEF-1', 'FZ 7/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
                       ?, ?, '1000.00', '230.00', '1230.00', ?,
-                      'zakup.xml', 'hash-zakup')
+                      'zakup.xml', 'hash-zakup', 'ok')
             """,
             (
                 _NIP_ODBIORCY,
@@ -549,10 +549,10 @@ def _wstaw_zakup_eur(plik: Path) -> int:
                 nabywca_nip, data_wystawienia, data_przyjecia_ksef,
                 data_nadania_numeru, data_trwalego_zapisu, netto, vat,
                 brutto, waluta, sciezka_xml, hash_sha256_ksef,
-                kurs_nbp, tabela_nbp
+                kurs_nbp, tabela_nbp, status_walidacji_xsd
             ) VALUES ('KSEF-EUR', 'FZ EUR/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
                       ?, ?, '1000.00', '230.00', '1230.00', 'EUR',
-                      'zakup-eur.xml', 'hash-eur', '4,3100', '173/A/NBP/2027')
+                      'zakup-eur.xml', 'hash-eur', '4,3100', '173/A/NBP/2027', 'ok')
             """,
             (
                 _NIP_ODBIORCY,

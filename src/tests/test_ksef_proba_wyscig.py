@@ -26,7 +26,7 @@ from __future__ import annotations
 import shutil
 import sqlite3
 import threading
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -35,6 +35,7 @@ import pytest
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import fa3 as faktury_fa3
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kontrahenci import bialalista
@@ -47,6 +48,15 @@ from tests.conftest import wstaw_rachunek_wlasny_domyslny
 #: Limit czekania na barierę. Gdyby ułożenie wątków było inne, niż ten
 #: test zakłada, ma paść po sekundach, a nie wisieć do końca przebiegu.
 _LIMIT_BARIERY_S = 30.0
+
+
+class _ZamrozonyCzas(datetime):
+    """`DataWytworzeniaFa` idzie z zegara. Stoi on w miejscu, żeby oba wątki zbudowały bajt w bajt ten sam XML;
+    inaczej drugi wątek odmówiłby z `faktury.szkic_zajety` przez zmianę treści, a nie przez wyścig prób."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)
 
 class _ProcesZabityWTrakcieZadania(RuntimeError):
     """Stand-in za timeout / zerwane połączenie / zabity proces: wyjątek
@@ -182,8 +192,10 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
     Obaj podejmują TEN SAM niedokończony szkic (numer rezerwuje pierwszy,
     drugi go wznawia — normalne, zamierzone zachowanie `numeracja`), obaj
     przechodzą `odmow_gdy_otwarta`, bo w tej chwili żadnej próby jeszcze
-    nie ma. Bariera trzyma ich w oknie między sprawdzeniem a zapisem
-    zamiaru — czyli tam, gdzie w prawdziwym przebiegu buduje się XML."""
+    nie ma. Pierwsza bariera stoi w budowie XML (`zbuduj_dane`), druga w
+    uwierzytelnieniu, czyli między sprawdzeniem a zapisem zamiaru
+    (`otworz_probe`). Obaj przechodzą sprawdzenie, a odmowę wydaje indeks
+    z migracji 0025 jako `ksef.nierozstrzygnieta_wysylka` — nie `szkic_zajety`."""
     bariera = threading.Barrier(2)
 
     def _zbuduj_z_bariera(numer: str) -> DaneFaktury:
@@ -196,7 +208,14 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
         # zostaje otwarta, tak jak przy zabitym procesie.
         raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
 
-    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *_a, **_k: object())
+    bariera_zapisu = threading.Barrier(2)
+
+    def _uwierzytelnij_z_bariera_zapisu(*_a: object, **_k: object) -> object:
+        bariera_zapisu.wait(timeout=_LIMIT_BARIERY_S)
+        return object()
+
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", _uwierzytelnij_z_bariera_zapisu)
+    monkeypatch.setattr(faktury_fa3, "datetime", _ZamrozonyCzas)
     monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _wysylka_pada)
 
     def _wystaw(_indeks: int) -> None:
@@ -236,7 +255,7 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
     padly = [a for a in awarie if isinstance(a, _ProcesZabityWTrakcieZadania)]
     odmowy = [a for a in awarie if isinstance(a, BladProgramuError)]
     assert (len(padly), len(odmowy)) == (1, 1), awarie
-    assert odmowy[0].kod in ("ksef.nierozstrzygnieta_wysylka", "faktury.szkic_zajety")
+    assert odmowy[0].kod == "ksef.nierozstrzygnieta_wysylka"
 
 # --------------------------------------------------------------------------
 # Migracja 0025 na bazie, w której już coś jest

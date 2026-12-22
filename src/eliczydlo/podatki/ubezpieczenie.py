@@ -388,16 +388,16 @@ def okres_o_id(conn: sqlite3.Connection, okres_id: int) -> OkresUbezpieczenia:
 def zamknij_okres(
     conn: sqlite3.Connection, *, okres_id: int, obowiazuje_do: date, potwierdzam_korekte_dra: bool = False
 ) -> tuple[OkresUbezpieczenia, OkresUbezpieczenia]:
-    """Zamyka okres, który trwa (art. 36a ust. 2 u.s.u.s.: ustanie obowiązku od dnia zawieszenia
-    albo wykreślenia). Zwraca (przed, po). Nakładanie na następny okres pilnuje baza.
+    """Ustawia ostatni dzień okresu (art. 36a ust. 2 u.s.u.s.: ustanie obowiązku od dnia zawieszenia albo
+    wykreślenia). Okres, który trwa, się zamyka. Okres z już ustawionym końcem dostaje poprawioną datę, bo
+    błędnej daty nie można zostawić. Zwraca (przed, po). Nakładanie na następny okres pilnuje baza.
 
-    Miesiąc rozliczony w całości poza okresem odmawia (`miesiace_do_korekty_zamkniecia`). Miesiąc
-    rozliczony, który wypada częściowo, zmienia się tylko z `potwierdzam_korekte_dra`."""
+    Miesiąc rozliczony (wpłata albo złożona DRA), który wypada po nowym końcu albo na zmienionym zakresie, zmienia się
+    tylko z `potwierdzam_korekte_dra`: to korekta DRA za ten miesiąc (`miesiace_do_korekty_zamkniecia`)."""
     przed = okres_o_id(conn, okres_id)
-    if przed.obowiazuje_do is not None:
+    if przed.obowiazuje_do == obowiazuje_do:
         raise NieprawidloweDaneError(
-            f"Okres ubezpieczenia nr {okres_id} ma już datę końca "
-            f"{przed.obowiazuje_do.isoformat()}. Tę datę poprawia się, a nie zamyka.",
+            f"Okres ubezpieczenia nr {okres_id} ma już datę końca {obowiazuje_do.isoformat()}, więc nie ma czego zmieniać.",
             kod="podatki.okres_ubezpieczenia",
         )
     if obowiazuje_do < przed.obowiazuje_od:
@@ -407,7 +407,7 @@ def zamknij_okres(
         )
     do_korekty = miesiace_do_korekty_zamkniecia(conn, okres_id=okres_id, obowiazuje_do=obowiazuje_do)
     if do_korekty and not potwierdzam_korekte_dra:
-        raise _odmowa_bez_potwierdzenia_korekty(do_korekty, f"Zamknięcie na {obowiazuje_do.isoformat()} zmienia")
+        raise _odmowa_bez_potwierdzenia_korekty(do_korekty, f"Ustawienie końca na {obowiazuje_do.isoformat()} zmienia")
     with transakcja(conn):
         try:
             conn.execute(
@@ -483,28 +483,32 @@ def _odmowa_bez_potwierdzenia_korekty(miesiace: tuple[str, ...], zmiana: str) ->
 def miesiace_do_korekty_zamkniecia(
     conn: sqlite3.Connection, *, okres_id: int, obowiazuje_do: date
 ) -> tuple[str, ...]:
-    """Rozliczone miesiące, które zamknięcie okresu datą `obowiazuje_do` przelicza, bo wypadają częściowo
-    w okresie. Miesiąc rozliczony w całości poza okresem odmawia zawsze, bez względu na potwierdzenie:
-    ustanie wypada wtedy przed miesiącem, który już został zapłacony albo zgłoszony."""
+    """Rozliczone miesiące, które ustawienie końca okresu na `obowiazuje_do` przelicza: te, które wypadają po
+    nowym końcu, i te w zakresie zmienianym przy poprawie już ustawionego końca (między starym a nowym). Miesiąc
+    rozliczony w całości po nowym końcu też wymaga potwierdzenia korekty DRA: program nie cofa złożonej DRA, a
+    zmiana końca zostaje, więc korektę składa się w ZUS."""
     przed = okres_o_id(conn, okres_id)
-    rozliczone = miesiace_rozliczone(conn, okres=przed)
-    poza = tuple(m for m in rozliczone if _pierwszy_dzien(m) > obowiazuje_do)
-    if poza:
-        raise NieprawidloweDaneError(
-            f"Okres ubezpieczenia nr {okres_id} ma miesiąc rozliczony {poza[0]} (wpłacona składka albo złożona "
-            f"DRA), który wypadłby w całości poza okresem kończącym się {obowiazuje_do.isoformat()}. "
-            "Jeśli okres trwał do tego miesiąca, zamknij na faktyczny dzień ustania, nie wcześniej niż "
-            f"{_pierwszy_dzien(rozliczone[-1]).isoformat()}. "
-            f"Jeśli tytuł ustał wcześniej, usuń wpłatę za {poza[0]} i skoryguj DRA w ZUS: program nie cofnie "
-            "złożonej DRA.",
-            kod="podatki.okres_rozliczony",
-        )
-    return tuple(m for m in rozliczone if _ostatni_dzien(m) > obowiazuje_do)
+    stary = przed.obowiazuje_do
+    granica = obowiazuje_do if stary is None else min(stary, obowiazuje_do)
+    koniec_zakresu = None if stary is None else max(stary, obowiazuje_do)
+    rozliczone = _rozliczone_osoby(
+        conn,
+        ubezpieczony_id=przed.ubezpieczony_id,
+        od=przed.obowiazuje_od.strftime("%Y-%m"),
+        do=None if koniec_zakresu is None else koniec_zakresu.strftime("%Y-%m"),
+    )
+    return tuple(m for m in rozliczone if _ostatni_dzien(m) > granica)
 
 
 def miesiace_do_korekty_poprawy(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
     """Rozliczone miesiące okresu, które zmiana jego podstawy przelicza: podstawa dotyczy całego okresu."""
     return miesiace_rozliczone(conn, okres=okres_o_id(conn, okres_id))
+
+
+def miesiace_rozliczone_wspolnika(conn: sqlite3.Connection, *, od: date, do: date | None) -> tuple[str, ...]:
+    """Rozliczone miesiące okresu wspólnika od `od` do `do` (`None` = okres trwa). Wpłaty i DRA w programie
+    nie niosą osoby, więc liczą się całe, tak jak przy składkach właściciela."""
+    return _rozliczone_w_zakresie(conn, od=od.strftime("%Y-%m"), do=do.strftime("%Y-%m") if do else None)
 
 
 def miesiace_do_korekty_mzp(

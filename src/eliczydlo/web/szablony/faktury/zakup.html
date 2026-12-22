@@ -551,8 +551,8 @@
     <input type="text" id="c_nabywca" name="nazwa_nabywcy" required>
     <label for="c_nr_nabywcy">Numer VAT UE nabywcy (z prefiksem kraju)</label>
     <input type="text" id="c_nr_nabywcy" name="nr_vat_nabywcy" required>
-    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu</label>
-    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny" required>
+    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (nieobowiązkowy przy wysyłce)</label>
+    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny">
     <label for="c_data_wysylki">Dzień wysyłki</label>
     <input type="date" id="c_data_wysylki" name="data_wysylki" required>
     <label for="c_data_wprowadzenia">Dzień wprowadzenia do magazynu (start terminu)</label>
@@ -590,6 +590,25 @@
   <p>Brak otwartych wysyłek call-off.</p>
   {% endif %}
 
+  <h3>Zdarzenia wysyłek (przejęcia i powroty, z numerami do anulowania)</h3>
+  {% if zdarzenia_call_off %}
+  <table class="tabela" id="tabela-zdarzen-call-off">
+    <thead><tr><th scope="col">Numer zdarzenia</th><th scope="col">Wysyłka</th><th scope="col">Rodzaj</th><th scope="col">Dzień</th><th scope="col" class="liczba">Wartość w zł</th></tr></thead>
+    <tbody>
+    {% for z in zdarzenia_call_off %}
+      <tr>
+        <td data-label="Numer zdarzenia">{{ z.id }}</td>
+        <td data-label="Wysyłka">{{ z.call_off_id }}</td>
+        <td data-label="Rodzaj">{{ z.rodzaj }}</td>
+        <td data-label="Dzień">{{ z.data.isoformat() }}</td>
+        <td data-label="Wartość w zł" class="liczba">{{ z.wartosc }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak przejęć i powrotów.</p>
+  {% endif %}
   <h3>Przejęcie albo rozliczenie wysyłki</h3>
   <form method="post" action="/faktury-zakup/call-off/przejecie" hx-post="/faktury-zakup/call-off/przejecie" hx-target="#wynik-call-off-akcja">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -624,6 +643,8 @@
     <input type="text" id="cu_powod" name="powod" required>
     <label for="cu_wartosc">Część towaru, której dotyczy, w zł (puste: cała pozostała wartość)</label>
     <input type="text" id="cu_wartosc" name="wartosc" inputmode="decimal">
+    <label for="cu_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (gdy wysyłka go nie ma)</label>
+    <input type="text" id="cu_nr_wlasny" name="nr_vat_wlasny">
     <button type="submit">Zapisz ustanie warunków (WDT)</button>
   </form>
   <form method="post" action="/faktury-zakup/call-off/rozlicz" hx-post="/faktury-zakup/call-off/rozlicz" hx-target="#wynik-call-off-akcja">
@@ -633,6 +654,8 @@
     <input type="text" id="cr_id" name="call_off_id" inputmode="numeric" required>
     <label for="cr_dzien">Dzień rozliczenia (po terminie)</label>
     <input type="date" id="cr_dzien" name="na_dzien" required>
+    <label for="cr_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (gdy wysyłka go nie ma)</label>
+    <input type="text" id="cr_nr_wlasny" name="nr_vat_wlasny">
     <button type="submit">Rozlicz wysyłkę</button>
   </form>
   <div id="wynik-call-off-akcja" aria-live="polite"></div>

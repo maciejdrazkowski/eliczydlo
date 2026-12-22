@@ -1,6 +1,7 @@
 """Pożyczka między spółką a wspólnikiem: jedyna droga zapisu dla CLI, okna i strony.
 
 Rozstrzygnięcie PCC (zwolnienie, kto płaci 0,5 %) daje `podatki.pcc.rozstrzygnij_pozyczke_wspolnika`.
+Pożyczka dla wspólnika wymaga odpowiedzi, czy jest oprocentowana (odpłatna): od niej zależy, czy podlega PCC.
 Spółka nie ma pozycji PCC w żadnym kierunku, więc wpis nie tworzy terminu w skrzynce. Zostaje
 wiersz z kwotą i datą, wpis w dzienniku i komunikat dla wpisującego, co spółka wpisuje, a co płaci
 wspólnik.
@@ -23,14 +24,13 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Kierunki, które wpisuje człowiek. Opis idzie do okna, strony i pomocy CLI.
 KIERUNKI: dict[str, str] = {
     pcc.POZYCZKA_OD_WSPOLNIKA: "wspólnik pożycza spółce (zwolnienie z PCC)",
-    pcc.POZYCZKA_DLA_WSPOLNIKA: "spółka pożycza wspólnikowi (podatek płaci wspólnik)",
+    pcc.POZYCZKA_DLA_WSPOLNIKA: "spółka pożycza wspólnikowi (PCC zależy od oprocentowania)",
 }
 
 
@@ -67,19 +67,6 @@ def _wspolnik(tekst: str) -> str:
     return wspolnik
 
 
-def _spolka_czynny_vat(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> bool:
-    """Czy spółka była czynnym podatnikiem VAT w dniu umowy, z profilu podatkowego (ta sama funkcja co okno VAT).
-    Bez ustalonego statusu program odmawia: od statusu zależy, czy oprocentowana pożyczka wchodzi w VAT."""
-    status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, data)
-    if status in ("nieustalony", "utrata"):
-        raise NieprawidloweDaneError(
-            f"Program nie wie, czy spółka była czynnym podatnikiem VAT w dniu {data.isoformat()} (status: "
-            f"{status}). Uzupełnij profil podatkowy, bo od statusu zależy, czy oprocentowana pożyczka podlega VAT i PCC.",
-            kod="pozyczka_wspolnika.status_vat",
-        )
-    return status == "czynny"
-
-
 def zapisz_pozyczke_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -92,7 +79,9 @@ def zapisz_pozyczke_wspolnika(
     oprocentowana: bool | None = None,
 ) -> WynikPozyczkiWspolnika:
     """Wpis pożyczki spółki z wspólnikiem z komunikatem PCC. Odmowa, gdy podmiot nie jest spółką z o.o.,
-    kierunek jest nieznany, brakuje nazwy wspólnika albo kwota nie jest dodatnia i podana z groszami."""
+    kierunek jest nieznany, brakuje nazwy wspólnika albo kwota nie jest dodatnia i podana z groszami.
+    `oprocentowana` (tak/nie: pożyczka jest odpłatna) jest wymagane dla `dla_wspolnika` i nie dotyczy
+    `od_wspolnika`, gdzie zwolnienie wynika z art. 9 pkt 10 lit. i."""
     wymagaj_spolki_wspolnika(cfg)
     if kierunek not in KIERUNKI:
         raise NieprawidloweDaneError(
@@ -105,22 +94,14 @@ def zapisz_pozyczke_wspolnika(
             "Kwota pożyczki musi być dodatnia i podana w złotych z groszami.",
             kod="pozyczka_wspolnika.kwota",
         )
-    spolka_vat: bool | None = None
-    if kierunek == pcc.POZYCZKA_DLA_WSPOLNIKA:
-        if oprocentowana is None:
-            raise NieprawidloweDaneError(
-                "Podaj, czy pożyczka dla wspólnika jest oprocentowana (odpłatna): tak albo nie. "
-                "Od tego zależy, czy wchodzi VAT i PCC.",
-                kod="pozyczka_wspolnika.oprocentowanie",
-            )
-        if oprocentowana:
-            spolka_vat = _spolka_czynny_vat(cfg, conn, data)
+    if kierunek == pcc.POZYCZKA_DLA_WSPOLNIKA and oprocentowana is None:
+        raise NieprawidloweDaneError(
+            "Podaj, czy pożyczka dla wspólnika jest oprocentowana (odpłatna): tak albo nie. "
+            "Od tego zależy, czy podlega PCC (art. 2 pkt 4 lit. b ustawy o PCC).",
+            kod="pozyczka_wspolnika.oprocentowanie",
+        )
     rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(
-        kierunek,
-        wartosc_grosze=int(kwota * 100),
-        na_dzien=data,
-        oprocentowana=oprocentowana,
-        spolka_czynny_vat=spolka_vat,
+        kierunek, wartosc_grosze=int(kwota * 100), na_dzien=data, oprocentowana=oprocentowana
     )
     komunikat = _komunikat(rozstrzygniecie, data)
     kwota_g = int(kwota * 100)
@@ -141,6 +122,7 @@ def zapisz_pozyczke_wspolnika(
                 "data": data.isoformat(),
                 "kwota_grosze": kwota_g,
                 "zwolniona": rozstrzygniecie.zwolniona,
+                "oprocentowana": oprocentowana,
             },
         )
 

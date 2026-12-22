@@ -95,10 +95,10 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_OBWIESZCZENIA = "obwieszczenia"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
-#: Reguła historyczna: kwota z przepisu sprzed kilku lat, z którego program czyta tylko jedną funkcję
-#: (art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT w brzmieniu z 31.12.2021). Poza stemplami
-#: miesiąca i roku. Inwentarz gotowości roku ją wymienia, ale nie liczy jako braku: przepis się nie
-#: zmienia, a brak wartości dla 2026 nie jest brakiem przepisu na 2026 (`StanKlucza.historyczna`).
+#: Reguła historyczna: kwota z przepisu, który przestał obowiązywać, a z którego program czyta tylko jedną funkcję
+#: (art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT w brzmieniu z 31.12.2021; ulga internetowa po 31.12.2027).
+#: Poza stemplami miesiąca i roku. Inwentarz gotowości roku ją wymienia, ale nie liczy jako braku: przepis się nie
+#: zmienia, a brak wartości po końcu jego okresu nie jest brakiem przepisu (`StanKlucza.historyczna`).
 ZAKRES_HISTORYCZNY = "historyczny"
 ZAKRES_CIT = "cit"
 #: Estoński CIT (ryczałt od dochodów spółek): osobny zakres, bo jego stawki nie wchodzą do stempla CIT.
@@ -463,9 +463,8 @@ UOR_MALA_ZATRUDNIENIE = "uor_mala_zatrudnienie"
 UOR_BADANIE_AKTYWA_EURO = "uor_badanie_aktywa_euro"
 UOR_BADANIE_PRZYCHODY_EURO = "uor_badanie_przychody_euro"
 UOR_BADANIE_ZATRUDNIENIE = "uor_badanie_zatrudnienie"
-#: Zaliczka CIT, której podatek pomniejszony o wpłacone zaliczki nie przekracza tej
-#: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od daty tekstu jednolitego,
-#: bo w tekście nie ma daty wejścia tego ustępu.
+# Zaliczka CIT, której podatek pomniejszony o wpłacone zaliczki nie przekracza tej
+#: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od 1.01.2018 (ustawa z 27.10.2017).
 CIT_PROG_NIE_WPLACANIA_ZALICZKI = "cit_prog_nie_wplacania_zaliczki"
 #: Limit małego podatnika w euro dla PIT (art. 5a pkt 20) i VAT (art. 2 pkt 25 lit. a). Kwota
 #: w euro idzie przez `podatki.maly_podatnik`, która przelicza ją kursem z pierwszego dnia
@@ -904,20 +903,20 @@ PRZEDAWNIENIE_ZOBOWIAZANIA_LAT = "przedawnienie_zobowiazania_lat"
 #: (art. 24 ust. 4 ustawy o SUS). Liczy się od terminu, nie od końca roku jak podatek.
 PRZEDAWNIENIE_SKLADEK_LAT = "przedawnienie_skladek_lat"
 #: Termin zwrotu nadpłaty po skorygowaniu deklaracji po terminie: 2 miesiące od złożenia korekty
-#: (art. 77 § 1 pkt 6 lit. a OP w brzmieniu z Dz.U. 2026 poz. 846), nie wcześniej niż 3 miesiące
-#: od złożenia oryginału. Obowiązuje od 1.10.2026; wcześniejsza korekta ma 3 miesiące od korekty
-#: (art. 22 tej ustawy), więc `nadplaty` przed tą datą tego klucza nie czyta.
+#: (art. 77 § 1 pkt 6 lit. a OP w brzmieniu z Dz.U. 2026 poz. 846). Dolnej granicy 3 miesięcy od deklaracji
+#: pierwotnej dla VAT nie ma: pkt 6 odnosi ją do zeznań i deklaracji z art. 73 § 2 OP. Obowiązuje od 1.10.2026;
+#: wcześniejsza korekta ma 3 miesiące od korekty (art. 22 tej ustawy), więc `nadplaty` przed tą datą tego klucza nie czyta.
 ZWROT_NADPLATY_MIESIECY_KOREKTA = "zwrot_nadplaty_miesiecy_korekta"
 #: 3 miesiące: termin po korekcie złożonej przed upływem terminu na deklarację (art. 77 § 2 pkt 3 OP),
-#: dolna granica zwrotu po korekcie od 1.10.2026 (art. 77 § 1 pkt 6 lit. a OP) oraz termin po korekcie
-#: złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy Dz.U. 2026 poz. 846).
+#: oraz po korekcie złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy
+#: Dz.U. 2026 poz. 846).
 ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
 #: Wniosek RZS-R o zwrot nadpłaty składki zdrowotnej (art. 81 ust. 2m–2n ustawy o świadczeniach). Wartość 1
 #: znaczy, że wniosek za rok dochodu składa się według TERMINU wniosku, który wypada przed 17.09.2027; wartość 0
 #: znaczy, że od tej daty zwrot idzie z urzędu i wniosku nie ma.
 ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R = "zwrot_nadplaty_skladki_wniosek_rzs_r"
-#: Termin zapłaty po doręczeniu decyzji (art. 47 § 1 OP). Termin raty po jej niezapłaceniu nie wraca
-#: do niego dla podatków samoobliczanych: tam obowiązuje art. 47 § 3 OP (art. 49 § 2 OP).
+#: Termin zapłaty 14 dni od doręczenia decyzji ustalającej zobowiązanie (art. 47 § 1 OP). Termin raty po jej
+#: niezapłaceniu nie wraca do niego dla podatków samoobliczanych: tam obowiązuje art. 47 § 3 OP (art. 49 § 2 OP).
 ZAPLATA_DNI_OD_DORECZENIA = "zaplata_dni_od_doreczenia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
@@ -1238,6 +1237,21 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2002/1679", "art. 2 ust. 5"),
             Podstawa("DU/2026/1213", "§ 1"),
+        ),
+    ),
+    Regula(
+        klucz=MINIMALNA_STAWKA_GODZINOWA,
+        wartosc=Decimal("30.50"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "§ 2 rozporządzenia Rady Ministrów z 12.09.2024 r. w sprawie wysokości minimalnego "
+            "wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2025 r. (Dz.U. "
+            "2024 poz. 1362): od dnia 1 stycznia 2025 r. minimalna stawka godzinowa 30,50 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2024/1362", "§ 2"),
         ),
     ),
     Regula(
@@ -2144,15 +2158,17 @@ REGULY: tuple[Regula, ...] = (
         klucz=PIT_INTERNET_LIMIT,
         wartosc=Decimal("760"),
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2027, 12, 31),
         zrodlo=(
             "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "wydatki na internet do 760 zł w roku, w dwóch kolejno po sobie "
             "następujących latach. Ustawa z 2026 r. (Dz.U. 2026 poz. 1541) uchyla "
-            "pkt 6a od 1.01.2027, ale art. 5 ust. 1 zachowuje prawo w zeznaniu za 2027 "
-            "dla podatnika, który po raz pierwszy skorzystał w zeznaniu za 2026. "
+            "pkt 6a od 1.01.2027 (art. 1 pkt 1 lit. a, art. 4 ust. 1), ale art. 5 ust. 1 zachowuje "
+            "prawo w zeznaniu za 2027 dla podatnika, który po raz pierwszy skorzystał w zeznaniu "
+            "za 2026. Okno zamknięte na 31.12.2027. Od 2028 r. ulga nie przysługuje: "
+            "`ulga_internetowa` zwraca 0 bez czytania tej reguły, więc klucz nie jest brakiem na 2028."
         ),
-        zakres=ZAKRES_ROCZNY,
+        zakres=ZAKRES_HISTORYCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 1 pkt 6a"),),
     ),
     Regula(
@@ -2788,14 +2804,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MIKRO_AKTYWA_ZL,
         wartosc=Decimal("2000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa z 29.09.1994 o rachunkowości, art. 3 ust. 1 pkt 1a lit. a: suma aktywów "
-            "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Wartość z tekstu "
-            "jednolitego z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
-            "obowiazuje_od to przyjęty początek 1.01.2016, NIE potwierdzona w tekście: przed "
-            "użyciem dla lat wcześniejszych trzeba ją ustalić z nowelizacji tego przepisu."
+            "ustawa z 29.09.1994 o rachunkowości, art. 3 ust. 1 pkt 1a lit. a w brzmieniu z ustawy z "
+            "6.12.2024 (Dz.U. 2024 poz. 1863, art. 1 pkt 2 lit. a; tekst z ELI DU/2024/1863): suma aktywów "
+            "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Od roku obrotowego "
+            "rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). Dla wcześniejszych lat reguly "
+            "nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. a"),),
@@ -2803,13 +2819,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MIKRO_PRZYCHODY_ZL,
         wartosc=Decimal("4000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b: przychody netto ze sprzedaży "
-            "towarów i produktów jednostki mikro, 4 000 000 zł za rok obrotowy. Tekst jednolity "
-            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
-            "jak w regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): przychody netto ze sprzedaży towarów i produktów jednostki mikro, "
+            "4 000 000 zł za rok obrotowy. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 "
+            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. b"),),
@@ -2817,13 +2833,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MIKRO_ZATRUDNIENIE,
         wartosc=Decimal("10"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c: średnioroczne zatrudnienie "
-            "w przeliczeniu na pełne etaty jednostki mikro, 10 osób. Tekst jednolity z ELI "
-            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
-            "regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): średnioroczne zatrudnienie w przeliczeniu na pełne etaty jednostki "
+            "mikro, 10 osób. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). "
+            "Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. c"),),
@@ -2831,13 +2847,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MALA_AKTYWA_ZL,
         wartosc=Decimal("33000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a: suma aktywów bilansu jednostki "
-            "małej, 33 000 000 zł na koniec roku obrotowego. Tekst jednolity z ELI (DU/1994/591, "
-            "t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: "
-            "przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): suma aktywów bilansu jednostki małej, 33 000 000 zł na koniec roku "
+            "obrotowego. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). Dla "
+            "wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. a"),),
@@ -2845,13 +2861,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MALA_PRZYCHODY_ZL,
         wartosc=Decimal("66000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b: przychody netto ze sprzedaży "
-            "towarów i produktów jednostki małej, 66 000 000 zł za rok obrotowy. Tekst jednolity "
-            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
-            "jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): przychody netto ze sprzedaży towarów i produktów jednostki małej, "
+            "66 000 000 zł za rok obrotowy. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 "
+            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. b"),),
@@ -2859,13 +2875,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MALA_ZATRUDNIENIE,
         wartosc=Decimal("50"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c: średnioroczne zatrudnienie "
-            "w przeliczeniu na pełne etaty jednostki małej, 50 osób. Tekst jednolity z ELI "
-            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
-            "regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): średnioroczne zatrudnienie w przeliczeniu na pełne etaty jednostki "
+            "małej, 50 osób. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). "
+            "Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. c"),),
@@ -2873,13 +2889,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_BADANIE_AKTYWA_EURO,
         wartosc=Decimal("3125000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b: suma aktywów bilansu "
-            "równowartość co najmniej 3 125 000 euro, przeliczona kursem NBP z dnia bilansowego "
-            "(art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone "
-            "16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1): suma aktywów bilansu równowartość co najmniej 3 125 000 euro, przeliczona kursem "
+            "NBP z dnia bilansowego (art. 3 ust. 2). Stosuje się od roku obrotowego rozpoczynającego się po "
+            "31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. b"),),
@@ -2887,14 +2903,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_BADANIE_PRZYCHODY_EURO,
         wartosc=Decimal("6250000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c: przychody netto ze sprzedaży "
-            "towarów i produktów co najmniej 6 250 000 euro, przeliczone kursem NBP z dnia "
-            "bilansowego (art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, "
-            "sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, "
-            "do potwierdzenia."
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1): przychody netto ze sprzedaży towarów i produktów co najmniej 6 250 000 euro, "
+            "przeliczone kursem NBP z dnia bilansowego (art. 3 ust. 2). Stosuje się od roku obrotowego rozpoczynającego "
+            "się po 31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. c"),),
@@ -2902,13 +2917,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_BADANIE_ZATRUDNIENIE,
         wartosc=Decimal("50"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. a: średnioroczne zatrudnienie "
-            "w przeliczeniu na pełne etaty co najmniej 50 osób w poprzednim roku obrotowym. "
-            "Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
-            "obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. a: średnioroczne zatrudnienie w przeliczeniu na "
+            "pełne etaty co najmniej 50 osób w poprzednim roku obrotowym. Tekst jednolity z ELI DU/2026/522 "
+            "(sprawdzone 16.12.2026). Ustawa z 6.12.2024 (DU/2024/1863, art. 1) zmienia tylko lit. b i c, więc "
+            "start dla lit. a nie jest w niej zapisany. Program stosuje regułę od roku obrotowego po 31.12.2024 "
+            "tak jak pozostałe progi badania; wcześniejsze lata odmawiają."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. a"),),
@@ -2916,16 +2932,16 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_PROG_NIE_WPLACANIA_ZALICZKI,
         wartosc=Decimal("1000"),
-        obowiazuje_od=date(2026, 3, 18),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 25 ust. 18 ustawy o podatku dochodowym od osób prawnych "
-            "(t.j. Dz.U. 2026 poz. 554, stan prawny na 18.03.2026): podatnicy mogą nie "
+            "(t.j. Dz.U. 2026 poz. 554): podatnicy mogą nie "
             "wpłacać zaliczki, jeżeli podatek należny od dochodu od początku roku "
             "pomniejszony o sumę zaliczek wpłaconych nie przekracza 1000 zł. Przekroczenie "
-            "progu oznacza wpłatę całej różnicy. Tekst nie podaje daty wejścia tego ustępu, "
-            "więc okno zaczyna się od daty stanu prawnego tekstu jednolitego; przed tą datą "
-            "program nie zwalnia z wpłaty."
+            "progu oznacza wpłatę całej różnicy. Ustęp dodała ustawa z 27.10.2017 (Dz.U. 2017 "
+            "poz. 2175), która weszła w życie 1.01.2018 (ELI DU/2017/2175, entryIntoForce), "
+            "więc okno zaczyna się 1.01.2018; wcześniej program nie zwalnia z wpłaty."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
@@ -3363,7 +3379,7 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     # Art. 90 ust. 10 (progi proporcji) i art. 86a: od 1.05.2004, czyli od wejścia w życie ustawy o VAT.
-    # Program nie zna późniejszego brzmienia tych progów, więc okno obejmuje każdą datę, którą obsługuje.
+    # Próg nieodliczonego VAT z pkt 1 ma dwa okna (500 zł do 2022 r., 10 000 zł od 2023 r.). Progi 98 % i 2 % wstecz nie były sprawdzane.
     Regula(
         klucz=VAT_PROG_PROPORCJI_100,
         wartosc=Decimal("0.98"),
@@ -3395,13 +3411,30 @@ REGULY: tuple[Regula, ...] = (
     ),
     Regula(
         klucz=VAT_PROG_NIEODLICZONEGO_UST10,
-        wartosc=Decimal("10000"),
+        wartosc=Decimal("500"),
         obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=date(2022, 12, 31),
+        zrodlo=(
+            "art. 90 ust. 10 pkt 1 ustawy o VAT w brzmieniu sprzed Dz.U. 2023 poz. 1059: nieodliczony "
+            "VAT w skali roku poniżej 500 zł warunkuje uznanie proporcji powyżej 98 % za 100 %. "
+            "Kwotę 500 zł zastąpiła 10 000 zł ustawa z Dz.U. 2023 poz. 1059 (zmiana art. 90 "
+            "ust. 10 pkt 1). Początek 2004 r. z pierwotnego brzmienia, tekstu sprzed 2023 r. nie sprawdzono."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90 ust. 10 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_PROG_NIEODLICZONEGO_UST10,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2023, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 90 ust. 10 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): nieodliczony "
             "VAT w skali roku poniżej 10 000 zł warunkuje uznanie proporcji powyżej 98 % za 100 %. "
-            "Sprawdzone 16.12.2026 w tekście z ELI."
+            "Brzmienie z 10 000 zł stosuje się od 1.01.2023 (Dz.U. 2023 poz. 1059, przepis przejściowy "
+            "ustawy, art. 19). Sprawdzone 16.12.2026 w tekście z ELI."
         ),
         zakres=ZAKRES_VAT,
         podstawy=(
@@ -4539,7 +4572,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "ustawa z 29.05.2026 o zmianie ustawy Ordynacja podatkowa (Dz.U. 2026 poz. 846), art. 1 pkt 18 lit. a "
             "(art. 77 § 1 pkt 6 lit. a OP): nadpłata ze skorygowanej deklaracji po terminie podlega zwrotowi w "
-            "2 miesiące od jej złożenia, lecz nie wcześniej niż w 3 miesiące od złożenia deklaracji pierwotnej. "
+            "2 miesiące od jej złożenia. Dolna granica 3 miesięcy od złożenia zeznania lub deklaracji pierwotnej dotyczy "
+            "tylko zeznań i deklaracji z art. 73 § 2 OP, więc nie dotyczy VAT. "
             "Wchodzi w życie 1.10.2026 (art. 35); korekta złożona wcześniej ma 3 miesiące od korekty (art. 22)."
         ),
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 1"),),
@@ -4553,8 +4587,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 77 § 2 pkt 3 "
             "(korekta złożona przed upływem terminu na deklarację, a przed 1.10.2026 także po nim): 3 miesiące od korekty. "
-            "Od 1.10.2026 dolną granicę 3 miesięcy od deklaracji pierwotnej daje art. 77 § 1 pkt 6 lit. a w brzmieniu "
-            "z Dz.U. 2026 poz. 846."
+            "Dolnej granicy od deklaracji pierwotnej z art. 77 § 1 pkt 6 lit. a w brzmieniu z Dz.U. 2026 poz. 846 nie ma dla VAT: "
+            "odnosi się ona do zeznań i deklaracji z art. 73 § 2 OP."
         ),
         podstawy=(Podstawa("DU/1997/926", "art. 77 § 2"),),
     ),
@@ -4705,13 +4739,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_EST_STAWKA_MALY,
         wartosc=Decimal("0.10"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 28o ust. 1 pkt 1 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
             "10 % podstawy opodatkowania ryczałtem dla małego podatnika oraz podatnika rozpoczynającego "
-            "prowadzenie działalności. Data początku obowiązywania ustawiona na 1.01.2021; "
-            "zgodność z przepisem przejściowym do sprawdzenia przed rozliczeniem pierwszego roku"
+            "prowadzenie działalności. Zmiana ustawa z 2021 r. (Dz.U. 2021 poz. 2105, zmiana art. 28o ust. 1 "
+            "pkt 1) wchodzi w życie 1.01.2022 (art. 89 tej ustawy, punktu nie ma w wyjątkach); za 2021 r. "
+            "program odmawia."
         ),
         zakres=ZAKRES_CIT_ESTONSKI,
         podstawy=(
@@ -4721,13 +4756,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_EST_STAWKA_POZOSTALY,
         wartosc=Decimal("0.20"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 28o ust. 1 pkt 2 ustawy o CIT (rozdział 6b, tekst jednolity Dz.U. 2026 poz. 554): "
             "20 % podstawy opodatkowania ryczałtem dla podatnika innego niż mały i rozpoczynający. "
-            "Data początku obowiązywania ustawiona na 1.01.2021; zgodność z przepisem przejściowym "
-            "do sprawdzenia przed rozliczeniem pierwszego roku"
+            "Zmiana ustawą z 2021 r. (Dz.U. 2021 poz. 2105, zmiana art. 28o ust. 1 pkt 2) wchodzi w życie "
+            "1.01.2022 (art. 89); za 2021 r. program odmawia."
         ),
         zakres=ZAKRES_CIT_ESTONSKI,
         podstawy=(
@@ -4737,13 +4772,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=PIT_EST_POMNIEJSZENIE_MALY,
         wartosc=Decimal("0.90"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 30a ust. 19 pkt 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
             "90 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
             "stawką 10 % (art. 28o ust. 1 pkt 1 ustawy o CIT). Data początku obowiązywania ustawiona "
-            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_MALY"
+            "od 1.01.2022 (Dz.U. 2021 poz. 2105, art. 89), razem z CIT_EST_STAWKA_MALY"
         ),
         zakres=ZAKRES_WYPLATY,
         podstawy=(
@@ -4753,13 +4788,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=PIT_EST_POMNIEJSZENIE_POZOSTALY,
         wartosc=Decimal("0.70"),
-        obowiazuje_od=date(2021, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 30a ust. 19 pkt 2 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592): "
             "70 % kwoty z iloczynu udziału wspólnika w zysku i należnego ryczałtu od zysku opodatkowanego "
             "stawką 20 % (art. 28o ust. 1 pkt 2 ustawy o CIT). Data początku obowiązywania ustawiona "
-            "na 1.01.2021, do sprawdzenia razem z CIT_EST_STAWKA_POZOSTALY"
+            "od 1.01.2022 (Dz.U. 2021 poz. 2105, art. 89), razem z CIT_EST_STAWKA_POZOSTALY"
         ),
         zakres=ZAKRES_WYPLATY,
         podstawy=(
@@ -4819,16 +4854,133 @@ REGULY: tuple[Regula, ...] = (
     ),
     Regula(
         klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.135"),
+        obowiazuje_od=date(2025, 5, 8),
+        obowiazuje_do=date(2025, 7, 2),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 9.05.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 457, ogłoszone 16.05.2025), pkt 1: 13,50 % kwoty "
+            "zaległości w stosunku rocznym. Stawka zmienia się od dnia zmiany stopy lombardowej NBP "
+            "(art. 56c OP): stopa lombardowa 5,75 % obowiązuje od 8.05.2025 (archiwum stóp NBP, pozycja "
+            "„lom”, obowiazuje_od=2025-05-08), więc okno zaczyna się 8.05.2025, a nie w dniu ogłoszenia. "
+            "Okno kończy się 2.07.2025, dzień przed zmianą stopy lombardowej (3.07.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/457", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.13"),
+        obowiazuje_od=date(2025, 7, 3),
+        obowiazuje_do=date(2025, 9, 3),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 10.07.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 647, ogłoszone 16.07.2025), pkt 1: 13 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 5,50 % obowiązuje od 3.07.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-07-03), więc okno zaczyna się 3.07.2025 (art. 56c OP). "
+            "Okno kończy się 3.09.2025, dzień przed zmianą stopy lombardowej (4.09.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/647", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.125"),
+        obowiazuje_od=date(2025, 9, 4),
+        obowiazuje_do=date(2025, 10, 8),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 6.09.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 950, ogłoszone 12.09.2025), pkt 1: 12,50 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 5,25 % obowiązuje od 4.09.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-09-04), więc okno zaczyna się 4.09.2025 (art. 56c OP). "
+            "Okno kończy się 8.10.2025, dzień przed zmianą stopy lombardowej (9.10.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/950", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2025, 10, 9),
+        obowiazuje_do=date(2025, 11, 5),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 16.10.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 1105, ogłoszone 22.10.2025), pkt 1: 12 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 5,00 % obowiązuje od 9.10.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-10-09), więc okno zaczyna się 9.10.2025 (art. 56c OP). "
+            "Okno kończy się 5.11.2025, dzień przed zmianą stopy lombardowej (6.11.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/1105", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.115"),
+        obowiazuje_od=date(2025, 11, 6),
+        obowiazuje_do=date(2025, 12, 3),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 22.11.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 1208, ogłoszone 26.11.2025), pkt 1: 11,50 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 4,75 % obowiązuje od 6.11.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-11-06), więc okno zaczyna się 6.11.2025 (art. 56c OP). "
+            "Okno kończy się 3.12.2025, dzień przed zmianą stopy lombardowej (4.12.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/1208", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.11"),
+        obowiazuje_od=date(2025, 12, 4),
+        obowiazuje_do=date(2026, 3, 4),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 12.12.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 1252, ogłoszone 15.12.2025), pkt 1: 11 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 4,50 % obowiązuje od 4.12.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-12-04), więc okno zaczyna się 4.12.2025 (art. 56c OP), "
+            "a nie w dniu obwieszczenia. Okno kończy się 4.03.2026, dzień przed zmianą stopy lombardowej (5.03.2026)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/1252", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
         wartosc=Decimal("0.105"),
-        obowiazuje_od=date(2026, 3, 10),
+        obowiazuje_od=date(2026, 3, 5),
         obowiazuje_do=None,
         zrodlo=(
             "obwieszczenie Ministra Finansów i Gospodarki z 6.03.2026 r. w sprawie "
             "stawki odsetek za zwłokę od zaległości podatkowych (M.P. 2026 poz. 269, "
             "ogłoszone 10.03.2026), pkt 1: 10,50 % kwoty zaległości w stosunku rocznym. "
-            "Obwieszczenie nie podaje dnia wejścia w życie, więc program przyjmuje dzień "
-            "ogłoszenia i odmawia dni wcześniejszych. Stawka obowiązuje do ogłoszenia "
-            "następnego obwieszczenia (art. 56d Ordynacji podatkowej). Tekst z API ELI "
+            "Stawka zmienia się od dnia zmiany stopy lombardowej NBP (art. 56c Ordynacji podatkowej): "
+            "stopa lombardowa 4,25 % obowiązuje od 5.03.2026 (NBP, static.nbp.pl/dane/stopy/stopy_procentowe.xml, "
+            "pozycja „lom”, obowiazuje_od=2026-03-05), więc dzień wejścia to 5.03.2026. Poprzednia stawka 11 % "
+            "(M.P. 2025 poz. 1252) obowiązywała od 4.12.2025 do 4.03.2026 (okno wyżej). "
+            "Stawka obowiązuje do ogłoszenia następnego obwieszczenia (art. 56d). Tekst z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2026/269)"
         ),
         zakres=ZAKRES_WEZWANIA,
@@ -6233,21 +6385,23 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZWROT_NADPLATY_MIESIECY_KOREKTA: (
         "art. 77 § 1 pkt 6 lit. a ustawy Ordynacja podatkowa (ustawa z 29.05.2026, Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. a; "
         "wchodzi w życie 1.10.2026, art. 35): nadpłata z korekty po terminie na deklarację podlega zwrotowi w "
-        "2 miesiące od złożenia korekty, nie wcześniej niż 3 miesiące od złożenia deklaracji"
+        "2 miesiące od złożenia korekty; dolnej granicy 3 miesięcy od złożenia deklaracji dla VAT nie ma (art. 73 § 2 OP)"
     ),
     ZWROT_NADPLATY_MIESIECY_ZLOZENIA: (
         "art. 77 § 2 pkt 3 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): 3 miesiące od dnia "
         "skorygowania w innych przypadkach (wprowadzenie § 2 zmienione przez Dz.U. 2026 poz. 846, art. 1 pkt 18 lit. b); "
-        "dolna granica 3 miesiące od złożenia deklaracji: art. 77 § 1 pkt 6 ustawy w brzmieniu z Dz.U. 2026 poz. 846"
+        "dolnej granicy od deklaracji dla VAT nie ma: art. 77 § 1 pkt 6 w brzmieniu z Dz.U. 2026 poz. 846 odnosi ją do art. 73 § 2"
     ),
     ZAPLATA_DNI_OD_DORECZENIA: (
         "art. 47 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
-        "termin płatności wynosi 14 dni od dnia doręczenia decyzji"
+        "termin płatności wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania. "
+        "Podatku obliczanego przez podatnika (VAT, zaliczka PIT, dopłata z zeznania) ta reguła nie dotyczy: "
+        "po niezapłaceniu raty wraca termin z art. 47 § 3 OP (art. 49 § 2 OP)"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
-        "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
-        "zaległości podatkowych (M.P., na podstawie art. 56d Ordynacji podatkowej), "
-        "pkt 1; obowiązuje do ogłoszenia następnego obwieszczenia"
+        "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma "
+        "w rejestrze) oraz stopa lombardowa NBP sprzed 8.05.2025 (art. 56c OP). Pierwsze okno programu "
+        "zaczyna się 8.05.2025 (M.P. 2025 poz. 457), więc dni wcześniej to odmowa, a nie zero"
     ),
     OPLATA_ZA_POLECENIE: (
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "

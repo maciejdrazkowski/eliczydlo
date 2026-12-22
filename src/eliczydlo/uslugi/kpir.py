@@ -53,6 +53,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 
 #: Rodzaj księgi, o którym mówi CAŁY ten moduł. Pytanie idzie o
 #: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — czyli o odpowiedź
@@ -223,6 +224,8 @@ class WynikZaksiegowaniaZakupu:
     #: api-test) — wtedy `rejestr_vat_id` i `eksport` też puste, bo
     #: żadna mutacja się nie wydarzyła.
     wpis_id: int | None
+    #: Id zaksięgowanej faktury zakupu. Napis o środku trwałym odsyła nim do `srodek-trwaly przyjmij`.
+    faktura_zakupu_id: int
     rejestr_vat_id: int | None
     eksport: list[Path]
     #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
@@ -660,7 +663,8 @@ def zaksieguj_zakup_i_eksportuj(
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
     ).fetchone()
     if wiersz_faktury is not None:
         # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
@@ -671,6 +675,7 @@ def zaksieguj_zakup_i_eksportuj(
                 "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
     wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
@@ -697,6 +702,7 @@ def zaksieguj_zakup_i_eksportuj(
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
                     wpis_id=None,
+                    faktura_zakupu_id=faktura_zakupu_id,
                     rejestr_vat_id=None,
                     eksport=[],
                     koszt_w_kpir=None,
@@ -740,6 +746,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
+            faktura_zakupu_id=faktura_zakupu_id,
             rejestr_vat_id=rv_id,
             eksport=eksport,
             propozycja_reguly=propozycja,
@@ -1531,6 +1538,53 @@ def zapisz_remanent_koncowy_i_eksportuj(
         )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
+
+
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+
+
 def sprawdz_ciaglosc_remanentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> kpir_model.CiaglaoscRemanentow:
@@ -1665,6 +1719,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1692,6 +1747,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
         # podaje zamiast niej napęd i emisję, także po przyjęciu.
         kpir_srodki_trwale.wymagaj_kategorii_samochodu(nazwa, wartosc_poczatkowa, data_przyjecia, data_przyjecia)
     if faktura_zakupu_id is not None:
+        # Środek z faktury KSeF w kwarantannie nie powstaje: od przyjęcia idą odpisy do KPiR.
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         powiazany = conn.execute(
             "SELECT id FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()
@@ -1738,6 +1795,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
             potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1755,9 +1813,11 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
-    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
+    (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
+    dla KST 110 (migracja 0351); odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1776,6 +1836,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             wydatki_nabycia=wydatki_nabycia,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 
@@ -1797,6 +1858,11 @@ def ustaw_wynagrodzenie_natura(
     with operacja(conn, kontekst):
         kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, kwota_dec)
     return kwota_dec == 0
+
+
+def eksportuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
+    """CSV księgi KPiR za `rok` (`kpir-{rok}.csv`): okno, strona i CLI dostają ten sam plik."""
+    return kpir_eksport.eksportuj_kpir(conn, rok, cfg.sciezka("eksport") / f"kpir-{rok}.csv")
 
 
 def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:

@@ -1105,6 +1105,57 @@ def test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie(
         "Ekran obiecuje otwartą próbę do rozstrzygnięcia — musi ona naprawdę istnieć."
     )
 
+def test_sprawdzenie_nip_idzie_na_dzien_sprzedazy(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """E068: status nabywcy liczy się na dzień sprzedaży (art. 21 ust. 1 pkt 1 i 2 ustawy o VAT). „Sprawdź NIP”
+    pyta wykaz o dzień z pola „Data sprzedaży” (wczoraj), a nie o dzisiaj. Przed poprawką zawsze szło
+    `date.today()`, więc wczorajszy status nigdy nie trafiał pod swój dzień i wystawienie kasowe go nie widziało."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    wczoraj = date.today() - timedelta(days=1)
+    wywolane_dni: list[date] = []
+    oryginal = polecenia.sprawdz_kontrahenta
+
+    def _sprawdz_zapamietujac_dzien(cfg_, conn, nip, na_dzien, *, kontekst, client=None):
+        wywolane_dni.append(na_dzien)
+        return oryginal(cfg_, conn, nip, na_dzien, kontekst=kontekst, client=client)
+
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", _sprawdz_zapamietujac_dzien)
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        dialog._data_sprzedazy.setDate(QDate(wczoraj.year, wczoraj.month, wczoraj.day))
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+
+    assert wywolane_dni == [wczoraj]
+
+
+def test_data_sprzedazy_w_przyszlosci_nie_pyta_wykazu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """E068: wykaz nie podaje stanu na dzień przyszły, więc „Sprawdź NIP” go nie pyta i nie zapisuje statusu pod
+    datą, której jeszcze nie ma. Komunikat mówi, w którym dniu sprawdzić."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    jutro = date.today() + timedelta(days=1)
+    wywolania: list[object] = []
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", lambda *a, **k: wywolania.append(a))
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        dialog._data_sprzedazy.setDate(QDate(jutro.year, jutro.month, jutro.day))
+        dialog._przycisk_sprawdz_nip.click()
+
+    assert wywolania == []
+    assert jutro.isoformat() in dialog._etykieta_weryfikacji.text()
+
+
 def test_awaria_bialej_listy_nie_blokuje_wystawienia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -1430,7 +1481,12 @@ def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
     with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_przygotuj"):
         ekran._przycisk_wezwanie.click()
 
+    # Zlecenie wystawienia idzie przez `_kontekst.wyslij` i od razu podbija licznik zleceń w locie, a anulowanie
+    # wraca PRZED tym (`_pokaz_wezwanie`). Sprawdzamy stan ekranu po powrocie handlera, a nie zaraz po sygnale
+    # przygotowania, bo wtedy wątek wystawienia może jeszcze nie wystartować. Bez bramki anulowania licznik jest 1.
     assert wystawienia == []
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._zajety is False
     assert not (cfg.sciezka("biezace") / "2026" / "wezwania").exists()
 
 
@@ -1742,6 +1798,7 @@ def test_okno_zapisuje_fp_w_rejestrze_i_nie_podwaja_sumy_jpk(
     conn.row_factory = sqlite3.Row
     oznacz_podmiot(conn, nip=cfg.firma_nip)
     uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
         conn,
         kontekst=Kontekst.nowy(entity_id=cfg.firma_nip, source="cli", reason="test: raport RO przed FP"),
         data_raportu="2026-12-10",
@@ -1835,7 +1892,7 @@ def test_dialog_potwierdzenia_pokazuje_walute_faktury(qtbot):
         ),
     )
     dialog = PotwierdzenieWysylkiDialog(
-        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1)), "test", waluta="EUR",
+        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1), nabywca_podatnik=True), "test", waluta="EUR",
         tryb="online",
     )
     qtbot.addWidget(dialog)

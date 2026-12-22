@@ -159,9 +159,10 @@ def test_status_biezacy_czyta_kartoteke_spolki_a_przed_nia_config(spolka):
         podstawa="VAT-R przyjęty 20.02.2027",
     )
 
-    # Config spółki mówi „niezarejestrowany” (szablon `uslugi.inicjacja`). Przed
-    # kartoteką nie ma okresu, więc config jest źródłem zapasowym.
-    assert podatki_profil.status_vat_biezacy(cfg, conn, date(2027, 2, 28)) == "niezarejestrowany"
+    # Szablon `uslugi.inicjacja` zostawia `[dzialalnosc] status_vat` pusty, dopóki właściciel go
+    # nie poda. Przed kartoteką nie ma okresu, a config nie podaje statusu, więc program nie
+    # zgaduje „niezarejestrowany”: status jest nieustalony.
+    assert podatki_profil.status_vat_biezacy(cfg, conn, date(2027, 2, 28)) == "nieustalony"
     assert podatki_profil.status_vat_biezacy(cfg, conn, date(2027, 3, 1)) == "czynny"
 
 
@@ -188,7 +189,7 @@ def test_jdg_nie_zapisze_ani_nie_odczyta_kartoteki_spolki(jdg):
 
 def test_dane_dla_ekranu_z_kartoteka_obejmujaca_dzien(spolka):
     """Kartoteka `czynny` od 1 marca 2027 r. obejmuje 10 marca: zdanie mówi, że źródłem
-    jest kartoteka, a nie config (config spółki: „niezarejestrowany”)."""
+    jest kartoteka, a nie config (config spółki ma pusty status VAT)."""
     cfg, conn = spolka
     uslugi_vat_spolki.ustal(
         cfg,
@@ -206,7 +207,7 @@ def test_dane_dla_ekranu_z_kartoteka_obejmujaca_dzien(spolka):
     assert dane.zrodlo == "Status VAT na dziś: czynny. Źródło: kartoteka statusu VAT spółki."
 
 
-def test_dane_przed_kartoteka_mowia_ze_obowiazuje_config(spolka):
+def test_dane_przed_kartoteka_bez_statusu_w_configu_sa_nieustalone(spolka):
     cfg, conn = spolka
     uslugi_vat_spolki.ustal(
         cfg,
@@ -220,10 +221,10 @@ def test_dane_przed_kartoteka_mowia_ze_obowiazuje_config(spolka):
     dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 2, 28))
 
     assert dane.wiersze == (("2027-03-01", "nadal", "czynny"),)
-    assert dane.status_na_dzien == "niezarejestrowany"
+    assert dane.status_na_dzien == "nieustalony"
     assert dane.zrodlo == (
-        "Status VAT na dziś: niezarejestrowany. Kartoteki statusu VAT spółki na dziś nie ma, "
-        "więc obowiązuje status z config.toml ([dzialalnosc] status_vat)."
+        "Status VAT na dziś: nieustalony. Kartoteki statusu VAT spółki na dziś nie ma, "
+        "a status nie pochodzi z config.toml: zapisz kartotekę od dnia, który go wyjaśnia."
     )
 
 
@@ -233,7 +234,7 @@ def test_dane_pusta_kartoteka_nie_ma_wierszy(spolka):
     dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 2, 28))
 
     assert dane.wiersze == ()
-    assert dane.status_na_dzien == "niezarejestrowany"
+    assert dane.status_na_dzien == "nieustalony"
 
 
 def _ustal_czynny(cfg, conn) -> None:

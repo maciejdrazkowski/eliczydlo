@@ -1279,7 +1279,7 @@ def test_furtka_mimo_ostrzezen_przekazuje_flage_i_uzasadnienie_do_zamkniecia(
             self._sprobuj_zatwierdzic()
             return QDialog.DialogCode.Accepted
 
-        monkeypatch.setattr(ekran_modul._ZamknijMimoOstrzezenDialog, "exec", _exec_z_uzasadnieniem)
+        monkeypatch.setattr(ekran_modul.ZamknijMimoOstrzezenDialog, "exec", _exec_z_uzasadnieniem)
 
         wywolania: list[tuple[str, dict]] = []
         oryginalny_zamknij = polecenia.zamknij_miesiac
@@ -1361,19 +1361,29 @@ def _cfg_spolki(tmp_path) -> Konfiguracja:
     return cfg
 
 
-def test_sekcje_kpir_chowane_dla_spolki_a_okres_pokazany(qtbot, tmp_path, watek_gotowy):
-    """C102#8: spółka z o.o. nie dostaje sekcji miesiąca i roku (KPiR). Bez tego przycisk remanentu
-    początkowego jest aktywny, a odmowa `wymagaj_ksiege_podatkowej` przychodzi dopiero po wpisaniu spisu
-    i potwierdzeniu. JDG ma sekcje miesiąca i roku widoczne, a sekcja okresu obrotowego odwrotnie."""
+def test_sekcje_kpir_chowane_dla_jdg_a_okres_ukryty(qtbot, tmp_path, watek_gotowy):
+    """C102#8: JDG ma sekcje miesiąca i roku (KPiR) widoczne, a sekcja okresu obrotowego jest ukryta.
+
+    Jeden ekran na jednym wątku: `EkranZamkniecia` rejestruje swoje id w `router_bledow` w konstruktorze,
+    więc dwa ekrany na tym samym wątku dzieliłyby id (`ValueError`). Ekran spółki ma osobny test."""
     _, watek, _ = watek_gotowy
     stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
     ekran_jdg = EkranZamkniecia(_cfg(tmp_path), watek, stan)
     qtbot.addWidget(ekran_jdg)
-    ekran_spolka = EkranZamkniecia(_cfg_spolki(tmp_path), watek, stan)
-    qtbot.addWidget(ekran_spolka)
 
     assert ekran_jdg._etykieta_miesiac.parentWidget().isHidden() is False
     assert ekran_jdg._sekcja_ksiegi.isHidden() is True
+
+
+def test_sekcje_kpir_chowane_dla_spolki_a_okres_pokazany(qtbot, tmp_path, watek_gotowy):
+    """C102#8: spółka z o.o. nie dostaje sekcji miesiąca i roku (KPiR). Bez tego przycisk remanentu
+    początkowego jest aktywny, a odmowa `wymagaj_ksiege_podatkowej` przychodzi dopiero po wpisaniu spisu
+    i potwierdzeniu. Sekcja okresu obrotowego jest pokazana. Ekran JDG ma osobny test (jeden ekran na wątek)."""
+    _, watek, _ = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    ekran_spolka = EkranZamkniecia(_cfg_spolki(tmp_path), watek, stan)
+    qtbot.addWidget(ekran_spolka)
+
     assert ekran_spolka._etykieta_miesiac.parentWidget().isHidden() is True
     assert ekran_spolka._sekcja_ksiegi.isHidden() is False
 
@@ -1514,7 +1524,7 @@ def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_
 
         pokazane: list[QDialog] = []
         monkeypatch.setattr(
-            ekran_modul._ZamknijMimoOstrzezenDialog,
+            ekran_modul.ZamknijMimoOstrzezenDialog,
             "exec",
             lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
         )
@@ -1571,7 +1581,7 @@ def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         )
         pokazane: list[QDialog] = []
         monkeypatch.setattr(
-            ekran_modul._ZamknijMimoOstrzezenDialog,
+            ekran_modul.ZamknijMimoOstrzezenDialog,
             "exec",
             lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
         )

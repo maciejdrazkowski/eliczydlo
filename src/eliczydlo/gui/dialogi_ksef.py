@@ -205,6 +205,8 @@ class RaportPullDialog(QDialog):
 
         uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
         uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
+        uklad.addWidget(QLabel(f"Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}"))
+        uklad.addWidget(QLabel(f"Naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}"))
 
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikPull` od (usunięty stamtąd `print` w
@@ -223,7 +225,7 @@ class RaportPullDialog(QDialog):
             etykieta_zbiorcze.setWordWrap(True)
             uklad.addWidget(etykieta_zbiorcze)
 
-        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru:
+        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.skrot_niezgodny or wynik.naprawione:
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
             for nr in wynik.nowe:
@@ -232,6 +234,10 @@ class RaportPullDialog(QDialog):
                 lista.addItem(f"KWARANTANNA {nr}")
             for opis in wynik.konflikty_rejestru:
                 lista.addItem(f"KONFLIKT    {opis}")
+            for nr in wynik.naprawione:
+                lista.addItem(f"NAPRAWIONA  {nr}")
+            for opis in wynik.skrot_niezgodny:
+                lista.addItem(f"SKRÓT       {opis}")
             uklad.addWidget(lista)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
@@ -541,9 +547,11 @@ class PrzypadekOfflineDialog(QDialog):
         for kod, etykieta in _PRZYPADKI_OFFLINE_OKNO:
             self._combo.addItem(etykieta, kod)
         self._data = PoleDatyBezWartosciPoczatkowej(self)
+        self._poczatek = PoleDatyBezWartosciPoczatkowej(self)
         formularz = QFormLayout()
         formularz.addRow("Przypadek:", self._combo)
         formularz.addRow("Data zakończenia przyczyny:", self._data)
+        formularz.addRow("Początek niedostępności (tylko dla niedostępności KSeF):", self._poczatek)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(
@@ -559,6 +567,9 @@ class PrzypadekOfflineDialog(QDialog):
 
     def zakonczono(self) -> date | None:
         return self._data.wartosc()
+
+    def poczatek(self) -> date | None:
+        return self._poczatek.wartosc()
 
 
 class PotwierdzenieZmianySrodowiskaDialog(OknoPotwierdzenia):
@@ -714,6 +725,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     nazwa_dostawcy: str
     kraj_dostawcy: str
     nr_vat_dostawcy: str
+    adres_dostawcy: str | None
     data_wystawienia: str
     data_wykonania: str
     data_zaplaty: str
@@ -969,6 +981,9 @@ class CallOffZdarzenieDialog(QDialog):
         self._powod.addItem("dalsza wysyłka (art. 13k ust. 3)", "dalsza-wysylka")
         self._powod.addItem("utrata, kradzież albo zniszczenie (art. 13k ust. 4)", "utrata")
         formularz.addRow("Powód ustania (tylko ustanie)", self._powod)
+        self._nr_vat_wlasny = QLineEdit()
+        self._nr_vat_wlasny.setPlaceholderText("puste, gdy wysyłka ma już numer")
+        formularz.addRow("Numer VAT UE własny w kraju magazynu (ustanie, rozliczenie)", self._nr_vat_wlasny)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -986,6 +1001,7 @@ class CallOffZdarzenieDialog(QDialog):
             "data": self._data.text().strip(),
             "wartosc": self._wartosc.text().strip(),
             "powod": self._powod.currentData(),
+            "nr_vat_wlasny": self._nr_vat_wlasny.text().strip(),
         }
 
 
@@ -1025,7 +1041,7 @@ class CallOffDialog(QDialog):
         self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
-        formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
+        formularz.addRow("Numer VAT UE własny w kraju magazynu (nieobowiązkowy przy wysyłce)", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)
@@ -1173,6 +1189,8 @@ class ZakupZagranicznyDialog(QDialog):
         self._kraj.setPlaceholderText("np. IE, US")
         self._nr_vat = QLineEdit()
         self._nr_vat.setPlaceholderText("np. IE1234567T")
+        self._adres = QLineEdit()
+        self._adres.setPlaceholderText("ulica, kod i miejscowość (K_5B w JPK_PKPiR)")
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._data_wykonania = PoleDatyBezWartosciPoczatkowej()
@@ -1235,6 +1253,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
         formularz.addRow("Numer VAT:", self._nr_vat)
+        formularz.addRow("Adres dostawcy (K_5B):", self._adres)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
         formularz.addRow("Data zapłaty:", self._data_zaplaty)
         formularz.addRow("Data wykonania usługi:", self._data_wykonania)
@@ -1301,6 +1320,7 @@ class ZakupZagranicznyDialog(QDialog):
             "nazwa_dostawcy": self._dostawca.text().strip(),
             "kraj_dostawcy": self._kraj.text().strip(),
             "nr_vat_dostawcy": self._nr_vat.text().strip(),
+            "adres_dostawcy": self._adres.text().strip() or None,
             "data_wystawienia": wystawienia.isoformat() if wystawienia else "",
             "data_zaplaty": zaplaty.isoformat() if zaplaty else "",
             "waluta": self._waluta.text().strip(),
@@ -1518,6 +1538,38 @@ class OdliczenieImportuDialog(QDialog):
 
     def vat_zaksiegowany(self) -> str | None:
         return self._vat_zaksiegowany.text().strip() or None
+
+
+class AdresDostawcyDialog(QDialog):
+    """Adres dostawcy (K_5B w JPK_PKPiR) faktury spoza KSeF, która go nie ma. Zapis robi ekran wywołaniem
+    `polecenia.uzupelnij_adres_dostawcy_zakupu` (ta sama usługa co `kpir zaksieguj adres-dostawcy` i strona).
+    Pusty adres odmawia usługa, a okno niczego nie uzupełnia."""
+
+    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Adres dostawcy faktury spoza KSeF")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {numer_faktury} nie ma adresu dostawcy: JPK_PKPiR za jej okres odmawia, "
+                "dopóki go nie wpiszesz."
+            )
+        )
+        formularz = QFormLayout()
+        self._adres = QLineEdit()
+        self._adres.setPlaceholderText("ulica, kod i miejscowość")
+        formularz.addRow("Adres dostawcy (K_5B):", self._adres)
+        uklad.addLayout(formularz)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def adres(self) -> str:
+        return self._adres.text().strip()
+
 
 class ZadekretujFaktureZakupuDialog(QDialog):
     """Zbiera parametry dekretacji (konto kosztu, prawo do odliczenia

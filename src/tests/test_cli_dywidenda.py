@@ -162,6 +162,22 @@ def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsy
     assert "płaci wspólnik (art. 4 pkt 7" in wyjscie
 
 
+def test_cli_pozyczka_dla_wspolnika_oprocentowana_nie_podlega_pcc(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "100000", "--oprocentowana", "tak",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "art. 2 pkt 4 lit. b" in wyjscie
+    assert "płaci wspólnik (art. 4 pkt 7" not in wyjscie
+
+
 def test_cli_pozyczka_nieznany_kierunek_to_odmowa_bez_zapisu(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 

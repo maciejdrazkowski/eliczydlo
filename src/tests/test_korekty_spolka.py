@@ -22,6 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -91,6 +92,7 @@ def _wystaw_zal(cfg, conn, ksef, kwota: str):
         termin=None,
         tryb="online",
         seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
         http=ksef,
     )
 
@@ -416,3 +418,99 @@ def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> 
     assert blad.value.kod == "ksiegi.zaliczka_doplata_ponad_niedoplate"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     assert _saldo(conn, "130") == Decimal("1230.00")
+
+
+def test_zwrot_nadplaty_zaliczki_mpp_liczy_cala_wplate(spolka, ksef) -> None:
+    """ZAL 1230,00 zł wpłacona w MPP: Wn 131 230 (VAT) i Wn 130 1000 (reszta), Ma 201 1230. Korekta na 615,00 zł
+    daje nadpłatę 615,00 zł. Zwrot 615,00 zł z rachunku bieżącego odchodzi, bo nadpłatę liczy się z całej
+    wpłaty, a nie z samej części na 130. Bez ujęcia 131 w `nadplata_zaliczki` nadpłata wyszłaby 1000 - 615 = 385
+    i zwrot by odmawia.
+
+    Ręcznie po zwrocie: 130 = 1000 - 615 = 385; 131 = 230; 201 = -1115 + 615 = -500; 221 = -115.
+    """
+    cfg, conn = spolka
+    zal = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rodzaj="ZAL",
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        zaliczka=_zal("X", "1230.00").zaliczka,
+        forma_zaplaty="mpp",
+        tryb="online",
+        http=ksef,
+    )
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("615.00"),
+        przyczyna="zmniejszenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        http=ksef,
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-mpp-615")
+
+    ruch = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zwrot zaliczki"),
+        pozycja_id=pozycja_id,
+        faktura_id=korekta.wystawienie.faktura_id,
+    )
+
+    assert ruch.rodzaj == "zwrot"
+    assert _saldo(conn, "130") == Decimal("385.00")
+    assert _saldo(conn, "131") == Decimal("230.00")
+    assert _saldo(conn, "201") == Decimal("-500.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+    _sprawdz_bilans(conn)
+
+
+def test_doplata_z_wyciagu_na_rachunku_vat_ksieguje_131(spolka, ksef) -> None:
+    """Wyciąg z rachunku, który wniosek o przekazanie środków z rachunku VAT podał jako rachunek VAT, księguje
+    dopłatę na konto 131, a nie na 130. Numer w kartotece jest w innej postaci (spacje, prefiks PL), więc
+    test sprawdza też normalizację.
+
+    Ręcznie: ZAL 615,00 wpłacona na 130 (130 = +615, 201 = -500, 221 = -115). Korekta na 1230,00 zostawia
+    niedopłatę 615,00 (201 = -385, 221 = -230). Dopłata 615,00 z wyciągu rachunku VAT: Wn 131 615 / Ma 201 615.
+    Po dopłacie: 130 = +615, 131 = +615, 201 = -1000, 221 = -230.
+    Bez poprawki dopłata idzie na 130, więc 131 = 0 i test pada.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("1230.00"),
+        przyczyna="podwyższenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        http=ksef,
+    )
+    conn.execute(
+        "INSERT INTO wniosek_rachunek_vat (rachunek_vat, rachunek_docelowy, kwota, data_zlozenia) VALUES (?, ?, ?, ?)",
+        ("61 1090 1014 0000 0712 1981 2874", "PL27114020040000300201355387", "615.00", "2027-04-01"),
+    )
+    conn.commit()
+
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="615.00", data=date(2027, 4, 12), hash_pozycji="doplata-vat-615")
+    ruch = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dopłata zaliczki z rachunku VAT"),
+        pozycja_id=pozycja_id,
+        faktura_id=korekta.wystawienie.faktura_id,
+    )
+
+    assert ruch.rodzaj == "doplata"
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "131") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-1000.00")
+    _sprawdz_bilans(conn)
