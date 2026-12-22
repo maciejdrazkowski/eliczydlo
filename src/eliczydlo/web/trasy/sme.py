@@ -16,7 +16,7 @@ from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import formaty, operacje
-from eliczydlo.web.akcje import uruchom, uzupelnij, wybor_z
+from eliczydlo.web.akcje import Wynik, uruchom, uzupelnij, wybor_z
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 
@@ -48,6 +48,10 @@ def sme(request: Request) -> Response:
                 "numer_ex": zwolnienie.numer_ex,
                 "panstwa": ", ".join(zwolnienie.panstwa),
                 "od": zwolnienie.od.isoformat(),
+                "uprzednie": ""
+                if zwolnienie.uprzednie_powiadomienie is None
+                else zwolnienie.uprzednie_powiadomienie.isoformat(),
+                "numer_do": "" if zwolnienie.numer_do is None else zwolnienie.numer_do.isoformat(),
             }
     return strona_ekranu(
         request,
@@ -73,6 +77,9 @@ def sme(request: Request) -> Response:
             "token_popraw_kurs_waluty": operacje.nowy_token(),
             "token_informacja": operacje.nowy_token(),
             "token_zlozenie": operacje.nowy_token(),
+            "token_uprzednie": operacje.nowy_token(),
+            "token_dezaktywacja": operacje.nowy_token(),
+            "token_kurs_popraw": operacje.nowy_token(),
         },
     )
 
@@ -84,19 +91,23 @@ def zapisz_zwolnienie(
     numer_ex: str = Form(""),
     panstwa: str = Form(""),
     od: str = Form(""),
+    uprzednie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"numer EX": numer_ex, "państwa": panstwa, "od": od})
+        uzupelnij({"numer EX": numer_ex, "państwa": panstwa, "od": od, "uprzednie powiadomienie": uprzednie})
         polecenia.zapisz_zwolnienie_sme(
             kon.cfg,
             kon.conn,
             numer_ex=numer_ex,
             panstwa_tekst=panstwa,
             od_tekst=od,
+            uprzednie_tekst=uprzednie,
             kontekst=kon.kontekst(f"strona: zwolnienie SME {numer_ex.strip()}"),
         )
         return f"Zapisano numer EX {numer_ex.strip().upper()} dla państw {panstwa.strip().upper()} od {od.strip()}."
 
+    # Samo potwierdzenie, bez kwoty: po zapisie strona przeładowuje się sama i dostaje nowy token, więc kolejny zapis
+    # z innymi danymi idzie jako nowa operacja, a nie jako powtórka tego wyniku.
     return uruchom(
         request,
         EKRAN,
@@ -105,6 +116,70 @@ def zapisz_zwolnienie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/uprzednie")
+def zapisz_uprzednie(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data powiadomienia": data})
+        zw = polecenia.ustaw_uprzednie_powiadomienie_sme(
+            kon.cfg,
+            kon.conn,
+            data_tekst=data,
+            kontekst=kon.kontekst("strona: data uprzedniego powiadomienia SME"),
+        )
+        return f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie.isoformat()} dla numeru EX {zw.numer_ex}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_uprzednie",
+        tytul="Data uprzedniego powiadomienia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dezaktywacja")
+def dezaktywuj_numer(
+    request: Request,
+    token_operacji: str = Form(""),
+    dzien: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"dzień postanowienia": dzien, "podstawa": podstawa})
+        zw = polecenia.dezaktywuj_numer_ex_sme(
+            kon.cfg,
+            kon.conn,
+            dzien_tekst=dzien,
+            podstawa=podstawa,
+            kontekst=kon.kontekst("strona: dezaktywacja numeru EX SME"),
+        )
+        return (
+            f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień ważności {zw.numer_do.isoformat()} "
+            f"(postanowienie z {dzien.strip()}, {podstawa.strip()})."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_dezaktywacja",
+        tytul="Dezaktywacja numeru EX",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -217,6 +292,50 @@ def popraw_kurs_waluty(
         EKRAN,
         operacja="sme_kurs_waluty_popraw",
         tytul="Korekta kursu EBC waluty",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kurs-popraw")
+def popraw_kurs(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    dzien_kursu: str = Form(""),
+    kurs: str = Form(""),
+    zrodlo: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_liczba = _rok(rok)
+        uzupelnij({"dzień kursu": dzien_kursu, "kurs": kurs, "źródło": zrodlo, "powód": powod})
+        nieaktualne = polecenia.popraw_kurs_euro_sme(
+            kon.cfg,
+            kon.conn,
+            rok=rok_liczba,
+            dzien_kursu_tekst=dzien_kursu,
+            kurs_tekst=kurs,
+            zrodlo=zrodlo,
+            powod=powod,
+            kontekst=kon.kontekst(f"strona: korekta kursu euro EBC na rok {rok_liczba}"),
+        )
+        linie = [f"Skorygowano kurs euro EBC na rok {rok_liczba}: {kurs.strip()} (dzień kursu {dzien_kursu.strip()})."]
+        if nieaktualne:
+            linie.append(
+                "Uwaga: obrót roku liczy się już nowym kursem. Sprawdź sprzedaże w złotych, które mogły dostać "
+                "numer ze zwolnieniem przy starym kursie: " + ", ".join(nieaktualne) + "."
+            )
+        # Ostrzeżenie w wyniku zostawia odsyłacz do przeładowania zamiast samego przeładowania, żeby nie zgubić listy.
+        return Wynik(linie=tuple(linie), ostrzezenia=bool(nieaktualne))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_kurs_popraw",
+        tytul="Korekta kursu euro EBC",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
