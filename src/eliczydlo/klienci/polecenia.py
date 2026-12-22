@@ -10715,15 +10715,10 @@ def odnotuj_zlozenie_dra_kedu(
     )
 
 
-# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA ---
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA ---
 
-#: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór (ZPA tylko dla spółki).
+#: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór.
 RODZAJE_ZGLOSZEN_ZUS = uslugi_zus.RODZAJE_ZGLOSZEN_ZUS
-
-
-def zpa_dostepne(cfg: Konfiguracja) -> bool:
-    """Czy okno i strona pokazują ZPA: ten sam warunek co odmowa usługi `zgloszenie_zus` (spółka z KRS)."""
-    return uslugi_zus.zpa_dostepne(cfg)
 
 
 #: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie.
@@ -10738,12 +10733,9 @@ def zapisz_zgloszenie_zus(
     rodzaj: str,
     umowa_id: int | None = None,
     kod_przyczyny: str = "",
-    data_wpisu_tekst: str = "",
-    organ: str = "",
-    data_skladek_tekst: str = "",
     wspolnik: bool = False,
 ) -> uslugi_zus.PlikZgloszeniaKedu:
-    """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
+    """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA albo ZWUA dla okna i strony. Woła tę samą usługę co CLI
     (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
     Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste.
     `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA albo ZWUA, bez `umowa_id`)."""
@@ -10753,9 +10745,6 @@ def zapisz_zgloszenie_zus(
         rodzaj=rodzaj,
         umowa_id=umowa_id,
         kod_przyczyny=kod_przyczyny,
-        data_wpisu_tekst=data_wpisu_tekst,
-        organ=organ,
-        data_skladek_tekst=data_skladek_tekst,
         dzis=date.today(),
         kontekst=kontekst,
         wspolnik=wspolnik,

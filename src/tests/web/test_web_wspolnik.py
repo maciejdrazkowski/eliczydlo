@@ -147,8 +147,7 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
 
     odp = _post(
         klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token=TOKEN_2,
-        rodzaj="ZUA", osoba="wspolnik", kod_przyczyny="", data_wpisu="", organ="", data_skladek="",
-    )
+        rodzaj="ZUA", osoba="wspolnik", kod_przyczyny="", )
 
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
@@ -164,8 +163,7 @@ def test_zwua_wspolnika_przy_trwajacym_okresie_to_odmowa(klient, csrf_sesji, ust
 
     odp = _post(
         klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token=TOKEN_2,
-        rodzaj="ZWUA", osoba="wspolnik", kod_przyczyny="100", data_wpisu="", organ="", data_skladek="",
-    )
+        rodzaj="ZWUA", osoba="wspolnik", kod_przyczyny="100", )
 
     assert odp.status_code == 409
     assert "Okres wspólnika trwa" in tekst_strony(odp)

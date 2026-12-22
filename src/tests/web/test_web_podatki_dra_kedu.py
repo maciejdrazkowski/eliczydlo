@@ -421,7 +421,7 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
     assert not _plik_numer(ustawienia.cfg, 3).exists()
 
 
-# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA, ZPA) jako pliki KEDU w dane/eksport ---
+# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA) jako pliki KEDU w dane/eksport ---
 
 
 def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
@@ -461,11 +461,3 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
     assert "data: 2027-01-01" in wyjscie and "termin zgłoszenia: 2027-01-07" in wyjscie
     assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01.xml").is_file()
 
-
-def test_zgloszenie_platnika_zpa_poza_spolka_to_odmowa(podmiot_web, capsys):
-    kod, wyjscie = uruchom_cli(
-        podmiot_web, capsys, "zus", "zgloszenie-platnika", "--data-wpisu", "2027-03-01",
-        "--organ", "Sąd Rejonowy", "--data-skladek", "2027-03-01",
-    )
-
-    assert kod == 1 and "sp_zoo" in wyjscie and "Plik ZPA NIE powstał" in wyjscie

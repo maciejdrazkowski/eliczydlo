@@ -8291,9 +8291,6 @@ def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             umowa_id=args.umowa,
             kod_przyczyny="",
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, f"zus zgloszenie {args.rodzaj}"),
         )
@@ -8322,9 +8319,6 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
             rodzaj="ZWUA",
             umowa_id=args.umowa,
             kod_przyczyny=args.przyczyna,
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, "zus wyrejestrowanie"),
         )
@@ -8353,9 +8347,6 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             umowa_id=None,
             kod_przyczyny=args.przyczyna,
-            data_wpisu_tekst="",
-            organ="",
-            data_skladek_tekst="",
             dzis=date.today(),
             kontekst=_kontekst(cfg, f"zus zgloszenie-wspolnika {args.rodzaj}"),
             wspolnik=True,
@@ -8365,37 +8356,6 @@ def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
         for notatka in getattr(e, "__notes__", ()):
             print(f"UWAGA: {notatka}")
         print("Plik zgłoszenia NIE powstał.")
-        return 1
-    finally:
-        conn.close()
-    print(uslugi_zus.opis_zgloszenia(wynik))
-    return 0
-
-
-def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
-    """`zus zgloszenie-platnika --data-wpisu --organ --data-skladek`: plik KEDU 5.7 ZPA społki z KRS. Nazwa, NIP i KRS
-    z configu, resztę podaje człowiek. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
-    from eliczydlo.uslugi import zus as uslugi_zus
-
-    cfg, conn = _otworz_baze(args)
-    try:
-        wynik = uslugi_zus.zgloszenie_zus(
-            cfg,
-            conn,
-            rodzaj="ZPA",
-            umowa_id=None,
-            kod_przyczyny="",
-            data_wpisu_tekst=args.data_wpisu,
-            organ=args.organ,
-            data_skladek_tekst=args.data_skladek,
-            dzis=date.today(),
-            kontekst=_kontekst(cfg, "zus zgloszenie-platnika"),
-        )
-    except (ValueError, RuntimeError) as e:
-        print(f"BŁĄD: {e}")
-        for notatka in getattr(e, "__notes__", ()):
-            print(f"UWAGA: {notatka}")
-        print("Plik ZPA NIE powstał.")
         return 1
     finally:
         conn.close()
@@ -20586,15 +20546,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="ID",
         help="numer umowy z `place umowa lista`; bez tego właściciel",
     )
-    zus_platnik_parser = zus_sub.add_parser(
-        "zgloszenie-platnika",
-        help="zgłoszenie płatnika ZPA spółki wpisanej do KRS jako plik KEDU 5.7; program nie wysyła",
-    )
-    zus_platnik_parser.add_argument("--data-wpisu", required=True, metavar="RRRR-MM-DD", help="data wpisu do KRS")
-    zus_platnik_parser.add_argument("--organ", required=True, help="sąd rejestrowy z postanowienia o wpisie")
-    zus_platnik_parser.add_argument(
-        "--data-skladek", required=True, metavar="RRRR-MM-DD", help="data powstania obowiązku opłacania składek"
-    )
     zus_wspolnik_parser = zus_sub.add_parser(
         "zgloszenie-wspolnika",
         help="zgłoszenie wspólnika jednoosobowej spółki z o.o. z kartoteki okresów wspólnika (ZUA od wpisu do KRS, "
@@ -23002,8 +22953,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zus_zgloszenie(args)
         if getattr(args, "zus_polecenie", None) == "wyrejestrowanie":
             return _polecenie_zus_wyrejestrowanie(args)
-        if getattr(args, "zus_polecenie", None) == "zgloszenie-platnika":
-            return _polecenie_zus_zgloszenie_platnika(args)
         if getattr(args, "zus_polecenie", None) == "zgloszenie-wspolnika":
             return _polecenie_zus_zgloszenie_wspolnika(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu":

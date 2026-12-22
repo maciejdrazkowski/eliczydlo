@@ -109,8 +109,7 @@ def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4),
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4),
     )
     assert _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 4)), umowa_id)
 
@@ -127,8 +126,7 @@ def test_zlozenie_innego_pliku_nie_zdejmuje_pozycji(tmp_path, conn, kontekst):
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
     uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4),
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4),
     )
     uslugi_zlozenia.odnotuj(
         conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-05",

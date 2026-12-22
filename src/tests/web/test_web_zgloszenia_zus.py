@@ -1,12 +1,11 @@
 """Zgłoszenia ZUS w KEDU 5.7 na stronie (ekran „Osoby i umowy”, sekcja „Zgłoszenia ZUS”).
 
 `POST /kartoteka-placowa/zgloszenie-zus` woła ten sam adapter co okno (`zapisz_zgloszenie_zus`), a przez niego usługę
-`zgloszenie_zus`, którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika` i
-`zus zgloszenie-platnika`. Plik leży w `dane/eksport/`; wydruk pokazuje SHA-256 bez PESEL-u i nazwiska. Każdy zapisany
+`zgloszenie_zus`, którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika`. Plik leży w `dane/eksport/`; wydruk pokazuje SHA-256 bez PESEL-u i nazwiska. Każdy zapisany
 plik ma wpis `zgloszenie_zus_zapisane` w dzienniku. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje plik
 zapisany na nowo; inny SHA-256 niż na wydruku to 409. PESEL płatnika jest zmyślony (dane testowe ZUS).
 
-Forma prawna: ZUA właściciela tylko w JDG, ZUA pracownika z umowy w obu formach, ZPA tylko w spółce.
+Forma prawna: ZUA właściciela tylko w JDG, ZUA pracownika z umowy w obu formach. ZPA nie ma w programie.
 """
 
 from __future__ import annotations
@@ -124,19 +123,6 @@ def test_zua_pracownika_z_umowy_zapisuje_plik_i_wpis_w_obu_formach(
     assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 1
 
 
-@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, forma_prawna):
-    odp = _post(
-        klient, csrf_sesji, URL_ZGLOSZENIA,
-        rodzaj="ZPA", data_wpisu="2027-03-01", organ="Sąd Rejonowy", data_skladek="2027-03-01",
-    )
-
-    assert odp.status_code == 200, odp.text
-    plik = ustawienia.cfg.sciezka("eksport") / "ZPA-spolka-2027-03-01.xml"
-    assert hashlib.sha256(plik.read_bytes()).hexdigest() in tekst_strony(odp)
-    assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 1
-
-
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _platnik(baza_ksiegowa)
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
@@ -176,25 +162,15 @@ def test_zwua_bez_daty_konca_tytulu_to_409_bez_pliku(klient, csrf_sesji, ustawie
     assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 0
 
 
-def test_zpa_poza_spolka_to_409_z_powodem(klient, csrf_sesji, ustawienia):
-    odp = _post(
-        klient, csrf_sesji, URL_ZGLOSZENIA,
-        rodzaj="ZPA", data_wpisu="2027-03-01", organ="Sąd Rejonowy", data_skladek="2027-03-01",
-    )
-
-    assert odp.status_code == 409
-    assert "sp_zoo" in tekst_strony(odp)
-    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZPA-*"))
-
-
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
-def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_a_zpa_tylko_w_spolce(klient, csrf_sesji, forma_prawna):
+def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_bez_zpa(klient, csrf_sesji, forma_prawna):
     odp = klient.get(URL)
 
     assert odp.status_code == 200
     assert f'action="{URL_ZGLOSZENIA}"' in odp.text
     assert 'name="rodzaj"' in odp.text and 'name="kod_przyczyny"' in odp.text
-    assert ("ZPA (zgłoszenie płatnika spółki)" in odp.text) == (forma_prawna == "sp_zoo")
+    assert 'value="ZPA"' not in odp.text
+    assert 'name="data_wpisu"' not in odp.text
 
 
 def test_podatki_nie_maja_juz_formularza_zgloszen(klient, csrf_sesji):

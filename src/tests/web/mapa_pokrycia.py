@@ -202,7 +202,7 @@ MAPA: dict[str, Wpis] = {
     "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
-    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
+    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),

@@ -1,5 +1,5 @@
 """Pliki KEDU 5.7: deklaracja ZUS DRA za miesiąc oraz zgłoszenia ZUS: ZUA i ZZA (`buduj_zgloszenie_xml`),
-ZWUA (`buduj_wyrejestrowanie_xml`), ZPA (`buduj_zgloszenie_platnika_xml`).
+ZWUA (`buduj_wyrejestrowanie_xml`).
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
 kod tytułu ubezpieczenia 05 10/05 12 (składki standardowe: przy zbiegu
@@ -1102,7 +1102,7 @@ def buduj_zgloszenie_xml(
     powstania obowiązku przy zgłoszeniu w terminie, a dzień złożenia po terminie. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
     dobrowolnie. Adresy, kod zawodu i kod NFZ idą z `dane_osobowe`; bloku bez tych danych w pliku nie ma.
 
-    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
+    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`.
     Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
     niezgodny plik nie powstaje.
     """
@@ -1178,55 +1178,3 @@ def buduj_wyrejestrowanie_xml(
     _el(blok_iv, "p2", (ostatni_dzien_tytulu + timedelta(days=1)).isoformat())
     _el(blok_iv, "p3", kod_przyczyny)
     return _waliduj_kedu(root, "ZWUA", katalog_xsd)
-
-
-@dataclass(frozen=True)
-class WpisRejestrowy:
-    """Wpis spółki do KRS: bloki III p6 do p8 zgłoszenia ZPA."""
-
-    #: p6: data wpisu do rejestru.
-    data_wpisu: date
-    #: p7: numer KRS, 10 cyfr.
-    numer_krs: str
-    #: p8: nazwa organu rejestrowego, czyli sądu rejestrowego.
-    organ: str
-
-
-def buduj_zgloszenie_platnika_xml(
-    *,
-    nazwa: str,
-    nip_platnika: str,
-    wpis: WpisRejestrowy,
-    data_powstania_skladek: date,
-    producent: str,
-    symbol: str,
-    wersja: str,
-    katalog_xsd: Path,
-) -> bytes:
-    """KEDU ze zgłoszeniem płatnika składek ZUS ZPA dla spółki wpisanej do KRS.
-
-    `data_powstania_skladek` trafia do bloku III p9, czyli „Data powstania obowiązku opłacania składek”
-    z formularza ZUS ZPA. Bloku III p2 do p4 nie wypełnia się (jednostka budżetowa, zakład budżetowy, organ
-    założycielski): generator buduje zgłoszenie spółki, a te pola dotyczą podmiotów innych niż spółka.
-    Blok I zaznacza zgłoszenie. Wynik przechodzi walidację XSD przed zwróceniem.
-    """
-    _sprawdz_nip(nip_platnika)
-    if not 1 <= len(nazwa) <= 62:
-        raise NieprawidloweDaneError("Nazwa płatnika ma od 1 do 62 znaków.", kod="zus.zgloszenie_dane")
-    if not re.fullmatch(r"\d{10}", wpis.numer_krs):
-        raise NieprawidloweDaneError("Numer KRS ma 10 cyfr.", kod="zus.zgloszenie_dane")
-    if not 1 <= len(wpis.organ) <= 72:
-        raise NieprawidloweDaneError(
-            "Nazwa organu rejestrowego ma od 1 do 72 znaków.", kod="zus.zgloszenie_dane"
-        )
-    root, dokument = _koperta_kedu("ZPA", producent=producent, symbol=symbol, wersja=wersja)
-    _el(_el(dokument, "I"), "p1", "true")
-    _el(_el(dokument, "II"), "p1", nip_platnika)
-    blok_iii = _el(dokument, "III")
-    _el(blok_iii, "p1", nazwa)
-    _el(blok_iii, "p5", "true")
-    _el(blok_iii, "p6", wpis.data_wpisu.isoformat())
-    _el(blok_iii, "p7", wpis.numer_krs)
-    _el(blok_iii, "p8", wpis.organ)
-    _el(blok_iii, "p9", data_powstania_skladek.isoformat())
-    return _waliduj_kedu(root, "ZPA", katalog_xsd)

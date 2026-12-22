@@ -1609,7 +1609,7 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
             )
 
 
-# --- Zgłoszenia ZUS w KEDU 5.7: ZUA i ZZA, ZWUA, ZPA ---
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA i ZZA, ZWUA ---
 #
 # Każdy dokument ma jedną funkcję tutaj. Dane osoby, kod tytułu i data powstania obowiązku biorzą się z
 # kartoteki: okres ubezpieczenia właściciela albo umowa z list płac. Program tworzy plik w `dane/eksport/`
@@ -1619,8 +1619,14 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
 #: i zdrowotnego; ZZA: zgłoszenie zmiany tytułu, tylko ubezpieczenie zdrowotne; wybór rodzaju robi
 #: człowiek, bo program nie zna przyczyny zgłoszenia).
 RODZAJE_ZGLOSZENIA_OSOBY = kedu.RODZAJE_ZGLOSZEN
-#: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona. ZPA idzie tylko dla spółki (`zgloszenie_platnika_zpa`).
-RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA", "ZPA")
+#: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona.
+RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA")
+#: Spółka z KRS nie składa ZPA: składa dane uzupełniające NIP-8 do urzędu skarbowego, a konto w ZUS powstaje samo.
+ZPA_NIE_DOTYCZY_SPOLKI = (
+    "Spółka z o.o. wpisana do KRS nie składa zgłoszenia płatnika ZPA. Składa dane uzupełniające (NIP-8: rachunki, "
+    "adresy, data powstania obowiązku składek) do naczelnika urzędu skarbowego; konto płatnika w ZUS powstaje "
+    "automatycznie (art. 43 ust. 5c i 5d u.s.u.s.). Program tych danych nie wypełnia."
+)
 #: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie; generator odmawia kodu spoza tej listy.
 KODY_PRZYCZYN_WYREJESTROWANIA = kedu.KODY_PRZYCZYN_WYREJESTROWANIA
 
@@ -1633,11 +1639,11 @@ class PlikZgloszeniaKedu:
     sciezka: Path
     sha256: str
     xml: bytes
-    #: Sześć cyfr kodu tytułu, z którego zgłoszenie (`""` przy ZPA).
+    #: Sześć cyfr kodu tytułu, z którego zgłoszenie.
     kod_tytulu: str
-    #: Data powstania obowiązku (ZUA, ZZA), ostatni dzień tytułu plus jeden (ZWUA), data powstania składek (ZPA).
+    #: Data powstania obowiązku (ZUA, ZZA), ostatni dzień tytułu plus jeden (ZWUA).
     data: date
-    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.); `None` dla ZPA, bo reguly terminu nie ma w planie.
+    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.).
     termin: date | None
     po_terminie: bool
 
@@ -1977,60 +1983,6 @@ def wyrejestrowanie_zwua(
     )
 
 
-def zgloszenie_platnika_zpa(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    data_wpisu: date,
-    organ: str,
-    data_powstania_skladek: date,
-    dzis: date,
-) -> PlikZgloszeniaKedu:
-    """Plik ZPA spółki wpisanej do KRS. Nazwa, NIP i KRS idą z configu (`[firma]`, `[spolka]`), data wpisu, organ
-    rejestrowy i data powstania obowiązku składek wpisuje człowiek. Nie dotyczy JDG (tam nie ma wpisu do KRS)."""
-    if not zpa_dostepne(cfg):
-        raise NieprawidloweDaneError(
-            "ZPA zgłasza płatnika wpisanego do KRS: w configu [firma] forma_prawna musi być sp_zoo.",
-            kod="zus.zgloszenie_brak_wzoru",
-        )
-    xml = kedu.buduj_zgloszenie_platnika_xml(
-        nazwa=cfg.firma_nazwa,
-        nip_platnika=cfg.firma_nip,
-        wpis=kedu.WpisRejestrowy(data_wpisu=data_wpisu, numer_krs=cfg.spolka_krs, organ=organ),
-        data_powstania_skladek=data_powstania_skladek,
-        producent=cfg.zus_producent_programu,
-        symbol=SYMBOL_PROGRAMU,
-        wersja=__version__,
-        katalog_xsd=cfg.sciezka("xsd"),
-    )
-    return _zapisz_zgloszenie(
-        cfg, conn,
-        rodzaj="ZPA",
-        klucz="spolka",
-        xml=xml,
-        kod_tytulu="",
-        data=data_powstania_skladek,
-        termin=None,
-        dzis=dzis,
-    )
-
-
-def zpa_dostepne(cfg: Konfiguracja) -> bool:
-    """Jedyny warunek ZPA: spółka wpisana do KRS, czyli `[firma] forma_prawna = "sp_zoo"`. Usługa odmawia bez niego,
-    a okno i strona pokazują ZPA tylko wtedy, gdy ten sam warunek jest spełniony."""
-    return cfg.forma_prawna == "sp_zoo"
-
-
-def data_z_tekstu(tekst: str, pole: str) -> date:
-    """Data z formularza w postaci RRRR-MM-DD. Odmowa domenowa, nie `ValueError`, bo tekst idzie z okna i strony."""
-    try:
-        return date.fromisoformat(tekst.strip())
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            f"{pole}: „{tekst}” nie jest datą w postaci RRRR-MM-DD.", kod="zus.zgloszenie_dane"
-        ) from blad
-
-
 #: Kod tytułu wspólnika jednoosobowej spółki z o.o. (05 43 00), ten sam co w kartotece wspólnika.
 KOD_TYTULU_WSPOLNIKA = podatki_wspolnik.KOD_TYTULU
 
@@ -2045,7 +1997,7 @@ def zgloszenie_wspolnika(
 ) -> PlikZgloszeniaKedu:
     """ZUA od dnia wpisu do KRS albo ZWUA z ostatniego dnia wspólnika (dzień wykreślenia, włącznie) z kartoteki
     `okres_wspolnika` właściciela, z kodem 05 43 00. Termin 7 dni liczy ta sama funkcja co dla innych osób.
-    ZZA i ZPA nie dotyczą wspólnika; ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
+    ZZA nie dotyczy wspólnika; ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
     if rodzaj not in ("ZUA", "ZWUA"):
         raise NieprawidloweDaneError(
             f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA albo ZWUA, nie {rodzaj!r}.",
@@ -2087,14 +2039,11 @@ def zgloszenie_zus(
     rodzaj: str,
     umowa_id: int | None,
     kod_przyczyny: str,
-    data_wpisu_tekst: str,
-    organ: str,
-    data_skladek_tekst: str,
     dzis: date,
     kontekst: Kontekst,
     wspolnik: bool = False,
 ) -> PlikZgloszeniaKedu:
-    """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-platnika`), okna i strony:
+    """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`), okna i strony:
     rodzaj wybiera właściwą funkcję zgłoszenia. Daty przychodzą tekstem RRRR-MM-DD. Pola, których rodzaj nie używa,
     są puste. `wspolnik=True` zgłasza wspólnika z kartoteki okresów wspólnika (bez `umowa_id`).
 
@@ -2107,9 +2056,6 @@ def zgloszenie_zus(
             rodzaj=rodzaj,
             umowa_id=umowa_id,
             kod_przyczyny=kod_przyczyny,
-            data_wpisu_tekst=data_wpisu_tekst,
-            organ=organ,
-            data_skladek_tekst=data_skladek_tekst,
             dzis=dzis,
             wspolnik=wspolnik,
         )
@@ -2136,9 +2082,6 @@ def _plik_zgloszenia(
     rodzaj: str,
     umowa_id: int | None,
     kod_przyczyny: str,
-    data_wpisu_tekst: str,
-    organ: str,
-    data_skladek_tekst: str,
     dzis: date,
     wspolnik: bool,
 ) -> PlikZgloszeniaKedu:
@@ -2153,16 +2096,9 @@ def _plik_zgloszenia(
     if rodzaj == "ZWUA":
         return wyrejestrowanie_zwua(cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis)
     if rodzaj == "ZPA":
-        return zgloszenie_platnika_zpa(
-            cfg,
-            conn,
-            data_wpisu=data_z_tekstu(data_wpisu_tekst, "Data wpisu do KRS"),
-            organ=organ,
-            data_powstania_skladek=data_z_tekstu(data_skladek_tekst, "Data powstania obowiązku składek"),
-            dzis=dzis,
-        )
+        raise NieprawidloweDaneError(ZPA_NIE_DOTYCZY_SPOLKI, kod="zus.zgloszenie_zpa_nie_dotyczy")
     raise NieprawidloweDaneError(
-        f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ZWUA, ani ZPA.", kod="zus.zgloszenie_dane"
+        f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ani ZWUA.", kod="zus.zgloszenie_dane"
     )
 
 

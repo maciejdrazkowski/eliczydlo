@@ -991,7 +991,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._werdykt_podstaw.setWordWrap(True)
         self._osoba_podstaw: int | None = None
 
-        # Zgłoszenia ZUS na tym samym ekranie co osoby: ZUA, ZZA, ZWUA dla każdej formy, ZPA tylko dla spółki.
+        # Zgłoszenia ZUS na tym samym ekranie co osoby: ZUA, ZZA, ZWUA dla każdej formy.
         self.panel_zgloszenia_zus = PanelZgloszeniaZus(cfg, watek)
 
         self._przycisk_dodaj_umowe = QPushButton("+ Dodaj umowę…")
