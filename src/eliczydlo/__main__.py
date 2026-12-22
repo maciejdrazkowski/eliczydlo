@@ -1576,6 +1576,7 @@ def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
 
 def _polecenie_cit_zle_dlugi_kandydaci(args: argparse.Namespace) -> int:
     """`cit zle-dlugi kandydaci`: rozrachunki, przy których ulga z art. 18f czeka na wpis."""
+    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
 
     cfg, conn = _otworz_baze(args)
@@ -1590,7 +1591,7 @@ def _polecenie_cit_zle_dlugi_kandydaci(args: argparse.Namespace) -> int:
     for k in kandydaci:
         print(
             f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
-            f"pozostało {k.pozostalo} zł, termin {k.termin.isoformat()}, "
+            f"{polecenia.kwota_zlego_dlugu_tekst(k)}, termin {k.termin.isoformat()}, "
             f"90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
         )
     return 0

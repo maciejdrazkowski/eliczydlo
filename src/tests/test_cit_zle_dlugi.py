@@ -973,3 +973,42 @@ def test_zaplata_po_zlozeniu_zeznania_odwraca_korekte_w_dniu_wplaty(spolka) -> N
         ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 100000),
     ]
     assert uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id).suma_korekt == Decimal("1000.00")
+
+
+def test_kandydat_przed_wpisem_pokazuje_saldo_niezaplacone(spolka) -> None:
+    """Etap 'dzien_90' pokazuje saldo niezapłacone 1230,00 zł, a nie kwotę ulgi: kwotę zwiększenia ustala koszt
+    wpisany przy ujmowaniu, więc przed wpisem program jej nie zna (C110#6)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn, _okres_id = spolka
+    _zadekretuj(cfg, conn)
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=_DZIEN_90)
+    assert kandydat.etap == "dzien_90"
+    assert kandydat.kwota_do_ujecia is None
+    assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "pozostało 1230,00 zł"
+
+
+def test_kandydat_po_zaplacie_pokazuje_korekte_do_ujecia_a_nie_zero(spolka) -> None:
+    """Po zapłacie 1230,00 zł saldo rozrachunku to 0,00 zł, ale korekta odwrotna czeka na ujęcie w kwocie
+    1000,00 zł: przyrost celu przy pełnej wpłacie to 1000,00 × 1230,00 / 1230,00 = 1000,00 zł (C110#6)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=_DZIEN_90,
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _zaplac(cfg, conn, faktura_id)
+
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=_ZAPLATA)
+    assert kandydat.etap == "rozliczenie"
+    assert kandydat.pozostalo == Decimal("0")
+    assert kandydat.kwota_do_ujecia == Decimal("1000.00")
+    assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "korekta odwrotna do ujęcia 1000,00 zł"

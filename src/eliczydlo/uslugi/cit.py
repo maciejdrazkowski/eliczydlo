@@ -52,7 +52,7 @@ import httpx
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -398,6 +398,9 @@ class KandydatZlegoDlugu:
     dzien_90: date
     pozostalo: Decimal
     etap: str  # 'dzien_90' albo 'rozliczenie': co trzeba ująć teraz
+    #: Suma korekt odwrotnych za wpłaty po wpisie, które czekają na ujęcie (etap 'rozliczenie'). Przy
+    #: 'dzien_90' `None`: kwotę zwiększenia ustala człowiek (koszt zobowiązania), a saldo nią nie jest.
+    kwota_do_ujecia: Decimal | None
 
 
 def _dzien_90(rozrachunek: ksiegi_rozrachunki.Rozrachunek) -> date:
@@ -642,16 +645,19 @@ def kandydaci_zlych_dlugow(
     wynik: list[KandydatZlegoDlugu] = []
     for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=na_dzien):
         ujete = _etapy_ujete(conn, r.id)
+        do_ujecia: Decimal | None
         if "dzien_90" not in ujete:
             if not _w_okresie_ulgi(r, na_dzien):
                 continue
             etap = "dzien_90"
+            do_ujecia = None
             gotowe = not r.rozliczony and _dzien_90(r) <= na_dzien
         else:
             _, oczekujace = _korekty_odwrotne_oczekujace(conn, r.id, _dzien_90(r))
             if not oczekujace:
                 continue
             etap = "rozliczenie"
+            do_ujecia = kwota_groszy(sum(w.kwota_grosze for w in oczekujace))
             gotowe = True
         if gotowe:
             wynik.append(
@@ -664,6 +670,7 @@ def kandydaci_zlych_dlugow(
                     dzien_90=_dzien_90(r),
                     pozostalo=r.pozostalo,
                     etap=etap,
+                    kwota_do_ujecia=do_ujecia,
                 )
             )
     return tuple(wynik)

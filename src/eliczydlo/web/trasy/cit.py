@@ -21,7 +21,6 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError, KsiegiError
-from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
@@ -155,7 +154,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
             {
                 "id": str(k.rozrachunek_id),
                 "opis": f"rozrachunek {k.rozrachunek_id}, NIP {k.kontrahent_nip}, {k.opis or 'bez opisu'}",
-                "kwota": formatuj_kwote(k.pozostalo),
+                "kwota": polecenia.kwota_zlego_dlugu_tekst(k),
                 "etap": k.etap,
             }
             for k in polecenia.pobierz_kandydatow_zlych_dlugow(

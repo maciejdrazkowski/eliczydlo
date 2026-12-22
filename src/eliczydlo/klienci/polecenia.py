@@ -6471,6 +6471,14 @@ def pobierz_kandydatow_zlych_dlugow(
     return uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date.today())
 
 
+def kwota_zlego_dlugu_tekst(k: uslugi_cit.KandydatZlegoDlugu) -> str:
+    """Kwota kandydata z etykietą dla okna, strony i CLI. Etap 'rozliczenie' pokazuje korektę odwrotną do
+    ujęcia, bo saldo po zapłacie wynosi zero i nie mówi, ile ująć. Etap 'dzien_90' pokazuje saldo niezapłacone."""
+    if k.kwota_do_ujecia is not None:
+        return f"korekta odwrotna do ujęcia {formatuj_kwote(k.kwota_do_ujecia)} zł"
+    return f"pozostało {formatuj_kwote(k.pozostalo)} zł"
+
+
 def ujmij_zly_dlug(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

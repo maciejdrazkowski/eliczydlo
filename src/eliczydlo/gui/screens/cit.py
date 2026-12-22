@@ -581,7 +581,7 @@ class EkranCit(QWidget):
             self._etykieta_zle_dlugi.setText(
                 "\n".join(
                     f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
-                    f"{k.pozostalo} zł, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
+                    f"{polecenia.kwota_zlego_dlugu_tekst(k)}, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
                     for k in lista
                 )
             )
