@@ -1645,7 +1645,7 @@ def test_usuniecie_wplaty_w_terminie_przywraca_nkup_z_ta_sama_kwota_i_okresem(sp
         cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
     )
 
-    assert zdanie is not None and "przywrócony" in zdanie
+    assert zdanie is not None and "ujęty po usunięciu wpłaty" in zdanie
     assert _roznice_nkup(conn) == 1
     po = tuple(
         conn.execute(
@@ -1664,9 +1664,9 @@ def test_usuniecie_wplaty_w_terminie_przywraca_nkup_z_ta_sama_kwota_i_okresem(sp
     assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
 
 
-def test_usuniecie_wplaty_przed_terminem_nie_przywraca_nkup_i_mowi_kiedy(spolka_z_lista):
-    """K4, warunek nie spełniony: wpłata 15.01.2027 zdjęła nkup, a usunięcie 10.01.2027 (przed terminem) nie
-    przywraca go, bo nkup ujmuje się po terminie. Zdanie mówi, kiedy i jakim poleceniem."""
+def test_usuniecie_wplaty_przed_terminem_nie_ujmuje_nkup_i_nic_o_nim_nie_mowi(spolka_z_lista):
+    """K4, warunek nie spełniony: wpłata 15.01.2027 zdjęła nkup, a usunięcie 10.01.2027 (przed terminem) go nie
+    ujmuje, bo nkup powstaje dopiero po terminie. Zdania nie ma: do terminu składki można jeszcze opłacić."""
     cfg, conn = spolka_z_lista
     _ujmij_nkup_2026_12(cfg, conn)
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
@@ -1676,8 +1676,6 @@ def test_usuniecie_wplaty_przed_terminem_nie_przywraca_nkup_i_mowi_kiedy(spolka_
         cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=date(2027, 1, 10)
     )
 
-    assert zdanie is not None
-    assert "nie został przywrócony" in zdanie
-    assert "place nkup --okres 2026-12" in zdanie
+    assert zdanie is None
     assert _roznice_nkup(conn) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0

@@ -6647,7 +6647,8 @@ def przywroc_nkup_po_usunieciu_wplaty(
         return None
     okres = wplata.okres
     termin = uslugi_zus.termin_dra(cfg, okres)
-    if wplata.data_wplaty > termin:
+    # Nkup ujmuje się dopiero po terminie, więc do terminu nie ma czego przywracać ani o czym mówić.
+    if wplata.data_wplaty > termin or dzisiaj <= termin:
         return None
     listy = _listy_dra(conn, okres)
     if not listy:
@@ -6657,14 +6658,9 @@ def przywroc_nkup_po_usunieciu_wplaty(
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
     except NieprawidloweDaneError as blad:
-        return f"Nkup za DRA {okres} nie został przywrócony: nie da się policzyć należnych ({blad})."
+        return f"Nkup za DRA {okres} nie został ujęty: nie da się policzyć należnych ({blad})."
     if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) >= nalezne:
         return None
-    if dzisiaj <= termin:
-        return (
-            f"Nkup za DRA {okres} nie został przywrócony: składki nie są opłacone w terminie {termin:%d.%m.%Y}, "
-            f"a nkup ujmuje się dopiero po terminie. Po terminie uruchom `place nkup --okres {okres}`."
-        )
     try:
         listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
         kwota = _skladki_platnika_listy(conn, listy)
@@ -6673,9 +6669,9 @@ def przywroc_nkup_po_usunieciu_wplaty(
                 cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
             )
     except NieprawidloweDaneError as blad:
-        return f"Nkup za DRA {okres} nie został przywrócony: {blad}"
+        return f"Nkup za DRA {okres} nie został ujęty: {blad}"
     return (
-        f"Nkup nr {roznica_id} za DRA {okres} przywrócony po usunięciu wpłaty #{wplata.id}: składki "
+        f"Nkup nr {roznica_id} za DRA {okres} ujęty po usunięciu wpłaty #{wplata.id}: składki "
         f"{formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}."
     )
 
