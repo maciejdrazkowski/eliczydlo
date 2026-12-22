@@ -218,7 +218,7 @@ def test_deklaracja_ioss_w_oknie_pokazuje_kwoty_za_marzec(qtbot, watek_oss, pomo
     qtbot.addWidget(ekran)
 
     ekran._rok_ioss.setText("2027")
-    ekran._miesiac_ioss.setCurrentIndex(2)  # marzec: "3" w liście miesięcy
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))  # marzec
     with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_DEKLARACJA, timeout=5000):
         ekran.pokaz_ioss_deklaracje()
 
@@ -247,7 +247,7 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     qtbot.addWidget(ekran)
 
     ekran._rok_ioss.setText("2027")
-    ekran._miesiac_ioss.setCurrentIndex(2)  # marzec
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))  # marzec
     ekran._kraj_ioss.setText("DE")
     ekran._stawka_ioss.setText("19")
     ekran._netto_ioss.setText("120,00")
@@ -273,3 +273,75 @@ def test_odnotowanie_bez_kwartalu_odmawia(qtbot, watek_oss):
 
     assert "Wybierz kwartał" in ekran._wynik.toPlainText()
     assert ekran._przycisk_zlozenie.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
+
+
+def test_miesiac_ioss_nie_ma_wartosci_domyslnej(qtbot, watek_oss):
+    """Lista miesiąca IOSS startuje na pustym wyborze, a nie na „1”: program nie zgaduje miesiąca deklaracji.
+    MUTACJA: przywróć pozycję „1” jako pierwszą w `_miesiace()` (albo usuń `_NAPIS_WYBIERZ_MIESIAC`) — test czerwienieje."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    assert ekran._miesiac_ioss.currentData() is None
+    assert ekran._miesiac_ioss.itemText(0) == "— wybierz —"
+
+
+def test_deklaracja_ioss_bez_miesiaca_odmawia_z_komunikatem_o_miesiacu(qtbot, watek_oss, monkeypatch):
+    """Bez miesiąca okno odmawia komunikatem o miesiącu i nie wysyła polecenia. Brak roku ma własny komunikat.
+    MUTACJA: w `_rok_i_miesiac_ioss` zwróć `(rok, 1)` zamiast komunikatu — test czerwienieje."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[object] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran._rok_ioss.setText("2027")
+    ekran.pokaz_ioss_deklaracje()
+    assert "Wybierz miesiąc deklaracji IOSS" in ekran._wynik.toPlainText()
+
+    ekran._rok_ioss.setText("")
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))
+    ekran.pokaz_ioss_deklaracje()
+    assert "Podaj rok deklaracji IOSS" in ekran._wynik.toPlainText()
+
+    assert wyslane == []
+
+
+def test_zgloszenie_ioss_pyta_o_numer_im_i_date(qtbot, watek_oss, monkeypatch):
+    """Zgłoszenie IOSS pokazuje potwierdzenie z numerem IM i datą, zanim cokolwiek zapisze.
+    MUTACJA: usuń `potwierdz_nieodwracalne` z `zarejestruj_ioss` albo zamień tytuł na bez numeru IM — test czerwienieje."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    pytania: list[str] = []
+
+    def potwierdzenie(_rodzic, tytul, **_k):
+        pytania.append(tytul)
+        return False
+
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", potwierdzenie)
+    ekran._numer_im.setText("im123456789k")
+    ekran._dzien_zgloszenia_ioss.setText("2026-12-01")
+    ekran.zarejestruj_ioss()
+
+    assert pytania == ["Zgłosić IOSS z numerem IM IM123456789K od 2026-12-01?"]
+
+
+def test_zgloszenie_ioss_bez_potwierdzenia_nic_nie_zapisuje(qtbot, watek_oss, monkeypatch):
+    """Odmowa w potwierdzeniu nie wysyła polecenia i nie zostawia ekranu zajętego.
+    MUTACJA: usuń `return` po nieudanym potwierdzeniu w `zarejestruj_ioss` — test czerwienieje."""
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: False)
+
+    ekran._numer_im.setText("IM123456789K")
+    ekran._dzien_zgloszenia_ioss.setText("2026-12-01")
+    ekran.zarejestruj_ioss()
+
+    assert ekran._przycisk_ioss_zgloszenie.isEnabled()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    finally:
+        conn.close()

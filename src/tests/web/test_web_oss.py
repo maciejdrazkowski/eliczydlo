@@ -193,6 +193,7 @@ def test_zla_data_stanu_to_odmowa_na_stronie(klient, konto, zegar, ustawienia, b
 
 @pokrywa_mutacje("zarejestruj_ioss")
 def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Potwierdzenie to napis z numerem IM i dniem, wpisany tak samo jak w polach: bez tego zgłoszenie nie idzie.
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/ioss-zgloszenie",
@@ -202,12 +203,49 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
             "numer_im": "im123456789k",
             "data_zgloszenia": "2026-12-01",
             "posrednik": "",
+            "potwierdzenie": "ZGŁOS IOSS IM123456789K OD 2026-12-01",
         },
     )
     assert "Zgłoszenie IOSS z numerem IM IM123456789K zapisane." in odp.text
     assert baza_ksiegowa.execute("SELECT numer_im, data_zgloszenia FROM ioss_rejestracja").fetchall() == [
         ("IM123456789K", "2026-12-01")
     ]
+
+
+@pokrywa_mutacje("zarejestruj_ioss")
+@pytest.mark.parametrize(
+    "potwierdzenie",
+    ["", "ZGŁOS IOSS IM123456789K OD 2026-12-02", "ZGŁOS IOSS IM999999999Z OD 2026-12-01"],
+)
+def test_zgloszenie_ioss_bez_zgodnej_frazy_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, potwierdzenie
+):
+    # Zgłoszenia nie da się zmienić ani powtórzyć, więc brak frazy albo fraza z innym numerem lub dniem to odmowa
+    # przed zapisem. MUTACJA: usuń wywołanie `sprawdz_potwierdzenie` z `ioss_zgloszenie` — test czerwienieje.
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/ioss-zgloszenie",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "numer_im": "IM123456789K",
+            "data_zgloszenia": "2026-12-01",
+            "posrednik": "",
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+    assert odp.status_code == 400
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
+def test_strona_oss_bez_domyslnego_miesiaca_ioss(klient, konto, zegar, ustawienia):
+    # Wiersz miesiąca bez wyboru: pierwsza pozycja listy jest pusta, a nie "1". Program nie zgaduje miesiąca deklaracji.
+    # MUTACJA: przywróć `ioss_miesiac: str = "1"` w `oss()` albo usuń pustą opcję z selectu — test czerwienieje.
+    zaloguj(klient, zegar)
+    odp = klient.get("/oss")
+    assert odp.status_code == 200
+    assert re.search(r'<select id="ioss-miesiac" name="ioss_miesiac">\s*<option value="">', odp.text)
+    assert not re.search(r'<option value="1"[^>]*selected', odp.text)
 
 
 @pokrywa_mutacje("zloz_ioss")

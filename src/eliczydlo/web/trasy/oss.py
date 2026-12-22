@@ -16,7 +16,7 @@ from eliczydlo.bledy import OssError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 
 router = APIRouter()
@@ -41,6 +41,7 @@ def _rok_ioss(rok: str) -> int:
 
 
 def _miesiac_ioss(miesiac: str) -> int:
+    # Pusty miesiąc to brak wyboru, nie „1”: program nie zgaduje miesiąca deklaracji.
     if miesiac not in MIESIACE:
         raise OssError("Wybierz miesiąc (1-12).", kod="ioss.miesiac")
     return int(miesiac)
@@ -55,7 +56,7 @@ def oss(
     ioss_co: str = "",
     ioss_dzien: str = "",
     ioss_rok: str = "",
-    ioss_miesiac: str = "1",
+    ioss_miesiac: str = "",
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         dzien = na_dzien.strip() or kon.teraz.date().isoformat()
@@ -236,17 +237,23 @@ def ioss_zgloszenie(
     numer_im: str = Form(""),
     data_zgloszenia: str = Form(""),
     posrednik: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
+    # Zgłoszenia nie da się w programie zmienić ani powtórzyć, więc fraza z numerem IM i dniem idzie
+    # przed zapis. Ten sam tekst pokazuje się na formularzu, przed wysłaniem.
+    numer = numer_im.strip().upper()
+    sprawdz_potwierdzenie(potwierdzenie, ioss_fraza_zgloszenia(numer, data_zgloszenia.strip()))
+
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         polecenia.zarejestruj_ioss(
             kon.cfg,
             kon.conn,
-            numer_im=numer_im,
+            numer_im=numer,
             data_zgloszenia=data_zgloszenia,
             posrednik_numer_im=posrednik.strip() or None,
             kontekst=kon.kontekst("oss: zgłoszenie IOSS"),
         )
-        return [f"Zgłoszenie IOSS z numerem IM {numer_im.strip().upper()} zapisane."]
+        return [f"Zgłoszenie IOSS z numerem IM {numer} zapisane."]
 
     return uruchom(
         request,
@@ -257,6 +264,11 @@ def ioss_zgloszenie(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
+
+
+def ioss_fraza_zgloszenia(numer_im: str, data_zgloszenia: str) -> str:
+    """Fraza potwierdzenia zgłoszenia IOSS: numer IM i dzień, tak jak zapisze je usługa."""
+    return f"ZGŁOS IOSS {numer_im} OD {data_zgloszenia}"
 
 
 @router.post(f"{EKRAN.sciezka}/ioss-brak-sprzedazy-cofnij")
