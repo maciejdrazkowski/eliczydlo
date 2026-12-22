@@ -5089,6 +5089,13 @@ def _odwroc_nkup_po_wplacie(
     nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
         return None
+    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+
+
+def _zapisz_odwrocenie_nkup(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, data: date, listy: list[ListaPlac]
+) -> int | None:
+    """Odwrócenie nkup DRA `okres` w dniu `data`. `None`, gdy nkup nie ma albo już jest odwrócony."""
     nkup = conn.execute(
         "SELECT r.id, r.kwota_grosze FROM nkup_dra AS n "
         "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
@@ -5126,6 +5133,27 @@ def _odwroc_nkup_po_wplacie(
         (odwrocenie_id, nkup[0]),
     )
     return odwrocenie_id
+
+
+def _odwroc_nkup_w_dniu_domkniecia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, nalezne: Decimal
+) -> int | None:
+    """Nkup ujęty, gdy składki DRA już się domknęły po terminie: odwraca się od razu, w dniu domknięcia, w tej samej
+    transakcji co nkup (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT). Gdy składki jeszcze się nie domknęły, odwraca je
+    dopiero wpłata (`_odwroc_nkup_po_wplacie`). Wpłaty w terminie nie dają odwrócenia."""
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    dzien: date | None = None
+    suma = Decimal("0")
+    for kwota, data, _ in sorted(_wplaty_skladek(conn, okres), key=lambda w: w[1]):
+        suma += kwota
+        if suma >= nalezne:
+            dzien = data
+            break
+    if dzien is None or dzien <= termin:
+        return None
+    return _zapisz_odwrocenie_nkup(
+        conn, kontekst=kontekst, okres=okres, data=dzien, listy=_listy_dra(conn, okres)
+    )
 
 
 def _zapisz_wplate_skladek(
@@ -5353,7 +5381,7 @@ def _zaplac_skladki_jdg(
 
 def _sprawdz_warunki_nkup_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, dzisiaj: date
-) -> tuple[list[ListaPlac], date]:
+) -> tuple[list[ListaPlac], date, Decimal]:
     """Warunki nkup składek płatnika za DRA `okres`. JEDNO miejsce: ręczny nkup
     (`dodaj_nkup_reczny`) i automat (`ujmij_nkup_skladek_spolki`) wołają tę funkcję,
     więc warunki nie mogą rozjechać się w dwóch kopiach.
@@ -5361,8 +5389,7 @@ def _sprawdz_warunki_nkup_dra(
     Odmowy przed jakimkolwiek zapisem, bez wiersza: JDG (nkup dotyczy spółki), brak
     zatwierdzonej listy z wypłatą w `okres`, termin DRA jeszcze nie minął, składki zapłacone
     w terminie w całości, częściowa zapłata do terminu (program nie wie, która część składek
-    nie została opłacona), składki zapłacone po terminie w całości (koszt wchodzi w miesiącu
-    wpłaty), nkup za tę DRA już ujęty. Zwraca zatwierdzone listy DRA i termin."""
+    nie została opłacona), nkup za tę DRA już ujęty. Zwraca zatwierdzone listy DRA, termin i należne DRA."""
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         raise NieprawidloweDaneError(
             "nkup składek dotyczy spółki (CIT). JDG rozlicza się w PIT, więc ten wpis nie powstaje.",
@@ -5396,12 +5423,6 @@ def _sprawdz_warunki_nkup_dra(
             "opłacona, więc nkup odmówiony. Decyzja właściciela.",
             kod="place.nkup",
         )
-    if sum((w for w, _, _ in wplaty), Decimal("0")) >= nalezne:
-        raise NieprawidloweDaneError(
-            f"Składki za {okres} zapłacone po terminie {termin:%d.%m.%Y}: koszt wchodzi w "
-            "miesiącu wpłaty, nkup nie powstaje (art. 15 ust. 4h ustawy o CIT).",
-            kod="place.nkup",
-        )
     juz = conn.execute(
         "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)
     ).fetchone()[0]
@@ -5410,7 +5431,7 @@ def _sprawdz_warunki_nkup_dra(
             f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
             kod="place.nkup",
         )
-    return listy, termin
+    return listy, termin, nalezne
 
 
 def ujmij_nkup_skladek_spolki(
@@ -5428,7 +5449,7 @@ def ujmij_nkup_skladek_spolki(
 
     Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
     różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnicy."""
-    listy, termin = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
+    listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
     kwota = _skladki_platnika_listy(conn, listy)
     miesiac = listy[0].miesiac_naleznosci
     _, ostatni = kartoteka.granice_miesiaca(miesiac)
@@ -5453,6 +5474,7 @@ def ujmij_nkup_skladek_spolki(
         conn.execute(
             "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres)
         )
+        _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=okres, nalezne=nalezne)
     return roznica_id
 
 
@@ -5487,7 +5509,7 @@ def dodaj_nkup_reczny(
         raise NieprawidloweDaneError(
             f"Okres DRA „{dra}” ma postać RRRR-MM, na przykład 2026-12.", kod="place.nkup"
         )
-    _sprawdz_warunki_nkup_dra(cfg, conn, okres=dra, dzisiaj=dzisiaj)
+    _, _, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=dra, dzisiaj=dzisiaj)
     okres = ksiegi_model.okres_po_id(conn, okres_obrotowy_id)
     if not okres.data_od <= data_ujecia <= okres.data_do:
         raise NieprawidloweDaneError(
@@ -5510,6 +5532,7 @@ def dodaj_nkup_reczny(
         conn.execute(
             "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, dra)
         )
+        _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=dra, nalezne=nalezne)
     return roznica_id
 
 
