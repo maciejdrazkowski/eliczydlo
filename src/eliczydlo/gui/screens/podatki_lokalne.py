@@ -89,7 +89,9 @@ class EkranPodatkiLokalne(QWidget):
 
         self._przycisk_zapisz.clicked.connect(self._zapisz)
         self._przycisk_odswiez.clicked.connect(self.odswiez_stan)
-        self._rok.valueChanged.connect(lambda _wartosc: self.odswiez_stan())
+        self._rok.valueChanged.connect(self._decyzja_zmieniona)
+        self._podatek.currentIndexChanged.connect(self._decyzja_zmieniona)
+        self._dokument.currentIndexChanged.connect(self._decyzja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -105,6 +107,12 @@ class EkranPodatkiLokalne(QWidget):
     def odswiez_stan(self) -> None:
         self._zaslona.pokaz("Czytanie decyzji…")
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.stan_podatkow_lokalnych, self._rok.value())
+
+    def _decyzja_zmieniona(self, *_: object) -> None:
+        """Korekta dotyczy jednej decyzji: podatku za rok i rodzaju dokumentu. Po zmianie któregokolwiek z tych
+        pól zaznaczenie z poprzedniej decyzji zostaje odznaczone, zanim właściciel zapisze nową."""
+        self._korekta.setChecked(False)
+        self.odswiez_stan()
 
     def _zapisz(self) -> None:
         self._zaslona.pokaz("Zapisywanie decyzji…")
@@ -155,5 +163,6 @@ class EkranPodatkiLokalne(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._raty.clear()
+        self._korekta.setChecked(False)
         self._wynik.setPlainText("")
         self._zaslona.ukryj()

@@ -166,6 +166,23 @@ def test_wznowienie_wstawia_date_wystawienia_ze_szkicu_a_nie_dzis(
     assert f'name="data_wystawienia" value="{szkic.data_wystawienia}"' in html
 
 
+@DWA_TORY
+def test_wznowiony_szkic_offline_otwiera_kreator_z_trybem_offline24(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Szkic przerwanej faktury offline24 wraca w kreatorze z zaznaczonym trybem offline. Zaznaczone „online” przy
+    wznowieniu oznaczałoby, że „Dalej” i potwierdzenie wysyłają fakturę do KSeF zamiast trybem offline, a tego nie da
+    się cofnąć. Bez poprawki wznowienie zawsze zaznaczało „online”."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET tryb_wystawienia = 'offline' WHERE status = 'robocza'")
+    baza_ksiegowa.commit()
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+    assert re.search(r'name="tryb" value="offline" checked', html)
+    assert not re.search(r'name="tryb" value="online" checked', html)
+
+
 # --- podsumowanie -------------------------------------------------------
 
 
@@ -1082,3 +1099,16 @@ def test_podsumowanie_waluty_pokazuje_rownowartosc_w_zlotych_po_kursie_vat(klien
     assert odp.status_code == 200, odp.text
     assert 'id="rownowartosc-zl"' in odp.text
     assert "netto 4\u202f250,00 zł, VAT 0,00 zł, brutto 4\u202f250,00 zł" in odp.text
+
+
+@DWA_TORY
+def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf_sesji, forma_prawna):
+    """Usługa okresowa bez jawnej daty sprzedaży: strona odmawia przed wysyłką tak jak CLI. Przychód idzie na
+    koniec okresu, więc dzisiejsza data nie może wejść za właściciela."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(csrf_sesji, usluga_okresowa="tak", data_sprzedazy=""),
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "wymaga jawnej daty sprzedaży" in odp.text

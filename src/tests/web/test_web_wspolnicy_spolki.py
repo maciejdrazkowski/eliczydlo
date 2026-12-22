@@ -373,3 +373,39 @@ def test_post_usuwa_pomylkowego_wspolnika_i_zapisuje_dziennik(klient, csrf_sesji
     assert "Usunięto wspólnika Anna Testowa. Ślad zostaje w dzienniku." in odp.text
     assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
     assert liczba_dziennika(ustawienia, "spolka.wspolnik.usun") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_dwa_zapisy_skladek_z_tego_samego_formularza_daja_dwa_miesiace(klient, csrf_sesji, ustawienia):
+    """Formularz składek zostaje z tym samym tokenem po pierwszym zapisie. Drugi zapis z innym miesiącem i kwotą
+    to nowy wiersz: skrót danych odróżnia go od powtórki. Bez skrótu dostawał wynik pierwszego zapisu i nic nie zapisywał."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": "token-skladki-dwa-0123456789abcdef",
+        "wspolnik_id": "1",
+        "miesiac": "2027-01",
+        "spoleczne": "1000,00",
+        "zdrowotna": "400,00",
+    }
+
+    pierwszy = klient.post("/wspolnicy-spolki/skladki", data=dane)
+    drugi = klient.post("/wspolnicy-spolki/skladki", data={**dane, "miesiac": "2027-02", "spoleczne": "1100,00"})
+
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "Zapisano składki wspólnika za 2027-02" in drugi.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM skladki_wspolnika_spolki") == 2
+    assert "HX-Refresh" not in drugi.headers
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pytest.mark.parametrize("miesiac", ["01-2027", "2027-13"])
+def test_zly_miesiac_w_adresie_to_komunikat_na_stronie_a_nie_blad_500(klient, csrf_sesji, ustawienia, miesiac):
+    """Miesiąc spoza RRRR-MM (w tym `2027-13`) w adresie to komunikat na stronie. Składki i zaliczki czytają rok
+    i miesiąc z tego napisu, więc bez kontroli kończyło się błędem 500 albo pustym odczytem bez wyjaśnienia."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+
+    odp = klient.get(f"/wspolnicy-spolki?miesiac={miesiac}")
+
+    assert odp.status_code == 200
+    assert "w formacie RRRR-MM" in odp.text

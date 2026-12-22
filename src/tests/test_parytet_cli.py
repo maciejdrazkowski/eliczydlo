@@ -91,10 +91,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.zamkniecie_okresu", "okres_obrotowy_miesiaca"): (
         "odczyt okresu obrotowego, z którego adapter liczy zaliczkę CIT; tylko odczyt"
     ),
-    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
-        "lista wpłat zaliczki CIT do wskazania okresu na stronie; tylko odczyt. "
-        "CLI wskazuje okres po numerze wpłaty tą samą usługą `ustal_okres_wplaty_cit`."
-    ),
     ("eliczydlo.uslugi.ksiegi", "miesiace_okresu"): (
         "liczba miesięcy okresu w potwierdzeniu okna; rachunek na dwóch datach, bez bazy"
     ),
@@ -804,6 +800,12 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
         # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_daty_zlecenia"),
+        # `bank mpp` i `bank bez-znacznika-mpp`: znacznik MPP zapłaty za fakturę zakupu, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "ustaw_znacznik_mpp"),
+        (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_znacznika_mpp"),
+        # `bank roznica-kursowa pary` i `uzupelnij`: pary z automatu i księgowanie ich różnicy, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_pary_bez_roznicy_kursowej"),
+        (_MODUL_ADAPTERA, "uzupelnij_roznice_kursowa"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
         (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),

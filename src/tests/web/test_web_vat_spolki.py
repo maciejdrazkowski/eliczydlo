@@ -139,6 +139,28 @@ def test_poprawa_na_stronie_zmienia_wiersz_jak_w_cli(klient, csrf_sesji, podmiot
     assert wyjscie[0] == "2026-01-01 — nadal: zwolniony"
 
 
+def test_poprawa_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, podmiot_web, capsys):
+    """Poprawa wpisu z datą, przy której kartoteki nie ma, to odmowa przed zapisem. Poprawiona data z tym samym
+    tokenem wykonuje poprawę, a nie wraca stara odmowa. Bez zwolnienia tokenu formularz nie mógł się naprawić."""
+    _post(klient, csrf_sesji, status="czynny")
+    poprawka = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "status_vat": "zwolniony",
+        "podstawa": "zwolnienie z art. 113",
+        "powod": "wpisano czynny zamiast zwolnionego",
+    }
+
+    zla = klient.post("/vat-jpk/spolka/popraw", data={**poprawka, "obowiazuje_od": "2025-06-01"})
+    assert "komunikat-blad" in zla.text
+
+    dobra = klient.post("/vat-jpk/spolka/popraw", data={**poprawka, "obowiazuje_od": OD})
+    assert dobra.status_code == 200 and "Poprawiono wpis kartoteki" in dobra.text
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+
+
 def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
     assert _cli(podmiot_web, "vat-spolki", "ustal", "--od", OD, "--status-vat", "czynny", "--podstawa", "VAT-R") == 0
     capsys.readouterr()

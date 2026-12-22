@@ -5380,6 +5380,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_terminu:
         print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
+    if wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
     # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: zdanie z usługi idzie na końcu,
     # a pola, których zapis nie wytworzył, nie są drukowane jako wynik.
     zastrzezenie = zastrzezenie_po_wysylce(wynik)
@@ -6382,6 +6384,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
+        elif pozycja.nieustalona is not None:
+            print("    " + pozycja.tekst_tytulu)
         elif not pozycja.zaplacona:
             print("    numer KSeF: brak, faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
         print("    " + pozycja.obowiazek_108g.zdanie)
@@ -10337,6 +10341,111 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     print(f"Pozycja {args.pozycja}: dopasowana ręcznie do faktury {typ} id={faktura_id}.")
     if wynik.uwagi:
         print(wynik.uwagi)
+    _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
+def _kwota_argumentu(tekst: str):
+    """Typ argumentu kwoty. Odmowa programu idzie do argparse z własnym tekstem, a nie jako „invalid value”,
+    bo argparse gubi treść wyjątku dziedziczącego po ValueError."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+
+    try:
+        return parsuj_kwote(tekst)
+    except NieprawidloweDaneError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
+
+
+def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
+    """`bank mpp` — znacznik MPP zapłaty już dopasowanej do faktury zakupu. Ta sama usługa co okno i strona."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_znacznik_mpp(
+            cfg,
+            conn,
+            args.pozycja,
+            zaplata_mpp=args.mpp,
+            kontekst=_kontekst(cfg, f"bank mpp --pozycja {args.pozycja}"),
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: znacznik MPP {'tak' if args.mpp else 'nie'}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_bez_znacznika_mpp(args: argparse.Namespace) -> int:
+    """`bank bez-znacznika-mpp` — zapłaty za faktury zakupu bez znacznika MPP: ta sama lista, co okno i strona."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    zaplaty = klienci_polecenia.pobierz_zaplaty_bez_znacznika_mpp(
+        cfg, conn, kontekst=_kontekst(cfg, "bank bez-znacznika-mpp")
+    )
+    conn.close()
+    if not zaplaty:
+        print("Brak zapłat za faktury zakupu bez znacznika MPP.")
+        return 0
+    for z in zaplaty:
+        print(
+            f"pozycja #{z.pozycja_id} z {z.data_waluty.isoformat()} — {formatuj_kwote(z.kwota)} zł, "
+            f"faktura zakupu #{z.faktura_zakupu_id}"
+        )
+        print(f"  tytuł: {z.opis}")
+    print("Znacznik ustawia: bank mpp --pozycja N --tak albo --nie")
+    return 0
+
+
+def _polecenie_bank_roznica_pary(args: argparse.Namespace) -> int:
+    """`bank roznica-kursowa pary` — pary z automatu bez różnicy kursowej: ta sama lista, co okno i strona."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    pary = klienci_polecenia.pobierz_pary_bez_roznicy_kursowej(
+        cfg, conn, kontekst=_kontekst(cfg, "bank roznica-kursowa pary")
+    )
+    conn.close()
+    if not pary:
+        print("Brak par z automatu w walucie obcej bez różnicy kursowej.")
+        return 0
+    for p in pary:
+        print(
+            f"pozycja {p.pozycja_id}: {p.typ} {p.numer}, {p.data_waluty.isoformat()}, "
+            f"kwota {formatuj_kwote(p.kwota)} {p.waluta_kwoty}, faktura w {p.waluta}"
+        )
+    print("Różnicę księguje: bank roznica-kursowa uzupelnij --pozycja N (--kurs KURS albo --kwota-waluty KWOTA)")
+    return 0
+
+
+def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
+    """`bank roznica-kursowa uzupelnij` — księguje różnicę dla pary z automatu. Ta sama usługa co okno i strona."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.uzupelnij_roznice_kursowa(
+            cfg,
+            conn,
+            args.pozycja,
+            kurs_platnosci=args.kurs,
+            kwota_waluty=args.kwota_waluty,
+            kontekst=_kontekst(cfg, f"bank roznica-kursowa uzupelnij --pozycja {args.pozycja}"),
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony.")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -15355,9 +15464,10 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
                 wiersze.append(
                     {
                         "nazwa": pozycja.nazwa,
-                        "ilosc": str(pozycja.ilosc),
+                        # Przecinek jak w formularzu: zapis z kropką (6.459) odmawiałby szablonu jako tysiące.
+                        "ilosc": str(pozycja.ilosc).replace(".", ","),
                         "jm": pozycja.jm,
-                        "cena_netto": str(pozycja.cena_netto),
+                        "cena_netto": str(pozycja.cena_netto).replace(".", ","),
                         "stawka_vat": pozycja.stawka_vat,
                         "zalacznik_15": pozycja.zalacznik_15,
                     }
@@ -17312,7 +17422,7 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     if not wiersze:
-        print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
+        print(uslugi_rezydencja.ZDANIE_BRAK_REZYDENCJI)
         return 0
     for linia in uslugi_rezydencja.linie_listy(wiersze):
         print(linia)
@@ -22797,6 +22907,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data zlecenia przelewu (dzień z potwierdzenia banku); nie może być późniejsza niż data waluty",
     )
 
+    bank_mpp_parser = bank_sub.add_parser(
+        "mpp",
+        help="ustawia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu (--tak albo --nie)",
+    )
+    bank_mpp_parser.add_argument("--pozycja", type=int, required=True, help="numer pozycji wyciągu")
+    bank_mpp_grupa = bank_mpp_parser.add_mutually_exclusive_group(required=True)
+    bank_mpp_grupa.add_argument(
+        "--tak", dest="mpp", action="store_const", const=True, help="zapłacono w mechanizmie podzielonej płatności"
+    )
+    bank_mpp_grupa.add_argument(
+        "--nie", dest="mpp", action="store_const", const=False, help="zapłacono zwykłym przelewem"
+    )
+
+    bank_sub.add_parser(
+        "bez-znacznika-mpp",
+        help="wypisz zapłaty za faktury zakupu bez znacznika MPP (ustawia `bank mpp --pozycja N --tak|--nie`)",
+    )
+
     bank_sub.add_parser(
         "bez-daty-zlecenia",
         help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu, od której zależy ocena (datę ustawia `bank zlecenie`)",
@@ -22822,6 +22950,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="KWOTA",
         help="ile w walucie faktury pokrywa ta zapłata (program nie zgaduje); większa od tego, co zostało z faktury, to odmowa",
+    )
+
+    bank_roznica_sub.add_parser(
+        "pary",
+        help="pary z automatu w walucie obcej bez różnicy kursowej: id pozycji, faktura, kwota (do „uzupelnij”)",
+    )
+    bank_roznica_uzupelnij = bank_roznica_sub.add_parser(
+        "uzupelnij",
+        help="księguje różnicę kursową dla pary z automatu, która jej nie ma; powtórzenie odmawia",
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu z „bank roznica-kursowa pary”"
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--kurs",
+        default=None,
+        metavar="KURS",
+        help="kurs NBP z ostatniego dnia roboczego przed zapłatą; przy rachunku w walucie faktury",
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--kwota-waluty",
+        dest="kwota_waluty",
+        default=None,
+        metavar="KWOTA",
+        help="przy rachunku w złotych: ile w walucie faktury pokrywa przelew (bez wartości domyślnej)",
     )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
@@ -25373,8 +25526,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień, w którym pracownik złożył wniosek na piśmie",
     )
-    from eliczydlo.core.kwoty import parsuj_kwote
-
     place_pit11_pobierz = place_sub.add_parser(
         "pit11-pobierz",
         help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego"
@@ -25399,13 +25550,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--dzien-dywidendy", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="tylko dywidenda: dzień dywidendy w ciągu dwóch miesięcy od uchwały (KSH art. 193 § 3)",
     )
-    place_dywidenda.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_dywidenda.add_argument("--kwota", required=True, type=_kwota_argumentu, metavar="ZŁ")
     place_dywidenda.add_argument(
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty z uchwały; bez niego program odmawia",
     )
     place_dywidenda.add_argument(
-        "--podstawa-zaliczki", type=parsuj_kwote, default=None, metavar="ZŁ",
+        "--podstawa-zaliczki", type=_kwota_argumentu, default=None, metavar="ZŁ",
         help="tylko zaliczka: zysk, od którego liczy się połowę (KSH art. 195 § 1)",
     )
     place_dywidenda.add_argument(
@@ -25426,7 +25577,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="odsetki od pożyczki udzielonej spółce przez wspólnika: 19 %% przy wypłacie (PIT art. 30a ust. 1 pkt 1)",
     )
     place_odsetki.add_argument("--wspolnik", required=True, metavar="NAZWA")
-    place_odsetki.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_odsetki.add_argument("--kwota", required=True, type=_kwota_argumentu, metavar="ZŁ")
     place_odsetki.add_argument(
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty odsetek; bez niego program odmawia",
@@ -25461,7 +25612,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")
     pozyczka_dodaj.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
-    pozyczka_dodaj.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    pozyczka_dodaj.add_argument("--kwota", required=True, type=_kwota_argumentu, metavar="ZŁ")
     pozyczka_dodaj.add_argument(
         "--oprocentowana", choices=["tak", "nie"], default=None,
         help="dla_wspolnika: tak, gdy pożyczka jest oprocentowana (odpłatna); bez tego program odmawia",
@@ -26852,11 +27003,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "zlecenie":
             return _polecenie_bank_zlecenie(args)
+        if args.bank_polecenie == "mpp":
+            return _polecenie_bank_mpp(args)
+        if args.bank_polecenie == "bez-znacznika-mpp":
+            return _polecenie_bank_bez_znacznika_mpp(args)
         if args.bank_polecenie == "bez-daty-zlecenia":
             return _polecenie_bank_bez_daty_zlecenia(args)
         if args.bank_polecenie == "roznica-kursowa":
             if args.roznica_kursowa_polecenie == "lista":
                 return _polecenie_bank_roznica_lista(args)
+            if args.roznica_kursowa_polecenie == "pary":
+                return _polecenie_bank_roznica_pary(args)
+            if args.roznica_kursowa_polecenie == "uzupelnij":
+                return _polecenie_bank_roznica_uzupelnij(args)
             if args.roznica_kursowa_polecenie == "popraw":
                 return _polecenie_bank_roznica_popraw(args)
         if args.bank_polecenie == "eksportuj":

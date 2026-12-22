@@ -57,6 +57,7 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_vat,
 )
 from eliczydlo.klienci import polecenia
+from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
 from eliczydlo.ksef.proba import dostala_duplikat
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
@@ -520,12 +521,16 @@ async def pobierz_kurs_nbp(
         return fragment_zadania(request, None, blad="Nieznany rodzaj kursu.", status=400)
     try:
         wystawienie = date.fromisoformat(data_wystawienia.strip())
-        sprzedaz = date.fromisoformat(data_sprzedazy.strip())
+        sprzedaz = data_sprzedazy_z_formularza(
+            data_sprzedazy, wystawienie, okresowa=usluga_okresowa == "tak"
+        )
+    except BladFormularzaFakturyError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
     except ValueError:
         return fragment_zadania(
             request,
             None,
-            blad="Podaj datę wystawienia i datę sprzedaży, żeby wyznaczyć dzień kursu.",
+            blad="Podaj datę wystawienia, żeby wyznaczyć dzień kursu.",
             status=400,
         )
     if usluga_budowlana not in ("tak", "nie"):
@@ -1115,7 +1120,9 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_adres_l2": "",
         "miejsce_wystawienia": "",
         "data_wystawienia": dzis,
-        "data_sprzedazy": dzis,
+        # Pusta: data sprzedaży to świadoma decyzja (usługa okresowa jej wymaga), a bez wpisu
+        # `data_sprzedazy_z_formularza` bierze datę wystawienia.
+        "data_sprzedazy": "",
         # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
         "tryb_vat": "",
         "usluga_budowlana": "nie",
@@ -1205,6 +1212,9 @@ def kreator_formularz(request: Request) -> Response:
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
         if szkic is not None and szkic.termin_platnosci:
             termin = szkic.termin_platnosci
+        # Tryb wystawienia to skutek, nie wybór do odtworzenia z pamięci: wysyłka offline24 idzie inną drogą,
+        # więc wznowiony szkic offline wraca jako offline, a nie domyślne „online” (wysyłki nie da się cofnąć).
+        tryb = "offline" if szkic is not None and szkic.tryb_wystawienia == "offline" else "online"
         kontekst = _ctx_kreatora(
             kon,
             rok=rok,
@@ -1213,6 +1223,7 @@ def kreator_formularz(request: Request) -> Response:
             pola=pola,
             wiersze=wiersze,
             kontrahenci=_kontrahenci_do_podpowiedzi(kon),
+            znaczniki={"tp": "nie", "gtu": (), "tryb": tryb},
             baner_wznowienia=baner,
             odepnij_od=odepnij_od,
         )
@@ -1367,7 +1378,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "waluta": waluta,
             "kurs": _kurs_widoku(f.pola),
             "data_wystawienia": f.pola.get("data_wystawienia", ""),
-            "data_sprzedazy": f.pola.get("data_sprzedazy", ""),
+            "data_sprzedazy": f.pola.get("data_sprzedazy") or f.pola.get("data_wystawienia", ""),
             "per_stawka": [
                 {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
@@ -1818,15 +1829,16 @@ def _opis_dokonczenia(wynik: Any) -> str:
 
 
 def _oznaczenia_dokonczenia(
-    gtu: str | None, bez_gtu: str, tp: str | None
+    gtu: str, bez_gtu: str, tp: str | None
 ) -> tuple[frozenset[str] | None, bool | None]:
     """GTU i TP z formularza dokończenia. Formularz pokazuje te pola tylko przy fakturze bez zapisanych
-    oznaczeń, więc brak obu w żądaniu znaczy: usługa bierze zapisane. Gdy pola są, odpowiedź musi być
-    jawna: pusty napis w kodach to nie „bez GTU”, trzeba zaznaczyć przycisk."""
-    if gtu is None and tp is None:
+    oznaczeń. Brak TP w żądaniu znaczy, że bloku nie było: usługa bierze zapisane, a pusty `gtu` jest wtedy bez
+    znaczenia. Gdy TP jest, odpowiedź musi być jawna: pusty napis w kodach to nie „bez GTU”, trzeba zaznaczyć
+    przycisk."""
+    if tp is None:
+        if gtu.strip() or bez_gtu.strip():
+            raise HTTPException(status_code=400, detail="Formularz GTU i TP jest niekompletny: podaj TP.")
         return None, None
-    if gtu is None or tp is None:
-        raise HTTPException(status_code=400, detail="Formularz GTU i TP jest niekompletny: podaj oba pola.")
     if bez_gtu.strip():
         if gtu.strip():
             raise HTTPException(
@@ -1871,7 +1883,7 @@ def dokoncz_ksiegowanie(
     faktura_id: int,
     token_operacji: str = Form(""),
     termin: str = Form(""),
-    gtu: str | None = Form(None),
+    gtu: str = Form(""),
     bez_gtu: str = Form(""),
     tp: str | None = Form(None),
 ) -> Response:

@@ -209,6 +209,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.bank:WynikPoprawyRoznicy",
     "eliczydlo.uslugi.bank:WynikRozstrzygniecia",
     "eliczydlo.uslugi.bank:WynikZatwierdzeniaPropozycji",
+    "eliczydlo.bank.dopasowanie:ParaBezRoznicyKursowej",
+    "eliczydlo.bank.dopasowanie:ZaplataBezZnacznikaMpp",
     "eliczydlo.uslugi.diagnostyka:PozycjaDiagnostyki",
     "eliczydlo.uslugi.diagnostyka:StanSekretow",
     "eliczydlo.uslugi.diagnostyka:StanSystemu",
