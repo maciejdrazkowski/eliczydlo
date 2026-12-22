@@ -43,7 +43,7 @@ def _kontekst(ustawienia):
     return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
 
 
-def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", stawka="20"):
+def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", stawka="20", kategoria=None):
     return polecenia.przyjmij_srodek_trwaly(
         ustawienia.cfg,
         conn,
@@ -53,6 +53,7 @@ def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", st
         data_przyjecia=date(ROK, 1, 10),
         wartosc_poczatkowa=parsuj_kwote(wartosc),
         stawka_amortyzacji_roczna=parsuj_procent(stawka),
+        kategoria_samochodu=kategoria,
     )
 
 
@@ -540,6 +541,46 @@ def test_formularz_samochodu_nie_jest_htmx(klient, konto, zegar, ustawienia, baz
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_napedu_pokazuje_sie_dla_745_z_kategoria(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # KŚT 745 z kategorią samochodu osobowego (art. 23 ust. 1 pkt 4) to samochód osobowy: odpis wymaga napędu,
+    # więc formularz napędu i CO2 ma się pokazać jak przy KŚT 741. Dane fikcyjne: 6 000 zł, stawka 18 % z Wykazu.
+    srodek = _przyjmij(
+        ustawienia, baza_ksiegowa, nazwa="Samochód elektryczny", kst="745", stawka="18", kategoria="a"
+    )
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert 'action="/srodki-trwale/samochod"' in strona
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_napedu_nie_pokazuje_sie_dla_745_bez_kategorii(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # KŚT 745 bez kategorii to pojazd spoza limitu osobowego: przy stawce 14 % (trolejbusy i ciężarowe) nie jest
+    # samochodem osobowym, więc formularza napędu nie ma. Dane fikcyjne: 6 000 zł.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert 'action="/srodki-trwale/samochod"' not in strona
+    assert "Rodzaj napędu" not in strona
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("ustaw_dane_samochodu")
+def test_zapis_napedu_dla_745_z_kategoria_przechodzi(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Ten sam zapis co dla KŚT 741: napęd elektryczny bez emisji CO2 zostaje w składniku, a odmowy nie ma.
+    csrf = zaloguj(klient, zegar)
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód elektryczny", kst="745", stawka="18", kategoria="a")
+    odp = klient.post(
+        "/srodki-trwale/samochod",
+        data=_dane(csrf, token="token-samochodu-745-0123456789", id=str(srodek), naped="elektryczny", emisja_co2=""),
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano napęd elektryczny i emisję CO2 samochodu." in odp.text
+    naped = baza_ksiegowa.execute("SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0]
+    assert naped == "elektryczny"
 
 
 def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):
