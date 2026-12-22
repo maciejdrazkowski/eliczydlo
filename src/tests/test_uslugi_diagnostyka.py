@@ -110,16 +110,46 @@ def test_stan_sekretow_brak_wszystkiego(cfg: Konfiguracja):
 def test_stan_sekretow_nie_niesie_pol_z_wartoscia_sekretu(cfg: Konfiguracja):
     """Kontrakt: „ŻADNEGO pola z wartością sekretu — to jest kontrakt,
     nie przeoczenie." Sprawdzone strukturalnie, nie tylko „jest puste"."""
-    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
-        _wygeneruj_p12(not_valid_after=datetime.now(UTC) + timedelta(days=10))
+    haslo_p12 = "HASLO-P12-TESTOWE-4471"
+    haslo_jawne = "JAWNE-HASLO-P12-8830"
+    dane_p12 = _wygeneruj_p12(
+        not_valid_after=datetime.now(UTC) + timedelta(days=10), haslo=haslo_p12.encode("ascii")
     )
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(dane_p12)
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        f'[ksef]\nhaslo_p12_test = "{haslo_jawne}"\n', encoding="utf-8"
+    )
+    klucz, _certyfikat, _dodatkowe = pkcs12.load_key_and_certificates(dane_p12, haslo_p12.encode("ascii"))
+    pem_klucza = klucz.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode("ascii")
+    pierwsza_linia_klucza = pem_klucza.splitlines()[1]  # pierwsza linia treści Base64 klucza prywatnego
 
     stan = diagnostyka.stan_sekretow(cfg, "test")
 
+    # Zamknięta lista: nowe pole to świadoma zmiana tej listy, a nie ciche dopisanie sekretu.
+    dozwolone_pola = {
+        "certyfikat_obecny",
+        "certyfikat_srodowisko",
+        "certyfikat_wygasa_tekst",
+        "certyfikat_dni_do_wygasniecia",
+        "haslo_p12_zaszyfrowane",
+        "haslo_p12_format",
+        "przeniesienie_z_ukladu",
+        "niesprawdzono_w_procesie",
+        "offline_wygasa_tekst",
+    }
+    assert set(stan.__dataclass_fields__) == dozwolone_pola
     nazwy_pol = {pole for pole in stan.__dataclass_fields__}
     assert "cert_pem" not in nazwy_pol
     assert "klucz" not in nazwy_pol
     assert "token" not in nazwy_pol
+    # Wartości, nie tylko nazwy: hasło z `.p12`, hasło jawne z `secrets.toml` i treść klucza prywatnego.
+    jawny_tekst = repr(stan)
+    assert haslo_p12 not in jawny_tekst
+    assert haslo_jawne not in jawny_tekst
+    assert pierwsza_linia_klucza not in jawny_tekst
+    assert "BEGIN" not in jawny_tekst
 
 
 def test_stan_sekretow_liczy_dni_do_wygasniecia(cfg: Konfiguracja):
@@ -582,3 +612,54 @@ def test_incydent_bez_czytelnego_komunikatu_pokazuje_sama_operacje(
     )
 
     assert stan.nieudane_operacje == ("2026-08-28T01:00:00.000Z backup_wyslij.nieudana (backup)",)
+
+
+def _pozycja_obszaru(
+    cfg: Konfiguracja, conn: sqlite3.Connection, obszar: str
+) -> diagnostyka.PozycjaDiagnostyki:
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    return next(p for p in stan.pozycje if p.obszar == obszar)
+
+
+def test_migracje_bez_wpisu_w_schema_migrations_daja_uwaga_z_nazwa(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Baza bez wpisu o ostatniej migracji z katalogu: pozycja „Migracje” ma być „uwaga” i nazwać tę migrację."""
+    zalegla = db.dostepne_migracje()[-1].stem
+    conn.execute("DELETE FROM schema_migrations WHERE wersja = ?", (zalegla,))
+    conn.commit()
+
+    pozycja = _pozycja_obszaru(cfg, conn, "Migracje")
+
+    assert pozycja.status == "uwaga"
+    assert f"Zaległe migracje: 1 ({zalegla})" in pozycja.szczegoly
+
+
+def test_migracje_w_komplecie_daja_ok_bez_zaleglych(cfg: Konfiguracja, conn: sqlite3.Connection):
+    pozycja = _pozycja_obszaru(cfg, conn, "Migracje")
+
+    assert pozycja.status == "ok"
+    assert "Zaległe" not in pozycja.szczegoly
+
+
+@pytest.mark.parametrize(
+    ("koniec", "status"),
+    [
+        ("2026-08-27T07:00:00.000Z", "ok"),  # 1 dzień bez pobrania
+        ("2026-08-25T07:00:00.000Z", "ok"),  # 3 dni: jeszcze w progu ciszy
+        ("2026-08-24T07:00:00.000Z", "uwaga"),  # 4 dni: próg przekroczony
+        ("2026-08-20T07:00:00.000Z", "uwaga"),  # 8 dni
+    ],
+)
+def test_automat_ksef_uwaga_dopiero_po_progu_ciszy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, koniec: str, status: str
+):
+    """Próg ciszy pulla (`harmonogram.PROG_MILCZENIA_DNI`, 3 dni) rozstrzyga „ok” albo „uwaga”."""
+    _wstaw_zdarzenie(conn, koniec, "ksef_pull_koniec")
+
+    pozycja = _pozycja_obszaru(cfg, conn, "Automat KSeF")
+
+    assert pozycja.status == status
+    assert "Ostatnie udane pobranie z KSeF:" in pozycja.szczegoly
