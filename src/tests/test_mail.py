@@ -186,7 +186,7 @@ def test_wysyla_list_z_kompletem_i_zostawia_wpis(
     assert "62850123-20261207-01234567890123456" in tresc
 
     wpisy = _wpisy_dziennika(conn)
-    assert wpisy == ["faktura_email_wyslana"]
+    assert wpisy == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
     wiersz = conn.execute(
         "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen "
         "WHERE operacja = 'faktura_email_wyslana'"
@@ -300,7 +300,7 @@ def test_wszyscy_odrzuceni_sa_bledem_i_wpisem_nieudana(
             klient=atrapa,
         )
     assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
-    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
 
 
 def test_czesciowe_odrzucenie_zapisuje_wysylke_do_przyjetych(
@@ -322,7 +322,7 @@ def test_czesciowe_odrzucenie_zapisuje_wysylke_do_przyjetych(
     assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
     assert "List doszedł do: dobry@test.example" in str(blad.value)
     assert len(atrapa.wyslane) == 1
-    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana"]
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
     wiersz = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_email_wyslana'"
     ).fetchone()
@@ -368,7 +368,54 @@ def test_awaria_transportu_zostawia_wpis_nieudana(
             kontekst=kontekst_testowy(),
             klient=atrapa,
         )
-    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
+
+
+class AtrapaSMTPZBlokadaBazy(AtrapaSMTP):
+    """Podczas wysyłki drugie połączenie próbuje zapisać do bazy bez czekania (timeout 0). Ślad próby
+    ma być już zatwierdzony, a wysyłka nie może trzymać blokady pisarza."""
+
+    def __init__(self, sciezka: Path) -> None:
+        super().__init__()
+        self._sciezka = sciezka
+        self.proba_widoczna: int | None = None
+        self.zapis_w_trakcie: bool | None = None
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        obce = sqlite3.connect(self._sciezka, timeout=0, isolation_level=None)
+        try:
+            self.proba_widoczna = obce.execute(
+                "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_email_wyslana.proba'"
+            ).fetchone()[0]
+            obce.execute("BEGIN IMMEDIATE")
+            obce.execute("ROLLBACK")
+            self.zapis_w_trakcie = True
+        except sqlite3.OperationalError:
+            self.zapis_w_trakcie = False
+        finally:
+            obce.close()
+        return super().send_message(msg)
+
+
+def test_wysylka_nie_trzyma_blokady_bazy_a_slad_proby_jest_przed_siecia(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    """C196#14: przy wolnym serwerze poczty baza nie stoi w `BEGIN IMMEDIATE` przez całą rozmowę SMTP.
+    Bez poprawki drugie połączenie dostaje „database is locked”, a ślad próby nie jest widoczny przed wysyłką."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTPZBlokadaBazy(tmp_path / "test.db")
+    uslugi_mail.wyslij_fakture(
+        cfg,
+        conn,
+        faktura_id=id_faktury,
+        odbiorcy=("a@test.example",),
+        kontekst=kontekst_testowy(),
+        klient=atrapa,
+    )
+    assert atrapa.proba_widoczna == 1
+    assert atrapa.zapis_w_trakcie is True
+    assert len(atrapa.wyslane) == 1
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
 
 
 def test_bez_hasla_odmawia(
