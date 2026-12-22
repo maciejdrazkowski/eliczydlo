@@ -62,7 +62,7 @@ def test_likwidacja_zamyka_rok_dniem_przed_i_zostawia_slad(
     wpis `otwarcie_likwidacji` jest jeden."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30", "podstawa": "uchwała 1/2026"},
         follow_redirects=False,
     )
 
@@ -79,7 +79,7 @@ def test_likwidacja_dnia_bez_okresu_to_odmowa_bez_zapisu(
     """Dzień przed 1.06.2025 (31.05.2025) nie leży w żadnym okresie: 409 i zero wierszy w likwidacji."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2025-06-01", "podstawa": "uchwała 1/2025"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2025-06-01", "potwierdzenie": "OTWORZ LIKWIDACJE 2025-06-01", "podstawa": "uchwała 1/2025"},
         follow_redirects=False,
     )
 
@@ -97,7 +97,7 @@ def test_likwidacja_z_przyszlosci_to_odmowa_bez_zapisu(
     okres 2026 zostaje otwarty, zero wierszy w likwidacji i w dzienniku."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2099-01-01", "podstawa": "uchwała 1/2099"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2099-01-01", "potwierdzenie": "OTWORZ LIKWIDACJE 2099-01-01", "podstawa": "uchwała 1/2099"},
         follow_redirects=False,
     )
 
@@ -129,7 +129,7 @@ def test_likwidacja_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, u
     """Drugi POST z tym samym tokenem dostaje wynik pierwszego: przekierowanie bez drugiego
     wpisu i bez drugiej likwidacji."""
     token = _token_likwidacji(klient)
-    dane = {"csrf": csrf_sesji, "token_operacji": token, "data": "2026-09-30", "podstawa": "uchwała 1/2026"}
+    dane = {"csrf": csrf_sesji, "token_operacji": token, "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30", "podstawa": "uchwała 1/2026"}
 
     pierwszy = klient.post(_AKCJA_LIKWIDACJA, data=dane, follow_redirects=False)
     drugi = klient.post(_AKCJA_LIKWIDACJA, data=dane, follow_redirects=False)
@@ -146,7 +146,7 @@ def test_skrzynka_po_otwarciu_pokazuje_obowiazki_bez_terminu(klient, csrf_sesji,
     a odpowiedź na POST pozostaje przekierowaniem na skrzynkę (303)."""
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30", "podstawa": "uchwała 1/2026"},
         follow_redirects=False,
     )
     assert odp.status_code == 303
@@ -162,7 +162,7 @@ def test_skrzynka_po_otwarciu_pokazuje_obowiazki_bez_terminu(klient, csrf_sesji,
 def test_likwidacja_bez_tokenu_to_400_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        data={"csrf": csrf_sesji, "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30", "podstawa": "uchwała 1/2026"},
         follow_redirects=False,
     )
 
@@ -179,13 +179,58 @@ def test_likwidacja_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawie
     token = _token_likwidacji(klient)
     dane = {"csrf": csrf_sesji, "token_operacji": token, "podstawa": "uchwała 1/2026"}
 
-    zla = klient.post(_AKCJA_LIKWIDACJA, data={**dane, "data": "2025-06-01"}, follow_redirects=False)
-    poprawna = klient.post(_AKCJA_LIKWIDACJA, data={**dane, "data": "2026-09-30"}, follow_redirects=False)
+    zla = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={**dane, "data": "2025-06-01", "potwierdzenie": "OTWORZ LIKWIDACJE 2025-06-01"},
+        follow_redirects=False,
+    )
+    poprawna = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={**dane, "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30"},
+        follow_redirects=False,
+    )
 
     assert zla.status_code == 409
     assert poprawna.status_code == 303
     assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 1
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(1,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_likwidacja_bez_potwierdzenia_to_400_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Poprawny token i data, ale bez pisemnego potwierdzenia: 400, zero wierszy w likwidacji i w dzienniku,
+    okres 2026 zostaje otwarty do 31.12.2026. Przed poprawką ten sam POST zamykał okres i zapisywał (303)."""
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 400
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 0
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+    assert wiersze(ustawienia, "SELECT data_do FROM okres_obrotowy WHERE nazwa = '2026'") == [("2026-12-31",)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_likwidacja_potwierdzenie_z_innym_dniem_to_400_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Zła data w formularzu: napis potwierdzenia ma 30.06, a pole daty 30.09. Frazy nie ma dla 30.09, więc 400
+    i okres 2026 zostaje do 31.12.2026. Ręcznie: okres skrócony do 29.09.2026 tylko przy zgodnej dacie."""
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={
+            "csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30",
+            "potwierdzenie": "OTWORZ LIKWIDACJE 2026-06-30", "podstawa": "uchwała 1/2026",
+        },
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 400
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 0
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+    assert wiersze(ustawienia, "SELECT data_do FROM okres_obrotowy WHERE nazwa = '2026'") == [("2026-12-31",)]
 
 
 def _token_ogloszenia(klient) -> str:
@@ -201,7 +246,7 @@ def test_ogloszenie_zapisuje_date_i_zostawia_slad(klient, csrf_sesji, ustawienia
     wiersz likwidacji niesie datę, a dziennik ma jeden wpis `ogloszenie_likwidacji`."""
     klient.post(
         _AKCJA_LIKWIDACJA,
-        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "potwierdzenie": "OTWORZ LIKWIDACJE 2026-09-30", "podstawa": "uchwała 1/2026"},
         follow_redirects=False,
     )
     odp = klient.post(

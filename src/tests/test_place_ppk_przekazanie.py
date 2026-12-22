@@ -239,6 +239,19 @@ def test_zatwierdzenie_grudnia_odmowa_gdy_lista_stycznia_juz_jest(jdg, rejestr_2
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()[0] == "roboczy"
 
 
+def test_zatwierdzenie_grudnia_nie_blokuje_pustej_roboczej_listy_stycznia(jdg, rejestr_2027):
+    """Pusta robocza lista stycznia nie ma pozycji uczestnika, więc nie liczyła jego przychodu PPK z grudnia.
+    Odmowa zatwierdzenia grudnia (przychód 150 zł w styczniu) była błędem: lista grudnia się zatwierdza,
+    a pozycja stycznia dostanie przychód, gdy ją policzy. Ręcznie: 1,5 % × 10 000 = 150 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()[0] == "zatwierdzona"
+
+
 def test_przekazanie_w_miesiacu_z_istniejaca_lista_odmowa_chyba_ze_to_miesiac_domyslny(jdg, rejestr_2027):
     """Lista stycznia istnieje i ma przychód z domyślnego terminu: przekazanie w styczniu zostaje, ale
     przeniesienie na luty przenosiłoby przychód do listy, która go nie ma."""

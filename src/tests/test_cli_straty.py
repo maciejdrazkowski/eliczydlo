@@ -107,6 +107,40 @@ def test_cli_odliczenie_w_granicy_zapisuje_i_maks_pokazuje_pozostale(repo, capsy
     assert "50000" in capsys.readouterr().out
 
 
+def test_cli_odliczenie_za_rok_otwarty_w_granicy_zapisuje_sie(repo, capsys):
+    """Strata 100 000 zł z 2025 r., rok 2027 bez remanentów i zamkniętych miesięcy (rok otwarty).
+    Ręcznie: limit 50 % straty to 50 000 zł (art. 9 ust. 3 pkt 1), więc odliczenie 50 000 zł
+    przechodzi, a dochód 2027 roku sprawdzi zeznanie. Przed poprawką `odlicz` wołał
+    `odliczone_w_roku` i odmawiał kodem `kpir.rok_niekompletny`, więc zaliczki 2027 nie
+    widziały straty."""
+    _zasiej_rok_2026_z_dochodem(repo, "80000.00")
+    _dodaj_strate_2025(repo)
+    capsys.readouterr()
+
+    assert _uruchom(repo, "straty", "odlicz", "--strata", "1", "--rok", "2027", "--kwota", "50000") == 0
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT rok, kwota FROM strata_odliczenie").fetchall() == [(2027, "50000.00")]
+    finally:
+        conn.close()
+
+
+def test_cli_odliczenie_za_rok_otwarty_ponad_polowe_nadal_odmowa(repo, capsys):
+    """Ten sam rok otwarty: 50 000,01 zł przekracza 50 000,00 zł (50 % z 100 000 zł), więc
+    kontrola art. 9 ust. 3 działa też przy niezamkniętym roku."""
+    _zasiej_rok_2026_z_dochodem(repo, "80000.00")
+    _dodaj_strate_2025(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "straty", "odlicz", "--strata", "1", "--rok", "2027", "--kwota", "50000,01")
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 1
+    assert "50000,00 zł" in wyjscie
+    assert "art. 9 ust. 3" in wyjscie
+
+
 def test_cli_z_ksiag_roku_dodatniego_dochodu_odmowa(repo, capsys):
     _zasiej_rok_2026_z_dochodem(repo, "80000.00")
     capsys.readouterr()

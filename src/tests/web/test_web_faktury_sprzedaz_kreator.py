@@ -128,6 +128,24 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
     assert re.search(r'name="zal15_[^"]+" value="tak" checked', html) #: przełącznik zamiast <select>
 
 
+@DWA_TORY
+def test_wznowienie_wstawia_date_wystawienia_ze_szkicu_a_nie_dzis(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """C228#4: szkic niesie datę wystawienia. Formularz wznowienia ma ją wstawić, a nie dzisiejszą datę zegara
+    strony (2026-10-01). Asercja na różność z dzisiejszą sprawia, że test jest czerwony bez poprawki."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    szkic = polecenia.pobierz_szkic_do_wznowienia(
+        ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
+    )
+    assert szkic is not None and szkic.data_wystawienia is not None
+    assert szkic.data_wystawienia != "2026-10-01"
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+    assert f'name="data_wystawienia" value="{szkic.data_wystawienia}"' in html
+
+
 # --- podsumowanie -------------------------------------------------------
 
 
@@ -497,7 +515,7 @@ def test_odmowa_limitu_vat_zadanie_konczy_sie_bledem_z_powodem_na_stronie(
         ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
-        wlasciciel_nazwa="Firma Testowa",
+        waluta="PLN", wlasciciel_nazwa="Firma Testowa",
         iban=_IBAN_WLASNY,
         domyslny=True,
     )
@@ -703,6 +721,17 @@ def test_wystawienie_bez_pola_tryb_to_odmowa_przed_kolejka(klient, csrf_sesji, u
 
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@JDG
+def test_nowa_faktura_nie_zaznacza_trybu_vat_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C228#3: kreator nie wybiera trybu VAT za człowieka. Bez poprawki zwolniony_113 jest zaznaczony
+    i trafia do KSeF jako zwolnienie bez wyboru. Powinny być dwa przyciski trybu, żaden nie zaznaczony."""
+    html = klient.get("/faktury-sprzedaz/nowa").text
+
+    przyciski = html.split('name="tryb_vat"')[1:]
+    assert len(przyciski) == 2
+    assert all(" checked" not in przycisk.split(">", 1)[0] for przycisk in przyciski)
 
 
 def _formularz_oss(csrf: str, **zmiany) -> dict:

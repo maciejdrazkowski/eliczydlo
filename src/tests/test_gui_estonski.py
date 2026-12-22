@@ -218,6 +218,20 @@ def test_status_roku_bez_domyslnej_stawki(qtbot, dwa_podmioty_jdg_i_spolka, pomo
         watek.wait()
 
 
+def test_rodzaj_pozycji_bez_domyslnego_wyboru(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Bez pustej pozycji formularz wysłałby pierwszy rodzaj (podział zysku) bez świadomego wyboru.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran._rodzaj.currentIndex() == 0
+        assert ekran._rodzaj.currentData() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     # 2027 ma już status z przygotowania (nic z niego nie policzono), więc klik za 2028 zapisuje nowy wiersz.
     dwa = dwa_podmioty_jdg_i_spolka
@@ -225,7 +239,9 @@ def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2028)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2028)
+            ekran.odswiez_stan()
         ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=10000):
             ekran._przycisk_status.click()
@@ -298,6 +314,37 @@ def test_wplata_z_ekranu_podbija_zaplacono_pozycji(qtbot, dwa_podmioty_jdg_i_spo
         watek.wait()
 
 
+def test_cofniecie_wplaty_z_ekranu_zeruje_zaplacono_pozycji(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Pozycja 100 000 zł ma ryczałt 10 000 zł. Wpłata 10 000 zł, potem cofnięcie 10 000 zł: zapłacone wraca do 0.
+    dwa = dwa_podmioty_jdg_i_spolka
+    pozycja_id = _przygotuj(dwa.spolka, zawiadomienie=True, podstawa=True)
+    assert pozycja_id is not None
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._nr_pozycji.setText(str(pozycja_id))
+        ekran._kwota_wplaty.setText("10000")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAPLATA, timeout=10000):
+            ekran._przycisk_zaplata.click()
+        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie.
+        ekran._nr_pozycji.setText(str(pozycja_id))
+        ekran._kwota_wplaty.setText("10000")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_COFNIJ, timeout=10000):
+            ekran._przycisk_cofnij.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            zaplacono = conn.execute(
+                "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = ?", (pozycja_id,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zaplacono == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     # CIT-8E za 2027 (pierwszy rok wzoru), wypełniony 10.01.2028: plik i wpis w dzienniku są skutkiem.
     dwa = dwa_podmioty_jdg_i_spolka
@@ -305,7 +352,9 @@ def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2027)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2027)
+            ekran.odswiez_stan()
         ekran._imie.setText("Jan")
         ekran._nazwisko.setText("Kowalski")
         ekran._data_wypelnienia.setText("2028-01-10")

@@ -257,4 +257,20 @@ def test_wplata_za_fakture_z_korekta_zamyka_oba_dokumenty(conn):
     )
     pozycja = _dodaj_pozycje(conn, kwota=Decimal("1107.00"), opis="za fakture po korekcie")
     dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
-    assert "FV/2026/1" not in [f.numer for f in rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury]
+    # FV 1230,00 + FK -123,00 = należność 1107,00, a wpłata 1107,00 zamyka obie. FK nie zostaje na liście.
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
+def test_wplata_czesciowa_za_fakture_z_korekta_nie_liczy_korekty_drugi_raz(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("23", "-100.00", "-23.00"),), koryguje=faktura_id
+    )
+    pozycja = _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="rata za fakture po korekcie")
+    dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_id, typ="sprzedaz")
+    # Należność 1230,00 - 123,00 = 1107,00, po wpłacie 500,00 zostaje 607,00. Korekta nie jest
+    # osobną pozycją ze swoimi -123,00, bo już jest w należności FV.
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.brutto, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1230.00"), Decimal("607.00"))
+    ]

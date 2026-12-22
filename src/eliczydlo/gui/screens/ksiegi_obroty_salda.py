@@ -73,6 +73,8 @@ _NAGLOWKI = (
     "Obroty Ma",
     "Saldo Wn",
     "Saldo Ma",
+    "Obroty mies. Wn",
+    "Obroty mies. Ma",
 )
 
 _BRAK_OKRESU = (
@@ -111,6 +113,8 @@ _SZEROKOSCI_KOLUMN: dict[int, int] = {
     5: 90,  # Obroty Ma
     6: 82,  # Saldo Wn
     7: 82,  # Saldo Ma
+    8: 100,  # Obroty mies. Wn
+    9: 100,  # Obroty mies. Ma
 }
 
 #: Szerokość MINIMALNA kolumny `Stretch` („Nazwa”) — patrz identyczny
@@ -323,6 +327,8 @@ class EkranObrotySalda(QWidget):
             wiersz.obroty_ma,
             wiersz.saldo_wn,
             wiersz.saldo_ma,
+            wiersz.obroty_wn_okres,
+            wiersz.obroty_ma_okres,
         )
         for kolumna, wartosc in enumerate(wartosci):
             self._tabela.setItem(numer, kolumna, QTableWidgetItem(wartosc))
@@ -404,6 +410,8 @@ class EkranObrotySalda(QWidget):
                 ("Obroty Ma", wiersz.obroty_ma),
                 ("Saldo Wn", wiersz.saldo_wn),
                 ("Saldo Ma", wiersz.saldo_ma),
+                ("Obroty mies. Wn", wiersz.obroty_wn_okres),
+                ("Obroty mies. Ma", wiersz.obroty_ma_okres),
             ]
         )
 

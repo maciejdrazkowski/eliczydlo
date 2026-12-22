@@ -16,8 +16,9 @@ from eliczydlo.klienci import polecenia, sesja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 
-def _config(tmp_path: Path) -> Path:
+def _config(tmp_path: Path, *, zakonczenie: str | None = None, rozpoczecie: str = "2026-07-14") -> Path:
     plik = tmp_path / "config.toml"
+    koniec = f"data_zakonczenia = {zakonczenie}\n" if zakonczenie else ""
     plik.write_bytes(
         (
             "[baza]\n"
@@ -27,7 +28,8 @@ def _config(tmp_path: Path) -> Path:
             f'nip = "{NIP_TESTOWY}"\n'
             'forma_prawna = "jdg"\n'
             "[dzialalnosc]\n"
-            "data_rozpoczecia = 2026-07-14\n"
+            f"data_rozpoczecia = {rozpoczecie}\n"
+            + koniec +
             "[sciezki]\n"
             'baza_danych = "dane/eliczydlo.db"\n'
             'eksport = "dane/eksport"\n'
@@ -70,6 +72,25 @@ def test_okno_i_cli_pisza_ten_sam_plik_remanentow(tmp_path, capsys):
     assert "poczatkowy" in bajty_cli.decode("utf-8")
     assert sorted(p.name for p in eksport.iterdir()) == ["remanenty.csv"], (
         "okno zostawiło drugi plik remanentów obok tego z CLI"
+    )
+
+
+def test_koncowy_na_31_12_gasnie_z_powodem_gdy_dzialalnosc_konczy_sie_w_roku(tmp_path):
+    """Działalność zakończona 30.09.2026 (config, po rozpoczęciu 14.07.2026): remanent końcowy na 31.12.2026 nie
+    zastępuje spisu z dnia
+    zakończenia (art. 14 ust. 5 ustawy o VAT). Przycisk na ekranie ma to pokazać przed kliknięciem, a nie
+    dopiero odmową po kliknięciu. Bez poprawki pole `blokada_koncowy` byłoby puste."""
+    plik_config = _config(tmp_path, zakonczenie="2026-09-30")
+    cfg, conn = _otworz(plik_config)
+    try:
+        dane = polecenia.pobierz_remanenty_roku(cfg, conn, 2026, kontekst=kontekst_testowy())
+    finally:
+        conn.close()
+
+    assert dane.blokada_koncowy == (
+        "Działalność zakończyła się albo przekształciła w tym roku (2026-09-30), "
+        "więc remanent na 31.12.2026 nie zastępuje spisu na ten dzień. Spis z natury sporządza się przez "
+        "`dzialalnosc spis` albo `przeksztalcenie spis`."
     )
 
 

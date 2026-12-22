@@ -737,7 +737,7 @@ def wyslij_pliki(
 ) -> tuple[str, ...]:
     """`backup pliki` — kopia `20_BIEZACE` (skany, pisma, XML faktur) i
     `dane/eksport` do aktywnych celów przez `rclone copy`, po każdym
-    katalogu weryfikacja `rclone check`.
+    katalogu weryfikacja `rclone cryptcheck`.
 
     Zrzut bazy nie obejmuje plików, na które wskazują jej kolumny
     `sciezka*`, więc bez tej kopii odtworzona baza wskazywałaby dokumenty,

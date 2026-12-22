@@ -71,6 +71,10 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_przebieg.setObjectName("korekty_pojazd_przebieg")
         self._pojazd_przewoz = QCheckBox("przewóz co najmniej 10 osób")
         self._pojazd_przewoz.setObjectName("korekty_pojazd_przewoz")
+        self._pojazd_konstrukcja = QCheckBox("konstrukcja wyklucza użycie prywatne (ust. 9, z zaświadczeniem ust. 10)")
+        self._pojazd_konstrukcja.setObjectName("korekty_pojazd_konstrukcja")
+        self._pojazd_odprzedaz = QCheckBox("wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu (ust. 5 pkt 1)")
+        self._pojazd_odprzedaz.setObjectName("korekty_pojazd_odprzedaz")
         self._pojazd_srodek = QCheckBox("środek trwały")
         self._pojazd_srodek.setObjectName("korekty_pojazd_srodek")
         self._przycisk_pojazd = QPushButton("Zapisz pojazd")
@@ -146,6 +150,8 @@ class PanelKorektVat(QGroupBox):
         uklad_pojazd_cechy = QHBoxLayout()
         uklad_pojazd_cechy.addWidget(self._pojazd_przebieg)
         uklad_pojazd_cechy.addWidget(self._pojazd_przewoz)
+        uklad_pojazd_cechy.addWidget(self._pojazd_konstrukcja)
+        uklad_pojazd_cechy.addWidget(self._pojazd_odprzedaz)
         uklad_pojazd_cechy.addWidget(self._pojazd_srodek)
         uklad_pojazd_cechy.addStretch()
 
@@ -228,6 +234,8 @@ class PanelKorektVat(QGroupBox):
             udzial_procent=int(self._pojazd_udzial.currentData()),
             ewidencja_przebiegu=self._pojazd_przebieg.isChecked(),
             przewoz_10_osob=self._pojazd_przewoz.isChecked(),
+            konstrukcja_wyklucza_prywatne=self._pojazd_konstrukcja.isChecked(),
+            odprzedaz_najem_bez_ewidencji=self._pojazd_odprzedaz.isChecked(),
             srodek_trwaly=self._pojazd_srodek.isChecked(),
             opis="Zapis pojazdu z korektą odliczenia VAT",
         )

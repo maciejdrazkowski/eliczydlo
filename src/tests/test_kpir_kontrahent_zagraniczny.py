@@ -117,6 +117,62 @@ def test_kontrahent_zagraniczny_bez_faktury_zrodlowej_to_odmowa_jpk(conn):
     assert blad.value.kod == "jpk.brak_adresu_kontrahenta"
 
 
+def _faktura_bez_identyfikatora(conn: sqlite3.Connection, kraj: str) -> int:
+    """Faktura dla nabywcy BrakID: NIP pusty, kod kraju bez numeru. Dane syntetyczne."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef,
+            nabywca_kod_kraju, nabywca_rodzaj_id
+        ) VALUES (
+            'FV/2026/2', 2026, 2, '2026-10-05', '2026-10-05',
+            '1122003017', '', 'Anna Nowak', 'ul. Ogrodowa 3, 00-001 Warszawa',
+            'vat', '500.00', '0.00', '500.00', 'przyjeta', ?,
+            ?, 'brak_id'
+        )
+        """,
+        (_NR_KSEF, kraj),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _zaksieguj_bez_identyfikatora(conn: sqlite3.Connection, faktura_id: int, kraj: str) -> int:
+    return kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 5),
+        kraj_kontrahenta=kraj,
+        nip_kontrahenta="",
+        nazwa_kontrahenta="Anna Nowak",
+        opis="Faktura FV/2026/2",
+        kwota_netto=Decimal("500.00"),
+        nip_pracodawcow=[],
+        nr_ksef=_NR_KSEF,
+        zrodlo_id=faktura_id,
+    )
+
+
+@pytest.mark.parametrize("kraj", ["PL", "DE"])
+def test_nabywca_bez_identyfikatora_ma_nazwe_i_adres_z_faktury_bez_k4(conn, kraj):
+    """Nabywca BrakID ma w kol. 5 sam kod kraju, bez numeru. Nie ma wtedy K_4A ani K_4B, a K_5A
+    i K_5B idą z faktury. Przed poprawką krajowy nabywca odmawiał ("brak nazwy kontrahenta NIP",
+    bo szukał pustego NIP-u w cache), a nabywca z UE dostawał K_4A "DE" i pusty K_4B."""
+    faktura_id = _faktura_bez_identyfikatora(conn, kraj)
+    wpis_id = _zaksieguj_bez_identyfikatora(conn, faktura_id, kraj)
+
+    korzen = _wiersz_jpk(conn, wpis_id)
+
+    assert korzen.find("K_4A") is None
+    assert korzen.find("K_4B") is None
+    assert korzen.findtext("K_5A") == "Anna Nowak"
+    assert korzen.findtext("K_5B") == "ul. Ogrodowa 3, 00-001 Warszawa"
+    assert korzen.findtext("K_7") == "500.00"
+
+
 def test_numer_vat_ue_nie_jest_porownywany_z_nip_pracodawcow(conn):
     # Art. 9a dotyczy NIP-ów pracodawców. Numer VAT UE o tej samej cyfrowej treści to inny identyfikator.
     faktura_id = _faktura_wdt_w_eur(conn)
