@@ -394,8 +394,6 @@ def zaksieguj_przychod(
     przychodzi napisem z formularza. Dowód jest wymagany: pusty numer to odmowa,
     nie wartość domyślna. Opis wpisu nazywa się `opis_wpisu`, bo okno przekazuje
     `opis` do `KontekstPowloki.wyslij` jako opis zlecenia w kopercie."""
-    if not nr_dowodu.strip():
-        raise NieprawidloweDaneError("Podaj numer dowodu sprzedaży.", kod="kpir.brak_dowodu")
     return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
         cfg,
         conn,
