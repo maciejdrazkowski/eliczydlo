@@ -2755,6 +2755,8 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "pobierz_zrodla_wyliczen",
         "lista_interpretacji",
         "zapisz_zmiane_interpretacji",
+        "pobierz_plan_odpisow",
+        "stornuj_odpis",
     }
 )
 
@@ -2789,7 +2791,7 @@ def test_lista_rozgalezien_w_poleceniach_okna_jest_zupelna():
     """Zupełność w OBIE strony: żaden adapter nie wybiera toru poza
     listą, i żaden wpis listy nie jest martwy.
 
-    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z dziesięcioma
+    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z czternastoma
     nazwanymi wyjątkami. Bez tej asercji szósty wyjątek wchodził do
     pliku wraz z jego docstringiem i nikt się o tym nie dowiadywał —
     dokładnie tak powstał rozjazd zmierzony w.
