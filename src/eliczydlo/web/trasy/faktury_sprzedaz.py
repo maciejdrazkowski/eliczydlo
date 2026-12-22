@@ -955,6 +955,7 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_adres_l2"] = szkic.nabywca_adres_l2
             if szkic.tryb_vat:
                 pola["tryb_vat"] = szkic.tryb_vat
+            pola["data_wystawienia"] = szkic.data_wystawienia or pola["data_wystawienia"]
             pola["data_sprzedazy"] = szkic.data_sprzedazy or pola["data_sprzedazy"]
             pola["waluta"] = szkic.waluta or pola["waluta"]
             pola["nabywca_kod_kraju"] = szkic.nabywca_kod_kraju or pola["nabywca_kod_kraju"]
@@ -983,7 +984,7 @@ def kreator_formularz(request: Request) -> Response:
                 f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba wystawienia nie "
                 "została dokończona. Numer zostanie zachowany, gdy wystawisz fakturę teraz. Dane poniżej "
                 "wypełniono treścią przerwanego szkicu — sprawdź je przed wysyłką, w szczególności znaczniki "
-                "„Zał. 15”, które nigdy nie są domyślne."
+                "„Zał. 15”, które nigdy nie są domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
             )
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
         kontekst = _ctx_kreatora(
