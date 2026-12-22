@@ -685,3 +685,31 @@ def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, c
     kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
     assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
     assert "zakończeniu działalności 2026-06-30" in kompletnosc.powod
+
+
+def test_zakonczenie_w_trakcie_roku_chce_spisu_z_dnia_zakonczenia_nie_remanentu_grudnia(tmp_path, conn):
+    """Uwagi A3 i 16 recenzji W53. Działalność zakończona 30.06.2026 bez spisu: pozycja remanentu i karta „Brakujące
+    elementy” muszą wskazywać spis na 30.06.2026 (`dzialalnosc spis`), a nie remanent na 31.12, którego program odmawia.
+    W dniu zakończenia (30.06) kompletność jest już dostępna, a dzień wcześniej (29.06) jeszcze nie."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
+    _rok_z_wpisami(conn, ROK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 7, 1))
+
+    remanent = _pozycja(dane, uslugi_podatki.POZYCJA_REMANENT_KONCOWY)
+    assert remanent.status == uslugi_podatki.STATUS_WYMAGA_UZUPELNIENIA
+    assert remanent.powod == (
+        "Nie dodano spisu z natury na dzień zakończenia działalności 30.06.2026 (`dzialalnosc spis`)."
+    )
+    brakujace = [e.opis for e in dane.brakujace if e.tytul == uslugi_podatki.POZYCJA_REMANENT_KONCOWY]
+    assert brakujace == [remanent.powod]
+    assert "31.12" not in remanent.powod
+
+    w_dniu_zakonczenia = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 30))
+    kompletnosc = _pozycja(w_dniu_zakonczenia, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status != uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+
+    przed_zakonczeniem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 29))
+    kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
