@@ -319,7 +319,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
 
 def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path):
     """Szablon zapisany przed 0426 (stan 0326 ze scal-08, bez kolumn JST i GV) dostaje sześć kolumn,
-    a jego dane zostają. Odpowiedzi są NULL, czyli brak odpowiedzi: plan z takiego szablonu odmawia.
+    a jego dane zostają. Odpowiedzi są NULL, czyli brak odpowiedzi: program nie zgaduje ich z zapisu.
     CHECK na NIP Podmiot3 odrzuca numer o złej długości."""
     katalog = tmp_path / "przed0426"
     katalog.mkdir()
