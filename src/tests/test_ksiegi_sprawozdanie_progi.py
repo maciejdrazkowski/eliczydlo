@@ -15,7 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.ksiegi.sprawozdanie import (
     DaneProgow,
@@ -26,8 +28,9 @@ from eliczydlo.ksiegi.sprawozdanie import (
 )
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_ksiegi_sprawozdanie_zal5 import cfg_spolki, spolka  # noqa: F401  (fixture)
 
 #: Mikro: 2 000 000 zł aktywa, 4 000 000 zł przychody, 10 etatów.
@@ -359,3 +362,72 @@ def test_zatrudnienie_z_kartoteki_bez_wymiaru_odmawia(monkeypatch) -> None:
     with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi._zatrudnienie_okresu(sqlite3.connect(":memory:"), okres)
     assert blad.value.kod == "ksiegi.zatrudnienie_brak_wymiaru"
+
+
+def test_rok_poprzedni_bez_progow_w_rejestrze_daje_status_nieustalony(tmp_path: Path) -> None:
+    # Spółka od 1.01.2023. Rok 2023 bez zapisów (pod progami mikro, a niezamknięty okres z zerowym wynikiem nie
+    # blokuje sprawozdania za 2024). Rok 2024: sprzedaż 5 000 000 zł, czyli
+    # aktywa (5 000 000 zł > 2 mln zł) i przychody (5 000 000 zł > 4 mln zł) ponad mikro, mała nieprzekroczona.
+    # Mikro zależy od statusu za 2023 r., a rejestr zna progi dopiero od 1.01.2024: status „nieustalona”.
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2023, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okresy = {
+        rok: uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=str(rok), data_od=date(rok, 1, 1), data_do=date(rok, 12, 31)
+        )
+        for rok in (2023, 2024)
+    }
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2023, 1, 1))
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2023, 1, 1),
+        uchwala_data=date(2022, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2022 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa="Anna Testowa", od=date(2023, 1, 1))
+    for okres_id in okresy.values():
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            zatrudnienie=Decimal("3"),
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(2025, 1, 20),
+        )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2024, 3, 10),
+        data_zaksiegowania=date(2024, 3, 10),
+        opis="Sprzedaż 2024",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("5000000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("5000000.00")),
+        ],
+    )
+
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okresy[2024])
+
+    assert ocena.kategoria == "nieustalona"
+    assert ocena.pewnie_co_najmniej_mala is True
+    # Dla samego roku bez progów w rejestrze odmowa zostaje.
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okresy[2023])
+    assert blad.value.kod == "podatki.brak_reguly"
+    conn.close()

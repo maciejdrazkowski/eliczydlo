@@ -29,7 +29,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo import __version__ as wersja_programu
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -1812,7 +1812,8 @@ def _kategoria_okresu(
 ) -> ksiegi_sprawozdanie.KategoriaJednostki:
     """Kategoria roku obrotowego `okres`, od której zależy status roku bieżącego (art. 3 ust. 1 pkt 1a–1b).
     Rok liczy się z własnych danych i własnego roku poprzedniego. Gdy spółka istniała przed tym okresem,
-    a okresu poprzedniego nie ma w księgach, status jest „nieustalona”: nie zgadujemy go."""
+    a okresu poprzedniego nie ma w księgach, albo rejestr reguł nie zna progów na początek tego okresu,
+    status jest „nieustalona”: nie zgadujemy go."""
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     try:
         _wymagaj_roku_poprzedniego(cfg, conn, spr)
@@ -1820,7 +1821,12 @@ def _kategoria_okresu(
         if blad.kod != "ksiegi.brak_okresu_poprzedniego":
             raise
         return "nieustalona"
-    return _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria
+    try:
+        return _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_reguly":
+            raise
+        return "nieustalona"
 
 
 def _ocena(
