@@ -1192,6 +1192,24 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     return f"{zdanie} {wynik.opis_kosztu}"
 
 
+#: Skąd wzięła się proporcja przy częściowym odliczeniu (migracja 0407): te same cztery kody co
+#: `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`. Strona nie importuje modułów z sqlite3, więc lista leży tutaj.
+_ZRODLA_PROPORCJI = ("art90", "szacunek_ust8", "pojazd_86a", "prewspolczynnik_86_2a")
+
+
+def _podstawa(prawo: str, napis: str) -> str | None:
+    """Źródło proporcji tylko przy `czesciowe`. Brak albo obca wartość to odmowa przed zapisem: program nie zgaduje."""
+    if prawo != "czesciowe":
+        return None
+    kod = napis.strip()
+    if kod not in _ZRODLA_PROPORCJI:
+        raise HTTPException(
+            status_code=400,
+            detail="Wybierz źródło proporcji: art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a.",
+        )
+    return kod
+
+
 @router.post("/faktury-zakup/{faktura_id}/zaksieguj")
 def zaksieguj(
     request: Request,
@@ -1201,6 +1219,7 @@ def zaksieguj(
     kolumna_kosztu: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
+    podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
@@ -1214,6 +1233,7 @@ def zaksieguj(
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
     prawo = _odliczenie(odliczenie)
     ulamek = _proporcja(prawo, proporcja)
+    zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
     with otworz(request, EKRAN) as kon:
@@ -1229,6 +1249,7 @@ def zaksieguj(
                 kolumna_kosztu=kolumna,
                 odliczenie=prawo,  # type: ignore[arg-type]
                 proporcja=ulamek,
+                podstawa_czesciowego=zrodlo,  # type: ignore[arg-type]
                 srodek_trwaly=trwaly,
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
@@ -1448,6 +1469,7 @@ def zadekretuj(
     termin: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
+    podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     """Dekretacja zlecana workerowi (rodzaj `faktura_zakup_zadekretuj`): kurs NBP dnia operacji idzie przez
@@ -1461,6 +1483,7 @@ def zadekretuj(
     termin_iso = data_iso(termin, "termin płatności")
     prawo = _odliczenie(odliczenie)
     _proporcja(prawo, proporcja)  # zły zapis odmawia tutaj, zanim token zostanie zużyty
+    zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     token = operacje.sprawdz_token(token_operacji)
     parametry: dict[str, Any] = {
@@ -1472,6 +1495,7 @@ def zadekretuj(
     }
     if prawo == "czesciowe":
         parametry["proporcja"] = proporcja.strip()
+        parametry["podstawa_czesciowego"] = zrodlo
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KSIEGI_HANDLOWE, "Dekretacja")
         try:

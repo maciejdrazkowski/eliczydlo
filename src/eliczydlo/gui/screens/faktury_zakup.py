@@ -1197,6 +1197,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=dialog.kolumna_kosztu(),
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
@@ -1330,6 +1331,7 @@ class EkranFakturyZakupu(QWidget):
             termin=dialog.termin(),
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
         )
 
