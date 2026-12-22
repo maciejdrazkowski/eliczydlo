@@ -36,6 +36,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_V7M: WNT z częściowym prawem do odliczenia trafia do ewidencji zakupu, a kod kraju Grecji w JPK to EL.
 - Płatności: gdy kwota VAT, PIT albo składki za miesiąc jest nieznana, „Do zapłaty razem” i „Po terminie razem” pokazują „—” z nazwą nieznanej kwoty, a nie sumę reszty, która wyglądała na pełną. Spółka cywilna liczy w sumie tylko VAT.
 - Okno Faktur zakupu: ustanie wyłączenia (WDT do JPK_V7M i VAT-UE) pyta o potwierdzenie przed zapisem, tak jak w trybie zdalnym; wcześniej zapis szedł bez pytania, a zdalny odmawiał bez potwierdzenia.
+- Wysyłka JPK w oknie: gdy nadwyżka z poprzedniej deklaracji (P_39) nie jest znana, wysyłka odmawia z powodem w oknie, zamiast błędu programu przy otwieraniu potwierdzenia.
 - Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
