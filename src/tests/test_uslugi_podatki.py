@@ -81,6 +81,26 @@ def test_dane_zaliczki_zgadzaja_sie_co_do_grosza_z_wylicz_narastajaco(tmp_path, 
     assert dane.wynik.zaliczka_biezaca == oczekiwany.zaliczka_biezaca
     assert dane.wynik.skladka_zdrowotna_narastajaco == oczekiwany.skladka_zdrowotna_narastajaco
 
+    # Rachunek ręczny z danych testu: jedyny przychód to 10 000,33 zł w sierpniu, bez kosztów, więc dochód
+    # narastająco 10 000,33 zł; podstawa zaliczki 10 000 zł (pełne złote); liniowo 19 %: 0,19 × 10 000 = 1 900,00 zł.
+    # Lipiec bez przychodu, więc zaliczki należne wcześniej są zerem i zaliczka bieżąca równa się narastającej.
+    assert dane.wynik.dochod_narastajaco == Decimal("10000.33")
+    assert dane.wynik.zaliczka_narastajaco == Decimal("1900")
+    assert dane.wynik.zaliczka_biezaca == Decimal("1900")
+
+    # Wydruk, który zapisuje CLI `podatki zaliczka --miesiac 2026-08`: adapter `zapisz_wydruk_zaliczki` woła
+    # `generuj_wydruk` z tymi samymi argumentami. Zaliczka narastająco w wierszu tabeli musi być tą samą kwotą.
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy=cfg.data_rozpoczecia.strftime("%Y-%m"),
+        miesiac_docelowy="2026-08",
+        od_dzialalnosci=cfg.data_rozpoczecia,
+        nip_firmy=cfg.firma_nip,
+    )
+    wiersz = next(linia for linia in tresc.splitlines() if "Zaliczka narastająco" in linia)
+    kwota_z_wydruku = wiersz.rstrip().rstrip("|").split("|")[-1].strip().removesuffix(" zł")
+    assert Decimal(kwota_z_wydruku) == dane.wynik.zaliczka_narastajaco
+
 
 def test_dane_zaliczki_wyjasniaja_zerowe_skladki_spoleczne(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
