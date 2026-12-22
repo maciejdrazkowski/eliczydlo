@@ -1067,6 +1067,41 @@ def test_rozbieznosc_po_terminie_ift1r_zostaje_w_skrzynce(spolka):
     assert "600" in pozycje[0].zdanie
 
 
+def test_pozycja_listy_bez_rodzaju_zostawia_pozostale_terminy_ift(spolka):
+    """Dywidenda 10 000 zł dla nierezydenta osoby fizycznej daje IFT-1R do 1.03.2027 (19 % = 1 900 zł). Zatwierdzona lista
+    za czerwiec 2026 ma pozycję bez rodzaju umowy. Zamiast odmowy, która zabierała całe Terminarz, Skrzynka pokazuje jedną
+    pozycję `ift:bez-rodzaju` z poleceniem `place lista pozycja-rodzaj`, a IFT-1R zostaje."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+    umowa_id = _umowa_dzielo(cfg, conn)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=_osoba_umowy(conn, umowa_id))
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    pozycja_id = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent", "ift:bez-rodzaju"]
+    assert pozycje[0].termin == date(2027, 3, 1)
+    assert pozycje[1].kategoria == "Do zatwierdzenia"
+    assert pozycje[1].naprawa == f"python -m eliczydlo place lista pozycja-rodzaj --id {pozycja_id} --rodzaj R"
+
+
+def test_sama_pozycja_bez_rodzaju_w_roku_daje_pozycje_ift_bez_rodzaju(spolka):
+    """Jedyna wypłata 2026 r. to zatwierdzona pozycja bez rodzaju umowy: rok nie wypada ze Skrzynki po cichu."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=_osoba_umowy(conn, umowa_id))
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+
+    assert [p.identyfikator for p in pozycje] == ["ift:bez-rodzaju"]
+    assert pozycje[0].termin == date(2027, 3, 1)
+
+
 @pytest.fixture
 def spolka_dwa_okresy_z_2026(dwa_podmioty_jdg_i_spolka):
     """Dwa okresy obrotowe zaczynające się w 2026 r.: 01.01–30.06.2026 i 01.07.2026–30.06.2027. Klucz IFT-2R

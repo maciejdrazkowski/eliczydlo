@@ -62,6 +62,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from tests.conftest import (
 
     NIP_TESTOWY,
@@ -404,7 +405,7 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
         )
 
     # Komunikat składa się z wartości: bez `f` przed `{...}` zostawał w tekście kod Pythona.
-    assert "Podano: prawo 'brak', proporcja brak, środek trwały nie." in str(odmowa.value)
+    assert "Podano: prawo 'brak', proporcja brak, środek trwały nie, źródło brak." in str(odmowa.value)
     assert "{" not in str(odmowa.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     conn.row_factory = sqlite3.Row
@@ -1908,7 +1909,9 @@ def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
     conn.execute("UPDATE faktura_sprzedazy SET gtu = '12', tp = 1 WHERE id = ?", (faktura_id,))
     conn.commit()
     monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
-    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: OdswiezenieWizualizacji()
+    )
 
     wynik = ksiegi_dokumenty.dokoncz_dekretacje(
         cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
@@ -1929,8 +1932,6 @@ def test_dokonczenie_dekretacji_z_odmowa_pdf_wynikiem_zostaje_niedokonczone(
     """Dekret zapisany, PDF odmówiony wynikiem (zła sekcja, brak certyfikatu). Dokończenie spółki ma to odnotować
     jak wyjątek: `nie_dokonczono` niepuste, więc CLI kończy kodem 1 zamiast „Domknięto”. Bez poprawki pole zostaje
     `None`, bo odmowa wraca tylko w `wizualizacja.powod_odmowy`, a to pole sprawdza tylko wyjątek."""
-    from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
-
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
@@ -1939,8 +1940,15 @@ def test_dokonczenie_dekretacji_z_odmowa_pdf_wynikiem_zostaje_niedokonczone(
         lambda *a, **k: OdswiezenieWizualizacji(powod_odmowy="ZDANIE O PDF-ie"),
     )
 
+    # Bez oznaczeń na fakturze program nie zgaduje GTU i TP (odmowa), więc scena podaje je jawnie.
     wynik = ksiegi_dokumenty.dokoncz_dekretacje(
-        cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dokonczenie dekretacji"),
+        termin=date(2027, 4, 10),
+        gtu=frozenset(),
+        tp=False,
     )
 
     assert wynik.nie_dokonczono == "ZDANIE O PDF-ie"
@@ -1956,7 +1964,9 @@ def test_dokonczenie_z_podanymi_oznaczeniami_zapisuje_je_przy_fakturze_i_zasila_
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
-    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: OdswiezenieWizualizacji()
+    )
 
     wynik = ksiegi_dokumenty.dokoncz_dekretacje(
         cfg,
@@ -3269,12 +3279,12 @@ def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
-def test_faktura_oss_zadekretowana_recznie_niesie_vat_panstwa_na_225(
+def test_faktura_oss_zadekretowana_recznie_niesie_vat_panstwa_na_220(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
     """Faktura OSS: netto 100,00, VAT 0,00, brutto 123,00. Brutto = netto + vat + VAT państwa, więc VAT państwa
-    konsumenta to 23,00 (konto 225). Ręczne „Zadekretuj” ma go przekazać do dekretu: Wn 200 123,00, Ma 700 100,00,
-    Ma 225 23,00. Bez poprawki dekret nie zgadza się z brutto i odmawia, więc test jest czerwony."""
+    konsumenta to 23,00 (konto 220, rozrachunki publicznoprawne, nie 225 ZUS). Ręczne „Zadekretuj” ma go przekazać do
+    dekretu: Wn 200 123,00, Ma 700 100,00, Ma 220 23,00. Bez poprawki dekret nie zgadza się z brutto i odmawia, więc test jest czerwony."""
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn, netto="100.00", vat="0.00", brutto="123.00")
     wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
@@ -3283,7 +3293,7 @@ def test_faktura_oss_zadekretowana_recznie_niesie_vat_panstwa_na_225(
     assert _sumy_dekretu(conn, wynik.dekret_id) == {
         (_KONTO_ODBIORCY, "Wn"): 12300,
         ("700", "Ma"): 10000,
-        ("225", "Ma"): 2300,
+        ("220", "Ma"): 2300,
     }
 
 

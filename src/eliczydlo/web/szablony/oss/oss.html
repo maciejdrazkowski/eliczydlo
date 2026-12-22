@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import formularz with context %}
 {% block tytul %}OSS{% endblock %}
 {% block podtytul %}<p class="podtytul">Procedura OSS przy sprzedaży na odległość do konsumentów w innych państwach UE (art. 130a-130d ustawy o VAT). Program niczego nie wysyła.</p>{% endblock %}
 {% block tresc %}
@@ -18,30 +19,49 @@
 
 <section aria-labelledby="naglowek-rejestracja">
   <div class="karta-naglowek"><h2 id="naglowek-rejestracja">Zgłoszenie do procedury</h2></div>
-  <p class="podtytul">Jedna rejestracja na podmiot. Zgłoszenie składa się w e-Urzędzie Skarbowym; program tylko zapisuje datę.</p>
-  <form method="post" action="/oss/rejestracja">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_rejestracja }}">
+  <p class="podtytul">Jedna otwarta rejestracja na podmiot; po zakończeniu identyfikacji można zarejestrować kolejny okres. Zgłoszenie składa się w e-Urzędzie Skarbowym; program tylko zapisuje datę.</p>
+  {% call formularz("/oss/rejestracja", "wynik-oss-rejestracja", token_rejestracja, "Zarejestruj w OSS") %}
     <label for="rejestracja-oss">Od dnia (RRRR-MM-DD)</label>
     <input type="text" id="rejestracja-oss" name="data_rejestracji" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
-    <button type="submit">Zarejestruj w OSS</button>
-  </form>
+    <label for="rejestracja-potwierdz-zamkniete-oss"><input type="checkbox" id="rejestracja-potwierdz-zamkniete-oss" name="potwierdz_zamkniete" value="1"> Zapisz datę także wtedy, gdy dotyczy wierszy w zamkniętym okresie (te wiersze zostają bez zmian i są wypisane w wyniku)</label>
+    <label for="potwierdzenie-rejestracji-oss">Potwierdzenie: wpisz dokładnie „ZAREJESTRUJ OSS OD” i datę z pola powyżej</label>
+    <input type="text" id="potwierdzenie-rejestracji-oss" name="potwierdzenie" required autocomplete="off">
+  {% endcall %}
+</section>
+
+<section aria-labelledby="naglowek-korekta">
+  <div class="karta-naglowek"><h2 id="naglowek-korekta">Korekta rejestracji</h2></div>
+  <p class="podtytul">Poprawka daty rejestracji i daty zakończenia identyfikacji (pierwszy dzień bez rejestracji). Puste pole zostaje bez zmiany. Zmiana idzie do dziennika.</p>
+  {% call formularz("/oss/korekta", "wynik-oss-korekta", token_korekta, "Popraw w OSS") %}
+    <label for="korekta-rejestracja-oss">Data rejestracji (RRRR-MM-DD)</label>
+    <input type="text" id="korekta-rejestracja-oss" name="data_rejestracji" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
+    <label for="korekta-zakonczenie-oss">Zakończenie identyfikacji (RRRR-MM-DD)</label>
+    <input type="text" id="korekta-zakonczenie-oss" name="data_zakonczenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
+    <label for="korekta-usun-zakonczenie-oss"><input type="checkbox" id="korekta-usun-zakonczenie-oss" name="usun_zakonczenie" value="1"> Usuń datę zakończenia (identyfikacja znów trwa)</label>
+    <label for="korekta-potwierdz-zamkniete-oss"><input type="checkbox" id="korekta-potwierdz-zamkniete-oss" name="potwierdz_zamkniete" value="1"> Zapisz daty także wtedy, gdy dotyczą wierszy w zamkniętym okresie (te wiersze zostają bez zmian i są wypisane w wyniku)</label>
+    <label for="potwierdzenie-korekty-oss">Potwierdzenie: wpisz dokładnie „POPRAW REJESTRACJE OSS”</label>
+    <input type="text" id="potwierdzenie-korekty-oss" name="potwierdzenie" required autocomplete="off">
+  {% endcall %}
+</section>
+
+<section aria-labelledby="naglowek-przelicz">
+  <div class="karta-naglowek"><h2 id="naglowek-przelicz">Wiersze rejestru VAT</h2></div>
+  <p class="podtytul">Przelicza wiersze rejestru VAT sprzedaży, których oznaczenie procedury OSS nie zgadza się z datami rejestracji (także wiersze sprzed migracji 0343). Wiersz w złożonym okresie zostaje na liście do korekty poza programem.</p>
+  {% call formularz("/oss/przelicz-wiersze", "wynik-oss-przelicz", token_przelicz, "Przelicz wiersze") %}
+  {% endcall %}
 </section>
 
 <section aria-labelledby="naglowek-kurs">
   <div class="karta-naglowek"><h2 id="naglowek-kurs">Kurs EBC</h2></div>
   <p class="podtytul">Kurs z ostatniego dnia kwartału (art. 130c ust. 7 ustawy o VAT) przelicza kwoty VIU-DO na euro. Brak kursu to odmowa deklaracji.</p>
-  <form method="post" action="/oss/kurs-ebc">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
+  {% call formularz("/oss/kurs-ebc", "wynik-oss-kurs", token_kurs, "Zapisz kurs EBC") %}
     <label for="dzien-kursu-oss">Dzień (RRRR-MM-DD)</label>
     <input type="text" id="dzien-kursu-oss" name="dzien" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
     <label for="kurs-oss">Kurs (zł za euro)</label>
     <input type="text" id="kurs-oss" name="kurs" inputmode="decimal" required>
     <label for="zrodlo-kursu-oss">Źródło (np. adres publikacji EBC)</label>
     <input type="text" id="zrodlo-kursu-oss" name="zrodlo" required>
-    <button type="submit">Zapisz kurs EBC</button>
-  </form>
+  {% endcall %}
 </section>
 
 <section aria-labelledby="naglowek-deklaracja">
@@ -63,9 +83,7 @@
 <section aria-labelledby="naglowek-zlozenie">
   <div class="karta-naglowek"><h2 id="naglowek-zlozenie">Odnotowanie złożenia VIU-DO</h2></div>
   <p class="podtytul">Wpis w rejestrze złożeń po złożeniu deklaracji w e-Urzędzie Skarbowym.</p>
-  <form method="post" action="/oss/zloz">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_zloz }}">
+  {% call formularz("/oss/zloz", "wynik-oss-zloz", token_zloz, "Odnotuj złożenie") %}
     <label for="rok-zlozenia-oss">Rok (RRRR)</label>
     <input type="text" id="rok-zlozenia-oss" name="rok" inputmode="numeric" required>
     <label for="kwartal-zlozenia-oss">Kwartał</label>
@@ -77,24 +95,20 @@
     <input type="text" id="zlozono-oss" name="zlozono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
     <label for="identyfikator-oss">Identyfikator z UPO (nieobowiązkowy)</label>
     <input type="text" id="identyfikator-oss" name="identyfikator">
-    <button type="submit">Odnotuj złożenie</button>
-  </form>
+  {% endcall %}
 </section>
 
 <section aria-labelledby="naglowek-ioss">
   <div class="karta-naglowek"><h2 id="naglowek-ioss">Procedura importu IOSS (art. 138a-138h)</h2></div>
   <p class="podtytul">Przesyłki do 150 euro, sprzedaż konsumentom z UE. Próg 150 euro: dla faktury w euro porównuje się kwotę w euro, a dla faktury w złotych liczy się go z kursu EBC z pierwszego dnia roboczego października roku poprzedniego. Faktur IOSS program nie wystawia: sprzedaż wpisuje się w zestawieniu miesięcznym. Program niczego nie wysyła.</p>
-  <form method="post" action="/oss/ioss-zgloszenie">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_ioss_zgloszenie }}">
+  {% call formularz("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie", token_ioss_zgloszenie, "Zgłoś IOSS") %}
     <label for="ioss-numer-im">Numer IM (IMxxxyyyyyyz)</label>
     <input type="text" id="ioss-numer-im" name="numer_im" required>
     <label for="ioss-zgloszenie-dzien">Od dnia (RRRR-MM-DD)</label>
     <input type="text" id="ioss-zgloszenie-dzien" name="data_zgloszenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
     <label for="ioss-posrednik">Pośrednik (program go nie obsługuje: zostaw puste)</label>
     <input type="text" id="ioss-posrednik" name="posrednik">
-    <button type="submit">Zgłoś IOSS</button>
-  </form>
+  {% endcall %}
   <form method="get" action="/oss">
     <input type="hidden" name="na_dzien" value="{{ dzien }}">
     <label for="ioss-dzien">Stan na dzień (RRRR-MM-DD)</label>
@@ -112,9 +126,7 @@
   </form>
   {% if ioss_tekst %}<pre class="kod-blok" id="oss-ioss">{{ ioss_tekst }}</pre>{% endif %}
   <p class="podtytul">Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie wpisu. Sprzedaż do konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Wpisuj tylko przesyłki do 150 euro każdą, bez wyrobów akcyzowych; program nie sprawdza progu z sumy. Kurs złotego do euro (tylko dla PLN) jest jeden za miesiąc. Miesiąc bez wpisu nie daje deklaracji zerowej, dopóki nie potwierdzisz braku sprzedaży.</p>
-  <form method="post" action="/oss/ioss-zestawienie-dodaj">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_ioss_zestawienie }}">
+  {% call formularz("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj", token_ioss_zestawienie, "Dodaj wpis do zestawienia") %}
     <label for="ioss-zest-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-zest-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-zest-miesiac">Miesiąc</label>
@@ -135,18 +147,12 @@
     </select>
     <label for="ioss-zest-kurs">Kurs zł za euro (tylko PLN, kurs EBC z ostatniego dnia miesiąca)</label>
     <input type="text" id="ioss-zest-kurs" name="kurs" inputmode="decimal">
-    <button type="submit">Dodaj wpis do zestawienia</button>
-  </form>
-  <form method="post" action="/oss/ioss-zestawienie-usun">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_ioss_usun }}">
+  {% endcall %}
+  {% call formularz("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun", token_ioss_usun, "Usuń wpis") %}
     <label for="ioss-usun-id">Numer wpisu z listy</label>
     <input type="text" id="ioss-usun-id" name="id_wpisu" inputmode="numeric" required>
-    <button type="submit">Usuń wpis</button>
-  </form>
-  <form method="post" action="/oss/ioss-brak-sprzedazy">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_ioss_brak }}">
+  {% endcall %}
+  {% call formularz("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy", token_ioss_brak, "Potwierdź brak sprzedaży w miesiącu") %}
     <label for="ioss-brak-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-brak-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-brak-miesiac">Miesiąc</label>
@@ -156,11 +162,8 @@
     </select>
     <label for="ioss-brak-dzien">Potwierdzono (RRRR-MM-DD, po końcu miesiąca, nie później niż dziś)</label>
     <input type="text" id="ioss-brak-dzien" name="potwierdzono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
-    <button type="submit">Potwierdź brak sprzedaży w miesiącu</button>
-  </form>
-  <form method="post" action="/oss/ioss-brak-sprzedazy-cofnij">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_ioss_brak_cofnij }}">
+  {% endcall %}
+  {% call formularz("/oss/ioss-brak-sprzedazy-cofnij", "wynik-oss-ioss-brak-sprzedazy-cofnij", token_ioss_brak_cofnij, "Cofnij potwierdzenie braku sprzedaży") %}
     <label for="ioss-brak-cofnij-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-brak-cofnij-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-brak-cofnij-miesiac">Miesiąc</label>
@@ -168,11 +171,8 @@
       <option value="">— wybierz —</option>
       {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
     </select>
-    <button type="submit">Cofnij potwierdzenie braku sprzedaży</button>
-  </form>
-  <form method="post" action="/oss/ioss-zloz">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_ioss_zloz }}">
+  {% endcall %}
+  {% call formularz("/oss/ioss-zloz", "wynik-oss-ioss-zloz", token_ioss_zloz, "Odnotuj złożenie VIOSS-DO") %}
     <label for="ioss-zloz-rok">Rok (RRRR)</label>
     <input type="text" id="ioss-zloz-rok" name="rok" inputmode="numeric" required>
     <label for="ioss-zloz-miesiac">Miesiąc</label>
@@ -184,7 +184,6 @@
     <input type="text" id="ioss-zlozono" name="zlozono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
     <label for="ioss-identyfikator">Identyfikator z UPO (nieobowiązkowy)</label>
     <input type="text" id="ioss-identyfikator" name="identyfikator">
-    <button type="submit">Odnotuj złożenie VIOSS-DO</button>
-  </form>
+  {% endcall %}
 </section>
 {% endblock %}

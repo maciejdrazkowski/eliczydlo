@@ -67,17 +67,27 @@
       <option value="prewspolczynnik_86_2a"{% if regula and regula.podstawa == "prewspolczynnik_86_2a" %} selected{% endif %}>prewspółczynnik z art. 86 ust. 2a</option>
     </select>
     {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "") }}
+    {{ wybor_segmentow("przyczyna_korekty", "Przyczyna korekty zakupu z KSeF (tylko korekta: KOR, KOR_ZAL, KOR_ROZ)", przyczyny_korekty, "", False) }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
-    <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
-    <label for="leasing_wartosc">Wartość samochodu (zł)</label>
+    <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Wartość samochodu i część objętą limitem wpisz razem z VAT nieodliczonym (art. 23 ust. 5a). Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
+    <label for="leasing_wartosc">Wartość samochodu z VAT nieodliczonym (zł)</label>
     <input type="text" id="leasing_wartosc" name="leasing_wartosc_samochodu" inputmode="decimal" placeholder="np. 200000">
     <label for="leasing_kategoria">Kategoria samochodu</label>
     <select id="leasing_kategoria" name="leasing_kategoria">
       <option value="" selected>— brak —</option>
       {% for kategoria, etykieta in limity_samochodu %}<option value="{{ kategoria }}">{{ etykieta }}</option>{% endfor %}
     </select>
-    <label for="leasing_czesc">Część opłaty objęta limitem (zł)</label>
+    <label for="leasing_czesc">Część opłaty objęta limitem, z VAT nieodliczonym (zł)</label>
     <input type="text" id="leasing_czesc" name="leasing_czesc_objeta_limitem" inputmode="decimal" placeholder="np. 3000">
+    <label for="samochod_rodzaj">Samochód osobowy, bez leasingu (pkt 46, 46a, 47)</label>
+    <select id="samochod_rodzaj" name="samochod_rodzaj">
+      <option value="" selected>— brak —</option>
+      <option value="ubezpieczenie">składka na ubezpieczenie samochodu (pkt 47)</option>
+      <option value="uzywanie_mieszane">koszt używania, samochód także do celów prywatnych (pkt 46a)</option>
+      <option value="poza_majatkiem">samochód spoza majątku firmy, koszty w 20 % (pkt 46)</option>
+    </select>
+    <label for="samochod_wartosc">Wartość samochodu do ubezpieczenia (zł, tylko przy składce)</label>
+    <input type="text" id="samochod_wartosc" name="samochod_wartosc_ubezpieczenia" inputmode="decimal" placeholder="np. 200000">
     <button type="submit">Zaksięguj</button>
   </form>
   <div id="wynik-zaksieguj" aria-live="polite"></div>

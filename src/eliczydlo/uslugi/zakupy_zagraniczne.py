@@ -891,6 +891,13 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                     podstawa_czesciowego=podstawa_czesciowego,
                     udzial_pojazdu=udzial,
                 )
+            # Bez wiersza rejestru (nieczynny, usługa zwolniona u usługodawcy) flagę środka trzyma faktura,
+            # bo skrzynka i przyjęcie czytają ją stamtąd. Bez tego zapisu środek ginął po cichu.
+            if rejestr_zakup_id is None:
+                conn.execute(
+                    "UPDATE faktura_zakupu SET srodek_trwaly_bez_rejestru = ? WHERE id = ?",
+                    (1 if srodek_trwaly else 0, faktura_id),
+                )
         # Eksport obejmuje rok wystawienia (KPiR) i rok obowiązku (VAT), gdy różnią się.
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})
         eksport = [sciezka for rok in lata for sciezka in eksportuj_po_zmianie(cfg, conn, rok)]

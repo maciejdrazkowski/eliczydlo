@@ -15,7 +15,7 @@ from pathlib import Path
 
 from eliczydlo.uslugi.import_historii import FRAZA_POTWIERDZENIA, zatwierdz_faktury_fa3
 from tests.conftest import kontekst_testowy
-from tests.test_import_historii_fa3 import _przetworzony, faktura_xml
+from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika
 
@@ -256,3 +256,22 @@ def test_zatwierdzenie_bez_podgladu_odmawia(klient, csrf_sesji, ustawienia, baza
     assert odp.status_code == 200, odp.text
     assert "nie są tymi, które pokazał podgląd" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
+
+
+def test_podglad_raty_pokazuje_uwage_a_zatwierdzenie_zapisuje_bez_terminu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Faktura na raty wchodzi w całości: strona pokazuje ją jako nową z uwagą o ratach, a zatwierdzenie zapisuje
+    ją z pustym terminem płatności, bez odmowy partii."""
+    plik = faktura_z_ratami_xml("FV/2025/9")
+
+    odp = _wgraj(klient, csrf_sesji, [("raty.xml", plik)])
+
+    assert odp.status_code == 200, odp.text
+    assert "Wynik podglądu: 1 nowych, 0 duplikatów, 0 odmów" in odp.text
+    assert "raty: w pliku" in odp.text
+
+    odp = _zatwierdz(klient, csrf_sesji, [("raty.xml", plik)])
+
+    assert odp.status_code == 200, odp.text
+    assert _wiersze(baza_ksiegowa, "SELECT numer, termin_platnosci FROM faktura_import") == [("FV/2025/9", None)]

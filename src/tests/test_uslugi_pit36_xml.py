@@ -8,6 +8,7 @@ Kwoty oczekiwane policzone ręcznie: dochód 150 000 zł na skali 2026 daje poda
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -129,6 +130,92 @@ def test_usluga_zapisuje_plik_przechodzacy_xsd_i_zwraca_podatek(jdg):
     korzen = etree.fromstring(bajty)
     assert korzen.find(f".//{NS_PIT36}P_306").text == "20400"
     assert not (wynik.sciezka.parent / "2026-pit36.xml.tmp").exists()
+
+
+def test_zmiana_adresu_nie_kasuje_malzonka_i_zapisuje_stan_przed_i_po(jdg):
+    # Małżonek 2026: PESEL 80010100109 (suma kontrolna zgodna), przychód 12000,00 zł, koszty 500,00 zł, zaliczka
+    # 1500 zł, składki 1645,20 zł. Formularz otwiera się z zapisanych pól, więc poprawka numeru domu wysyła te same
+    # wartości i małżonek zostaje. Dziennik ma stan przed zmianą (nr domu 1) i po niej (nr domu 2).
+    cfg, conn = jdg
+    pesel_malzonka = "80010100109"
+    adres = dict(
+        wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo", miejscowosc="Testowo",
+        kod_pocztowy="00-001", ulica="Testowa", nr_lokalu="",
+    )
+    malzonek = dict(
+        malzonek_nip=pesel_malzonka, malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+        malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+    )
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, nr_domu="1", **adres, **malzonek)
+
+    pola = uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)
+    assert {k: pola[k] for k in malzonek} == malzonek
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, nr_domu="2", **adres, **pola_malzonka(pola))
+
+    assert uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)["malzonek_nip"] == pesel_malzonka
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
+        ("dane_pit36_zapisane",),
+    ).fetchall()
+    assert len(wpisy) == 2
+    assert wpisy[0][0] is None
+    przed, po = json.loads(wpisy[1][0]), json.loads(wpisy[1][1])
+    assert (przed["nr_domu"], po["nr_domu"]) == ("1", "2")
+    # Dane osób nie idą do dziennika (zasada z `_DANE_OSOB_W_PIT36`): ani PESEL-u, ani imienia, nazwiska, daty urodzenia.
+    for dane in (przed, po):
+        assert dane["malzonek"] == "jest"
+        assert not {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"} & dane.keys()
+        assert pesel_malzonka not in json.dumps(dane)
+        assert "Anna" not in json.dumps(dane)
+        assert "1982-03-04" not in json.dumps(dane)
+    assert przed["malzonek_przychod"] == po["malzonek_przychod"] == "12000,00"
+    assert "malzonek_zmieniony" not in po
+
+
+def test_dziennik_po_zapisie_ma_stan_cywilny_i_kwoty_osobno_bez_danych_osob(jdg):
+    """Wpis w dzienniku powstaje po obu zapisach (adres, małżonek, rozliczenie) i niesie to, co się zmieniło: stan
+    cywilny i kwoty małżonka osobno. Zmiana tylko imienia małżonka daje `malzonek_zmieniony`, a samego imienia
+    w wpisie nie ma."""
+    cfg, conn = jdg
+    adres = dict(
+        wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo", miejscowosc="Testowo",
+        kod_pocztowy="00-001", ulica="Testowa", nr_lokalu="", nr_domu="1",
+    )
+    malzonek = dict(
+        malzonek_nip="80010100109", malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+        malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+    )
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, **adres, **malzonek)
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, 2026, **adres, **{**malzonek, "malzonek_imie": "Ewa"},
+        stan_cywilny="malzenstwo_caly_rok",
+        malzonek_osobno_dochod="1000,00",
+        malzonek_osobno_skladki_spoleczne="100,00",
+    )
+
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
+        ("dane_pit36_zapisane",),
+    ).fetchall()
+    assert len(wpisy) == 2
+    przed, po = json.loads(wpisy[1][0]), json.loads(wpisy[1][1])
+    assert przed["stan_cywilny"] == ""
+    assert po["stan_cywilny"] == "malzenstwo_caly_rok"
+    assert "malzonek_osobno_dochod" not in przed
+    assert po["malzonek_osobno_dochod"] == "1000,00"
+    assert po["malzonek_osobno_skladki_spoleczne"] == "100,00"
+    assert "malzonek_zmieniony" not in przed
+    assert po["malzonek_zmieniony"] == "tak"
+    for dane in (przed, po):
+        assert not {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"} & dane.keys()
+        for tekst in ("80010100109", "Anna", "Ewa", "1982-03-04"):
+            assert tekst not in json.dumps(dane)
+
+
+def pola_malzonka(pola: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in pola.items() if k.startswith("malzonek_")}
 
 
 def test_bez_danych_adresowych_odmawia_i_nie_zapisuje_pliku(jdg):
@@ -669,3 +756,36 @@ def test_dochod_malzonka_osobno_bez_skladek_odmawia_przed_zapisem(jdg_50k):
         )
     assert blad.value.kod == "podatki.pit36_malzonek_osobno_niepelny"
     assert _liczba_zeznan_pit36(conn) == 0
+
+
+_ADRES_NAPISOWY = dict(
+    wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo", miejscowosc="Testowo",
+    kod_pocztowy="00-001", nr_domu="1", ulica="Testowa",
+)
+
+
+def test_usuniecie_malzonka_osobno_przechodzi_gdy_pola_rowne_zapisanym(jdg_50k):
+    """Okno i strona wypełniają pola zapisanymi kwotami, więc zaznaczone usunięcie przy polach równych zapisanym
+    kasuje dochód osobno. Zmieniona kwota razem z usunięciem (62000,01 przy zapisanych 62000,00) to odmowa."""
+    cfg, conn = jdg_50k
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, ROK, **_ADRES_NAPISOWY, stan_cywilny="malzenstwo_caly_rok",
+        malzonek_osobno_dochod="62000,00", malzonek_osobno_skladki_spoleczne="0,00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            cfg, conn, ROK, **_ADRES_NAPISOWY, malzonek_osobno_dochod="62000,01",
+            malzonek_osobno_skladki_spoleczne="0,00", usun_malzonka_osobno="tak",
+        )
+    assert blad.value.kod == "podatki.pit36_malzonek_osobno_niepelny"
+    assert uslugi_podatki.pola_danych_pit36(cfg, conn, ROK)["malzonek_osobno_dochod"] == "62000,00"
+
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, ROK, **_ADRES_NAPISOWY, malzonek_osobno_dochod="62000,00",
+        malzonek_osobno_skladki_spoleczne="0,00", usun_malzonka_osobno="tak",
+    )
+    pola = uslugi_podatki.pola_danych_pit36(cfg, conn, ROK)
+    assert "malzonek_osobno_dochod" not in pola
+    assert "malzonek_osobno_skladki_spoleczne" not in pola
+    assert pola["stan_cywilny"] == "malzenstwo_caly_rok"

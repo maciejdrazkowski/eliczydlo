@@ -299,14 +299,15 @@ def test_poza_brama_spolka_przechodzi(
     assert "a nie podatkową księgę przychodów i rozchodów" not in wydruk
 
 
-def test_sama_grupa_bez_podpolecenia_wypisuje_pomoc(
+def test_sama_grupa_bez_podpolecenia_konczy_sie_bledem_ze_wskazaniem_pomocy(
     spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`eliczydlo kpir` bez podpolecenia nie jest poleceniem, więc nie
-    ma czego odmawiać — dyspozytor spada na `parser.print_help` i
-    kończy zerem. Bramka zwracająca tu odmowę zamieniłaby pomoc w błąd."""
-    assert main(["--config", str(spolka.plik_config), "kpir"]) == 0
-    assert "usage: eliczydlo" in capsys.readouterr().out
+    """`eliczydlo kpir` bez podpolecenia nic nie robi, więc kod nie może być zerem: skrypt uznałby to za sukces.
+    Komunikat wskazuje pomoc, a nie bramę rodzaju ksiąg, bo nie ma polecenia, któremu brama mogłaby odmówić."""
+    assert main(["--config", str(spolka.plik_config), "kpir"]) == 1
+    wydruk = capsys.readouterr().out
+    assert "eliczydlo kpir --help" in wydruk
+    assert "a nie podatkową księgę przychodów i rozchodów" not in wydruk
 
 
 def test_decyzja_vat_na_spolce_zapisuje_raty_z_dokumentu(

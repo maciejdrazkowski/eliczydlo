@@ -17,8 +17,14 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
-from tests.test_place_pit11 import _adres_pracownika, _cfg_jdg, _wyplata_60000_z_zasilkiem, zasiej_osobe_blokowana_ppk
-from tests.test_place_lista import PESEL_PRACOWNIK
+from tests.test_place_pit11 import (
+    _adres_pracownika,
+    _cfg_jdg,
+    _dzielo_z_prawami_autorskimi_i_pracownik,
+    _wyplata_60000_z_zasilkiem,
+    zasiej_osobe_blokowana_ppk,
+)
+from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ
 
 
 def _config_jdg(katalog: Path) -> Path:
@@ -137,6 +143,34 @@ def test_cli_pit11_jdg_wystawia_plik_z_platnikiem_osoba_fizyczna(tmp_path: Path,
     assert b"<OsobaFizyczna" in xml and b"<OsobaNiefizyczna" not in xml
     assert NIP_TESTOWY.encode() in xml
     assert "PIT-11 za 2026" in capsys.readouterr().out
+
+
+def test_cli_pit11_wymienia_osobe_pominieta_z_powodem_i_wystawia_pozostale(tmp_path: Path, capsys) -> None:
+    # Dwie osoby na liście: pracownik dostaje plik, dzieło z prawami autorskimi nie ma wiersza w programie.
+    _config_jdg(tmp_path)
+    cfg = _cfg_jdg(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        _dzielo_z_prawami_autorskimi_i_pracownik(cfg, conn, kontekst_testowy(reason="zasiew CLI PIT-11"))
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    katalog = tmp_path / "wyjscie"
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "place", "pit11", "--rok", "2026", "--katalog", str(katalog)]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert len(list(katalog.glob("PIT-11_2026_*.xml"))) == 1
+    assert "Nie wystawiono PIT-11 dla" in wyjscie and "wiersza 9" in wyjscie
+    assert PESEL_ZLECENIUSZ not in wyjscie
 
 
 def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys, monkeypatch) -> None:

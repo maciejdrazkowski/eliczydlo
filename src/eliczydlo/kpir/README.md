@@ -50,13 +50,28 @@ razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapis
 
 ## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
 
-Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
-w miesiącu, w którym ją otrzymano: dzień nadania numeru KSeF, liczony w dniu polskim,
-to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na ust. 3 ustawy o VAT). Inny miesiąc
-jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
-miesiąca otrzymania, nie rok jej wystawienia.
+Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wymaga przyczyny korekty, którą
+wybiera człowiek: `--przyczyna-korekty` w CLI, pole w oknie i na stronie. Bez niej odmowa kodem
+`kpir.korekta_bez_przyczyny`; program nie zgaduje przyczyny. Przyczyna `pozostale` wchodzi w miesiąc
+otrzymania, a `blad_rachunkowy` w miesiąc kosztu faktury pierwotnej (art. 22 ust. 7c ustawy o PIT tego
+nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna_bez_korekty`.
 
-Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
+- `pozostale`: korekta wchodzi do KPiR w miesiącu, w którym ją otrzymano. Dzień nadania numeru KSeF,
+  liczony w dniu polskim, to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na
+  ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
+  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia.
+- `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
+  z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
+  `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Odmowa też, gdy faktura pierwotna nie jest w KPiR
+  (`kpir.korekta_bledu_pierwotna_nie_ksiegowana`), gdy XML nie wskazuje faktury
+  (`kpir.korekta_bledu_bez_faktury_pierwotnej`) albo gdy korekta obejmuje faktury z różnych miesięcy
+  (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
+  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
+  `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
+  a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
+  nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.
+
+Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
 przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
 od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym
@@ -296,13 +311,13 @@ przyjęcia z ewidencji, nie po miesiącu odpisu.
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 
 - `udzial_limitu_samochodu` i `koszt_samochodu`: limit z pkt 4, 47 i 47a,
-- `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury;
+- `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury. Obie kwoty wpisuje się razem z VAT nieodliczonym (art. 23 ust. 5a): ten VAT wchodzi do wartości samochodu i do części objętej limitem;
 - `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
+- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
-Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
-wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też VAT nieodliczony z
-art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to połowa VAT).
+Do kosztu w 100% wchodzi też VAT nieodliczony z art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to
+połowa VAT).
 
 ## Wykaz stawek i metody amortyzacji
 

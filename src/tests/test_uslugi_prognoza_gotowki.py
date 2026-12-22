@@ -1503,6 +1503,8 @@ def test_wplata_czesciowa_vat_pomniejsza_pozostalo_w_obu_oknach(tmp_path, conn):
     _zapisz_profil(conn)
     _zarejestruj_wplaty_zdrowotnej(conn)
     _zaksieguj_listopad(conn)
+    # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     for okres in ("2026-11", "2026-12"):
         wplaty.zapisz(
@@ -1605,6 +1607,8 @@ def test_zaliczka_cit_powyzej_progu_wchodzi_do_wplat_i_wydatkow_okna_30(tmp_path
     prognoza nigdy nie niesie zaliczki CIT powyżej progu."""
     cfg, conn = _zaloz_spolke(tmp_path)
     oznacz_profil_vat(conn)
+    # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
     try:
         faktura_id = _faktura_sprzedazy_spolki(
             conn, numer="FV/2026/11", data="2026-11-10", netto="20000.00", vat="4600.00", brutto="24600.00"
@@ -1766,7 +1770,9 @@ def test_zaliczka_cit_z_zaleglym_miesiacem_wchodzi_do_prognozy_raz(tmp_path):
     finally:
         conn.close()
 
-    cit = [w for w in dane.wplaty if "CIT" in w.nazwa]
+    # Szacunki miesięcy otwartych (`szacunek=True`, marzec i kwiecień z kwoty lutego) to przewidywane wpłaty,
+    # a nie zaległość: w oknie 90 wpadają osobno i nie są podwójnym liczeniem tej samej zaliczki.
+    cit = [w for w in dane.wplaty if "CIT" in w.nazwa and not w.szacunek]
     assert [w.pozostalo for w in cit if w.okno in ("30", "90")] == [Decimal("1800.00")]
     assert [w.pozostalo for w in cit if w.okno == "po terminie"] == [Decimal("1800.00")]
     assert sum((w.pozostalo for w in cit), Decimal("0")) == Decimal("3600.00")

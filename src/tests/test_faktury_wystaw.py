@@ -25,13 +25,13 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
-from eliczydlo.bledy import FakturyError, KsefError, SekretyError
+from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -426,6 +426,73 @@ def test_pierwsza_sprzedaz_wystawiona_true_odmawia_przed_numerem(conn, cfg):
         )
     assert blad.value.kod == "faktury.numeracja_przed_programem"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def _cfg_z_pierwsza(cfg: Konfiguracja, wartosc: object) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "pierwsza_sprzedaz_wystawiona": wartosc},
+        },
+    )
+
+
+def test_pierwsza_sprzedaz_true_nie_blokuje_gdy_seria_roku_ma_faktury_programu(conn, cfg):
+    # Pierwsza faktura wystawiona przez program daje bazie ostatni numer, więc klucz true nie wstrzymuje
+    # kolejnej: FV/2026/1, potem FV/2026/2 (ręcznie: numeracja ciągła od 1).
+    http = _klient_offline_bez_sesji_ksef()
+    pierwsza = wystaw.wystaw(cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline", http=http)
+    druga = wystaw.wystaw(
+        _cfg_z_pierwsza(cfg, True), conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+        nabywca_nip="1111111111", tryb="offline", http=http,
+    )
+    assert (pierwsza.numer, druga.numer) == ("FV/2026/1", "FV/2026/2")
+
+
+def test_pierwsza_sprzedaz_true_odmawia_w_roku_bez_faktur_programu(conn, cfg):
+    # Po zmianie roku klucz true zostaje w configu, a nowy rok nie ma jeszcze żadnej faktury programu: numeracja
+    # zaczęłaby się od 1, więc odmowa przed rezerwacją numeru. W bazie zostaje jedna faktura z roku 2026.
+    http = _klient_offline_bez_sesji_ksef()
+    wystaw.wystaw(cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline", http=http)
+    with pytest.raises(wystaw.FakturyError, match="pierwsza_sprzedaz_wystawiona") as blad:
+        wystaw.wystaw(
+            _cfg_z_pierwsza(cfg, True), conn, zbuduj_dane=_zbuduj_dane, rok=2027,
+            nabywca_nip="1111111111", tryb="offline", http=http,
+        )
+    assert blad.value.kod == "faktury.numeracja_przed_programem"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+
+
+def test_pierwsza_sprzedaz_inny_typ_niz_bool_odmawia_konfiguracji(conn, cfg):
+    # Napis "true" nie jest wartością logiczną TOML: program nie zgaduje, czy numeracja jest przed programem.
+    with pytest.raises(KonfiguracjaError, match="true albo false") as blad:
+        wystaw.wystaw(
+            _cfg_z_pierwsza(cfg, "true"), conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=_klient_offline_bez_sesji_ksef(),
+        )
+    assert blad.value.kod == "konfiguracja.pierwsza_sprzedaz_wystawiona"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_firma_bez_metody_kasowej_i_bez_daty_rozpoczecia_wystawia_fakture(conn, cfg):
+    # Profil bez metody kasowej (art. 21 ust. 1 ustawy o VAT) nie czyta daty rozpoczęcia, więc pusta data w configu
+    # (wzór serwera) nie blokuje faktury. Gdyby wystawienie ją czytało, odmowa padłaby przed numerem.
+    oznacz_profil_vat(conn)
+    cfg_bez_daty = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "dzialalnosc": {"data_rozpoczecia": "", "pierwsza_sprzedaz_wystawiona": False},
+        },
+    )
+    wynik = wystaw.wystaw(
+        cfg_bez_daty, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+        nabywca_nip="1111111111", tryb="offline", http=_klient_offline_bez_sesji_ksef(),
+    )
+    assert wynik.numer == "FV/2026/1"
+    assert wynik.metoda_kasowa is False
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
 
 
 def test_niezgodny_nip_nabywcy_z_dane_faktury_jest_bledem_budowniczego(conn, cfg):

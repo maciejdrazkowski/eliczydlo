@@ -2189,6 +2189,9 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "uzupełnia kartotekę środka trwałego — ta sama ewidencja wspólna"
     ),
     "opis_kosztu_zakupu": "czysta funkcja: zdanie o koszcie z wyniku, nic nie czyta ani nie zapisuje",
+    "samochod_zakupu_z_pol": (
+        "czysta funkcja: składa dane limitu samochodu (pkt 46, 46a, 47) z pól formularza, nic nie czyta ani nie zapisuje"
+    ),
     "leasing_samochodu_z_pol": (
         "czysta funkcja: składa dane limitu leasingu z pól formularza, nic nie czyta ani nie zapisuje"
     ),
