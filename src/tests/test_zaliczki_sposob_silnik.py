@@ -332,3 +332,28 @@ def test_sposob_inny_niz_miesieczny_bez_roku_startu_odmawia(conn):
     with pytest.raises(PodatkiError) as blad:
         deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027)
     assert blad.value.kod == "podatki.zaliczki_brak_roku_startu"
+
+
+def test_kwartalne_2027_odmawia_gdy_przychod_2026_w_kpir_ponad_limit_malego(conn):
+    # Limit małego podatnika na 2027: 2 000 000 euro × 4,3770 zł = 8 754 000 zł. Przychód 2026 w KPiR to 9 000 000 zł,
+    # czyli ponad limit: zaliczki kwartalne za 2027 nie przysługują (art. 44 ust. 3g ustawy o PIT). Start w 2020 r.
+    # nie czyni z podatnika nowego przedsiębiorcy. Odmowę wydaje silnik przy liczeniu marca, bo to sposób za okres.
+    _kurs_2027(conn)
+    _profil(conn, zaliczki_sposob="kwartalne", status_vat="niezarejestrowany")
+    _remanent(conn, 2026)
+    _remanent(conn, 2027)
+    _przychod(conn, "2026-06", "9000000", rok=2026)
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-03", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+
+
+def test_kwartalne_2027_przysluguje_gdy_przychod_2026_w_kpir_pod_limitem(conn):
+    # Kontrola granicy: 8 000 000 zł < 8 754 000 zł, więc bramka przepuszcza. Bez przychodu w 2027 zaliczka za marzec to 0.
+    _kurs_2027(conn)
+    _profil(conn, zaliczki_sposob="kwartalne", status_vat="niezarejestrowany")
+    _remanent(conn, 2026)
+    _remanent(conn, 2027)
+    _przychod(conn, "2026-06", "8000000", rok=2026)
+    wynik = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-03", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+    assert wynik.zaliczka_biezaca == Decimal("0")
