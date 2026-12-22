@@ -11,7 +11,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - Zamknięcie roku: dzień zakończenia działalności (z configu albo wpisu przekształcenia) jest jedną granicą dla ekranu i usługi. Rok zamyka się dopiero po tym dniu, a przekształcenie bez `data_zakonczenia` w configu nie blokuje już zamknięcia po jego dniu.
-- Potwierdzenie przesunięcia progu OSS: tekst jest neutralny („Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.”), a odmowa OSS w CLI wypisuje komunikat zamiast śladu stosu.
+- Potwierdzenie przesunięcia progu OSS: tekst jest neutralny („Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.”), a odmowa OSS w CLI wypisuje komunikat zamiast śladu stosu. Okno wystawienia z planu i okno faktury zaliczkowej i rozliczeniowej po odmowie progu pokazują to samo potwierdzenie i po zgodzie wystawiają fakturę bez ponownego wpisywania danych.
 - README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
 - Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
 - Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
