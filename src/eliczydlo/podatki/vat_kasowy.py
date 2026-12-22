@@ -240,7 +240,7 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
         "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
         "f.offline_przypadek "
         "FROM rejestr_vat_sprzedaz w LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-        "WHERE w.kasowa = 1 ORDER BY w.faktura_sprzedazy_id"
+        "WHERE w.kasowa = 1 AND (f.status IS NULL OR f.status <> 'odrzucona') ORDER BY w.faktura_sprzedazy_id"
     ).fetchall()
     wynik: list[tuple[dict, dict]] = []
     for faktura in faktury:

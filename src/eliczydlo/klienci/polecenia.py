@@ -894,7 +894,11 @@ _POLA_OPCJONALNE_FAKTURY = frozenset(
         "faktura_do_paragonu",
         "zwolnienie_sme_kraj",
         "usluga_art19a_5pkt4",
+        "usluga_art19a_ust3_4",
         "usluga_okresowa",
+        "potwierdzenie_wywozu",
+        "okres_od",
+        "okres_do",
         "jst_nip",
         "jst_nazwa",
         "gv_nip",
@@ -951,10 +955,17 @@ def _wartosc_logiczna(pole: str, wartosc: object) -> bool:
     return wartosc
 
 
-def sprawdz_zaliczke_wobec_art19a(rodzaj: str, usluga_art19a_5pkt4: bool) -> None:
-    """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4: dla takiej usługi zaliczka nie
-    rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), więc wystawia się fakturę za usługę.
+def sprawdz_zaliczke_wobec_art19a(rodzaj: str, *, usluga_art19a_5pkt4: bool, usluga_art19a_ust3_4: bool) -> None:
+    """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4 ani ust. 3 i 4. Przy ust. 5 pkt 4 zaliczka
+    nie rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), a przy ust. 3 i 4 znacznik niesie okres
+    rozliczeniowy, którego zaliczka z datą otrzymania zapłaty nie ma.
     Odmowa przed `przygotuj_dane_faktury`, tak samo w CLI, oknie i na stronie."""
+    if rodzaj == "ZAL" and usluga_art19a_ust3_4:
+        raise BladFormularzaFakturyError(
+            "usluga_art19a_ust3_4",
+            "faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 3 i 4: niesie datę otrzymania zapłaty, a nie "
+            "okres rozliczeniowy usługi. Znacznik z okresem ustawia się na fakturze za usługę albo na rozliczeniu (ROZ).",
+        )
     if rodzaj == "ZAL" and usluga_art19a_5pkt4:
         raise BladFormularzaFakturyError(
             "usluga_art19a_5pkt4",
@@ -1019,7 +1030,11 @@ def _przygotuj_dane_z_formularza(
             tryb_vat=str(pola["tryb_vat"]),
             usluga_budowlana=_wartosc_logiczna("usluga_budowlana", pola.get("usluga_budowlana", False)),
             usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+            potwierdzenie_wywozu=_wartosc_logiczna("potwierdzenie_wywozu", pola.get("potwierdzenie_wywozu", False)),
+            usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
             usluga_okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
+            okres_od=pola.get("okres_od") or None,
+            okres_do=pola.get("okres_do") or None,
             termin_platnosci=termin,
             waluta=str(pola["waluta"]),
             nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
@@ -1323,7 +1338,11 @@ def _przygotuj_zaliczke_z_formularza(
     i ta funkcja niczego nie zapisuje ani nie idzie w sieć. Wystawienie i sprawdzenie przed kolejką wołają ją obie."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
-    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
+    sprawdz_zaliczke_wobec_art19a(
+        rodzaj,
+        usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+        usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
+    )
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
     # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
     # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
@@ -1494,7 +1513,11 @@ def podsumuj_zaliczkowa_z_formularza(
     wątku bazy, a podgląd go nie używa."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
-    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
+    sprawdz_zaliczke_wobec_art19a(
+        rodzaj,
+        usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+        usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
+    )
     pola = _pola_krajowe_zaliczki(pola)
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
@@ -1508,14 +1531,21 @@ def podsumuj_zaliczkowa_z_formularza(
     # Podgląd przechodzi przez te same sprawdzenia co zapis (tryb VAT, stawka zaliczki wobec zamówienia,
     # zaliczki ponad zamówienie). `DaneFaktury` sprawdza je w konstruktorze, więc zły zestaw to odmowa
     # PRZED zgodą na zapis, a nie kwoty dla dokumentu, którego zapis odrzuci.
-    _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)(f"{rodzaj}/0")
+    dane_podgladu = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)(f"{rodzaj}/0")
+    podatnik = dane_podgladu.nabywca.czy_podatnik
     if zaliczka is not None:
-        sumy = podsumuj_zaliczke(zaliczka)
+        sumy = podsumuj_zaliczke(
+            zaliczka,
+            pozycje_faktury,
+            date.fromisoformat(str(pola["data_sprzedazy"])),
+            nabywca_podatnik=podatnik,
+        )
     else:
         sumy = podsumuj_rozliczenie(
             pozycje_faktury,
             uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids),
             date.fromisoformat(str(pola["data_sprzedazy"])),
+            nabywca_podatnik=podatnik,
         )
     return PodgladZaliczki(
         netto=sumy.netto,
@@ -2694,6 +2724,8 @@ def zaksieguj_fakture_zakupu(
     proporcja: Decimal | None = None,
     podstawa_czesciowego: PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
+    # Oryginał korekty spoza programu: potwierdzenie, że jego koszt był ujęty w KPiR.
+    oryginal_spoza_programu: bool = False,
     # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
     leasing_wartosc_samochodu: Decimal | None = None,
     leasing_kategoria: str | None = None,
@@ -2715,6 +2747,7 @@ def zaksieguj_fakture_zakupu(
         proporcja=proporcja,
         podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
+        oryginal_spoza_programu=oryginal_spoza_programu,
         leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
         ),
@@ -2886,11 +2919,11 @@ def dodaj_zakup_zagraniczny(
         cfg,
         conn,
         kontekst=kontekst,
-        adres_dostawcy=adres_dostawcy,
         numer_faktury=numer_faktury,
         nazwa_dostawcy=nazwa_dostawcy,
         kraj_dostawcy=kraj_dostawcy,
         nr_vat_dostawcy=nr_vat_dostawcy,
+        adres_dostawcy=adres_dostawcy,
         data_wystawienia=data_wystawienia,
         data_wykonania=data_wykonania,
         data_zaplaty=data_zaplaty,
@@ -9927,6 +9960,8 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: bool = False,
     usluga_art19a_5pkt4: bool = False,
     usluga_okresowa: bool = False,
+    usluga_art19a_ust3_4: bool = False,
+    okres_regula: str | None = None,
 ) -> int:
     """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
     wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU).
@@ -9950,6 +9985,8 @@ def dodaj_szablon_cykliczny(
         usluga_budowlana=usluga_budowlana,
         usluga_art19a_5pkt4=usluga_art19a_5pkt4,
         usluga_okresowa=usluga_okresowa,
+        usluga_art19a_ust3_4=usluga_art19a_ust3_4,
+        okres_regula=okres_regula,
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,
         od=od,

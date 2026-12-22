@@ -920,7 +920,9 @@ def _zbierz(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
             "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 "
+            "AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "AND (f.status IS NULL OR f.status <> 'odrzucona') "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()

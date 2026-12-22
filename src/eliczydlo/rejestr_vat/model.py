@@ -413,6 +413,9 @@ def wynik_zasilenia_sprzedaz(
         # (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). Do brany
         # był zawsze dzień sprzedaży — przy przełomie miesiąca faktura
         # trafiała do JPK_V7M o miesiąc za wcześnie.
+        # Regułę budowlaną (okres z wystawienia) stosuje się tylko do faktur z art. 106b ust. 1: nabywca to
+        # podatnik albo osoba prawna (NIP, VAT UE, nr_id). Konsument (brak_id) wpada w zasadę ogólną z art. 19a ust. 1;
+        # o tym rozstrzyga `podatki.momenty.budowlana_na_rzecz_podatnika`.
         if faktura["data_wystawienia"] is None:
             raise VatJpkError(
                 f"Faktura {faktura['numer']} (id={faktura_sprzedazy_id}) nie ma "
@@ -458,22 +461,7 @@ def wynik_zasilenia_sprzedaz(
                 nabywca_czynny = 1 if czynny else 0
             okres = okres_miesieczny(data_wykonania)
         else:
-            okres = okres_miesieczny(
-                data_obowiazku_vat(
-                    data_wykonania,
-                    data_wystawienia,
-                    usluga_budowlana=znacznik_budowlany_wiaze(
-                        usluga_budowlana=bool(faktura["usluga_budowlana"]), tryb_vat=faktura["tryb_vat"]
-                    ),
-                    wewnatrzwspolnotowa_dostawa=wdt,
-                    usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
-                    termin_platnosci=(
-                        date.fromisoformat(faktura["termin_platnosci"])
-                        if faktura["termin_platnosci"]
-                        else None
-                    ),
-                )
-            )
+            okres = _okres_z_obowiazku(faktura, data_wykonania, data_wystawienia, wdt=wdt)
         if faktura["seria"] == "FK":
             okres, gtu, tp = _okres_i_oznaczenia_korekty(conn, faktura, gtu=gtu, tp=tp)
         gtu_wybrane = {f"gtu_{kod}" for kod in kody_gtu(gtu)}
@@ -508,6 +496,64 @@ def wynik_zasilenia_sprzedaz(
             *wartosci_kolumn.values(),
         ]
         return dict(zip(kolumny, wartosci))
+
+
+def _okres_z_obowiazku(
+    faktura: sqlite3.Row, data_wykonania: date, data_wystawienia: date, *, wdt: bool
+) -> str:
+    """Miesiąc momentu powstania obowiązku poza metodą kasową, wspólny dla zasilenia rejestru i bramki JPK."""
+    return okres_miesieczny(
+        data_obowiazku_vat(
+            data_wykonania,
+            data_wystawienia,
+            usluga_budowlana=znacznik_budowlany_wiaze(
+                usluga_budowlana=bool(faktura["usluga_budowlana"]), tryb_vat=faktura["tryb_vat"]
+            ),
+            nabywca_rodzaj_id=faktura["nabywca_rodzaj_id"],
+            wewnatrzwspolnotowa_dostawa=wdt,
+            usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
+            termin_platnosci=(
+                date.fromisoformat(faktura["termin_platnosci"]) if faktura["termin_platnosci"] else None
+            ),
+        )
+    )
+
+
+def okres_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:
+    """Miesiąc deklaracji, w którym `zasilanie_sprzedaz` wpisałoby fakturę do rejestru VAT.
+
+    Ta sama reguła co przy zasilaniu, bez zapisu: metoda kasowa liczy okres z dnia dostawy, reszta z momentu
+    obowiązku (`data_obowiazku_vat`, budowlana z wystawienia). Korekta FK idzie za okresem korygowanej. Bramka
+    JPK bierze okres stąd, a nie z daty sprzedaży, bo tylko ta reguła daje miesiąc, w którym rejestr wpisał sprzedaż.
+    """
+    # Wiersz z kursora, nie z połączenia: `okres_sprzedazy` działa w bramce JPK i nie zmienia `row_factory` wywołującego.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    faktura = kursor.execute(
+        "SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()
+    if faktura is None:
+        raise VatJpkError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}", kod="rejestr_vat.faktura_nieznana")
+    if faktura["data_wystawienia"] is None:
+        raise VatJpkError(
+            f"Faktura {faktura['numer']} (id={faktura_sprzedazy_id}) nie ma daty wystawienia, a z niej liczy się "
+            "okres obowiązku podatkowego.",
+            kod="rejestr_vat.bez_daty_wystawienia",
+        )
+    if faktura["seria"] == "FK":
+        return _okres_i_oznaczenia_korekty(conn, faktura, gtu=frozenset(), tp=False)[0]
+    data_wykonania = date.fromisoformat(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
+    stawki = [
+        str(w[0])
+        for w in conn.execute(
+            "SELECT stawka_vat FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_sprzedazy_id,)
+        ).fetchall()
+    ]
+    if metoda_kasowa_dotyczy(stawki) and podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True:
+        return okres_miesieczny(data_wykonania)
+    return _okres_z_obowiazku(
+        faktura, data_wykonania, date.fromisoformat(faktura["data_wystawienia"]), wdt="0 WDT" in stawki
+    )
 
 
 def okres_zamkniety_jpk(conn: sqlite3.Connection, okres: str) -> bool:
@@ -670,8 +716,10 @@ class DniKursuVatZakupu:
 def dni_kursu_vat_zakupu(wystawienie: date, wykonanie: date, zaplata: date | None) -> DniKursuVatZakupu:
     """Liczy dni kursów zakupu z dat faktury. Zakup nie jest budowlany, więc obowiązek
     to wcześniejsza z dat wykonania i zapłaty (`data_obowiazku_vat`)."""
+    # Nabywca zakupu to nasza firma, podatnik z NIP. Zakup nie jest budowlany (`usluga_budowlana=False`),
+    # więc rodzaj nabywcy nie zmienia wyniku; wartość jest tu tylko wymagana przez `data_obowiazku_vat`.
     obowiazek = data_obowiazku_vat(
-        wykonanie, wystawienie, usluga_budowlana=False, data_zaplaty=zaplata
+        wykonanie, wystawienie, usluga_budowlana=False, nabywca_rodzaj_id="nip", data_zaplaty=zaplata
     )
     dzien_powstania = min(obowiazek, wystawienie)
     return DniKursuVatZakupu(
@@ -1400,14 +1448,23 @@ def zasilanie_zakup(
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
         dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
 
+        # Metoda kasowa sprzedawcy (P_16 = 1 w XML, art. 21 ust. 1 ustawy o VAT): u sprzedawcy obowiązek powstaje
+        # z zapłaty, więc prawo nabywcy powstaje w okresie zapłaty (art. 86 ust. 10 w zw. z art. 21 ust. 1 i art. 86
+        # ust. 10e). Wpis idzie z `kasowa = 1` tak jak u nabywcy na metodzie kasowej, więc odliczenie bierze się z tego
+        # samego toru zapłat (`podatki.vat_kasowy`). Przy prawie `brak` wiersz nie wchodzi do JPK, więc XML nie jest czytany.
+        sprzedawca_kasowa = (
+            prawo_do_odliczenia != "brak"
+            and faktura["zrodlo"] == "ksef"
+            and faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id)
+        )
         # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).
         # Przeliczenie zapłat na złote wymagałoby kursu z dnia zapłaty, którego program nie zna.
-        kasowy = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
+        kasowy = sprzedawca_kasowa or podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
         if kasowy and faktura["waluta"] != "PLN":
             raise VatJpkError(
-                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a dostawca "
-                "rozlicza się w metodzie kasowej. Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
+                f"Faktura zakupu {faktura['numer_faktury']} jest w walucie {faktura['waluta']}, a jej odliczenie "
+                "idzie z zapłat (metoda kasowa). Program rozlicza taki zakup tylko w złotych: kurs zapłaty "
                 "nie jest znany, więc wpis zakupu nie powstaje.",
                 kod="rejestr_vat.kasowy_zakup_waluta",
             )

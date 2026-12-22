@@ -417,12 +417,16 @@ class _Uklad:
         c.drawString(_LEWY - 0.6 * mm, y - 11 * mm, d.numer)
 
         x_etykiety = _PRAWY - 64 * mm
-        for i, (etykieta, wartosc) in enumerate((
+        naglowek_pola = [
             ("Data wystawienia", _data(d.data_wystawienia)),
             # Na zaliczce P_6 to dzień otrzymania zapłaty (art. 106e ust. 1 pkt 6 ustawy o VAT).
             ("Data sprzedaży" if d.zaliczka is None else "Data otrzymania zapłaty", _data(d.data_sprzedazy)),
             ("Miejsce wystawienia", d.miejsce_wystawienia),
-        )):
+        ]
+        # Okres z art. 19a ust. 5 pkt 4 zastępuje P_6 w XML, więc na wydruku idzie w jego miejsce.
+        if d.okres_od is not None and d.okres_do is not None:
+            naglowek_pola.append(("Okres rozliczeniowy", f"{_data(d.okres_od)} do {_data(d.okres_do)}"))
+        for i, (etykieta, wartosc) in enumerate(naglowek_pola):
             yy = y - i * 5.5 * mm
             c.setFont(_ZWYKLA, 8)
             c.setFillColor(_SZARY)

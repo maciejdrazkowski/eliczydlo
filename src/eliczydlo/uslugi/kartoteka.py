@@ -258,6 +258,10 @@ def _plan_z_danych(
         "usluga_budowlana": dane.usluga_budowlana,
         "usluga_art19a_5pkt4": dane.usluga_art19a_5pkt4,
         "usluga_okresowa": dane.usluga_okresowa,
+        # Flaga idzie z planu, a okresu plan z faktury nie niesie: wystawienie odmawia do uzupełnienia okresu.
+        "usluga_art19a_ust3_4": dane.usluga_art19a_ust3_4,
+        # Potwierdzenie wywozu idzie ze źródła: 0 EX do nabywcy z UE bez niego plan wystawiłby odmową.
+        "potwierdzenie_wywozu": dane.potwierdzenie_wywozu,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
@@ -470,6 +474,8 @@ def dodaj_szablon(
     usluga_budowlana: bool,
     usluga_art19a_5pkt4: bool,
     usluga_okresowa: bool,
+    usluga_art19a_ust3_4: bool = False,
+    okres_regula: str | None = None,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -510,6 +516,8 @@ def dodaj_szablon(
             usluga_budowlana=usluga_budowlana,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4,
             usluga_okresowa=usluga_okresowa,
+            usluga_art19a_ust3_4=usluga_art19a_ust3_4,
+            okres_regula=okres_regula,
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
@@ -536,6 +544,8 @@ def dodaj_szablon(
                 "usluga_budowlana": usluga_budowlana,
                 "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
                 "usluga_okresowa": usluga_okresowa,
+                "usluga_art19a_ust3_4": usluga_art19a_ust3_4,
+                "okres_regula": okres_regula,
                 "jst": jst,
                 "gv": gv,
             },
@@ -749,6 +759,11 @@ def przygotuj_plany_cykliczne(
                             "usluga_budowlana": szablon.usluga_budowlana,
                             "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
                             "usluga_okresowa": szablon.usluga_okresowa,
+                            "usluga_art19a_ust3_4": szablon.usluga_art19a_ust3_4,
+                            # Okres z jawnej reguły szablonu: `miesiac_sprzedazy` to od 1. dnia miesiąca daty sprzedaży
+                            # do tej daty. Bez reguły szablon z tą usługą nie zostaje zapisany (`dodaj_szablon`).
+                            "okres_od": (termin.replace(day=1).isoformat() if szablon.okres_regula else None),
+                            "okres_do": (termin.isoformat() if szablon.okres_regula else None),
                             # Odpowiedzi na JST i GV z szablonu; brak (`None`) odmawia wystawienia planu.
                             "jst": szablon.jst,
                             "jst_nip": szablon.jst_nip,

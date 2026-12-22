@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -1261,6 +1262,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
     data_zlecenia: date | None = None,
+    bramka_daty_kpir: Callable[[date], None] | None = None,
 ) -> tuple[str, ...]:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -1384,6 +1386,7 @@ def zatwierdz_dopasowanie(
                 kurs_platnosci=kurs_platnosci,
                 kwota_waluty=kwota_waluty,
                 wynik_nbp=wynik_nbp,
+                bramka_daty=bramka_daty_kpir,
             )
         elif kurs_platnosci is not None or kwota_waluty is not None:
             raise BankError(
@@ -1708,6 +1711,7 @@ def uzupelnij_roznice_kursowa(
     *,
     kurs_platnosci: Decimal | None = None,
     kwota_waluty: Decimal | None = None,
+    bramka_daty_kpir: Callable[[date], None] | None = None,
 ) -> None:
     """Księguje różnicę kursową (art. 24c) dla pary już przypisanej do faktury w walucie obcej, która jej nie ma.
     Automat zapisuje przypisanie bez różnicy, a `zatwierdz_dopasowanie` odmawia pozycji już przypisanej, więc bez
@@ -1769,6 +1773,7 @@ def uzupelnij_roznice_kursowa(
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
             wynik_nbp=wynik_nbp,
+            bramka_daty=bramka_daty_kpir,
         )
         dziennik.zapisz(
             conn,

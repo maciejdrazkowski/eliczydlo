@@ -354,7 +354,7 @@ def _zakup_poza_ksef(
     if not rekord[4]:
         raise VatJpkError(
             f"Wiersz lp={lp} (rok {rok}): faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B). "
-            f"Program nie zgaduje adresu: uzupełnij go poleceniem `kpir zaksięguj adres-dostawcy --faktura "
+            f"Program nie zgaduje adresu: uzupełnij go poleceniem `kpir zaksieguj adres-dostawcy --faktura "
             f"{zrodlo_id} --adres ADRES`. Generowanie JPK_PKPiR PRZERWANE.",
             kod="jpk.brak_adresu_kontrahenta",
         )

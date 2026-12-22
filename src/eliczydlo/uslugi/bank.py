@@ -318,6 +318,7 @@ def zatwierdz_dopasowanie(
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
     są w eksporcie)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import kpir as uslugi_kpir
 
     with operacja(conn, kontekst):
         ostrzezenia = bank_dopasowanie.zatwierdz_dopasowanie(
@@ -329,6 +330,8 @@ def zatwierdz_dopasowanie(
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
+            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
             data_zlecenia=data_zlecenia,
         )
         uwagi = (
@@ -440,6 +443,7 @@ def uzupelnij_roznice_kursowa(
     """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
     okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import kpir as uslugi_kpir
 
     if cfg.rodzaj_ksiegi != "kpir":
         raise BankError(
@@ -448,7 +452,12 @@ def uzupelnij_roznice_kursowa(
         )
     with operacja(conn, kontekst):
         bank_dopasowanie.uzupelnij_roznice_kursowa(
-            conn, pozycja_id, kurs_platnosci=kurs_platnosci, kwota_waluty=kwota_waluty
+            conn,
+            pozycja_id,
+            kurs_platnosci=kurs_platnosci,
+            kwota_waluty=kwota_waluty,
+            # Ta sama bramka końca działalności co przy ręcznym rozstrzygnięciu.
+            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
         )
         return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
 

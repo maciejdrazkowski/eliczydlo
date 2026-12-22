@@ -34,6 +34,7 @@ from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+from tests.test_likwidacja_jdg import _cfg as _cfg_jdg
 
 
 @pytest.fixture
@@ -1350,3 +1351,47 @@ def test_poprawka_na_te_same_wartosci_nic_nie_zapisuje(conn, tmp_path):
     assert _kpir(conn) == kpir_przed
     assert _roznice(conn) == roznice_przed
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == dziennik_przed
+
+
+def test_roznica_kursowa_po_zakonczeniu_dzialalnosci_odmawia_bez_przypisania(tmp_path, conn):
+    """Działalność zakończona 30.06.2026. Zapłata 10.07.2026 z rachunku w euro po kursie 4,2500 za fakturę
+    180,00 EUR, koszt NBP 775,80 zł: 180 x 4,2500 = 765,00 zł, przychód 775,80 - 765,00 = 10,80 zł.
+    Wpis KPiR z datą po zakończeniu nie powstaje: odmowa `kpir.po_zakonczeniu`, przypisanie cofnięte, KPiR bez zmian."""
+    cfg = _cfg_jdg(tmp_path, zakonczenie=date(2026, 6, 30), rozpoczecie=date(2026, 1, 1))
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2026-06-15")
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-07-10", rachunek="PL1")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_bank.zatwierdz_dopasowanie(
+            cfg,
+            conn,
+            pozycja_id,
+            faktura_id=faktura_id,
+            typ="zakup",
+            kontekst=kontekst_testowy(),
+            kurs_platnosci=Decimal("4.2500"),
+        )
+
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _kpir(conn) == []
+    assert _roznice(conn) == []
+
+
+def test_roznica_kursowa_w_dniu_zakonczenia_idzie_do_kpir(tmp_path, conn):
+    """Ta sama faktura, zapłata 30.06.2026 (dzień zakończenia jest dopuszczalny): przychód 10,80 zł w czerwcu."""
+    cfg = _cfg_jdg(tmp_path, zakonczenie=date(2026, 6, 30), rozpoczecie=date(2026, 1, 1))
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2026-06-15")
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-06-30", rachunek="PL1")
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kontekst=kontekst_testowy(),
+        kurs_platnosci=Decimal("4.2500"),
+    )
+
+    assert _kpir(conn) == [("2026-06", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny")]

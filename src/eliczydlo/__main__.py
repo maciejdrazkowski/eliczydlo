@@ -655,6 +655,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             proporcja=proporcja,
             podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly,
+            oryginal_spoza_programu=args.oryginal_spoza_programu,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
                 args.leasing_kategoria,
@@ -684,11 +685,20 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    if wynik.wpis_id is None:
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
         print(
             "Faktura odfiltrowana — sprzedawca testowy (api-test), "
             "NIE zaksięgowana w KPIR."
         )
+        conn.close()
+        return 0
+
+    if wynik.wpis_id is None:
+        print(
+            f"Zaksięgowano korektę zakupu id={args.faktura_id} tylko w VAT: rejestr VAT id={wynik.rejestr_vat_id}, "
+            "bez wpisu KPiR."
+        )
+        print(f"  {wynik.opis_kosztu}")
         conn.close()
         return 0
 
@@ -922,6 +932,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             nazwa_dostawcy=args.dostawca,
             kraj_dostawcy=args.kraj,
             nr_vat_dostawcy=args.nr_vat,
+            adres_dostawcy=args.adres_dostawcy,
             data_wystawienia=args.data_wystawienia,
             data_wykonania=args.data_wykonania,
             data_zaplaty=_data_zaplaty_zakupu(args),
@@ -942,7 +953,6 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
             zaplata_calosc=args.zaplata_calosc if args.towar_art17 else None,
-            adres_dostawcy=args.adres,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
@@ -5133,7 +5143,11 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 zwolnienie_sme_kraj=args.zwolnienie_sme,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
                 usluga_art19a_5pkt4=bool(getattr(args, "usluga_art19a_5pkt4", False)),
+                usluga_art19a_ust3_4=bool(getattr(args, "usluga_art19a_ust3_4", False)),
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
+                potwierdzenie_wywozu=bool(getattr(args, "potwierdzenie_wywozu", False)),
+                okres_od=args.okres_od,
+                okres_do=args.okres_do,
                 termin_platnosci=args.termin,
                 waluta=args.waluta,
                 nabywca_kod_kraju=args.nabywca_kraj,
@@ -5388,6 +5402,14 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         help="usługa budowlana lub budowlano-montażowa (termin wystawienia z art. 106i ust. 3 pkt 1 ustawy o VAT)",
     )
     parser.add_argument(
+        "--okres-od", default=None, metavar="YYYY-MM-DD",
+        help="początek okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (ROZ)",
+    )
+    parser.add_argument(
+        "--okres-do", default=None, metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (ROZ); równy --data-sprzedazy",
+    )
+    parser.add_argument(
         "--usluga-art19a-5pkt4",
         action="store_true",
         help=(
@@ -5422,7 +5444,9 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     zaliczki_ids: tuple[int, ...] = ()
     try:
         klienci_polecenia.sprawdz_zaliczke_wobec_art19a(
-            "ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ", args.usluga_art19a_5pkt4
+            "ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ",
+            usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+            usluga_art19a_ust3_4=getattr(args, "usluga_art19a_ust3_4", False),
         )
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
         data_sprzedazy = data_wystawienia
@@ -5470,7 +5494,10 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+                usluga_art19a_ust3_4=bool(getattr(args, "usluga_art19a_ust3_4", False)),
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
+                okres_od=args.okres_od,
+                okres_do=args.okres_do,
                 termin_platnosci=termin,
                 **_znaczniki_podmiotu(args),
             ),
@@ -7294,6 +7321,11 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
         print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
         if wynik.powod_odrzucenia:
             print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+        if pozycja.dosylka.storno_nieudane:
+            print(
+                f"  NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): "
+                f"{pozycja.dosylka.storno_nieudane}"
+            )
         _wypisz_wizualizacje(pozycja.wizualizacja)
         if pozycja.blad_domkniecia:
             _wypisz_bledy_domkniecia(pozycja)
@@ -16006,6 +16038,8 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 usluga_okresowa=args.usluga_okresowa,
+                usluga_art19a_ust3_4=args.usluga_art19a_ust3_4,
+                okres_regula=args.okres.replace("-", "_") if args.okres else None,
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
@@ -18931,6 +18965,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     zakup_parser.add_argument(
+        "--oryginal-spoza-programu",
+        action="store_true",
+        help=(
+            "korekta zmniejszająca koszt faktury spoza KSeF (NrKSeFN) albo ujętej przed programem: potwierdzam, "
+            "że jej koszt był ujęty w KPiR. Przy --przyczyna-korekty blad_rachunkowy --miesiac to miesiąc pierwotnego kosztu"
+        ),
+    )
+    zakup_parser.add_argument(
         "--leasing-wartosc-samochodu",
         default=None,
         metavar="ZL",
@@ -19074,6 +19116,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--dostawca", required=True, help="nazwa usługodawcy")
     zagraniczny_parser.add_argument("--kraj", required=True, help="kod kraju usługodawcy (np. IE, US)")
     zagraniczny_parser.add_argument("--nr-vat", required=True, help="numer VAT usługodawcy (np. IE1234567T)")
+    zagraniczny_parser.add_argument(
+        "--adres-dostawcy",
+        default=None,
+        help="adres usługodawcy z kraju innego niż PL (K_5B w JPK_PKPiR), wymagany dla takiego kraju",
+    )
     zagraniczny_parser.add_argument("--data-wystawienia", required=True, metavar="YYYY-MM-DD")
     zagraniczny_parser.add_argument(
         "--data-zaplaty",
@@ -19126,9 +19173,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="czy obcy VAT wliczyć do kosztów PIT (wymagane, gdy --vat > 0)",
     )
     zagraniczny_parser.add_argument("--opis", default=None)
-    zagraniczny_parser.add_argument(
-        "--adres", default=None, help="adres dostawcy z faktury (K_5B w JPK_PKPiR): ulica, kod i miejscowość"
-    )
     adres_dostawcy_parser = zaksieguj_sub.add_parser(
         "adres-dostawcy",
         help="wpisz adres dostawcy (K_5B) fakturze spoza KSeF, której JPK_PKPiR go wymaga",
@@ -22444,7 +22488,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--nabywca-rodzaj-id",
         default="nip",
         choices=["nip", "vat_ue", "nr_id", "brak_id"],
-        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: krajowy nabywca bez NIP (BrakID)",
+        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: nabywca bez identyfikatora (BrakID), krajowy albo spoza UE; NIP pusty",
     )
     _dodaj_znaczniki_podmiotu(wystaw_parser)
     wystaw_parser.add_argument(
@@ -22513,6 +22557,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "usługa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, leasing, stała obsługa prawna "
             "i biurowa, telekomunikacja, ochrona, dystrybucja): obowiązek z wystawieniem faktury, a przy spóźnieniu "
             "z terminem płatności (ust. 7). Wymaga --termin. Zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
+        ),
+    )
+    wystaw_parser.add_argument(
+        "--potwierdzenie-wywozu",
+        action="store_true",
+        help=(
+            "eksport 0 EX do nabywcy z UE (numer VAT UE): towar wysyłany poza UE, potwierdzony przez wywóz "
+            "(art. 2 pkt 8 lit. a ustawy o VAT). Bez tej flagi 0 EX dla nabywcy z UE program odrzuca"
+        ),
+    )
+    wystaw_parser.add_argument(
+        "--okres-od",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="początek okresu rozliczeniowego usługi z art. 19a ust. 5 pkt 4 (art. 106i ust. 8 ustawy o VAT); wymagany przy tej usłudze",
+    )
+    wystaw_parser.add_argument(
+        "--okres-do",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego; musi być równy --data-sprzedazy (okres zastępuje P_6)",
+    )
+    wystaw_parser.add_argument(
+        "--usluga-art19a-ust3-4",
+        action="store_true",
+        help=(
+            "usługa albo dostawa z art. 19a ust. 3 i 4 ustawy o VAT rozliczana okresami: wymaga --okres-od i --okres-do; "
+            "art. 106i ust. 8 zwalnia ją z limitu 60 dni przed dostawą"
         ),
     )
     wystaw_parser.add_argument(
@@ -22679,6 +22751,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="usluga_art19a_5pkt4",
         action="store_true",
         help="pozycje są usługą z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, obsługa biurowa i podobne); wymaga --termin-dni",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--okres",
+        default=None,
+        choices=("miesiac-sprzedazy",),
+        help=(
+            "reguła okresu usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (wymagana przy --usluga-art19a-5pkt4 i --usluga-art19a-ust3-4): "
+            "miesiac-sprzedazy = od 1. dnia miesiąca daty sprzedaży do tej daty. Program nie zgaduje okresu."
+        ),
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--usluga-art19a-ust3-4",
+        dest="usluga_art19a_ust3_4",
+        action="store_true",
+        help="pozycje są usługą albo dostawą z art. 19a ust. 3 i 4 ustawy o VAT rozliczaną okresami; wymaga --okres",
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-okresowa",
@@ -22896,6 +22983,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
     _dodaj_znaczniki_podmiotu(rozliczenie_parser)
+    rozliczenie_parser.add_argument(
+        "--usluga-art19a-ust3-4",
+        action="store_true",
+        help=(
+            "usługa albo dostawa z art. 19a ust. 3 i 4 ustawy o VAT rozliczana okresami: wymaga --okres-od i --okres-do; "
+            "art. 106i ust. 8 zwalnia ją z limitu 60 dni przed dostawą"
+        ),
+    )
     rozliczenie_parser.add_argument(
         "--zaliczka",
         action="append",

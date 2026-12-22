@@ -25,11 +25,12 @@ wystawienia albo późniejszym: koszt uproszczony potrąca się w roku poniesien
 PIT). Inny rok odmawia `kpir.rok_inny_niz_wystawienia`, miesiąc przed wystawieniem
 `kpir.miesiac_przed_wystawieniem`. Miesiąc wpisu wybiera człowiek; domyślnie to miesiąc wystawienia.
 
-Ustawa nie daje wyboru metody kosztów dla KPiR. Dla każdego podatnika KPiR dzień poniesienia
+Program obsługuje tylko metodę uproszczoną KPiR. Ustawa dopuszcza też metodę memoriałową (art. 22 ust. 6 PIT,
+pod warunkiem stałości w każdym roku), której program nie prowadzi. W metodzie uproszczonej dzień poniesienia
 kosztu to dzień wystawienia faktury (art. 22 ust. 6b PIT), a koszt potrąca się w roku, w którym
 go poniesiono (ust. 4). Program przyjmuje wpis w późniejszym miesiącu tego samego roku bez odmowy.
 Taki wpis przesuwa koszt w miesiącu, więc zmienia zaliczki miesięczne, a nie roczny koszt.
-Odmowa takich wpisów zmieniłaby działające wpisy, więc zostaje do decyzji właściciela.
+Odmowa takich wpisów zmieniłaby działające wpisy, więc program ich nie odmawia.
 
 Korekta zakupu ma swój miesiąc (ust. 7c, patrz wyżej).
 
@@ -62,14 +63,27 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia.
 - `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
   z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
-  `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Odmowa też, gdy faktura pierwotna nie jest w KPiR
-  (`kpir.korekta_bledu_pierwotna_nie_ksiegowana`), gdy XML nie wskazuje faktury
-  (`kpir.korekta_bledu_bez_faktury_pierwotnej`) albo gdy korekta obejmuje faktury z różnych miesięcy
-  (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
+  `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
   Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
   `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
   a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
   nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.
+
+### Oryginał korekty zmniejszającej
+
+Korekta z kwotą ujemną potrzebuje oryginału, który XML wskazuje w `DaneFaKorygowanej` (inaczej
+`kpir.korekta_bez_oryginalu`):
+
+- oryginał w programie musi być ujęty w KPiR z niezerowym kosztem (`kpir.korekta_oryginalu_bez_kosztu`; środek
+  trwały powyżej progu idzie odpisami), a faktury z różnych miesięcy to `kpir.korekta_kilka_okresow`;
+- oryginał pominięty albo będący reprezentacją nie był kosztem: korekta zmienia tylko VAT w rejestrze, bez
+  wpisu KPiR;
+- oryginał spoza programu (spoza KSeF albo ujęty przed programem) wymaga potwierdzenia
+  `--oryginal-spoza-programu` (`kpir.korekta_oryginal_spoza_programu`). Przy błędzie rachunkowym `--miesiac` to
+  miesiąc pierwotnego kosztu, który podaje człowiek.
+
+Korekta zwiększająca nie potrzebuje oryginału i nie idzie jako błąd rachunkowy
+(`kpir.korekta_zwiekszajaca_z_bledem`).
 
 Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
@@ -154,7 +168,8 @@ Skutki w KPiR:
 - Wpis KPiR z datą po dniu zakończenia nie powstaje. Odmowa ma kod `kpir.po_zakonczeniu`.
   Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed każdym zapisem wpisu: przychód,
   zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
-  płac oraz składki z DRA. Dzień zakończenia sam jest dopuszczalny.
+  płac, składki z DRA oraz różnica kursowa z przypisania płatności (data zapłaty, art. 24c PIT).
+  Dzień zakończenia sam jest dopuszczalny.
 - Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
   w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`.
   Każda pozycja niesie zbiór: `remanent` (składnik remanentu KPiR, § 20 rozporządzenia DU/2025/1299,
