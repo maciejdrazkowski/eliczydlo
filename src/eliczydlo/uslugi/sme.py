@@ -190,7 +190,7 @@ class StanRoku:
 @dataclass(frozen=True)
 class SprzedazUE:
     """Sprzedaż pozycji faktury albo raportu kasy wliczona do obrotu UE: wartość netto w euro.
-    `faktura_id` to `None` dla raportu kasy (RO)."""
+    Wiersz sprzed korekty (`stan_przed`) ma wartość ujemną. `faktura_id` to `None` dla raportu kasy (RO)."""
 
     faktura_id: int | None
     numer: str
@@ -808,11 +808,11 @@ def _sprzedaz_w_przedziale(
     for faktura_id, numer, dzien_tekst, kraj_nabywcy, waluta in wiersze:
         dzien = date.fromisoformat(dzien_tekst)
         pozycje = conn.execute(
-            "SELECT stawka_vat, oss_rodzaj, wartosc_netto FROM pozycja_faktury_sprzedazy "
+            "SELECT stawka_vat, oss_rodzaj, wartosc_netto, stan_przed FROM pozycja_faktury_sprzedazy "
             "WHERE faktura_id = ? ORDER BY lp",
             (faktura_id,),
         ).fetchall()
-        for stawka, oss_rodzaj, netto in pozycje:
+        for stawka, oss_rodzaj, netto, stan_przed in pozycje:
             panstwo = _panstwo_opodatkowania(stawka, oss_rodzaj, kraj_nabywcy)
             if panstwo not in _KRAJE_OBROTU_UE:
                 continue
@@ -823,7 +823,12 @@ def _sprzedaz_w_przedziale(
                 if opis not in braki:
                     braki.append(opis)
                 continue
-            wynik.append(SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=panstwo, eur=eur))
+            # Wiersz `stan_przed` korekty niesie wartość sprzed korekty, więc odejmuje się od obrotu. Tak samo
+            # idzie do rejestru VAT (`rejestr_vat.model`): w korekcie zostaje różnica, nie suma obu stanów.
+            znak = Decimal("-1") if stan_przed else Decimal("1")
+            wynik.append(
+                SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=panstwo, eur=znak * eur)
+            )
     for numer_raportu, dzien_tekst, netto in conn.execute(
         "SELECT dowod_sprzedazy, data_raportu, netto FROM rejestr_vat_raport_kasy "
         "WHERE data_raportu BETWEEN ? AND ? ORDER BY data_raportu, id",

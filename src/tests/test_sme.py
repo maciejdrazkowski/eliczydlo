@@ -1169,3 +1169,45 @@ def test_trzecia_faktura_liczy_dwie_poprzednie_raz(cfg, conn):
     assert blad.value.kod == "sme.limit_przekroczony"
 
 
+def _korygowana_sme(conn: sqlite3.Connection, *, netto_po: str) -> int:
+    """Faktura FV/2026/1 60 000,00 euro do DE i korekta FK typu 2 do `netto_po` euro. Korekta ma dwa wiersze, jak
+    zapisuje `faktury.wystaw`: stan przed (60 000,00, `stan_przed`) i stan po (`netto_po`). Zwraca id korekty."""
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-03-01", pozycje=(("zw", "60000.00", "0.00"),))
+    fk = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FK/2026/1",
+        data="2026-04-01",
+        pozycje=(("zw", "60000.00", "0.00"), ("zw", netto_po, "0.00")),
+        seria="FK",
+        koryguje_fakture_id=fv,
+        typ_korekty=2,
+    )
+    conn.execute("UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp = 1", (fk,))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id IN (?, ?)", (fv, fk)
+    )
+    conn.commit()
+    return fk
+
+
+def test_korekta_sme_odejmuje_wiersz_stan_przed(cfg, conn):
+    """Obrót roku z faktury 60 000,00 euro i korekty do 50 000,00 euro: 60 000,00 - 60 000,00 + 50 000,00 = 50 000,00.
+    Przed poprawką wiersz sprzed korekty dodawał się: 60 000 + 60 000 + 50 000 = 170 000 euro."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _korygowana_sme(conn, netto_po="50000.00")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("50000.00")
+
+
+def test_po_korekcie_do_50k_kolejna_faktura_45k_przechodzi(cfg, conn):
+    """Po korekcie obrót to 50 000,00 euro, więc faktura 45 000,00 euro daje 95 000,00: pod limitem.
+    Przy błędnym obrocie 170 000 euro ta sama faktura byłaby odrzucona."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _korygowana_sme(conn, netto_po="50000.00")
+
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/2", dzien=date(2026, 7, 1), netto="45000.00", waluta="EUR"), "FV/2026/2"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+
