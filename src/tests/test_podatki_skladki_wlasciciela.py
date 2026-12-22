@@ -95,6 +95,25 @@ def test_odlicza_wplacone_za_okresy_roku_a_grudzien_zaplacony_w_styczniu_nie_wch
     assert odliczenie == Decimal("19671.19")
 
 
+def test_po_zakonczeniu_dzialalnosci_nie_zada_wplat_za_kolejne_miesiace(tmp_path: Path):
+    """Działalność kończy się 30.09.2026 (config), a kartoteka dalej ma pełny ZUS, bo nie ma w niej daty
+    końca. Za październik–grudzień tytułu nie ma, więc brak wpłat za te miesiące nie blokuje odliczenia.
+    Ręcznie: 9 miesięcy × 1 788,29 zł = 16 094,61 zł. Bez daty końca ta sama baza odmawia za 2026-10."""
+    conn = _baza(tmp_path)
+    for miesiac in range(1, 10):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    assert blad.value.kod == skladki_spoleczne.KOD_SKLADKA_NIEOPLACONA
+    assert "2026-10" in str(blad.value)
+
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(
+        conn, rok=2026, miesiac_startowy="2026-01", data_zakonczenia=date(2026, 9, 30)
+    )
+    conn.close()
+    assert odliczenie == Decimal("16094.61")
+
+
 def test_odmawia_gdy_wplata_za_miesiac_jest_niepelna(tmp_path: Path):
     """Składka nie jest odliczana w części: 1 000 zł za styczeń przy należnej 1 788,29 zł to odmowa."""
     conn = _baza(tmp_path)

@@ -7,6 +7,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Roczne rozliczenie składki zdrowotnej w roku, w którym działalność zaczęła się w połowie miesiąca, czyta profil od dnia rozpoczęcia, a nie od pierwszego dnia miesiąca. Program nie odmawia już `podatki.brak_profilu` na pierwszy miesiąc.
 - Roczne rozliczenie składki zdrowotnej na skali nie pokazuje wariantu z art. 79a ust. 1 pkt 2 ani rozstrzygnięcia dla właściciela, bo ten przepis dotyczy podatku liniowego; wydruk podaje podstawę stawki właściwą dla formy.
+- Roczne rozliczenie składki zdrowotnej po zakończeniu działalności nie żąda wpłat składek społecznych za miesiące po jej końcu, bo tytuł do składki już ustał.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
