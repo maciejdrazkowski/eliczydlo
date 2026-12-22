@@ -98,7 +98,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.podatki import OkresUbezpieczenia, ProfilUbezpieczonego, WpisHistorii
+from eliczydlo.uslugi.podatki import OkresUbezpieczenia, ProfilUbezpieczonego, UlgaSkladkowa, WpisHistorii
 
 _POL_DANE = "profile_ubezpieczeniowe_dane"
 _POL_DODAJ_PROFIL = "profile_ubezpieczeniowe_dodaj_profil"
@@ -802,6 +802,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._tabela_ulgi = QTableWidget(0, len(_KOLUMNY_ULGI))
         self._tabela_ulgi.setHorizontalHeaderLabels(_KOLUMNY_ULGI)
         zastosuj_wyglad_tabeli(self._tabela_ulgi)
+        # „Usuń ulgę…” zależy od zaznaczonego wiersza ulgi, a nie od samego okresu.
+        self._tabela_ulgi.itemSelectionChanged.connect(self._stan_usun_ulge)
         self._przycisk_dodaj_ulge = QPushButton("+ Dodaj ulgę…")
         self._przycisk_dodaj_ulge.setEnabled(False)
         self._przycisk_dodaj_ulge.clicked.connect(self._dodaj_ulge)
@@ -1217,7 +1219,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         """Przemalowanie tabeli ulg dla `okres` — sam liść hierarchii,
         nie ma czego dalej odtwarzać po nim."""
         self._przycisk_dodaj_ulge.setEnabled(okres is not None)
-        self._przycisk_usun_ulge.setEnabled(okres is not None and bool(okres.ulgi))
+        # Przebudowa tabeli zdejmuje zaznaczenie ulgi, więc „Usuń ulgę…” gaśnie do kliknięcia wiersza.
+        self._przycisk_usun_ulge.setEnabled(False)
         self._przycisk_zamknij_okres.setEnabled(okres is not None)
         self._przycisk_popraw_podstawe.setEnabled(okres is not None)
         self._tabela_ulgi.setRowCount(0)
@@ -1272,7 +1275,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_historia.setEnabled(osoba is not None)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
-            self._przycisk_usun_ulge.setEnabled(self._zaznaczony_okres() is not None)
+            self._przycisk_usun_ulge.setEnabled(self._zaznaczona_ulga() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
             self._przycisk_mzp.setEnabled(osoba is not None)
@@ -1415,12 +1418,22 @@ class EkranProfileUbezpieczeniowe(QWidget):
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
-    def _usun_ulge(self) -> None:
+    def _zaznaczona_ulga(self) -> UlgaSkladkowa | None:
+        """Ulga zaznaczona w tabeli ulg zaznaczonego okresu; bez zaznaczonego wiersza `None`."""
         okres = self._zaznaczony_okres()
         wiersz = self._tabela_ulgi.currentRow()
         if okres is None or not 0 <= wiersz < len(okres.ulgi):
+            return None
+        return okres.ulgi[wiersz]
+
+    def _stan_usun_ulge(self) -> None:
+        """Podpięte pod zmianę zaznaczenia tabeli ulg; w trakcie zlecenia przycisk zostaje wyłączony."""
+        self._przycisk_usun_ulge.setEnabled(not self._zajety and self._zaznaczona_ulga() is not None)
+
+    def _usun_ulge(self) -> None:
+        ulga = self._zaznaczona_ulga()
+        if ulga is None:
             return
-        ulga = okres.ulgi[wiersz]
         dialog = _UsunUlgeDialog(
             f"nr {ulga.id}: {ulga.rodzaj}, od {ulga.obowiazuje_od.isoformat()}", parent=self
         )

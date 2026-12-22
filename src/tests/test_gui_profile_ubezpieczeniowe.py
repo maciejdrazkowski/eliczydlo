@@ -1058,6 +1058,42 @@ def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_z
         conn.close()
 
 
+def test_usun_ulge_aktywny_tylko_przy_zaznaczonej_uldze(qtbot, tmp_path, pomost_zadan):
+    """„Usuń ulgę…” jest aktywny dopiero po zaznaczeniu wiersza ulgi. Zaznaczony okres bez zaznaczonej ulgi
+    dawał przycisk, który po kliknięciu nic nie robił.
+
+    MUTACJA-DOWOD: przywrócenie `okres is not None and bool(okres.ulgi)` w `_wypelnij_ulgi` zapala przycisk przy
+    samym okresie i pierwsza asercja czerwieni się."""
+
+    def przygotuj(conn):
+        osoba = _zapisz_osobe_wprost(conn)
+        okres = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba)
+        podatki_ubezpieczenie.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=okres,
+            rodzaj="ulga_na_start",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=date(2026, 6, 30),
+            podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            byly_pracodawca=False,
+        )
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    ekran._tabela_okresy.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
+
+    assert not ekran._przycisk_usun_ulge.isEnabled()
+
+    ekran._tabela_ulgi.selectRow(0)
+
+    assert ekran._przycisk_usun_ulge.isEnabled()
+
+
 @pytest.fixture(params=["watek_gotowy", "watek_zdalny"])
 def watek_okna(request):
     """R070#2: przyciski okresu i składki sprawdza się w oknie lokalnym i zdalnym (ten sam ekran, dwa wątki)."""
