@@ -323,6 +323,7 @@ class ZaksiegujZakupDialog(QDialog):
             ("ubezpieczenie", "składka na ubezpieczenie samochodu (pkt 47)"),
             ("uzywanie_mieszane", "koszt używania, samochód także do celów prywatnych (pkt 46a)"),
             ("poza_majatkiem", "samochód spoza majątku firmy, koszty w 20 % (pkt 46)"),
+            ("bez_limitu", "zakup, którego limit nie dotyczy (np. nie samochód osobowy)"),
         ):
             self._combo_samochod.addItem(etykieta, kod)
         self._pole_samochod_wartosc = QLineEdit()

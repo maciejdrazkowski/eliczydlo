@@ -18403,12 +18403,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     zakup_parser.add_argument(
         "--samochod",
-        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem"],
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem", "bez_limitu"],
         default=None,
         help=(
             "zakup samochodu osobowego z limitem kosztu: ubezpieczenie (składka, pkt 47; wymaga "
             "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane (koszt używania w użytku także prywatnym, pkt 46a, "
-            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46)"
+            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46), bez_limitu "
+            "(zakup, którego limit nie dotyczy; wymagany przy podstawie pojazd_86a bez samochodu)"
         ),
     )
     zakup_parser.add_argument(

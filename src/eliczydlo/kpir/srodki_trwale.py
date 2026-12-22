@@ -735,6 +735,10 @@ def koszt_leasingu_samochodu(
 #: Rodzaje zakupu z samochodem osobowym, którego koszt liczy ograniczenie z art. 23 ust. 1 pkt 46, 46a i 47 PIT.
 RODZAJE_SAMOCHODU_ZAKUPU = ("ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem")
 
+#: Zakup, którego limit z art. 23 ust. 1 pkt 46, 46a i 47 nie dotyczy (np. nie jest samochodem osobowym). Wybrany wprost,
+#: więc odróżnia się od braku wyboru, który przy podstawie pojazd_86a program odmawia.
+RODZAJ_BEZ_LIMITU = "bez_limitu"
+
 
 @dataclass(frozen=True)
 class SamochodZakupu:

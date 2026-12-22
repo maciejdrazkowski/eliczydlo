@@ -153,6 +153,34 @@ def test_zwykly_zakup_brak_wchodzi_do_kpir_bez_informacji(conn, cfg):
     assert wynik.informacja is None
 
 
+def test_pojazd_86a_bez_rodzaju_samochodu_odmawia_a_bez_limitu_ksieguje_pelny_koszt(conn, cfg):
+    # Podstawa pojazd_86a bez wyboru rodzaju: program nie wie, czy limit z pkt 46, 46a albo 47 dotyczy zakupu, więc
+    # odmawia przed zapisem. Z wyborem `bez_limitu` zakup nie ma limitu: 1000 + połowa VAT 115 = 1115 zł w kol. 13.
+    f = _faktura(conn, nr="K12", netto="1000.00", vat="230.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert "bez_limitu" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (f,)).fetchone()[0] == 0
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        f,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-08",
+        kolumna_kosztu="13",
+        odliczenie="czesciowe",
+        proporcja=POLOWA,
+        podstawa_czesciowego="pojazd_86a",
+        samochod=uslugi_kpir.samochod_zakupu_z_pol("bez_limitu", None),
+    )
+    assert _kol13(conn, f) == Decimal("1115.00")
+    assert conn.execute("SELECT samochod_rodzaj FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0] == (
+        "bez_limitu"
+    )
+
+
 def test_art_86a_polowa_vat_w_koszcie_polowa_w_odliczeniu(conn, cfg):
     f = _faktura(conn, nr="K2", netto="1000.00", vat="230.00")
     _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")

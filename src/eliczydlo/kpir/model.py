@@ -620,6 +620,8 @@ def zaksieguj_fakture_zakupu(
     opis_poza_ksef: str = "Import usług — ",
     korekta_bledu: bool = False,
     miesiac_pierwotny_zamkniety: str | None = None,
+    samochod_rodzaj: str = "bez_limitu",
+    samochod_wartosc_ubezpieczenia: Decimal | None = None,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
@@ -627,7 +629,10 @@ def zaksieguj_fakture_zakupu(
     `ograniczenie_kosztu`: ograniczenie kosztu z przepisu, np. limit opłat leasingu samochodu
     (art. 23 ust. 1 pkt 47a). Dostaje koszt po VAT nieodliczonym i zwraca koszt po ograniczeniu.
     Liczy je warstwa usług, bo to ona zna dane samochodu; ta funkcja nie zna przepisów.
-    Korekta zakupu nie ma ograniczenia w programie, więc z ograniczeniem odmawia.
+    Korekta dostaje ograniczenie z faktury pierwotnej (ten sam ułamek, także dla kwoty ujemnej).
+
+    `samochod_rodzaj` i `samochod_wartosc_ubezpieczenia` idą do wpisu KPiR, żeby kolejna korekta wzięła ten sam
+    limit z faktury pierwotnej. Zakup bez samochodu to `bez_limitu`, a leasing to `leasing`.
 
     `opis_poza_ksef`: prefiks opisu wpisu spoza KSeF. Import usług zostaje domyślny; faktura VAT RR
     (rolnik ryczałtowy, nie import) podaje swój, bo opis z importem usług to nieprawda w księdze.
@@ -790,12 +795,6 @@ def zaksieguj_fakture_zakupu(
         reprezentacja = bool(row["reprezentacja"])
         kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir and not reprezentacja else zero
         if ograniczenie_kosztu is not None:
-            if korekta:
-                raise KpirError(
-                    "Korekta zakupu, której dotyczy ograniczenie kosztu, nie jest obsługiwana: "
-                    "program nie wylicza jej ograniczenia.",
-                    kod="kpir.ograniczenie_korekta_nieobslugiwana",
-                )
             kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
         # Korekta błędu przy zamkniętym miesiącu kosztu pierwotnego: program tego miesiąca nie zmienia, więc wpis
         # w miesiącu otrzymania ma koszt zero, a zmiana kosztu wraca w wyniku (`poprawa_pierwotnego`).
@@ -826,26 +825,24 @@ def zaksieguj_fakture_zakupu(
             ogon_progu += ", reprezentacja, nie jest kosztem (art. 23 ust. 1 pkt 23 ustawy o PIT)"
         # Koszt KPiR z VAT nieodliczonym: opis wpisu podaje tę kwotę, bo kolumna
         # kosztu jest wyższa od netto faktury.
+        # Przy reprezentacji koszt wynosi zero, więc VAT nieodliczony nie jest kosztem i opis go nie podaje.
         ogon_vat = (
             f", w tym VAT nieodliczony {formatuj_kwote(vat_nieodliczony)} zł"
-            if koszt_w_kpir and vat_nieodliczony != 0
+            if koszt_w_kpir and not reprezentacja and vat_nieodliczony != 0
             else ""
         )
         ogon_korekty = ""
-        if korekta and poprawa_pierwotnego is not None:
+        if korekta and poprawa_pierwotnego is not None and poprawa_pierwotnego[1] != zero:
             # Wpis stoi w miesiącu otrzymania, więc opis nie mówi, że korekta jest w miesiącu kosztu pierwotnego.
             # Zostaje jeden krótki ogon: miesiąc i kwota do poprawy w PIT. Pełne zdanie idzie w wyniku dla użytkownika.
             ogon_korekty = (
                 f", korekta błędu, zmiana kosztu {formatuj_kwote(poprawa_pierwotnego[1])} zł "
                 f"do poprawy w PIT za {poprawa_pierwotnego[0]}"
             )
+        elif korekta and korekta_bledu:
+            ogon_korekty = ", korekta błędu rachunkowego"
         elif korekta:
-            ogon_korekty = (
-                ", korekta z błędu rachunkowego lub oczywistej omyłki w miesiącu kosztu pierwotnego "
-                "(art. 22 ust. 7c ustawy o PIT wyłącza błąd z zasady miesiąca otrzymania)"
-                if korekta_bledu
-                else ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
-            )
+            ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
@@ -913,6 +910,22 @@ def zaksieguj_fakture_zakupu(
             ),
         )
         wpis_id = db.wymagany_lastrowid(cur)
+        conn.execute(
+            "UPDATE kpir_wpis SET samochod_rodzaj = ?, samochod_wartosc_ubezpieczenia = ? WHERE id = ?",
+            (
+                samochod_rodzaj,
+                None if samochod_wartosc_ubezpieczenia is None else _fmt(samochod_wartosc_ubezpieczenia),
+                wpis_id,
+            ),
+        )
+        # Zmiana kosztu zamkniętego miesiąca idzie do własnej tabeli, bo wpis tego miesiąca program nie zmienia.
+        # Zerowa zmiana (np. reprezentacja) nie ma czego zapisywać.
+        if poprawa_pierwotnego is not None and poprawa_pierwotnego[1] != zero:
+            conn.execute(
+                "INSERT INTO poprawa_kosztu_zakupu (kpir_wpis_id, faktura_zakupu_id, miesiac_pierwotny, kwota) "
+                "VALUES (?, ?, ?, ?)",
+                (wpis_id, faktura_zakupu_id, poprawa_pierwotnego[0], _fmt(poprawa_pierwotnego[1])),
+            )
         conn.execute(
             "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
             (faktura_zakupu_id,),
@@ -1637,7 +1650,7 @@ def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
         "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
-    return sum(
+    koszty = sum(
         (
             kolumny.koszty_do_dochodu(
                 Decimal(r["kol12_zakup_towarow"]),
@@ -1649,3 +1662,15 @@ def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
         ),
         Decimal("0"),
     )
+    return koszty + suma_poprawy_kosztu(conn, miesiac, miesiac)
+
+
+def suma_poprawy_kosztu(conn: sqlite3.Connection, od: str, do: str) -> Decimal:
+    """Suma zmian kosztu z korekt błędu rachunkowego, których miesiąc kosztu pierwotnego (zamknięty) leży w
+    `od`..`do` w formacie YYYY-MM. Ujemna suma to zmniejszenie kosztu. Ta kwota nie jest w wierszu KPiR miesiąca
+    pierwotnego, więc dochodzi do kosztów miesiąca i roku osobno, dokładnie raz."""
+    rows = conn.execute(
+        "SELECT kwota FROM poprawa_kosztu_zakupu WHERE miesiac_pierwotny >= ? AND miesiac_pierwotny <= ?",
+        (od, do),
+    ).fetchall()
+    return sum((Decimal(r[0]) for r in rows), Decimal("0"))

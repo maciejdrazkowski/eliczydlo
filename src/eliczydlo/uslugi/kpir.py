@@ -271,7 +271,7 @@ class WynikZaksiegowaniaZakupu:
     informacja: str | None = None
 
 
-def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
+def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury, *, zeznanie_zlozone: bool = False) -> str:
     """Zdanie o koszcie zakupu dla CLI, okna i strony (reguła 4: jeden
     tekst, nie trzy). Ponad próg mówi, co zrobić, i nie obiecuje
     cofnięcia księgowania, bo program takiej operacji nie ma."""
@@ -289,9 +289,16 @@ def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
             if kwota < 0
             else f"zwiększa koszt za {miesiac_kosztu} o {formatuj_kwote(kwota)} zł"
         )
+        if zeznanie_zlozone:
+            dalej = (
+                f"Zeznanie PIT za {miesiac_kosztu[:4]} jest złożone, więc potrzebna jest korekta zeznania "
+                "(art. 81 § 1 Ordynacji podatkowej)."
+            )
+        else:
+            dalej = f"Popraw koszt za {miesiac_kosztu} w rozliczeniu PIT."
         koszt += (
             f" Korekta z błędu rachunkowego {skutek}. Miesiąc {miesiac_kosztu} jest zamknięty, więc program "
-            f"go nie zmienia: popraw koszt za {miesiac_kosztu} w rozliczeniu PIT."
+            f"go nie zmienia. {dalej}"
         )
     if not wynik.wartosc_powyzej_progu:
         return koszt
@@ -839,6 +846,13 @@ def samochod_zakupu_z_pol(
                 kod="kpir.samochod_wartosc_bez_rodzaju",
             )
         return None
+    if rodzaj_tekst == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
+        if wartosc_ubezpieczenia is not None:
+            raise NieprawidloweDaneError(
+                "Wartość samochodu dla ubezpieczenia dotyczy tylko rodzaju „ubezpieczenie”.",
+                kod="kpir.samochod_wartosc_zbedna",
+            )
+        return kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj_tekst)
     if rodzaj_tekst not in kpir_srodki_trwale.RODZAJE_SAMOCHODU_ZAKUPU:
         raise NieprawidloweDaneError(
             f"Rodzaju zakupu samochodu {rodzaj_tekst!r} nie ma. Dozwolone: "
@@ -864,20 +878,117 @@ def _ograniczenie_samochodu(
     samochod: kpir_srodki_trwale.SamochodZakupu | None, miesiac: str
 ) -> Callable[[Decimal], Decimal] | None:
     """Ograniczenie kosztu z art. 23 ust. 1 pkt 46, 46a albo 47 PIT na dzień księgowania, jak przy leasingu."""
-    if samochod is None:
+    if samochod is None or samochod.rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
         return None
     na_dzien = date.fromisoformat(f"{miesiac}-01")
     return lambda kwota: kpir_srodki_trwale.koszt_samochodu_zakupu(kwota, samochod, na_dzien)
 
 
-def _ograniczenie_kosztu_zakupu(
+def _samochod_pierwotnej(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[str, str | None, Decimal | None] | None:
+    """Miesiąc kosztu, rodzaj limitu i wartość do ubezpieczenia faktury pierwotnej, którą koryguje korekta
+    `faktura_zakupu_id`. `None`, gdy XML korekty nie wskazuje faktury albo faktura nie jest w KPiR: wtedy nie ma z czego
+    wziąć limitu. Rodzaj `None` to wpis sprzed migracji 0473, którego limitu program nie zna."""
+    try:
+        numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_zakupu_id)
+    except ValueError:
+        return None
+    if not numery or any(numer is None for numer in numery):
+        return None
+    wpisy: set[tuple[str, str | None, str | None]] = set()
+    for numer in numery:
+        wiersz = conn.execute(
+            "SELECT w.miesiac, w.samochod_rodzaj, w.samochod_wartosc_ubezpieczenia "
+            "FROM kpir_wpis w JOIN faktura_zakupu f ON w.zrodlo_typ = 'faktura_zakupu' AND w.zrodlo_id = f.id "
+            "WHERE f.nr_ksef = ?",
+            (numer,),
+        ).fetchone()
+        if wiersz is None:
+            return None
+        wpisy.add((str(wiersz[0]), wiersz[1], wiersz[2]))
+    if len(wpisy) != 1:
+        raise NieprawidloweDaneError(
+            "Korekta zakupu koryguje faktury z różnym limitem samochodu albo z różnych miesięcy KPiR. "
+            "Jeden wpis korekty nie niesie dwóch limitów, więc program jej nie zaksięguje.",
+            kod="kpir.korekta_samochod_rozne_pierwotne",
+        )
+    miesiac, rodzaj, wartosc = wpisy.pop()
+    return miesiac, rodzaj, None if wartosc is None else Decimal(wartosc)
+
+
+def _limit_kosztu_zakupu(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    miesiac: str,
     leasing: kpir_srodki_trwale.LeasingSamochodu | None,
     samochod: kpir_srodki_trwale.SamochodZakupu | None,
-    miesiac: str,
-) -> Callable[[Decimal], Decimal] | None:
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+    przyczyna_korekty: str | None,
+) -> tuple[Callable[[Decimal], Decimal] | None, str, Decimal | None]:
+    """Ograniczenie kosztu z art. 23 ust. 1 pkt 46, 46a, 47 i 47a ustawy o PIT oraz rodzaj limitu i wartość do
+    ubezpieczenia, które trafiają do wpisu KPiR. Korekta nie ma własnego wyboru: bierze limit z faktury pierwotnej
+    i stosuje ten sam ułamek, liczony na miesiąc tej faktury. Kwota ujemna dostaje ułamek tak samo."""
+    if przyczyna_korekty is None:
+        if leasing is not None:
+            return _ograniczenie_leasingu(leasing, miesiac), "leasing", None
+        if samochod is not None:
+            return _ograniczenie_samochodu(samochod, miesiac), samochod.rodzaj, samochod.wartosc_ubezpieczenia
+        if podstawa_czesciowego == "pojazd_86a":
+            raise NieprawidloweDaneError(
+                "Odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT) dotyczy samochodu, a limit kosztu z art. 23 "
+                "ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie zna. Podaj rodzaj poleceniem "
+                "`--samochod`: ubezpieczenie, uzywanie_mieszane albo poza_majatkiem. Gdy zakup nie jest samochodem "
+                "osobowym, którego limit dotyczy, podaj `--samochod bez_limitu`. Program nie zakłada ani pełnego kosztu, "
+                "ani limitu.",
+                kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
+            )
+        return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
     if leasing is not None:
-        return _ograniczenie_leasingu(leasing, miesiac)
-    return _ograniczenie_samochodu(samochod, miesiac)
+        raise NieprawidloweDaneError(
+            "Korekta zakupu, której dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
+            "jej ograniczenia.",
+            kod="kpir.ograniczenie_korekta_nieobslugiwana",
+        )
+    if samochod is not None:
+        raise NieprawidloweDaneError(
+            "Rodzaj samochodu przy korekcie bierze się z faktury pierwotnej, więc nie podaje się go przy korekcie.",
+            kod="kpir.samochod_korekta_z_pierwotnej",
+        )
+    pierwotna = _samochod_pierwotnej(conn, faktura_zakupu_id)
+    if pierwotna is None:
+        return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
+    miesiac_pierwotny, rodzaj, wartosc = pierwotna
+    if rodzaj is None:
+        raise NieprawidloweDaneError(
+            f"Faktura pierwotna korygowana tą korektą ma wpis KPiR z {miesiac_pierwotny} bez zapisanego rodzaju "
+            "samochodu (wpis sprzed migracji 0473). Program nie wie, czy limit ją dotyczył, więc nie księguje "
+            "korekty w pełnej kwocie.",
+            kod="kpir.samochod_pierwotnej_nie_zapisany",
+        )
+    if rodzaj == "leasing":
+        raise NieprawidloweDaneError(
+            "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
+            "jej ograniczenia.",
+            kod="kpir.ograniczenie_korekta_nieobslugiwana",
+        )
+    if rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
+        return None, rodzaj, None
+    samochod_pierwotnej = kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj, wartosc_ubezpieczenia=wartosc)
+    return _ograniczenie_samochodu(samochod_pierwotnej, miesiac_pierwotny), rodzaj, wartosc
+
+
+def _zeznanie_za_poprawe_zlozone(conn: sqlite3.Connection, poprawa: tuple[str, Decimal] | None) -> bool:
+    """Czy zeznanie roczne za rok miesiąca kosztu pierwotnego (PIT-36 albo PIT-36L) jest już złożone. Wtedy poprawa
+    wymaga korekty zeznania, a nie tylko poprawy w rozliczeniu."""
+    if poprawa is None:
+        return False
+    rok = poprawa[0][:4]
+    return any(
+        zlozenia_model.zlozono_warunkiem(conn, warunek, rok)
+        for warunek in (zlozenia_model.WARUNEK_PIT36, zlozenia_model.WARUNEK_PIT36L)
+    )
 
 
 def _ograniczenie_leasingu(
@@ -961,6 +1072,15 @@ def zaksieguj_zakup_i_eksportuj(
                 odliczenie=odliczenie,
                 proporcja=proporcja,
             )
+            ograniczenie, rodzaj_limitu, wartosc_limitu = _limit_kosztu_zakupu(
+                conn,
+                faktura_zakupu_id,
+                miesiac=miesiac,
+                leasing=leasing_samochodu,
+                samochod=samochod,
+                podstawa_czesciowego=podstawa_czesciowego,
+                przyczyna_korekty=przyczyna_korekty,
+            )
             ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
                 conn,
                 faktura_zakupu_id,
@@ -968,9 +1088,11 @@ def zaksieguj_zakup_i_eksportuj(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
-                ograniczenie_kosztu=_ograniczenie_kosztu_zakupu(leasing_samochodu, samochod, miesiac),
+                ograniczenie_kosztu=ograniczenie,
                 korekta_bledu=korekta_bledu,
                 miesiac_pierwotny_zamkniety=miesiac_zamkniety,
+                samochod_rodzaj=rodzaj_limitu,
+                samochod_wartosc_ubezpieczenia=wartosc_limitu,
             )
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
@@ -1039,7 +1161,10 @@ def zaksieguj_zakup_i_eksportuj(
             koszt_w_kpir=ksiegowanie.koszt_w_kpir,
             wartosc_poczatkowa=ksiegowanie.wartosc_poczatkowa,
             wartosc_powyzej_progu=ksiegowanie.wartosc_powyzej_progu,
-            opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
+            opis_kosztu=opis_kosztu_zakupu(
+                ksiegowanie,
+                zeznanie_zlozone=_zeznanie_za_poprawe_zlozone(conn, ksiegowanie.poprawa_pierwotnego),
+            ),
         )
 
 
