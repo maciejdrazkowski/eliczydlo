@@ -97,9 +97,9 @@ def _baza(
             podstawa_deklarowana=None if mzp else podstawa_deklarowana,
         )
         if mzp and podstawa_deklarowana is not None:
-            # Podstawa Małego ZUS Plus idzie na rok (migracja 0251). Testy liczą DRA za 2027,
-            # więc wpis jest na rok okresu i na 2027.
-            for rok in sorted({od.year, 2027}):
+            # Podstawa Małego ZUS Plus idzie na rok (migracja 0251). Testy liczą DRA za 2027 z dochodem
+            # roku 2026, więc wpis jest na każdy rok od początku okresu do 2027.
+            for rok in range(od.year, 2028):
                 podatki_ubezpieczenie.zapisz_podstawe_mzp(
                     conn, ubezpieczony_id=uid, rok=rok, kwota=Decimal(podstawa_deklarowana)
                 )
@@ -191,13 +191,13 @@ def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
     conn.close()
 
     x = wynik.xml
-    # Dochód zero minus odliczone składki społeczne daje ujemne
-    # dochod_podstawy; podstawa wymiaru spada na minimum (art. 81b ust. 2
+    # Brak przychodu minus odliczone składki społeczne to strata, więc dochód
+    # narastający wynosi 0; podstawa wymiaru spada na minimum (art. 81b ust. 2
     # ryczałtówki: dochód pomniejszony o składki społeczne, nie niższy niż
     # 60% prognozy), więc zdrowotna i tak wychodzi 432,54 zł.
     assert (wynik.forma, wynik.dochod_podstawy, wynik.podstawa, wynik.skladka) == (
         "liniowy",
-        Decimal("-1788.29"),
+        Decimal("0"),
         Decimal("4806.00"),
         Decimal("432.54"),
     )
@@ -492,7 +492,7 @@ def test_strata_daje_plik_z_dochodem_zero_i_minimum(tmp_path: Path):
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
 
-    assert wynik.dochod_podstawy == Decimal("-2000.00")
+    assert wynik.dochod_podstawy == Decimal("0")
     assert (wynik.podstawa, wynik.skladka) == (Decimal("4806.00"), Decimal("432.54"))
     xi = "/k:KEDU/k:ZUSDRA/k:XI/k:"
     assert _pole(wynik.xml, xi + "p5") == "true"
@@ -502,8 +502,7 @@ def test_strata_daje_plik_z_dochodem_zero_i_minimum(tmp_path: Path):
     assert b"-2000" not in wynik.xml
     assert _sciezka(cfg, "2026-09").read_bytes() == wynik.xml
     opis = uslugi_zus.opis_wyniku(wynik)
-    assert "Strata miesiąca poprzedzającego: 2000.00 zł" in opis
-    assert "dochód 0.00 zł" in opis
+    assert "Dochód miesiąca poprzedzającego: 0.00 zł (przy stracie" in opis
 
 
 def test_strata_w_generatorze_xml_to_zero_w_polu_dochodu():

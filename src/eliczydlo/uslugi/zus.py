@@ -200,7 +200,7 @@ def dra_kedu(
     przy złożonej deklaracji przechodzi tylko plik zgodny z jej skrótem. Wcześniejszy
     `….nieaktualny` nie jest nadpisywany (kolejny dostaje `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
     podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
-    ZUS); `PlikDraKedu.dochod_podstawy` zostaje faktyczny, ujemny."""
+    ZUS); zero daje już `podatki.deklaracja.dochod_podstawy_skladki`."""
     kedu.sprawdz_format_okresu(okres)
     uslugi_kpir.wymagaj_kpir(cfg)
     zlozone = _numery_zlozone(conn, okres)
@@ -628,13 +628,11 @@ def _kod_z_spacjami(kod: str) -> str:
 
 
 def _wiersz_dochodu(dochod_podstawy: Decimal) -> str:
-    if dochod_podstawy < 0:
-        return (
-            f"Strata miesiąca poprzedzającego: {-dochod_podstawy:.2f} zł — w bloku XI "
-            f"dochód {kedu.dochod_do_bloku_xi(dochod_podstawy):.2f} zł (FAQ ZUS: przy "
-            "stracie wykazuje się 0 zł)"
-        )
-    return f"Dochód miesiąca poprzedzającego: {dochod_podstawy:.2f} zł"
+    tekst = f"Dochód miesiąca poprzedzającego: {dochod_podstawy:.2f} zł"
+    if dochod_podstawy == 0:
+        # Dochód jest narastający (art. 81 ust. 2c): strata nie wychodzi ujemna, tylko daje 0.
+        tekst += " (przy stracie narastająco od początku roku wykazuje się 0 zł, FAQ ZUS)"
+    return tekst
 
 
 def opis_wyniku(wynik: PlikDraKedu) -> str:

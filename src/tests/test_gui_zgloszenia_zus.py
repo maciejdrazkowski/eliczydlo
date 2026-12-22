@@ -53,12 +53,23 @@ def bez_okien(monkeypatch):
     return okna
 
 
+def _uzupelnij_dane_osoby(sciezka_bazy: Path) -> None:
+    """ZUA wymaga nazwiska rodowego, obywatelstwa, zawodu, oddziału NFZ i adresu zameldowania."""
+    baza = sqlite3.connect(sciezka_bazy)
+    try:
+        baza.execute(SQL_DANE_OSOBY)
+        baza.commit()
+    finally:
+        baza.close()
+
+
 def _kartoteka_z_umowa(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek, forma: str):
     """Ekran „Osoby i umowy” z jedną umową pracownika (kod 011000) w podanej formie prawnej."""
     cfg = _cfg_kartoteki(tmp_path, forma)
     cfg.dane_surowe["spolka"] = {"krs": KRS_TESTOWY}
     sciezka_bazy = tmp_path / "test.db"
     _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    _uzupelnij_dane_osoby(sciezka_bazy)
     watek = WatekBazy(cfg, sciezka_bazy)
     zamknij_watek.append(watek)
     pomost_zadan.sledz(watek)
@@ -95,6 +106,7 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     assert panel._wybor_osoby.itemData(0) == "wlasciciel"
     assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
     assert panel._wybor_przyczyny.isHidden() and not panel._pasek_zpa.isVisibleTo(panel)
+    _uzupelnij_dane_osoby(sciezka_bazy)
 
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)

@@ -153,7 +153,7 @@ def _zasilek_platnika(cfg, conn, umowa_id: int, *, kod: str, monkeypatch) -> Non
     """Zasiłek w 2027-11 wypłacony przez płatnika (art. 61 ust. 1 pkt 1 ustawy zasiłkowej). Próg osób
     i podstawę wyznacza test, a nie kartoteka: liczenie każdego z nich ma własne testy."""
     monkeypatch.setattr(place_zasilki, "platnik_wyplaca_zasilki", lambda liczba, **kwargs: True)
-    monkeypatch.setattr(uslugi_place, "_podstawa_zasilku", lambda *args, **kwargs: Decimal("4000"))
+    monkeypatch.setattr(uslugi_place, "_podstawa_zasilku", lambda *args, **kwargs: Decimal("4000.00"))
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
