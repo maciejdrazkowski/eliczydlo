@@ -25,6 +25,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 import pytest
+from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from eliczydlo.__main__ import main as main_cli
 from eliczydlo.bledy import (
@@ -41,6 +42,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.podsumowanie import (
     DanePodsumowania,
@@ -85,6 +87,12 @@ _CONFIG = (
     'biezace = "biezace"\n'
     '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
 )
+
+#: Ten sam config, ale działalność od 2025 r. Przy starcie 14.07.2026 limit roku
+#: byłby proporcjonalny (240 000 × 171/365 = 112 438,36 zł, art. 113 ust. 9) i
+#: przekroczenie wypadłoby przed miesiącem testu. Testy utraty zwolnienia liczą
+#: pełny limit 240 000 zł, a profil „zwolniony” od 1.01.2026 pasuje do tego startu.
+_CONFIG_OD_2025 = _CONFIG.replace("data_rozpoczecia = 2026-07-14", "data_rozpoczecia = 2025-01-01")
 
 
 def _ustaw_config(tmp_path: Path, *, tresc: str = _CONFIG) -> None:
@@ -873,8 +881,10 @@ def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
     ust. 5): „Jeżeli wartość sprzedaży zwolnionej od podatku na podstawie
     ust. 1 przekroczy kwotę, o której mowa w ust. 1, zwolnienie traci moc
     począwszy od czynności, którą przekroczono tę kwotę." — od tego dnia
-    sprzedaż podlega VAT, więc krok 6 nie może pisać „nie dotyczy"."""
-    _ustaw_config(tmp_path)
+    sprzedaż podlega VAT, więc krok 6 nie może pisać „nie dotyczy".
+
+    Pozycja VAT okresu = 2 000 × 23 % = 460 zł (sprzedaż 20.07 jest w lipcu)."""
+    _ustaw_config(tmp_path, tresc=_CONFIG_OD_2025)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
@@ -902,6 +912,8 @@ def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
         u.startswith(("VAT nie dotyczy", "Pozycji VAT nie podano", "Zwolnienie z VAT straciło moc"))
         for u in dane.uwagi
     )
+    pozycje = [p for p in dane.zobowiazania if p.nazwa == "VAT"]
+    assert [p.kwota for p in pozycje] == [Decimal("460")]
 
 
 def _faktura_pozycja(
@@ -918,7 +930,7 @@ def _faktura_pozycja(
 def _podsumuj_utrate_sierpnia(tmp_path: Path, faktury: tuple[tuple[str, str, str, str, str], ...]):
     """Profil zwolniony od 1.01.2026 (limit 240 000 zł), faktury sierpnia z rejestru,
     zwraca pozycję VAT okresu (`ZobowiazanieDoZaplaty` z nazwą „VAT”)."""
-    _ustaw_config(tmp_path)
+    _ustaw_config(tmp_path, tresc=_CONFIG_OD_2025)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
@@ -994,7 +1006,7 @@ def test_nieustalony_status_konca_okresu_daje_zdanie_niepewnosci_i_zostawia_vat(
     limit 5 sierpnia: program nie wie, czym firma była 31 sierpnia, więc
     dostaje zdanie niepewności, a pozycja VAT zostaje (dejmowanie jej byłoby
     zgadywaniem, że VAT nie obowiązuje)."""
-    _ustaw_config(tmp_path)
+    _ustaw_config(tmp_path, tresc=_CONFIG_OD_2025)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
@@ -1503,6 +1515,9 @@ def test_awaria_serwera_po_zapisie_pdf_zostawia_plik_i_wpis(cfg_mail):
         )
     assert podsumowanie.sciezka_pdf(cfg, LIPCIE).exists()
     assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 1
+    # Sukcesu wysyłki w dzienniku nie ma, a ślad nieudanej próby zostaje (po wycofaniu).
+    assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane") == 0
+    assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane.nieudana") == 1
 
 
 def test_email_temat_bez_dopisku_gdy_miesiac_ostateczny(cfg_mail):
@@ -1787,19 +1802,20 @@ def test_produkcja_wiersz_sum_w_cli(repo: Path, capsys, monkeypatch):
 
 
 def test_produkcja_wiersz_sum_w_pdf(cfg_conn, monkeypatch):
-    """PDF składa akapity z `dane.tekst` (w venv nie ma parsera PDF), więc test
-    sprawdza tekst, który dostaje rysownik, oraz to, że plik i wpis dziennika
-    powstały."""
+    """PDF składa akapity z `dane.tekst`, więc test czyta akapity, które dostaje
+    `SimpleDocTemplate.build` (te same `Paragraph`, które rysuje reportlab), i sprawdza plik
+    oraz wpis dziennika. Bez pętli po akapitach zostałby sam tytuł i test pada."""
     cfg, conn = cfg_conn
     podmien_platnosci(monkeypatch, pozycje_z_produkcji())
-    rysowane: list[str] = []
-    rysuj = podsumowanie._buduj_pdf
+    akapity: list[list[str]] = []
+    oryginal = SimpleDocTemplate.build
 
-    def _przechwyc(dane: DanePodsumowania) -> bytes:
-        rysowane.append(dane.tekst)
-        return rysuj(dane)
+    def przechwyc(self, story, *args, **kwargs):
+        # reportlab opróżnia `story` w trakcie budowania, więc teksty akapitów czytam PRZED oryginalnym `build`.
+        akapity.append([p.getPlainText() for p in story if isinstance(p, Paragraph)])
+        return oryginal(self, story, *args, **kwargs)
 
-    monkeypatch.setattr(podsumowanie, "_buduj_pdf", _przechwyc)
+    monkeypatch.setattr(SimpleDocTemplate, "build", przechwyc)
 
     sciezka = podsumowanie.zapisz_pdf(
         cfg,
@@ -1810,8 +1826,8 @@ def test_produkcja_wiersz_sum_w_pdf(cfg_conn, monkeypatch):
     )
 
     assert sciezka.read_bytes().startswith(b"%PDF")
-    assert len(rysowane) == 1
-    assert PRODUKCJA_ZDANIE in rysowane[0].split("\n\n")
+    assert len(akapity) == 1
+    assert PRODUKCJA_ZDANIE in akapity[0]
     assert "podsumowanie_pdf_zapisane" in _operacje_dziennika(conn)
 
 
@@ -1833,3 +1849,58 @@ def test_produkcja_wiersz_sum_w_mailu(cfg_mail, monkeypatch):
     (list_,) = atrapa.wyslane
     tresc = list_.get_body(preferencelist=("plain",)).get_content()
     assert PRODUKCJA_ZDANIE in tresc
+
+
+def _awaria_platnosci(monkeypatch: pytest.MonkeyPatch, *, okres: str) -> None:
+    """Krok 6 rzuca wyjątek tylko dla `okres`; pozostałe miesiące liczy prawdziwa funkcja."""
+    prawdziwa = uslugi_rozliczenie.platnosci_miesiaca
+
+    def _platnosci(cfg, conn, miesiac, *, dzisiaj=None):
+        if miesiac == okres:
+            raise RuntimeError("awaria wyliczeń testowa")
+        return prawdziwa(cfg, conn, miesiac, dzisiaj=dzisiaj)
+
+    monkeypatch.setattr(uslugi_rozliczenie, "platnosci_miesiaca", _platnosci)
+
+
+def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, monkeypatch):
+    """Krok 6 miesiąca bieżącego rzuca wyjątek: kwoty księgi zostają, wiersza sum nie ma,
+    a uwaga z przyczyną trafia do `uwagi` i do tekstu. Ręcznie: 1000,00 − 200,00 = 800,00."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=OKRES, przychod="1000.00", koszt="200.00")
+    _awaria_platnosci(monkeypatch, okres=OKRES)
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
+
+    assert dane.ksiega.przychod == Decimal("1000.00")
+    assert dane.ksiega.koszty == Decimal("200.00")
+    assert dane.ksiega.dochod == Decimal("800.00")
+    assert dane.zobowiazania == ()
+    assert dane.sumy is None
+    assert any(
+        "Podatków i składek do zapłaty nie wypisano" in uwaga and "awaria wyliczeń testowa" in uwaga
+        for uwaga in dane.uwagi
+    )
+    assert "awaria wyliczeń testowa" in dane.tekst
+
+
+def test_awaria_wyliczen_poprzedniego_miesiaca_zostawia_porownanie_ksiegi(cfg_conn, monkeypatch):
+    """Krok 6 miesiąca poprzedniego rzuca wyjątek: porównanie kwot księgi zostaje, porównania
+    zobowiązań nie ma, z uwagą o przyczynie. Ręcznie: sierpień 1000,00 − 200,00 = 800,00,
+    lipiec 500,00 − 100,00 = 400,00, różnica dochodu 400,00."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="500.00", koszt="100.00")
+    _wpis(conn, okres=OKRES, przychod="1000.00", koszt="200.00")
+    _awaria_platnosci(monkeypatch, okres=LIPCIE)
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
+
+    assert [p.nazwa for p in dane.porownania] == ["Przychód", "Koszty", "Dochód z księgi"]
+    assert dane.porownania[2].teraz == Decimal("800.00")
+    assert dane.porownania[2].wczesniej == Decimal("400.00")
+    assert dane.porownania_zobowiazan == ()
+    assert any(
+        "Porównania zobowiązań z poprzednim miesiącem nie ma" in uwaga and "awaria wyliczeń testowa" in uwaga
+        for uwaga in dane.uwagi
+    )
+    assert "awaria wyliczeń testowa" in dane.tekst
