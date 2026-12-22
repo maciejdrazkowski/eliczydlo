@@ -69,7 +69,11 @@ def test_bez_progu_zaliczka_liczy_sie_jak_dotad() -> None:
     assert _zaliczka(podatek="900", zaplacono="0", prog=None).do_zaplaty == Decimal("900")
 
 
-def test_okno_progu_zaczyna_sie_od_daty_stanu_prawnego() -> None:
-    assert cit._prog_nie_wplacania(date(2026, 3, 17)) is None
-    assert cit._prog_nie_wplacania(date(2026, 3, 18)) == Decimal("1000")
+def test_okno_progu_zaczyna_sie_od_wejscia_w_zycie_nowelizacji() -> None:
+    # Art. 15 ustawy z 2017 r. (Dz.U. 2017 poz. 2175): wejście w życie 1.01.2018, więc przed ta datą progu nie ma.
+    assert cit._prog_nie_wplacania(date(2017, 12, 31)) is None
+    assert cit._prog_nie_wplacania(date(2018, 1, 1)) == Decimal("1000")
+    # Zaliczka za styczeń 2026 r. (liczona na 31.01.2026) ma próg: okno nie zaczyna się od daty tekstu jednolitego.
+    assert cit._prog_nie_wplacania(date(2026, 1, 31)) == Decimal("1000")
+    assert cit._prog_nie_wplacania(date(2026, 3, 17)) == Decimal("1000")
     assert cit._prog_nie_wplacania(date(2026, 12, 31)) == Decimal("1000")

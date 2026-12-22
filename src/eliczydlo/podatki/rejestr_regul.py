@@ -464,8 +464,8 @@ UOR_BADANIE_AKTYWA_EURO = "uor_badanie_aktywa_euro"
 UOR_BADANIE_PRZYCHODY_EURO = "uor_badanie_przychody_euro"
 UOR_BADANIE_ZATRUDNIENIE = "uor_badanie_zatrudnienie"
 #: Zaliczka CIT, której podatek pomniejszony o wpłacone zaliczki nie przekracza tej
-#: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od daty tekstu jednolitego,
-#: bo w tekście nie ma daty wejścia tego ustępu.
+#: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od 1.01.2018: ust. 18 dodała
+#: nowelizacja Dz.U. 2017 poz. 2175 (art. 2 pkt 28 lit. b), która wchodzi w życie tego dnia (art. 15).
 CIT_PROG_NIE_WPLACANIA_ZALICZKI = "cit_prog_nie_wplacania_zaliczki"
 #: Limit małego podatnika w euro dla PIT (art. 5a pkt 20) i VAT (art. 2 pkt 25 lit. a). Kwota
 #: w euro idzie przez `podatki.maly_podatnik`, która przelicza ją kursem z pierwszego dnia
@@ -2916,16 +2916,15 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_PROG_NIE_WPLACANIA_ZALICZKI,
         wartosc=Decimal("1000"),
-        obowiazuje_od=date(2026, 3, 18),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 25 ust. 18 ustawy o podatku dochodowym od osób prawnych "
-            "(t.j. Dz.U. 2026 poz. 554, stan prawny na 18.03.2026): podatnicy mogą nie "
-            "wpłacać zaliczki, jeżeli podatek należny od dochodu od początku roku "
-            "pomniejszony o sumę zaliczek wpłaconych nie przekracza 1000 zł. Przekroczenie "
-            "progu oznacza wpłatę całej różnicy. Tekst nie podaje daty wejścia tego ustępu, "
-            "więc okno zaczyna się od daty stanu prawnego tekstu jednolitego; przed tą datą "
-            "program nie zwalnia z wpłaty."
+            "art. 25 ust. 18 ustawy o podatku dochodowym od osób prawnych, dodany art. 2 pkt 28 "
+            "lit. b ustawy z 2017 r. (Dz.U. 2017 poz. 2175), wchodzącej w życie 1.01.2018 (art. 15 "
+            "tej ustawy); tekst jednolity: Dz.U. 2026 poz. 554, stan prawny na 18.03.2026: podatnicy mogą "
+            "nie wpłacać zaliczki, jeżeli podatek należny od dochodu od początku roku pomniejszony o "
+            "sumę zaliczek wpłaconych nie przekracza 1000 zł. Przekroczenie progu oznacza wpłatę całej "
+            "różnicy. Przed 1.01.2018 program nie zwalnia z wpłaty."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
