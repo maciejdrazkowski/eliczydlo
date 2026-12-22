@@ -70,7 +70,7 @@ class _FakturaRejestru:
     podstawa: Decimal
     waluta: str
     pit: Decimal
-    #: Wiersz bez ani jednej kwoty K to sprzedaż zwolniona SME: poza JPK, ale w KPiR.
+    #: Wiersz bez ani jednej kwoty K to sprzedaż zwolniona SME albo w procedurze OSS: poza JPK, ale w KPiR.
     bez_kwot: bool
     #: ZAL albo korekta ZAL (FK wskazująca ZAL): zaliczka nie jest przychodem w KPiR.
     zaliczkowa: bool

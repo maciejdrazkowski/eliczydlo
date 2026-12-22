@@ -1,7 +1,8 @@
 """Procedura OSS, warstwa usług. CLI, okno i strona wołają te same funkcje przez `klienci.polecenia`.
 
 * `zarejestruj` zapisuje rejestrację w procedurze unijnej (art. 130b ustawy o VAT); od tego dnia
-  każda sprzedaż WSTO/TBE idzie w kraju konsumenta.
+  każda sprzedaż WSTO/TBE idzie w kraju konsumenta, a do dnia zakończenia.
+* `korekta_rejestracji` poprawia datę rejestracji i datę zakończenia, z wpisem w dzienniku.
 * `ustaw_kurs_ebc` wpisuje kurs EBC z ostatniego dnia kwartału do przeliczenia kwot VIU-DO.
 * `zloz_deklaracje` odnotowuje złożenie VIU-DO w rejestrze złożeń. Program niczego nie wysyła.
 * `deklaracja` i `stan` tylko czytają.
