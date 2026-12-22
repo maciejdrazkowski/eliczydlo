@@ -1816,6 +1816,10 @@ def _zakup_zle_dlugi(
             zaplaty_raty, _ = _uzgodnij_do_brutto(zaplaty_surowe_raty, brutto)
             if sum((kwota for _, kwota in zaplaty_raty), _ZERO) >= brutto:
                 continue
+            if blad.terminy and not _raty_w_okresie(conn, blad.terminy, okres):
+                # Każda rata ma własne 90 dni: pozycja idzie tylko w okresie, w którym którąś z nich mija. Gdy
+                # terminy nie dają się odczytać (`blad.terminy` puste), zostaje pozycja w każdym okresie.
+                continue
             wyjasnienia.append(
                 WyjasnienieKorekty(
                     okres=okres,
@@ -1928,6 +1932,14 @@ def _zakup_zle_dlugi(
             if zdarzenie.data > koniec_90 and zdarzenie.okres == okres and vat_czesci != _ZERO:
                 wiersze.append(_wiersz_zakupu(r, {"k_47": vat_czesci}))
     return wiersze
+
+
+def _raty_w_okresie(conn: sqlite3.Connection, terminy: tuple[date, ...], okres: str) -> bool:
+    """Czy w `okres` mija 90. dzień którejś z rat, czyli czy w nim wchodzi K_46 tej raty (art. 89b ust. 1 i 1a)."""
+    return any(
+        _koniec_90_i_miejsce_k46(conn, rv_korekty.okres_ulgi_zle_dlugi(termin), okres)[1] == okres
+        for termin in terminy
+    )
 
 
 def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
