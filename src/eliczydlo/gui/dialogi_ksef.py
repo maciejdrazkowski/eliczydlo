@@ -124,6 +124,8 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
 )
 #: Wartość pierwszej pozycji „— wybierz —” w zaksięgowaniu zakupu. Nie jest ani prawem, ani „z przepisu” (`None`).
 _BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
+#: Wartość pierwszej pozycji „— wybierz —” w kolumnie kosztu zakupu. Program nie wybiera kolumny za człowieka.
+_BEZ_WYBORU_KOLUMNA = "bez-wyboru"
 
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
@@ -252,9 +254,10 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_miesiac.setToolTip("Format RRRR-MM — miesiąc księgi, do którego trafi wpis.")
 
         self._combo_kolumna = QComboBox()
+        # Start bez wyboru: kolumna KPiR to decyzja księgowa, bez niej Zaksięguj jest zablokowane.
+        self._combo_kolumna.addItem("— wybierz —", _BEZ_WYBORU_KOLUMNA)
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._combo_kolumna.addItem(etykieta, kod)
-        self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
 
         self._combo_odliczenie = QComboBox()
         # Start bez wyboru: prawo do odliczenia zmienia księgę, więc bez decyzji Zaksięguj jest zablokowane.
@@ -318,6 +321,7 @@ class ZaksiegujZakupDialog(QDialog):
         przycisk_zaksieguj.setProperty("rola", "glowny")
         self._przycisk_zaksieguj = przycisk_zaksieguj
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
         self._odliczenie_zmienione(0)
         przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         przyciski.accepted.connect(self.accept)
@@ -335,7 +339,10 @@ class ZaksiegujZakupDialog(QDialog):
 
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
-        self._przycisk_zaksieguj.setEnabled(self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA)
+        self._przycisk_zaksieguj.setEnabled(
+            self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+            and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+        )
 
     def _leasing_zmienione(self, zaznaczone: bool) -> None:
         for pole in (self._pole_leasing_wartosc, self._combo_leasing_kategoria, self._pole_leasing_czesc):
@@ -396,11 +403,12 @@ class RegulaZakupuDialog(QDialog):
         self._pole_nip.setPlaceholderText("np. 1234567890")
 
         self._combo_kolumna = QComboBox()
+        self._combo_kolumna.addItem("— wybierz —", _BEZ_WYBORU_KOLUMNA)
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._combo_kolumna.addItem(etykieta, kod)
-        self._combo_kolumna.setCurrentIndex(3)
 
         self._combo_odliczenie = QComboBox()
+        self._combo_odliczenie.addItem("— wybierz —", _BEZ_WYBORU_ODLICZENIA)
         for kod, etykieta in _ODLICZENIA:
             self._combo_odliczenie.addItem(etykieta, kod)
 
@@ -408,6 +416,7 @@ class RegulaZakupuDialog(QDialog):
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
 
         self._checkbox_srodek_trwaly = QCheckBox("Reguła podpowiada środek trwały")
 
@@ -449,7 +458,12 @@ class RegulaZakupuDialog(QDialog):
 
     def _kompletnosc(self, *_a: object) -> None:
         nip = self._pole_nip.text().replace(" ", "")
-        self._przycisk_zapisz.setEnabled(nip.isdigit() and len(nip) == 10)
+        self._przycisk_zapisz.setEnabled(
+            nip.isdigit()
+            and len(nip) == 10
+            and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+            and self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+        )
 
     def sprzedawca_nip(self) -> str:
         return self._pole_nip.text().replace(" ", "")

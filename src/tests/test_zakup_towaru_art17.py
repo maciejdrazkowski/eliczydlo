@@ -14,6 +14,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -94,6 +95,7 @@ def _rzad(conn, sql: str) -> list[tuple]:
 
 
 def _jpk(conn, cfg, okres):
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0))
 
 

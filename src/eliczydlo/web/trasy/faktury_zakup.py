@@ -15,8 +15,8 @@ rozróżnia po `rodzaj_ksiegi`, tylko przez `ekrany.dostepny`.
   Pola, które idą do ksiąg (prawo do odliczenia, środek trwały, konto
   kosztu, termin płatności dekretu), trasa przyjmuje WYŁĄCZNIE z formularza;
   brak pola to odmowa, nigdy wartość domyślna (reguła 5). Okno w torze KPiR
-  podpowiada miesiąc, kolumnę 15 i pełne odliczenie; strona robi to samo
-  jako zaznaczone w formularzu pola, ale serwer niczego nie dopisuje.
+  podpowiada miesiąc i wartości reguły zakupu; bez reguły żadne pole kolumny,
+  odliczenia ani środka trwałego nie jest zaznaczone, a serwer niczego nie dopisuje.
 - Odmowy usług (faktura zaksięgowana, miesiąc zamknięty) wracają jako
   zdanie z adaptera, strona ich nie powtarza własną kontrolą.
 - Pobranie XML to GET z `pobieranie.odpowiedz_plikiem`; ścieżka pochodzi
@@ -1355,7 +1355,7 @@ def rr_wystaw(
     zwiazane_z_dostawa: str = Form(""),
     dostawa_ciagla: str = Form(""),
 ) -> Response:
-    """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
+    """Wystawienie faktury VAT RR poza KSeF; koszt netto księguje się w KPiR w miesiącu wystawienia. Ta sama usługa co CLI `rr wystaw`."""
     try:
         nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
         wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")

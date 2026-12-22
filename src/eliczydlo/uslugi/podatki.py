@@ -3173,10 +3173,10 @@ def wylicz_podstawe_mzp(
     karcie podatkowej program nie prowadzi księgi, więc TYLKO od
     użytkownika; roczny dochód — z zapisu zamknięcia roku (kwota
     zapieczętowana sumą kontrolną), tylko skala/liniowy; liczba dni —
-    z kartoteki okresów ubezpieczenia. Składki zaliczone w KUP (ust. 4a) dodaje się do dochodu
-    tylko wtedy, gdy są podane: KPiR nie ma pozycji na składki, a składki właściciela idą pod
-    odliczenie od dochodu (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT), więc bez kwoty przyjmuje
-    się 0 zł i wynik to mówi. Rok KPiR nie zamknięty i brak
+    z kartoteki okresów ubezpieczenia. Składki zaliczone w KUP (ust. 4a) dodaje się do dochodu,
+    a program nie zna ich kwoty z KPiR (składki właściciela idą pod odliczenie od dochodu, art. 26 ust. 1
+    pkt 2 lit. a ustawy o PIT), więc przy skali i liniowym kwota jest wymagana, także 0 zł; bez niej odmowa.
+    Rok KPiR nie zamknięty i brak
     kwoty od użytkownika to odmowa (`podatki.zakres_skladek_nieobslugiwany`),
     nie szacowanie. Wynik jest kwotą DO ZATWIERDZENIA: zapisu dokonuje
     właściciel (`podatki okres-ubezpieczenia --podstawa-deklarowana`),
@@ -3187,6 +3187,13 @@ def wylicz_podstawe_mzp(
         forma_opodatkowania = podatki_profil.obowiazujacy(
             conn, date(rok_poprzedni, 12, 31)
         ).forma_opodatkowania
+    if forma_opodatkowania not in ("ryczalt", "karta") and skladki_w_kup is None:
+        raise PodatkiError(
+            "Przy skali i podatku liniowym podaj składki zaliczone w KUP za rok poprzedni, także 0 zł "
+            "(`--skladki-w-kup`): art. 18c ust. 4a dodaje je do dochodu, a program nie wie, ile ich "
+            "zaliczono w KUP, więc nie zgaduje.",
+            kod="podatki.skladki_w_kup_brak",
+        )
     if forma_opodatkowania in ("ryczalt", "karta"):
         if przychod_roczny is None:
             raise PodatkiError(

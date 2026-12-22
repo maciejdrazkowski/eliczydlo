@@ -81,8 +81,7 @@ def _atrapa_vies(wazny: bool, identyfikator: str = "VIES-CLI-1") -> httpx.MockTr
         return httpx.Response(
             200,
             json={
-                "isValid": wazny,
-                "userError": "VALID" if wazny else "INVALID",
+                "valid": wazny,
                 "name": "FIRMA UE GMBH" if wazny else "",
                 "address": "WEG 1, BERLIN" if wazny else "",
                 "requestIdentifier": identyfikator,

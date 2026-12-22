@@ -15,6 +15,8 @@ from datetime import datetime
 import pytest
 from lxml import etree
 
+from decimal import Decimal
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core import zegar
@@ -69,5 +71,6 @@ def test_zegar_programu_zasila_xml_v7k_w_utc_zima_i_lato(conn, cfg, strefa_warsz
         (datetime(2027, 7, 20, 8, 0, 0), "2027-07-20T06:00:00Z"),
     ):
         monkeypatch.setattr(zegar, "teraz", lambda czas=czas_zegara: czas)
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         wynik = v7k.generuj(conn, cfg, _OKRES)
         assert _wytworzenie_w_xml(wynik.xml_bytes) == oczekiwane

@@ -115,6 +115,19 @@ def test_zakup_za_3500_zl_daje_70_zl_do_24_03_2027_w_terminach(jdg):
     assert "70,00 zł" in terminy[0].opis
 
 
+def test_termin_z_czynnosci_w_sobote_przesuwa_sie_na_poniedzialek_w_terminach(jdg):
+    # Czynność 06.03.2027 (sobota) + 14 dni = 20.03.2027 (sobota), czyli dzień ustawowy zapłaty.
+    # Art. 12 § 5 OP przesuwa go na poniedziałek 22.03.2027 i tam pokazuje go skrzynka i terminy podmiotu.
+    cfg, conn = jdg
+    czynnosc = _zapisz(
+        cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 6), wartosc="3500"
+    )
+
+    assert czynnosc.termin == date(2027, 3, 20)
+    terminy = _terminy_pcc(cfg, conn, date(2027, 3, 1))
+    assert [t.data for t in terminy] == [date(2027, 3, 22)]
+
+
 def test_zakup_w_skrzynce_jest_pozycja_z_terminem(jdg):
     # Pozycja pojawia się w skrzynce pracy z tym samym terminem co w terminach podmiotu.
     cfg, conn = jdg
