@@ -27273,7 +27273,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_podstawa_chorobowa = place_lista_sub.add_parser(
         "podstawa-chorobowa",
-        help="wpisz podstawę chorobową pozycji zatwierdzonej listy bez zapisanej podstawy (sprzed migracji 0476), gdy limit 250 % "
+        help="wpisz podstawę chorobową pozycji zatwierdzonej listy bez zapisanej podstawy (sprzed migracji 0476), gdy limit 250 %% "
         "przekroczono; sprawdza ją ze składką zapisaną przy pozycji",
     )
     place_lista_podstawa_chorobowa.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
