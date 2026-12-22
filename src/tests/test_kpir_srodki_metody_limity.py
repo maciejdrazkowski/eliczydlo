@@ -68,6 +68,50 @@ def test_stawka_wiersza_zgodna_z_zalacznikiem(symbol, stawka):
     assert [w.stawka for w in wiersze] == [stawka]
 
 
+# C055#3: pełny wykaz z załącznika nr 1 (DU 2026 poz. 592), spisany z tekstu aneksu. Stawki w procentach jak w aneksie,
+# każdy symbol to jedna para (symbol, stawka). W aneksie jest 143 pary, tyle samo wierszy ma wykaz.
+_ZALACZNIK_1_STAWKI: dict[str, tuple[str, ...]] = {
+    "2,5": ("10", "110", "121", "224", "225", "226", "21", "290", "291"),
+    "4,5": ("2", "102", "104", "600", "601", "623", "641", "648", "656", "660"),
+    "7": (
+        "3", "70", "71", "72", "73", "77", "431", "450", "451", "454", "473", "475",
+        "506", "507", "548", "583",
+    ),
+    "10": (
+        "4", "6", "56", "103", "109", "010", "211", "221", "512", "513", "514", "520",
+        "523", "525", "529", "582", "805", "806",
+    ),
+    "14": (
+        "41", "44", "46", "47", "50", "52", "53", "54", "55", "57", "59", "202", "322", "323",
+        "324", "325", "343", "344", "349", "517", "561", "568", "700", "710", "743", "745",
+        "746", "747", "76", "770", "773", "780", "781", "803",
+    ),
+    "18": (
+        "51", "58", "61", "79", "449", "461", "469", "472", "479", "481", "482", "484",
+        "486", "488", "489", "505", "641", "662", "681", "745", "783", "789",
+    ),
+    "20": (
+        "8", "200", "434", "461", "506", "510", "511", "518", "535", "579", "580", "581",
+        "582", "629", "633", "644", "662", "664", "669", "740", "741", "742", "744", "782",
+    ),
+    "25": ("501", "511", "524", "571", "581", "644", "801", "802", "804"),
+    "30": ("487",),
+}
+
+
+def test_caly_wykaz_zgodny_z_zalacznikiem_nr_1():
+    oczekiwane = sorted(
+        (symbol, Decimal(stawka.replace(",", ".")) / 100)
+        for stawka, symbole in _ZALACZNIK_1_STAWKI.items()
+        for symbol in symbole
+    )
+    assert len(oczekiwane) == 143
+    faktyczne = sorted(
+        (w.symbol_kst, w.stawka) for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH
+    )
+    assert faktyczne == oczekiwane
+
+
 def test_komputer_kst_491_dostaje_30_procent_po_przekodowaniu():
     # 491 w ewidencji to zespoły komputerowe, w Wykazie 2026 pod symbolem 487: 30 %.
     assert kst_slownik.stawka_z_wykazu("491", DZIEN) == Decimal("0.30")
