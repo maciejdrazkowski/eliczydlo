@@ -245,6 +245,47 @@ def test_spolka_po_koncu_umowy_nie_ma_dalszej_pozycji_dra(tmp_path, conn, kontek
     assert _terminy_dra(terminy_styczen) == [], [t.opis for t in terminy_styczen]
 
 
+# --- kryterium 3c: umowa skończona przed wypłatą — termin za miesiąc wypłaty zostaje ---
+
+
+def test_spolka_bez_umowy_z_wyplata_po_jej_koncu_ma_termin_dra_za_miesiac_wyplaty(tmp_path, conn, kontekst):
+    """Jedyna umowa kończy się 30.11, a lista za listopad wypłacona 10.12 niesie składki z kodem tytułu. Płatnik nie
+    ma już żadnej umowy, ale DRA i RCA za grudzień (miesiąc wypłaty) są wymagane, więc termin 15.01.2027 zostaje.
+    Ten sam predykat co DRA (`czy_platnik_skladek`) decyduje o terminie, więc Skrzynka i odmowa DRA się zgadzają."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-10-01")
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-11-30"
+    )
+
+    assert place_kartoteka.czy_platnik_skladek(conn, "2026-12") is True
+    assert place_kartoteka.czy_platnik_skladek(conn, "2027-01") is False
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj=_DZISIAJ_PO_TERMINIE)
+    # 15.01.2027 to piątek: termin za grudzień bez przesunięcia.
+    assert [t.data for t in _terminy_dra(terminy)] == [date(2027, 1, 15)], [t.opis for t in terminy]
+
+
 # --- kryterium 4: JDG z pracownikiem — dzień 20. i odmowa starej DRA -------
 
 
