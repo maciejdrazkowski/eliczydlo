@@ -816,7 +816,7 @@ def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys)
 
     plik = _podmiot_cli(tmp_path, "jdg")
     assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
-    assert "ODMOWA: odmowa z testu" in capsys.readouterr().out
+    assert "BŁĄD: odmowa z testu" in capsys.readouterr().out
     [kwargs] = wywolania
     assert kwargs["numer_korygowanej"] == "FV/2026/2"
     assert kwargs["nowe_netto"] == {1: Decimal("900.00")}
@@ -1237,7 +1237,7 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     ]
     assert main(argv) == 1
     wyjscie = capsys.readouterr().out
-    assert "ODMOWA" in wyjscie
+    assert "BŁĄD" in wyjscie
     assert "--termin" in wyjscie
 
     conn = db.polacz(jdg.parent / "dane" / "k.db")

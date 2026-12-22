@@ -18,7 +18,7 @@ from eliczydlo.core import db
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import NIP_TESTOWY
-from tests.test_bank_dopasowanie import _dodaj_pozycje
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 from tests.test_bank_salda import _zaladuj_wyciag
 
 _IBAN = "PL61109010140000071219812874"
@@ -214,6 +214,26 @@ def test_cofnij_bez_decyzji_konczy_sie_bledem(repo, capsys):
     capsys.readouterr()
     assert _uruchom(repo, "bank", "propozycje", "cofnij", "--pozycja", str(pozycja_id)) == 1
     assert "nie ma decyzji" in capsys.readouterr().out
+
+
+def test_bank_dopasuj_podaje_powod_braku_zamiast_ogolnego_brak_propozycji(repo, capsys):
+    """C160#2: pozycja z rachunkiem spoza kartoteki dostaje w konsoli powód z usługi, tak jak w oknie i na stronie,
+    a nie samo „brak propozycji”. Faktura FV/2026/1 na 1230,00 zł brutto jest, rachunek PL98 nie jest w kartotece."""
+    _bootstrap(repo)
+    conn = _polacz(repo)
+    try:
+        _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+        _dodaj_pozycje(conn, rachunek_wlasny="PL98", kwota=Decimal("1230.00"), opis="Zapłata za FV/2026/1")
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    assert _uruchom(repo, "bank", "dopasuj") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "nie ma w kartotece" in wyjscie
+    assert "brak propozycji" not in wyjscie
 
 
 def test_salda_rozstrzygnij_zdejmuje_rozjazd(repo, capsys):

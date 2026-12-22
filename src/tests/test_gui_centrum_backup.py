@@ -246,11 +246,12 @@ def test_cel_nieaktywny_nie_wlacza_wysylki_ani_nie_pisze_gotowa(qtbot, watek_got
     assert "brak aktywnych celów" in ekran._kafel_wysylka.text()
 
 
-def test_testuj_odtworzenie_wymaga_potwierdzenia_i_pokazuje_katalog(
+def test_testuj_odtworzenie_wymaga_potwierdzenia_i_mowi_o_usunieciu_kopii(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Kontrakt, „Akcje": `Testuj odtworzenie` ma potwierdzenie `TAK` —
-    użytkownik musi zobaczyć katalog docelowy PRZED potwierdzeniem."""
+    użytkownik musi PRZED potwierdzeniem wiedzieć, że kopia próbna zostanie usunięta. Okno nie zakłada
+    katalogu ani nie podaje jego ścieżki: robi to usługa."""
     cfg, watek = watek_gotowy
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
@@ -261,19 +262,6 @@ def test_testuj_odtworzenie_wymaga_potwierdzenia_i_pokazuje_katalog(
         ekran._przycisk_kopia.click()
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
     assert ekran._przycisk_odtworzenie.isEnabled()
-
-    # Zegar przypięty: `_katalog_probny` jest oznaczony sekundowym
-    # znacznikiem czasu (`datetime.now`), więc wywołanie go tutaj i
-    # PONOWNIE wewnątrz `_testuj_odtworzenie` przy nieprzypiętym zegarze
-    # ryzykowałoby dwa różne katalogi na granicy sekundy — ten sam
-    # katalog musi wyjść z obu wywołań, bo test porównuje je wprost.
-    class _StalyZegar(_datetime_real):
-        @classmethod
-        def now(cls, tz=None):
-            return _datetime_real(2026, 8, 30, 12, 0, 0)
-
-    monkeypatch.setattr(ekran_modul, "datetime", _StalyZegar)
-    katalog = ekran._katalog_probny()
 
     wywolania_potwierdzenia = []
 
@@ -294,12 +282,13 @@ def test_testuj_odtworzenie_wymaga_potwierdzenia_i_pokazuje_katalog(
     # `_testuj_odtworzenie` przechodziła tu na zielono, dopóki test nie
     # sprawdzał nic poza samym faktem wywołania.
     _, kwargs_potwierdzenia = wywolania_potwierdzenia[0]
+    skutki = kwargs_potwierdzenia["skutki"]
+    # Okno nie pokazuje ścieżki katalogu: kopię zakłada i kasuje usługa.
+    assert str(cfg.katalog_glowny) not in skutki
     if watek.tryb_zdalny:
-        # Katalog odtworzenia wybiera serwer; ścieżki laptopa dialog nie pokazuje.
-        assert str(katalog) not in kwargs_potwierdzenia["skutki"]
-        assert "wybiera serwer" in kwargs_potwierdzenia["skutki"]
+        assert "zostaje usunięta" in skutki
     else:
-        assert str(katalog) in kwargs_potwierdzenia["skutki"]
+        assert "program usunie ją" in skutki
     assert kwargs_potwierdzenia["napis_potwierdzenia"] == "Testuj odtworzenie"
     # Anulowane w dialogu -> żadne polecenie NIE poszło do wątku (test
     # odtworzenia nie wykonał się) — kontrakt: potwierdzenie chroni

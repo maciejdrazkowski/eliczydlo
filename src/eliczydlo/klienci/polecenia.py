@@ -1021,8 +1021,8 @@ def _odmow_9a_w_spolce(cfg: Konfiguracja, potwierdzono_9a: bool) -> None:
     w oknie, na stronie i w CLI."""
     if potwierdzono_9a and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         raise FakturyError(
-            "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
-            "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
+            "Potwierdzenie art. 9a ust. 3 ustawy o PIT dotyczy JDG. Ten podmiot prowadzi księgi "
+            "rachunkowe i płaci CIT, więc nie ma czego potwierdzać. CO ZROBIĆ: powtórz bez potwierdzenia.",
             kod="faktury.potwierdzenie_9a_nie_dotyczy",
         )
 
@@ -3877,15 +3877,19 @@ def cofnij_zaplate_kasowa(
     zaplata_id: int,
 ) -> uslugi_vat_kasowy.ZaplataReczna:
     """Usuwa błędnie wpisaną zapłatę spoza wyciągu: ta sama usługa co `podatki vat-kasowy cofnij`, okno i strona.
-    Rodzaj to `sprzedaz` albo `zakup`; inny napis to odmowa przed szukaniem zapłaty."""
+    Rodzaj to `sprzedaz`, `zakup` albo `bez_rachunku` (zapłata gotówką za zakup); inny napis to odmowa przed szukaniem zapłaty."""
     if rodzaj == "sprzedaz":
         return uslugi_vat_kasowy.cofnij_zaplate(
             cfg, conn, kontekst=kontekst, rodzaj="sprzedaz", zaplata_id=zaplata_id
         )
     if rodzaj == "zakup":
         return uslugi_vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=kontekst, rodzaj="zakup", zaplata_id=zaplata_id)
+    if rodzaj == "bez_rachunku":
+        return uslugi_vat_kasowy.cofnij_zaplate(
+            cfg, conn, kontekst=kontekst, rodzaj="bez_rachunku", zaplata_id=zaplata_id
+        )
     raise NieprawidloweDaneError(
-        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz albo zakup.", kod="podatki.vat_kasowy_rodzaj"
+        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz, zakup albo bez_rachunku.", kod="podatki.vat_kasowy_rodzaj"
     )
 
 
@@ -4061,7 +4065,7 @@ def zapisz_postepowanie_podatkowe(
     okres_do: str,
     data_wszczecia: str,
 ) -> int:
-    """„+ Kontrola albo postępowanie” (ekran profili podatkowych, strona): ta sama funkcja co
+    """„Dodaj kontrolę albo postępowanie” (ekran „Postępowania podatkowe”, strona): ta sama funkcja co
     CLI `podatki postepowanie dodaj`, `uslugi.postepowania.dodaj`. Zwraca id wpisu; odmowa
     przychodzi jako wyjątek z komunikatem dla użytkownika."""
     return uslugi_postepowania.dodaj(
@@ -4085,7 +4089,7 @@ def zakoncz_postepowanie_podatkowe(
     data_zakonczenia: str,
     decyzja: bool,
 ) -> None:
-    """„Zakończ kontrolę albo postępowanie” (ekran profili podatkowych, strona): ta sama funkcja
+    """„Zakończ kontrolę albo postępowanie” (ekran „Postępowania podatkowe”, strona): ta sama funkcja
     co CLI `podatki postepowanie zakoncz`, `uslugi.postepowania.zakoncz`."""
     uslugi_postepowania.zakoncz(
         conn,
@@ -4104,7 +4108,7 @@ def zapisz_doreczenie_postepowania(
     wpis_id: int,
     data_doreczenia: str,
 ) -> None:
-    """„Wpisz doręczenie zawiadomienia” (ekran profili podatkowych, strona): ta sama funkcja co
+    """„Wpisz doręczenie zawiadomienia” (ekran „Postępowania podatkowe”, strona): ta sama funkcja co
     CLI `podatki postepowanie doreczenie`, `uslugi.postepowania.zapisz_doreczenie`."""
     uslugi_postepowania.zapisz_doreczenie(
         conn,
@@ -5665,7 +5669,7 @@ def sprawdz_integralnosc_bazy(
 def testuj_odtworzenie_kopii(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
-    katalog_probny: Path,
+    katalog_probny: Path | None = None,
     *,
     kontekst: Kontekst,
 ) -> WynikProbnegoOdtworzenia:

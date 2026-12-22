@@ -270,6 +270,14 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   prawnej: zleceniobiorca w zbiegu z etatem ma tę samą podstawę w obu formach,
 #:   a pozycja listy płac czyta ją z kartoteki. Brama odmawiałaby spółce wpisania
 #:   podstawy, a zbieg bez niej nie przechodzi.
+#:
+#: * `decyzja`, `zwiazek-zakupu`: decyzje organu o ratach (VAT i ZUS DRA) i zakupy sprzed
+#:   utraty zwolnienia z VAT. Okno skrzynki i ekran VAT i JPK wołają dla spółki te same
+#:   usługi (`uslugi.decyzje_organu`, `uslugi.zwolnienie_vat`), które nie mają bramy KPiR.
+#:
+#: * `profil status`: jedyne podpolecenie `profil` poza bramą, status VAT na dzień
+#:   (`uslugi.zwolnienie_vat.status_vat_na_dzien`). Reszta `profil` (zapis, pokaz, historia,
+#:   metoda kasowa) ma bramę KPiR w usłudze i zostaje pod bramą.
 def _pesel_z_wejscia() -> str:
     """PESEL z jednej linii wejścia standardowego (jak `place umowa dodaj`). Argument zostaje w historii
     powłoki i na liście procesów, a na serwerze w dzienniku `systemd-run`, więc PESEL nie idzie argumentem."""
@@ -280,8 +288,18 @@ def _pesel_z_wejscia() -> str:
 
 
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu", "postepowanie"}
+    {
+        "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
+        "podstawa-etatu", "postepowanie", "decyzja", "zwiazek-zakupu",
+    }
 )
+
+
+def _podatki_poza_brama(args: argparse.Namespace) -> bool:
+    """Czy polecenie `podatki` stoi poza bramą KPiR. Z grupy `profil` poza nią jest tylko `status`."""
+    if args.podatki_polecenie == "profil":
+        return args.profil_polecenie == "status"
+    return args.podatki_polecenie in _PODATKI_POZA_BRAMA
 
 
 def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace, *, dla_jpk: bool = False) -> str | None:
@@ -3002,12 +3020,17 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     biegnie ZAWSZE i niezgodność kończy się kodem 1: zestawienie, w
     którym dochód nie zgadza się z sumą korekt, jest gorsze niż jego
     brak."""
-    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
 
     cfg, conn = _otworz_baze(args)
-    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=args.okres)
+    try:
+        ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=args.okres)
+    except BladProgramuError as blad:
+        conn.close()
+        print(f"BŁĄD: {blad}")
+        return 1
     plik = (
         polecenia.zapisz_wydruk_ewidencji_rocznej_cit(
             cfg, conn, kontekst=_kontekst(cfg, f"cit roczne {args.okres}"), okres_id=args.okres
@@ -3033,15 +3056,10 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
         print(f"  Zapisano {plik}")
     print(
         "  To zestawienie NIE jest deklaracją CIT-8 — jest danymi, z których "
-        "deklarację wypełnia człowiek. Program nie prowadzi odliczenia "
-        "straty z lat ubiegłych."
+        "deklarację wypełnia człowiek. Odliczenie straty z lat ubiegłych idzie "
+        "z tabeli strat CIT (`cit cit8 strata`); zeznanie w formie XML daje "
+        "`cit cit8 eksport --rok`."
     )
-    try:
-        ewidencja.dochod.sprawdz()
-    except AssertionError as e:
-        print(f"  KOTWICA NIE PRZESZŁA: {e}")
-        return 1
-    print(f"  Kontrola — dochód = wynik rachunkowy + suma korekt: {formatuj_kwote(ewidencja.dochod.suma_korekt)} zgadza się")
     return 0
 
 
@@ -3969,6 +3987,8 @@ def _polecenie_podatki_vat_kasowy_cofnij(args: argparse.Namespace) -> int:
     conn.close()
     print(f"Usunięto zapłatę {zaplata.kwota_brutto} zł z {zaplata.data_zaplaty} za fakturę {zaplata.numer_faktury}.")
     print(f"Jeśli JPK_V7 za {zaplata.data_zaplaty[:7]} był już złożony, wygeneruj i wyślij korektę.")
+    if zaplata.uwaga:
+        print(zaplata.uwaga)
     return 0
 
 
@@ -4512,6 +4532,54 @@ def _wystaw_fakture_w_ksiegach(
     return 1 if wynik.nie_dokonczono is not None else 0
 
 
+def _wypisz_naglowek_wystawienia(wystawienie, conn, ostrzezenia_limitu=()) -> None:
+    """Początek wydruku wystawionej faktury: numer, status, numer KSeF, termin dosyłki, UPO i wszystkie
+    ostrzeżenia z wystawienia (biała lista, sekrety, VAT UE, termin wystawienia, limit zwolnienia, plik UPO).
+    Wspólne dla `faktury wystaw`, `faktury zaliczka` i `faktury rozliczenie`, żeby żadne ostrzeżenie nie
+    znikało z jednego z nich."""
+    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
+    if wystawienie.nr_ksef:
+        print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
+    if wystawienie.sciezka_upo:
+        print(f"  UPO: {wystawienie.sciezka_upo}")
+    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
+        print(f"  OSTRZEŻENIE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
+        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
+        print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
+    for ostrzezenie in ostrzezenia_limitu:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
+    if wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
+
+
+def _wypisz_zapis_wystawienia(wynik, zastrzezenie: str | None) -> None:
+    """Część wydruku po wystawieniu dla wyniku z zapisem w KPiR (`WynikWystawieniaIZaksiegowania`): PDF,
+    wpis KPiR, odmowy po wysyłce, termin zapisu, rejestr VAT i eksport. `zastrzezenie` to
+    `zastrzezenie_po_wysylce(wynik)`: brak PDF-u przy zastrzeżeniu nie jest wynikiem, bo zastrzeżenie
+    już mówi, co dopisać."""
+    if wynik.sciezka_pdf is not None or zastrzezenie is None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    if wynik.kpir_wpis_id is not None:
+        print(
+            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+            f"(kol. 3 = {wynik.wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+        )
+    if wynik.odmowa_kpir is not None:
+        print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
+    if wynik.ostrzezenie_zapisu is not None:
+        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    _wypisz_eksport(wynik.eksport)
+
+
 def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core import stop_9a
@@ -4699,42 +4767,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         cfg, args, opis="faktury wystaw — jednorazowe środowisko", conn=conn
     )
 
-    wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
-    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
-        print(f"  OSTRZEŻENIE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
-        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
-        print(f"  UWAGA VAT UE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_terminu:
-        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
-    for ostrzezenie in ostrzezenia_limitu:
-        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
-
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    if wynik.kpir_wpis_id is not None:
-        print(
-            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
-            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
-        )
-    if wynik.odmowa_kpir is not None:
-        print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
-    if wynik.nie_dokonczono is not None:
-        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
-    if wynik.ostrzezenie_zapisu is not None:
-        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-    if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
-        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wynik.wystawienie.ostrzezenie_pliku_upo}")
-    if wynik.rejestr_vat_id is not None:
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
-
-    _wypisz_eksport(wynik.eksport)
+    _wypisz_naglowek_wystawienia(wynik.wystawienie, conn, ostrzezenia_limitu)
+    _wypisz_zapis_wystawienia(wynik, uslugi_faktury.zastrzezenie_po_wysylce(wynik))
 
     conn.close()
     # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
@@ -4944,36 +4978,26 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     _zapisz_slad_srodowiska_cli(
         cfg, args, opis=f"faktury {args.faktury_polecenie} — jednorazowe środowisko", conn=conn
     )
-    wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
+    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
+    _wypisz_naglowek_wystawienia(wynik.wystawienie, conn)
     # Faktura JEST w KSeF: odmowa KPiR albo niedokończony zapis wraca wynikiem, a nie wyjątkiem.
     # Wtedy wypisujemy zdania z numerem KSeF i zakazem ponownego wystawienia, a pola puste pomijamy.
-    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
-    if wynik.sciezka_pdf is not None or zastrzezenie is None:
-        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    if wynik.rejestr_vat_id is not None:
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
+        if wynik.sciezka_pdf is not None or zastrzezenie is None:
+            print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         if wynik.dekret_id is not None:
             print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
+        if zastrzezenie is not None:
+            for linia in zastrzezenie.splitlines():
+                print(f"  {linia}")
     else:
-        if wynik.kpir_wpis_id is not None:
-            print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
-        elif zastrzezenie is None and args.faktury_polecenie == "zaliczka":
+        _wypisz_zapis_wystawienia(wynik, zastrzezenie)
+        if args.faktury_polecenie == "zaliczka" and wynik.kpir_wpis_id is None and zastrzezenie is None:
             print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
-        # Ryczałt nie ma KPiR, więc bez tego zdania rozliczenie nie mówi, gdzie wpisać przychód.
-        if wynik.ostrzezenie_zapisu is not None:
-            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-    if zastrzezenie is not None:
-        for linia in zastrzezenie.splitlines():
-            print(f"  {linia}")
     conn.close()
     return 1 if zastrzezenie is not None else 0
 
@@ -5034,8 +5058,15 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         )
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
+    except FakturaOdrzuconaError as e:
+        # Najpierw, bo jest podklasą FakturyError: inaczej ta gałąź nie zadziała.
+        print(f"KSeF ODRZUCIŁ fakturę korygującą {e.numer}.")
+        print(f"  powód: {e.powod or 'nie podano'}")
+        print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
+        print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+        conn.close()
+        return 1
     except (
-        FakturyError,
         KsefError,
         PodatkiError,
     ) as e:
@@ -5049,17 +5080,15 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print("  Jeśli korekta trafiła już do KSeF, domknij ją przez `faktury niezaksiegowane`.")
         conn.close()
         return 1
-    except FakturaOdrzuconaError as e:
-        print(f"KSeF ODRZUCIŁ fakturę korygującą {e.numer}.")
-        print(f"  powód: {e.powod or 'nie podano'}")
-        print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
-        print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+    except FakturyError as e:
+        # FakturyError pada zarówno przed numerem (odmowa korekty), jak i po wysyłce (księgowanie).
+        # Po klasie tego nie widać, więc CLI nie zgaduje: podaje oba przypadki i sposób sprawdzenia.
+        print(f"BŁĄD: {e}")
+        print("  Jeśli korekta trafiła już do KSeF, sprawdź ją przez `faktury niezaksiegowane`")
+        print("  i domknij księgowanie przez `faktury dokoncz-ksiegowanie`.")
         conn.close()
         return 1
-    except (
-        FakturyError,
-        VatJpkError,
-    ) as e:
+    except VatJpkError as e:
         # Te odmowy padają już PO wysyłce do KSeF (warunki sprawdzone przed
         # nią zmieniły się w międzyczasie) — korekta jest w KSeF, księgowanie
         # trzeba domknąć.
@@ -6026,6 +6055,9 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             if args.faktura is not None
             else None
         )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
     finally:
         conn.close()
 
@@ -6097,14 +6129,14 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
-    """`kontrahenci zaw-nr --nip --rachunek [--data]`: zapisuje, że złożono
+    """`kontrahenci zaw-nr --nip --rachunek --data`: zapisuje, że złożono
     zawiadomienie ZAW-NR dla rachunku. Bez tego zapisu program wykluczałby
     koszt z zapłaty, którą zawiadomienie przywraca (faktura sprzed 1.01.2027)."""
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     cfg, conn = _otworz_baze(args)
     try:
-        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        dzien = date.fromisoformat(args.data)
         uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
             conn,
             nip=args.nip,
@@ -6664,6 +6696,9 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
+    # Faktura odrzucona przez KSeF w dosyłce to nie sukces: skrypt ma zobaczyć kod 1 jak przy `faktury wystaw`.
+    if any(pozycja.dosylka.status == "odrzucona" for pozycja in pozycje):
+        return 1
     return 0
 
 
@@ -7777,7 +7812,6 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     `backup sprawdz` może PODNIEŚĆ SCHEMAT bazy roboczej do najnowszej
     migracji. Kopię z uszkodzonej instalacji odtwarza się wtedy przez
     `--zrzut` na innej maszynie albo ręcznie."""
-    import tempfile
     from pathlib import Path
 
     from eliczydlo.core import backup
@@ -7790,9 +7824,10 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
             print(f"BŁĄD: nie ma pliku {zrzut}")
             return 1
 
-    katalog = Path(args.katalog) if args.katalog else Path(tempfile.mkdtemp()) / "probne"
-
     cfg, conn = _otworz_baze(args)
+    # Bez `--katalog` usługa zakłada katalog sama i kasuje kopię po sprawdzeniu: kopia zawiera dane firmy.
+    # Z `--katalog` kopia zostaje w tym katalogu.
+    katalog = Path(args.katalog) if args.katalog else None
     try:
         try:
             wynik = uslugi_backup.testuj_odtworzenie(
@@ -8461,7 +8496,9 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
         wiersze = uslugi_przeksztalcenie.wykaz(cfg, conn)
         _wypisz_wykaz_skladnikow(wiersze)
         return 0
-    except BladProgramuError as e:
+    except (BladProgramuError, ValueError) as e:
+        # Odmowa zapisu spisu (np. drugi spis za ten rok) to ValueError z `kpir.zamkniecie_roku`, a nie
+        # BladProgramuError; `dzialalnosc spis` łapie oba, więc tu też.
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -9402,6 +9439,16 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
         for p in pominiete:
             _wypisz_problem(p)
 
+    # Pozostałe problemy nieblokujące: kwarantanna XSD, pozycje wyciągu bez faktury, rozrachunki. Okno i strona
+    # pokazują je w tabelach kroków, więc konsola ma je wypisać, a nie gubić (ktoś zamknąłby miesiąc bez kosztu).
+    inne_nieblokujace = [
+        p for p in stan.problemy if not p.blokuje_zamkniecie and not p.blokuje_wysylke and p.kod != "zakup_pominiety"
+    ]
+    if inne_nieblokujace:
+        print(f"Nieblokujące, do wiadomości ({len(inne_nieblokujace)})")
+        for p in inne_nieblokujace:
+            _wypisz_problem(p)
+
     # Siedem kroków, nie tylko dwie listy blokad. Do wydruk
     # pokazywał wyłącznie problemy — czyli to, co NIE działa — a pasek
     # kroków, który rysuje okno, nie miał odpowiednika w terminalu. To był
@@ -9733,7 +9780,7 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     print(f"Do ręcznego przejrzenia:  {len(wynik.do_przejrzenia)}")
     for wiersz in wynik.do_przejrzenia:
         if wiersz.kandydat is None:
-            powod = "brak propozycji"
+            powod = wiersz.powod_braku or "brak propozycji"
         else:
             powod = (
                 f"propozycja: {wiersz.kandydat.typ} {wiersz.kandydat.numer} "
@@ -19551,7 +19598,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_kasowy_sub = vat_kasowy_parser.add_subparsers(dest="vat_kasowy_polecenie")
     vat_kasowy_sub.add_parser("lista", help="zapłaty wpisane ręcznie, z numerami do `cofnij`")
     vat_kasowy_cofnij = vat_kasowy_sub.add_parser("cofnij", help="usuń błędnie wpisaną zapłatę (numer z `lista`)")
-    vat_kasowy_cofnij.add_argument("--rodzaj", choices=["sprzedaz", "zakup"], required=True)
+    vat_kasowy_cofnij.add_argument("--rodzaj", choices=["sprzedaz", "zakup", "bez_rachunku"], required=True)
     vat_kasowy_cofnij.add_argument("--id", type=int, required=True, help="numer zapłaty z `podatki vat-kasowy lista`")
     vat_kasowy_zaplata = vat_kasowy_sub.add_parser(
         "zaplata",
@@ -20968,7 +21015,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--katalog",
         default=None,
         metavar="KATALOG",
-        help="pusty katalog na odtworzenie; domyślnie katalog tymczasowy",
+        help="pusty katalog na odtworzenie, w którym kopia zostaje po sprawdzeniu; domyślnie kopia jest usuwana",
     )
 
     # --- aktualizacja ---
@@ -22109,9 +22156,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
     zaw_nr_parser.add_argument(
         "--data",
-        default=None,
+        required=True,
         metavar="YYYY-MM-DD",
-        help="dzień złożenia zawiadomienia (domyślnie dziś)",
+        help="dzień złożenia zawiadomienia (wymagany: data złożenia to fakt, program jej nie zgaduje)",
     )
 
     zaplata_parser = kontrahenci_sub.add_parser(
@@ -24699,10 +24746,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # przedsiębiorcy — spółka płaci CIT i ma dostać odmowę, a nie
         # wyliczenie PIT-u z pustej księgi. Wyjątki i ich powody:
         # `_PODATKI_POZA_BRAMA`.
-        if (
-            args.podatki_polecenie is not None
-            and args.podatki_polecenie not in _PODATKI_POZA_BRAMA
-        ):
+        if args.podatki_polecenie is not None and not _podatki_poza_brama(args):
             odmowa = _brama_kpir(args)
             if odmowa is not None:
                 return odmowa
