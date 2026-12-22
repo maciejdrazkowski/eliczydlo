@@ -43,7 +43,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -56,11 +56,14 @@ from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
-    kwartal_zakonczenia_platny_po_koncu,
     sprawdz_okres_w_zakresie_dzialalnosci,
+    tekst_po_zakonczeniu,
+    tekst_skladki_po_zakonczeniu,
+    zakonczenie_przed_okresem,
 )
 
 #: Odmowy silnika zaliczki/składki, które ekran pokazuje jako „nieznana”
@@ -398,18 +401,24 @@ def _wplaty_klientow(
     return tuple(gotowe), Skladnik.kwota_z(suma_vat), pominiete
 
 
-_POWOD_SKLADKI_PO_KONCU = (
-    "składka zdrowotna należy się tylko za miesiące działalności, a ten miesiąc jest po jej zakończeniu"
-)
-
-
-def _skladka_miesiaca(cfg: Konfiguracja, okres: str, skladka: Decimal) -> Skladnik:
-    """Składka zdrowotna miesiąca. Po zakończeniu działalności nie należy się za żaden miesiąc, także
-    za 3. miesiąc kwartału, w którym płatna jest kwartalna zaliczka PIT."""
-    koniec = cfg.data_zakonczenia
-    if koniec is not None and okres > koniec.strftime("%Y-%m"):
-        return Skladnik.nie_dotyczy(_POWOD_SKLADKI_PO_KONCU)
-    return Skladnik.kwota_z(skladka)
+def _zaliczka_ryczaltu_kwartalu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Skladnik | None:
+    """Zaliczka ryczałtu za kwartał w miesiącu 3 po końcu działalności, `None`, gdy okres takiej zaliczki nie niesie.
+    Kwotę liczy ta sama usługa co Płatności, więc rezerwa i ekran pokazują tę samą liczbę."""
+    if int(okres[5:7]) % 3 != 0:
+        return None
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
+    if profil is None or profil.forma_opodatkowania != "ryczalt":
+        return None
+    if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        return None
+    try:
+        kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+            cfg, conn, rok=int(okres[:4]), kwartal=int(okres[5:7]) // 3, kurs_euro=None
+        )
+    except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+        return Skladnik.nieznana(str(blad))
+    return Skladnik.kwota_z(kwartalna.zaliczka)
 
 
 def _pit_i_zdrowotna_miesiaca(
@@ -446,6 +455,30 @@ def _pit_i_zdrowotna_miesiaca(
             ),
             False,
         )
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    if koniec_dzialalnosci is not None:
+        if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is None:
+            # Za miesiąc po końcu działalności PIT i składka to prawdziwe zero, nie brak wiedzy: nic nie należy.
+            zdanie = tekst_po_zakonczeniu(koniec_dzialalnosci, okres)
+            kwartalna = _zaliczka_ryczaltu_kwartalu(cfg, conn, okres)
+            if kwartalna is None:
+                return Skladnik.nie_dotyczy(zdanie), Skladnik.nie_dotyczy(zdanie), False
+            return kwartalna, Skladnik.nie_dotyczy(tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)), False
+        # Miesiąc 3 kwartału niesie zaliczkę za kwartał, a składki za ten miesiąc nie ma.
+        zdanie_skladki = tekst_skladki_po_zakonczeniu(koniec_dzialalnosci, okres)
+        try:
+            dane = uslugi_podatki.dane_zaliczki(
+                cfg, conn, koniec_dzialalnosci.strftime("%Y-%m")
+            ).wynik
+        except (PodatkiError, NieprawidloweDaneError) as blad:
+            if blad.kod not in _KODY_NIEZNANEJ:
+                raise
+            return Skladnik.nieznana(str(blad)), Skladnik.nie_dotyczy(zdanie_skladki), True
+        return (
+            Skladnik.kwota_z(uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(dane)),
+            Skladnik.nie_dotyczy(zdanie_skladki),
+            True,
+        )
     try:
         podatki_profil.obowiazujacy(
             conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
@@ -455,9 +488,7 @@ def _pit_i_zdrowotna_miesiaca(
             raise
         return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
     try:
-        wynik = uslugi_podatki.dane_zaliczki(
-            cfg, conn, okres, zaliczka_kwartalna_po_koncu=True
-        ).wynik
+        wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ:
             raise
@@ -473,7 +504,7 @@ def _pit_i_zdrowotna_miesiaca(
         pit = Skladnik.nieznana(_POWOD_KWARTALNEJ_ZALICZKI_PIT.format(miesiac=miesiac_platnosci))
     else:
         pit = Skladnik.kwota_z(wynik.zaliczka_biezaca)
-    return pit, _skladka_miesiaca(cfg, okres, wynik.skladka_zdrowotna), kwartalna
+    return pit, Skladnik.kwota_z(wynik.skladka_zdrowotna), kwartalna
 
 
 def sprawdz_okres(okres: str) -> None:
@@ -508,7 +539,6 @@ def ile_odlozyc(
     sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if not prowadzi_ksiegi:
         sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
-    _sprawdz_okres_przed_zakonczeniem(cfg, conn, okres)
 
     wplaty_klientow, vat, pominiete = _wplaty_klientow(conn, okres)
     pit, zdrowotna, kwartalna = _pit_i_zdrowotna_miesiaca(
@@ -645,15 +675,19 @@ def _zaliczka_miesiaca(
         if blad.kod != "podatki.brak_profilu":
             raise
         raise _NieznanaMiesiaca(str(blad)) from blad
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
     try:
         wynik = uslugi_podatki.dane_zaliczki(
-            cfg, conn, okres, zaliczka_kwartalna_po_koncu=True
+            cfg, conn, okres if koniec_dzialalnosci is None else koniec_dzialalnosci.strftime("%Y-%m")
         ).wynik
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ:
             raise
         raise _NieznanaMiesiaca(str(blad)) from blad
-    return wynik.zaliczka_biezaca, wynik.skladka_zdrowotna
+    if koniec_dzialalnosci is None:
+        return wynik.zaliczka_biezaca, wynik.skladka_zdrowotna
+    # Miesiąc 3 kwartału po końcu (`_miesiace_zakresu`): zaliczka za kwartał, bez składki za ten miesiąc.
+    return uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(wynik), Decimal("0")
 
 
 class _NieznanaMiesiaca(Exception):
@@ -661,51 +695,57 @@ class _NieznanaMiesiaca(Exception):
     Treść idzie 1:1 do `Skladnik.powod` wiersza."""
 
 
-def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
-    """Miesiące roku `rok` włączone do należnych PIT/zdrowotnej: od
-    początku działalności (w roku rozpoczęcia) do `do_m` — miesiące
-    sprzed działalności nie istnieją dla silnika zaliczki. Rok wcześniejszy
-    niż rok rozpoczęcia daje pustą listę: należne zero jest wtedy faktem
-    (działalność nie istniała), nie brakiem wiedzy."""
+def _miesiace_zakresu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> list[str]:
+    """Miesiące roku `rok` włączone do należnych PIT/zdrowotnej: od początku działalności (w roku
+    rozpoczęcia) do `do_m`. Miesiące sprzed działalności nie istnieją dla silnika zaliczki. Rok wcześniejszy niż
+    rok rozpoczęcia daje pustą listę: należne zero jest wtedy faktem (działalność nie istniała), nie brakiem
+    wiedzy. Po końcu działalności zostaje tylko miesiąc 3 kwartału z zaliczką za kwartał: za pozostałe miesiące
+    po końcu silnik odmawia."""
     if cfg.data_rozpoczecia.year > rok:
         return []
     start = cfg.data_rozpoczecia.month if cfg.data_rozpoczecia.year == rok else 1
-    return [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
+    return [
+        okres
+        for okres in (f"{rok}-{m:02d}" for m in range(start, do_m + 1))
+        if zakonczenie_przed_okresem(cfg, okres) is None
+        or uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None
+    ]
 
 
-def _ostatni_miesiac_naleznych(cfg: Konfiguracja, rok: int, do_m: int) -> int:
-    """Ostatni miesiąc roku `rok` (1..`do_m`), za który VAT, PIT i składka są jeszcze należne;
-    0, gdy żaden. Miesiąc zakończenia `data_zakonczenia` jest jeszcze w działalności (tak jak
-    miesiąc rozpoczęcia), miesiące po nim nie są należne. Rok po roku zakończenia daje 0, tak
-    jak rok przed startem daje pustą listę: zero jest wtedy faktem, nie brakiem wiedzy."""
-    koniec = cfg.data_zakonczenia
-    if koniec is None or koniec.year > rok:
-        return do_m
-    if koniec.year < rok:
-        return 0
-    return min(do_m, koniec.month)
-
-
-def _sprawdz_okres_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> None:
-    """Odmowa rezerwy za miesiąc po `data_zakonczenia`: działalność tego miesiąca nie ma,
-    więc składka i zaliczka za niego nie są należne, a silnik nie ma ich liczyć. Wyjątek: 3. miesiąc
-    kwartału zakończenia przy kwartalnej zaliczce PIT, bo ta zaliczka jest za cały kwartał i płatna w tym miesiącu."""
-    koniec = cfg.data_zakonczenia
-    if (
-        koniec is not None
-        and okres > koniec.strftime("%Y-%m")
-        and okres != kwartal_zakonczenia_platny_po_koncu(cfg, conn)
-    ):
-        raise KonfiguracjaError(
-            f"Działalność zakończyła się {koniec.isoformat()}: za {okres} nie ma należnych PIT, "
-            "składki zdrowotnej ani VAT. Rezerwę pokazuje się za miesiąc zakończenia i wcześniej, "
-            "a przy kwartalnej zaliczce PIT także za 3. miesiąc kwartału zakończenia.",
-            kod="ile_odlozyc.po_zakonczeniu_dzialalnosci",
-        )
+def _ryczalt_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Skladnik | None:
+    """Zaliczki ryczałtu należne w roku `rok` do miesiąca `do_m`; `None`, gdy rok nie jest na ryczałcie. Przy
+    wpłatach kwartalnych liczą się zakończone kwartały, przy miesięcznych miesiące. Po końcu działalności zostaje
+    tylko kwartał zakończenia przy wpłatach kwartalnych."""
+    if cfg.data_rozpoczecia.year > rok:
+        return None
+    start = cfg.data_rozpoczecia.month if cfg.data_rozpoczecia.year == rok else 1
+    pierwszy = f"{rok}-{start:02d}"
+    profil = podatki_profil.na_dzien_albo_brak(
+        conn, podatki_profil.dzien_profilu_w_okresie(pierwszy, cfg.data_rozpoczecia)
+    )
+    if profil is None or profil.forma_opodatkowania != "ryczalt":
+        return None
+    koniec = None if cfg.data_zakonczenia is None else cfg.data_zakonczenia.strftime("%Y-%m")
+    suma = Decimal("0")
+    okres = pierwszy
+    try:
+        kwartalne = uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=pierwszy)
+        for m in range(start, do_m + 1):
+            okres = f"{rok}-{m:02d}"
+            if not kwartalne:
+                if zakonczenie_przed_okresem(cfg, okres) is None:
+                    suma += uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres).zaliczka
+            elif m % 3 == 0 and (koniec is None or f"{rok}-{m - 2:02d}" <= koniec):
+                suma += uslugi_ryczalt.zaliczka_kwartalna(
+                    cfg, conn, rok=rok, kwartal=m // 3, kurs_euro=None
+                ).zaliczka
+    except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+        return Skladnik.nieznana(f"{blad} (przy liczeniu miesiąca {okres})")
+    return Skladnik.kwota_z(suma)
 
 
 def _vat_miesiaca(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kwartalna: bool
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kwartalna: bool, po_koncu: bool
 ) -> tuple[Decimal | None, str]:
     """Należny VAT miesiąca `(kwota, "")` albo `(None, powód)`, gdy P_39 okresu jest nieznane. Metodę (`kwartalna`)
     rozstrzyga wołający `_vat_nalezny`, tak jak metodę Płatności. Podatnik kwartalny ma jedną należność za kwartał
@@ -713,34 +753,20 @@ def _vat_miesiaca(
     if kwartalna:
         if int(okres[5:7]) % 3:
             return Decimal("0"), ""
-        kwartal = jpk_dane.zbierz_kwartal(
+        dane = jpk_dane.zbierz_kwartal(
             conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         ).kwartal_dane
-        return jpk_dane.odczyt_lub_powod(
-            lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.p_51_do_zaplaty)
+    else:
+        dane = jpk_dane.zbierz(
+            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         )
+    # Po końcu działalności okres bez podatku należnego i bez korekt naliczonego w minus ma P_51 = 0 przy każdej
+    # nadwyżce z poprzedniej deklaracji, więc nie wymaga P_39.
+    if po_koncu and dane.p_38_podatek_nalezny <= 0 and dane.podatek_naliczony_okresu >= 0:
+        return Decimal("0"), ""
     return jpk_dane.odczyt_lub_powod(
-        lambda: jpk_dane.nalezny_vat_po_obnizeniu(
-            conn,
-            okres,
-            jpk_dane.zbierz(
-                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-            ).p_51_do_zaplaty,
-        )
+        lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane.p_51_do_zaplaty)
     )
-
-
-def _horyzont_vat(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> int:
-    """Najdalszy miesiąc roku `rok`, za który liczy się VAT. Bez końca działalności albo przy miesięcznym VAT
-    to granica z `_ostatni_miesiac_naleznych`. Przy kwartalnym VAT z miesiąca zakończenia to 3. miesiąc kwartału
-    zakończenia: deklaracja za cały kwartał jest płatna w tym miesiącu, a sprzedaż kwartału była w działalności."""
-    granica = _ostatni_miesiac_naleznych(cfg, rok, do_m)
-    koniec = cfg.data_zakonczenia
-    if koniec is None or koniec.year != rok:
-        return granica
-    if podatki_profil.jpk_kwartalny(conn, koniec.strftime("%Y-%m"), cfg.data_rozpoczecia) is not True:
-        return granica
-    return min(do_m, (koniec.month - 1) // 3 * 3 + 3)
 
 
 def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Skladnik:
@@ -750,43 +776,43 @@ def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: in
     suma z nieznanym składnikiem nie jest sumą. Okres bez obowiązku JPK_V7 nie wnosi nic, a bez profilu
     metoda (miesiąc albo kwartał) jest nieznana, więc jest odmowa zamiast miesięcznej liczby.
 
-    Miesiące po zakończeniu działalności nie czytają profilu: VAT kwartalny liczy się tylko za 3. miesiąc
-    kwartału zakończenia, a to zapewnia `_horyzont_vat`. Utrata zwolnienia (art. 113 ust. 5 ustawy o VAT) idzie
-    torem miesięcznym, jak w Płatnościach. Status nieustalony to odmowa, a nie zero."""
-    granica = _ostatni_miesiac_naleznych(cfg, rok, do_m)
+    Po zakończeniu działalności VAT liczy się dalej z rejestrów, jak w Płatnościach (faktura wystawiona po końcu,
+    deklaracja za kwartał zakończenia), a status i metodę bierze się z miesiąca zakończenia, bo profil bywa
+    zamknięty razem z firmą. Utrata zwolnienia (art. 113 ust. 5 ustawy o VAT) idzie torem miesięcznym, jak w
+    Płatnościach. Status nieustalony to odmowa, a nie zero."""
+    koniec = cfg.data_zakonczenia
     suma = Decimal("0")
-    for m in range(1, _horyzont_vat(cfg, conn, rok, do_m) + 1):
+    for m in range(1, do_m + 1):
         okres = f"{rok}-{m:02d}"
-        if m > granica:
-            if m % 3:
-                continue
-            kwota, powod = _vat_miesiaca(cfg, conn, okres, kwartalna=True)
+        ostatni = _ostatni_dzien(okres)
+        if ostatni < cfg.data_rozpoczecia:
+            continue
+        po_koncu = zakonczenie_przed_okresem(cfg, okres) is not None
+        okres_profilu = koniec.strftime("%Y-%m") if po_koncu and koniec is not None else okres
+        status = uslugi_zwolnienie_vat.status_vat_na_dzien(
+            cfg, conn, koniec if po_koncu and koniec is not None else ostatni
+        )
+        if status == "nieustalony":
+            raise PodatkiError(
+                f"Nie wiadomo, czy podatnik był czynny w {okres}: brak profilu obejmującego ten dzień. "
+                "Uzupełnij profil w kartotece („Profile podatkowe”).",
+                kod="ile_odlozyc.status_vat_nieustalony",
+            )
+        if status == "utrata":
+            kwartalna = False
         else:
-            ostatni = _ostatni_dzien(okres)
-            if ostatni < cfg.data_rozpoczecia:
+            if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres_profilu, cfg.data_rozpoczecia) is False:
                 continue
-            status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, ostatni)
-            if status == "nieustalony":
+            kwartalna_z_profilu = podatki_profil.jpk_kwartalny(conn, okres_profilu, cfg.data_rozpoczecia)
+            if kwartalna_z_profilu is None:
                 raise PodatkiError(
-                    f"Nie wiadomo, czy podatnik był czynny w {okres}: brak profilu obejmującego ten dzień. "
-                    "Uzupełnij profil w kartotece („Profile podatkowe”).",
-                    kod="ile_odlozyc.status_vat_nieustalony",
+                    f"Brak profilu podatkowego obejmującego okres {okres_profilu} — program nie może "
+                    "rozstrzygnąć, czy VAT jest miesięczny, czy kwartalny (art. 99 ust. 2 i 3 "
+                    "ustawy o VAT). Uzupełnij profil w kartotece („Profile podatkowe”).",
+                    kod="ile_odlozyc.metoda_vat_nieustalona",
                 )
-            if status == "utrata":
-                kwartalna = False
-            else:
-                if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
-                    continue
-                kwartalna_z_profilu = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
-                if kwartalna_z_profilu is None:
-                    raise PodatkiError(
-                        f"Brak profilu podatkowego obejmującego okres {okres} — program nie może "
-                        "rozstrzygnąć, czy VAT jest miesięczny, czy kwartalny (art. 99 ust. 2 i 3 "
-                        "ustawy o VAT). Uzupełnij profil w kartotece („Profile podatkowe”).",
-                        kod="ile_odlozyc.metoda_vat_nieustalona",
-                    )
-                kwartalna = kwartalna_z_profilu
-            kwota, powod = _vat_miesiaca(cfg, conn, okres, kwartalna=kwartalna)
+            kwartalna = kwartalna_z_profilu
+        kwota, powod = _vat_miesiaca(cfg, conn, okres, kwartalna=kwartalna, po_koncu=po_koncu)
         if kwota is None:
             return Skladnik.nieznana(powod)
         suma += kwota
@@ -876,8 +902,9 @@ def zestawienie_roczne(
 
     Należne są sumą za miesiące DO bieżącego miesiąca (rok bieżący) albo
     za cały rok (lata zamknięte); miesiące przyszłe nie są wliczane i
-    `uwagi` mówi do kiedy liczone. Po `data_zakonczenia` VAT, PIT i składka
-    nie są należne (CIT spółki liczy się jak dotąd). Wpłacone zawsze czytane z ewidencji
+    `uwagi` mówi do kiedy liczone. Po `data_zakonczenia` składka i zaliczki PIT nie są należne, poza zaliczką
+    za kwartał zakończenia przy wpłatach kwartalnych; VAT liczy się z rejestrów dalej, a CIT spółki jak dotąd.
+    Na ryczałcie wiersz PIT to zaliczki ryczałtu (PIT-28). Wpłacone zawsze czytane z ewidencji
     wpłat ZA miesiące roku (`podatki.wplaty`), niezależnie od daty
     przelewu. CIT spółki liczy się za jej rok obrotowy (okres, w którym leży
     ostatni miesiąc zestawienia), a uwagi podają jego daty. Formy prawne rozstrzyga
@@ -904,8 +931,6 @@ def zestawienie_roczne(
         )
     do_m = dzis.month if rok == dzis.year else 12
     do_miesiaca = f"{rok}-{do_m:02d}"
-    # VAT, PIT i składka liczą się tylko za miesiące działalności; po `data_zakonczenia` nic nie należy.
-    do_m_naleznych = _ostatni_miesiac_naleznych(cfg, rok, do_m)
 
     # Brak stawki limitu albo przekroczenie bez pewnego wyniku: należny VAT
     # nie jest znany, więc wiersz jest „nieznany” z powodem, a nie zerem.
@@ -926,10 +951,9 @@ def zestawienie_roczne(
     # składnikiem nie jest sumą.
     def _suma_pit_i_zdrowotnej(
         wybierz: Callable[[tuple[Decimal, Decimal]], Decimal],
-        miesiace: list[str],
     ) -> Skladnik:
         suma = Decimal("0")
-        for okres in miesiace:
+        for okres in _miesiace_zakresu(cfg, conn, rok, do_m):
             try:
                 suma += wybierz(_zaliczka_miesiaca(cfg, conn, okres))
             except _NieznanaMiesiaca as blad:
@@ -938,9 +962,7 @@ def zestawienie_roczne(
                 )
         return Skladnik.kwota_z(suma)
 
-    # PIT kwartalny płatny w 3. miesiącu kwartału zakończenia idzie za miesiąc po końcu działalności;
-    # składka zdrowotna i zaliczki miesięczne tylko do miesiąca zakończenia.
-    platny_po_koncu = kwartal_zakonczenia_platny_po_koncu(cfg, conn)
+    rodzaj_pit = wplaty.RODZAJ_ZALICZKA_PIT
     if sp_cywilna:
         pit_nalezne = Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW)
         zdrowotna_nalezne = Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW)
@@ -952,19 +974,14 @@ def zestawienie_roczne(
         pit_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
         zdrowotna_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
     else:
-        pit_nalezne = _suma_pit_i_zdrowotnej(
-            lambda p: p[0],
-            [
-                okres
-                for okres in _miesiace_zakresu(cfg, rok, do_m)
-                if int(okres[5:7]) <= do_m_naleznych or okres == platny_po_koncu
-            ],
-        )
-        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(
-            lambda p: p[1], _miesiace_zakresu(cfg, rok, do_m_naleznych)
-        )
+        ryczalt = _ryczalt_nalezny(cfg, conn, rok, do_m)
+        if ryczalt is None:
+            pit_nalezne = _suma_pit_i_zdrowotnej(lambda p: p[0])
+        else:
+            pit_nalezne, rodzaj_pit = ryczalt, wplaty.RODZAJ_ZALICZKA_RYCZALTU
+        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(lambda p: p[1])
     pit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=f"{rok}-12"
+        conn, rodzaj=rodzaj_pit, rok=rok, do_miesiaca=f"{rok}-12"
     )
     zdrowotna_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn,
@@ -1014,30 +1031,13 @@ def zestawienie_roczne(
         "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
         "(`podatki wplata`), bez odczytu mikrorachunku.",
     ]
-    if do_m_naleznych < do_m:
-        koniec = cfg.data_zakonczenia
-        assert koniec is not None
-        if do_m_naleznych == 0:
-            uwagi.append(
-                f"Działalność zakończyła się {koniec:%d.%m.%Y}: za rok {rok} VAT, PIT i składka "
-                "zdrowotna nie są należne."
-            )
-        else:
-            uwagi.append(
-                f"Działalność zakończyła się {koniec:%d.%m.%Y}: VAT, PIT i składka zdrowotna liczone "
-                f"do miesiąca zakończenia {rok}-{do_m_naleznych:02d}; miesiące po nim nie są należne."
-            )
-            horyzont_vat = _horyzont_vat(cfg, conn, rok, do_m)
-            if horyzont_vat > do_m_naleznych:
-                uwagi.append(
-                    f"Wyjątek dla kwartalnego VAT: za 3. miesiąc kwartału zakończenia, czyli {rok}-{horyzont_vat:02d}, "
-                    "liczy się VAT za cały kwartał. Składka zdrowotna za ten miesiąc nie jest należna."
-                )
-            if platny_po_koncu is not None and int(platny_po_koncu[5:7]) <= do_m and platny_po_koncu[:4] == str(rok):
-                uwagi.append(
-                    f"Wyjątek dla kwartalnej zaliczki PIT: zaliczka za kwartał zakończenia jest należna w {platny_po_koncu}. "
-                    "Składka zdrowotna za ten miesiąc nie jest należna."
-                )
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and do_miesiaca > koniec.strftime("%Y-%m"):
+        uwagi.append(
+            f"Działalność zakończyła się {koniec:%d.%m.%Y}: składka zdrowotna i zaliczki PIT kończą się na miesiącu "
+            "zakończenia. Przy wpłatach kwartalnych zaliczka PIT albo ryczałtu za kwartał zakończenia jest należna "
+            "w jego 3. miesiącu, a VAT liczy się z rejestrów także po zakończeniu."
+        )
     if prowadzi_ksiegi:
         # Ten sam okres, z którego `_cit_wiersz` bierze należne i zaliczki: rok
         # obrotowy spółki, nie kalendarzowy. Bez tej uwagi wiersz CIT czytałby się

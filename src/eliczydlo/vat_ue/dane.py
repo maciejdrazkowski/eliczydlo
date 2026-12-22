@@ -26,7 +26,8 @@ Odmowy (wyjątek, nie cicha pozycja):
 
 WDT bez dowodu wywozu za okres (poza pośrednikiem w trójstronnej) nie wchodzi do
 pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, a `generuj`
-odmawia, dopóki takie wiersze są. Korekta do takiej faktury idzie tym samym tropem.
+wymienia ją w ostrzeżeniu; odmawia tylko wtedy, gdy poza takimi dostawami nie ma żadnej
+pozycji. Korekta do takiej faktury idzie tym samym tropem.
 
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
@@ -71,7 +72,7 @@ class StanInformacji:
     pozycje: dict[Klucz, int]
     ostrzezenia: tuple[str, ...] = field(default=())
     #: Dostawy WDT z numerem VAT UE nabywcy, które wypadły z okresu (brak dowodu wywozu), i ich korekty.
-    #: Nie są pozycjami: `generuj` odmawia, dopóki takie wiersze są, a `informacja_wymagana` je liczy.
+    #: Nie są pozycjami: `generuj` podaje je w ostrzeżeniach, a `informacja_wymagana` je liczy.
     wykluczone: tuple[str, ...] = field(default=())
 
 

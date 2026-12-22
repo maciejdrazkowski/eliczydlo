@@ -1833,8 +1833,9 @@ class Zaliczka:
 
     @property
     def naleznosc_za_miesiac(self) -> Decimal:
-        """Zaliczka należna za sam `miesiac`, bez odjęcia wpłat: podatek narastająco za ten miesiąc minus
-        podatek narastająco do miesiąca poprzedniego, nie mniej niż zero. `do_zaplaty` odejmuje wpłaty, więc
+        """Zaliczka należna za okres tej zaliczki, bez odjęcia wpłat: podatek narastająco do `miesiac` minus
+        podatek narastająco do poprzedniej zaliczki okresu, nie mniej niż zero. Przy zaliczkach miesięcznych to
+        jeden miesiąc, przy kwartalnych cały kwartał (zaliczka za trzy miesiące). `do_zaplaty` odejmuje wpłaty, więc
         po zapłaceniu zaliczki wynosi zero; szacunek miesiąca otwartego potrzebuje kwoty należnej, nie reszty."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")

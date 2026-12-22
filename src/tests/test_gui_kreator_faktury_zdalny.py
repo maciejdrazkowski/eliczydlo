@@ -8,6 +8,7 @@ Serwerem jest udawane łącze testów (`tests/udawane_lacze_zdalne.py`), KSeF to
 
 from __future__ import annotations
 
+import functools
 import json
 import sqlite3
 
@@ -20,10 +21,16 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QDialog
 
 from eliczydlo.gui import kreator_faktury as kreator_modul
-from eliczydlo.bledy import FakturaOdrzuconaError, PodatkiError
+from eliczydlo.bledy import FakturaOdrzuconaError, NieprawidloweDaneError, PodatkiError, WynikNierozstrzygniety
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
-from eliczydlo.klienci.wykonawca_zdalny import OPERACJA_ZAKONCZENIA
+from eliczydlo.klienci import polecenia as klienci_polecenia
+from eliczydlo.klienci.wykonawca_zdalny import (
+    KOD_COMMAND_ID_ZREALIZOWANY,
+    KOD_KOPIA_NIEAKTUALNA,
+    OPERACJA_ZAKONCZENIA,
+)
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from tests.test_gui_faktury_sprzedaz import (  # noqa: F401 — fikstury
     _NABYWCA_NIP,
     _SESSREF,
@@ -415,3 +422,178 @@ def test_faktura_w_ksef_z_niedokonczonym_ksiegowaniem_nie_pokazuje_sukcesu(qtbot
     assert dialog.komunikaty_testu == [], "bez ostrzeżenia o zapisie nie ma sukcesu"
     assert len(ostrzezenia) == 1
     assert "NIE WYSTAWIAJ" in ostrzezenia[0] and "Dokończ księgowanie" in ostrzezenia[0]
+
+
+def _szpieg_command_id(watek, monkeypatch) -> list:
+    """Zapisuje `command_id` każdego zapisu faktury, jaki kreator przekazuje do łącza."""
+    widziane: list = []
+    oryginal = watek.lacze.wykonaj
+
+    def szpieg(*args, **kwargs):
+        if args[1] == "wystaw_fakture_z_formularza":
+            widziane.append(kwargs.get("command_id"))
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(watek.lacze, "wykonaj", szpieg)
+    return widziane
+
+
+def test_ponowienie_po_brak_idzie_z_tym_samym_command_id(qtbot, kreator, pomost_zadan, monkeypatch):
+    """Serwer odpowiedział `brak` (faktury nie ma w dzienniku), więc ponowienie idzie z tym samym
+    `command_id`: gdyby pierwsza próba jednak dotarła, serwer odmówi drugiego wykonania zamiast zdublować fakturę."""
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    command_id = dialog._nierozstrzygniete.command_id
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+    assert dialog._ponow_command_id == command_id
+
+    widziane = _szpieg_command_id(watek, monkeypatch)
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+    # Ręcznie: jeden zapis po odpowiedzi `brak`, z id tej samej próby.
+    assert widziane == [command_id]
+
+
+def test_nieudane_ponowienie_po_brak_zachowuje_command_id(qtbot, kreator, pomost_zadan, zapadka_okien_bledu, monkeypatch):
+    """Odmowa przed rezerwacją id (kopia nieaktualna, sprawdzana przed wpisem w dzienniku) nic nie zapisuje,
+    więc ponowienie nadal idzie z tym samym `command_id`, a nie z nowym UUID. Odmowa po rezerwacji zeruje id;
+    pilnuje tego testu z odmową adaptera niżej."""
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    command_id = dialog._nierozstrzygniete.command_id
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    def odrzuc_raz_przed_zapisem():
+        watek.lacze.przed_zapisem = None
+        raise OdmowaSerweraError(KOD_KOPIA_NIEAKTUALNA, "Test: kopia nieaktualna przed rezerwacją id.")
+
+    watek.lacze.przed_zapisem = odrzuc_raz_przed_zapisem
+    widziane = _szpieg_command_id(watek, monkeypatch)
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    qtbot.waitUntil(lambda: dialog._przycisk_wystaw.isEnabled(), timeout=5000)
+    assert dialog._ponow_command_id == command_id
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+    # Ręcznie: pierwsza próba po `brak` odpadła przed zapisem, druga dostaje to samo id.
+    assert widziane == [command_id, command_id]
+
+
+def test_prawdziwa_odmowa_adaptera_po_brak_zeruje_id_i_poprawiona_proba_wystawia_fakture(
+    qtbot, kreator, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    """Po `brak` pierwsze ponowienie dociera do adaptera, który odmawia już po rezerwacji `command_id` w dzienniku
+    (nie przez `przed_zapisem`). Ten wpis blokowałby każde następne wysłanie odmową „już wykonane”, więc id się
+    zeruje i poprawiona próba idzie jako nowe zlecenie: faktura powstaje raz."""
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    command_id = dialog._nierozstrzygniete.command_id
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    prawdziwy = klienci_polecenia.wystaw_fakture_z_formularza
+
+    @functools.wraps(prawdziwy)
+    def odrzuc_po_rezerwacji(*args, **kwargs):
+        raise NieprawidloweDaneError("Test: adapter odrzuca po rezerwacji polecenia.")
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_fakture_z_formularza", odrzuc_po_rezerwacji)
+    widziane = _szpieg_command_id(watek, monkeypatch)
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    qtbot.waitUntil(lambda: dialog._przycisk_wystaw.isEnabled(), timeout=5000)
+    assert dialog._ponow_command_id is None
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_fakture_z_formularza", prawdziwy)
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+    # Ręcznie: pierwsze ponowienie (z id tej próby) odrzucone po rezerwacji, drugie to nowe zlecenie bez id.
+    assert widziane == [command_id, None]
+
+
+def test_command_id_zrealizowany_po_ponowieniu_idzie_do_stanu_nierozstrzygnietego(
+    qtbot, kreator, pomost_zadan, zapadka_okien_bledu
+):
+    """Po `brak` pierwsza próba jednak dotarła późno i ma wpis w dzienniku. Ponowienie z tym id dostaje odmowę
+    „już wykonane”. Okno nie wysyła drugi raz: przechodzi do stanu nierozstrzygniętego z tym id i pytania o stan."""
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    command_id = dialog._nierozstrzygniete.command_id
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    def pozny_wpis_pierwszej_proby():
+        watek.lacze.przed_zapisem = None
+        raise OdmowaSerweraError(
+            KOD_COMMAND_ID_ZREALIZOWANY,
+            "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
+        )
+
+    watek.lacze.przed_zapisem = pozny_wpis_pierwszej_proby
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    assert dialog._nierozstrzygniete is not None
+    assert dialog._nierozstrzygniete.command_id == command_id
+    assert dialog._ponow_command_id == command_id
+    assert dialog.wystawione_testu == []
+
+
+def test_odmowa_9a_zeruje_command_id_takze_gdy_wlasciciel_nie_potwierdzi(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odmowa 9a przychodzi po rezerwacji id, więc zostawienie go zablokowałoby następną próbę odmową „już wykonane”.
+    Id zeruje się niezależnie od decyzji właściciela w modalu: gdy nie potwierdzi, nic nie idzie do serwera."""
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ponow_command_id = "3c9b1a52-7f4e-4d8e-9a1b-2f6e5d4c3b2a"
+    monkeypatch.setattr(kreator_modul.Modal9aDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
+    wyslane: list[dict[str, object]] = []
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+
+    dialog._blad(kreator_modul._POL_WYSTAW, PodatkiError("art. 9a", kod="podatki.ryzyko_utraty_liniowego"))
+
+    assert dialog._ponow_command_id is None
+    assert wyslane == []
+
+
+def test_odrzucenie_ksef_po_sprawdzeniu_stanu_zeruje_command_id(qtbot, kreator, monkeypatch):
+    """Stan wykonanego polecenia z wpisem odrzucenia przez KSeF: poprawiona faktura to nowe zlecenie, więc id z tej
+    próby nie może zostać, bo każde kolejne wysłanie dostałoby „już wykonane”."""
+    dialog, watek = kreator
+    command_id = "3c9b1a52-7f4e-4d8e-9a1b-2f6e5d4c3b2a"
+    dialog._ponow_command_id = command_id
+    dialog._nierozstrzygniete = WynikNierozstrzygniety(
+        "test", command_id=command_id, podmiot="test", nazwa="wystaw_fakture_z_formularza"
+    )
+    monkeypatch.setattr(watek, "odswiez_kopie", lambda: None)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._stan_polecenia_gotowy(
+        kreator_modul._POL_STAN_POLECENIA,
+        {"stan": "zakonczone", "wpisy": [{"id": 999997, "operacja": kreator_modul._OPERACJA_ODRZUCENIA}]},
+    )
+
+    assert dialog._ponow_command_id is None

@@ -28,11 +28,9 @@ widok widzi JPK wysłane przez program (`jpk_v7m_wysylka`), a
 `zlozenia.model.czy_zlozono` czyta samą tabelę. Status `odrzucone` nie
 jest złożeniem — dokument wrócił i obowiązek trwa.
 
-Miesiąc po końcu działalności (`[dzialalnosc] data_zakonczenia`) nie ma DRA właściciela, składki zdrowotnej, zaliczki
-ani składek społecznych właściciela, więc nie daje pozycji ani „nie sprawdzono”. Wyjątki są dwa: kwartalna
-zaliczka PIT za 3. miesiąc kwartału zakończenia, płatna w swoim terminie, i DRA płatnika, który ma jeszcze osoby
-w kartotece. Zaległa zaliczka z wcześniejszych miesięcy
-zostaje w liście, a zeznanie roczne za rok zakończenia nie zmienia się.
+Miesiąc po końcu działalności (`[dzialalnosc] data_zakonczenia`) nie ma składki zdrowotnej, składek społecznych
+właściciela ani zaliczki, poza kwartalną zaliczką PIT za 3. miesiąc kwartału zakończenia. DRA zostaje tylko za
+osobę z trwającą umową albo z tytułu wspólnika. Zaległa zaliczka z wcześniejszych miesięcy zostaje w liście.
 
 Wpłata liczy się kwotą: zaległość jest wtedy, gdy suma wpłat ZA okres
 (`podatki.wplaty.sumy_po_okresach`) jest mniejsza od kwoty należnej.
@@ -117,13 +115,12 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
-from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres
+from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres_dzialalnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -843,19 +840,23 @@ def zaleglosci(
             )
             if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres, od_dzialalnosci=start)
         }
-        # Po miesiącu zakończenia nie ma w tym torze DRA, składki zdrowotnej ani zaliczki za miesiąc. Jedyny wyjątek to
-        # kwartalna zaliczka PIT za 3. miesiąc kwartału zakończenia: jej termin przypada już po końcu działalności.
-        # Miesiąc po końcu nie zeruje roku, więc zaległe zaliczki z wcześniejszych miesięcy zostają w liście.
-        platny_po_koncu = uslugi_okres.kwartal_zakonczenia_platny_po_koncu(cfg, conn)
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
-            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
-                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
+            zawieszony = podatki_profil.zawieszony_caly_okres(
+                conn, *place_kartoteka.granice_miesiaca(okres)
+            )
+            if zawieszony and not place_kartoteka.czy_platnik_skladek(conn, okres):
+                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik bez zgłoszonych osób nie składa DRA.
                 continue
-            po_koncu = podatki_skladki_spoleczne.po_zakonczeniu(okres, cfg.data_zakonczenia)
-            # Osoba z umową po końcu działalności dalej jest zgłoszona, więc płatnik składa za nią DRA.
-            dra_nalezna = not po_koncu or place_kartoteka.czy_platnik_skladek(conn, okres)
+            koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
+            # Po końcu działalności DRA składa się za osobę z trwającą umową albo z tytułu wspólnika, który nie zależy
+            # od działalności jednoosobowej (art. 8 ust. 6 pkt 4 u.s.u.s.).
+            dra_nalezna = (
+                koniec_dzialalnosci is None
+                or place_kartoteka.czy_platnik_skladek(conn, okres)
+                or uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
+            )
             if dra_nalezna and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
@@ -867,11 +868,26 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
-            if po_koncu and okres != platny_po_koncu:
+            if zawieszony:
+                # Płatnik z osobą zgłoszoną (np. na urlopie) składa DRA za ten miesiąc, ale składek za siebie
+                # w zawieszeniu nie płaci, więc zdrowotna i zaliczka PIT za ten miesiąc nie wchodzą do zaległości.
+                continue
+            kwartal_pit = (
+                uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres)
+                if koniec_dzialalnosci is not None
+                else None
+            )
+            if koniec_dzialalnosci is not None and kwartal_pit is None:
+                # Po końcu działalności nie ma zaliczki ani składki do policzenia, oprócz miesiąca 3 kwartału przy
+                # wpłatach kwartalnych (art. 44 ust. 3g-3h). Odmowa z wyliczenia za miesiąc po końcu zerowałaby stan
+                # roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
                 continue
             try:
+                # Za miesiąc 3 kwartału po końcu silnik odmawia, więc zaliczka jest narastająco do miesiąca zakończenia.
                 wynik = uslugi_podatki.dane_zaliczki(
-                    cfg, conn, okres, zaliczka_kwartalna_po_koncu=po_koncu
+                    cfg,
+                    conn,
+                    okres if koniec_dzialalnosci is None else koniec_dzialalnosci.strftime("%Y-%m"),
                 ).wynik
             except Exception as blad:  # noqa: BLE001 — szeroko celowo, patrz niżej
                 # Bez wyliczenia nie wiadomo, jaki jest stan roku: zaległość z
@@ -887,7 +903,7 @@ def zaleglosci(
                     if int(okres[:4]) in lata_bez_stawek:
                         continue
                     lata_bez_stawek.add(int(okres[:4]))
-                obowiazek = "zaliczka PIT" if po_koncu else "składka zdrowotna i zaliczka PIT"
+                obowiazek = "składka zdrowotna i zaliczka PIT"
                 nie_sprawdzono.append(
                     Nieustalone(
                         okres,
@@ -896,23 +912,23 @@ def zaleglosci(
                     )
                 )
                 continue
-            # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy.
-            brakuje_skladki = wynik.skladka_zdrowotna - _wplacono(
-                conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
-            )
-            # Za miesiąc po zakończeniu składki zdrowotnej nie ma, także gdy zaliczka tego miesiąca jest należna.
-            if not po_koncu and wynik.skladka_zdrowotna > 0 and brakuje_skladki > 0:
-                pozycje.append(
-                    _pozycja(
-                        OBOWIAZEK_SKLADKA_ZDROWOTNA,
-                        "wpłata",
-                        okres,
-                        termin,
-                        dzisiaj,
-                        _naprawa_wplaty(wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres),
-                        brakuje=brakuje_skladki,
-                    )
+            if koniec_dzialalnosci is None:
+                # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy. Za miesiąc po końcu składki nie ma.
+                brakuje_skladki = wynik.skladka_zdrowotna - _wplacono(
+                    conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
                 )
+                if wynik.skladka_zdrowotna > 0 and brakuje_skladki > 0:
+                    pozycje.append(
+                        _pozycja(
+                            OBOWIAZEK_SKLADKA_ZDROWOTNA,
+                            "wpłata",
+                            okres,
+                            termin,
+                            dzisiaj,
+                            _naprawa_wplaty(wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres),
+                            brakuje=brakuje_skladki,
+                        )
+                    )
             # Zaliczka PIT, w tym za grudzień: art. 44 ust. 6 zd. 3 ustawy o
             # PIT (t.j. Dz.U. 2026 poz. 592) — wpłata do 20 stycznia
             # następnego roku, także dla liniowca (ust. 1 pkt 1 + ust. 3f).
@@ -1074,11 +1090,6 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        # Po zakończeniu działalności zostaje tylko DRA płatnika z osobami w kartotece.
-        if podatki_skladki_spoleczne.po_zakonczeniu(
-            okres, cfg.data_zakonczenia
-        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
-            continue
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
         if podatki_profil.zawieszony_caly_okres(
             conn, *place_kartoteka.granice_miesiaca(okres)
@@ -1117,7 +1128,8 @@ def zaleglosci(
     # Składki społeczne właściciela JDG poza DRA: stoją na rachunku składkowym, bez listy płac. Ta sama reguła
     # i kwota co w płatnościach miesiąca (`uslugi.rozliczenie._zobowiazanie_skladek_spolecznych_jdg`).
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if podatki_skladki_spoleczne.po_zakonczeniu(okres, cfg.data_zakonczenia):
+        if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres) is not None:
+            # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
             continue
         if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
             # Zawieszenie w całości: właściciel nie płaci składek społecznych za ten miesiąc.

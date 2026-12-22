@@ -335,7 +335,7 @@ def _odmowa_niepelnego_miesiaca(
     if dni_podlegania < dni_miesiaca:
         raise OdmowaMiesiacaRecznego(
             f"Składki Małego ZUS Plus za {miesiac} liczą się za {dni_podlegania} z {dni_miesiaca} dni: "
-            "okres zaczyna się w trakcie miesiąca albo w nim jest zawieszenie. "
+            "okres zaczyna się w trakcie miesiąca, kończy razem z działalnością albo w nim jest zawieszenie. "
             "Podstawę MZP program wyznacza "
             "z dochodu za rok poprzedni (art. 18c ust. 3–4 u.s.u.s.) i nie ma "
             "reguły, jak ją zmniejszyć za część miesiąca. Składkę za ten "
@@ -362,8 +362,8 @@ def _podstawa_za_miesiac_startu(
     miesiac: str,
     kod_tytulu: str,
 ) -> Decimal:
-    """Podstawa za miesiąc, w którym okres zaczyna się w trakcie (art. 18 ust. 9 u.s.u.s.):
-    najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
+    """Podstawa za miesiąc, w którym okres zaczyna się w trakcie albo kończy razem z działalnością
+    (art. 18 ust. 9 i 10 u.s.u.s.): najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
     zaokrąglona do grosza. Okres od pierwszego dnia miesiąca, także kontynuacja z
     poprzedniego okresu, ma podstawę zadeklarowaną bez zmian.
 
@@ -374,9 +374,9 @@ def _podstawa_za_miesiac_startu(
     if zadeklarowana != najnizsza:
         raise OdmowaMiesiacaRecznego(
             f"W miesiącu {miesiac} składki liczą się za {dni_podlegania} z {dni_miesiaca} dni "
-            f"(start okresu albo zawieszenie w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
+            f"(start okresu, zawieszenie albo koniec działalności w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
             f"wyższą niż najniższa "
-            f"{najnizsza} zł. Program nie ma reguły dla pierwszego miesiąca z taką podstawą "
+            f"{najnizsza} zł. Program nie ma reguły dla niepełnego miesiąca z taką podstawą "
             "(art. 18 ust. 8a i 9 u.s.u.s.), więc składkę za ten miesiąc rozlicz w e-Płatniku "
             "albo w PUE ZUS. Kwotę składek za ten miesiąc można wpisać ręcznie (CLI `podatki skladka-reczna`, "
             "okno, strona): odblokuje ona zaliczkę PIT i kartę składki zdrowotnej.",
@@ -1442,7 +1442,19 @@ def _skladki_miesiaca_bez_limitu(
     if podatki_profil.zawieszony_caly_okres(conn, poczatek, koniec):
         return _zlote_bez_skladki("")
     wlasciciel = _id_wlasciciela(conn)
-    okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec)
+    # Okres zamknięty w dniu zakończenia działalności obejmuje cały czas tytułu: dni po nim nie są dziurą w
+    # kartotece, tylko częścią miesiąca bez ubezpieczenia (art. 18 ust. 9 i 10 u.s.u.s.).
+    koniec_tytulu = koniec
+    if (
+        data_zakonczenia is not None
+        and poczatek <= data_zakonczenia < koniec
+        and any(
+            o.obowiazuje_do == data_zakonczenia
+            for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel)
+        )
+    ):
+        koniec_tytulu = data_zakonczenia
+    okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec_tytulu)
 
     tryby = {o.kod_tytulu[:4] for o in okresy}
     if len(tryby) > 1:
@@ -1462,7 +1474,7 @@ def _skladki_miesiaca_bez_limitu(
     wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
     if wakacje:
         _wymagaj_jednych_wakacji_w_roku(conn, wlasciciel, miesiac)
-    dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec)
+    dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec_tytulu)
     dni_miesiaca = (koniec - poczatek).days + 1
     if wakacje and tryb not in (*KOD_STANDARADOWE, *KOD_MALY_ZUS_PLUS, *KOD_PREFERENCYJNE):
         raise PodatkiError(

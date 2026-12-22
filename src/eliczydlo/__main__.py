@@ -290,7 +290,7 @@ def _pesel_z_wejscia() -> str:
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
-        "podstawa-etatu", "postepowanie", "decyzja", "zwiazek-zakupu",
+        "podstawa-etatu", "podstawa-etatu-zamknij", "postepowanie", "decyzja", "zwiazek-zakupu",
     }
 )
 
@@ -3746,6 +3746,7 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 od_tekst=args.od,
                 do_tekst=args.do,
                 podstawa=args.podstawa,
+                urlopy_tekst=args.urlopy,
             )
             print(
                 f"Zapisano zawieszenie nr {id_nowy} od {args.od} do "
@@ -3756,6 +3757,15 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id
             )
             print(f"Usunięto zawieszenie nr {args.id}.")
+        elif args.zawieszenie_polecenie == "wznow":
+            uslugi_zawieszenie.wznow(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie wznow nr {args.id}"),
+                args.id,
+                data_wznowienia_tekst=args.data_wznowienia,
+            )
+            print(f"Wznowiono działalność w zawieszeniu nr {args.id} od {args.data_wznowienia}.")
         elif args.zawieszenie_polecenie == "ustaw-kasowe":
             uslugi_zawieszenie.ustaw_przychody_kasowe(
                 cfg,
@@ -9985,6 +9995,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) 
     cfg, conn = _otworz_baze(args)
     try:
         komunikat = uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
             dowod=args.dowod,
@@ -10007,6 +10018,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny"),
             rodzaj=args.rodzaj,
@@ -12509,6 +12521,48 @@ def _polecenie_podatki_okres_zamknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_osoba_dezaktywuj(args: argparse.Namespace) -> int:
+    """`podatki osoba-dezaktywuj` — osoba przestaje liczyć się w wyliczeniach. Okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki osoba-dezaktywuj nr {args.ubezpieczony}"),
+            ubezpieczony_id=args.ubezpieczony,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
+def _polecenie_podatki_osoba_przywroc(args: argparse.Namespace) -> int:
+    """`podatki osoba-przywroc` — wraca osoba dezaktywowana (np. przez pomyłkę przy dodawaniu profilu). Okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.przywroc_osobe_ubezpieczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki osoba-przywroc nr {args.ubezpieczony}"),
+            ubezpieczony_id=args.ubezpieczony,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
     """`podatki okres-podstawa` — poprawa zadeklarowanej podstawy okresu. Bez `--kwota` to brak
     deklaracji, a tryb składek wtedy odmawia."""
@@ -12834,6 +12888,31 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
+
+
+def _polecenie_podatki_podstawa_etatu_zamknij(args: argparse.Namespace) -> int:
+    """`podatki podstawa-etatu-zamknij --ubezpieczony ID --do RRRR-MM`: zamyka otwarte okno podstawy z etatu
+    ostatnim miesiącem włącznie. Okno i strona wołają ten sam adapter."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.zamknij_podstawe_etatu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki podstawa-etatu-zamknij nr {args.ubezpieczony} do {args.do}"),
+            ubezpieczony_id=args.ubezpieczony,
+            miesiac_do=args.do,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
 
 
 def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
@@ -15474,6 +15553,8 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
         f"{podatek}, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
     )
+    if wynik.okres_opis:
+        print(wynik.okres_opis)
     for ostrzezenie in wynik.ostrzezenia:
         print(f"UWAGA: {ostrzezenie}")
     return 0
@@ -19675,9 +19756,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
     )
+    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22, WARUNEK_ART_22
+
+    zawieszenie_dodaj.add_argument(
+        "--urlopy",
+        default="",
+        metavar="UMOWA=RODZAJ[,...]",
+        help=(
+            WARUNEK_ART_22 + " Podaj każdego pracownika w okresie, np. 3=wychowawczy; rodzaje: "
+            + ", ".join(URLOPY_ART_22)
+        ),
+    )
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
     zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")
     zawieszenie_usun.add_argument("--id", required=True, type=int)
+    zawieszenie_wznow = zawieszenie_sub.add_parser(
+        "wznow", help="wznów działalność w zawieszeniu; okres kończy się dzień przed wznowieniem"
+    )
+    zawieszenie_wznow.add_argument("--id", required=True, type=int)
+    zawieszenie_wznow.add_argument(
+        "--data-wznowienia", required=True, metavar="RRRR-MM-DD", help="pierwszy dzień wykonywania działalności"
+    )
     zawieszenie_kasowe = zawieszenie_sub.add_parser(
         "ustaw-kasowe",
         help="odpowiedz, czy przychody i koszty okresu są z metody kasowej (art. 14c PIT)",
@@ -23106,6 +23205,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam-korekte-dra", action="store_true",
         help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
     )
+    osoba_dezaktywuj_parser = podatki_sub.add_parser(
+        "osoba-dezaktywuj",
+        help="dezaktywuj osobę ubezpieczoną (np. błędnie dodany profil): odmawia, gdy kartoteka trwa albo ma rozliczone miesiące",
+    )
+    osoba_dezaktywuj_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    osoba_przywroc_parser = podatki_sub.add_parser(
+        "osoba-przywroc",
+        help="przywróć dezaktywowaną osobę ubezpieczoną: odmawia, gdy osoba jest aktywna albo drugi właściciel byłby aktywny",
+    )
+    osoba_przywroc_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
     okres_podstawa_parser = podatki_sub.add_parser(
         "okres-podstawa", help="popraw zadeklarowaną podstawę okresu (nie Małego ZUS Plus, tam jest mzp-zapisz)"
     )
@@ -23254,6 +23363,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kwota", default=None, metavar="KWOTA",
         help="emerytalna i rentowa podstawa z etatu za miesiąc, np. 4950,00; nie niższa "
         "niż minimalne wynagrodzenie miesiąca (art. 9 ust. 1a u.s.u.s.)",
+    )
+
+    podstawa_etatu_zamknij_parser = podatki_sub.add_parser(
+        "podstawa-etatu-zamknij",
+        help="zamknij otwarte okno podstawy z etatu ostatnim miesiącem włącznie (program nie zgaduje końca)",
+    )
+    podstawa_etatu_zamknij_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    podstawa_etatu_zamknij_parser.add_argument(
+        "--do", required=True, metavar="RRRR-MM", help="ostatni miesiąc okna, włącznie"
+    )
+    podstawa_etatu_zamknij_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące po końcu okna, które zamknięcie przelicza; bez flagi taka zmiana odmawia",
     )
 
     wydruk_skladki_parser = podatki_sub.add_parser(
@@ -23511,11 +23633,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+        help="zlecenie, dzieło i powołanie: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
     )
     place_umowa_dodaj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",
-        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+        help="zlecenie, dzieło i powołanie: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -23614,12 +23736,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
+        help="zlecenie, dzieło i powołanie: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
         "bez tej flagi zostaje zapisana kwota",
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",
-        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+        help="zlecenie, dzieło i powołanie: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -24268,7 +24390,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_dywidenda.add_argument("--rodzaj", required=True, choices=["dywidenda", "zaliczka"])
     place_dywidenda.add_argument("--wspolnik", required=True, metavar="NAZWA")
-    place_dywidenda.add_argument("--rok-obrotowy", type=int, required=True, metavar="RRRR")
+    place_dywidenda.add_argument(
+        "--rok-obrotowy", type=int, required=True, metavar="RRRR",
+        help="rok, w którym kończy się rok obrotowy, np. 2026 dla roku od 1.07.2025 do 30.06.2026",
+    )
     place_dywidenda.add_argument(
         "--uchwala", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień uchwały wspólników albo zarządu (zaliczka)",
@@ -25241,6 +25366,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "usun":
                 return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "wznow":
+                return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "lista":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "ustaw-kasowe":
@@ -25742,6 +25869,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_okres_ubezpieczenia(args)
         if args.podatki_polecenie == "okres-zamknij":
             return _polecenie_podatki_okres_zamknij(args)
+        if args.podatki_polecenie == "osoba-dezaktywuj":
+            return _polecenie_podatki_osoba_dezaktywuj(args)
+        if args.podatki_polecenie == "osoba-przywroc":
+            return _polecenie_podatki_osoba_przywroc(args)
         if args.podatki_polecenie == "okres-podstawa":
             return _polecenie_podatki_okres_podstawa(args)
         if args.podatki_polecenie == "ulga-usun":
@@ -25766,6 +25897,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_skladka_reczna(args)
         if args.podatki_polecenie == "podstawa-etatu":
             return _polecenie_podatki_podstawa_etatu(args)
+        if args.podatki_polecenie == "podstawa-etatu-zamknij":
+            return _polecenie_podatki_podstawa_etatu_zamknij(args)
         if args.podatki_polecenie == "wydruk-skladki":
             return _polecenie_podatki_wydruk_skladki(args)
         if args.podatki_polecenie == "qr-przelew":

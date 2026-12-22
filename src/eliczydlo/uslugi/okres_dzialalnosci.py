@@ -1,17 +1,16 @@
 """Sprawdzenie, że okres ('YYYY-MM') nie wypada przed startem działalności.
 
 Wspólne dla `uslugi.podatki` (PIT, składka zdrowotna) i `uslugi.zus` (DRA).
-Odmowa przed startem idzie jako `KonfiguracjaError` z kodem `konfiguracja.okres_poza_dzialalnoscia`,
-po zakończeniu z kodem `konfiguracja.okres_po_zakonczeniu`."""
+Odmowa przed startem idzie jako `KonfiguracjaError` z kodem `konfiguracja.okres_poza_dzialalnoscia`.
+Odmowa po zakończeniu idzie jako `PodatkiError` z kodem `podatki.okres_po_zakonczeniu`: PIT i składka
+za taki miesiąc to dziedzina podatków, a wołający już łapią `PodatkiError` (Płatności, krok 6, prognoza)."""
 
 from __future__ import annotations
 
-import sqlite3
+from datetime import date
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import zaliczki_sposob
 
 
 def sprawdz_okres_w_zakresie_dzialalnosci(cfg: Konfiguracja, okres: str) -> None:
@@ -29,56 +28,58 @@ def sprawdz_okres_w_zakresie_dzialalnosci(cfg: Konfiguracja, okres: str) -> None
         )
 
 
-def kwartal_zakonczenia_platny_po_koncu(cfg: Konfiguracja, conn: sqlite3.Connection) -> str | None:
-    """'RRRR-MM' trzeciego miesiąca kwartału, w którym leży koniec działalności, gdy zaliczki PIT są kwartalne;
-    `None` w pozostałych przypadkach (brak końca, zaliczki miesięczne albo uproszczone).
-
-    Zaliczka kwartalna płatna jest tylko w 3. miesiącu kwartału i obejmuje cały kwartał (art. 44 ustawy o PIT),
-    więc ten jeden miesiąc po zakończeniu ma zaliczkę do wpłaty. Składka zdrowotna i zaliczki miesięczne
-    nie mają go wcale."""
+def zakonczenie_przed_okresem(cfg: Konfiguracja, okres: str) -> date | None:
+    """Miesiąc zakończenia działalności z configu, gdy `okres` ('YYYY-MM') przypada po nim; inaczej `None`.
+    Brak daty zakończenia oznacza działalność trwającą, więc `None`. Jedyne miejsce tej reguły: odmowę
+    PIT i składki oraz wszystkie miejsca, które za miesiące po końcu wpisują zero, czytają ją stąd."""
     koniec = cfg.data_zakonczenia
-    if koniec is None:
+    if koniec is not None and okres > koniec.strftime("%Y-%m"):
+        return koniec
+    return None
+
+
+def tekst_po_zakonczeniu(koniec: date, okres: str) -> str:
+    """Zdanie „nie dotyczy” za miesiąc po zakończeniu działalności. Jedno źródło tekstu dla Płatności,
+    kroków 4 i 6, zestawienia rocznego i ile odłożyć, żeby ekrany mówiły to samo."""
+    return (
+        f"Nie dotyczy: działalność zakończyła się {koniec.isoformat()}, więc za {okres} "
+        "nie ma zaliczki PIT ani składki zdrowotnej."
+    )
+
+
+def kwartal_po_zakonczeniu(cfg: Konfiguracja, okres: str, *, kwartalne: bool) -> date | None:
+    """Miesiąc zakończenia działalności, gdy `okres` ('YYYY-MM') jest miesiącem 3 kwartału, w którym działalność
+    się skończyła, a zaliczki płaci się kwartalnie. Ten miesiąc niesie zaliczkę za cały kwartał (art. 44 ust. 3g-3h
+    ustawy o PIT, art. 21 ust. 1a ustawy o zryczałtowanym podatku dochodowym), więc nie jest „nie dotyczy”.
+    Inaczej `None`: przy wpłatach miesięcznych, w kolejnych kwartałach i w miesiącach 1 i 2 kwartału.
+    `kwartalne` podaje wołający z profilu swojej formy, bo PIT i ryczałt mają osobne sposoby wpłat."""
+    koniec = zakonczenie_przed_okresem(cfg, okres)
+    if koniec is None or not kwartalne:
         return None
-    dzien = podatki_profil.dzien_profilu_w_okresie(koniec.strftime("%Y-%m"), cfg.data_rozpoczecia)
-    if zaliczki_sposob.sposob_na_dzien(conn, dzien) != zaliczki_sposob.SPOSOB_KWARTALNE:
+    miesiac_3_kwartalu = (koniec.month - 1) // 3 * 3 + 3
+    if okres != f"{koniec.year}-{miesiac_3_kwartalu:02d}":
         return None
-    return f"{koniec.year:04d}-{(koniec.month - 1) // 3 * 3 + 3:02d}"
+    return koniec
 
 
-def okres_po_zakonczeniu(cfg: Konfiguracja, okres: str) -> bool:
-    """Czy `okres` ('RRRR-MM') przypada PO miesiącu zakończenia działalności z configu. Brak końca to `False`."""
-    koniec = cfg.data_zakonczenia
-    return koniec is not None and okres > koniec.strftime("%Y-%m")
+def tekst_skladki_po_zakonczeniu(koniec: date, okres: str) -> str:
+    """Zdanie „nie dotyczy” za składkę w miesiącu 3 kwartału po zakończeniu działalności. Za ten miesiąc płaci się
+    jeszcze zaliczkę za kwartał, więc zdanie mówi tylko o składce, a nie o całym zobowiązaniu PIT."""
+    return (
+        f"Nie dotyczy: działalność zakończyła się {koniec.isoformat()}, więc za {okres} "
+        "nie ma składki zdrowotnej. Zaliczka za kwartał jest płatna za ten miesiąc."
+    )
 
 
-def trzeci_miesiac_kwartalu_po_koncu(cfg: Konfiguracja) -> str | None:
-    """'RRRR-MM' trzeciego miesiąca kwartału, w którym leży koniec działalności, gdy ten miesiąc przypada PO końcu.
-
-    Należności kwartalne (zaliczka PIT, ryczałt, VAT) płatne są w tym miesiącu, więc tylko on po zakończeniu ma
-    jeszcze pozycję. Gdy koniec przypada na 3. miesiąc kwartału, to on sam jest miesiącem zakończenia, a nie po nim,
-    więc wynik to `None`. Brak końca też daje `None`."""
-    koniec = cfg.data_zakonczenia
-    if koniec is None:
-        return None
-    koniec_kwartalu = (koniec.month - 1) // 3 * 3 + 3
-    if koniec.month == koniec_kwartalu:
-        return None
-    return f"{koniec.year:04d}-{koniec_kwartalu:02d}"
-
-
-def sprawdz_okres_nie_po_zakonczeniu(
-    cfg: Konfiguracja, okres: str, *, platny_po_koncu: str | None = None
-) -> None:
+def sprawdz_okres_nie_po_zakonczeniu(cfg: Konfiguracja, okres: str) -> None:
     """Odmawia, gdy `okres` ('YYYY-MM') przypada po miesiącu zakończenia działalności z configu.
     Za taki miesiąc tytuł do ubezpieczenia i zobowiązanie podatkowe ustały, więc nie ma czego liczyć.
     Bez tej odmowy wyliczenie kończyło się wyjątkiem technicznym (`KeyError`) zamiast czytelnym komunikatem.
-    Brak daty zakończenia oznacza działalność trwającą i nic nie odmawia.
-    `platny_po_koncu` to jedyny miesiąc po zakończeniu, który ma jeszcze należność (zob.
-    `kwartal_zakonczenia_platny_po_koncu`); pozostałe miesiące po końcu odmawiają."""
-    koniec = cfg.data_zakonczenia
-    if koniec is not None and okres > koniec.strftime("%Y-%m") and okres != platny_po_koncu:
-        raise KonfiguracjaError(
+    Brak daty zakończenia oznacza działalność trwającą i nic nie odmawia."""
+    koniec = zakonczenie_przed_okresem(cfg, okres)
+    if koniec is not None:
+        raise PodatkiError(
             f"Działalność zakończyła się {koniec.isoformat()}, więc {okres} jest po jej końcu. "
             "Za ten miesiąc nie ma zobowiązań ani składki zdrowotnej.",
-            kod="konfiguracja.okres_po_zakonczeniu",
+            kod="podatki.okres_po_zakonczeniu",
         )
