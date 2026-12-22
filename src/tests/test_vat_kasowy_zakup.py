@@ -197,3 +197,15 @@ def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
     assert wiersze[0].find(f"{_NS}DokumentZakupu").text == "MK"
     assert wiersze[0].find(f"{_NS}K_43").text == "1150.00"
     assert wiersze[0].find(f"{_NS}K_42").text == "5000.00"
+
+
+def test_przedplata_przed_otrzymaniem_faktury_odlicza_sie_w_okresie_wplywu(conn):
+    # Zapłata 28.02, faktura 15.03: prawo do odliczenia nie powstaje przed otrzymaniem faktury
+    # (art. 86 ust. 10b pkt 1 ustawy o VAT), więc część z lutego wchodzi do marca razem z marcową.
+    faktura_id = _zakup_kasowy(conn)
+    conn.executemany(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        [(faktura_id, "2027-02-28", "6150.00"), (faktura_id, "2027-03-20", "6150.00")],
+    )
+    assert vat_kasowy.zakupy_okresu(conn, "2027-02") == []
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-03")] == [{"k_42": NETTO, "k_43": VAT}]

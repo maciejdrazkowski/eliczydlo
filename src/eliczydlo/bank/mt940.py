@@ -142,6 +142,21 @@ def _normalizuj_opis(tresc: str) -> str:
     return re.sub(r"\s+", " ", tresc).strip()
 
 
+#: Polski numer rachunku (26 cyfr) z opcjonalnym PL, także ze spacjami.
+_RE_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
+
+
+def _rachunek_z_pola_25(tresc: str) -> str:
+    """Rachunek własny z pola `:25:`. Banki dopisują ukośnik na początku, walutę po ukośniku albo drugą
+    linię z nazwą, a z takim dopiskiem rachunek nie pasowałby do kartoteki. Zapis bez polskiego numeru
+    (np. rachunek zagraniczny) zostaje taki, jaki podał bank, bez linii kontynuacji."""
+    pierwsza = (tresc.strip().splitlines() or [""])[0].strip()
+    trafienie = _RE_RACHUNEK_PL.search(pierwsza.upper())
+    if trafienie is None:
+        return pierwsza.lstrip("/")
+    return "PL" + "".join(trafienie.group(1).split())
+
+
 class _ParserMT940:
     def __init__(self, tekst: str, zrodlo_pliku: str) -> None:
         self._linie = tekst.splitlines()
@@ -225,7 +240,7 @@ class _ParserMT940:
             self._numer = tresc.strip() or None
             return
         if tag == "25":
-            self._rachunek = tresc.strip()
+            self._rachunek = _rachunek_z_pola_25(tresc)
             return
         if tag in ("60F", "60M"):
             saldo, data = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")

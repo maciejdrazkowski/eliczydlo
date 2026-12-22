@@ -417,6 +417,17 @@ def policz_zaliczki(
     Dochód narastający spółki dzieli się według udziałów, zaokrągla do pełnych złotych
     (art. 63 § 1 Ordynacji podatkowej), liczy 19 % narastająco i odejmuje zaliczki zapisane
     wcześniej w roku. Wynik nie jest ujemny, bo nadpłatę rozlicza się w rocznym PIT-36L."""
+    pozniejszy = conn.execute(
+        "SELECT MIN(miesiac) FROM zaliczka_wspolnika WHERE miesiac > ? AND miesiac <= ?",
+        (miesiac, f"{miesiac[:4]}-12"),
+    ).fetchone()[0]
+    if pozniejszy is not None:
+        # Zaliczka za późniejszy miesiąc jest narastająca i zawiera już ten miesiąc.
+        raise NieprawidloweDaneError(
+            f"Zaliczki za {pozniejszy} są już policzone, a obejmują dochód od stycznia, więc także za {miesiac}. "
+            "Osobna zaliczka za wcześniejszy miesiąc policzyłaby ten dochód drugi raz.",
+            kod="spolka.zaliczka_wczesniejszy_miesiac",
+        )
     stawka = rejestr_regul.wartosc(
         rejestr_regul.PIT_LINIOWY_STAWKA, date(int(miesiac[:4]), int(miesiac[5:7]), 1)
     )

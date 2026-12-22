@@ -86,6 +86,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 from typing import NamedTuple
 
 from eliczydlo.kpir import model as kpir_model
@@ -619,25 +620,33 @@ def stopa_wypadkowa_do_dziewieciu(dzien: date) -> Decimal:
     return procent / 100
 
 
+def _liczba_tekst(liczba: Fraction) -> str:
+    """Średnia do pokazania: cała liczba bez przecinka, ułamek z dwoma miejscami."""
+    if liczba.denominator == 1:
+        return str(liczba.numerator)
+    dziesietnie = Decimal(liczba.numerator) / Decimal(liczba.denominator)
+    return str(dziesietnie.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)).replace(".", ",")
+
+
 def stopa_wypadkowa_platnika(
     conn: sqlite3.Connection, poczatek: date, *, dolicz_wlasciciela: bool
 ) -> Decimal:
     """Stopa składki wypadkowej płatnika za miesiąc `poczatek` (ułamek, np. 0.0167).
 
-    Liczy się liczba ubezpieczonych do wypadkowego w miesiącu, a właściciel JDG (bez umowy w
-    kartotece) dolicza się osobno. Do dziewięciu ubezpieczonych obowiązuje stopa z rozporządzenia
+    O stopie decyduje średnia liczba ubezpieczonych z poprzedniego roku kalendarzowego
+    (`place.kartoteka.liczba_ubezpieczonych_do_stopy`), nie stan z miesiąca. Do dziewięciu ubezpieczonych obowiązuje stopa z rozporządzenia
     (`stopa_wypadkowa_do_dziewieciu`). Od dziesięciu bierze się stopę zapisaną w kartotece na
     ostatni dzień miesiąca; brak takiej stopy to odmowa, program nie zgaduje."""
     _, koniec = place_kartoteka.granice_miesiaca(poczatek.strftime("%Y-%m"))
-    liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
-    if dolicz_wlasciciela:
-        liczba += 1
+    liczba = place_kartoteka.liczba_ubezpieczonych_do_stopy(
+        conn, poczatek, dolicz_wlasciciela=dolicz_wlasciciela
+    )
     if liczba < prog_stopy_z_zawiadomienia(poczatek):
         return stopa_wypadkowa_do_dziewieciu(poczatek)
     stopa = place_kartoteka.stopa_na_dzien(conn, koniec)
     if stopa is None:
         raise PodatkiError(
-            f"Płatnik ma {liczba} ubezpieczonych, więc stopa wypadkowa to stopa ustalona przez "
+            f"Płatnik ma średnio {_liczba_tekst(liczba)} ubezpieczonych w roku, od którego zależy stopa, więc stopa wypadkowa to stopa ustalona przez "
             f"ZUS (art. 28 ust. 2 ustawy wypadkowej), a na {koniec.isoformat()} jej nie ma w "
             "kartotece. Program nie zgaduje stopy: zapisz ją w Płacach (`place stopa-wypadkowa "
             "dodaj`).", kod="podatki.zakres_skladek_nieobslugiwany"
@@ -1125,12 +1134,12 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
     dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec)
     dni_miesiaca = (koniec - poczatek).days + 1
-    if wakacje and tryb not in KOD_STANDARADOWE and tryb not in KOD_MALY_ZUS_PLUS:
+    if wakacje and tryb not in (*KOD_STANDARADOWE, *KOD_MALY_ZUS_PLUS, *KOD_PREFERENCYJNE):
         raise PodatkiError(
             f"W miesiącu {miesiac} jest zwolnienie z art. 17a (wakacje składkowe), "
             f"a tytuł {podatki_ubezpieczenie.sformatuj_do_czytania(okres.kod_tytulu)} "
-            "nie jest pełnym ZUS ani Małym ZUS Plus. Program obsługuje wakacje tylko "
-            "dla tych tytułów (art. 18d u.s.u.s.).", kod="podatki.zakres_skladek_nieobslugiwany"
+            "nie jest pełnym ZUS, Małym ZUS Plus ani składkami preferencyjnymi. Wakacje przysługują tylko "
+            "przy tych tytułach (art. 18d u.s.u.s.).", kod="podatki.zakres_skladek_nieobslugiwany"
         )
 
     if tryb in KOD_STANDARADOWE:
@@ -1290,6 +1299,18 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
+        if wakacje:
+            # Art. 18d: za miesiąc wakacji podstawą jest najniższa podstawa preferencyjna z art. 18a,
+            # czyli 30 % minimalnego wynagrodzenia, a nie zadeklarowana.
+            najnizsza = _grosz(
+                rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek) * Decimal("0.3")
+            )
+            return _na_budzet_panstwa(
+                _kwoty_od_zadeklarowanej(
+                    conn, okres.kod_tytulu, najnizsza, poczatek,
+                    chorobowe_oplacana="chorobowe" in okres.zakres_skladek,
+                )
+            )
         wynik = _kwoty_preferencyjne(
             conn, okres, poczatek, dni_podlegania, dni_miesiaca, miesiac
         )

@@ -177,15 +177,17 @@ class PozycjaFaktury:
 
 
 def _czy_mpp_obowiazkowy(
-    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date
+    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date, kurs: Decimal | None = None
 ) -> bool:
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
     pkt 18a ustawy o VAT). Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
     reguł na dzień P_6 — `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
     WYŁĄCZNIE tę funkcję („nie duplikuj reguły
-    MPP"), żeby próg nie miał dwóch niezależnych implementacji."""
+    MPP"), żeby próg nie miał dwóch niezależnych implementacji. `kurs` przelicza brutto faktury w walucie
+    obcej: próg 15 000 zł dotyczy też równowartości w walucie, liczonej jak podstawa opodatkowania."""
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
-    return any(p.zalacznik_15 for p in pozycje) and brutto > prog
+    brutto_pln = brutto if kurs is None else przelicz_na_pln(brutto, kurs)
+    return any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
 
 
 @dataclass(frozen=True)
@@ -221,13 +223,15 @@ class PodgladZaliczki:
     mpp_obowiazkowy_opis: str
 
 
-def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...], na_dzien: date) -> Sumy:
+def podsumuj_pozycje(
+    pozycje: tuple["PozycjaFaktury", ...], na_dzien: date, *, kurs: Decimal | None = None
+) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
     faktury), bo w kreatorze GUI wywoływana jest PRZED zarezerwowaniem
     numeru przez `faktury.wystaw` (patrz `faktury/wystaw.py`), więc
     pełny `DaneFaktury` jeszcze nie istnieje. `na_dzien` to P_6: od niego
-    zależy procent stawki z rejestru."""
+    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP."""
     if not pozycje:
         raise ValueError("Nie można podsumować pustej listy pozycji faktury.")
 
@@ -251,7 +255,7 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...], na_dzien: date) -> S
     vat = sum((_vat(p) for p in pozycje), Decimal("0.00"))
     brutto = netto + vat
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien)
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
     mpp_obowiazkowy_opis = (
         "obowiązkowy mechanizm podzielonej płatności (MPP)"
         if mpp_obowiazkowy
@@ -1064,7 +1068,9 @@ class DaneFaktury:
             return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy)
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
-        return podsumuj_pozycje(self.pozycje, self.data_sprzedazy)
+        return podsumuj_pozycje(
+            self.pozycje, self.data_sprzedazy, kurs=None if self.kurs is None else self.kurs.kurs
+        )
 
     @property
     def netto(self) -> Decimal:

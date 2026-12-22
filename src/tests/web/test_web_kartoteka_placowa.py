@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 
@@ -570,7 +571,9 @@ def _liczba_zgloszonych(monkeypatch, liczba: int) -> None:
     from eliczydlo.place import kartoteka as place_kartoteka
 
     monkeypatch.setattr(
-        place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: liczba
+        place_kartoteka,
+        "liczba_ubezpieczonych_do_stopy",
+        lambda conn, dzien, *, dolicz_wlasciciela: Fraction(liczba + dolicz_wlasciciela),
     )
 
 

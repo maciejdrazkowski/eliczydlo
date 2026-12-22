@@ -14,6 +14,8 @@ import io
 import sqlite3
 from pathlib import Path
 
+from fractions import Fraction
+
 import pytest
 
 from eliczydlo.__main__ import main
@@ -572,7 +574,11 @@ def test_lista_stop_przy_dziewieciu_bez_wpisu_podaje_stope_z_rozporzadzenia(repo
     podaje 1,67 % z rozporządzenia i zakres stopy z rejestru, tak jak okno i strona."""
     from eliczydlo.place import kartoteka as place_kartoteka
 
-    monkeypatch.setattr(place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: 9)
+    monkeypatch.setattr(
+        place_kartoteka,
+        "liczba_ubezpieczonych_do_stopy",
+        lambda conn, dzien, *, dolicz_wlasciciela: Fraction(9 + dolicz_wlasciciela),
+    )
     assert _uruchom(repo, "place", "stopa-wypadkowa", "lista") == 0
     wyjscie = capsys.readouterr().out
     assert "1,67 %" in wyjscie

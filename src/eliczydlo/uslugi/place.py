@@ -1584,12 +1584,12 @@ def zakres_stopy_wypadkowej(na_dzien: date) -> str:
 def stan_stop_wypadkowych(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> StanStopWypadkowych:
     """Odczyt do okna i strony. Komunikat o braku stopy pojawia się tylko od dziesięciu
     ubezpieczonych, bo do dziewięciu stopę daje rozporządzenie (art. 28 ust. 1 ustawy wypadkowej).
-    Liczba ubezpieczonych idzie z miesiąca `dzisiaj`, a właściciel JDG dolicza się jak w pozycji."""
+    Liczba ubezpieczonych to średnia z poprzedniego roku, ta sama co w pozycji listy i w DRA."""
     stopy = lista_stop_wypadkowych(conn)
     poczatek, koniec = kartoteka.granice_miesiaca(dzisiaj.strftime("%Y-%m"))
-    liczba = kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec)
-    if cfg.forma_prawna == "jdg":
-        liczba += 1
+    liczba = kartoteka.liczba_ubezpieczonych_do_stopy(
+        conn, poczatek, dolicz_wlasciciela=cfg.forma_prawna == "jdg"
+    )
     komunikat: str | None = None
     if liczba < podatki_skladki_spoleczne.prog_stopy_z_zawiadomienia(poczatek):
         stopa = podatki_skladki_spoleczne.stopa_wypadkowa_do_dziewieciu(poczatek) * 100

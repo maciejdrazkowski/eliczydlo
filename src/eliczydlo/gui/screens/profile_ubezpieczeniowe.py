@@ -214,18 +214,21 @@ def _owin(uklad: QHBoxLayout) -> QWidget:
     return pojemnik
 
 
+_BRAK_DATY_KONCA = "Podaj datę końca albo zaznacz „Bez daty końca (okres otwarty)”."
+
+
 class _DataOpcjonalnaWidget(QWidget):
     """`QDateEdit` + potwierdzenie „Bez daty końca (okres otwarty)" —
     para pól powtórzona w dwóch dialogach niżej (okres, ulga), bo oba
-    mają `obowiazuje_do: date | None`. Domyślnie ODZNACZONE (data
-    wypełniona), żeby przypadkowe kliknięcie Ok nie stworzyło cichym
-    trybem okresu bezterminowego — właściciel musi świadomie zaznaczyć
-    checkbox, żeby zostawić pole puste."""
+    mają `obowiazuje_do: date | None`. Bez wartości domyślnej: ani okres bezterminowy, ani
+    jednodniowy nie powstaje bez wyboru. `wybrano()` mówi, czy człowiek zmienił datę albo zaznaczył brak końca."""
 
     def __init__(self, poczatkowa: QDate, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._data = QDateEdit(poczatkowa)
         self._data.setCalendarPopup(True)
+        self._zmieniona = False
+        self._data.dateChanged.connect(self._zapamietaj_zmiane)
         self._otwarty = QCheckBox("Bez daty końca (okres otwarty)")
         self._otwarty.toggled.connect(lambda zaznaczony: self._data.setEnabled(not zaznaczony))
 
@@ -233,6 +236,12 @@ class _DataOpcjonalnaWidget(QWidget):
         uklad.setContentsMargins(0, 0, 0, 0)
         uklad.addWidget(self._data)
         uklad.addWidget(self._otwarty)
+
+    def _zapamietaj_zmiane(self) -> None:
+        self._zmieniona = True
+
+    def wybrano(self) -> bool:
+        return self._zmieniona or self._otwarty.isChecked()
 
     def wartosc_tekst(self) -> str | None:
         return None if self._otwarty.isChecked() else self._data.date().toString("yyyy-MM-dd")
@@ -356,6 +365,9 @@ class _OkresUbezpieczeniaDialog(QDialog):
                 self, "Brak danych", "Zaznacz przynajmniej jeden rodzaj składki."
             )
             return
+        if not self._obowiazuje_do.wybrano():
+            QMessageBox.warning(self, "Brak danych", _BRAK_DATY_KONCA)
+            return
         self.accept()
 
     def kod_tytulu(self) -> str:
@@ -422,6 +434,9 @@ class _UlgaDialog(QDialog):
     def _sprobuj_zaakceptowac(self) -> None:
         if not self._podstawa_prawna.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj podstawę prawną.")
+            return
+        if not self._obowiazuje_do.wybrano():
+            QMessageBox.warning(self, "Brak danych", _BRAK_DATY_KONCA)
             return
         self.accept()
 

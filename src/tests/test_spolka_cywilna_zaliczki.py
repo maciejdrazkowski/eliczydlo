@@ -217,3 +217,16 @@ def test_pit_jdg_przepuszcza_jdg_i_ksiegi_handlowe_odmawia_obu_bram(tmp_path):
         uslugi_kpir.wymagaj_ksiege_podatkowej(_cfg(tmp_path, "sp_zoo"))
     with pytest.raises(KonfiguracjaError):
         uslugi_kpir.wymagaj_kpir(_cfg(tmp_path, "sp_zoo"))
+
+
+def test_zaliczka_za_wczesniejszy_miesiac_po_pozniejszym_odmawia(conn, cfg):
+    """Zaliczka za marzec zawiera dochód od stycznia, więc styczeń policzony po niej byłby drugi raz."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert blad.value.kod == "spolka.zaliczka_wczesniejszy_miesiac"
+    assert conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()[0][0] == "2027-03"

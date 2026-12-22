@@ -9,6 +9,7 @@ pozycji zgłoszeń nie ma tu znaczenia; sprawdzamy tylko, który tekst wychodzi 
 from __future__ import annotations
 
 from datetime import date
+from fractions import Fraction
 
 import pytest
 
@@ -45,7 +46,9 @@ def conn(tmp_path):
 
 def _liczba_zgloszonych(monkeypatch, liczba: int) -> None:
     monkeypatch.setattr(
-        place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: liczba
+        place_kartoteka,
+        "liczba_ubezpieczonych_do_stopy",
+        lambda conn, dzien, *, dolicz_wlasciciela: Fraction(liczba + dolicz_wlasciciela),
     )
 
 

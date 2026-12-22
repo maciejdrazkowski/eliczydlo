@@ -1953,7 +1953,13 @@ def podsumuj_fakture_z_formularza(
     if pola.get("zwolnienie_sme_kraj"):
         zbuduj_z_limitem, _ostrzezenia = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(cfg, conn, zbuduj_dane)
         zbuduj_z_limitem("(przed numeracją)")
-    sumy = podsumuj_pozycje(pozycje_faktury, date.fromisoformat(str(pola["data_sprzedazy"])))
+    waluta = str(pola.get("waluta") or "PLN").strip().upper()
+    kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+    sumy = podsumuj_pozycje(
+        pozycje_faktury,
+        date.fromisoformat(str(pola["data_sprzedazy"])),
+        kurs=None if kurs is None else kurs.kurs,
+    )
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(
         per_stawka=tuple(

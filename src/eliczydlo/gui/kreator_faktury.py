@@ -885,7 +885,7 @@ class KreatorFakturyDialog(QDialog):
             pozycje = self._zbierz_pozycje()
             # Sprawdzenie nagłówka PRZED oknem potwierdzenia i przed
             # rezerwacją numeru (wynik niepotrzebny, liczy się odmowa).
-            self._przygotuj_dane(nip, pozycje)
+            zbuduj_dane = self._przygotuj_dane(nip, pozycje)
         except BladFormularzaFakturyError as e:
             if e.pole == "pozycje":
                 QMessageBox.warning(self, "Brak pozycji", e.komunikat)
@@ -894,7 +894,11 @@ class KreatorFakturyDialog(QDialog):
             return
 
         try:
-            sumy = podsumuj_pozycje(pozycje, _data_z_pola(self._data_sprzedazy))
+            waluta = self._pole_waluta.text().strip().upper() or "PLN"
+            kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+            sumy = podsumuj_pozycje(
+                pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+            )
         except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))
             return
@@ -906,7 +910,7 @@ class KreatorFakturyDialog(QDialog):
             sumy,
             srodowisko,
             parent=self,
-            waluta=self._pole_waluta.text().strip().upper() or "PLN",
+            waluta=waluta,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

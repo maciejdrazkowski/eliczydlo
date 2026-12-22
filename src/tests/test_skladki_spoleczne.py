@@ -1900,3 +1900,18 @@ def test_poprawa_podstawy_z_potwierdzeniem_przelicza_oplacony_miesiac(tmp_path: 
     styczen = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-01")
     conn.close()
     assert styczen.emerytalne == Decimal("1175.06")
+
+
+def test_wakacje_przy_skladkach_preferencyjnych_z_budzetu(tmp_path: Path):
+    """Wakacje 12.2026 przy składkach preferencyjnych (art. 18d w zw. z art. 18a): podstawa 30% z 4806 zł
+    = 1441,80 zł, choć zadeklarowano 2000 zł. Emerytalna 1441,80 × 19,52% = 281,44 zł, rentowa × 8% = 115,34 zł.
+    Całość z budżetu, ubezpieczony płaci 0,00 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2026, 1, 1), podstawa="2000.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=date(2027, 12, 31))
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert wynik.podstawa == Decimal("1441.80")
+    assert (wynik.budzet_emerytalne, wynik.budzet_rentowe) == (Decimal("281.44"), Decimal("115.34"))
+    assert (wynik.suma, wynik.fp_fs) == (Decimal("0.00"), Decimal("0.00"))

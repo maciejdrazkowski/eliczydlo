@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from fractions import Fraction
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -353,7 +355,11 @@ def test_okno_stopy_bez_braku_przy_do_dziewieciu_ubezpieczonych(qtbot, tmp_path,
     stopa jest z rozporządzenia, a komunikat przychodzi z tej samej usługi co w CLI i na stronie."""
     from eliczydlo.place import kartoteka as place_kartoteka
 
-    monkeypatch.setattr(place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: 8)
+    monkeypatch.setattr(
+        place_kartoteka,
+        "liczba_ubezpieczonych_do_stopy",
+        lambda conn, dzien, *, dolicz_wlasciciela: Fraction(8 + dolicz_wlasciciela),
+    )
     cfg = _cfg(tmp_path, "jdg")
     sciezka_bazy = tmp_path / "test.db"
     _zasiej_umowe_pracownika(cfg, sciezka_bazy)

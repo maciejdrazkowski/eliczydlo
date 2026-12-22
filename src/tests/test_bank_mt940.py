@@ -256,3 +256,17 @@ def test_dekodowanie_niepoprawnych_bajtow_dochodzi_do_bledu_struktury_a_nie_cich
     # tym samym mechanizmem, który łapie każdą inną nierozpoznaną linię.
     with pytest.raises(NieprawidloweDaneError, match="spoza jakiegokolwiek pola"):
         mt940.parsuj(b"\x81\x83\x00\x01", "test.sta")
+
+
+@pytest.mark.parametrize(
+    ("pole", "rachunek"),
+    [
+        ("/PL61109010140000071219812874", "PL61109010140000071219812874"),
+        ("PL61109010140000071219812874/PLN", "PL61109010140000071219812874"),
+        ("61 1090 1014 0000 0712 1981 2874", "PL61109010140000071219812874"),
+        ("PL61109010140000071219812874\nRACHUNEK FIRMOWY", "PL61109010140000071219812874"),
+        ("/DE89370400440532013000", "DE89370400440532013000"),
+    ],
+)
+def test_rachunek_wlasny_bez_dopiskow_banku(pole, rachunek):
+    assert mt940._rachunek_z_pola_25(pole) == rachunek

@@ -415,3 +415,27 @@ def test_zbieg_4950_w_spolce_podstawa_wpisana_przez_usluge_kartoteki(tmp_path, c
     )
     assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "0.00"
     assert _kolumna(conn, pozycja_id, "zdrowotna") == "270.00"
+
+
+def test_stopa_wypadkowa_wedlug_sredniej_z_poprzedniego_roku(tmp_path, conn, kontekst):
+    # Rok składkowy od 1.04.2028 bierze średnią z 2027 r. (art. 28 ust. 3 ustawy wypadkowej). Dziesięć osób
+    # przez cały 2027 r. daje 10, więc w kwietniu 2028 r. obowiązuje stopa z ZUS, choć umowy już wygasły.
+    # Styczeń 2028 r. to jeszcze rok składkowy 2027/2028: w 2026 r. zgłoszeń nie było, więc liczy się
+    # pierwszy miesiąc zgłoszenia (ust. 4), też 10 osób.
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 10)
+    liczba = place_kartoteka.liczba_ubezpieczonych_do_stopy
+    assert liczba(conn, date(2028, 4, 1), dolicz_wlasciciela=False) == 10
+    assert liczba(conn, date(2028, 1, 1), dolicz_wlasciciela=False) == 10
+    # Od kwietnia 2029 r. decyduje 2028 r., w którym nikogo nie zgłoszono.
+    assert place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, date(2028, 4, 1), date(2028, 4, 30)) == 0
+
+
+def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
+    # Dwanaście osób tylko w styczniu 2027 r. i jedna przez cały rok: (13 + 11 * 1) / 12 = 2, a nie 13.
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 12, do="2027-01-31")
+    _umowa(cfg, conn, kontekst, pesel=_pesel_z_numerem(13), od="2027-01-01", do="2027-12-31")
+    assert place_kartoteka.liczba_ubezpieczonych_do_stopy(
+        conn, date(2028, 5, 1), dolicz_wlasciciela=False
+    ) == 2

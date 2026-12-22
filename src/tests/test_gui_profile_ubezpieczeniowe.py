@@ -861,3 +861,19 @@ def test_przycisk_podstawa_mzp_w_oknie_zdalnym_zapisuje_na_serwerze(qtbot, watek
         lambda: wiersze_serwera("SELECT rok, kwota FROM podstawa_mzp_roku") == [(2027, "4000.00")],
         timeout=10000,
     )
+
+
+def test_dialog_ulgi_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monkeypatch):
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    dialog = _UlgaDialog("okres 12.2026")
+    qtbot.addWidget(dialog)
+    dialog._podstawa_prawna.setText("art. 18a u.s.u.s.")
+
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "datę końca" in ostrzezenia[0]
+
+    dialog._obowiazuje_do._otwarty.setChecked(True)
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted

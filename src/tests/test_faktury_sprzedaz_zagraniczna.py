@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import re
 import zlib
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from decimal import Decimal
@@ -517,3 +518,11 @@ def test_ostrzezenia_vat_ue_tylko_dla_wdt_i_np_ii():
     np_ii = _faktura(pozycje=(_poz("np II", "100.00"),))
     assert any("np II" in o for o in np_ii.ostrzezenia_vat_ue)
     assert _faktura(pozycje=(_poz("np I", "100.00"),)).ostrzezenia_vat_ue == ()
+
+
+@pytest.mark.parametrize(("cena", "obowiazkowy"), [("3529.41", False), ("3529.42", True)])
+def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool):
+    """Próg 15 000 zł obejmuje równowartość w walucie (art. 108a ust. 1a ustawy o VAT), po kursie VAT 4,2500:
+    3529,41 EUR to 14 999,99 zł, a 3529,42 EUR to 15 000,04 zł (15 000,035 zaokrąglone do grosza)."""
+    pozycja = replace(_poz("0 WDT", cena), zalacznik_15=True)
+    assert _faktura(pozycje=(pozycja,)).czy_mpp_obowiazkowy is obowiazkowy

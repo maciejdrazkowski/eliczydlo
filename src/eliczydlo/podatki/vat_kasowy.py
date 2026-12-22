@@ -410,7 +410,7 @@ def _zmniejszenie_w_okresie(
 
 def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict]]:
     """Wiersze JPK z zakupu na metodzie kasowej za `okres`: pary (dane wiersza rejestru zakupu,
-    kwoty K części). Odliczenie powstaje w okresie zapłaty, więc okres części to miesiąc zapłaty.
+    kwoty K części). Odliczenie powstaje w okresie zapłaty, ale nie wcześniej niż w okresie otrzymania faktury.
 
     Zapłaty przekraczające brutto faktury to błąd danych: nadpłaty nie ma w tej metodzie.
 
@@ -453,7 +453,13 @@ def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict
                 f"przekraczają brutto {brutto} zł. Metoda kasowa nie wylicza nadpłaty: sprawdź wpisane zapłaty.",
                 kod="podatki.vat_kasowy_zakup_nadplata",
             )
+        # Prawo do odliczenia nie powstaje przed otrzymaniem faktury (art. 86 ust. 10b pkt 1 ustawy o VAT),
+        # więc zapłata wcześniejsza niż okres wiersza rejestru wchodzi do okresu wiersza.
+        w_okresie: dict[str, Decimal] = {}
         for zdarzenie in rozloz_zakup(kwoty, brutto, zaplaty):
-            if zdarzenie.okres == okres:
-                wynik.append((wiersz, dict(zdarzenie.kwoty)))
+            if max(zdarzenie.okres, wiersz["okres"]) == okres:
+                for kolumna, kwota in dict(zdarzenie.kwoty).items():
+                    w_okresie[kolumna] = w_okresie.get(kolumna, Decimal("0")) + kwota
+        if w_okresie:
+            wynik.append((wiersz, w_okresie))
     return wynik

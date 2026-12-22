@@ -20,6 +20,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
@@ -827,6 +828,61 @@ def wstaw_ciaglosc_zgloszenia(conn: sqlite3.Connection, rok: int) -> None:
     conn.execute("INSERT INTO iwa_ciaglosc_zgloszenia (rok) VALUES (?)", (rok,))
 
 
+def _ubezpieczeni_roku(
+    zgloszone: list[UmowaPlacowa], rok: int, dodatkowe_miesiace: frozenset[int] = frozenset()
+) -> tuple[int, int]:
+    """`(suma ubezpieczonych do wypadkowego z miesięcy, liczba miesięcy ze zgłoszeniem)` jednego roku.
+    `dodatkowe_miesiace` to miesiące, w których płatnik był zgłoszony bez żadnej umowy (właściciel JDG)."""
+    miesiace = 0
+    ubezpieczonych = 0
+    for miesiac in range(1, 13):
+        pierwszy, ostatni = granice_miesiaca(f"{rok:04d}-{miesiac:02d}")
+        nachodzace = [
+            u
+            for u in zgloszone
+            if u.obowiazuje_od <= ostatni and (u.obowiazuje_do is None or u.obowiazuje_do >= pierwszy)
+        ]
+        if not nachodzace and miesiac not in dodatkowe_miesiace:
+            continue
+        miesiace += 1
+        ubezpieczonych += len({u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres})
+    return ubezpieczonych, miesiace
+
+
+def liczba_ubezpieczonych_do_stopy(
+    conn: sqlite3.Connection, dzien: date, *, dolicz_wlasciciela: bool
+) -> Fraction:
+    """Liczba ubezpieczonych, od której zależy stopa wypadkowa w `dzien` (art. 28 ust. 1-4 ustawy wypadkowej).
+
+    Stopę ustala się na rok składkowy od 1 kwietnia do 31 marca, a liczba ubezpieczonych to średnia
+    z miesięcy roku kalendarzowego przed jego początkiem, w których płatnik był zgłoszony. Płatnik bez
+    zgłoszenia w tamtym roku ma liczbę z miesiąca, w którym zgłosił się pierwszy raz. Właściciela JDG
+    nie ma w umowach, więc `dolicz_wlasciciela` dodaje jedną osobę w każdym miesiącu."""
+    zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
+    wlasciciel = 1 if dolicz_wlasciciela else 0
+    rok = (dzien.year if dzien.month >= 4 else dzien.year - 1) - 1
+    miesiace_wlasciciela: frozenset[int] = frozenset()
+    poczatki = [u.obowiazuje_od for u in zgloszone]
+    if dolicz_wlasciciela:
+        okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
+        poczatki += [date.fromisoformat(str(od)) for od, _ in okresy]
+        miesiace_wlasciciela = frozenset(
+            m
+            for m in range(1, 13)
+            if any(
+                str(od)[:7] <= f"{rok:04d}-{m:02d}" and (do is None or str(do)[:7] >= f"{rok:04d}-{m:02d}")
+                for od, do in okresy
+            )
+        )
+    suma, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
+    if miesiace:
+        return Fraction(suma, miesiace) + wlasciciel
+    if not poczatki:
+        return Fraction(wlasciciel)
+    pierwszy, ostatni = granice_miesiaca(min(poczatki).strftime("%Y-%m"))
+    return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel)
+
+
 def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int, ...]:
     """Lata, za które płatnik przekazuje informację ZUS-IWA (art. 31 ust. 6 ustawy o
     ubezpieczeniach wypadkowych), czyli te, w których średnia liczba ubezpieczonych podlegających
@@ -842,22 +898,7 @@ def lata_z_informacja_iwa(conn: sqlite3.Connection, dzisiaj: date) -> tuple[int,
         return ()
     wynik: list[int] = []
     for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
-        miesiace = 0
-        ubezpieczonych = 0
-        for miesiac in range(1, 13):
-            pierwszy, ostatni = granice_miesiaca(f"{rok:04d}-{miesiac:02d}")
-            nachodzace = [
-                u
-                for u in zgloszone
-                if u.obowiazuje_od <= ostatni
-                and (u.obowiazuje_do is None or u.obowiazuje_do >= pierwszy)
-            ]
-            if not nachodzace:
-                continue
-            miesiace += 1
-            ubezpieczonych += len(
-                {u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres}
-            )
+        ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok)
         # Próg z art. 28 ust. 2 ustawy wypadkowej: płatnik zgłaszający co najmniej tylu ubezpieczonych ma stopę ustalaną
         # przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
         prog = int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, date(rok, 1, 1)))
