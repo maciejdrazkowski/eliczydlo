@@ -374,6 +374,9 @@ def _profil_v7m_od(conn: sqlite3.Connection, *, status_vat: str, czestotliwosc: 
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        # Zwolniony musi odpowiedzieć, czy działalność jest wyłączona z art. 113 ust. 13 (`wymagaj_odpowiedzi_art113`);
+        # pusta krotka to „brak wyłączeń”. Czynny nie ma tego pytania.
+        wylaczenia_art113=() if status_vat == "zwolniony" else None,
     )
 
 
@@ -393,7 +396,8 @@ def test_v7m_odmawia_przy_metodzie_z_okresu_bez_wiersza_proby(
     wysyłka V7M odmawiają przed wierszem próby, a plik nie idzie do urzędu."""
     cfg = _cfg(tmp_path)
     _profil_v7m_od(conn, status_vat=status_vat, czestotliwosc=czestotliwosc, od=date(2026, 7, 1))
-    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    # Bez wiersza deklaracji: generator V7M za ten okres nie powstaje (kwartalnik nie ma P_39 miesięcznego), a brama
+    # `_wymagaj_metody_miesiecznej` odmawia przed odczytem wiersza, więc odmowa nie zależy od jego istnienia.
 
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", kontekst=kontekst)
@@ -632,7 +636,7 @@ def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):
 
 
 def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
-    tmp_path, conn, kontekst
+    tmp_path, conn, kontekst, monkeypatch
 ):
     """Kwartalna do 14.08, miesięczna od 15.08 (obie czynne): sierpień ma dni
     obu metod, więc `jpk_kwartalny` daje `None` i generacja V7M odmawia. Komunikat
@@ -658,10 +662,14 @@ def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
         conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
         czestotliwosc_jpk="kwartalna", metoda_kasowa=False, **wspolne,
     )
+    # Stan ma być niespójny, więc zmiany metody od 15.08 nie wolno zapisać przez walidację (art. 99 ust. 3). Wiersze
+    # zakładam wprost: na czas zapisu wyłączam tylko granicę metody, reszta walidacji zostaje.
+    monkeypatch.setattr(podatki_profil, "_sprawdz_granice_zmiany_metody", lambda **_k: None)
     podatki_profil.zapisz(
         conn, obowiazuje_od=date(2026, 8, 15),
         czestotliwosc_jpk="miesieczna", **wspolne,
     )
+    monkeypatch.undo()
 
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
