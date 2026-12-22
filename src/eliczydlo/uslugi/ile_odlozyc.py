@@ -50,6 +50,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import zaliczki_sposob
@@ -430,6 +431,21 @@ def _zaliczka_ryczaltu_kwartalu(cfg: Konfiguracja, conn: sqlite3.Connection, okr
     return Skladnik.kwota_z(kwartalna.zaliczka)
 
 
+def _skladka_bez_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Skladnik:
+    """Składka zdrowotna za `okres`, gdy odmowa bramki zaliczki PIT jej nie zdejmuje. Liczy ją ta sama funkcja co
+    zaległości (`skladka_za_miesiac_wg_profilu`) od własnej podstawy, więc rezerwa i zaległości pokazują tę samą
+    kwotę. Odmowa składki wraca jako „nieznana” z powodem, a nie jako zero."""
+    try:
+        skladka = podatki_deklaracja.skladka_za_miesiac_wg_profilu(
+            conn, okres, od_dzialalnosci=cfg.data_rozpoczecia
+        ).skladka
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        if blad.kod not in _KODY_NIEZNANEJ:
+            raise
+        return Skladnik.nieznana(str(blad))
+    return Skladnik.kwota_z(skladka)
+
+
 def _pit_i_zdrowotna_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -505,7 +521,7 @@ def _pit_i_zdrowotna_miesiaca(
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ:
             raise
-        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
+        return Skladnik.nieznana(str(blad)), _skladka_bez_zaliczki(cfg, conn, okres), False
     # Sposób z dnia, którym rozstrzyga się profil okresu (jak forma), a nie z 1. dnia miesiąca:
     # start w połowie miesiąca nie ma profilu z 1. dnia i wtedy wyszłaby miesięczna stawka.
     sposob = zaliczki_sposob.sposob_na_dzien(

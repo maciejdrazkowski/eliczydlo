@@ -223,8 +223,9 @@ def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
 def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
     tmp_path, conn, wczesniejsza, przychod_2025, fragment_powodu
 ):
-    """Zaliczki kwartalne, start 01.01.2026. Bramka art. 22k ust. 11 odmawia, więc PIT i składka są „nieznana”
-    z powodem z silnika, a VAT z faktury (1000 × 23 % = 230,00 zł) zostaje policzony. Razem nie udaje sumy."""
+    """Zaliczki kwartalne, start 01.01.2026. Bramka art. 22k ust. 11 odmawia, więc PIT jest „nieznana” z powodem
+    z silnika. Składka zdrowotna liczy się osobno, od własnej podstawy: podstawa to dochód lutego (0 zł), więc
+    minimum od lutego 2026, 432,54 zł. VAT z faktury (1000 × 23 % = 230,00 zł) zostaje policzony. Razem nie udaje sumy."""
     cfg = _cfg(tmp_path)
     podatki_profil.zapisz(
         conn,
@@ -250,7 +251,7 @@ def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
 
     assert dane.vat.kwota == Decimal("230.00")
     assert dane.pit.status == "nieznana" and fragment_powodu in dane.pit.powod, dane.pit.powod
-    assert dane.zdrowotna.status == "nieznana"
+    assert dane.zdrowotna.status == "kwota" and dane.zdrowotna.kwota == Decimal("432.54")
     assert dane.razem.status == "nieznana"
 
 
