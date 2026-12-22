@@ -528,3 +528,83 @@ def test_ksiega_konta_csv_niesie_numer_data_i_wykaz_dowodu(conn, okres, tmp_path
         "2027-03-02,2027-03-02,2,200,Wn,100.00,200.00,,paragon,,KP 12/2027,,"
         "FV 1/03/2027; FV 2/03/2027"
     )
+
+
+def test_baza_odmawia_zbiorczego_bez_wykazu_nawet_poza_kodem(conn, okres):
+    """Wyzwalacz `trg_dekret_dowod_zbiorczy_wykaz` z migracji 0183 odbija ręczny INSERT zbiorczego bez wykazu."""
+    with pytest.raises(sqlite3.IntegrityError, match="wykazu"):
+        conn.execute(
+            """
+            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania,
+                                opis, osoba_odpowiedzialna, typ_dowodu)
+            VALUES (?, 1, ?, ?, 'ręcznie', 'Anna Testowa', 'zbiorczy')
+            """,
+            (okres.id, _OPERACJA.isoformat(), _OPERACJA.isoformat()),
+        )
+    assert _liczba_dekretow(conn) == 0
+
+
+@pytest.mark.parametrize("typ", [None, "wewnetrzny"])
+def test_wykaz_przy_innym_typie_jest_odmowa_bez_wiersza(conn, okres, typ):
+    """Wykaz dowodów należy tylko do dowodu zbiorczego: przy `None` albo innym typie odmowa z kodem."""
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.zaksieguj(
+            conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+            opis="wykaz obcy", pozycje=_sprzedaz(), typ_dowodu=typ,
+            wykaz_dowodow="FV 1/03/2027",
+        )
+    assert blad.value.kod == "ksiegi.dowod_wykaz_obcy"
+    assert _liczba_dekretow(conn) == 0
+
+
+def test_zatwierdzony_dekret_nie_zmienia_typu_uzasadnienia_ani_wykazu(conn, okres):
+    """Po zatwierdzeniu pola dowodu są zamrożone: wyzwalacz `trg_dekret_zatwierdzony_niezmienny`
+    (migracja 0325) odbija zmianę każdego z nich ręcznym SQL-em."""
+    zastepczy = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="paragon", pozycje=_sprzedaz(), typ_dowodu="zastepczy",
+        uzasadnienie_dowodu="Sprzedawca nie wystawia duplikatu paragonu.",
+    )
+    zbiorczy = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="zbiorczo", pozycje=_sprzedaz(), typ_dowodu="zbiorczy",
+        wykaz_dowodow="FV 1/03/2027; FV 2/03/2027",
+    )
+    zmiany = (
+        (zastepczy, "UPDATE dekret SET typ_dowodu = 'wewnetrzny', uzasadnienie_dowodu = NULL WHERE id = ?"),
+        (zastepczy, "UPDATE dekret SET uzasadnienie_dowodu = 'inne uzasadnienie' WHERE id = ?"),
+        (zbiorczy, "UPDATE dekret SET typ_dowodu = 'zastepczy' WHERE id = ?"),
+        (zbiorczy, "UPDATE dekret SET wykaz_dowodow = 'FV 9/03/2027' WHERE id = ?"),
+    )
+    for dekret_id, zapytanie in zmiany:
+        with pytest.raises(sqlite3.IntegrityError, match="nie wolno zmienić"):
+            conn.execute(zapytanie, (dekret_id,))
+
+    assert dziennik.dekret(conn, zastepczy)["typ_dowodu"] == "zastepczy"
+    assert dziennik.dekret(conn, zastepczy)["uzasadnienie_dowodu"] == "Sprzedawca nie wystawia duplikatu paragonu."
+    assert dziennik.dekret(conn, zbiorczy)["typ_dowodu"] == "zbiorczy"
+    assert dziennik.dekret(conn, zbiorczy)["wykaz_dowodow"] == "FV 1/03/2027; FV 2/03/2027"
+
+
+def test_stornowanie_nie_przemyca_zmiany_dowodu(conn, okres):
+    """Oznaczenie stornowanym jest jedyną zmianą zatwierdzonego dekretu. Ta sama instrukcja z ruszonym
+    typem albo wykazem jest odmową, a samo oznaczenie przechodzi."""
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="zbiorczo", pozycje=_sprzedaz(), typ_dowodu="zbiorczy",
+        wykaz_dowodow="FV 1/03/2027; FV 2/03/2027",
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="nie wolno zmienić"):
+        conn.execute(
+            "UPDATE dekret SET status = 'stornowany', typ_dowodu = NULL, wykaz_dowodow = NULL WHERE id = ?",
+            (dekret_id,),
+        )
+    wiersz = dziennik.dekret(conn, dekret_id)
+    assert wiersz["status"] == "zatwierdzony"
+    assert wiersz["typ_dowodu"] == "zbiorczy"
+    assert wiersz["wykaz_dowodow"] == "FV 1/03/2027; FV 2/03/2027"
+
+    conn.execute("UPDATE dekret SET status = 'stornowany' WHERE id = ?", (dekret_id,))
+    wiersz = dziennik.dekret(conn, dekret_id)
+    assert wiersz["status"] == "stornowany"
+    assert wiersz["typ_dowodu"] == "zbiorczy"

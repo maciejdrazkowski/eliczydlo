@@ -305,6 +305,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0333_naleznosc_umowy_ryczalt",
         "0335_pojazd_numer_rejestracyjny",
         "0336_szkic_naglowek_pola",
+        "0338_podstawa_zamkniecia_ksiag",
         "0339_stan_zatwierdzonych_pozycji",
         "0340_faktura_sprzedazy_znaczniki_art19a",
         "0343_pozycja_rodzaj_umowy_152_154",

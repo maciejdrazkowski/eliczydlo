@@ -1261,12 +1261,63 @@ def test_update_zapisu_na_inne_konto_jest_odmowiony_przez_wyzwalacz(
 
 
 # =====================================================================
-# 7. Storno z klientów: domknięcie rozrachunków i odmowa przy rozliczeniu
+# 7. Storno a zapisy do rozliczenia: wpłata wycofana stornem nie zdejmuje długu,
+#    storno faktury (dekret zatwierdzony) zdejmuje.
 # =====================================================================
 
 
 def _dekret_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
     return int(conn.execute("SELECT dekret_id FROM zapis WHERE id = ?", (zapis_id,)).fetchone()[0])
+
+
+def test_wystornowana_wplata_nie_jest_na_liscie_i_rozlicz_ja_odmawia(conn: sqlite3.Connection):
+    """Wpłata 1230,00 zł przed stornem stoi na liście zapisów do rozliczenia. Po stornie jej dekretu
+    znika z listy, a `rozlicz` odmawia kodem `ksiegi.zapis_stornowany` przed zapisem: faktura zostaje
+    otwarta na 1230,00 zł, bez żadnego rozliczenia."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    zapis_wplaty = _wplata(conn)
+    assert zapis_wplaty in [z.id for z in rozr.zapisy_do_rozliczenia(conn)]
+
+    dekretacja.stornuj_dekret(
+        conn,
+        dekret_id=_dekret_zapisu(conn, zapis_wplaty),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Storno wpłaty",
+    )
+
+    assert zapis_wplaty not in [z.id for z in rozr.zapisy_do_rozliczenia(conn)]
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty)
+    assert blad.value.kod == "ksiegi.zapis_stornowany"
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("1230.00")
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_storno_faktury_zatwierdzone_rozlicza_rozrachunek(conn: sqlite3.Connection):
+    """Dekret storna faktury jest zatwierdzony, więc jego zapis wchodzi na listę i `rozlicz` go przyjmuje.
+    Storno czerwone stoi po tej samej stronie co faktura, z kwotą ujemną, więc kierunek liczony wkładem
+    zdejmuje dług: 1230,00 zł faktury minus 1230,00 zł storna daje pozostało 0,00 zł."""
+    konto = _konto(conn, _NIP_A)
+    zapis_faktury = _sprzedaz(conn)
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
+    storno_id = dziennik.stornuj_czerwonym(
+        conn,
+        dekret_id=_dekret_zapisu(conn, zapis_faktury),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Storno faktury",
+    )
+    zapis_storna = _zapis_konta(conn, storno_id, konto)
+    assert zapis_storna in [z.id for z in rozr.zapisy_do_rozliczenia(conn)]
+
+    rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_storna)
+
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
+    assert rozr.rozliczenia(conn, rid)[0].kwota == Decimal("1230.00")
+
+
+# =====================================================================
+# 8. Storno z klientów: domknięcie rozrachunków i odmowa przy rozliczeniu
+# =====================================================================
 
 
 def _storno_z_klienta(conn: sqlite3.Connection, dekret_id: int) -> int:
