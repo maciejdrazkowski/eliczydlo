@@ -5615,6 +5615,7 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
             okres=args.okres,
             srodowisko=args.srodowisko,
             numer_referencyjny=numer,
+            rodzaj=args.rodzaj,
         )
     except VatJpkError as e:
         print(f"BŁĄD (JPK): {e}")
@@ -5630,6 +5631,8 @@ def _polecenie_jpk_dopytaj_status(args: argparse.Namespace) -> int:
     """`jpk dopytaj-status` — dopytuje bramkę o status wysyłki, która przerwała się po otwarciu sesji,
     tym numerem referencyjnym, który zapisała próba. Zapisuje wynik i UPO albo odrzucenie. Gdy bramka
     wciąż przetwarza, próba zostaje otwarta i polecenie wolno powtórzyć. Ta sama funkcja co okno i strona."""
+    import httpx
+
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
@@ -5638,6 +5641,14 @@ def _polecenie_jpk_dopytaj_status(args: argparse.Namespace) -> int:
         wynik = polecenia.dopytaj_status_jpk(
             cfg, conn, kontekst=_kontekst(cfg, "jpk dopytaj-status"), okres=args.okres, srodowisko=args.srodowisko
         )
+    except httpx.RequestError as e:
+        # Awaria sieci nie rozstrzyga wyniku: próba zostaje otwarta, więc polecenie wolno ponowić.
+        print(
+            f"BŁĄD (JPK): nie udało się połączyć z bramką MF ({type(e).__name__}: {e}). "
+            f"Próba wysyłki za {args.okres} ({args.srodowisko}) zostaje otwarta; ponów `jpk dopytaj-status` "
+            "później albo sprawdź w e-Urzędzie Skarbowym, czy deklaracja jest zarejestrowana."
+        )
+        return 1
     except (VatJpkError, TimeoutError) as e:
         print(f"BŁĄD (JPK): {e}")
         return 1
@@ -20413,6 +20424,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     jpk_zamknij_probe_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_zamknij_probe_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
+    jpk_zamknij_probe_parser.add_argument(
+        "--rodzaj",
+        choices=["JPK_V7M", "JPK_V7K"],
+        help="rodzaj zamykanej próby; wymagany, gdy za okres są dwie nierozstrzygnięte (V7M i V7K)",
+    )
     jpk_zamknij_probe_parser.add_argument(
         "--przyjeta",
         metavar="NUMER_REFERENCYJNY",

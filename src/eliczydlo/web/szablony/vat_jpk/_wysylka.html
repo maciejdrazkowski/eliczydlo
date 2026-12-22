@@ -35,6 +35,7 @@
   <input type="hidden" name="okres" value="{{ okres }}">
   <p>Zamknij nierozstrzygniętą próbę wysyłki za {{ okres }} tylko po sprawdzeniu w e-Urzędzie Skarbowym. Wpisz numer referencyjny, jeśli urząd deklarację przyjął; pozostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.</p>
   <label>Numer referencyjny z e-US <input name="numer_referencyjny" autocomplete="off"></label>
+  <label>Rodzaj, gdy są dwie otwarte próby <select name="rodzaj"><option value="">jedna próba: bez wyboru</option><option value="JPK_V7M">JPK_V7M</option><option value="JPK_V7K">JPK_V7K</option></select></label>
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
   <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>

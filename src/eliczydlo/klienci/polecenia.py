@@ -4570,12 +4570,15 @@ def zamknij_probe_jpk(
     okres: str,
     srodowisko: str,
     numer_referencyjny: str,
+    rodzaj: str | None = None,
 ) -> int:
     """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres`: ta sama funkcja co CLI
     `jpk zamknij-probe`, okno i strona. `numer_referencyjny` niepusty znaczy, że urząd przyjął deklarację,
     pusty, że deklaracji nie ma w urzędzie. Wolno po sprawdzeniu w e-Urzędzie Skarbowym; okno i strona pytają
     o to przed wywołaniem. Zwraca id zamkniętej próby."""
-    return uslugi_jpk.zamknij_probe(conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst)
+    return uslugi_jpk.zamknij_probe(
+        conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst, rodzaj=rodzaj
+    )
 
 
 def dopytaj_status_jpk(

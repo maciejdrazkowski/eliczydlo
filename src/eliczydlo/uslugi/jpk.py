@@ -260,7 +260,13 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
 
 
 def zamknij_probe(
-    conn: sqlite3.Connection, okres: str, srodowisko: str, *, numer_referencyjny: str, kontekst: Kontekst
+    conn: sqlite3.Connection,
+    okres: str,
+    srodowisko: str,
+    *,
+    numer_referencyjny: str,
+    kontekst: Kontekst,
+    rodzaj: str | None = None,
 ) -> int:
     """Serwis: zamyka nierozstrzygniętą próbę wysyłki za `okres` na bramkę `srodowisko` według tego,
     jak rozstrzygnął ją urząd, sprawdzone przez operatora w e-Urzędzie Skarbowym.
@@ -269,22 +275,16 @@ def zamknij_probe(
     wynik `wyslane`, a numer trafia do wiersza jako dowód przyjęcia. Pusty znaczy, że deklaracji za
     `okres` w urzędzie NIE MA: wynik `odrzucone`. Bez rozstrzygnięcia próba blokuje każdą kolejną
     wysyłkę za okres i środowisko, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację.
-    Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. `rodzaj` (`JPK_V7M`
+    albo `JPK_V7K`) jest wymagany, gdy za okres są dwie nierozstrzygnięte próby. Zwraca id zamkniętej próby."""
     numer = numer_referencyjny.strip()
     wynik = "wyslane" if numer else "odrzucone"
     with operacja(conn, kontekst):
         with transakcja(conn):
-            # Miesięczny i kwartalny plik mają osobne tabele prób, a za jeden miesiąc składa się jeden z nich.
-            tabela: TabelaProby = "proba_wysylki_jpk"
-            wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko)
-            if wiersz is None:
-                tabela = "proba_wysylki_jpk_v7k"
-                wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela)
-            if wiersz is None:
-                raise VatJpkError(
-                    f"Nie ma nierozstrzygniętej próby wysyłki za {okres} na bramkę {srodowisko}.",
-                    kod="jpk.brak_nierozstrzygnietej_proby",
-                )
+            # Miesięczny i kwartalny plik mają osobne tabele prób; wybiera je rodzaj, a bez niego odmowa,
+            # gdy są dwie otwarte.
+            tabele, wiersz = _otwarta_proba(conn, okres, srodowisko, rodzaj=rodzaj)
+            tabela: TabelaProby = tabele.proba
             proba_id = int(wiersz["id"])
             zamknieto = conn.execute(
                 f"UPDATE {tabela} SET zakonczono_ts = "
@@ -1251,27 +1251,33 @@ def _zapisz_wynik_wysylki(
     return status, sciezka_upo
 
 
-def _proba_do_dopytania(
-    conn: sqlite3.Connection, okres: str, srodowisko: str
+def _otwarta_proba(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, rodzaj: str | None = None
 ) -> tuple[_TabeleWysylki, sqlite3.Row]:
-    """Nierozstrzygnięta próba za `okres` na bramkę `srodowisko`, z tabelą V7M albo V7K.
-    Program nie zgaduje: brak próby albo dwie naraz to odmowa z komunikatem."""
+    """Nierozstrzygnięta próba za `okres` na bramkę `srodowisko`, z tabelą V7M albo V7K. `rodzaj` zawęaza
+    wybór do jednego rodzaju. Program nie zgaduje: brak próby albo dwie naraz (bez `rodzaju`) to odmowa z komunikatem."""
+    if rodzaj is not None and rodzaj not in (_TABELE_V7M.rodzaj, _TABELE_V7K.rodzaj):
+        raise VatJpkError(
+            f"Nieznany rodzaj {rodzaj!r}: podaj JPK_V7M albo JPK_V7K.", kod="jpk.rodzaj_nieznany"
+        )
     znalezione: list[tuple[_TabeleWysylki, sqlite3.Row]] = []
     for tabele in (_TABELE_V7M, _TABELE_V7K):
+        if rodzaj is not None and tabele.rodzaj != rodzaj:
+            continue
         wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabele.proba)
         if wiersz is not None:
             znalezione.append((tabele, wiersz))
     if not znalezione:
         raise VatJpkError(
-            f"Nie ma nierozstrzygniętej próby wysyłki za {okres} na bramkę {srodowisko}: "
-            "nie ma czego dopytywać.",
+            f"Nie ma nierozstrzygniętej próby wysyłki {rodzaj or 'JPK'} za {okres} na bramkę {srodowisko}.",
             kod="jpk.brak_nierozstrzygnietej_proby",
         )
     if len(znalezione) > 1:
         raise VatJpkError(
             f"Za {okres} na bramkę {srodowisko} są nierozstrzygnięte próby JPK_V7M i JPK_V7K naraz. "
-            "Program nie wie, którą dopytać. Sprawdź w e-Urzędzie Skarbowym, która deklaracja jest "
-            "zarejestrowana, i zamknij tę drugą poleceniem `jpk zamknij-probe`.",
+            "Program nie wie, którą wybrać. Sprawdź w e-Urzędzie Skarbowym, która deklaracja jest "
+            "zarejestrowana, i zamknij tę, której nie ma, poleceniem `jpk zamknij-probe --rodzaj JPK_V7M` "
+            "albo `--rodzaj JPK_V7K`.",
             kod="jpk.dwie_nierozstrzygniete_proby",
         )
     return znalezione[0]
@@ -1312,7 +1318,7 @@ def _dopytaj_status_wysylki(
     jpk_bramka.sprawdz_srodowisko(srodowisko)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            tabele, wiersz = _proba_do_dopytania(conn, okres, srodowisko)
+            tabele, wiersz = _otwarta_proba(conn, okres, srodowisko)
             numer = wiersz["numer_referencyjny"]
             if numer is None:
                 raise VatJpkError(
