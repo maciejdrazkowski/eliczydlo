@@ -14,9 +14,9 @@ Kryterium przejścia  ("Zaliczka z GUI zgodna co do
 grosza z zaliczką z CLI dla tych samych danych") jest tu spełnione z
 DEFINICJI, nie przez zbieżność: `dane_zaliczki` woła dokładnie
 `podatki.deklaracja.wylicz_narastajaco(conn, miesiac_startowy,
-miesiac_docelowy)` z tym samym `miesiac_startowy` (`cfg.data_rozpoczecia`)
-co `eliczydlo.__main__._polecenie_podatki_zaliczka` — jedna ścieżka
-liczenia dla obu powłok. `wylicz_narastajaco` przycina start do stycznia
+miesiac_docelowy, data_zakonczenia=...)` z tym samym `miesiac_startowy`
+(`cfg.data_rozpoczecia`) co `eliczydlo.__main__._polecenie_podatki_zaliczka`
+— jedna ścieżka liczenia dla obu powłok, z tą samą datą zakończenia z configu. `wylicz_narastajaco` przycina start do stycznia
 roku miesiąca docelowego (art. 44 ust. 3f ustawy o PIT)."""
 
 from __future__ import annotations
