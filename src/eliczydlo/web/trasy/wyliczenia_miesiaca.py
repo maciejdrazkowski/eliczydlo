@@ -59,6 +59,7 @@ def wyliczenia(request: Request) -> Response:
             "razem": "",
             "wersja_regul": "",
             "zrodla": [],
+            "zrodla_kpir": True,
             "kolumny": KOLUMNY_ZRODEL,
             "pokaz": False,
         }
@@ -100,6 +101,7 @@ def wyliczenia(request: Request) -> Response:
                             for p in dane.pozycje
                         ],
                         nie_dotyczy=list(dane.nie_dotyczy),
+                        zrodla_kpir=dane.zrodla_kpir,
                         razem=formaty.kwota_lub_tekst(dane.razem, dane.razem_tekst),
                         wersja_regul=dane.wersja_regul,
                         zrodla=[

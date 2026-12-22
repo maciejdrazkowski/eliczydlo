@@ -1836,6 +1836,9 @@ class WyliczeniaMiesiaca:
     razem_tekst: str
     wersja_regul: str
     policzono_ts: str
+    #: Tor źródeł kroku 4: `True` to wpisy KPiR (JDG, spółka cywilna), `False` to dekrety księgi handlowej
+    #: (spółka z o.o.). Ekran pokazuje tylko wpisy KPiR, więc przy `False` nie włącza „Pokaż źródła”.
+    zrodla_kpir: bool
     #: `razem_tekst` jako `Decimal` (`None`, gdy suma jest nieznana).
     razem: Decimal | None = None
 
@@ -2102,6 +2105,7 @@ def _wyliczenia_miesiaca_ksiegi(
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(cit, vat),
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         nie_dotyczy=NIE_DOTYCZY_SPOLKI,
         razem_tekst=razem_tekst,
         razem=razem_cit,
@@ -2126,6 +2130,7 @@ def _wyliczenia_miesiaca_spolki_cywilnej(
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(_vat_wyliczenie(kwoty_vat),),
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         nie_dotyczy=NIE_DOTYCZY_SPOLKI_CYWILNEJ,
         razem_tekst=razem_tekst,
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
@@ -2250,6 +2255,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(pit, skladka, vat),
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         nie_dotyczy=(),
         razem_tekst=razem_tekst,
         wersja_regul=wersja,

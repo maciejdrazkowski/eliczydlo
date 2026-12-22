@@ -108,6 +108,8 @@ def test_pobierz_wyliczenia_miesiaca_ma_trzy_pozycje_w_kolejnosci(tmp_path, conn
 
     assert [p.nazwa for p in wyliczenia.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
     assert wyliczenia.policzono_ts == ""
+    # JDG prowadzi KPiR, więc źródła są wpisami KPiR i przycisk „Pokaż źródła” ma działać.
+    assert wyliczenia.zrodla_kpir is True
 
 
 # --- Ekran (przez wątek roboczy) ----------------------------------------
