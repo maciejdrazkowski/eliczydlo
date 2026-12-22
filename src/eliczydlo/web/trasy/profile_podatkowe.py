@@ -157,6 +157,8 @@ def profile_podatkowe(request: Request) -> Response:
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
             "token_kasowe_zawieszenie": operacje.nowy_token(),
+            "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
+            "token_kontrahent_powiazany": operacje.nowy_token(),
         },
     )
 

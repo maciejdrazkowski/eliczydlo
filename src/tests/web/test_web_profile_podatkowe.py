@@ -447,15 +447,28 @@ def test_metoda_kasowa_nieistniejacego_okresu_ze_strony_to_odmowa(klient, konto,
     assert liczba_dziennika(ustawienia, "zawieszenie_przychody_kasowe") == 0
 
 
+def _formularz_powiazania_kontrahenta(klient):
+    """Token i opcje podmiotu powiązanego z HTML strony, nie z listy zapisanej w teście: wartości
+    wybierane przez użytkownika muszą być tymi, które strona faktycznie oferuje."""
+    strona = klient.get("/profile-podatkowe").text
+    akcja = "/profile-podatkowe/kontrahent-powiazany"
+    poczatek = strona.index(f'action="{akcja}"')
+    forma = strona[poczatek : strona.index("</form>", poczatek)]
+    opcje = [wartosc for wartosc in re.findall(r'<option value="([^"]*)"', forma) if wartosc]
+    return token_formularza(strona, akcja), opcje
+
+
 @pokrywa_mutacje("ustaw_podmiot_powiazany_kontrahenta")
 def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
     klient, konto, csrf_sesji, ustawienia
 ):
     """Art. 23m ust. 1 pkt 4 PIT: odpowiedź o powiązaniu kontrahenta trafia do tabeli pod kodem
     kraju i NIP jak w KPiR i do dziennika. Powtórka tym samym tokenem nie dubluje zapisu."""
+    token, opcje = _formularz_powiazania_kontrahenta(klient)
+    assert "tak" in opcje and "nie" in opcje
     dane = {
         "csrf": csrf_sesji,
-        "token_operacji": operacje.nowy_token(),
+        "token_operacji": token,
         "identyfikator": "pl1234567890",
         "podmiot_powiazany": "tak",
     }
@@ -475,11 +488,12 @@ def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
 def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
     klient, konto, csrf_sesji, ustawienia, podmiot_powiazany, komunikat
 ):
+    token, _ = _formularz_powiazania_kontrahenta(klient)
     odp = klient.post(
         "/profile-podatkowe/kontrahent-powiazany",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": operacje.nowy_token(),
+            "token_operacji": token,
             "identyfikator": "PL1234567890",
             "podmiot_powiazany": podmiot_powiazany,
         },
