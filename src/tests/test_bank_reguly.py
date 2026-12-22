@@ -154,23 +154,27 @@ def test_tytul_jpk_v7k_bez_okresu_kwartalu_daje_rodzaj_bez_okresu():
     )
 
 
-def test_tytul_kwartalny_bez_symbolu_vat_nie_wnosi_rodzaju_ni_okresu():
-    """Okres kwartału przy zaliczce miesięcznej (PIT, CIT) to ten sam błąd
-    zapisu, co `26K1`: kwartalna dopłata zapisana jako zaliczka miesięczna
-    nie dostaje ani rodzaju, ani okresu — postać dwucyfrowa `26K03` (wzór MF
-    z objaśnień) zatrzymuje odczyt tak samo jak skrócona `26K1`. Kwartalna
-    wpłata istnieje tylko po stronie VAT (Dz.U. 2026 poz. 1263, art. 103
-    ust. 2 — cytat w test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_
-    trzeciego_kwartalu), a zaliczki PIT i CIT płaci się miesięcznie."""
-    assert bank_reguly._z_tytulu("Zaliczka CIT 26K03", podatek=True)[:2] == (None, None)
+def test_tytul_kwartalny_zaliczki_pit_i_cit_daje_rodzaj_i_ostatni_miesiac_kwartalu():
+    """Mały podatnik płaci zaliczki kwartalne PIT (art. 44 ust. 3g i 3h ustawy o PIT)
+    albo CIT (art. 25 ust. 1b ustawy o CIT). Symbol z okresem kwartału `RRKk` daje rodzaj
+    i okres tak jak kwartalny VAT i ryczałt: zaliczka idzie w ewidencji na ostatni miesiąc
+    kwartału (`zaliczki_sposob.koniec_kwartalu`). Liczby policzone ręcznie: `26K03` to III
+    kwartał, 3 × 3 = 09, czyli 2026-09; `26K1` to I kwartał, 1 × 3 = 03, czyli 2026-03."""
     assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
-        None,
-        None,
+        "zaliczka_pit",
+        "2026-09",
     )
-    assert bank_reguly._z_tytulu("Zaliczka CIT za I kwartał 26K1", podatek=True)[:2] == (
-        None,
-        None,
+    assert bank_reguly._z_tytulu("Zaliczka CIT 26K03 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_cit",
+        "2026-09",
     )
+    assert bank_reguly._z_tytulu("PIT 26K1", podatek=True)[:2] == ("zaliczka_pit", "2026-03")
+    # Kwartał bez symbolu tuż przy nim nie daje rodzaju: odczyt idzie tylko z sąsiedniego tokenu.
+    assert bank_reguly._z_tytulu("Zaliczka CIT za I kwartał 26K1", podatek=True)[:2] == (None, None)
+    # Okres roczny w tym samym tytule obok kwartału: dwa różne okresy, odczyt nie jest jednoznaczny.
+    assert bank_reguly._z_tytulu("PPL 26K03 26R", podatek=True)[:2] == (None, None)
+    # Kwartał spoza 1-4 nie daje okresu i zatrzymuje rodzaj.
+    assert bank_reguly._z_tytulu("PPL 26K5", podatek=True)[:2] == (None, None)
 
 
 def test_tytul_niejednoznaczny_nie_daje_niczego():
@@ -445,6 +449,7 @@ def test_zatwierdzenie_podatku_z_okresem_z_tytulu_tworzy_wplate(cfg, conn):
     assert wynik.wplata_id is not None
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
     assert wiersz.okres == "2026-11"
+    assert wiersz.data_wplaty == date(2026, 11, 7)
     assert wiersz.kwota == Decimal("1073.00")
     assert "pozycja wyciągu" in (wiersz.uwagi or "")
     decyzja = bank_reguly.decyzja_pozycji(conn, pozycja_id)
@@ -1607,3 +1612,76 @@ def test_tytuly_zaliczek_z_tytul_przelewu_daja_rodzaj_i_okres_w_obie_strony():
         assert bank_reguly._z_tytulu(tytul, podatek=True)[:2] == (rodzaj, "2026-08"), tytul
     for symbol in ("PIT", "CIT", "PPE"):
         assert bank_reguly._z_tytulu(symbol, podatek=True)[0] is None, symbol
+
+
+def test_zatwierdzenie_kwartalnej_zaliczki_pit_zapisuje_wplate_za_ostatni_miesiac(cfg, conn):
+    """Tytuł `PPL 26K03` (III kwartał 2026) daje zaliczkę PIT za wrzesień 2026, czyli `2026-09`.
+    Wpłata idzie tą samą ścieżką co miesięczna, z okresem ostatniego miesiąca kwartału."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26K03 / NIP 1122003017", rachunek=MIKRO)
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("kwartalna zaliczka PIT")
+    )
+    assert wynik.rodzaj_wplaty == "zaliczka_pit"
+    assert wynik.okres == "2026-09"
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
+    assert wiersz.okres == "2026-09"
+    assert wiersz.kwota == Decimal("1073.00")
+
+
+def test_tytul_bez_symbolu_na_mikrorachunku_odmawia_bez_zapisu(cfg, conn):
+    """Tytuł `26M11` bez symbolu na mikrorachunku daje propozycję bez rodzaju wpłaty.
+    Zatwierdzenie odmawia kodem `bank.propozycja_rodzaj_wplaty` i nie zapisuje ani wpłaty, ani decyzji.
+    Mutacja `korekta_rodzaju or propozycja.rodzaj_wplaty or "zaliczka_pit"` zapisuje tu zaliczkę PIT,
+    więc ten test jest czerwony przy takiej zmianie."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("tytuł bez symbolu"))
+    assert wyjatek.value.kod == "bank.propozycja_rodzaj_wplaty"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_poprawka_okresu_i_rodzaju_wygrywa_z_tytulu(cfg, conn):
+    """Tytuł `PPL 26M11` daje zaliczkę PIT za 2026-11. Poprawka przy zatwierdzeniu (okres 2026-10,
+    rodzaj zaliczka CIT) idzie do wiersza wpłaty zamiast wartości z tytułu. Mutacja
+    `propozycja.okres or korekta_okresu` (albo `propozycja.rodzaj_wplaty or korekta_rodzaju`) zostawia
+    wartości z tytułu i ten test jest czerwony."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("poprawka okresu i rodzaju"),
+        okres="2026-10",
+        rodzaj_wplaty="zaliczka_cit",
+    )
+    assert wynik.rodzaj_wplaty == "zaliczka_cit"
+    assert wynik.okres == "2026-10"
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT)[0]
+    assert wiersz.okres == "2026-10"
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT) == []
+
+
+def test_poprawiona_data_wplaty_z_innego_roku_trafia_do_wiersza(cfg, conn):
+    """Waluta przelewu 2027-01-02, zapłacono 2026-12-31: właściciel poprawia datę przy zatwierdzeniu.
+    Kolumna `data_wplaty` wiersza ma datę poprawkę (2026-12-31), a nie datę waluty (2027-01-02).
+    Mutacja `data_koncowa = propozycja.data_wplaty` zapisuje 2027-01-02 i ten test jest czerwony."""
+    pozycja_id = _pozycja(
+        conn,
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M11 / NIP 1122003017",
+        rachunek=MIKRO,
+        data_waluty="2027-01-02",
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("poprawiona data z innego roku"),
+        data_wplaty="2026-12-31",
+    )
+    assert wynik.okres == "2026-11"
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
+    assert wiersz.id == wynik.wplata_id
+    assert wiersz.data_wplaty == date(2026, 12, 31)
+    assert wiersz.okres == "2026-11"
