@@ -163,7 +163,7 @@ def usun_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
     return podatki_wspolnicy.usun_wspolnika(conn, wspolnik_id=wspolnik_id, kontekst=kontekst)
 
 
-#: Miesiąc `RRRR-MM` z miesiącem 01-12. Cyfry tylko ASCII: `int` i `calendar.monthrange` nie przyjmą innych.
+#: Miesiąc `RRRR-MM` z miesiącem 01-12. Cyfry tylko ASCII, bo wzór ma odrzucić każdy zapis, którego kalendarz nie zrozumie.
 _MIESIAC = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
