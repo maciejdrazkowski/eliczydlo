@@ -529,10 +529,15 @@ def test_skrzynka_ift1r_w_lutym_po_roku_wyplat(tmp_path, conn):
     assert "10000" in pozycje[0].zdanie
 
 
-def test_skrzynka_ift1r_znika_po_terminie(tmp_path, conn):
+def test_skrzynka_ift1r_po_terminie_zostaje_jako_pytanie(tmp_path, conn):
+    """Odsetki 10 000,00 zł od 10.03.2026 r. bez rezydencji: termin 1.03.2027 r. Dnia 2.03.2027 r. termin minął wczoraj,
+    a pytanie zostaje z etykietą po terminie, bo program nie wie, czy IFT-1R trzeba było złożyć."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
-    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2)) == ()
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+    assert [(p.identyfikator, p.kategoria, p.termin, p.termin_tekst) for p in pozycje] == [
+        ("placowe:ift1r:2026:bez-rezydencji", "Do decyzji", date(2027, 3, 1), "Po terminie od wczoraj")
+    ]
 
 
 def test_skrzynka_ift1r_bez_wyplat_brak_pozycji(tmp_path, conn):
@@ -627,3 +632,77 @@ def test_pfron_znacznik_od_16_grudnia_liczy_16_dni(tmp_path, conn, kontekst):
     assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(
         conn, date(2026, 12, 1), date(2026, 12, 31)
     ) == Decimal(16) / Decimal(31)
+
+
+def _znacznik(cfg, conn, kontekst, *, od, do=None, stopien="lekki", podstawa="orzeczenie 1"):
+    return uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst=stopien,
+        od_tekst=od,
+        do_tekst=do,
+        podstawa=podstawa,
+    )
+
+
+def test_znacznik_bez_konca_zamkniety_datą_pozwala_na_nowy_stopien(tmp_path, conn, kontekst):
+    """Scenariusz z R116#1: stopień lekki od 2026-01-01 bez końca, potem orzeczenie umiarkowane od 2027-03-01.
+    Sam nowy wpis odrzuca wyzwalacz nakładania. Po zamknięciu starego datą 2027-02-28 nowy wpis przechodzi,
+    a stary ma koniec 2027-02-28 i wpis w dzienniku."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    stary = _znacznik(cfg, conn, kontekst, od="2026-01-01")
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi"):
+        _znacznik(cfg, conn, kontekst, od="2027-03-01", stopien="umiarkowany", podstawa="orzeczenie 2")
+
+    uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+        cfg, conn, kontekst=kontekst, znacznik_id=stary, do_tekst="2027-02-28"
+    )
+    _znacznik(cfg, conn, kontekst, od="2027-03-01", stopien="umiarkowany", podstawa="orzeczenie 2")
+
+    assert conn.execute(
+        "SELECT do FROM znacznik_niepelnosprawnosci WHERE id = ?", (stary,)
+    ).fetchone()[0] == "2027-02-28"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_zamkniety'"
+    ).fetchone()[0] == 1
+
+
+def test_zamkniecie_odmawia_gdy_koniec_przed_poczatkiem_albo_koniec_juz_jest(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    z_koncem = _znacznik(cfg, conn, kontekst, od="2026-01-01", do="2026-06-30")
+    bez_konca = _znacznik(cfg, conn, kontekst, od="2026-07-01", stopien="znaczny", podstawa="orzeczenie 3")
+
+    with pytest.raises(NieprawidloweDaneError, match="wcześniejsza"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=bez_konca, do_tekst="2026-06-30"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="już koniec"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=z_koncem, do_tekst="2026-12-31"
+        )
+    assert conn.execute(
+        "SELECT do FROM znacznik_niepelnosprawnosci WHERE id = ?", (bez_konca,)
+    ).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_zamkniety'"
+    ).fetchone()[0] == 0
+
+
+def test_usuniecie_bledu_zostawia_slad_w_dzienniku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    bledny = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="lekki")
+
+    uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=bledny)
+
+    assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
+    ).fetchall()
+    assert len(wpisy) == 1 and '"stopien": "lekki"' in wpisy[0][0]
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma takiego znacznika"):
+        uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=bledny)

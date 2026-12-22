@@ -880,11 +880,17 @@ class PrzemieszczenieDialog(QDialog):
             [("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")]
         )
         self._odliczenie = _lista_wyboru(
-            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
+            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie"), ("czesciowe", "Częściowe (proporcja)")]
         )
+        self._proporcja = QLineEdit()
+        self._proporcja.setPlaceholderText("tylko WNT z częściowym prawem: ułamek 0,6 albo 60%")
         self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("tylko wyłączenie: co to za towar, np. maszyna do naprawy")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("tylko wyłączenie: np. 2 szt.")
         formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
         formularz.addRow("Dzień przemieszczenia", self._data)
         formularz.addRow("Kraj UE", self._kraj)
@@ -892,8 +898,11 @@ class PrzemieszczenieDialog(QDialog):
         formularz.addRow("Wartość bez VAT", self._wartosc)
         formularz.addRow("Stawka krajowa (tylko WNT)", self._stawka)
         formularz.addRow("Prawo do odliczenia (tylko WNT)", self._odliczenie)
+        formularz.addRow("Proporcja art. 90 (tylko WNT częściowe)", self._proporcja)
         formularz.addRow("Punkt art. 13 ust. 4 (tylko wyłączenie)", self._punkt)
         formularz.addRow("Data powrotu (tylko wyłączenie)", self._data_powrotu)
+        formularz.addRow("Opis towaru (wyłączenie, wymagany)", self._opis)
+        formularz.addRow("Ilość towaru (wyłączenie, wymagana)", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -914,8 +923,11 @@ class PrzemieszczenieDialog(QDialog):
             "wartosc": self._wartosc.text(),
             "stawka": self._stawka.currentData(),
             "odliczenie": self._odliczenie.currentData(),
+            "proporcja": self._proporcja.text().strip(),
             "punkt": self._punkt.currentData(),
             "data_powrotu": self._data_powrotu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 
@@ -1004,12 +1016,21 @@ class CallOffDialog(QDialog):
         self._data_wprowadzenia.setPlaceholderText("RRRR-MM-DD: wprowadzenie do magazynu (start terminu)")
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("cena nabycia albo koszt wytworzenia bez VAT, w zł")
+        self._adres_magazynu = QLineEdit()
+        self._adres_magazynu.setPlaceholderText("adres magazynu, do którego towar trafia (ewidencja art. 109 ust. 11c)")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("opis towaru wysyłanego do magazynu")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
         formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)
+        formularz.addRow("Adres magazynu", self._adres_magazynu)
+        formularz.addRow("Opis towaru", self._opis)
+        formularz.addRow("Ilość towaru", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -1029,6 +1050,9 @@ class CallOffDialog(QDialog):
             "data_wysylki": self._data_wysylki.text().strip(),
             "data_wprowadzenia": self._data_wprowadzenia.text().strip(),
             "wartosc": self._wartosc.text(),
+            "adres_magazynu": self._adres_magazynu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 

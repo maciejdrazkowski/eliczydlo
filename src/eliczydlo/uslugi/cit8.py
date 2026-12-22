@@ -400,11 +400,17 @@ def eksport(
     *,
     kontekst: Kontekst,
     rok: int,
+    nadpisz: bool = False,
+    oczekiwany_sha256: str | None = None,
 ) -> Cit8Wynik:
     """Zeznanie CIT-8 za `rok` jako plik XML w `dane/eksport/`, zwalidowany XSD przed zapisem.
 
     Kwoty: dochód i zaliczki z `podatki.cit.ewidencja_roczna`, odliczenie straty z tabeli 0172.
-    XML i zestawienie CSV liczą z tych samych liczb."""
+    XML i zestawienie CSV liczą z tych samych liczb.
+
+    Istniejący plik za `rok` nie jest zastępowany bez `nadpisz`: kopia zeznania, które poszło do urzędu,
+    nie znika po cichu. `oczekiwany_sha256` to skrót z wydruku, który właściciel już widział: gdy nowa
+    treść się z nim nie zgadza, nic nie jest zapisywane."""
     uslugi_cit.wymagaj_cit(cfg)
     wzor = wzor_dla_roku(rok)
     okres = _okres_roku(conn, rok)
@@ -525,7 +531,19 @@ def eksport(
     )
     xml = cit8_xml.buduj_xml(dane_xml, katalog_xsd=cfg.sciezka("xsd"))
 
+    if oczekiwany_sha256 is not None and hashlib.sha256(xml).hexdigest() != oczekiwany_sha256:
+        raise PodatkiError(
+            "Dane zmieniły się od wydruku, który widział właściciel (inny SHA-256). Nic nie zapisano: "
+            "sprawdź wydruk kontrolny i zapisz zeznanie ponownie.",
+            kod="podatki.cit8_dane_zmienione",
+        )
     sciezka = cfg.sciezka("eksport") / f"{rok}-cit8.xml"
+    nadpisano = sciezka.exists()
+    if nadpisano and not nadpisz:
+        raise PodatkiError(
+            f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: podaj --nadpisz.",
+            kod="podatki.cit8_plik_istnieje",
+        )
     tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
     with operacja(conn, kontekst), transakcja(conn):
         _uzgodnij_strate_zamknietego_roku(conn, okres=okres, rok=rok, dochod=dochod, na_dzien=date.today())
@@ -542,7 +560,13 @@ def eksport(
             conn,
             operacja="cit8_eksport",
             encja="cit8",
-            dane_po={"rok": rok, "sha256": sha, "plik": sciezka.name, "podatek": f"{podatek:.2f}"},
+            dane_po={
+                "rok": rok,
+                "sha256": sha,
+                "plik": sciezka.name,
+                "podatek": f"{podatek:.2f}",
+                "nadpisano": nadpisano,
+            },
         )
 
     return Cit8Wynik(
