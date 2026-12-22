@@ -210,3 +210,37 @@ def test_popraw_pilnuje_metody_kasowej_przy_zmianie_czestotliwosci(conn):
     with pytest.raises(NieprawidloweDaneError, match="wymaga rozliczania kwartalnego"):
         profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"})
     assert profil.lista(conn)[0].czestotliwosc_jpk == "kwartalna"
+
+
+# --- art. 18a Ordynacji: zmiana urzędu po okresie liczy się przez kod urzędu, nie przez nowy profil ---
+
+
+def test_nowy_profil_tego_samego_urzedu_po_okresie_nie_przenosi_okresu(conn):
+    # Przeprowadzka z 1435 do 2213 w marcu 2026 jest W TRAKCIE roku, więc art. 18 zostawia 1435.
+    # Od 2027-01-01 nowy profil ma tylko inną formę, urząd nadal 2213: rok 2026 nie może przejść na 2213.
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), kod_urzedu_skarbowego="1435")
+    profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 3, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="miesieczna", kod_urzedu_skarbowego="2213", nazwa_urzedu="US B", adres_urzedu="ul. B 1",
+    )
+    profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="skala", status_vat="czynny",
+        czestotliwosc_jpk="miesieczna", kod_urzedu_skarbowego="2213", nazwa_urzedu="US B", adres_urzedu="ul. B 1",
+    )
+
+    wynik = profil.obowiazujacy_dla_okresu(conn, date(2026, 1, 1), date(2026, 12, 31), date(2027, 4, 10))
+
+    assert wynik.kod_urzedu_skarbowego == "1435"
+
+
+def test_zmiana_urzedu_po_okresie_przenosi_okres_na_nowy_urzad(conn):
+    # Przeprowadzka z 1435 do 2213 od 2027-02-01, po końcu roku 2026: art. 18a, rok 2026 idzie do 2213.
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), kod_urzedu_skarbowego="1435")
+    profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 2, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="miesieczna", kod_urzedu_skarbowego="2213", nazwa_urzedu="US B", adres_urzedu="ul. B 1",
+    )
+
+    wynik = profil.obowiazujacy_dla_okresu(conn, date(2026, 1, 1), date(2026, 12, 31), date(2027, 3, 10))
+
+    assert wynik.kod_urzedu_skarbowego == "2213"

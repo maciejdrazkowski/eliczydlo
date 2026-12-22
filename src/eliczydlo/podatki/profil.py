@@ -1222,13 +1222,13 @@ def obowiazujacy_dla_okresu(
     profil_generacji = obowiazujacy(conn, data_wytworzenia)
     if profil_generacji.id == urzad_bazowy.id:
         return urzad_bazowy
-    if profil_generacji.obowiazuje_od > ostatni_dzien_okresu:
-        # Zmiana ustanawiająca `profil_generacji` zaszła PO zakończeniu
-        # okresu — art. 18a wygrywa nad art. 18.
+    # Art. 18a dotyczy zmiany URZĘDU po zakończeniu okresu, więc porównuje się kody urzędów na
+    # ostatni dzień okresu i na dzień wytworzenia. Nowy profil tego samego urzędu (np. zmiana
+    # statusu VAT w przyszłym roku) nie przenosi okresu do innego urzędu.
+    if profil_generacji.kod_urzedu_skarbowego != obowiazujacy(conn, ostatni_dzien_okresu).kod_urzedu_skarbowego:
         return profil_generacji
-    # Zmiana zaszła W TRAKCIE okresu (`profil_generacji` zaczyna się
-    # najpóźniej ostatniego dnia okresu) — art. 18 każe trzymać się
-    # urzędu z pierwszego dnia okresu mimo to.
+    # Zmiana urzędu zaszła W TRAKCIE okresu (albo wcale) — art. 18 każe trzymać się
+    # urzędu z pierwszego dnia okresu mimo późniejszych zmian profilu.
     return urzad_bazowy
 
 
