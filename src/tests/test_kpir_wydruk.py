@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen import canvas as reportlab_canvas
 from reportlab.platypus import Table
 
 from eliczydlo.__main__ import main
@@ -294,6 +295,22 @@ def test_sumy_miesieczne_z_tych_samych_komorek_co_csv(repo):
     assert dane.miesiace[-1].narastajaco == dane.sumy
 
 
+def test_sumy_miesieczne_ida_po_okresie_ksiegowym_a_nie_po_dacie_zdarzenia(repo):
+    # Wpis z datą zdarzenia w sierpniu, zaksięgowany do października (program na to pozwala). Suma idzie do miesiąca
+    # księgowania (`kpir_wpis.miesiac`). Ręcznie: sierpień 1 000,00 + 30,50 = 1 030,50 zł (bez wpisu październikowego),
+    # wrzesień 400,00 zł, październik 77,00 zł.
+    _wstaw(repo, _WIERSZE_MIESIECY + [_wpis_w_miesiacu("2026-10", data_zdarzenia="2026-08-20", kol11_razem_przychod="77.00")])
+    _zamknij(repo, "2026-08")
+
+    po_miesiacu = {m.miesiac: m for m in _przygotuj(repo).miesiace}
+
+    assert po_miesiacu["2026-08"].wpisy == 2
+    assert po_miesiacu["2026-08"].sumy[11] == Decimal("1030.50")
+    assert po_miesiacu["2026-09"].sumy[11] == Decimal("400.00")
+    assert po_miesiacu["2026-10"].wpisy == 1
+    assert po_miesiacu["2026-10"].sumy[11] == Decimal("77.00")
+
+
 def test_stan_zamkniecia_w_naglowku(repo):
     _wstaw(repo, _WIERSZE_MIESIECY)
     _zamknij(repo, "2026-08")
@@ -320,6 +337,39 @@ def test_komplet_zamknietych_miesiecy_nie_jest_wydrukiem_roboczym(repo):
 
     assert "ROBOCZY" not in opis
     assert opis.startswith("Wszystkie miesiące zamknięte")
+
+
+def _przechwyc_teksty_canvasu(monkeypatch) -> list[str]:
+    """Teksty z `drawString` i `drawRightString` w kolejności rysowania, jak w `test_faktury_wizualizacja`."""
+    teksty: list[str] = []
+    for nazwa in ("drawString", "drawRightString"):
+        oryginal = getattr(reportlab_canvas.Canvas, nazwa)
+
+        def przechwyc(self, x, y, tekst, *a, _oryginal=oryginal, **kw):
+            teksty.append(tekst)
+            return _oryginal(self, x, y, tekst, *a, **kw)
+
+        monkeypatch.setattr(reportlab_canvas.Canvas, nazwa, przechwyc)
+    return teksty
+
+
+def test_naglowek_kazdej_strony_niesie_tytul_i_stan_zamkniecia(repo, tmp_path, monkeypatch):
+    # Napis stanu (WYDRUK ROBOCZY przy otwartym miesiącu) ma trafić na każdą stronę PDF, nie tylko do `opis_stanu`.
+    # Ręcznie: każda strona rysuje tytuł, napis stanu i numer strony, więc tytuł i stan są tyle razy, ile stron.
+    _wstaw(repo, _WIERSZE_MIESIECY)
+    _zamknij(repo, "2026-08")
+    teksty = _przechwyc_teksty_canvasu(monkeypatch)
+
+    assert _uruchom(repo, "kpir", "wydruk", "--rok", "2026", "--plik", str(tmp_path / "naglowek.pdf")) == 0
+
+    dane = _przygotuj(repo)
+    stan = wydruk.opis_stanu(dane)
+    tytul = f"{dane.podmiot} — Podatkowa księga przychodów i rozchodów, rok {dane.rok}"
+    strony = [t for t in teksty if t.startswith("Strona ")]
+    assert len(strony) >= 1
+    assert "WYDRUK ROBOCZY" in stan
+    assert teksty.count(stan) == len(strony)
+    assert teksty.count(tytul) == len(strony)
 
 
 def test_pdf_ma_tabele_podsumowania_miesiecznego(repo, monkeypatch):
