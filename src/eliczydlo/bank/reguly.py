@@ -370,17 +370,23 @@ def zapisz_decyzje(
 # --- rozpoznanie --------------------------------------------------------
 
 
-def _przecina_okresy_obrotowe(conn: sqlite3.Connection, koniec_kwartalu: str) -> bool:
+def _przecina_okresy_obrotowe(conn: sqlite3.Connection, koniec_kwartalu: str, poczatek: date | None = None) -> bool:
     """Czy kwartał kalendarzowy kończący się w `koniec_kwartalu` ('RRRR-MM') leży w dwóch okresach obrotowych
     (łamany rok). Okres każdego dnia bierze się z `ksiegi.model.okres_dla_daty`. Brak okresu dla obu dni
     (kalendarz bez ksiąg) to `False`: kwartał kalendarzowy jest wtedy kwartałem podatkowym. Dzień w okresie i dzień
-    poza nim to `True`, bo wtedy też nie wiadomo, którego okresu zaliczka."""
+    poza nim to `True`, bo wtedy też nie wiadomo, którego okresu zaliczka.
+
+    `poczatek` to data rozpoczęcia działalności, gdy wypada w tym kwartale. Dni przed nią nie należą do żadnego
+    okresu i nie działają, więc kwartał liczy się od tego dnia. Bez niej (albo gdy wypada poza kwartałem) liczy się
+    od pierwszego dnia kwartału."""
     from eliczydlo.ksiegi import model as ksiegi_model
 
     rok = int(koniec_kwartalu[:4])
     koniec = int(koniec_kwartalu[5:7])
     pierwszy = date(rok, koniec - 2, 1)
     ostatni = date(rok, koniec, calendar.monthrange(rok, koniec)[1])
+    if poczatek is not None and pierwszy < poczatek <= ostatni:
+        pierwszy = poczatek
     return ksiegi_model.okres_dla_daty(conn, pierwszy) != ksiegi_model.okres_dla_daty(conn, ostatni)
 
 
@@ -454,6 +460,15 @@ def _z_tytulu(
     return rodzaj_wplaty, okres, "; ".join(fragmenty)
 
 
+def _poczatek_dzialalnosci(cfg: Konfiguracja) -> date | None:
+    """Data rozpoczęcia z config.toml [dzialalnosc]; `None`, gdy jej nie ma. Program jej nie zgaduje, więc bez niej
+    okres kwartału rozpoczynającego się w łamanym roku zostaje nieznany."""
+    try:
+        return cfg.data_rozpoczecia
+    except (KeyError, KonfiguracjaError):
+        return None
+
+
 def zbadaj(
     cfg: Konfiguracja,
     wiersz: sqlite3.Row,
@@ -525,7 +540,11 @@ def zbadaj(
             return None
 
     # Bez połączenia nie ma okresów obrotowych do sprawdzenia; z połączeniem łamany rok nie zgaduje okresu zaliczki CIT.
-    przecina = None if conn is None else functools.partial(_przecina_okresy_obrotowe, conn)
+    przecina = (
+        None
+        if conn is None
+        else functools.partial(_przecina_okresy_obrotowe, conn, poczatek=_poczatek_dzialalnosci(cfg))
+    )
     rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(
         opis, podatek=rodzaj == "podatek", przecina_okres=przecina
     )

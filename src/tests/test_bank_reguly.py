@@ -1794,6 +1794,42 @@ def test_zaliczka_cit_za_kwartal_przecinajacy_lamany_rok_nie_ma_okresu(conn):
     assert bank_reguly._z_tytulu("CIT 26K02", podatek=True)[:2] == ("zaliczka_cit", "2026-06")
 
 
+def test_zaliczka_cit_za_kwartal_z_poczatkiem_dzialalnosci_w_tym_kwartale_ma_okres(conn, cfg_spolki, tmp_path):
+    """Uwaga N3 (recenzja W19, runda 2): społka zaczęła działalność 15.05.2026, pierwszy okres 15.05.2026-31.12.2026.
+    Kwartał IV-VI 2026 nie przecina okresów: 1-14.05 nie ma działalności, więc `CIT 26K02` daje 2026-06 (2 x 3).
+    Gdy data rozpoczęcia wypada poza tym kwartałem (14.07.2026 w `cfg_spolki`), okres zostaje `None`, jak dotąd."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 5, 15), data_do=date(2026, 12, 31))
+    cfg_od_15_maja = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa społka", "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 5, 15)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "zus": {"rachunek_skladkowy": NRS_TESTOWY},
+        },
+    )
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-5000.00"), opis="CIT 26K02 / NIP 1122003017", rachunek=MIKRO, data_waluty="2026-06-20"
+    )
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+
+    od_15_maja = bank_reguly.zbadaj(cfg_od_15_maja, wiersz, bank_reguly.reguly(conn), conn=conn)
+    od_lipca = bank_reguly.zbadaj(cfg_spolki, wiersz, bank_reguly.reguly(conn), conn=conn)
+
+    assert od_15_maja is not None
+    assert od_15_maja.rodzaj_wplaty == "zaliczka_cit"
+    assert od_15_maja.okres == "2026-06"
+    assert od_lipca is not None
+    assert od_lipca.okres is None
+
+
 def test_zatwierdzenie_kwartalnej_zaliczki_pit_zapisuje_wplate_za_ostatni_miesiac(cfg, conn):
     """Tytuł `PPL 26K03` (III kwartał 2026) daje zaliczkę PIT za wrzesień 2026, czyli `2026-09`.
     Wpłata idzie tą samą ścieżką co miesięczna, z okresem ostatniego miesiąca kwartału."""
