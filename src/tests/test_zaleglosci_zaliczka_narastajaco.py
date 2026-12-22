@@ -801,12 +801,22 @@ def _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch) -> None:
     )
 
 
-def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(conn, monkeypatch):
+def _cfg_spolki(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa Sp. z o.o.", "nip": NIP, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+        },
+    )
+
+
+def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(tmp_path, conn, monkeypatch):
     # Społka, dziś 25.07.2026. Termin zaliczki to 20. dzień następnego miesiąca (art. 25 ust. 1a ustawy o CIT):
     # 20.02, 20.03, 20.04, 20.05, 20.06 (sobota, więc 22.06) i 20.07. Każda transza 10 000 zł ma swój termin.
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
 
-    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, date(2026, 7, 25))
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 7, 25))
 
     (pozycja,) = pozycje
     assert (pozycja.okres, pozycja.brakuje) == ("2026-01", Decimal("60000"))
@@ -820,19 +830,20 @@ def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(conn, monkeypa
     )
 
 
-def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca_terminu(conn, monkeypatch):
+def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca_terminu(tmp_path, conn, monkeypatch):
     # Te same zaliczki co wyżej, bez wpłat, dziś 10.05.2027. Bez złożenia CIT-8 za 2026 odsetki liczą się do końca
     # jego terminu: 31.03.2027 (środa). Po odnotowaniu CIT-8 15.04.2027 odsetki liczą się do 15.04.2027, a zaległość
     # zostaje w całości, 60 000 zł, bo wpłaty CIT za rok jej nie pokrywają (art. 53a OP).
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
     dzisiaj = date(2027, 5, 10)
+    cfg = _cfg_spolki(tmp_path)
 
-    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, dzisiaj)
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
     (bez_zlozenia,) = pozycje
     assert bez_zlozenia.odsetki_do == date(2027, 3, 31)
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-04-15", okres="2026")
-    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, dzisiaj)
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
     (po_zlozeniu,) = pozycje
     assert po_zlozeniu.odsetki_do == date(2027, 4, 15)
     assert po_zlozeniu.brakuje == Decimal("60000")
