@@ -1434,7 +1434,7 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok)
+    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -4154,7 +4154,12 @@ def _zeznanie_pit36_xml_zapisz(
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
-        conn, rok, zaliczki, malzonek=dane_zeznania.malzonek, ulgi=ulgi
+        conn,
+        rok,
+        zaliczki,
+        malzonek=dane_zeznania.malzonek,
+        ulgi=ulgi,
+        od_dzialalnosci=cfg.data_rozpoczecia,
     )
     xml = pit36_xml.buduj_xml(
         obl,

@@ -5161,6 +5161,7 @@ def _pozycje_progu_skali(
             conn,
             dzisiaj=dzisiaj,
             miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia),
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
