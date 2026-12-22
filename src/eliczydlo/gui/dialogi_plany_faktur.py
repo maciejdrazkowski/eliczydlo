@@ -40,7 +40,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -376,14 +376,26 @@ class PlanyFakturDialog(QDialog):
             if odpowiedz9a != QMessageBox.StandardButton.Yes:
                 return
             potwierdzono_9a = True
-        odpowiedz = QMessageBox.question(
-            self,
-            "Wystawić fakturę z planu?",
+        # Czerwone potwierdzenie z tym, co faktycznie pójdzie do KSeF: sumy z podglądu
+        # i daty po nadpisaniu (nadpisana data wystawienia nie rusza sprzedaży).
+        data_wystawienia = nadpisana or date.fromisoformat(str(plan.pola["data_wystawienia"]))
+        data_sprzedazy = nadpisana_sprzedazy or date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        skutki = (
             f"Plan nr {plan.id} ({_zrodlo_planu(plan)}) dla {plan.pola['nabywca_nazwa']} "
             f"(NIP {plan.nabywca_nip}) zostanie wystawiony i WYSŁANY do KSeF "
-            f"w środowisku {self._stan.ksef_srodowisko.upper()}. Kontynuować?",
+            f"w środowisku {self._stan.ksef_srodowisko.upper()}.\n"
+            f"Data wystawienia: {data_wystawienia.isoformat()}, "
+            f"data sprzedaży: {data_sprzedazy.isoformat()}.\n"
+            f"Netto {formatuj_kwote(podglad.netto)} zł, VAT {formatuj_kwote(podglad.vat)} zł, "
+            f"brutto {formatuj_kwote(podglad.brutto)} zł.\n"
+            "Wysłanej do KSeF faktury nie da się cofnąć."
         )
-        if odpowiedz != QMessageBox.StandardButton.Yes:
+        if not potwierdz_nieodwracalne(
+            self,
+            "Wystawić fakturę z planu i wysłać do KSeF?",
+            skutki=skutki,
+            napis_potwierdzenia="Wystaw i wyślij",
+        ):
             return
         self._ustaw_zajety(True, f"Wystawianie faktury z planu nr {plan.id}…")
         self._kontekst.wyslij(

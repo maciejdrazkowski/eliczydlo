@@ -15,6 +15,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -94,6 +95,20 @@ def _pytania(monkeypatch, odpowiedzi) -> list[str]:
         return kolejka.pop(0)
 
     monkeypatch.setattr(QMessageBox, "question", pytanie)
+    return zadane
+
+
+def _potwierdzenia_nieodwracalne(monkeypatch, odpowiedzi) -> list[tuple[str, str]]:
+    """Podmienia `potwierdz_nieodwracalne` (czerwone potwierdzenie wysyłki do KSeF):
+    zwraca (tytuł, skutki) każdego pytania, a odpowiedzi to kolejka `True`/`False`."""
+    zadane: list[tuple[str, str]] = []
+    kolejka = list(odpowiedzi)
+
+    def potwierdzenie(_rodzic, tytul, **kwargs):
+        zadane.append((tytul, kwargs.get("skutki", "")))
+        return kolejka.pop(0)
+
+    monkeypatch.setattr(okno_planow, "potwierdz_nieodwracalne", potwierdzenie)
     return zadane
 
 
@@ -178,12 +193,14 @@ def test_art_9a_bez_zgody_nie_zleca_wystawienia(dialog, zlecenia, monkeypatch):
 def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
     dialog, zlecenia, monkeypatch
 ):
-    pytania = _pytania(monkeypatch, [TAK, TAK])
+    pytania = _pytania(monkeypatch, [TAK])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), None, date(2026, 7, 3))
 
     dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a="Nabywca jest na liście pracodawców."))
 
-    assert len(pytania) == 2
+    assert pytania == ["Art. 9a: kontrahent z listy pracodawców"]
+    assert len(potwierdzenia) == 1
     (id_polecenia, _funkcja, _args, kwargs) = zlecenia[0]
     assert id_polecenia == "plany_faktur_wystaw"
     assert kwargs["plan_id"] == 1
@@ -192,13 +209,40 @@ def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
 
 
 def test_plan_bez_ostrzezenia_9a_nie_pyta_o_9a(dialog, zlecenia, monkeypatch):
-    pytania = _pytania(monkeypatch, [TAK])
+    pytania = _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
     dialog._oczekujace_wystawienie = (_plan(), None, None)
 
     dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a=None))
 
-    assert pytania == ["Wystawić fakturę z planu?"]
+    assert pytania == []
+    assert len(potwierdzenia) == 1
     assert zlecenia[0][3]["potwierdzono_9a"] is False
+
+
+def test_wysylka_pokazuje_w_potwierdzeniu_sumy_i_daty_z_faktury(dialog, zlecenia, monkeypatch):
+    """Potwierdzenie wysyłki niesie sumy z podglądu i daty, które pójdą na fakturę.
+    Ręcznie: 2 × 500,00 zł netto = 1000,00; VAT 23 % = 230,00; brutto 1230,00.
+    Data wystawienia nadpisana na 2026-07-03, sprzedaż na 2026-07-02."""
+    pytania = _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
+    dialog._oczekujace_wystawienie = (_plan(), date(2026, 7, 3), date(2026, 7, 2))
+    podglad = SimpleNamespace(
+        ostrzezenie_9a=None,
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+    )
+
+    dialog._dokoncz_wystawienie(podglad)
+
+    assert pytania == []
+    assert len(potwierdzenia) == 1
+    tytul, skutki = potwierdzenia[0]
+    assert tytul == "Wystawić fakturę z planu i wysłać do KSeF?"
+    assert "Data wystawienia: 2026-07-03, data sprzedaży: 2026-07-02." in skutki
+    assert "Netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł." in skutki
+    assert zlecenia[0][3]["data_wystawienia_nadpisana"] == date(2026, 7, 3)
 
 
 def test_zalegle_terminy_bez_zgody_nie_zleca_planow(dialog, zlecenia, monkeypatch):
