@@ -246,7 +246,7 @@ def _nazwy_i_spis(odpowiedz) -> tuple[list[str], str]:
 
 @pokrywa_mutacje("zbuduj_teke_ksiegowa")
 @DWA_TORY
-def test_teka_ze_strony_to_zip_adaptera_z_spisem_i_jednym_wpisem_w_dzienniku(
+def test_teka_ze_strony_pokazuje_wynik_z_linkiem_i_oddaje_zip_adaptera(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     przed = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'")
@@ -255,17 +255,26 @@ def test_teka_ze_strony_to_zip_adaptera_z_spisem_i_jednym_wpisem_w_dzienniku(
     drugi = klient.post(f"/dokumenty/teka?okres={OKRES}", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
-    assert pierwszy.headers["content-disposition"].startswith("attachment")
-    # Każdy POST buduje teke od nowa i zapisuje własny wpis w dzienniku, więc powtórka z tym
-    # samym tokenem to drugi wpis. Plik na dysku zostaje jeden (ten sam adres, nadpisany).
+    # Wynik strony: nagłówek z okresem i link do ZIP-a (braki idą w tym samym wyniku, przed pobraniem).
+    assert f"Teka za {OKRES}" in pierwszy.text
+    assert f"/dokumenty/teka/pobierz?okres={OKRES}" in pierwszy.text
+    # Drugie wysłanie tym samym tokenem to powtórka: jeden wpis w dzienniku, nie dwa.
+    assert "wcześniejszego wysyłania" in drugi.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'") == przed + 1
+
     na_dysku = ustawienia.cfg.sciezka("eksport") / f"teka-ksiegowa-{OKRES}.zip"
     assert na_dysku.is_file()
-    nazwy, spis = _nazwy_i_spis(pierwszy)
+    pobrany = klient.get(f"/dokumenty/teka/pobierz?okres={OKRES}")
+    assert pobrany.status_code == 200, pobrany.text
+    assert pobrany.headers["content-disposition"].startswith("attachment")
+    nazwy, _spis = _nazwy_i_spis(pobrany)
     assert "spis.csv" in nazwy
-    assert _nazwy_i_spis(drugi) == (nazwy, spis)
-    po = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'")
-    assert po == przed + 2
 
+
+def test_pobranie_teki_bez_wczesniejszego_zbudowania_to_404(klient, ustawienia):
+    odp = klient.get(f"/dokumenty/teka/pobierz?okres={OKRES}")
+    assert odp.status_code == 404
+    assert not list(ustawienia.cfg.sciezka("eksport").glob("teka-ksiegowa-*.zip"))
 
 def test_teka_zly_okres_to_400_bez_pliku_i_bez_dziennika(klient, csrf_sesji, ustawienia):
     for zly in ("2026-13", "abc", ""):

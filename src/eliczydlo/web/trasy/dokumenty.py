@@ -30,8 +30,9 @@ from pathlib import Path
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import plik_po_operacji
+from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji, okres_z_napisu
 
@@ -381,15 +382,15 @@ def teka(
     """ZIP miesiąca dla księgowej — TA SAMA funkcja co `faktury teka` w
     wierszu poleceń i przycisk okna (`klienci.polecenia.zbuduj_teke_ksiegowa`).
     Okres przychodzi z adresu strony (zakładki miesiąca), nie z pola — ekran
-    „Dokumenty miesiąca" nie ma pola okresu. Zbieranie dowodów na dysku, zero
-    decyzji i zero sieci, więc bez kolejki; odpowiedź to załącznik, a odmowa
-    (zły miesiąc) to strona z komunikatem."""
+    „Dokumenty miesiąca" nie ma pola okresu. Wynik to lista braków (to, czego
+    teka nie zebrała, widać przed pobraniem) i link do ZIP-a z GET `/dokumenty/teka/pobierz`.
+    Zbieranie dowodów na dysku, zero decyzji i zero sieci, więc bez kolejki. Zły miesiąc to 400."""
     if not okres.strip():
         raise HTTPException(status_code=400, detail="Podaj okres (RRRR-MM).")
     okres_czysty = okres_z_napisu(okres, "")
     rok, miesiac = int(okres_czysty[:4]), int(okres_czysty[5:7])
 
-    def wykonaj(kon: KontekstEkranu) -> Path:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         wynik = polecenia.zbuduj_teke_ksiegowa(
             kon.cfg,
             kon.conn,
@@ -397,13 +398,33 @@ def teka(
             rok=rok,
             miesiac=miesiac,
         )
-        return wynik.sciezka_zip
+        linie = [f"Teka za {okres_czysty}: w ZIP-ie {len(wynik.pliki)} plików."]
+        if wynik.braki:
+            linie.extend(f"Brak: {brak}" for brak in wynik.braki)
+        else:
+            linie.append("Lista braków jest pusta.")
+        return Wynik(linie=tuple(linie))
 
-    return plik_po_operacji(
+    return uruchom(
         request,
         EKRAN,
+        operacja="teka_ksiegowa",
         tytul="Teka dla księgowej",
         token=token_operacji,
         wykonaj=wykonaj,
-        wroc=f"{EKRAN.sciezka}?okres={okres_czysty}",
+        pobierz=f"/dokumenty/teka/pobierz?okres={okres_czysty}",
     )
+
+
+@router.get("/dokumenty/teka/pobierz")
+def teka_pobierz(request: Request, okres: str = Query("")) -> Response:
+    """ZIP teki za `okres`, zapisany przez POST `/dokumenty/teka`. Tylko oddaje ten plik: niczego nie buduje
+    i nic nie zapisuje, więc nie wymaga tokenu. Brak pliku to 404, nie pusty załącznik."""
+    okres_czysty = okres_z_napisu(okres, "")
+    with otworz(request, EKRAN) as kon:
+        sciezka = kon.cfg.sciezka("eksport") / f"teka-ksiegowa-{okres_czysty}.zip"
+        if not sciezka.is_file():
+            raise HTTPException(
+                status_code=404, detail="Tekę za ten miesiąc trzeba najpierw zbudować przyciskiem „Pobierz tekę”."
+            )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
