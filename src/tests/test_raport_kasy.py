@@ -320,15 +320,15 @@ def test_przekroczenie_w_roku_widoczne_w_nastepnym_roku_jako_brak_zwolnienia_od_
 
 
 def test_podatnik_rozpoczety_w_roku_dostaje_date_z_progu_w_proporcji(conn):
-    # Start 14.07.2026: dni do 31.08 to 18 (lipiec) + 31 (sierpień) = 49, próg na koniec sierpnia 20 000 × 49 / 365 = 2 684,93 zł.
+    # Start 14.07.2026: do 31.12 jest 171 dni, więc próg roku to 20 000 × 171 / 365 = 9 369,86 zł.
     # Sprzedaż 25 000 zł brutto przy 8 % to 23 148,15 zł netto (25 000 × 100 / 108): przekracza próg w sierpniu,
-    # więc zwolnienie traci moc po wrześniu i październiku: od 1.11.2026 (§ 5 ust. 1 pkt 2). Suma 2026 r. przekracza też
-    # próg za cały rok w proporcji (9 369,86 zł), więc od 1.01.2027 zwolnienia nie ma (§ 3 ust. 1 pkt 1 z sumy roku).
+    # więc zwolnienie traci moc po wrześniu i październiku: od 1.11.2026 (§ 5 ust. 1 pkt 2). Suma 2026 r. przekracza
+    # ten sam próg, więc od 1.01.2027 zwolnienia nie ma (§ 3 ust. 1 pkt 1 z sumy roku).
     _zapisz(conn, data_raportu="2026-08-15", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-narastajaco:2026", "kasy-limit:2027"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.11.2026"
-    assert "2684,93 zł" in pozycje[0].zdanie
+    assert "9369,86 zł" in pozycje[0].zdanie
     assert "od początku działalności" in pozycje[0].zdanie
 
 
@@ -341,6 +341,13 @@ def test_prog_proporcjonalny_dla_rozpoczetego_w_roku_a_nie_pelne_20_000(conn):
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-narastajaco:2026"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.03.2027"
     assert "przekroczyła 9369,86 zł w 12.2026" in pozycje[0].zdanie
+
+
+def test_prog_rozpoczetego_w_roku_nie_maleje_w_pierwszych_miesiacach(conn):
+    # Start 14.07.2026, próg roku 9 369,86 zł. Lipiec: 6 150 zł brutto przy 23 % to 5 000,00 zł netto (6 150 × 100 / 123),
+    # pod progiem roku. Próg liczony do końca lipca (20 000 × 18 / 365 = 986,30 zł) dałby fałszywą utratę zwolnienia.
+    _zapisz(conn, data_raportu="2026-07-31", brutto="6150,00", stawka="23")
+    assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026) == ()
 
 
 def test_sprzedaz_pod_progiem_proporcjonalnym_nie_daje_pozycji(conn):

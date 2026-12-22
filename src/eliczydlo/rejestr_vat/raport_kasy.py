@@ -20,7 +20,6 @@ minus w miesiącu storna. `usun` działa tylko w otwartym miesiącu i odmawia, g
 
 from __future__ import annotations
 
-import calendar
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -297,12 +296,6 @@ def _dni_roku(rok: int) -> int:
     return (date(rok, 12, 31) - date(rok, 1, 1)).days + 1
 
 
-def koniec_miesiaca(miesiac: str) -> date:
-    """Ostatni dzień miesiąca `RRRR-MM`."""
-    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
-    return date(rok, nr, calendar.monthrange(rok, nr)[1])
-
-
 def koniec_zwolnienia(miesiac: str) -> date:
     """Pierwszy dzień trzeciego miesiąca po `miesiac` (RRRR-MM): zwolnienie traci moc po upływie dwóch miesięcy
     następujących po miesiącu przekroczenia (DU/2024/1902 § 5 ust. 1 pkt 1 i pkt 2), więc od tego dnia kasa jest wymagana."""
@@ -323,20 +316,17 @@ def _prog_pelny(rok: int) -> Decimal:
     return rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(rok, 1, 1))
 
 
-def prog_do_dnia(rok: int, data_rozpoczecia: date | None, koniec: date, prog: Decimal) -> Decimal:
-    """Próg (zł netto) sprzedaży konsumentom narastająco do dnia `koniec` roku `rok`.
+def prog_roku(rok: int, data_rozpoczecia: date | None, prog: Decimal) -> Decimal:
+    """Próg (zł netto) sprzedaży konsumentom w roku `rok`.
 
-    Podatnik, który zaczął działalność w tym roku, ma próg w proporcji do dni od `data_rozpoczecia` do `koniec`
-    wobec dni roku (DU/2024/1902 § 3 ust. 1 pkt 2, § 5 ust. 1 pkt 2). Program nie zna dnia pierwszej sprzedaży
-    konsumentom, więc liczy od początku działalności, a pozycja to mówi. `koniec` przed początkiem działalności
-    daje próg zero: sprzedaż przed jej początkiem przekracza go od razu. `prog` to pełny próg roku zwolnienia
-    (`_prog_pelny`); brak daty albo start w innym roku zwraca go bez zmian."""
+    Podatnik, który zaczął działalność w tym roku, ma próg w proporcji do dni od `data_rozpoczecia` do 31 grudnia
+    wobec dni roku: § 3 ust. 1 pkt 2 (DU/2024/1902) mówi o okresie wykonywania czynności w danym roku podatkowym,
+    więc próg jest jeden na cały rok, a nie osobny na koniec każdego miesiąca. Program nie zna dnia pierwszej
+    sprzedaży konsumentom, więc liczy od początku działalności, a pozycja to mówi. `prog` to pełny próg roku
+    zwolnienia (`_prog_pelny`); brak daty albo start w innym roku zwraca go bez zmian."""
     if data_rozpoczecia is None or data_rozpoczecia.year != rok:
         return prog
-    dni = (koniec - data_rozpoczecia).days + 1
-    if dni <= 0:
-        return Decimal("0")
-    return prog * dni / _dni_roku(rok)
+    return prog * ((date(rok, 12, 31) - data_rozpoczecia).days + 1) / _dni_roku(rok)
 
 
 def sprzedaz_poza_zwolnieniem(
@@ -349,22 +339,23 @@ def sprzedaz_poza_zwolnieniem(
     if not limit_obowiazuje(rok):
         return None
     poprzedni = sprzedaz_konsumentom(conn, rok - 1)
-    prog = prog_do_dnia(rok - 1, data_rozpoczecia, date(rok - 1, 12, 31), _prog_pelny(rok))
+    prog = prog_roku(rok - 1, data_rozpoczecia, _prog_pelny(rok))
     return poprzedni if poprzedni > prog else None
 
 
 def miesiac_przekroczenia_konsumentom(
     conn: sqlite3.Connection, rok: int, data_rozpoczecia: date | None
 ) -> str | None:
-    """Pierwszy miesiąc `RRRR-MM` roku `rok`, w którym narastająca sprzedaż konsumentów przekroczyła próg liczony
-    na koniec tego miesiąca (DU/2024/1902 § 5 ust. 1). `None`, gdy nie przekroczyła albo zwolnienie w `rok` nie obowiązuje."""
+    """Pierwszy miesiąc `RRRR-MM` roku `rok`, w którym narastająca sprzedaż konsumentów przekroczyła próg
+    roku (`prog_roku`, DU/2024/1902 § 5 ust. 1). `None`, gdy nie przekroczyła albo zwolnienie w `rok` nie obowiązuje."""
     if not limit_obowiazuje(rok):
         return None
+    prog = prog_roku(rok, data_rozpoczecia, _prog_pelny(rok))
     narastajaco = Decimal("0")
     miesieczne = _sprzedaz_miesieczna(conn, rok)
     for okres in sorted(miesieczne):
         narastajaco += miesieczne[okres]
-        if narastajaco > prog_do_dnia(rok, data_rozpoczecia, koniec_miesiaca(okres), _prog_pelny(rok)):
+        if narastajaco > prog:
             return okres
     return None
 
@@ -398,7 +389,7 @@ def _dopisek_proporcji(data_rozpoczecia: date | None, rok: int) -> str:
         return ""
     return (
         f" Podatnik rozpoczął działalność {data_rozpoczecia:%d.%m.%Y}, więc próg liczy się w proporcji do dni od tej "
-        "daty (DU/2024/1902 § 3 ust. 1 pkt 1 albo 2). Liczono od początku działalności, a nie od pierwszej sprzedaży "
+        "daty do 31 grudnia (DU/2024/1902 § 3 ust. 1 pkt 1 albo 2). Liczono od początku działalności, a nie od pierwszej sprzedaży "
         "konsumentom."
     )
 
@@ -453,7 +444,7 @@ def pozycje_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tup
         miesiac_poprzedni = miesiac_przekroczenia_konsumentom(conn, rok - 1, data_rozpoczecia)
         zdanie = (
             f"Sprzedaż konsumentów w {rok - 1} r. wyniosła {formatuj_kwote(prev)} zł, powyżej "
-            f"{formatuj_kwote(prog_do_dnia(rok - 1, data_rozpoczecia, date(rok - 1, 12, 31), _prog_pelny(rok)))} zł. "
+            f"{formatuj_kwote(prog_roku(rok - 1, data_rozpoczecia, _prog_pelny(rok)))} zł. "
             f"Zwolnienie z obowiązku prowadzenia kas nie przysługuje w {rok} r. "
             f"(DU/2024/1902 {_paragraf_progu(data_rozpoczecia, rok - 1)}) "
             "Suma jest dolną granicą: program liczy raporty RO i faktury do nabywców bez NIP."
@@ -480,7 +471,7 @@ def pozycje_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tup
 
 def _pozycja_utraty(rok: int, miesiac: str, data_rozpoczecia: date | None) -> PozycjaLimitu:
     """(b): narastające przekroczenie w `rok` w miesiącu `miesiac`; zwolnienie traci moc od pierwszego dnia M+3."""
-    prog = prog_do_dnia(rok, data_rozpoczecia, koniec_miesiaca(miesiac), _prog_pelny(rok))
+    prog = prog_roku(rok, data_rozpoczecia, _prog_pelny(rok))
     od = koniec_zwolnienia(miesiac)
     zdanie = (
         f"Sprzedaż konsumentów narastająco w {rok} r. przekroczyła {formatuj_kwote(prog)} zł w "
@@ -501,7 +492,7 @@ def _pozycja_nastepnego_roku(
     rok: int, nastepny: Decimal, data_rozpoczecia: date | None, miesiac: str | None
 ) -> PozycjaLimitu:
     """(c): sprzedaż roku `rok` powyżej progu; w `rok + 1` zwolnienia nie ma."""
-    prog = prog_do_dnia(rok, data_rozpoczecia, date(rok, 12, 31), _prog_pelny(rok + 1))
+    prog = prog_roku(rok, data_rozpoczecia, _prog_pelny(rok + 1))
     poczatek = (
         f"Sprzedaż konsumentów w {rok} r. wyniosła {formatuj_kwote(nastepny)} zł, powyżej {formatuj_kwote(prog)} zł. "
     )

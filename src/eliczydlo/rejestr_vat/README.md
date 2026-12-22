@@ -372,7 +372,7 @@ sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno wlicz
 miesiąca raportu, którego dotyczy, a wiersz storna w JPK zostaje w miesiącu storna.
 `pozycje_limitu` podaje pozycje o progu: ostrzeżenie przy zapisie raportu i skrzynka pokazują
 tę samą treść. Podatnik, który zaczął działalność w roku, ma próg w proporcji do dni od
-`[dzialalnosc] data_rozpoczecia`; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
+`[dzialalnosc] data_rozpoczecia` do 31 grudnia; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
 grudniu daje jeden termin z § 5 i zdanie o bezpiecznej dacie 1 stycznia następnego roku.
 Suma liczy tylko to, co wpisano w programie.
 
