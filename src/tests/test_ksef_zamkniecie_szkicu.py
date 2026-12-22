@@ -230,3 +230,27 @@ def test_zamkniety_szkic_nie_blokuje_zastepczej_i_nie_zamyka_sie_drugi_raz(cfg, 
     assert drugi.value.kod == "ksef.zamknij_szkic"
     assert _stan(conn, faktura_id) == przed
     assert len(wysylki) == 1
+
+
+def test_szkic_offline_odmawia_przed_pytaniem_ksef_i_mowi_o_zastepczej(cfg, conn, wysylki, monkeypatch, zapytania):
+    faktura_id = _szkic_po_probie(cfg, conn, wysylki, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'offline' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    przed = _stan(conn, faktura_id)
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono",
+            potwierdzono=True,
+            teraz=_teraz_po_karencji(),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert "--zastepuje" in str(odmowa.value)
+    assert zapytania["liczba"] == 0, "szkic offline nie pyta KSeF"
+    assert _stan(conn, faktura_id)[0][1] == "offline"
+    assert przed[2] == _stan(conn, faktura_id)[2]

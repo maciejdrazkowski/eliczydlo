@@ -747,6 +747,15 @@ def zamknij_szkic_nie_do_ponowienia(
             f"Faktura id={faktura_id} nie ma próby wysyłki, więc nie jest szkicem po próbie. Zwykły szkic porzuca się "
             "tylko bez wysyłki i nie tą drogą.", kod="ksef.zamknij_szkic")
     proba_id = int(wiersz[0])
+    status_przed_pytaniem = conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    if status_przed_pytaniem == "offline":
+        # Szkic offline nie jest wysyłany online, więc nie ma czego sprawdzać w KSeF. Zamknięcie go tu nie wchodzi:
+        # faktura offline wymaga zastępczej, a nie zamknięcia szkicu.
+        raise KsefError(
+            f"Faktura {faktura_id} jest offline (dosyłka), a zamknięcie szkicu dotyczy tylko szkicu wysyłanego online. "
+            "Nic nie zapisano. Jeśli ta faktura ma nie wejść do obrotu, potrzebna jest zastępcza: wystaw ją "
+            "poleceniem `faktury wystaw ... --zastepuje NUMER` po odrzuceniu tej faktury.",
+            kod="ksef.zamknij_szkic")
     # `wczytaj_probe` odmawia zamkniętej próby, więc zamknięta ostatnia próba kończy się jego własnym komunikatem.
     proba = wczytaj_probe(conn, proba_id)
     numer = proba["numer"]
