@@ -1554,7 +1554,8 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona: termin zapisu w KPiR",
                 wynik.ostrzezenie_zapisu,
             )
-        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.wystawienie.ostrzezenie_pliku_upo:
+        # Plik UPO nie zależy od torów: KPiR i księgi (`WynikWystawieniaIZadekretowania`) niosą to samo pole.
+        if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
             QMessageBox.warning(
                 self,
                 "Faktura wystawiona: plik UPO nie zapisany",

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Kreator faktury: ostrzeżenie o niezapisanym pliku UPO pokazuje się również w księgach spółki, a nie tylko w KPiR.
 - Bank, propozycje: pozycja, która pasowałaby do propozycji, ale jej rachunek własny nie jest w kartotece albo nie ma waluty PLN, nie znika bez słowa. Okno, strona i `bank propozycje lista` pokazują ją z powodem (np. brak rachunku w kartotece, waluta EUR).
 - Bank, rozrachunki: korekta faktury walutowej zapłaconej na rachunek w innej walucie zostaje osobną pozycją w swojej walucie, a faktura znika z listy. Wcześniej korekta znikała z listy i z prognozy gotówki.
 - Bank, rozrachunki: wpłata ponad należność po korekcie zmniejszającej pokazuje kwotę do zwrotu (np. FV 1000 zł, wpłata 900 zł, korekta -300 zł daje 200 zł do zwrotu), a nie całą korektę. Ta sama kwota idzie do prognozy gotowki.
