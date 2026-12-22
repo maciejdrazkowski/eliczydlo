@@ -440,6 +440,7 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
     print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
     print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
+    print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for blad in wynik.zbiorcze_bledy:
@@ -456,6 +457,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  NAPRAWIONA  {nr}")
         for opis in wynik.skrot_niezgodny:
             print(f"  SKRÓT       {opis}")
+        for opis in wynik.naprawa_bledy:
+            print(f"  NAPRAWA BŁĄD {opis}")
 
     return 0
 
