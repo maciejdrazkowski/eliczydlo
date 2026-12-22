@@ -16,6 +16,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_skrzynka_spolka import (
     _skrzynka_w_dniu,
@@ -55,6 +56,32 @@ def spolka_rok_obrotowy(tmp_path: Path):
     )
     osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
     uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2026, 7, 1))
+    yield podmiot
+    podmiot.conn.close()
+
+
+@pytest.fixture
+def spolka_dwa_okresy_2026(tmp_path: Path):
+    """Spółka z dwoma okresami w 2026 r.: 1.01-31.05 i 1.06-31.12 (otwarcie likwidacji 1.06.2026). Oba mają ten
+    sam klucz rejestru złożeń, rok 2026."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "przeglad-dwa-okresy", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn,
+        kontekst=kontekst,
+        nazwa="2026-a",
+        data_od=date(2026, 1, 1),
+        data_do=date(2026, 5, 31),
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn,
+        kontekst=kontekst,
+        nazwa="2026-b",
+        data_od=date(2026, 6, 1),
+        data_do=date(2026, 12, 31),
+    )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
     yield podmiot
     podmiot.conn.close()
 
@@ -167,3 +194,21 @@ def test_cit8_okresu_do_30_06_2027_eksportuje_rok_konca_okresu(spolka_rok_obroto
     assert cit8[0].termin == date(2027, 9, 30)
     assert "`python -m eliczydlo cit cit8 eksport --rok 2027`" in cit8[0].zdanie
     assert "--okres 2026" in cit8[0].naprawa
+
+
+def test_zlozenie_za_rok_zalicza_sie_do_jednego_okresu(spolka_dwa_okresy_2026):
+    """Dwa okresy 2026 mają jeden klucz rejestru (`--okres 2026`). Jedno złożenie CIT-8 z 8.01.2027 zamyka okres,
+    którego koniec (31.05.2026) jest wcześniejszy. Okres 1.06-31.12.2026 dalej ma CIT-8 do 31.03.2027 i sprawozdanie."""
+    podmiot = spolka_dwa_okresy_2026
+    zlozenia_model.zapisz(
+        podmiot.conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-01-08", okres="2026"
+    )
+
+    pozycje = _skrzynka_w_dniu(podmiot, date(2027, 1, 10)).pozycje
+
+    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026-b")]
+    assert len(cit8) == 1
+    assert cit8[0].termin == date(2027, 3, 31)
+    sprawozdanie = [p for p in pozycje if p.tytul.startswith("Sprawozdanie finansowe za okres obrotowy 2026-b")]
+    assert len(sprawozdanie) == 1
+    assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026-a")]

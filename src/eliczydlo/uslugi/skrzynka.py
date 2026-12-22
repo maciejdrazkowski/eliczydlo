@@ -1123,6 +1123,26 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
     )
 
 
+def _okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
+    """Id okresów obrotowych, za które jest złożenie spełniające `warunek`.
+
+    Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku), a dwa okresy tego samego roku, np. przed
+    i po otwarciu likwidacji, mają ten sam klucz. Dlatego złożenia danego roku paruje się z okresami po kolei,
+    od najwcześniejszego końca: złożenie zalicza się do okresu, jeśli jego data jest późniejsza niż koniec
+    tego okresu. Złożenie przed końcem okresu nie może go zamknąć, bo CIT-8 i sprawozdanie składa się po dniu
+    bilansowym."""
+    okresy = ksiegi_model.okresy(conn)
+    zlozone: set[int] = set()
+    for rok in {o.data_od.year for o in okresy}:
+        daty = zlozenia_model.daty_zlozen_warunkiem(conn, warunek, str(rok))
+        for okres in sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_do):
+            dopasowana = next((d for d in daty if d > okres.data_do), None)
+            if dopasowana is not None:
+                daty.remove(dopasowana)
+                zlozone.add(okres.id)
+    return frozenset(zlozone)
+
+
 def _termin_zaliczki_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, koniec: date | None = None
 ) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
@@ -1134,8 +1154,8 @@ def _termin_zaliczki_cit(
     zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
-        if not _spolka_ryczalt(conn, poprzedni.data_do) and not zlozenia_model.zlozono_warunkiem(
-            conn, zlozenia_model.WARUNEK_CIT8, str(poprzedni.data_od.year)
+        if not _spolka_ryczalt(conn, poprzedni.data_do) and poprzedni.id not in _okresy_zlozone(
+            conn, zlozenia_model.WARUNEK_CIT8
         ):
             termin, _ = _termin_zaliczki_okresu(cfg, conn, poprzedni, dzisiaj, koniec)
             if termin is not None:
@@ -1457,15 +1477,18 @@ def _terminy_spolki(
     przesuwane.extend(jpk_kr_pd)
     braki.extend(brak_jpk_kr_pd)
 
-    tpr_terminy, tpr_bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
     # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
-    for d, opis, rok in tpr_terminy:
-        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_TPR, rok):
+    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`_okresy_zlozone`).
+    zlozone_tpr = _okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
+    for okres in okresy:
+        if okres.id in zlozone_tpr:
             continue
-        przesuwane.append(
-            (d, f"{opis} {_DOPISEK_BRAK_GENERATORA}", _polecenie_zlozenia("TPR", rok))
-        )
+        for d, opis, rok in uslugi_tpr.terminy_tpr_spolki(conn, [okres])[0]:
+            przesuwane.append(
+                (d, f"{opis} {_DOPISEK_BRAK_GENERATORA}", _polecenie_zlozenia("TPR", rok))
+            )
+    _, tpr_bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     if tpr_bez_okresu is not None:
         braki.append(_brak_tpr_bez_okresu(tpr_bez_okresu))
 
@@ -1475,17 +1498,17 @@ def _terminy_spolki(
             braki.append(_BRAK_OKRESU)
     # Okres skrócony do wykreślenia kończy się przed terminem poprzedniego okresu, więc CIT-8 i
     # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
+    zlozone_cit8 = _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    zlozone_sprawozdania = _okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
     for zamkniety in [
         o
         for o in okresy
         if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
     ]:
-        # Złożenie nieodrzucone za rok okresu zdejmuje termin; naprawa podaje rodzaj i rok wprost.
+        # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
         # CIT-8 spółki na ryczałcie jest poza programem (`_BRAK_RYCZALT_CIT`), więc termin się nie wpisuje.
         rok = str(zamkniety.data_od.year)
-        if not _spolka_ryczalt(conn, zamkniety.data_do) and not zlozenia_model.zlozono_warunkiem(
-            conn, zlozenia_model.WARUNEK_CIT8, rok
-        ):
+        if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
             przesuwane.append(
                 (
                     _termin_cit8(zamkniety.data_do),
@@ -1494,7 +1517,7 @@ def _terminy_spolki(
                     _polecenie_zlozenia("CIT-8", rok),
                 )
             )
-        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE, rok):
+        if zamkniety.id not in zlozone_sprawozdania:
             nieprzesuwane.append(
                 (
                     _termin_sprawozdania(zamkniety.data_do),

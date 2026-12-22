@@ -412,6 +412,17 @@ def data_zlozenia_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) 
     return date.fromisoformat(wiersz[0][:10])
 
 
+def daty_zlozen_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> list[date]:
+    """Daty wszystkich nieodrzuconych złożeń spełniających `warunek` za `okres`, rosnąco. Data w rejestrze to
+    'RRRR-MM-DD' albo 'RRRR-MM-DD GG:MM', więc bierze się pierwsze dziesięć znaków. `warunek` to wyłącznie stała SQL z tego modułu."""
+    wiersze = conn.execute(
+        f"SELECT zlozono FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' ORDER BY zlozono",
+        (okres,),
+    ).fetchall()
+    return [date.fromisoformat(str(w[0])[:10]) for w in wiersze]
+
+
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
     """SHA-256 pliku z ostatniego nieodrzuconego złożenia spełniającego `warunek` za `okres`.
 
