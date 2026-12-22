@@ -778,7 +778,6 @@ def korekty_mk_uzupelnij(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
