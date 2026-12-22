@@ -163,9 +163,10 @@ def test_cofniecie_zaplaty_gotowka_usuwa_wiersz_i_zostawia_slad_z_data_i_kwota(c
     assert '"6150.00"' in dane_przed
 
 
-def test_cofniecie_zaplaty_gotowka_odmawia_gdy_zakup_jest_w_kpir(conn, cfg):
-    """C158#5: zakup już zaksięgowany w KPiR ma koszt policzony z zapłaty w jej miesiącu. Cofnięcie zostawiłoby
-    ten koszt bez zapłaty, a program go nie przepisuje: odmowa, wiersz zostaje."""
+def test_cofniecie_zaplaty_gotowka_zakupu_w_kpir_przechodzi_i_zdejmuje_odliczenie(conn, cfg):
+    """Zakup w KPiR (zwykły koszt z dnia wystawienia, art. 22 ust. 6b PIT) z gotowką 6150,00 zł wpisaną z pomyłką.
+    Cofnięcie przechodzi: wiersz zapłaty znika, a odliczenie z 10.05.2027 znika z okresu. Ręcznie: 6150 zł z 12300 zł
+    daje 1150,00 zł VAT (K_43) i 5000,00 zł netto (K_42); po cofnięciu nic."""
     faktura_id = _zakup_kasowy(conn)
     zaplata_id = _zaplata_gotowka(conn, faktura_id)
     conn.execute(
@@ -173,13 +174,16 @@ def test_cofniecie_zaplaty_gotowka_odmawia_gdy_zakup_jest_w_kpir(conn, cfg):
         "VALUES (2027, 1, '2027-05', '2027-05-10', 'Faktura zakupu', 'faktura_zakupu', ?)",
         (faktura_id,),
     )
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-05")] == [
+        {"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}
+    ]
 
-    with pytest.raises(NieprawidloweDaneError, match="KPiR"):
-        polecenia.cofnij_zaplate_kasowa(
-            cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
-        )
+    polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+    )
 
-    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    assert vat_kasowy.zakupy_okresu(conn, "2027-05") == []
 
 
 def test_cofniecie_zaplaty_gotowka_odmawia_w_zamknietym_miesiacu(conn, cfg):

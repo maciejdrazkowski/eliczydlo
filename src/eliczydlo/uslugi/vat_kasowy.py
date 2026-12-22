@@ -228,22 +228,21 @@ def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
 def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, zaplata: ZaplataReczna
 ) -> None:
-    """Zapłata gotówką już zasiliła zapisy: miesiąc zamknięty ma pieczęć, a zakup w KPiR albo z dekretem niesie koszt
-    policzony w miesiącu zapłaty. Cofnięcie zmieniłoby to, co zapisano, więc program odmawia i mówi, co blokuje."""
+    """Zapłata gotówką już zasiliła zapisy: miesiąc zamknięty ma pieczęć, a zakup z dekretem w księgach ma zapis,
+    którego program nie przepisuje. Wpis KPiR zakupu nie blokuje cofnięcia: zwykły koszt wchodzi w dniu wystawienia
+    (art. 22 ust. 6b PIT), a program nie zapisuje w KPiR żadnej zapłaty. Korektę z art. 22p ust. 2 człowiek zapisał
+    sam, więc po cofnięciu sprawdza ją w KPiR. Metoda kasowa PIT (art. 22 ust. 4a) przesuwa koszt na zapłatę; program
+    tej metody dla działalności nie zna, więc tej odmowy nie ma."""
     if uslugi_zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, zaplata.data_zaplaty[:7]):
         raise NieprawidloweDaneError(
             f"Zapłata z {zaplata.data_zaplaty} przypada w zamkniętym miesiącu. Zamkniętego miesiąca nie zmienia się "
             "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
             kod="podatki.vat_kasowy_miesiac_zamkniety",
         )
-    w_kpir = conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1",
-        (zaplata.faktura_id,),
-    ).fetchone()
-    if w_kpir is not None or ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
+    if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
         raise NieprawidloweDaneError(
-            f"Zakup {zaplata.numer_faktury} jest już w KPiR albo w księgach, a zapłata z {zaplata.data_zaplaty} "
-            "weszła do kosztu. Program nie przepisuje zapisanego kosztu, więc zapłaty nie cofa.",
+            f"Zakup {zaplata.numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "
+            f"z {zaplata.data_zaplaty} nie cofa; najpierw wystornuj dekret.",
             kod="podatki.vat_kasowy_zaplata_w_ksiegach",
         )
 
