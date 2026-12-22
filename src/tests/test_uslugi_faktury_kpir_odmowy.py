@@ -803,6 +803,13 @@ def test_wysylka_jpk_bez_wyniku_zamyka_okres_wiersza(conn):
     jako zamknięty, bo ten plik go niesie (metoda kasowa), a wiersz za listopad jeszcze nie."""
     from eliczydlo.rejestr_vat import model as rv_model
 
+    # Próba wysyłki ma klucz obcy do deklaracji za ten okres (migracja 0015), więc deklaracja idzie pierwsza.
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
+        "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-10', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
     conn.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-10', 'prod', 'token_eus')"
     )
