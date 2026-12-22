@@ -239,6 +239,7 @@ def _widok(
         ],
         "liczba_wierszy": liczba_wierszy,
         "wiecej_wierszy": liczba_wierszy < _WIERSZE_MAKS,
+        "wiersze_maks": _WIERSZE_MAKS,
         "zakonczenie": _widok_zakonczenia(kon, kontekst),
         "przeksztalcenie": _widok_przeksztalcenia(kon, kontekst),
     }

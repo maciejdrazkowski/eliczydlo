@@ -821,3 +821,74 @@ def test_dwie_takie_same_operacje_bez_salda_wchodza_obie_a_ponowny_import_nic_ni
     assert len(bank_model.importuj(conn, [pozycja, pozycja]).zaimportowane) == 2
     ponowny = bank_model.importuj(conn, [pozycja, pozycja])
     assert (ponowny.zaimportowane, ponowny.pominiete_duplikaty) == ((), 2)
+
+
+# --- ręczne zatwierdzenie: waluta rachunku i druga zapłata za fakturę w złotych ---
+
+
+def test_zatwierdz_zakup_w_zlotych_z_rachunku_eur_odmowa_bez_zapisu(conn):
+    # Faktura zakupu 1000,00 + 230,00 = 1230,00 zł i wypłata 1230,00 z rachunku w euro. Kwoty zgadzają się
+    # co do liczby, ale waluta nie, a automat takiej pary nie łączy. Ręcznie też nie wolno.
+    _rachunek_wlasny(conn, "DE89370400440532013000", "EUR")
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny="DE89370400440532013000",
+        kwota=Decimal("-1230.00"),
+        opis="przelew wychodzacy",
+    )
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert exc.value.kod == "bank.waluta_nie_zgadza"
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_druga_zaplata_w_zlotych_za_ta_sama_fakture_odmowa_bez_zapisu(conn):
+    # Faktura zakupu 1230,00 zł (1000,00 + 230,00). Pierwszy przelew zostaje przypisany, drugi ta sama kwota
+    # za tę samą fakturę jest odmową: reszty już nie ma, więc nie ma czego zapłacić.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew nr 1")
+    druga = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew nr 2", data_waluty="2026-09-06")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup")
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup")
+
+    assert exc.value.kod == "bank.faktura_juz_oplacona"
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (druga,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_wplata_czesciowa_za_fakture_w_zlotych_zostawia_reszte(conn):
+    # Faktura zakupu 1230,00 zł. Wpłata 300,00 zł, potem reszta 930,00 zł ( ręcznie: 1230 - 300 = 930). Obie przypisują się.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("-300.00"), opis="zaliczka")
+    reszta = _dodaj_pozycje(conn, kwota=Decimal("-930.00"), opis="reszta", data_waluty="2026-09-06")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup")
+    dop.zatwierdz_dopasowanie(conn, reszta, faktura_id=faktura_id, typ="zakup")
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id IN (?, ?) ORDER BY id", (pierwsza, reszta)
+    ).fetchall()
+    assert [w["faktura_zakupu_id"] for w in wiersze] == [faktura_id, faktura_id]
+
+
+def test_nadplata_za_fakture_w_zlotych_odmowa_bez_zapisu(conn):
+    # Po zaliczce 1000,00 zł reszta to 230,00 zł. Płatność 231,00 zł by ją przekroczyła: odmowa bez zapisu.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("-1000.00"), opis="zaliczka")
+    nadplata = _dodaj_pozycje(conn, kwota=Decimal("-231.00"), opis="za dużo", data_waluty="2026-09-06")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup")
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, nadplata, faktura_id=faktura_id, typ="zakup")
+
+    assert exc.value.kod == "bank.nadplata_faktury"
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (nadplata,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] is None

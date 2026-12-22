@@ -223,6 +223,12 @@ def test_marka_z_konfiguracji_sciezki_wzgledem_katalogu_configu(tmp_path):
     assert marka.kontakt == ("tel. 500 100 200",)
 
 
+def test_pusty_wpis_logo_i_znaku_to_faktura_bez_obrazow(tmp_path):
+    # Wzór serwera zostawia logo i znak wodny puste do uzupełnienia: to brak obrazu, a nie odmowa wystawienia.
+    marka = marka_z_konfiguracji(_cfg(tmp_path, {"logo": "", "znak_wodny": ""}))
+    assert marka == Marka(regon="112200301")
+
+
 @pytest.mark.parametrize("faktura", [
     {"logo": "marka/nie-ma.png"},
     {"logo": 5},
@@ -295,6 +301,35 @@ def test_zaliczka_potwierdza_zaplate_i_nie_wzywa_do_przelewu(tmp_path, monkeypat
     assert "Numer rachunku" not in teksty and "przelew" not in teksty
     assert "kwota podatku 690,00 PLN" in laczny
     assert re.search(r"netto 3 ?000,00, podatek 690,00, brutto 3 ?690,00 PLN", laczny), laczny
+
+
+def test_faktura_do_paragonu_nie_wzywa_do_zaplaty_bo_zaplacono_przy_kasie(tmp_path, monkeypatch):
+    """Sprzedaż 100,00 zł netto, VAT 23 %, brutto 123,00 zł, zapłacona przy kasie (paragon). Kafel mówi
+    ZAPŁACONO, a PDF nie ma terminu, formy płatności ani rachunku do przelewu."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    dane = replace(
+        _dane(),
+        faktura_do_paragonu=True,
+        rachunek_iban="PL61109010140000071219812874",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            ),
+        ),
+        tryb_vat="vat",
+    )
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "fp.pdf")
+
+    laczny = " ".join(teksty).replace("\u00a0", " ").replace("\u202f", " ")
+    assert "ZAPŁACONO" in teksty and "123,00" in laczny
+    assert "DO ZAPŁATY" not in teksty
+    assert "Numer rachunku" not in teksty and "przelew" not in teksty
+    assert "Termin płatności" not in teksty
 
 
 def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch):

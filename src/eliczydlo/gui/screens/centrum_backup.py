@@ -103,7 +103,7 @@ _SKUTKI_WYSYLKA = (
 _SKUTKI_WYSYLKA_PLIKI = (
     "Wysyłka zawiera katalog 20_BIEZACE i eksporty z dane/eksport. Pliki opuszczą to "
     "urządzenie WYŁĄCZNIE do celu wymagającego szyfrowania po stronie klienta (remote "
-    "rclone typu crypt). Po wysyłce program sprawdza kopię poleceniem rclone check."
+    "rclone typu crypt). Po wysyłce program sprawdza kopię poleceniem rclone cryptcheck."
 )
 
 
@@ -595,7 +595,7 @@ class EkranCentrumBackup(QWidget):
         # ani w config.toml. Trzy sytuacje, które do dziś wyglądały na tym
         # ekranie identycznie, mają teraz trzy różne wnioski: „poczekaj"
         # (tu), „popraw config" (`BackupError` z kodem `backup.konfiguracja`
-        # o remote crypt), „kopia jest podejrzana" (`rclone check` wykrył
+        # o remote crypt), „kopia jest podejrzana" (`rclone cryptcheck` wykrył
         # niezgodność).
         # Świadomie bez `pokaz_blad_domenowy`: w stanie 6 dane lokalne
         # zostają widoczne, a tabela zrzutów lokalnych jest
