@@ -398,22 +398,24 @@ def zasilanie_sprzedaz(
     return nowy_id
 
 
-def jpk_wyslany_za_okres(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[str, str] | None:
-    """(okres, status) wysłanego JPK_V7M za okres wiersza rejestru tej faktury, albo `None`.
+def okres_zamkniety_jpk(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy JPK za `okres` (albo za późniejszy, który go niesie) jest już złożony albo wysłany bez znanego
+    wyniku. Taki okres nie przyjmie zmiany wiersza, bo urząd ma albo może mieć ten plik."""
+    return jpk_zlozony_od(conn, okres) or _wysylka_w_drodze_od(conn, okres)
 
-    Wiersz z wysłanym JPK_V7M nie wolno zdjąć: zmieniłoby to okres, który urząd już ma."""
+
+def okres_wiersza_zamkniety_jpk(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str | None:
+    """Okres wiersza rejestru VAT tej faktury, gdy jego JPK jest zamknięty (`okres_zamkniety_jpk`), inaczej `None`.
+
+    Zdjęcie takiego wiersza zmieniłoby okres, który urząd już ma lub może mieć, więc wołający odmawia przed numerem."""
     wiersz = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
         (faktura_sprzedazy_id,),
     ).fetchone()
     if wiersz is None:
         return None
-    jpk = conn.execute(
-        "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
-        "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
-        (wiersz[0],),
-    ).fetchone()
-    return None if jpk is None else (str(wiersz[0]), str(jpk[0]))
+    okres = str(wiersz[0])
+    return okres if okres_zamkniety_jpk(conn, okres) else None
 
 
 def wycofaj_sprzedaz(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> int | None:

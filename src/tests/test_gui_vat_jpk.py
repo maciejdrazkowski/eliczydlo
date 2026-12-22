@@ -32,8 +32,10 @@ from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
+from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_jpk_podglad import (
@@ -137,6 +139,15 @@ def _pokaz_okres(qtbot, ekran, okres: str) -> None:
     ekran._pole_okres.setText(okres)
     ekran._przycisk_pokaz.click()
     qtbot.waitUntil(lambda: ekran._kwartalna is not None, timeout=5000)
+
+
+def _nadwyzka_zero(watek, cfg, *okresy: str) -> None:
+    """Firma czynna bez deklaracji JPK w programie: P_39 okresu to nadwyżka wpisana jawnie przez usługę jako zero,
+    a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`) i generacja nie dochodzi do pliku."""
+    for okres in okresy:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
+        )
 
 
 @pytest.fixture
@@ -440,6 +451,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
     qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-10")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -846,6 +858,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
     do urzędu. Kontrola zgodności jest częścią tekstu, nie osobnym
     komunikatem."""
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-10")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -1004,6 +1017,7 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
     """WDT bez dowodu i bez stawki krajowej nie wchodzi do JPK za okres. Okno mówi o tym
     w komunikacie po wygenerowaniu, zamiast pominąć pozycję po cichu."""
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_wdt = _dodaj_fakture_sprzedazy(
@@ -1080,6 +1094,7 @@ def test_zwrot_wybrany_w_oknie_idzie_do_v7k_i_do_potwierdzenia(
     a 920,00 wraca do P_62 i do potwierdzenia.
     """
     cfg, watek = watek_kwartalny
+    _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(

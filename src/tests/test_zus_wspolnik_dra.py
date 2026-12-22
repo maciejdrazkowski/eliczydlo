@@ -21,13 +21,15 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
-from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_ZUS_PLATNIKA
+from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, RODZAJ_SKLADKI_ZUS_PLATNIKA
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import XSD_DIR
+from tests.conftest import XSD_DIR, kontekst_testowy
 from tests.test_zus_kedu import DZIS, _baza, _pole, _sciezka
 
 
@@ -159,6 +161,220 @@ def test_wspolnik_bez_odpowiedzi_o_chorobowa_odmawia_a_zgloszona_liczy_2_45(tmp_
     conn.close()
     assert (tak.podstawa, tak.chorobowe) == (Decimal("5652.00"), Decimal("138.47"))
     assert nie.chorobowe == Decimal("0.00")
+
+
+def _zmiana_chorobowej_z_oplata_grudnia(conn):
+    """Okres wspólnika od września z odpowiedzią „tak” i wpłatą składki za grudzień 2026 zapłaconą z góry."""
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 11, 10),
+        okres="2026-12",
+        kwota=Decimal("1000.00"),
+    )
+    conn.commit()
+
+
+def test_zmiana_chorobowej_od_oplaconego_miesiaca_odmawia_bez_potwierdzenia(tmp_path, przecietne_2026):
+    """Grudzień wspólnika jest już opłacony. Zmiana na „nie” od 1.12 przeliczyłaby go bez korekty DRA,
+    więc bez potwierdzenia usługa odmawia, wymienia miesiąc i nie zapisuje niczego, ani do okresu, ani do dziennika."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            od_miesiaca_tekst="2026-12-01",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-12" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
+    conn.close()
+
+
+def test_zmiana_chorobowej_od_oplaconego_miesiaca_z_potwierdzeniem_zapisuje_i_wymienia_miesiac(tmp_path, przecietne_2026):
+    """Z potwierdzeniem zmiana idzie: listopad zostaje przy 2,45 %, grudzień wypada bez chorobowej, a komunikat
+    i dziennik podają miesiąc do korekty DRA."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+
+    komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        od_miesiaca_tekst="2026-12-01",
+        potwierdzam_korekte_dra=True,
+        dzisiaj=date(2026, 11, 20),
+    )
+    assert "2026-12" in komunikat
+    assert "korektę DRA" in komunikat
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ((date(2026, 12, 1), False),)
+    assert podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11").chorobowe == Decimal("138.47")
+    assert podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12").chorobowe == Decimal("0.00")
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_chorobowa' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert "2026-12" in dane_po
+    conn.close()
+
+
+def test_zmiana_chorobowej_od_dnia_zostawia_skladke_wczesniejszych_miesiecy(tmp_path, przecietne_2026):
+    """Zmiana od 1.12 nie rusza listopada: jego składka zostaje taka, jaką liczyła odpowiedź „tak”."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+    przed = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11").chorobowe
+
+    uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        od_miesiaca_tekst="2026-12-01",
+        dzisiaj=date(2026, 11, 20),
+    )
+
+    assert przed == podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11").chorobowe == Decimal("138.47")
+    assert podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12").chorobowe == Decimal("0.00")
+    conn.close()
+
+
+def test_zmiana_chorobowej_odmawia_bez_dnia_zlego_miesiaca_i_daty_bez_potwierdzenia(tmp_path, przecietne_2026):
+    """Zmiana, która już działa, wymaga pierwszego dnia miesiąca z wniosku. Data w środku miesiąca i data
+    spoza okresu odmawiają kodem okresu. Data przeszła bez potwierdzenia, że to dzień z wniosku, odmawia kodem daty.
+    Pierwsza odpowiedź nie przyjmuje dnia wcale."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+
+    def odmowa(od: str | None) -> str:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_podatki.ustaw_chorobowa_wspolnika(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("chorobowa"),
+                chorobowa_tekst="nie",
+                od_miesiaca_tekst=od,
+                dzisiaj=date(2026, 11, 20),
+            )
+        return blad.value.kod
+
+    assert odmowa(None) == podatki_wspolnik.KOD_CHOROBOWA_OD
+    assert odmowa("2026-11-01") == podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA
+    assert odmowa("2026-12-15") == podatki_wspolnik.KOD_CHOROBOWA_OD
+    assert odmowa("2026-09-01") == podatki_wspolnik.KOD_CHOROBOWA_OD
+    conn.close()
+
+
+def test_zmiana_chorobowej_z_data_przeszla_bez_potwierdzenia_odmawia_i_nic_nie_zapisuje(tmp_path, przecietne_2026):
+    """Wrzesień bez wpłat i odpowiedź „tak”. Zmiana na „nie” od 1.10.2026, zapisywana 22.12.2026, to data przeszła.
+    Bez potwierdzenia, że to dzień z wniosku, usługa odmawia i nie zapisuje niczego, ani do okresu, ani do dziennika."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            od_miesiaca_tekst="2026-10-01",
+            dzisiaj=date(2026, 12, 22),
+        )
+    assert blad.value.kod == podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA
+    assert "2026-10-01" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
+    conn.close()
+
+
+def test_zmiana_chorobowej_z_data_przeszla_z_potwierdzeniem_liczy_skladki_reczne(tmp_path, przecietne_2026):
+    """Z potwierdzeniem, że 1.10.2026 to dzień z wniosku złożonego w ZUS, zmiana idzie i nie wymaga korekty DRA,
+    bo nic za te miesiące nie jest zapłacone ani złożone. Wrzesień zostaje przy 2,45 %: 5 652,00 × 2,45 % = 138,474,
+    czyli 138,47 zł. Październik i listopad wypadają bez chorobowej, więc 0,00 zł. Dziennik ma datę i odpowiedź."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+
+    komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        od_miesiaca_tekst="2026-10-01",
+        potwierdzam_date_z_wniosku=True,
+        dzisiaj=date(2026, 12, 22),
+    )
+
+    assert "2026-10-01" in komunikat
+    assert "korektę DRA" not in komunikat
+    assert podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09").chorobowe == Decimal("138.47")
+    assert podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10").chorobowe == Decimal("0.00")
+    assert podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11").chorobowe == Decimal("0.00")
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_chorobowa' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert "2026-10-01" in dane_po
+    conn.close()
+
+
+def test_pierwsza_odpowiedz_w_okresie_nie_przyjmuje_dnia(tmp_path, przecietne_2026):
+    """Pierwsza odpowiedź obowiązuje od początku okresu, więc podanie dnia to odmowa, a nie cicha zmiana."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="tak",
+            od_miesiaca_tekst="2026-12-01",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == podatki_wspolnik.KOD_CHOROBOWA_OD
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is None
+    conn.close()
+
+
+def test_poprawka_pierwszej_odpowiedzi_bez_rozliczen_przechodzi_bez_dnia(tmp_path, przecietne_2026):
+    """Pomyłkę przy pierwszym wpisie wolno poprawić bez dnia, dopóki w okresie nic nie jest rozliczone ani
+    zmienione: nic nie zaczynało działać, więc nie ma korekty do złożenia."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+
+    komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("chorobowa"), chorobowa_tekst="tak"
+    )
+
+    assert "Poprawiono" in komunikat
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    conn.close()
 
 
 def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):

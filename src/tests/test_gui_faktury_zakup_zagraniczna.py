@@ -362,13 +362,62 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
     assert not ekran._przycisk_odliczenie_importu.isEnabled()
 
 
+def test_dialog_zakupu_zagranicznego_niesie_adres_dostawcy_albo_brak(qtbot, watek_gotowy):
+    """Adres K_5B idzie do usługi jako przycięty napis, a puste pole to brak adresu, nie pusty napis."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    assert dialog.parametry()["adres_dostawcy"] is None
+    dialog._adres.setText("  Ermou 10, 10563 Athens  ")
+    assert dialog.parametry()["adres_dostawcy"] == "Ermou 10, 10563 Athens"
+
+
+def test_przycisk_adresu_dostawcy_wysyla_adres_do_uslugi_tylko_dla_faktury_spoza_ksef(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Okno nie zapisuje adresu samo: wpisany tekst idzie tą samą funkcją co CLI i strona."""
+    cfg, watek, _sciezka = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    def _wiersz(zrodlo):
+        return SimpleNamespace(
+            id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
+            status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
+            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
+        )
+
+    ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
+    ekran._ustaw_stan_przyciskow()
+    assert not ekran._przycisk_adres_dostawcy.isEnabled()
+
+    ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
+    ekran._ustaw_stan_przyciskow()
+    assert ekran._przycisk_adres_dostawcy.isEnabled()
+    monkeypatch.setattr(dialogi_ksef_modul.AdresDostawcyDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        dialogi_ksef_modul.AdresDostawcyDialog, "adres", lambda self: "Ermou 10, 10563 Athens"
+    )
+    wyslane = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, pole, funkcja, **_: wyslane.append((pole, funkcja)))
+
+    ekran._uzupelnij_adres_dostawcy()
+
+    assert len(wyslane) == 1
+    pole, funkcja = wyslane[0]
+    assert pole == ekran_modul._POL_ADRES_DOSTAWCY
+    assert funkcja.keywords == {"faktura_id": 7, "adres": "Ermou 10, 10563 Athens"}
+
+
 def test_dialog_przemieszczenia_bez_domyslnych_wartosci(qtbot):
     """Reguła 5: każde pole przemieszczenia zaczyna się puste albo na „— wybierz —”."""
     dialog = dialogi_ksef_modul.PrzemieszczenieDialog()
     qtbot.addWidget(dialog)
     assert dialog.parametry() == {
         "rodzaj": "", "data": "", "kraj": "", "nr_vat_ue": "", "wartosc": "",
-        "stawka": "", "odliczenie": "", "punkt": "", "data_powrotu": "",
+        "stawka": "", "odliczenie": "", "proporcja": "", "punkt": "", "data_powrotu": "",
+        "opis": "", "ilosc": "",
     }
 
 

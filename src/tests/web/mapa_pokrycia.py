@@ -251,6 +251,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_spis_zakonczenia": Wpis("remanenty", "4"),
     "zapisz_przeksztalcenia": Wpis("remanenty", "4"),
     "zapisz_spis_przeksztalcenia": Wpis("remanenty", "4"),
+    "korekta_przeksztalcenia": Wpis("remanenty", "4"),
     "eksportuj_remanenty": Wpis("remanenty", "4"),
     "zarejestruj_zalacznik_roczny": Wpis("rozliczenie_roczne", "4"),
     # Wersja dla strony (bajty z przeglądarki zamiast ścieżki z QFileDialog).
@@ -316,6 +317,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_kurs_malego_podatnika": Wpis("profile_podatkowe", "5"),
     "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
+    "popraw_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),

@@ -42,7 +42,9 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -51,6 +53,7 @@ from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.pomocnicze_ile_odlozyc import (
     START_SPOLKI,
     faktura_z_vatem,
@@ -64,14 +67,14 @@ from tests.pomocnicze_ile_odlozyc import (
 _DZISIAJ = date(2026, 3, 25)
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, *, od: date = date(2026, 1, 1)) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "dzialalnosc": {"data_rozpoczecia": od},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -335,6 +338,73 @@ def test_vat_nalezny_zgadza_sie_z_p51_rejestru(tmp_path, conn):
     p_51_marzec = jpk_dane.zbierz(conn, "2026-03").p_51_do_zaplaty
     assert p_51_marzec == Decimal("230.00")
     assert dane.wiersze[0].nalezne.kwota == p_51_marzec
+
+
+# --- VAT kwartalnika w zestawieniu rocznym ----------------------------------
+
+
+def _profil_kwartalny(conn, *, od: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+
+
+def test_kwartalnik_zestawienie_bierze_p51_kwartalnej_a_nie_sume_miesiecy(tmp_path, conn):
+    """Kwartał I 2026: sprzedaż 1000 zł netto + 230 zł VAT w styczniu i w marcu, zakup 5000 zł netto + 1150 zł
+    VAT w lutym z pełnym odliczeniem. Deklaracja kwartalna: P_38 = 230 + 230 = 460,00 zł, P_48 = 1150,00 zł,
+    P_39 = 0 (firma czynna od 1.01.2026, poprzedniej deklaracji nie ma), więc P_51 = 0,00 zł, a nadwyżka
+    690,00 zł idzie do przeniesienia. Suma P_51 miesięcy (230 + 0 + 230 = 460) byłaby błędna: należność
+    kwartalnika to P_51 deklaracji kwartalnej w jej ostatnim miesiącu."""
+    cfg = _cfg(tmp_path)
+    _profil_kwartalny(conn, od=date(2026, 1, 1))
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/1", data="2026-01-10", nr_ksef="1234567890-20260110-ABCDEF123456-A1"
+        ),
+    )
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/3", data="2026-03-10", nr_ksef="1234567890-20260310-ABCDEF123456-A2"
+        ),
+    )
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-02-10"),
+        prawo_do_odliczenia="pelne",
+    )
+
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2026-03", cfg=cfg).kwartal_dane
+    assert kwartal.p_53_nadwyzka_naliczonego == Decimal("690")
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.do_miesiaca == "2026-03"
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "kwota"
+    assert vat.nalezne.kwota == Decimal("0")
+
+
+def test_kwartalnik_z_nieznana_nadwyzka_ma_wiersz_vat_nieznany_z_powodem(tmp_path, conn):
+    """Firma czynna od 1.01.2025: za grudzień 2025 nie ma deklaracji w programie i nikt nie wpisał nadwyżki
+    (`jpk nadwyzka-otwarcia`), więc P_39 kwartału I 2026 jest nieznane. Wiersz VAT ma być „nieznana” z
+    powodem, a nie zerem."""
+    cfg = _cfg(tmp_path, od=date(2025, 1, 1))
+    _profil_kwartalny(conn, od=date(2025, 1, 1))
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "nieznana"
+    assert "2025-12" in vat.nalezne.powod, vat.nalezne.powod
 
 
 # --- wiele wpłat, wpływy, odmowy i spółka z kartoteką CIT -------------------

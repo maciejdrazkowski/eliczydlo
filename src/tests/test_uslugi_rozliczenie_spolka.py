@@ -53,6 +53,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.podatki import profil as podatki_profil
@@ -792,6 +793,9 @@ def test_cli_rozliczenie_status_spolki_konczy_sie_zerem(spolka, capsys) -> None:
     dotyczy". Test pyta więc o WIERSZ KARTY (`  Nazwa: kwota`), a nie o
     samo wystąpienie napisu — inaczej przeszedłby też wydruk, który
     ukrywa te pozycje zamiast je wyjaśniać."""
+    # Spółka istnieje od początku roku, a program nie ma deklaracji za lipiec, więc nadwyżka do
+    # przeniesienia (P_39) za sierpień jest znana tylko z wpisu człowieka. Zero jest kwotą.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, _OKRES, "0", kontekst=kontekst_testowy("status spółki"))
     spolka.conn.close()
     kod = main(
         ["--config", str(spolka.plik_config), "rozliczenie", "status",
@@ -1115,9 +1119,7 @@ def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None
     4 000,00 i status „oplacone”: test czerwony."""
     zobowiazanie = uslugi_rozliczenie._zobowiazanie_cit(
         _zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="6000"),
-        nip=spolka.cfg.firma_nip,
-        miesiac=4,
-        rok=2026,
+        tytul=uslugi_rozliczenie.tytul_zaliczki_cit(spolka.cfg, spolka.conn, "2026-04"),
         termin="2026-05-21",
         odbiorca="Urząd",
         rachunek="0",
@@ -1139,9 +1141,7 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
     należność 10 000,00 i test jest czerwony."""
     zobowiazanie = uslugi_rozliczenie._zobowiazanie_cit(
         _zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="8000"),
-        nip=spolka.cfg.firma_nip,
-        miesiac=4,
-        rok=2026,
+        tytul=uslugi_rozliczenie.tytul_zaliczki_cit(spolka.cfg, spolka.conn, "2026-04"),
         termin="2026-05-21",
         odbiorca="Urząd",
         rachunek="0",

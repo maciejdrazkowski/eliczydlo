@@ -18,7 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
-from eliczydlo.place import kartoteka, obliczenia
+from eliczydlo.place import obliczenia
 from eliczydlo.terminarz.model import termin_wplat_ppk
 
 STATUS_ROBOCZY = "roboczy"
@@ -92,8 +92,12 @@ PODSTAWA_RYCZALT_NIEREZYDENTA = "ryczalt_20"
 #: art. 13 pkt 2 i 6-9, w tym członków zarządu z pkt 7). Jeden zbiór dla listy, zapisu podstawy, zatwierdzenia,
 #: deklaracji i zestawienia IFT.
 RODZAJE_RYCZALTU_NIEREZYDENTA: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
-#: Warunek SQL na `pozycja_listy_plac p`: zaliczka rezydenta (etat i umowa cywilna), idzie do PIT-4R, PIT-11 i PIT-8AR.
+#: Warunek SQL na `pozycja_listy_plac p`: zaliczka rezydenta, czyli etat i zlecenie albo dzieło (także ryczałtowe).
 SQL_ZALICZKA_REZYDENTA = f"p.podstawa_zaliczki = '{PODSTAWA_REZYDENT}'"
+#: Zaliczka ze skali, idzie do PIT-4R i PIT-11: rezydent bez ryczałtu 12 % na pozycji.
+SQL_ZALICZKA_SKALI = f"{SQL_ZALICZKA_REZYDENTA} AND p.ryczalt_zlecenia = 0"
+#: Ryczałt 12 % zlecenia i dzieła, idzie do PIT-8AR (wiersz 6). Flaga zapisana przy liczeniu pozycji.
+SQL_RYCZALT_ZLECENIA = f"{SQL_ZALICZKA_REZYDENTA} AND p.ryczalt_zlecenia = 1"
 #: Warunek SQL na `pozycja_listy_plac p`: ryczałt nierezydenta, idzie do IFT i do wiersza 1 PIT-8AR.
 SQL_RYCZALT_NIEREZYDENTA = f"p.podstawa_zaliczki = '{PODSTAWA_RYCZALT_NIEREZYDENTA}'"
 
@@ -176,6 +180,11 @@ class PozycjaListy:
     #: Punkt zwolnienia 152–154 zapisany przy liczeniu (`powrot_152`, `rodzina_153`, `emeryt_154`); None, gdy pozycja
     #: nie ma zwolnienia z tych punktów. PIT-11 czyta go stąd, nie z bieżącej karty zwolnienia (migracja 0302).
     rodzaj_152_154: str | None = None
+    #: Zlecenie albo dzieło liczone ryczałtem 12 % (art. 30 ust. 1 pkt 5a), zapisane przy liczeniu pozycji (migracja 0404).
+    ryczalt_zlecenia: bool = False
+    #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
+    #: środków (potwierdzona pozycja). Netto takiej pozycji to 0, a ta kwota nie jest wypłatą. Zero, gdy brak.
+    naleznosc_od_uczestnika: Decimal = Decimal("0")
 
 
 def wstaw_liste(
@@ -292,7 +301,9 @@ def wstaw_pozycje(
     dni_przepracowane: int | None,
     podstawa_zaliczki: str,
     stan_zatwierdzonych: str,
+    naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
+    ryczalt_zlecenia: bool,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
@@ -305,8 +316,9 @@ def wstaw_pozycje(
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, rodzaj_152_154) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?)",
+        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, rodzaj_152_154, "
+        f"ryczalt_zlecenia, naleznosc_od_uczestnika) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -317,6 +329,8 @@ def wstaw_pozycje(
             podstawa_zaliczki,
             stan_zatwierdzonych,
             rodzaj_152_154,
+            int(ryczalt_zlecenia),
+            str(naleznosc_od_uczestnika),
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -339,7 +353,14 @@ def _kwota_podzialu(surowa: str | None) -> Decimal | None:
 
 
 #: Kolumny w kolejności, której wymaga `_z_wiersza_pozycji`. Każde zapytanie o pozycje bierze ten sam zestaw.
-_KOLUMNY_ODCZYTU = (*_KOLUMNY_POZYCJI, "dni_przepracowane", "podstawa_zaliczki", "rodzaj_152_154")
+_KOLUMNY_ODCZYTU = (
+    *_KOLUMNY_POZYCJI,
+    "dni_przepracowane",
+    "podstawa_zaliczki",
+    "rodzaj_152_154",
+    "ryczalt_zlecenia",
+    "naleznosc_od_uczestnika",
+)
 
 
 def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
@@ -348,8 +369,9 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
         if nazwa not in _PODZIAL_ZASILKU
     }
-    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki` i `rodzaj_152_154` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj = w[-5], w[-4], w[-3], w[-2], w[-1]
+    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`,
+    # `ryczalt_zlecenia` i `naleznosc_od_uczestnika` są ostatnimi kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, ryczalt, naleznosc = w[-7:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -362,6 +384,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         dni_przepracowane=None if dni is None else int(dni),
         podstawa_zaliczki=None if podstawa is None else str(podstawa),
         rodzaj_152_154=None if rodzaj is None else str(rodzaj),
+        ryczalt_zlecenia=bool(ryczalt),
+        naleznosc_od_uczestnika=Decimal(str(naleznosc)),
     )
 
 
@@ -626,25 +650,16 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
 
     Zaliczka pobrana przy wypłacie w miesiącu M przekazywana jest do 20. dnia miesiąca
     M+1 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT), więc klucz to miesiąc
-    `data_wyplaty`, nie `miesiac_naleznosci`. Pozycje z ryczałtem 12 % są pominięte:
-    ich kwota jest podatkiem zryczałtowanym wykazywanym w PIT-8AR (art. 42 ust. 1a), a nie
+    `data_wyplaty`, nie `miesiac_naleznosci`. Pozycje z ryczałtem 12 % są pominięte (flaga zapisana przy
+    liczeniu): ich kwota jest podatkiem zryczałtowanym wykazywanym w PIT-8AR (art. 42 ust. 1a), a nie
     zaliczką PIT-4. Suma w Pythonie: SUM() w SQLite zamienia teksty na liczby binarne."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zaliczka "
+        "SELECT l.data_wyplaty, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_REZYDENTA}"
+        f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_SKALI}"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto, zaliczka in wiersze:
-        if kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            ubezpieczony_id=osoba_id,
-            rodzaj=rodzaj,
-            miesiac_naleznosci=miesiac_naleznosci,
-            przychod=Decimal(brutto),
-        ):
-            continue
+    for data_wyplaty, zaliczka in wiersze:
         okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
@@ -654,24 +669,14 @@ def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Przychód (brutto) pozycji z ryczałtem 12 % z ZATWIERDZONYCH list za każdy miesiąc wypłaty
     ('RRRR-MM'), tylko miesiące z dodatnią sumą. Podatek liczy PIT-8AR, nie ta funkcja."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, u.rodzaj, p.brutto "
+        "SELECT l.data_wyplaty, p.brutto "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_REZYDENTA}"
+        f"WHERE l.status = 'zatwierdzona' AND {SQL_RYCZALT_ZLECENIA}"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto in wiersze:
-        przychod = Decimal(brutto)
-        if not kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            ubezpieczony_id=osoba_id,
-            rodzaj=rodzaj,
-            miesiac_naleznosci=miesiac_naleznosci,
-            przychod=przychod,
-        ):
-            continue
+    for data_wyplaty, brutto in wiersze:
         okres = str(data_wyplaty)[:7]
-        sumy[okres] = sumy.get(okres, Decimal(0)) + przychod
+        sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(brutto)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
 
@@ -682,21 +687,12 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
     przychodu: płatnik przekazuje kwoty pobranych zaliczek (art. 42 ust. 1 ustawy o PIT), więc wiersz 6
     PIT-8AR, płatność i zaległość pokazują to samo co lista."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zaliczka "
+        "SELECT l.data_wyplaty, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_REZYDENTA}"
+        f"WHERE l.status = 'zatwierdzona' AND {SQL_RYCZALT_ZLECENIA}"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto, zaliczka in wiersze:
-        if not kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            ubezpieczony_id=osoba_id,
-            rodzaj=rodzaj,
-            miesiac_naleznosci=miesiac_naleznosci,
-            przychod=Decimal(brutto),
-        ):
-            continue
+    for data_wyplaty, zaliczka in wiersze:
         okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}

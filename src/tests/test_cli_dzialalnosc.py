@@ -226,8 +226,9 @@ def test_wykaz_wiersz_z_srednikiem_w_nazwie_zostaje_jednym_polem(repo, capsys):
     _zasiej_remanent_poczatkowy(repo, 2026)
     conn = db.polacz(repo / "dane" / "k.db")
     conn.execute(
-        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna) "
-        "VALUES ('Maszyna; duża', '491', '2026-07-10', '2026-07-14', '6000', '0.30')"
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, wydatki_nabycia, "
+        "stawka_amortyzacji_roczna) "
+        "VALUES ('Maszyna; duża', '491', '2026-07-10', '2026-07-14', '6000', '6000', '0.30')"
     )
     conn.close()
     assert _uruchom(repo, "dzialalnosc", "zakonczenie", "--data", KONIEC_2026) == 0

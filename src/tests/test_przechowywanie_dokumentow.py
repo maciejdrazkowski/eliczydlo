@@ -3,6 +3,10 @@
 Faktura z numerem, która weszła do ksiąg albo do złożonego JPK, nie znika z rejestru przed
 przedawnieniem zobowiązania. Zgłoszenie robocze usuwa się bez bramki. Liczba lat (5) jest
 w rejestrze reguł, więc testy czytają ją stamtąd i liczą datę ręcznie z przepisu.
+
+Testy odmowy (wystawiona faktura, bez ujęcia, przy otwartej próbie) sprawdzają kontrakt bramki dla każdego
+wołającego. Dziś `faktury/wystaw.py` woła `zapomnij_o_encji` tylko dla szkicu, więc w programie ta odmowa się nie
+wykonuje (R140#4).
 """
 
 from __future__ import annotations

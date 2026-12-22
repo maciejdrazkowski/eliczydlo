@@ -39,6 +39,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
+  Konsument bez NIP nie jest podatnikiem, więc P_18A to zawsze „2” (MPP nieobowiązkowy), także
+  przy pozycji z załącznika 15 powyżej progu (art. 106e ust. 1 pkt 18a ustawy o VAT).
 - **Faktura do paragonu (FP)** jest dla nabywcy z NIP, z numerem VAT UE albo z identyfikatorem spoza UE, a także dla
   konsumenta bez identyfikatora (`brak_id`). Art. 106b ust. 5 ustawy o VAT wymaga, by paragon nieść numer, za pomocą
   którego nabywca jest zidentyfikowany na potrzeby podatku lub VAT. Program tego nie sprawdza na paragonie, tak jak przy
@@ -87,9 +89,11 @@ ten sam predykat co plan (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_
 mimo to padnie po wysyłce, wraca w wyniku jako `odmowa_kpir`: rejestr VAT i PDF zostają zapisane, a
 faktura jest na liście niezaksięgowanych. Zaliczka (ZAL) i faktura do paragonu (FP) nie idą do KPiR;
 korekta zaliczki (KOR_ZAL, seria FK) i korekta FP dziedziczą to po korygowanej. Zaliczka, która pokryła
-całe zamówienie, daje przychód dopiero przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID --data
-RRRR-MM-DD` (netto zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Wykonanie odmawia, gdy brutto zaliczki nie równa się brutto pozycji zamówienia z XML zaliczki (`Zamowienie`): zaliczka częściowa daje przychód w fakturze ROZ. Faktura ROZ z zaliczką, której przychód jest już w KPiR, odmawia przed numerem. Nierozliczone zaliczki są na
+całe zamówienie, daje przychód dopiero przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID [ID ...] --data
+RRRR-MM-DD` (netto każdej zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Jeden wpis w `--zaliczka` to jedna zaliczka pokrywająca zamówienie; kilka zaliczek tego samego nabywcy podajesz razem, gdy ich suma brutto równa się brutto zamówienia (każda niesie pełne zamówienie w XML). Wykonanie odmawia, gdy suma brutto zaliczek nie równa się brutto pozycji zamówienia z XML (`Zamowienie`), gdy zamówienia są różne albo gdy korekta czy ROZ tej zaliczki ma nierozstrzygniętą wysyłkę: zaliczka częściowa daje przychód w fakturze ROZ. Dla podatnika na ryczałcie wykonanie odmawia (KPiR, którego ryczałt nie prowadzi); przychód wpisuje w ewidencji ryczałtu sam. Faktura ROZ z zaliczką, której przychód jest już w KPiR, odmawia przed numerem. Nierozliczone zaliczki są na
 liście `faktury niezaksiegowane` jako informacja, nie jako blokada zamknięcia miesiąca.
+
+Faktura podatnika na ryczałcie (FV, ROZ, korekta) idzie do KSeF i do rejestru VAT, ale nie do KPiR, bo ryczałt tej księgi nie prowadzi. Jej przychód podatnik wpisuje w ewidencji ryczałtu (`ryczalt przychod dodaj`, punkt art. 12 i dowód podaje sam); wynik wystawienia o tym przypomina. Program nie sprawdza jeszcze, czy każda taka faktura ma wpis w ewidencji.
 
 - **`model.py`**: `DaneFaktury`/`Podmiot`/`PozycjaFaktury`. Status VAT sprzedawcy jest PARAMETREM
   (`tryb_vat: "vat" | "zwolniony_113"`), nie stałą — dziś (firma niezarejestrowana jako VAT czynny)

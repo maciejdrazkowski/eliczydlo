@@ -769,7 +769,7 @@ def ustal_kartoteke_spolki(
     return uruchom(
         request,
         EKRAN,
-        operacja="vat_spolki_ustal",
+        operacja="vat_spolki_ustal", odswiez_sam=True, odmowa_zwalnia_token=True,
         tytul="Kartoteka statusu VAT spółki",
         token=token_operacji,
         wykonaj=wykonaj,

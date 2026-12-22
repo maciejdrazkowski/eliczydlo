@@ -507,6 +507,12 @@ def miesiace_do_korekty_poprawy(conn: sqlite3.Connection, *, okres_id: int) -> t
     return miesiace_rozliczone(conn, okres=okres_o_id(conn, okres_id))
 
 
+def miesiace_rozliczone_wspolnika(conn: sqlite3.Connection, *, od: date, do: date | None) -> tuple[str, ...]:
+    """Rozliczone miesiące okresu wspólnika od `od` do `do` (`None` = okres trwa). Wpłaty i DRA w programie
+    nie niosą osoby, więc liczą się całe, tak jak przy składkach właściciela."""
+    return _rozliczone_w_zakresie(conn, od=od.strftime("%Y-%m"), do=do.strftime("%Y-%m") if do else None)
+
+
 def miesiace_do_korekty_mzp(
     conn: sqlite3.Connection, *, ubezpieczony_id: int, rok: int, kwota: Decimal
 ) -> tuple[str, ...]:

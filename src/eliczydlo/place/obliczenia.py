@@ -349,6 +349,9 @@ class WynikPozycji:
     #: Pomniejszenie zaliczki z art. 31b ust. 1 wykorzystane w tej pozycji (najwyżej jej zaliczka i reszta
     #: miesięcznego pomniejszenia po poprzednich pozycjach tej osoby). Zapisywany przy pozycji.
     pomniejszenie_pit2: Decimal
+    #: Zlecenie albo dzieło idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a). Zapisywane przy pozycji, bo późniejsza
+    #: kartoteka nie może przenieść pobranego podatku z PIT-8AR do PIT-4R.
+    ryczalt_zlecenia: bool
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -404,17 +407,25 @@ class PrzedMiesiacem:
 
 
 def _kup_reszty(
-    kup: str, reszta: Decimal, spoleczne_reszty: Decimal, stawki: Stawki, *, staly_przed: Decimal = ZERO
+    kup: str,
+    reszta: Decimal,
+    spoleczne_reszty: Decimal,
+    stawki: Stawki,
+    *,
+    staly_przed: Decimal = ZERO,
+    ppk_przychod: Decimal = ZERO,
 ) -> Decimal:
     """KUP z przychodu bez części z praw autorskich (`reszta`), przy składkach tej części `spoleczne_reszty`.
-    `staly_przed` to stały KUP wykorzystany już w miesiącu przez wcześniejsze pozycje tego tytułu."""
+    `staly_przed` to stały KUP wykorzystany już w miesiącu przez wcześniejsze pozycje tego tytułu.
+    `ppk_przychod` to wpłata PPK pracodawcy: przychód ze stosunku pracy (art. 12 ust. 1 ustawy o PIT), więc
+    stały KUP idzie też od niej, także gdy wynagrodzenia w pozycji nie ma."""
     if kup == "podstawowe" or kup == "podwyzszone":
         stala = stawki.kup_podstawowe if kup == "podstawowe" else stawki.kup_podwyzszone
         # Stały KUP nie idzie od samego udziału autorskiego: przy całym przychodzie z praw
-        # autorskich reszta jest zero i KUP reszty też.
-        # Stały KUP to koszt przychodu ze stosunku pracy: bez takiego przychodu (zasiłek bez wynagrodzenia)
-        # nie ma czego odliczać.
-        return max(ZERO, stala - staly_przed) if reszta > ZERO else ZERO
+        # autorskich reszta jest zero i KUP reszty też (chyba że pozycja ma wpłatę PPK).
+        # Stały KUP to koszt przychodu ze stosunku pracy: bez takiego przychodu (zasiłek bez wynagrodzenia
+        # i bez wpłaty PPK) nie ma czego odliczać.
+        return max(ZERO, stala - staly_przed) if reszta + ppk_przychod > ZERO else ZERO
     if kup == "procent20":
         # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
         # o potrącone składki emerytalne, rentowe i chorobowe.
@@ -532,7 +543,8 @@ def wylicz(
     (przychód pracownika, art. 12 ust. 1 ustawy o PIT): najpierw zwolnienie idzie z wynagrodzenia, reszta z tej wpłaty.
     `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata uczestnika idzie tylko do netto.
     `ppk_przychod` to przychód PPK tego miesiąca wypłaty: wpłaty pracodawcy z przekazań. Wchodzi do
-    podstawy zaliczki i do limitu zwolnienia, a wpłata pracodawcy tej pozycji idzie tylko do kosztu.
+    podstawy zaliczki i do limitu zwolnienia, a wpłata pracodawcy tej pozycji idzie tylko do kosztu. Stały KUP idzie też od tego przychodu, także przy zerowym
+    `brutto`, i nie przekracza przychodu opodatkowanego ze stosunku pracy (wynagrodzenia i wpłaty PPK).
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali. `ryczalt_nierezydent` wybiera
     zaliczkę 20% z art. 29 ust. 1 pkt 1 dla zlecenia, dzieła albo powołania nierezydenta (bez KUP i bez pomniejszenia).
     `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
@@ -637,7 +649,9 @@ def wylicz(
     spoleczne_autorskie = _grosz(spoleczne_u * autorskie / brutto) if autorskie else ZERO
     spoleczne_reszty = spoleczne_u - spoleczne_autorskie
     reszta = brutto - autorskie
-    kup_reszty = _kup_reszty(kup, reszta, spoleczne_reszty, stawki, staly_przed=kup_staly_przed)
+    kup_reszty = _kup_reszty(
+        kup, reszta, spoleczne_reszty, stawki, staly_przed=kup_staly_przed, ppk_przychod=ppk_przychod
+    )
 
     # Art. 22 ust. 9 pkt 3 ustawy o PIT: 50% przychodu z praw autorskich, od przychodu pomniejszonego
     # o składki przypadające na tę część. Roczny limit (ust. 9a) przycina wołający.
@@ -695,24 +709,34 @@ def wylicz(
         # zwolnienia nie było.
         kwota_kup_pelna = kwota_kup
         kup_staly_pelny = kup_staly
+        # Art. 22 ust. 3b ustawy o PIT: przy zastosowanym zwolnieniu z art. 21 ust. 1 pkt 148 i 152–154 stałe koszty
+        # stosuje się w wysokości nieprzekraczającej opodatkowanej części przychodu ze stosunku pracy: wynagrodzenia
+        # i wpłaty PPK pracodawcy. Bez zwolnienia ten limit obejmuje też zasiłek płatnika, bo art. 32 ust. 4 odlicza
+        # koszty od wszystkich przychodów z ust. 1, czyli także od zasiłku wypłacanego przez zakład. `kup_staly_pelny`
+        # zostaje nieprzyciętą kwotą dla art. 83.
+        przychod_staly = przychod_opodatkowany + ppk_opodatkowany
+        if not zwolniony_razem:
+            przychod_staly += zasilek_opodatkowany
         if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
             kup_autorski = _grosz(kup_autorski * udzial)
             if kup_staly:
-                # Art. 22 ust. 3b ustawy o PIT: stałe koszty stosuje się w wysokości nieprzekraczającej
-                # opodatkowanej części przychodu, a nie w proporcji.
-                kup_staly = min(kup_staly, przychod_opodatkowany)
+                kup_staly = min(kup_staly, przychod_staly)
                 kwota_kup = kup_staly + kup_autorski
             else:
                 kwota_kup = _grosz(kwota_kup * udzial)
         else:
             spoleczne_pit = spoleczne_u
+            if kup_staly:
+                kup_staly = min(kup_staly, przychod_staly)
+                kwota_kup = kup_staly + kup_autorski
         # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
         # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
         # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Przychód PPK
-        # (art. 12 ust. 1 ustawy o PIT) też wchodzi do podstawy, bez KUP i składek.
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.); nie ma własnego KUP, a bez zwolnienia
+        # wlicza się do limitu stałego KUP (art. 22 ust. 3b). Przychód PPK (art. 12 ust. 1 ustawy o PIT) też wchodzi
+        # do podstawy, bez składek.
         # Koszty i składki nie dają dochodu ujemnego.
         podstawa_pit = _zlote(
             max(
@@ -874,4 +898,5 @@ def wylicz(
         ppk_przychod=ppk_przychod,
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie_pit2,
+        ryczalt_zlecenia=ryczalt,
     )

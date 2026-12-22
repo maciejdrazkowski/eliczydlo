@@ -48,9 +48,10 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 * D_3 i Kontrahent (T_1..T_3) z dokumentu źródłowego: polski NIP (T_2 = PL) albo kod kraju
   i numer zagraniczny z faktury sprzedaży (`KontrahentKr`). Zakup nie niesie kraju, więc zostaje NIP.
 * D_4, D_5, D_7 dla dekretu bez dokumentu: zapłata z wyciągu dostaje numer referencyjny banku,
-  rodzaj „Wyciąg bankowy” i datę waluty pozycji; pozostałe dekrety wewnętrzne numer „DW-<numer>”,
-  rodzaj „Dowód wewnętrzny” i datę operacji (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga
-  numeru i daty dokumentu.
+  rodzaj „Wyciąg bankowy” i datę waluty pozycji; dekret z numerem dowodu wpisanym przy księgowaniu
+  dostaje ten numer, rodzaj z typu dowodu i datę dowodu (albo datę operacji); pozostałe dekrety
+  wewnętrzne dostają numer „DW-<numer>”, rodzaj „Dowód wewnętrzny” i datę operacji
+  (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
   `wystawienie`, odmowa, gdy go brak. Pomijany dla `import`, `recznie`
   i dla faktury odrzuconej albo wystawionej w trybie `komunikat` (`_faktura_bez_numeru_ksef`).
@@ -168,12 +169,31 @@ _MAX_OPIS_DEKRETU = 512
 _MAKS_NR_KONTRAHENTA = 50
 _MAX_OPIS_ZAPISU = 512
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+#: Warunek na dekrety dziennika okresu (parametry: okres, statusy, data od, data do). ZOiS i dziennik
+#: czytają go razem, więc konto wchodzi do ZOiS dokładnie wtedy, gdy są na nim zapisy w dzienniku.
+_WARUNEK_DZIENNIKA_SQL = (
+    f"d.okres_id = ? AND d.status IN ({_STATUSY_SQL}) AND d.rodzaj <> 'bilans_otwarcia' "
+    "AND d.data_operacji >= ? AND d.data_operacji <= ?"
+)
 _RODZAJ_DOWODU: dict[str, str] = {
     "faktura_sprzedazy": "Faktura",
     "faktura_zakupu": "Faktura",
     "wyciag_bankowy": "Wyciąg bankowy",
     "upo": "Potwierdzenie UPO",
     "inny": "Inny dokument",
+}
+#: Zaślepka SWIFT w polu referencji MT940, gdy bank nie podał referencji. Parser zostawia ją w danych,
+#: bo wchodzi do klucza idempotencji pozycji, a tutaj się ją rozpoznaje jako brak numeru dowodu.
+_ZASLEPKA_BRAKU_REFERENCJI = "NONREF"
+#: D_5 dekretu z numerem dowodu wpisanym przy księgowaniu: nazwa wynika z `TypDowodu` (migracja 0183).
+_NAZWA_TYPU_DOWODU: dict[str, str] = {
+    "zewnetrzny_obcy": "Dowód zewnętrzny obcy",
+    "zewnetrzny_wlasny": "Dowód zewnętrzny własny",
+    "wewnetrzny": "Dowód wewnętrzny",
+    "zbiorczy": "Dowód zbiorczy",
+    "zastepczy": "Dowód zastępczy",
+    "rozliczeniowy": "Dowód rozliczeniowy",
+    "korygujacy": "Dowód korygujący",
 }
 #: Polski NIP wg `TNrNIP` z XSD. Prostsze `[0-9]{10}` przepuściłoby NIP z zerem
 #: na początku, którego schemat nie przyjmuje.
@@ -434,6 +454,16 @@ def _ma_ruch(wiersz: obroty_salda.WierszZestawienia) -> bool:
     return any((wiersz.bo_wn, wiersz.bo_ma, wiersz.obroty_wn, wiersz.obroty_ma, wiersz.saldo_wn, wiersz.saldo_ma))
 
 
+def _konta_z_zapisami(conn: sqlite3.Connection, okres: OkresObrotowy) -> frozenset[str]:
+    """Konta z zapisami w dzienniku okresu, tym samym warunkiem co `_dzienniki`."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT z.konto_numer FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        f"WHERE {_WARUNEK_DZIENNIKA_SQL}",
+        (okres.id, *STATUSY_W_KSIEGACH, okres.data_od.isoformat(), okres.data_do.isoformat()),
+    ).fetchall()
+    return frozenset(str(w[0]) for w in wiersze)
+
+
 def _zois(
     conn: sqlite3.Connection, okres: OkresObrotowy, konta: dict[str, sqlite3.Row], dozwolone: frozenset[str]
 ) -> tuple[WierszZoisKr, ...]:
@@ -442,7 +472,10 @@ def _zois(
     # Konto bez ruchu w okresie nie dostaje wiersza ZOiS i nie jest kontem mieszanym, więc nie
     # może blokować generatora ani wymagać znacznika. Inaczej dawny zapis na syntetyce
     # blokowałby każdy późniejszy rok.
-    aktywne = [w for w in zestawienie.wiersze if _ma_ruch(w)]
+    # Storno czerwone zeruje obroty konta (X + (-X) = 0), więc samo saldo go nie pokazuje, a Z_3 zapisu
+    # musi wskazywać konto z S_1. Dlatego konto z zapisem w dzienniku okresu wchodzi do ZOiS mimo zer.
+    zapisane = _konta_z_zapisami(conn, okres)
+    aktywne = [w for w in zestawienie.wiersze if _ma_ruch(w) or w.konto_numer in zapisane]
     numery = {w.konto_numer for w in aktywne}
 
     # Konto syntetyczne, które ma własne zapisy i jednocześnie analitykę z
@@ -516,6 +549,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
         f"""
         SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
                d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
+               d.numer_dowodu, d.data_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
                fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
@@ -536,10 +570,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
           LEFT JOIN faktura_sprzedazy AS fs
             ON doc.encja_typ = 'faktura_sprzedazy' AND fs.id = doc.encja_id
-         WHERE d.okres_id = ?
-           AND d.status IN ({_STATUSY_SQL})
-           AND d.rodzaj <> 'bilans_otwarcia'
-           AND d.data_operacji >= ? AND d.data_operacji <= ?
+         WHERE {_WARUNEK_DZIENNIKA_SQL}
          ORDER BY d.numer, z.lp
         """,
         (okres.id, *STATUSY_W_KSIEGACH, okres.data_od.isoformat(), okres.data_do.isoformat()),
@@ -585,19 +616,32 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
         )
     if pozycje:
         pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
-        nr_referencyjny = pozycja["wyciag_nr_ref"]
-        if not nr_referencyjny or not str(nr_referencyjny).strip():
+        nr_referencyjny = str(pozycja["wyciag_nr_ref"] or "").strip()
+        if not nr_referencyjny or nr_referencyjny.upper() == _ZASLEPKA_BRAKU_REFERENCJI:
+            # Program nie zapisuje numeru wyciągu z MT940 (`:28C:` jest pomijany), więc dowód podaje się
+            # dokumentem wyciągu z numerem przypisanym do dekretu, a nie zgadniętym identyfikatorem pozycji.
             raise _odmow(
                 f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
-                "referencyjnego banku, a ten numer jest dowodem (D_4).",
+                f"referencyjnego banku (brak albo zaślepka {_ZASLEPKA_BRAKU_REFERENCJI}), a ten numer jest "
+                "dowodem (D_4). Przypisz do dekretu dokument wyciągu z numerem (kartoteka dokumentów).",
                 "brak_numeru_wyciagu",
             )
         return (
-            str(nr_referencyjny).strip(),
+            nr_referencyjny,
             "Wyciąg bankowy",
             date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
         )
     typ_dowodu = glowny["typ_dowodu"]
+    numer_dowodu = glowny["numer_dowodu"]
+    if numer_dowodu is not None:
+        # Numer wpisany przy księgowaniu to dowód (D_4). Dekret bez typu dowodu niesie dowód wewnętrzny,
+        # tak jak dekret bez numeru, więc tu nie ma wypełniacza.
+        data_dowodu = glowny["data_dowodu"] or glowny["data_operacji"]
+        return (
+            str(numer_dowodu).strip(),
+            _NAZWA_TYPU_DOWODU[typ_dowodu or "wewnetrzny"],
+            date.fromisoformat(str(data_dowodu)),
+        )
     if typ_dowodu is not None and typ_dowodu != "wewnetrzny":
         raise _odmow(
             f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma dokumentu z numerem (D_4).",
