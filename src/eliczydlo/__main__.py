@@ -1953,7 +1953,9 @@ def _polecenie_ksiegi_wycena_lista(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    wyceny = polecenia.wyceny_zobowiazan(cfg, conn, args.okres)
+    wyceny = polecenia.wyceny_zobowiazan(
+        cfg, conn, args.okres, kontekst=_kontekst(cfg, f"ksiegi wycena lista okres {args.okres}")
+    )
     conn.close()
     if not wyceny:
         print("Brak wycen na dzień bilansowy tego okresu.")

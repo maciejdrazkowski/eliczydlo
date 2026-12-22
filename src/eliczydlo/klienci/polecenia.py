@@ -11086,9 +11086,11 @@ def cofnij_wycene_zobowiazania(
     return uslugi_ksiegi.cofnij_wycene_zobowiazania(conn, kontekst=kontekst, wycena_id=wycena_id)
 
 
-def wyceny_zobowiazan(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> list[Wycena]:
-    """Wyceny zapisane na dzień bilansowy okresu (odczyt dla okna i strony)."""
-    return uslugi_ksiegi.wyceny_zobowiazan(conn, okres_id=okres_id)
+def wyceny_zobowiazan(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> list[Wycena]:
+    """Wyceny zapisane na dzień bilansowy okresu (okno, strona, CLI). Odczyt bez zapisu."""
+    return uslugi_ksiegi.wyceny_zobowiazan(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def rozlicz_wynik_finansowy(
