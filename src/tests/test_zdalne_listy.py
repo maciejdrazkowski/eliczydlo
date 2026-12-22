@@ -125,6 +125,7 @@ ZAPISY_OKNA = frozenset(
         "cofnij_zaplate_bez_rachunku",
         "zapisz_zawiadomienie_zaw_nr",
         "odnotuj_zlozenie_dra_rca_kedu",
+        "potwierdz_brak_wyplat_zus",
         "zaplac_skladki_platnika",
         "ujmij_nkup_skladek_spolki",
         "zapisz_informacje_pit11",
@@ -344,6 +345,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "plik_pit11",
         # Termin korekty art. 89b idzie z XML faktury zakupu na serwerze; kopia laptopa nie policzyłaby korekty.
         "pobierz_dane_okresu_jpk",
+        # Lista zakupów bez MK czyta P_16 z XML zakupów na serwerze, tak jak termin korekty art. 89b.
+        "zdania_zakupow_bez_mk_vat",
         "pobierz_dane_kwartalu_v7k",
         # Wezwanie czyta dane faktury z jej XML na serwerze; na kopii podgląd odmawiałby przy każdej fakturze.
         "przygotuj_wezwanie_do_zaplaty",
@@ -447,7 +450,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 129
+    assert len(ZAPISY_OKNA) == 130
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
@@ -491,6 +494,13 @@ def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
     assert "ustanie_wylaczenia" in zdalne.WYMAGAJA_POTWIERDZENIA
     assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_SERWERA
     assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_LOKALNE
+
+
+def test_mk_zakupu_z_okna_jest_zapisem_zdalnym():
+    # Okno wysyła `uzupelnij_mk_zakupu_vat` przez łącze. Bez wpisu na liście `rodzaj_wywolania` odmawia, więc wiersz
+    # sprzed reguły MK nie da się naprawić z laptopa, choć CLI i strona to robią.
+    assert rodzaj_wywolania("uzupelnij_mk_zakupu_vat") == "zapis"
+    assert "uzupelnij_mk_zakupu_vat" in ZAPISY
 
 
 def test_dane_srodka_vat_z_okna_sa_zapisem_zdalnym():

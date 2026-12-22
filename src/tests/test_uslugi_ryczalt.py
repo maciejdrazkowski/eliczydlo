@@ -1021,10 +1021,14 @@ def test_formy_roku_liczy_miesiace_od_startu_dzialalnosci_a_nie_z_kpir(tmp_path)
 
     cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
     try:
-        podatki_profil.zaplanuj_zmiane(
+        # `zaplanuj_zmiane` odmawia ryczałtu w środku roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku). Baza może mieć
+        # taki rok z wcześniejszej wersji programu, więc scena zakłada go wprost: domknięty liniowy i nowy wiersz.
+        conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = '2026-06-30' WHERE obowiazuje_do IS NULL")
+        podatki_profil.zapisz(
             conn,
             obowiazuje_od=date(2026, 7, 1),
             forma_opodatkowania="ryczalt",
+            metoda_kasowa=False,
             status_vat="czynny",
             czestotliwosc_jpk="miesieczna",
             kod_urzedu_skarbowego="0202",

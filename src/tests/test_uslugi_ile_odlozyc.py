@@ -66,7 +66,7 @@ from tests.conftest import (
     zasiej_zbieg_tytulow,
     zasiej_zus_wlasciciela,
 )
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu, plik_xml_zakupu
 from tests.test_ryczalt_kwartalne import _wpis as _wpis_ryczaltu
 from tests.test_vat_utrata_cd import _sprzedaz, cfg_conn  # noqa: F401 (fixture)
 from tests.pomocnicze_ile_odlozyc import (
@@ -681,11 +681,17 @@ def _zakup_styczniowy_vat_230(conn) -> None:
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
         ) VALUES ('KSEF-ZAKUP-STY', 'FZ/STY/2026', '1112223344', 'Dostawca Testowy', '1122003017',
                   '2026-01-15', '2026-01-15', '2026-01-15', '2026-01-15', '1000.00', '230.00',
-                  '1230.00', 'PLN', 'x.xml')
+                  '1230.00', 'PLN', '')
         """
     )
+    faktura_id = int(cur.lastrowid)
+    # Zakup z KSeF ma plik XML: bez niego zasilanie odmawia odliczenia. P_16 = 2, więc zakup nie jest kasowy.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, "zakup-sty"), faktura_id),
+    )
     conn.commit()
-    rv.zasilanie_zakup(conn, int(cur.lastrowid))
+    rv.zasilanie_zakup(conn, faktura_id)
 
 
 def test_zestawienie_kwartalnika_liczy_vat_z_deklaracji_kwartalnej(tmp_path, conn):

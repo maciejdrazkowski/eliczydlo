@@ -39,6 +39,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -616,12 +617,18 @@ def _zakup_w_walucie(
              data_nadania_numeru, data_trwalego_zapisu, data_wykonania, netto, vat, brutto,
              waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
              sprzedawca_nip, sprzedawca_nazwa, rodzaj_faktury)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'EUR', 'x.xml', 'ok',
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'EUR', '', 'ok',
                 'niezaksiegowana', '9999999999', 'Dostawca Testowy', ?)
         """,
         (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie, rodzaj),
     )
     faktura_id = int(cur.lastrowid or 0)
+    # Zakup z KSeF ma plik XML: bez niego zasilanie odmawia odliczenia. P_16 = 2, więc zakup nie jest kasowy.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{numer.replace('/', '_')}"), faktura_id),
+    )
+    conn.commit()
     _dowod_zakupu(conn, numer=numer, faktura_id=faktura_id)
     return faktura_id
 

@@ -288,6 +288,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
 
 ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
+        # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
+        "zdania_zakupow_bez_mk_vat",
         "stan_metody_jpk",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają stan z serwera, nie z kopii okna, tak jak dane firmy.
@@ -473,6 +475,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odnotuj_zlozenie",
     "odnotuj_zlozenie_dra_kedu",
     "odnotuj_zlozenie_dra_rca_kedu",
+    "potwierdz_brak_wyplat_zus",
     "odnotuj_zlozenie_vat_ue",
     "zmien_status_zlozenia",
     "odrzuc_propozycje_bankowa",
@@ -649,6 +652,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "popraw_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
     "uzupelnij_zrodlo_proporcji_vat",
+    "uzupelnij_mk_zakupu_vat",
     "zapisz_dane_srodka_vat",
     "zapisz_dane_srodka_nabycia_vat",
     "zmiana_przeznaczenia_vat",

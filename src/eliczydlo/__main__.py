@@ -294,6 +294,11 @@ def _pesel_z_wejscia() -> str:
     return pesel
 
 
+#: Opis poleceń, które zawsze czytają PESEL z wejścia. `help` podpolecenia widać tylko na liście grupy, a jego własne
+#: `--help` pokazuje `description`, więc bez niego użytkownik wpisuje PESEL argumentem i dostaje odmowę parsera.
+_OPIS_PESEL_Z_WEJSCIA = "PESEL czyta się z wejścia standardowego (jedna linia), nie z argumentu."
+
+
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
@@ -2997,6 +3002,24 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
+        elif polecenie == "mk":
+            if args.mk_polecenie != "uzupelnij":
+                print("Podaj polecenie: uzupelnij.")
+                return 2
+            if args.faktura_zakup is None:
+                for zdanie in polecenia.zdania_zakupow_bez_mk_vat(
+                    cfg, conn, kontekst=_kontekst(cfg, "korekty-vat mk: lista")
+                ):
+                    print(zdanie)
+            else:
+                print(
+                    polecenia.uzupelnij_mk_zakupu_vat(
+                        cfg,
+                        conn,
+                        faktura_zakupu_id=args.faktura_zakup,
+                        kontekst=_kontekst(cfg, "korekty-vat mk uzupelnij"),
+                    )
+                )
         elif polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(
@@ -4489,7 +4512,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     print(
         f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
         f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
-        "Rozliczenia zakończonych miesięcy się nie zmieniają."
+        "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
@@ -4538,6 +4561,8 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
         f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
         f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
     )
+    for zdanie in wynik.zmiany:
+        print(f"  {zdanie}")
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
     conn.close()
@@ -5626,7 +5651,12 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 okres_od=args.okres_od,
                 okres_do=args.okres_do,
                 termin_platnosci=termin,
-                **_znaczniki_podmiotu(args),
+                jst=args.jst,
+                jst_nip=args.jst_nip,
+                jst_nazwa=args.jst_nazwa,
+                gv=args.gv,
+                gv_nip=args.gv_nip,
+                gv_nazwa=args.gv_nazwa,
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -8416,12 +8446,13 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
 
 def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
     """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy zapis w księgach stoi na tym
-    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu). Dziennik zapisuje wartości przed i po."""
+    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu), a w JDG tylko to, gdzie zapis stoi.
+    Dziennik zapisuje wartości przed i po."""
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_dokumenty.odwiaz(conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
+        uslugi_dokumenty.odwiaz(cfg, conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
     except (ValueError, DokumentyError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -10097,6 +10128,29 @@ def _polecenie_zus_dra_rca_kedu_ujeto_recznie(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(zdanie)
+    return 0
+
+
+def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
+    """`zus potwierdz-brak-wyplat --okres RRRR-MM`: płatnik potwierdza, że za miesiąc nie było wypłat.
+    DRA płatnika z umową w tym miesiącu niesie wtedy zerowy blok osoby bez wypłaty (JDG także blok właściciela). Ta sama funkcja co w oknie i na stronie
+    (`uslugi.zus.potwierdz_brak_wyplat`); zapis trafia do dziennika zdarzeń."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zus.potwierdz_brak_wyplat(
+            cfg, conn, args.okres, kontekst=_kontekst(cfg, f"zus potwierdz-brak-wyplat {args.okres}")
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Za {args.okres} zapisano w dzienniku, że nie było wypłat. Teraz `zus dra-rca-kedu --okres {args.okres}` "
+        "złoży DRA."
+    )
     return 0
 
 
@@ -16177,6 +16231,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     try:
         data_nadpisana = _data_z_argumentu("--data-wystawienia", args.data_wystawienia)
         data_sprzedazy_nadpisana = _data_z_argumentu("--data-sprzedazy", args.data_sprzedazy)
+        okres_od = _data_z_argumentu("--okres-od", args.okres_od)
+        okres_do = _data_z_argumentu("--okres-do", args.okres_do)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -16202,6 +16258,9 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             offline_przypadek=args.awaria,
             data_wystawienia_nadpisana=data_nadpisana,
             data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
+            okres_od=okres_od,
+            okres_do=okres_do,
+            potwierdzenie_wywozu=args.potwierdzenie_wywozu,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -21237,6 +21296,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8; "
         "pojazd_86a: połowa VAT z pojazdu (art. 86a); prewspolczynnik_86_2a: prewspółczynnik z art. 86 ust. 2a",
     )
+    kv_mk = korekty_vat_sub.add_parser(
+        "mk",
+        help="zakupy od dostawcy na metodzie kasowej (P_16 = 1 w XML) bez DokumentZakupu MK",
+    )
+    kv_mk_sub = kv_mk.add_subparsers(dest="mk_polecenie")
+    kv_mk_uzupelnij = kv_mk_sub.add_parser(
+        "uzupelnij",
+        help="dopisz MK i metodę kasową zakupowi; bez --faktura-zakup wypisz takie zakupy",
+    )
+    kv_mk_uzupelnij.add_argument(
+        "--faktura-zakup", type=int, default=None,
+        help="numer zakupu w programie; bez niego polecenie tylko wypisuje zakupy bez MK",
+    )
     kv_dane = korekty_vat_sub.add_parser(
         "dane-srodka", help="rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3)"
     )
@@ -23095,6 +23167,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--okres-od", default=None, metavar="YYYY-MM-DD",
+        help=(
+            "początek okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4; plan „podobnej” go nie niesie, "
+            "więc przy takiej usłudze podaj go tutaj"
+        ),
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--okres-do", default=None, metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego; musi być równy dacie sprzedaży (`--data-sprzedazy`, a bez niej z planu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--potwierdzenie-wywozu", action="store_true",
+        help=(
+            "eksport 0 EX do nabywcy z UE (numer VAT UE): potwierdzam wywoz towaru poza UE. Plan „podobnej” tego nie niesie, "
+            "więc bez tej flagi 0 EX dla takiego nabywcy odmawia przed numerem"
+        ),
     )
     wystaw_z_planu_parser.add_argument(
         "--potwierdzam-przesuniecie-progu-oss",
@@ -25648,6 +25738,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "działalności) jako ujęte ręcznie; pozycja znika ze Skrzynki",
     )
     zus_dra_rca_ujeto_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    zus_potwierdz_brak_wyplat_parser = zus_sub.add_parser(
+        "potwierdz-brak-wyplat",
+        help="potwierdzenie, że za miesiąc nie było wypłat: DRA płatnika z umową w tym "
+        "miesiącu niesie wtedy zerowy blok takiej osoby; zapis trafia do dziennika zdarzeń",
+    )
+    zus_potwierdz_brak_wyplat_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(
         "lista", help="wpisy rejestru ręcznego"
@@ -25808,6 +25904,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ubezpieczony_parser = podatki_sub.add_parser(
         "profil-ubezpieczonego",
         help="dodaj osobę do kartoteki ubezpieczeń (PESEL ze stdin)",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     ubezpieczony_parser.add_argument("--imie", required=True)
     ubezpieczony_parser.add_argument("--nazwisko", required=True)
@@ -26238,6 +26335,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_dodaj = place_umowa_sub.add_parser(
         "dodaj",
         help="dopisz osobę do kartoteki i jej umowę; PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_umowa_dodaj.add_argument("--imie", required=True)
     place_umowa_dodaj.add_argument("--nazwisko", required=True)
@@ -26458,7 +26556,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_sub = place_osoba_parser.add_subparsers(dest="place_osoba_polecenie")
     place_osoba_status = place_osoba_sub.add_parser(
-        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA); PESEL czyta się z wejścia standardowego"
+        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA); PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_osoba_status.add_argument(
         "--prawo",
@@ -26480,6 +26579,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "dane",
         help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV); "
         "PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     # Pole nie podane zostaje z kartoteki. Pusty tekst (np. `--lokal ""`) jawnie je czyści.
     place_osoba_dane.add_argument("--nazwisko-rodowe", default=None, metavar="NAZWISKO")
@@ -26518,7 +26618,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
     place_znacznik_ustaw = place_znacznik_sub.add_parser(
-        "ustaw", help="wpisz znacznik z oknem dat i podstawą; PESEL czyta się z wejścia standardowego (jedna linia)"
+        "ustaw", help="wpisz znacznik z oknem dat i podstawą; PESEL czyta się z wejścia standardowego (jedna linia)",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_znacznik_ustaw.add_argument(
         "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
@@ -27039,7 +27140,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycje.add_argument("--lista", type=int, required=True)
     place_pit11_adres = place_sub.add_parser(
-        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11; PESEL czyta się z wejścia standardowego"
+        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11; PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_pit11_adres.add_argument("--miejscowosc", required=True)
     place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
@@ -27068,6 +27170,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pit11_wniosek = place_sub.add_parser(
         "pit11-wniosek",
         help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku; PESEL czyta się z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_pit11_wniosek.add_argument("--rok", type=int, required=True)
     place_pit11_wniosek.add_argument(
@@ -27076,7 +27179,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit11_pobierz = place_sub.add_parser(
         "pit11-pobierz",
-        help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego"
+        help="kopia wystawionego pliku PIT-11 osoby za rok do wskazanego pliku; PESEL osoby z wejścia standardowego",
+        description=_OPIS_PESEL_Z_WEJSCIA,
     )
     place_pit11_pobierz.add_argument("--rok", type=int, required=True)
     place_pit11_pobierz.add_argument("--do", required=True, metavar="PLIK", help="plik docelowy, np. PIT-11.xml")
@@ -28243,6 +28347,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "mk":
+            return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 return _polecenie_korekty_vat(args)
@@ -28445,6 +28551,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zus_dra_rca_kedu_zlozenie(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-ujeto-recznie":
             return _polecenie_zus_dra_rca_kedu_ujeto_recznie(args)
+        if getattr(args, "zus_polecenie", None) == "potwierdz-brak-wyplat":
+            return _polecenie_zus_potwierdz_brak_wyplat(args)
 
     if args.polecenie == "wyposazenie":
         # Ewidencja wyposażenia towarzyszy KPiR (kolumna 15 księgi); tor

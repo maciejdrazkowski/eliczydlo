@@ -23,13 +23,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Literal
+from typing import Any, Literal
 
 from lxml import etree
 
 from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -574,6 +575,32 @@ def _dec(wartosc: object) -> Decimal:
     if wartosc is None:
         return _ZERO
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+
+
+def _sprawdz_mk_zakupu(conn: sqlite3.Connection, w: Mapping[str, Any], okres: str, uwagi: list[str]) -> None:
+    """Zakup od dostawcy na metodzie kasowej (`P_16` = 1 w XML) niesie DokumentZakupu MK. Wiersz bez MK za `okres`:
+    gdy da się go naprawić poleceniem `korekty-vat mk uzupelnij`, JPK odmawia i podaje to polecenie. Gdy naprawy nie ma
+    (okres złożony albo w drodze, waluta obca, wycofany), JPK idzie dalej jak dotąd, a wiersz trafia do `uwagi`, żeby
+    człowiek go rozliczył poza programem. Program nie zgaduje MK. XML czyta się tylko dla wierszy budowanego okresu."""
+    if w["dokument_zakupu"] is not None:
+        return
+    faktura_id = int(w["faktura_zakupu_id"])
+    if faktury_odtworz.odpowiedz_p16_zakupu(conn, faktura_id) is not True:
+        return
+    powod = rv_model.powod_braku_naprawy_mk(conn, faktura_id, okres)
+    if powod is None:
+        raise NieprawidloweDaneError(
+            f"Zakup {w['dowod_zakupu']} (faktura zakupu id={faktura_id}) jest od dostawcy na metodzie kasowej "
+            f"(P_16 = 1 w XML), a wiersz rejestru nie ma DokumentZakupu MK, więc JPK za {okres} nie powstaje. "
+            f"Popraw: `korekty-vat mk uzupelnij --faktura-zakup {faktura_id}`. Polecenie wpisuje metodę kasową i MK; "
+            "kwoty, prawo do odliczenia i wpis KPiR zostają. Potem ponów JPK.",
+            kod="jpk.zakup_bez_mk",
+        )
+    uwagi.append(
+        f"Zakup {w['dowod_zakupu']} (faktura zakupu id={faktura_id}) jest od dostawcy na metodzie kasowej "
+        f"(P_16 = 1 w XML), a wiersz nie ma DokumentZakupu MK. Tego nie poprawi program: {powod}. Wiersz idzie do "
+        "JPK jak dotąd; korektę rozlicza człowiek poza programem."
+    )
 
 
 def _kwoty_zakupu(conn: sqlite3.Connection, w: sqlite3.Row) -> dict[str, Decimal]:
@@ -1218,7 +1245,9 @@ def _zbierz(
                 kod="rejestr_vat.import_uslug_bez_odliczenia",
             )
     # Numer LpZakupu ciągły z wierszami WNT przemieszczenia wyżej, a nie od nowa (JPK_V7M: unikalny LpZakupu).
+    uwagi_mk: list[str] = []
     for w in wiersze_zakup:
+        _sprawdz_mk_zakupu(conn, w, okres, uwagi_mk)
         kwoty = _kwoty_zakupu(conn, w)
         zakup.append(
             WierszZakupu(
@@ -1245,8 +1274,10 @@ def _zbierz(
         zakup.append(replace(korekta_dopisana, lp=len(zakup) + 1))
 
     # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
-    # w tym okresie. Oznaczenie MK to dowód nabycia dla takiego zakupu (TDowoduZakupu w XSD).
+    # w tym okresie. DokumentZakupu MK niesie wiersz od dostawcy na metodzie kasowej (TDowoduZakupu w XSD), a zakup
+    # nabywcy z fakturą od zwykłego dostawcy idzie bez MK.
     for w, kwoty_czesci in vat_kasowy.zakupy_okresu(conn, okres):
+        _sprawdz_mk_zakupu(conn, w, okres, uwagi_mk)
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1256,12 +1287,14 @@ def _zbierz(
                 data_zakupu=w["data_zakupu"],
                 data_wplywu=w["data_wplywu"],
                 nr_ksef=w["nr_ksef"],
-                dokument_zakupu="MK",
+                dokument_zakupu=w["dokument_zakupu"],
                 imp=False,
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                znacznik=znacznik_zakupu(nr_ksef=w["nr_ksef"], bfk=bool(w["bfk"]), dokument_zakupu="MK"),
+                znacznik=znacznik_zakupu(
+                    nr_ksef=w["nr_ksef"], bfk=bool(w["bfk"]), dokument_zakupu=w["dokument_zakupu"]
+                ),
                 faktura_zakupu_id=w["faktura_zakupu_id"],
             )
         )
@@ -1301,6 +1334,16 @@ def _zbierz(
     # grupa dokumentu bierze VAT z pozostałych swoich wierszy.
     wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
     for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
+        srodek = n.srodek_trwaly
+        vat = n.vat_do_odliczenia_pln
+        # Wiersze wyżej mają VAT i znacznik (filtr i odmowa wyżej), a grupa tylko je sumuje. Brak wartości to
+        # odmowa, nie zero, bo JPK z dziurą w kwotach byłby cichym błędem.
+        if srodek is None or vat is None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma kompletu kwot i znacznika środka trwałego, "
+                f"więc JPK za {okres} nie powstaje. Popraw wiersz w rejestrze VAT.",
+                kod="rejestr_vat.nabycie_bez_kwot",
+            )
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1312,11 +1355,11 @@ def _zbierz(
                 nr_ksef=None,
                 dokument_zakupu=None,
                 imp=n.rodzaj == "IMP",
-                srodek_trwaly=n.srodek_trwaly,
+                srodek_trwaly=srodek,
                 kwoty=(
-                    {"k_40": n.netto_pln, "k_41": n.vat_do_odliczenia_pln}
-                    if n.srodek_trwaly
-                    else {"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln}
+                    {"k_40": n.netto_pln, "k_41": vat}
+                    if srodek
+                    else {"k_42": n.netto_pln, "k_43": vat}
                 ),
                 kod_kraju_tin=n.kod_kraju_tin,
                 znacznik=znacznik_nabycia(n.rodzaj),
@@ -1355,7 +1398,7 @@ def _zbierz(
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
-        uwagi_pozycji=uwagi_pozycji,
+        uwagi_pozycji=(*uwagi_pozycji, *uwagi_mk),
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
@@ -1449,8 +1492,9 @@ def _rozdziel_vat_przelewu(
     if len(pasujace) == 1:
         przypisany = {pasujace[0]: vat_w_opisie}
         return przypisany, {fid for fid, _ in faktury if fid != pasujace[0]}
-    if all(vat is not None for _, vat in faktury) and sum((vat for _, vat in faktury), _ZERO) == vat_w_opisie:
-        return {fid: vat for fid, vat in faktury if vat is not None}, set()
+    znane = [(fid, vat) for fid, vat in faktury if vat is not None]
+    if len(znane) == len(faktury) and sum((vat for _, vat in znane), _ZERO) == vat_w_opisie:
+        return dict(znane), set()
     return {}, {fid for fid, _ in faktury}
 
 
