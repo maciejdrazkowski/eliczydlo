@@ -1,6 +1,6 @@
 """Ekran „Podatki > Ryczałt" okna: odczyt ewidencji roku przez wątek bazy
-pokazuje wpisy z bazy. Dialogi dopisania i JPK nie są tu klikane; ich wołanie
-to te same adaptery co strona (`tests/web/test_web_ryczalt.py`)."""
+pokazuje wpisy z bazy. Dopisanie, korektę i JPK_EWP testy wykonują przyciskiem ekranu,
+a usługi są te same co na stronie (`tests/web/test_web_ryczalt.py`)."""
 
 from __future__ import annotations
 
