@@ -69,8 +69,10 @@ da się je odtworzyć — `bank.mt940` robi to podczas parsowania).
 akceptacji — 100% deduplikacji przy podwójnym imporcie
 syntetycznego MT940 z 20 pozycjami) oraz ponowne pobranie wyciągu o tej
 samej treści. Dwie NAPRAWDĘ różne transakcje o identycznej dacie/kwocie/
-opisie NIE są traktowane jako duplikat, bo różnią się saldem bieżącym
-(prawidłowe zachowanie — to nie są duplikaty).
+opisie NIE są traktowane jako duplikat, gdy pozycja ma saldo po operacji (MT940 albo CSV z kolumną salda),
+bo różnią się saldem bieżącym. Bez salda identyczna operacja z innego pliku jest pominięta jako duplikat,
+bo klucz nie ma salda. Powtórzenia w tym samym pliku dostają numer kolejny. Po imporcie sprawdź liczbę pominiętych
+duplikatów; w `[bank_csv]` ustaw `kolumna_saldo_po`, jeśli bank ją eksportuje.
 
 **NIE wykrywa**: bank przesyłający "poprawiony" wyciąg z przeformatowanym
 polem `:86:` (inna kolejność podpól niż normalizacja `\s+`→` ` potrafi
