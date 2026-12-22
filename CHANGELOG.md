@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Bank: ponowny import wyciągu zapisanego starszym parserem nie dubluje pozycji. Rozpoznawane są wiersze z rachunkiem z ukośnikiem albo walutą, opisem z łamaniem linii `:86:` i pustym kontrahentem. Dwie identyczne operacje z jednego pliku nadal dają dwie pozycje.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.

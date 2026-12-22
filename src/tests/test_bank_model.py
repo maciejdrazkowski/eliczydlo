@@ -278,6 +278,77 @@ def test_dwie_takie_same_operacje_w_jednym_pliku_daja_dwie_pozycje_bez_dubli_prz
     assert powtorka.pominiete_duplikaty == 2
 
 
+# Pozycje zapisane starym parserem: rachunek surowo (ukośnik, sufiks waluty), opis z jedną spacją w miejscu
+# złamania linii `:86:`, kontrahent pusty. Hash ma inny, więc dopasowanie idzie po treści (`_ile_pod_starym_kluczem`).
+# Liczby oczekiwane liczymy ręcznie w komentarzach, nie funkcją programu.
+
+
+def test_stary_wiersz_z_ukosnikiem_walutą_i_spacja_w_opisie_nie_dubluje_pozycji(conn):
+    stary = _przykladowa_pozycja(rachunek_wlasny="/PL61 1090 1014 0000 0712 1981 2874/PLN", opis="Zaplata FV/2026/1 ABC")
+    bank_model.importuj(conn, [stary])
+
+    raport = bank_model.importuj(conn, [_przykladowa_pozycja(opis="Zaplata FV/2026/1ABC")])
+
+    # Ręcznie: `/PL61 1090 1014 0000 0712 1981 2874/PLN` po normalizacji to PL61109010140000071219812874, a opis
+    # bez białych znaków jest równy: zero nowych pozycji, w bazie jedna.
+    assert raport.zaimportowane == ()
+    assert raport.pominiete_duplikaty == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 1
+
+
+def test_stary_wiersz_bez_kontrahenta_przyjmuje_kontrahenta_z_nowego_parsera(conn):
+    stary = _przykladowa_pozycja(opis="Zaplata FV/2026/1ABC")
+    bank_model.importuj(conn, [stary])
+
+    raport = bank_model.importuj(
+        conn, [_przykladowa_pozycja(opis="Zaplata FV/2026/1ABC", kontrahent_rachunek="PL27114020040000300201355387")]
+    )
+
+    # Stary wiersz ma kontrahenta pustego, więc nowy numer z opisu nie tworzy drugiej pozycji.
+    assert raport.zaimportowane == ()
+    assert raport.pominiete_duplikaty == 1
+
+
+def test_stary_wiersz_z_innym_kontrahentem_nie_pasuje_do_nowej_pozycji(conn):
+    bank_model.importuj(conn, [_przykladowa_pozycja(kontrahent_rachunek="PL11111111111111111111111111")])
+
+    raport = bank_model.importuj(conn, [_przykladowa_pozycja(kontrahent_rachunek="PL22222222222222222222222222")])
+
+    # Oba wiersze mają niepusty kontrahent i są różne: to dwie różne operacje, obie zostają.
+    assert len(raport.zaimportowane) == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+def test_stary_wiersz_z_inna_referencja_nie_pasuje(conn):
+    bank_model.importuj(conn, [_przykladowa_pozycja(nr_referencyjny_banku="REF0001")])
+
+    raport = bank_model.importuj(conn, [_przykladowa_pozycja(nr_referencyjny_banku="REF0002")])
+
+    assert len(raport.zaimportowane) == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+def test_dwie_identyczne_operacje_z_plikiem_po_jednym_starym_wierszu_daja_jedna_nowa(conn):
+    # Stary wiersz jest JEDNĄ z dwóch takich samych operacji (bez salda, bez referencji). Para z parą: pierwsza
+    # w pliku trafia w stary wiersz, druga jest nową operacją. Ponowny import nic nie dopisuje.
+    opis = "Oplata za prowadzenie rachunku"
+    stary = _przykladowa_pozycja(
+        rachunek_wlasny="/PL61 1090 1014 0000 0712 1981 2874/PLN", kwota=Decimal("-15.00"), saldo_po=None, opis=opis,
+    )
+    bank_model.importuj(conn, [stary])
+    nowa = _przykladowa_pozycja(kwota=Decimal("-15.00"), saldo_po=None, opis=opis)
+
+    raport = bank_model.importuj(conn, [nowa, nowa])
+
+    assert len(raport.zaimportowane) == 1
+    assert raport.pominiete_duplikaty == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+    powtorka = bank_model.importuj(conn, [nowa, nowa])
+    assert powtorka.zaimportowane == ()
+    assert powtorka.pominiete_duplikaty == 2
+
+
 # Wyciąg zapisany przed normalizacją pola `:25:` ma w bazie surowy rachunek i hash liczony z tym rachunkiem.
 # Klucz liczymy tu ręcznie (sha256 składników rozdzielonych `|`), a nie funkcją programu.
 RACHUNEK_WYCIAGU_Z_25 = "PL61 1090 1014 0000 0712 1981 2874/PLN"

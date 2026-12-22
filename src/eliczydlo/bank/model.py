@@ -19,7 +19,7 @@ referencja_znorm)`.
 
 `rachunek_wlasny` wchodzi po `bank.rachunki.znormalizuj_rachunek_wlasny` (bez spacji, z PL przed 26 cyframi).
 Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. `importuj` rozpoznaje go po treści
-(`_istnieje_pod_starym_kluczem`), zamiast przeliczać hashe w bazie.
+(`_ile_pod_starym_kluczem`), zamiast przeliczać hashe w bazie.
 
 `saldo_po` (saldo rachunku PO danej pozycji) jest tu kluczowym składnikiem:
 MT940 nie podaje salda per-transakcja wprost, ale da się je policzyć
@@ -155,7 +155,7 @@ def _klucz_ze_skladnikow(
 ) -> str:
     """Hash składników klucza idempotencji. Rachunek idzie dokładnie tak, jak podano: normalizację robi
     wołający. Wiersz zapisany przed normalizacją ma hash policzony z numerem w postaci z pliku, więc tylko
-    ta funkcja z surowym numerem go odtwarza (`_istnieje_pod_starym_kluczem`)."""
+    ta funkcja z surowym numerem go odtwarza (`_ile_pod_starym_kluczem`)."""
     skladniki = "|".join(
         [
             rachunek_wlasny,
@@ -185,46 +185,48 @@ def klucz_idempotencji(pozycja: PozycjaWyciagu) -> str:
     )
 
 
-def _klucz_wiersza(wiersz: sqlite3.Row, rachunek_wlasny: str) -> str:
-    """Klucz, jaki wiersz `wyciag_pozycja` ma przy danym zapisie rachunku własnego."""
-    return _klucz_ze_skladnikow(
-        rachunek_wlasny,
-        wiersz["data_waluty"],
-        wiersz["data_ksiegowania"],
-        wiersz["kwota"],
-        wiersz["saldo_po"],
-        wiersz["opis"],
-        wiersz["kontrahent_rachunek"],
-        wiersz["nr_referencyjny_banku"],
-    )
+def _bez_bialych_znakow(tekst: str | None) -> str:
+    return re.sub(r"\s+", "", tekst or "")
 
 
-def _istnieje_pod_starym_kluczem(
-    conn: sqlite3.Connection, pozycja: PozycjaWyciagu, bazowy: str, numer: int
-) -> bool:
-    """Czy ta operacja jest już w bazie pod kluczem sprzed normalizacji numeru rachunku własnego.
+def _rachunek_z_zapisu(surowy: str) -> str:
+    """Postać rachunku, jaką dałby dziś parser (`:25:` albo CSV), dla rachunku zapisanego surowo.
+    Wiersze zapisane przed zmianą parsera mają ukośnik, sufiks waluty albo spacje w numerze."""
+    return rachunek_z_pola_25(surowy) or znormalizuj_rachunek_wlasny(surowy)
 
-    Wcześniej rachunek szedł do klucza tak, jak wpisano go w pliku albo w poleceniu (np. `61109...` bez PL,
-    ze spacjami), więc po aktualizacji ten sam wyciąg dawał inny hash i dublował pozycje. Taki wiersz nie ma
-    pasującego hasha, więc szukamy go po treści: rachunek zapisany w wierszu, po normalizacji, ma być
-    rachunkiem pozycji, a pozostałe składniki równe. Hash wiersza sprawdzamy według klucza, jaki ten wiersz
-    dostał przy zapisie: z jego własnym, surowym rachunkiem, z sufiksem `|numer` dla kolejnego wystąpienia.
-    Różne operacje o tej samej treści (drugie wystąpienie) nadal wchodzą, bo ich numer nie zgadza się z wierszem.
+
+def _ile_pod_starym_kluczem(conn: sqlite3.Connection, pozycja: PozycjaWyciagu) -> int:
+    """Ile wierszy `wyciag_pozycja` ma tę samą treść co `pozycja`, także zapisanych starym parserem.
+
+    Stary parser zapisywał rachunek surowo (z ukośnikiem, walutą albo spacjami), opis z łamaniem linii `:86:`
+    z jedną spacją w miejscu złamania, a kontrahenta nie wyciągał z gołego numeru w opisie. Ten sam wiersz ma
+    więc inny hash, a dopasowanie idzie po treści:
+    - rachunek po normalizacji tak jak parser,
+    - data waluty, kwota, saldo po operacji i referencja są równe,
+    - opis jest równy po usunięciu wszystkich białych znaków,
+    - kontrahent może się różnić tylko wtedy, gdy zapisany wiersz ma to pole puste.
+
+    Zwraca liczbę zgodnych wierszy, a nie tylko to, czy są. Wołający porównuje ją z numerem wystąpienia tej
+    operacji w pliku, więc dwie prawdziwe, identyczne operacje dają dwie pozycje, a nie jedną.
     Wymaga `row_factory = sqlite3.Row` na połączeniu (ustawia go `importuj`)."""
-    kandydaci = conn.execute(
-        "SELECT rachunek_wlasny, data_waluty, data_ksiegowania, kwota, saldo_po, opis, "
-        "kontrahent_rachunek, nr_referencyjny_banku, hash_pozycji FROM wyciag_pozycja "
-        "WHERE data_waluty = ? AND kwota = ? AND rachunek_wlasny <> ?",
-        (pozycja.data_waluty, str(pozycja.kwota), pozycja.rachunek_wlasny),
-    ).fetchall()
-    for wiersz in kandydaci:
-        if _klucz_wiersza(wiersz, znormalizuj_rachunek_wlasny(wiersz["rachunek_wlasny"])) != bazowy:
-            continue
-        stary = _klucz_wiersza(wiersz, wiersz["rachunek_wlasny"])
-        oczekiwany = stary if numer == 1 else hashlib.sha256(f"{stary}|{numer}".encode()).hexdigest()
-        if wiersz["hash_pozycji"] == oczekiwany:
-            return True
-    return False
+    saldo_po = str(pozycja.saldo_po) if pozycja.saldo_po is not None else None
+    kontrahent = _normalizuj(pozycja.kontrahent_rachunek)
+    zgodne = 0
+    for wiersz in conn.execute(
+        "SELECT rachunek_wlasny, saldo_po, opis, kontrahent_rachunek, nr_referencyjny_banku "
+        "FROM wyciag_pozycja WHERE data_waluty = ? AND kwota = ?",
+        (pozycja.data_waluty, str(pozycja.kwota)),
+    ).fetchall():
+        kontrahent_zapisany = _normalizuj(wiersz["kontrahent_rachunek"])
+        if (
+            _rachunek_z_zapisu(wiersz["rachunek_wlasny"]) == pozycja.rachunek_wlasny
+            and wiersz["saldo_po"] == saldo_po
+            and _normalizuj(wiersz["nr_referencyjny_banku"]) == _normalizuj(pozycja.nr_referencyjny_banku)
+            and _bez_bialych_znakow(wiersz["opis"]) == _bez_bialych_znakow(pozycja.opis)
+            and (kontrahent_zapisany == "" or kontrahent_zapisany == kontrahent)
+        ):
+            zgodne += 1
+    return zgodne
 
 
 def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportImportu:
@@ -257,7 +259,9 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
             istniejaca = conn.execute(
                 "SELECT id FROM wyciag_pozycja WHERE hash_pozycji = ?", (hash_pozycji,)
             ).fetchone()
-            if istniejaca is not None or _istnieje_pod_starym_kluczem(conn, pozycja, bazowy, numer):
+            # Wystąpienie `numer` jest już w bazie, gdy jest tyle zgodnych wierszy (także starym kluczem), ile
+            # wystąpień tej operacji w pliku dotąd: para z parą, a nie samo istnienie jednego wiersza.
+            if istniejaca is not None or _ile_pod_starym_kluczem(conn, pozycja) >= numer:
                 pominiete += 1
                 continue
 
