@@ -307,6 +307,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     data_zlecenia: date | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -332,6 +333,7 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             data_zlecenia=data_zlecenia,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            zgoda_na_nadplate=zgoda_na_nadplate,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
@@ -376,13 +378,17 @@ def rozdziel_wplate(
     *,
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
-) -> None:
-    """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
-    i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
+    zgoda_na_nadplate: bool = False,
+) -> str:
+    """Rozdziela płatność z wyciągu na kilka faktur w złotych (C002#5): wpłata na faktury sprzedaży, wypłata na
+    faktury zakupu. Wiersz poleceń `bank rozdziel`, okno i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn
+    eksportowanych do CSV, więc wyciągów nie regeneruje."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy)
+        return bank_dopasowanie.rozdziel_wplate(
+            conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate
+        )
 
 
 def ustaw_date_zlecenia(

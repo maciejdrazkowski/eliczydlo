@@ -6439,6 +6439,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
     data_zlecenia: str | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -6464,6 +6465,7 @@ def zatwierdz_dopasowanie(
         zaplata_mpp=zaplata_mpp,
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 
@@ -6585,15 +6587,17 @@ def rozdziel_wplate(
     *,
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
-) -> None:
+    zgoda_na_nadplate: bool = False,
+) -> str:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
     (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_wplate(
+    return uslugi_bank.rozdziel_wplate(
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 

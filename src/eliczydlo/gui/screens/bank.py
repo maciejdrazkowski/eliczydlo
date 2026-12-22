@@ -61,6 +61,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -390,6 +391,10 @@ class _DialogRozstrzygniecia(QDialog):
         self._pole_data_zlecenia = QLineEdit()
         self._pole_data_zlecenia.setPlaceholderText("RRRR-MM-DD")
         self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
+        # Bez zaznaczenia: nadpłata ponad resztę to decyzja człowieka, nie domyślna wartość.
+        self._pole_zgoda_nadplata = QCheckBox(
+            "Zgoda na nadpłatę: płatność większa niż reszta zostaje przypisana, a raport rozrachunków pokaże kwotę do zwrotu"
+        )
 
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
@@ -458,6 +463,7 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_kwota)
         uklad.addLayout(wiersz_zlecenie)
         uklad.addLayout(wiersz_mpp)
+        uklad.addWidget(self._pole_zgoda_nadplata)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
 
@@ -497,6 +503,7 @@ class _DialogRozstrzygniecia(QDialog):
             self._mpp = False
         else:
             self._mpp = None
+        self._zgoda_na_nadplate = not self._rb_brak.isChecked() and self._pole_zgoda_nadplata.isChecked()
         self.accept()
 
     def wybor(self) -> tuple[str, int | None]:
@@ -514,6 +521,9 @@ class _DialogRozstrzygniecia(QDialog):
 
     def mpp(self) -> bool | None:
         return self._mpp
+
+    def zgoda_na_nadplate(self) -> bool:
+        return self._zgoda_na_nadplate
 
 
 class _ImportCsvDialog(QDialog):
@@ -2050,8 +2060,9 @@ class EkranBank(QWidget):
         QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
 
     def _rozdziel(self) -> None:
-        """Rozdział wybranej wpłaty na kilka faktur sprzedaży w złotych. Kwoty wpisuje człowiek jako `ID:KWOTA;...`,
-        jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza usługa, okno tylko zbiera tekst."""
+        """Rozdział wybranej płatności na kilka faktur w złotych: wpłaty na faktury sprzedaży, wypłaty na faktury
+        zakupu. Kwoty wpisuje człowiek jako `ID:KWOTA;...`, jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza
+        usługa, okno zbiera tekst i zgodę na nadpłatę."""
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
         if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
             return
@@ -2059,7 +2070,7 @@ class EkranBank(QWidget):
         tekst, ok = QInputDialog.getText(
             self,
             "Rozdziel wpłatę",
-            f"Faktury sprzedaży i kwoty z wpłaty #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1230,00; 13:100,00:",
+            f"Faktury i kwoty z płatności #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1230,00; 13:100,00:",
         )
         if not ok:
             return
@@ -2072,6 +2083,18 @@ class EkranBank(QWidget):
             przydzialy.append((int(id_txt), kwota.strip()))
         if not przydzialy:
             return
+        # Nadpłata to decyzja człowieka: bez tej zgody usługa odmawia i mówi, co zrobić.
+        zgoda = (
+            QMessageBox.question(
+                self,
+                "Zgoda na nadpłatę",
+                "Czy przydziały mają zostać przypisane, nawet gdy któryś jest większy niż reszta faktury? "
+                "Raport rozrachunków pokaże wtedy kwotę do zwrotu. Bez zgody program odmówi.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        )
         self._pozycja_w_trakcie_rozstrzygania = wiersz.pozycja_id
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -2079,8 +2102,9 @@ class EkranBank(QWidget):
             _POL_ROZDZIEL,
             polecenia.rozdziel_wplate,
             wiersz.pozycja_id,
-            opis=f"Rozdział wpłaty #{wiersz.pozycja_id} na {len(przydzialy)} faktur sprzedaży.",
+            opis=f"Rozdział płatności #{wiersz.pozycja_id} na {len(przydzialy)} faktur.",
             przydzialy=przydzialy,
+            zgoda_na_nadplate=zgoda,
         )
 
     def _cofnij_przypisanie(self) -> None:
@@ -2196,4 +2220,5 @@ class EkranBank(QWidget):
                 zaplata_mpp=dialog.mpp(),
                 kwota_waluty=dialog.kwota_waluty(),
                 data_zlecenia=dialog.data_zlecenia(),
+                zgoda_na_nadplate=dialog.zgoda_na_nadplate(),
             )

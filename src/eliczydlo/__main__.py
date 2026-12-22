@@ -10542,17 +10542,21 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         przydzialy = [
             (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
         ]
-        uslugi_bank.rozdziel_wplate(
+        rodzaj = uslugi_bank.rozdziel_wplate(
             conn,
             args.pozycja,
             przydzialy=przydzialy,
             kontekst=_kontekst(cfg, f"bank rozdziel --pozycja {args.pozycja}"),
+            zgoda_na_nadplate=args.zgoda_na_nadplate,
         )
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    if rodzaj == "sprzedaz":
+        print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    else:
+        print(f"Pozycja {args.pozycja}: wypłata rozdzielona na {len(przydzialy)} faktur zakupu.")
     conn.close()
     return 0
 
@@ -10639,6 +10643,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
             data_zlecenia=args.data_zlecenia,
+            zgoda_na_nadplate=args.zgoda_na_nadplate,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -23420,9 +23425,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_rozstrzygnij_parser.add_argument(
+        "--zgoda-na-nadplate",
+        action="store_true",
+        help=(
+            "zgoda na nadpłatę: płatność większa niż reszta do zapłaty zostaje przypisana, a raport rozrachunków "
+            "pokazuje kwotę do zwrotu"
+        ),
+    )
+
     bank_rozdziel_parser = bank_sub.add_parser(
         "rozdziel",
-        help="rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie)",
+        help=(
+            "rozdziel JEDNĄ płatność z wyciągu na kilka faktur w złotych: wpłatę na faktury sprzedaży, "
+            "wypłatę na faktury zakupu (suma musi równać się płatności)"
+        ),
     )
     bank_rozdziel_parser.add_argument(
         "--pozycja", type=int, required=True, metavar="ID", help="id wpłaty na wyciągu"
@@ -23433,7 +23450,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="append",
         required=True,
         metavar="ID:KWOTA",
-        help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
+        help="faktura i kwota z płatności, np. 12:1230,00; opcję podaje się kilka razy",
+    )
+    bank_rozdziel_parser.add_argument(
+        "--zgoda-na-nadplate",
+        action="store_true",
+        help="zgoda na nadpłatę ponad resztę faktury; raport rozrachunków pokazuje kwotę do zwrotu",
     )
 
     bank_cofnij_przypisanie_parser = bank_sub.add_parser(
