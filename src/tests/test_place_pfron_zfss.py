@@ -529,10 +529,15 @@ def test_skrzynka_ift1r_w_lutym_po_roku_wyplat(tmp_path, conn):
     assert "10000" in pozycje[0].zdanie
 
 
-def test_skrzynka_ift1r_znika_po_terminie(tmp_path, conn):
+def test_skrzynka_ift1r_po_terminie_zostaje_jako_pytanie(tmp_path, conn):
+    """Odsetki 10 000,00 zł od 10.03.2026 r. bez rezydencji: termin 1.03.2027 r. Dnia 2.03.2027 r. termin minął wczoraj,
+    a pytanie zostaje z etykietą po terminie, bo program nie wie, czy IFT-1R trzeba było złożyć."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
-    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2)) == ()
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+    assert [(p.identyfikator, p.kategoria, p.termin, p.termin_tekst) for p in pozycje] == [
+        ("placowe:ift1r:2026:bez-rezydencji", "Do decyzji", date(2027, 3, 1), "Po terminie od wczoraj")
+    ]
 
 
 def test_skrzynka_ift1r_bez_wyplat_brak_pozycji(tmp_path, conn):
