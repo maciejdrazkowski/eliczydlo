@@ -576,8 +576,9 @@ def test_cofniecie_wiekszej_kwoty_niz_wplacono_odmawia(conn):
     assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000
 
 
-def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
+def test_cofniecie_wplaty_podzialu_z_dywidenda_przechodzi_bez_zmiany_dywidendy(conn, cfg):
     # Podział 100 000 zł daje ryczałt 10 000 zł (1 000 000 gr), wpłacony w całości; dywidenda wskazuje podział.
+    # Dywidenda liczy pomniejszenie z `ryczalt_grosze`, więc cofnięcie wpłaty nie odmawia i nie rusza wiersza dywidendy.
     _ryczalt(conn)
     podzial = _podzial(conn)
     uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=10000)
@@ -595,11 +596,10 @@ def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
         udzial=Decimal("100"),
     )
 
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
+    uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
 
-    assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
-    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000000
+    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 0
+    assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
 
 
 def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):

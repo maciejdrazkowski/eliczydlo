@@ -710,8 +710,8 @@ def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
     """Cofa błędnie zapisaną wpłatę ryczałtu od pozycji, w pełnych złotych.
 
     Wpłata wpisana na złą pozycję albo w złej kwocie blokuje usunięcie pozycji, a bez tej drogi zostaje
-    tylko nadpłata w CIT-8E. Odmowa, gdy kwota nie jest dodatnia, przekracza wpłacone albo pozycja jest
-    podstawą dywidendy (dywidenda liczy podział kwotą uchwały, więc najpierw cofa się dywidendę)."""
+    tylko nadpłata w CIT-8E. Odmowa, gdy kwota nie jest dodatnia albo przekracza wpłacone. Dywidenda z tej pozycji
+    liczy pomniejszenie z ryczałtu pozycji (`ryczalt_grosze`), a nie z wpłat, więc cofnięcie wpłaty jej nie zmienia."""
     if kwota_zl <= 0:
         raise NieprawidloweDaneError("Cofnięcie wpłaty musi być dodatnie.", kod="podatki.estonski_cofniecie_kwota")
     conn.row_factory = sqlite3.Row
@@ -724,14 +724,6 @@ def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
                 f"Nie ma pozycji ryczałtu nr {podstawa_id}.", kod="podatki.estonski_brak_pozycji"
             )
         pozycja = _podstawa_z_wiersza(wiersz)
-        dywidendy = conn.execute("SELECT id FROM dywidenda WHERE podzial_id = ?", (podstawa_id,)).fetchall()
-        if dywidendy:
-            numery = ", ".join(str(w[0]) for w in dywidendy)
-            raise PodatkiError(
-                f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
-                "Cofnięcie wpłaty zmieniłoby rozliczenie dywidendy; najpierw cofnij dywidendę.",
-                kod="podatki.estonski_podstawa_dywidenda",
-            )
         cofniecie = kwota_zl * 100
         if cofniecie > pozycja.zaplacono_grosze:
             raise PodatkiError(
@@ -785,7 +777,7 @@ def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
             numery = ", ".join(str(w[0]) for w in dywidendy)
             raise PodatkiError(
                 f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
-                "Usunięcie zmieniłoby limit podziału; najpierw cofnij dywidendę.",
+                "Usunięcie zmieniłoby limit podziału, a program nie cofa wypłaconej dywidendy, więc pozycja zostaje.",
                 kod="podatki.estonski_podstawa_dywidenda",
             )
         # Usunięcie zmienia podatek od sumy okresu, więc udziały pozostałych pozycji przelicza się od nowa.

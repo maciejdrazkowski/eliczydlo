@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Ryczałt: cofnięcie błędnie zapisanej wpłaty z pozycji, z której wypłacono dywidendę, nie jest odmawiane, bo dywidenda liczy się z ryczałtu pozycji, a nie z wpłat. Komunikat przy usuwaniu takiej pozycji nie odsyła już do cofnięcia dywidendy, którego program nie ma.
 - Ryczałt: dwa ukryte zyski albo wydatki tego samego dnia i w tej samej kwocie, ale z innym opisem, są dwiema pozycjami. Duplikatem jest dopiero ten sam dzień, kwota i opis.
 - Ryczałt od dochodów spółek: podział zysku spółki, która weszła w ryczałt od dnia rozpoczęcia działalności, zapisuje się w kolejnych latach kalendarzowych. Odmowa dotyczy teraz tylko roku uchwały, który okres ksiąg pokazuje jako niekalendarzowy albo którego program nie zna (wtedy trzeba wpisać okres ksiąg).
 - Ryczałt od dochodów spółek: warunek zatrudnienia nie dotyczy roku rozpoczęcia działalności i dwóch kolejnych lat niezależnie od statusu stawki, więc odpowiedź „nie” w tych latach nie odmawia zawiadomienia ZAW-RD (art. 28j ust. 2 pkt 2 CIT). Po tych latach program wymaga odpowiedzi „tak”.
