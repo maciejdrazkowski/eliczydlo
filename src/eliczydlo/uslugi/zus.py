@@ -2233,8 +2233,14 @@ def _plik_zgloszenia(
     )
 
 
+def rodzaj_zgloszenia_umowy(umowa: place_kartoteka.UmowaPlacowa) -> str:
+    """ZZA, gdy umowa niesie tylko ubezpieczenie zdrowotne (powołanie z wynagrodzeniem, zlecenie w zbiegu z etatem,
+    `place_kartoteka.zakres_skladek_dla`), w pozostałych przypadkach ZUA. Tej reguły używają terminy i zaległości."""
+    return "ZZA" if umowa.zakres == ("zdrowotne",) else "ZUA"
+
+
 def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
-    """Terminy ZUA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe` (przesuwalne).
+    """Terminy ZUA albo ZZA (`rodzaj_zgloszenia_umowy`) z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe` (przesuwalne).
 
     Termin ustawowy to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.). `najblizsze`
     przesuwa go na dzień roboczy, gdy wypada w sobotę albo dzień wolny (art. 57 § 4 KPA przez art. 123 u.s.u.s.), i zachowuje
@@ -2245,17 +2251,18 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
             continue
+        rodzaj = rodzaj_zgloszenia_umowy(umowa)
         if zgloszenie_zlozone(
-            cfg, conn, rodzaj="ZUA", klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
+            cfg, conn, rodzaj=rodzaj, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
         ):
             continue
         wynik.append(
             kedu.termin_zgloszenia(
                 umowa.obowiazuje_od,
-                f"ZUS ZUA, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
+                f"ZUS {rodzaj}, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
                 "w 7 dni od powstania obowiązku\n"
-                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; po złożeniu odnotuj "
-                "plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; po złożeniu odnotuj "
+                f"plik poleceniem `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --zlozono <data> --plik-zlozony <ścieżka>`.",
             )
         )
     return tuple(wynik)

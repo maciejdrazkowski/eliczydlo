@@ -909,7 +909,7 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
 #: Początki opisów terminów zgłoszeń ZUS: ZUA z umowy (`uslugi.zus.terminy_zgloszen_zus`) i ZWUA właściciela
 #: (`_terminy_zakonczenia`). Zgłoszenie składa się z kartoteki płacowej, więc Skrzynka wiąże je z „Osoby i umowy”,
 #: a nie z deklaracjami podatkowymi.
-_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZWUA ")
+_PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZZA, umowa nr ", "ZUS ZWUA ")
 
 
 def _polecenie_zlozenia(rodzaj: str, rok: str) -> str:

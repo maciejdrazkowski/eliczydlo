@@ -20,6 +20,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -27,9 +28,10 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import oznacz_podmiot
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
-from tests.test_zus_zgloszenie_umowa import _umowa
+from tests.test_zus_zgloszenie_umowa import _dane_osoby, _umowa
 
 PESEL_WLASCICIEL = "75031500005"
+PESEL_ZARZAD = "76010100003"  # 1976-01-01, jak w test_zus_kedu_platnika.py
 
 
 @pytest.fixture
@@ -273,3 +275,54 @@ def test_przejdz_dla_zaleglosci_zus_wiedzie_do_osoby_i_umowy(tmp_path, conn, kon
     zalegle = [p for p in pozycje if p.tytul in tytuly]
     assert {p.tytul for p in zalegle} == tytuly
     assert all(p.cel_nawigacji == "Osoby i umowy" for p in zalegle)
+
+
+def _powolanie(cfg, conn, kontekst, obowiazuje_od: str) -> int:
+    """Powołanie z wynagrodzeniem: sam zakres zdrowotny (art. 66 ust. 1 pkt 35a ustawy o świadczeniach), kod 225000."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Zbigniew",
+        nazwisko="Zarzadowy",
+        pesel=PESEL_ZARZAD,
+        rodzaj="powolanie",
+        obowiazuje_od_tekst=obowiazuje_od,
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="225000",
+        kup="podstawowe",
+        zarzad_inny_platnik=False,
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+    )
+
+
+def test_powolanie_z_wynagrodzeniem_ma_zza_zamiast_zua(tmp_path, conn, kontekst):
+    """Powołanie z wynagrodzeniem niesie tylko zdrowotne, więc obowiązkiem jest ZZA, a nie ZUA. Umowa od 4.01.2027:
+    4.01 + 7 dni = 11.01.2027 (poniedziałek). Bez złożenia zaległość nosi nazwę ZZA i nie ma pozycji ZUA. Plik ZZA
+    wytworzony przez program i odnotowany jako złożony zdejmuje ją."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _powolanie(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_ZARZAD)
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 4))
+    assert [t.data for t in terminy if t.opis.startswith(f"ZUS ZZA, umowa nr {umowa_id} ")] == [date(2027, 1, 11)]
+
+    def zalegle_umowy():
+        return [
+            (p.obowiazek, p.czego_brak, p.termin)
+            for p in uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 12)).pozycje
+            if p.obowiazek.endswith(f"umowa nr {umowa_id}")
+        ]
+
+    assert zalegle_umowy() == [(f"ZUS ZZA, umowa nr {umowa_id}", "złożenie", date(2027, 1, 11))]
+
+    wynik = uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, dzis=date(2027, 1, 4))
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZZA", zlozono="2027-01-12", sha256_pliku=wynik.sha256
+    )
+
+    assert zalegle_umowy() == []

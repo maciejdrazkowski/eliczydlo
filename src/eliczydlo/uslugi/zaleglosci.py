@@ -704,21 +704,22 @@ def _zalegle_zgloszenia_zus(
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
             continue
-        ustawowy, opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, "ZUA")
+        rodzaj = uslugi_zus.rodzaj_zgloszenia_umowy(umowa)
+        ustawowy, _opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, rodzaj)
         termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
         if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(
-            cfg, conn, rodzaj="ZUA", klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
+            cfg, conn, rodzaj=rodzaj, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
         ):
             continue
         wynik.append(
             _pozycja(
-                f"ZUS ZUA, umowa nr {umowa.id}",
+                f"ZUS {rodzaj}, umowa nr {umowa.id}",
                 "złożenie",
                 umowa.obowiazuje_od.strftime("%Y-%m"),
-                terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
+                terminarz_model.Termin(data=termin, opis=rodzaj, data_ustawowa=ustawowy),
                 dzisiaj,
-                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; złożone poza programem "
-                "odnotuj plikiem: `zlozenia dodaj --kanal inny --rodzaj ZUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; złożone poza programem "
+                f"odnotuj plikiem: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --zlozono <data> --plik-zlozony <ścieżka>`.",
             )
         )
     koniec = cfg.data_zakonczenia
