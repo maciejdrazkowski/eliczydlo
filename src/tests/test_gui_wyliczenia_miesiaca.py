@@ -276,6 +276,7 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
         oczekiwana_kwota = f"{formatuj_kwote(Decimal('1140.00'))} zł"
         qtbot.waitUntil(lambda: ekran._karta_pit._kwota.text() == oczekiwana_kwota, timeout=5000)
         assert ekran._etykieta_razem.text() != razem_przed
+        assert "Wyliczenia zakończone" in ekran._baner.text()
     finally:
         watek.zatrzymaj()
         watek.wait()
