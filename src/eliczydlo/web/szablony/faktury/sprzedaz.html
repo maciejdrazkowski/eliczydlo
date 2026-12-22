@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, wybor_roku, zakladki with context %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/faktury.css') }}">{% endblock %}
 {% block tytul %}Faktury sprzedaży {{ rok }}{% endblock %}
 {% block podtytul %}<p class="podtytul">Faktur w roku: <span id="liczba">{{ liczba }}</span>. Numer faktury prowadzi do szczegółów: PDF, dokończenie księgowania i dekretacja.</p>{% endblock %}
 {% block akcje %}
