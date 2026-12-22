@@ -272,7 +272,7 @@ def test_zmiana_sposobu_zaliczek_uproszczonych_od_stycznia_przechodzi(conn):
 
 
 def test_popraw_na_uproszczone_w_srodku_roku_odmawia_gdy_sasiad_ma_inny_sposob(conn):
-    """Uwaga 5: `popraw` ma ten sam zakaz co `zaplanuj_zmiane`. Profil od 1 lipca jest na miesięcznych, a poprzedni
+    """`popraw` ma ten sam zakaz co `zaplanuj_zmiane`. Profil od 1 lipca jest na miesięcznych, a poprzedni
     profil tego roku też, więc korekta na uproszczone rozdzieliłaby rok na dwa sposoby i jest odmową bez zapisu.
     Przed poprawką korekta przechodziła, a odmowa przychodziła dopiero w zaliczkach i w PIT-36L."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="miesieczne")
@@ -296,7 +296,7 @@ def test_popraw_na_uproszczone_zgodne_z_sasiadem_tego_roku_przechodzi(conn):
     assert po.zaliczki_sposob == "uproszczone"
 
 
-# --- uwaga 7: brak wartości zostawia zapisaną; czyszczenie tylko jawnym wyborem ---
+# --- brak wartości zostawia zapisaną; czyszczenie tylko jawnym wyborem ---
 
 
 def test_popraw_bez_nip_i_wylaczen_zostawia_zapisane(conn):
@@ -343,7 +343,7 @@ def test_popraw_wyczyszczenie_wylaczen_przy_zwolnieniu_odmawia_bez_zapisu(conn):
     assert profil.lista(conn)[0].wylaczenia_art113 == ("akcyza",)
 
 
-# --- uwaga 8: metoda kasowa przyjmowana w korekcie tylko wtedy, gdy zapisanej brak ---
+# --- metoda kasowa przyjmowana w korekcie tylko wtedy, gdy zapisanej brak ---
 
 
 def test_popraw_przyjmuje_metode_kasowa_gdy_zapisanej_brak(conn):

@@ -357,7 +357,7 @@ def _metoda_kasowa_profilu_1(repo: Path) -> int | None:
 
 
 def test_popraw_z_cli_przyjmuje_metode_kasowa_i_czysci_nip_tylko_jawnie(repo, capsys):
-    """Uwagi 7 i 8 w CLI: `popraw` bez `--nip-urzedu` zostawia zapisany NIP, `--wyczysc-nip` kasuje go jawnie,
+    """`popraw` bez `--nip-urzedu` zostawia zapisany NIP, `--wyczysc-nip` kasuje go jawnie,
     a `--metoda-kasowa` przyjmuje się, gdy zapisanej jeszcze nie ma. Przed poprawką `popraw` nie znał tych opcji."""
     assert _uruchom(
         repo,

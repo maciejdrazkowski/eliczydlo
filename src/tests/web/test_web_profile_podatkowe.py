@@ -743,7 +743,7 @@ def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klien
 
 @pokrywa_mutacje("zapisz_profil_podatkowy")
 def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
-    """Uwaga 4: ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
+    """Ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
     `HX-Refresh` przeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz dostaje nowy token
     przez `hx-swap-oob`, a link „Odśwież widok” zostaje."""
     odp = _post(
@@ -781,7 +781,7 @@ def test_ostrzezenie_z_poprawienia_nie_przeladowuje_strony(klient, konto, csrf_s
 
 @pokrywa_mutacje("popraw_profil_podatkowy")
 def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(klient, konto, csrf_sesji, ustawienia):
-    """Uwagi 7 i 8 na stronie: wybór profilu pokazuje zapisane NIP i metodę kasową, pusta metoda w korekcie
+    """Na stronie wybór profilu pokazuje zapisane NIP i metodę kasową, pusta metoda w korekcie
     zostawia zapisaną odpowiedź, a NIP znika dopiero po zaznaczeniu „Wyczyść NIP urzędu”."""
     _post(
         klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna",

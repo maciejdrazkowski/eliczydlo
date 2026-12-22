@@ -1207,7 +1207,7 @@ def test_dialog_poczatek_profilu_startuje_bez_daty(qtbot):
 
 
 def test_popraw_zaznaczony_profil_z_okna_zapisuje_zmiane_w_bazie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    """Uwaga 1: „Popraw zaznaczony profil…” otwiera korektę na profilu z usługi, a `_wstaw_profil` czyta z niego
+    """„Popraw zaznaczony profil…” otwiera korektę na profilu z usługi, a `_wstaw_profil` czyta z niego
     `wylaczenia_art113`. Przed poprawką usługa tego pola nie miała, więc korekta padała na AttributeError
     i profil w bazie zostawał bez zmian. Po poprawce adres wpisany w dialogu trafia do wiersza w miejscu."""
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -1242,7 +1242,7 @@ def test_popraw_zaznaczony_profil_z_okna_zapisuje_zmiane_w_bazie(qtbot, watek_go
 
 
 def test_korekta_zwolnionego_z_brakiem_wylaczen_pokazuje_brak(qtbot, watek_gotowy):
-    """Uwaga 6: profil z odpowiedzią „brak” (`()`) wraca do korekty jako „brak”, a nie jako pole puste.
+    """Profil z odpowiedzią „brak” (`()`) wraca do korekty jako „brak”, a nie jako pole puste.
     Pusty tekst przy zapisie znaczy brak odpowiedzi, więc bez tego korekta zapisałaby `None` i skasowała
     odpowiedź, której nikt nie zmieniał."""
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -1269,7 +1269,7 @@ def test_korekta_zwolnionego_z_brakiem_wylaczen_pokazuje_brak(qtbot, watek_gotow
 
 
 def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem(qtbot, watek_gotowy):
-    """Uwagi 7 i 8 w oknie: korekta pokazuje zapisaną metodę kasową (przed poprawką pola nie było w korekcie),
+    """Korekta pokazuje zapisaną metodę kasową (przed poprawką pola nie było w korekcie),
     a wyczyszczenie NIP to osobne zaznaczenie, nie pusty tekst. Puste pole NIP zostawia zapisany NIP."""
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)

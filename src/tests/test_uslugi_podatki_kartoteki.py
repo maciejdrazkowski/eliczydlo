@@ -559,7 +559,7 @@ def _profil_z_dra(cfg, conn, kontekst) -> int:
 
 
 def test_popraw_zmiana_formy_po_zlozonej_dra_ma_ostrzezenie_z_miesiacami(tmp_path, conn, kontekst):
-    """Uwaga 10: forma opodatkowania wchodzi do DRA (składka zdrowotna). Korekta formy za okres ze złożoną DRA
+    """Forma opodatkowania wchodzi do DRA (składka zdrowotna). Korekta formy za okres ze złożoną DRA
     przechodzi, ale wynik niesie ostrzeżenie z miesiącami do korekty DRA. Bez tego ostrzeżenia dawna forma
     zostaje w złożonej DRA bez śladu na ekranie."""
     cfg = _cfg(tmp_path)
