@@ -78,9 +78,9 @@ class DaneRoczneP36:
     #: Składki społeczne właściciela zapłacone w roku (kasowo), odejmowane od
     #: `dochod_roczny` przed podstawą (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT).
     odliczenie_skladek_spolecznych: Decimal
-    #: Dochód z DZIAŁALNOŚCI do podstawy: `dochod_roczny` po składkach społecznych nie mniej niż zero,
-    #: NIE zaokrąglony. Strata nie kompensuje dochodu z pracy. Danina bierze
-    #: tę liczbę, żeby zaokrąglić sumę z PIT-11 raz (art. 63 Ordynacji).
+    #: Dochód z DZIAŁALNOŚCI po składkach społecznych, nie mniej niż zero, NIE zaokrąglony. Sam, bez
+    #: PIT-11: składki odejmuje się od sumy z PIT-11 (patrz `podstawa_przed_strata`), więc nadwyżka
+    #: składek nad tym dochodem nie przepada. Strata nie kompensuje dochodu z pracy.
     dochod_dzialalnosci: Decimal
     #: Podstawa (działalność + PIT-11) zaokrąglona do pełnych złotych, PRZED
     #: odliczeniem straty z lat ubiegłych. To podstawa daniny solidarnościowej
@@ -232,17 +232,21 @@ def wylicz(
     # już jest sprawdzona przez `straty.odliczone_w_roku`: w całości wobec ksiąg
     # i limitów, a suma nie przekracza dochodu roku.
     strata_odliczona = straty.odliczone_w_roku(conn, rok)
-    # Dochód z działalności (nie mniej niż zero, strata nie kompensuje pracy)
-    # plus składnik z PIT-11: jedna podstawa, zaokrąglona RAZ przez `podstawa_skali`
-    # (art. 63 § 1 Ordynacji). Zaokrąglenie składowej osobno dałoby podwójne.
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
         conn, rok=rok, miesiac_startowy=miesiac_startowy
     )
+    # Dochód z działalności do wydruku (nie mniej niż zero, strata nie kompensuje pracy).
     dochod_dzialalnosci = max(dochod_roczny - odliczenie_skladek_spolecznych, Decimal("0"))
-    podstawa_przed_strata = obliczenia.podstawa_skali(dochod_dzialalnosci + skladnik.podstawa)
-    podstawa_opodatkowania = obliczenia.podstawa_skali(
-        dochod_dzialalnosci + skladnik.podstawa - strata_odliczona
+    # Składki społeczne odejmuje się od SUMY dochodów z działalności i PIT-11 (art. 9 ust. 1a i art. 26
+    # ust. 1 pkt 2 lit. a ustawy o PIT), a nie od samej działalności: nadwyżka składek nad dochodem z
+    # działalności obniża dochód z PIT-11. Dochód z działalności przed składkami nie jest mniejszy od zera.
+    # Podstawę zaokrągla się RAZ na sumie (art. 63 § 1 Ordynacji), nie osobno dla każdego źródła.
+    suma_po_skladkach = max(
+        max(dochod_roczny, Decimal("0")) + skladnik.podstawa - odliczenie_skladek_spolecznych,
+        Decimal("0"),
     )
+    podstawa_przed_strata = obliczenia.podstawa_skali(suma_po_skladkach)
+    podstawa_opodatkowania = obliczenia.podstawa_skali(suma_po_skladkach - strata_odliczona)
     # Ta sama funkcja, którą `wylicz_narastajaco` woła dla zaliczki
     # miesiąc po miesiącu — tu wywołana RAZ, na podstawie już
     # skorygowanej remanentowo, zamiast na dochodzie narastająco

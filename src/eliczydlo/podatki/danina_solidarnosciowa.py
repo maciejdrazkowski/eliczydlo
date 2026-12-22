@@ -132,9 +132,11 @@ def wylicz(
 
     formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
     pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
+    podstawa_skali_przed_strata: Decimal | None = None
     if formy == {"skala"}:
         forma = "skala"
         pit = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        podstawa_skali_przed_strata = pit.podstawa_przed_strata
         podstawa_dzialalnosci = pit.dochod_dzialalnosci
     elif formy == {"liniowy"}:
         forma = "liniowy"
@@ -174,6 +176,11 @@ def wylicz(
     podstawa_zrodlowa = (podstawa_dzialalnosci + podstawa_pit11).quantize(
         _ZLOTY, rounding=ROUND_HALF_UP
     )
+    # Na skali składki społeczne odejmuje się od SUMY z działalności i PIT-11 (art. 30h ust. 2 pkt 1 lit. a),
+    # więc za rok bez odliczenia straty podstawę daje PIT-36 (`podstawa_przed_strata`), a nie samo
+    # dodanie PIT-11 do działalności po składkach. Za 2027 i później odliczenie straty pozostaje jak było.
+    if podstawa_skali_przed_strata is not None and rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        podstawa_zrodlowa = podstawa_skali_przed_strata
     nadwyzka = max(podstawa_zrodlowa - prog, Decimal("0"))
     # Kwota daniny też do pełnych złotych: art. 63 § 1 Ordynacji podatkowej stosowany
     # do daniny odpowiednio przez art. 30i ust. 1 ustawy o PIT („kwoty podatków”). Liczba
