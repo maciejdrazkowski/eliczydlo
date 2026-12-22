@@ -301,6 +301,8 @@ class EkranVatJpk(QWidget):
         self._okres_metody: str | None = None
         #: Okres, za który poszło ostatnie pytanie o nierozstrzygnięte próby wysyłki, i okres wiszącej próby na ekranie.
         self._okres_zapytania_stanu: str | None = None
+        # Rodzaje JPK z nierozstrzygniętą próbą za pokazany okres (odpowiedź bazy, nie pole ekranu).
+        self._otwarte_rodzaje: tuple[str, ...] = ()
         self._okres_stanu: str | None = None
         #: Błąd wysyłki, którego skutek (czy próba wisi) czyta się z bazy; pokazany dopiero po odpowiedzi o stan.
         self._blad_wysylki_oczekujacy: BaseException | None = None
@@ -1167,6 +1169,7 @@ class EkranVatJpk(QWidget):
         self._dodatek_metody = ""
         self._okres_stanu = None
         self._okres_zapytania_stanu = None
+        self._otwarte_rodzaje = ()
         self._wyczysc_stan_wysylki()
         self._ustaw_metode(None)
         self._etykieta_pkpir.setText("")
@@ -1569,6 +1572,20 @@ class EkranVatJpk(QWidget):
         okres = self._okres_stanu
         if okres is None:
             return
+        rodzaj: str | None = None
+        if len(self._otwarte_rodzaje) > 1:
+            # Dwie otwarte próby za okres: program nie zgaduje, którą zamknąć. Wybiera operator, tak jak CLI.
+            wybor, ok_rodzaj = QInputDialog.getItem(
+                self,
+                "Rodzaj próby wysyłki",
+                f"Za {okres} są dwie nierozstrzygnięte próby. Którą zamykasz?",
+                list(self._otwarte_rodzaje),
+                0,
+                False,
+            )
+            if not ok_rodzaj:
+                return
+            rodzaj = wybor
         numer, ok = QInputDialog.getText(
             self,
             "Zamknąć próbę wysyłki",
@@ -1607,7 +1624,8 @@ class EkranVatJpk(QWidget):
             okres=okres,
             srodowisko=srodowisko_wysylki_jpk(self._cfg),
             numer_referencyjny=numer,
-            opis=f"Zamknięcie próby wysyłki JPK za {okres} ({'przyjętej' if numer else 'odrzuconej'})",
+            rodzaj=rodzaj,
+            opis=f"Zamknięcie próby wysyłki {rodzaj or 'JPK'} za {okres} ({'przyjętej' if numer else 'odrzuconej'})",
         )
 
     def _blad_zamkniecia_probe(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -1638,7 +1656,14 @@ class EkranVatJpk(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk_dopytaj_status.setEnabled(True)
-        pokaz_blad_domenowy(self, wyjatek)
+        # Odrzucenie przy dopytaniu zamyka próbę w bazie, więc sam wyjątek nie mówi, czy próba wisi. Stan
+        # czytamy z bazy tak jak po błędzie wysyłki, a wyjątek idzie na ekran razem z tym stanem.
+        okres = self._okres_stanu
+        if okres is None:
+            pokaz_blad_domenowy(self, wyjatek)
+            return
+        self._blad_wysylki_oczekujacy = wyjatek
+        self._zapytaj_o_stan_prob(okres)
 
     def _zapytaj_o_stan_prob(self, okres: str | None = None) -> None:
         """Pytanie o wiszące próby za okres: ten, który poszł do bramki, albo pokazany w polu."""
@@ -1668,6 +1693,7 @@ class EkranVatJpk(QWidget):
             if blad is not None:
                 pokaz_blad_domenowy(self, blad)
             return
+        self._otwarte_rodzaje = rodzaje
         if rodzaje:
             self._pokaz_wysylke_nierozstrzygnieta(blad, okres=okres, rodzaj=" i ".join(rodzaje))
             return
@@ -1685,6 +1711,7 @@ class EkranVatJpk(QWidget):
         pokaz_blad_domenowy(self, wyjatek)
 
     def _wyczysc_stan_wysylki(self) -> None:
+        self._otwarte_rodzaje = ()
         self._etykieta_stan_wysylki.setVisible(False)
         self._etykieta_stan_wysylki.setText("")
         self._przycisk_zamknij_probe.setVisible(False)
