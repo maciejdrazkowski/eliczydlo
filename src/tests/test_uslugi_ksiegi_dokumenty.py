@@ -3025,6 +3025,36 @@ def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
     ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
 
 
+def test_powtorzona_zaliczka_na_liscie_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: `--zaliczka 5 --zaliczka 5` rozliczałoby tę samą zaliczkę dwa razy: konto zaliczek zeszłoby poniżej zera,
+    a VAT z 222 zostanął odjęty dwukrotnie. Zaliczka 3000,00 + 690,00, końcowa 7000,00 + 1610,00 podana dwa razy:
+    odmowa przed zapisem, zero nowych dekretów i wierszy rejestru. Bez poprawki dekrety by powstały, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, _wynik_zal = _zaliczka_zakupu(cfg, conn, netto="3000.00", vat="690.00", brutto="3690.00")
+    fv_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="7000.00", vat="1610.00", brutto="8610.00"
+    )
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("powtórzona zaliczka"),
+            faktura_id=fv_id,
+            konto_kosztu="402",
+            konto_zaliczek=None,
+            zaliczki=(zal_id, zal_id),
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.zaliczka_powtorzona"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 1
+
+
 def test_zwykla_faktura_z_decyzja_nie_rozlicza_ksieguje_sie_a_zaliczka_zostaje_otwarta(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

@@ -1356,6 +1356,12 @@ def zadekretuj_fakture_zakupu(
             "albo wskazuje się zaliczki, albo podaje decyzję bez nich. Dekret NIE POWSTAŁ.",
             kod="ksiegi.zaliczka_decyzja_sprzeczna",
         )
+    if len(set(zaliczki)) != len(zaliczki):
+        raise KsiegiError(
+            "Ta sama zaliczka jest podana dwa razy. Każdy numer zaliczki podaj raz, bo druga pozycja odjęłaby ją "
+            "drugi raz. Dekret NIE POWSTAŁ.",
+            kod="ksiegi.zaliczka_powtorzona",
+        )
     if not zaliczki and not nie_rozlicza_zaliczek:
         _wymagaj_braku_otwartych_zaliczek(conn, faktura=faktura)
     zal_rozliczane = [
