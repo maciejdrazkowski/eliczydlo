@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -1176,6 +1177,49 @@ def test_stan_odroznia_brak_polecenia_w_toku_i_zakonczone(repo: Path, monkeypatc
         wykonawca_zdalny.OPERACJA_REZERWACJI,
         wykonawca_zdalny.OPERACJA_ZAKONCZENIA,
     ]
+
+
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="dziennik syslog to gniazdo AF_UNIX")
+def test_wyjatek_zdalnie_trafia_do_dziennika_procesu_a_nie_do_stderr(repo: Path, tmp_path: Path) -> None:
+    """Prawdziwy proces `zdalnie` z wyjątkiem spoza pakietu: stderr jest odrzucany, a `systemd-run --pipe` kieruje go do
+    ssh, więc treść wyjątku ma iść do dziennika (tu gniazdo testowe). Na wyjściu protokołu zostaje tylko odmowa."""
+    gniazdo = tmp_path / "dziennik.gniazdo"
+    odbiorca = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    odbiorca.bind(str(gniazdo))
+    kod = (
+        "import sys\n"
+        "from eliczydlo.klienci import wykonawca_zdalny as w\n"
+        f"w.GNIAZDO_DZIENNIKA = {str(gniazdo)!r}\n"
+        "def pada(wejscie):\n"
+        "    raise RuntimeError('awaria bazy')\n"
+        "w._wczytaj_zadanie = pada\n"
+        f"sys.exit(w.uruchom(sciezka_config={str(repo / 'config.toml')!r}))\n"
+    )
+    try:
+        wynik = subprocess.run(
+            [sys.executable, "-c", kod],
+            input=b"",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "PYTHONPATH": str(SRC)},
+            check=False,
+            timeout=120,
+        )
+        odbiorca.settimeout(5)
+        wiadomosci: list[str] = []
+        while True:
+            try:
+                wiadomosci.append(odbiorca.recv(65536).decode("utf-8"))
+            except TimeoutError:
+                break
+    finally:
+        odbiorca.close()
+
+    assert wynik.returncode == 0
+    dziennik = "\n".join(wiadomosci)
+    assert "zdalnie: wyjątek builtins.RuntimeError: awaria bazy" in dziennik
+    assert "Traceback" in dziennik
+    assert b"awaria bazy" not in wynik.stdout
 
 
 def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
