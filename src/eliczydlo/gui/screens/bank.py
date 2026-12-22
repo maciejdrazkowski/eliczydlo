@@ -803,6 +803,8 @@ class EkranBank(QWidget):
             _POL_COFNIJ_PRZYPISANIE,
             _POL_DOMKNIJ,
             _POL_ZALICZKA,
+            _POL_ROZLICZ,
+            _POL_COFNIJ_ROZLICZENIE,
             _POL_PROPOZYCJE,
             _POL_ZATWIERDZ,
             _POL_ODRZUC,
