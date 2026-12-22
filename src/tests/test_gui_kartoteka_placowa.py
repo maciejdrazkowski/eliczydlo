@@ -41,6 +41,8 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
 
 PESEL_PRACOWNIKA = "90010100009"
+# Zleceniobiorca w testach korekty z kwotą należności; 2005-06-15, poprawna suma kontrolna.
+PESEL_ZLECENIOBIORCY = "05261500209"
 
 
 def _cfg(tmp_path, forma: str) -> Konfiguracja:
@@ -1232,3 +1234,130 @@ def test_zamknij_i_usun_znacznik_z_okna(qtbot, watek_z_umowa, monkeypatch):
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
     )
     assert "wpisano z pomyłki" in str(powod)
+
+
+def _zasiej_zlecenie_600(cfg: Konfiguracja, sciezka_bazy) -> None:
+    """Zlecenie z kwotą należności 600,00 w umowie. Bez umowy o pracę osoby, więc korekta nie dotyka etatu."""
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_ZLECENIOBIORCY,
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        naleznosc_umowy_tekst="600,00",
+    )
+    conn.close()
+
+
+@pytest.fixture
+def watek_z_zleceniem(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path, "sp_zoo")
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_zlecenie_600(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _naleznosc_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
+    """Należność i odpowiedź „nieokreślona” każdej umowy; kwota wraca jako liczba, bo zapis może dać `600.00`."""
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return [
+            (None if kwota is None else Decimal(str(kwota)), nieokreslona)
+            for kwota, nieokreslona in baza.execute(
+                "SELECT naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa ORDER BY id"
+            ).fetchall()
+        ]
+    finally:
+        baza.close()
+
+
+def _formularz_korekty_z_naleznoscia(naleznosc: str, nieokreslona: bool):
+    """`exec` formularza korekty: wpisuje kwotę i zaznaczenie tak, jak użytkownik, a `dane()` zostaje prawdziwe."""
+
+    def wypelnij(self):
+        self._naleznosc.setText(naleznosc)
+        self._naleznosc_nieokreslona.setChecked(nieokreslona)
+        return QDialog.DialogCode.Accepted
+
+    return wypelnij
+
+
+def test_korekta_zlecenia_z_okna_pusta_kwota_i_nieokreslona_zapisuje_odpowiedz(qtbot, watek_z_zleceniem, monkeypatch):
+    """Pole kwoty puste i zaznaczone „nieokreślona” w korekcie zlecenia: wiersz dostaje brak kwoty i odpowiedź
+    (None, 1), jak w CLI. Przed korektą wiersz ma kwotę 600,00."""
+    cfg, watek, sciezka_bazy = watek_z_zleceniem
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("600"), 0)]
+
+    monkeypatch.setattr(
+        modul_ekranu._SkorygujUmoweDialog, "exec", _formularz_korekty_z_naleznoscia("", True)
+    )
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 1, timeout=5000)
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(None, 1)]
+
+
+def test_korekta_zlecenia_z_okna_kwota_i_nieokreslona_naraz_to_odmowa_bez_zmiany(
+    qtbot, watek_z_zleceniem, monkeypatch
+):
+    """Kwota 600,00 i zaznaczenie „nieokreślona” naraz: usługa odmawia, okno pokazuje odmowę, wiersz zostaje."""
+    cfg, watek, sciezka_bazy = watek_z_zleceniem
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    monkeypatch.setattr(
+        modul_ekranu._SkorygujUmoweDialog, "exec", _formularz_korekty_z_naleznoscia("600,00", True)
+    )
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "Oba naraz się wykluczają" in str(odmowy[0])
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("600"), 0)]
+    assert _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 0
+
+
+def test_korekta_zlecenia_z_okna_nowa_kwota_zapisuje_sie(qtbot, watek_z_zleceniem, monkeypatch):
+    """Kwota 150,00 wpisana w korekcie zastępuje 600,00 w wierszu umowy i zostaje w bazie."""
+    cfg, watek, sciezka_bazy = watek_z_zleceniem
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    monkeypatch.setattr(
+        modul_ekranu._SkorygujUmoweDialog, "exec", _formularz_korekty_z_naleznoscia("150,00", False)
+    )
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 1, timeout=5000)
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("150"), 0)]
