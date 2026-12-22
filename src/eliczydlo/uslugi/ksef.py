@@ -121,6 +121,32 @@ class WynikDosylkiPozycji:
     wizualizacja: OdswiezenieWizualizacji = OdswiezenieWizualizacji()
 
 
+def _nadrob_kolumne3_przyjetych(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
+    """Domyka księgę faktur sprzedaży przyjętych przez KSeF, którym kolumna 3 KPiR została pusta.
+
+    Dosyłka bierze tylko status 'offline', a domknięcie księgi idzie zaraz po zapisie wyniku
+    (`po_fakturze`). Proces przerwany między tymi krokami zostawia fakturę 'przyjeta' z numerem KSeF
+    bez numeru w KPiR, PDF i JPK_PKPIR, i żadna późniejsza dosyłka by tego nie nadrobiła. Ten krok
+    odpala się przy każdym biegu dosyłki i jest idempotentny (`_uzupelnij_kolumne3`)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT f.id, f.numer, f.nr_ksef
+          FROM faktura_sprzedazy AS f
+         WHERE f.status = 'przyjeta' AND f.nr_ksef IS NOT NULL
+           AND EXISTS (
+               SELECT 1 FROM kpir_wpis AS k
+                WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id
+                  AND k.kol3_nr_ksef IS NULL)
+         ORDER BY f.id
+        """
+    ).fetchall()
+    for wiersz in wiersze:
+        _uzupelnij_kolumne3(
+            cfg, conn, faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+        )
+
+
 def dosylka_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -132,6 +158,7 @@ def dosylka_i_eksportuj(
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
 
+        _nadrob_kolumne3_przyjetych(cfg, conn)
         pozycje: list[WynikDosylkiPozycji] = []
 
         def po_fakturze(wynik: ksef_dosylka.WynikDosylkiFaktury) -> None:

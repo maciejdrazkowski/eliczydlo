@@ -18,6 +18,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -160,6 +161,28 @@ def test_dosylka_przez_kolejke_nadaje_numer_ksef_i_uzupelnia_kolumne_3(
         "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
         faktura_id,
     ) == [(_NR_KSEF,)]
+
+
+def test_przyjeta_faktura_bez_kolumny_3_zostaje_nadrobiona_przy_dosylce(baza_ksiegowa, ustawienia):
+    """C218#1, drugi człon. KSeF przyjął fakturę, ale proces przerwano między zapisem wyniku dosyłki
+    a domknięciem księgi: faktura jest 'przyjeta' z numerem KSeF, a kolumna 3 KPiR pusta. Dosyłka bierze tylko
+    'offline', więc bez nadrabiania taka faktura zostaje bez numeru w księdze. Bieg dosyłki z pustą partią ma ją
+    domknąć. Dane fikcyjne, numer KSeF z zestawu testów."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', nr_ksef = ? WHERE id = ?", (_NR_KSEF, faktura_id)
+    )
+    baza_ksiegowa.commit()
+    zapytanie = (
+        "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(None,)]
+
+    uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
 
 
 @pokrywa_mutacje("zadeklaruj_przypadek_offline")
