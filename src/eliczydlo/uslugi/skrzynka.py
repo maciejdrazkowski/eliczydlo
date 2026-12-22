@@ -130,6 +130,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
@@ -5235,75 +5236,130 @@ def _pozycje_ulgi_90_dni(
     terminu płatności — program nie liczy 90 dni z domysłu."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    pozycje: list[PozycjaSkrzynki] = []
-    for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj):
-        dni = r.dni_po_terminie(dzisiaj)
-        wspolne = (
-            f"{r.opis or 'rozrachunek'} ({r.pozostalo} zł, kontrahent "
-            f"NIP {r.kontrahent_nip}) jest niezapłacone {dni} dni po "
-            f"terminie ({r.termin.isoformat()})."
-        )
-        if r.rodzaj == "zobowiazanie":
-            pozycje.append(
-                PozycjaSkrzynki(
-                    identyfikator=f"kontrola:dluznik-90:{r.id}",
-                    kategoria="Do decyzji",
-                    waga="Wysoki",
-                    tytul="Zobowiązanie niezapłacone 90 dni po terminie",
-                    zdanie=(
-                        f"{wspolne} Po 90 dniach od terminu zwiększasz "
-                        "podstawę opodatkowania w zeznaniu (art. 18f ust. 1 pkt 2 "
-                        "ustawy o CIT) i w zaliczkach (art. 25 ust. 19 pkt 2), a odliczony "
-                        "VAT podlega korekcie (art. 89b ustawy o VAT). "
-                        "Wyjątki (np. podmioty powiązane) i decyzja — po "
-                        "stronie właściciela."
-                    ),
-                    termin=None,
-                    termin_tekst="",
-                    zrodlo="Ulga 90 dni",
-                    cel_nawigacji="Księgi",
-                    naprawa=(
-                        "Wpisz korektę na ekranie CIT („Ulga na złe długi”) "
-                        "albo poleceniem `cit zle-dlugi ujmij`, gdy warunki "
-                        "się potwierdzają; wyjątek możesz też udokumentować. "
-                        "Korektę VAT pokaż w deklaracji za miesiąc, w którym "
-                        "upłynął 90. dzień od terminu płatności (art. 89b ustawy o VAT)."
-                    ),
-                )
+    # Ulga z art. 18f CIT liczy się z kandydatów cit (ta sama lista co CLI i ekran CIT). Spółka na ryczałcie
+    # od dochodów spółek nie ma tej ulgi w zeznaniu (art. 18aa), więc dla niej CIT nie jest pozycją.
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=dzisiaj)
+    ryczalt = profil is not None and profil.status_podatnika == "ryczalt"
+    kandydaci = (
+        {}
+        if ryczalt
+        else {k.rozrachunek_id: k for k in uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=dzisiaj)}
+    )
+    return tuple(_pozycja_ulgi_cit(k, dzisiaj) for k in kandydaci.values())
+
+
+def _pozycje_vat_90_dni(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Fakt VAT (art. 89a i 89b) dla każdego otwartego rozrachunku niezapłaconego 90 dni po terminie. Osobne źródło:
+    ulga CIT ma własne warunki (`_pozycje_ulgi_90_dni`) i może zawieść bez utraty tego faktu. Tor KPiR nie ma rozrachunków."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    return tuple(_pozycja_vat_90(r, dzisiaj) for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj))
+
+
+def _pozycja_ulgi_cit(k: uslugi_cit.KandydatZlegoDlugu, dzisiaj: date) -> PozycjaSkrzynki:
+    """Ulga z art. 18f CIT czekająca na wpis człowieka. Etap `dzien_90`: zwiększenie albo obniżenie podstawy
+    już teraz (zeznanie i zaliczki). Etap `rozliczenie`: po wpłacie korekta odwrotna za rok wpłaty."""
+    dluznik = k.rodzaj == "zobowiazanie"
+    wspolne = (
+        f"{k.opis or 'rozrachunek'} ({k.pozostalo} zł, kontrahent "
+        f"NIP {k.kontrahent_nip}) jest niezapłacone {(dzisiaj - k.termin).days} dni po "
+        f"terminie ({k.termin.isoformat()})."
+    )
+    if k.etap == "dzien_90":
+        if dluznik:
+            zdanie = (
+                f"{wspolne} Po 90 dniach od terminu zwiększasz "
+                "podstawę opodatkowania w zeznaniu (art. 18f ust. 1 pkt 2 "
+                "ustawy o CIT) i w zaliczkach (art. 25 ust. 19 pkt 2), a odliczony "
+                "VAT podlega korekcie (art. 89b ustawy o VAT). "
+                "Wyjątki (np. podmioty powiązane) i decyzja — po "
+                "stronie właściciela."
+            )
+            naprawa = (
+                "Wpisz korektę na ekranie CIT („Ulga na złe długi”) "
+                "albo poleceniem `cit zle-dlugi ujmij`, gdy warunki "
+                "się potwierdzają; wyjątek możesz też udokumentować. "
+                "Korektę VAT pokaż w deklaracji za miesiąc, w którym "
+                "uporał się 90. dzień od terminu płatności (art. 89b ustawy o VAT)."
             )
         else:
-            pozycje.append(
-                PozycjaSkrzynki(
-                    identyfikator=f"kontrola:wierzyciel-90:{r.id}",
-                    kategoria="Do decyzji",
-                    waga="Średni",
-                    tytul="Należność niezapłacona 90 dni po terminie",
-                    zdanie=(
-                        f"{wspolne} Po 90 dniach możesz obniżyć podstawę "
-                        "opodatkowania (art. 18f ust. 1 pkt 1 ustawy o CIT, w zaliczkach "
-                        "art. 25 ust. 19 pkt 1) i skorygować podatek należny o VAT od "
-                        "wierzytelności (art. 89a ustawy o VAT). Od "
-                        "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
-                        "2026 poz. 1270): mały podatnik rozliczający się "
-                        "metodą kasową skoryguje nie wcześniej niż w "
-                        "rozliczeniu za okres, w którym powstał "
-                        "obowiązek podatkowy; zasada 90 dni się nie "
-                        "zmienia. Warunki ulgi sprawdź z doradcą "
-                        "podatkowym."
-                    ),
-                    termin=None,
-                    termin_tekst="",
-                    zrodlo="Ulga 90 dni",
-                    cel_nawigacji="Księgi",
-                    naprawa=(
-                        "Skoryguj podatek należny i przychód albo "
-                        "podstawę opodatkowania dopiero po decyzji z "
-                        "doradcą podatkowym; program pokazuje fakt "
-                        "niezapłacenia, nie rekomendację."
-                    ),
-                )
+            zdanie = (
+                f"{wspolne} Po 90 dniach możesz obniżyć podstawę "
+                "opodatkowania (art. 18f ust. 1 pkt 1 ustawy o CIT, w zaliczkach "
+                "art. 25 ust. 19 pkt 1) i skorygować podatek należny o VAT od "
+                "wierzytelności (art. 89a ustawy o VAT). Od "
+                "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
+                "2026 poz. 1270): mały podatnik rozliczający się "
+                "metodą kasową skoryguje nie wcześniej niż w "
+                "rozliczeniu za okres, w którym powstał "
+                "obowiązek podatkowy; zasada 90 dni się nie "
+                "zmienia. Warunki ulgi sprawdź z doradcą "
+                "podatkowym."
             )
-    return tuple(pozycje)
+            naprawa = (
+                "Skoryguj podatek należny i przychód albo "
+                "podstawę opodatkowania dopiero po decyzji z "
+                "doradcą podatkowym; program pokazuje fakt "
+                "niezapłacenia, nie rekomendację."
+            )
+    else:
+        if dluznik:
+            zdanie = (
+                f"{k.opis or 'rozrachunek'} zostało zapłacone po ujęciu ulgi. Po zapłacie zobowiązania podstawę zmniejsza się "
+                "w zeznaniu za rok zapłaty (art. 18f ust. 8 ustawy o CIT), a w zaliczkach art. 25 ust. 24."
+            )
+        else:
+            zdanie = (
+                f"{k.opis or 'rozrachunek'} zostało uregulowane po ujęciu ulgi. Po uregulowaniu wierzytelności podstawę zwiększa się "
+                "w zeznaniu za rok uregulowania (art. 18f ust. 7 ustawy o CIT), a w zaliczkach art. 25 ust. 23."
+            )
+        naprawa = "Wpisz korektę odwrotną poleceniem `cit zle-dlugi ujmij` dla wpłaty po 90. dniu."
+    return PozycjaSkrzynki(
+        identyfikator=f"kontrola:{'dluznik' if dluznik else 'wierzyciel'}-90:{k.rozrachunek_id}",
+        kategoria="Do decyzji",
+        waga="Wysoki" if dluznik else "Średni",
+        tytul=(
+            "Zobowiązanie niezapłacone 90 dni po terminie"
+            if dluznik
+            else "Należność niezapłacona 90 dni po terminie"
+        ),
+        zdanie=zdanie,
+        termin=None,
+        termin_tekst="",
+        zrodlo="Ulga 90 dni",
+        cel_nawigacji="Księgi",
+        naprawa=naprawa,
+    )
+
+
+def _pozycja_vat_90(r: ksiegi_rozrachunki.Rozrachunek, dzisiaj: date) -> PozycjaSkrzynki:
+    """Korekta VAT od rozrachunku niezapłaconego 90 dni po terminie (art. 89b dla długu, art. 89a dla należności)."""
+    dluznik = r.rodzaj == "zobowiazanie"
+    dni = r.dni_po_terminie(dzisiaj)
+    return PozycjaSkrzynki(
+        identyfikator=f"kontrola:vat-{'dluznik' if dluznik else 'wierzyciel'}-90:{r.id}",
+        kategoria="Do decyzji",
+        waga="Wysoki" if dluznik else "Średni",
+        tytul="Korekta VAT: rozrachunek niezapłacony 90 dni po terminie",
+        zdanie=(
+            f"{r.opis or 'rozrachunek'} ({r.pozostalo} zł, kontrahent NIP {r.kontrahent_nip}) jest niezapłacone "
+            f"{dni} dni po terminie ({r.termin.isoformat()}). "
+            + (
+                "Odliczony VAT podlega korekcie (art. 89b ustawy o VAT)."
+                if dluznik
+                else "Podatek należny możesz skorygować o VAT od wierzytelności (art. 89a ustawy o VAT)."
+            )
+        ),
+        termin=None,
+        termin_tekst="",
+        zrodlo="Ulga 90 dni",
+        cel_nawigacji="Księgi",
+        naprawa=(
+            "Korektę VAT pokaż w deklaracji za miesiąc, w którym upłynął 90. dzień od terminu płatności."
+        ),
+    )
 
 
 def _pozycje_progu_skali(
@@ -6083,6 +6139,7 @@ def skrzynka_pracy(
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
+        ("Korekta VAT 90 dni", lambda: _pozycje_vat_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
