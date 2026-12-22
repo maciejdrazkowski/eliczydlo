@@ -1046,12 +1046,20 @@ def _roczne_rozliczenie_wlasciciela(
     kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
     działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
     opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
-    kwot). Odmawia, gdy właściciel ma inny kod tytułu niż 05 10 00: poradnik wiąże ten blok z tym
-    kodem, a program nie zgaduje, jak go wykazać przy innym."""
-    if kod != "051000":
+    kwot). Kod tytułu nie zmienia obowiązku: zdrowotna z działalności (05 10, 05 12, 05 40, 05 70, 05 90)
+    wykazuje się tym samym rozliczeniem. Odmawia tylko przy kodzie, którego zdrowotna nie jest składką z
+    działalności (05 43 wspólnika, 05 11 współpracującego): tego rozliczenia program nie liczy."""
+    zdrowotna_z_dzialalnosci = (
+        *podatki_skladki_spoleczne.KOD_STANDARADOWE,
+        podatki_skladki_spoleczne.KOD_ULGA_NA_START,
+        *podatki_skladki_spoleczne.KOD_PREFERENCYJNE,
+        *podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS,
+    )
+    if kod[:4] not in zdrowotna_z_dzialalnosci:
         raise NieprawidloweDaneError(
-            f"Roczne rozliczenie składki właściciela za {okres} idzie do bloku XII DRA albo III.F RCA z kodem "
-            f"tytułu 05 10 00, a właściciel ma kod {kod[:2]} {kod[2:4]} {kod[4:]}. Plik nie powstał.",
+            f"Roczne rozliczenie składki za {okres} nie obejmuje tytułu {kod[:2]} {kod[2:4]} {kod[4:]}: "
+            "zdrowotna tego tytułu nie jest składką z działalności, więc program nie liczy jej rocznego "
+            "rozliczenia. Plik nie powstał.",
             kod="zus.dra_rca_roczne_kod",
         )
     from eliczydlo.uslugi import podatki as uslugi_podatki
