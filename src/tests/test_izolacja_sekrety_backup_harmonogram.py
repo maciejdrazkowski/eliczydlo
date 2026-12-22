@@ -482,7 +482,7 @@ def test_polecenie_rejestracji_mowi_co_zrobic_ze_starym_zadaniem(
 
 
 def test_sprawdzenie_automatu_pyta_o_zadanie_wlasnego_podmiotu(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Najcięższy z trzech skutków: `stan_automatu` pytał o jedną,
     wspólną nazwę, więc drugi podmiot ZAWSZE widział „automat
@@ -494,9 +494,13 @@ def test_sprawdzenie_automatu_pyta_o_zadanie_wlasnego_podmiotu(
     zarejestrowane = {harmonogram.nazwa_zadania(a)}
     pytania: list[str] = []
 
-    def system_zna_tylko_zadanie_a(nazwa: str) -> bool:
+    def zapytaj_schtasks_zapisujacy(nazwa: str) -> bool | None:
         pytania.append(nazwa)
         return nazwa in zarejestrowane
+
+    # Podmiana zapytaj_schtasks, nie `zapytaj_system`: ta druga omijała gałąź, w której
+    # stan_automatu wybiera nazwę zadania podmiotu, więc regresja nazwy przechodziła.
+    monkeypatch.setattr(harmonogram, "zapytaj_schtasks", zapytaj_schtasks_zapisujacy)
 
     conn_a = _polaczenie(a, NIP_A)
     conn_b = _polaczenie(b, NIP_B)
@@ -505,17 +509,11 @@ def test_sprawdzenie_automatu_pyta_o_zadanie_wlasnego_podmiotu(
             conn_a,
             teraz=_TERAZ,
             nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(a),
-            zapytaj_system=lambda: system_zna_tylko_zadanie_a(
-                harmonogram.nazwa_zadania(a)
-            ),
         )
         stan_b = harmonogram.stan_automatu(
             conn_b,
             teraz=_TERAZ,
             nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(b),
-            zapytaj_system=lambda: system_zna_tylko_zadanie_a(
-                harmonogram.nazwa_zadania(b)
-            ),
         )
     finally:
         conn_a.close()
