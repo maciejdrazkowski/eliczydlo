@@ -29,6 +29,10 @@ widok widzi JPK wysłane przez program (`jpk_v7m_wysylka`), a
 `zlozenia.model.czy_zlozono` czyta samą tabelę. Status `odrzucone` nie
 jest złożeniem — dokument wrócił i obowiązek trwa.
 
+Miesiąc po końcu działalności (`[dzialalnosc] data_zakonczenia`) nie ma składki zdrowotnej, składek społecznych
+właściciela ani zaliczki, poza kwartalną zaliczką PIT za 3. miesiąc kwartału zakończenia. DRA zostaje tylko za
+osobę z trwającą umową albo z tytułu wspólnika. Zaległa zaliczka z wcześniejszych miesięcy zostaje w liście.
+
 Wpłata liczy się kwotą: zaległość jest wtedy, gdy suma wpłat ZA okres
 (`podatki.wplaty.sumy_po_okresach`) jest mniejsza od kwoty należnej.
 Kwota należna zero (zaliczka przy stracie, VAT przy nadwyżce naliczonego)
@@ -1136,11 +1140,20 @@ def zaleglosci(
                     okresy_kwartalne.add(okres)
         for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_DRA):
             zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
-            koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
+            try:
+                koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
+            except KpirError:
+                # Rozjazd daty końca: DRA zostaje jak dla trwającej działalności, a powód trafia niżej do `nie_sprawdzono`.
+                koniec_dzialalnosci = None
             # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości albo za miesiąc po końcu działalności (nie ma
             # wtedy składek) właściciel za siebie DRA nie składa. Płatnik z osobami zgłoszonymi albo z wypłatą z listy
-            # składa DRA za te osoby, więc ani zawieszenie, ani koniec działalności go nie zwalnia.
-            wlasciciel_bez_dra = zawieszony or koniec_dzialalnosci is not None
+            # składa DRA za te osoby, więc ani zawieszenie, ani koniec działalności go nie zwalnia. Po końcu działalności
+            # zostaje też DRA z tytułu wspólnika, który od działalności jednoosobowej nie zależy (art. 8 ust. 6 pkt 4
+            # u.s.u.s.).
+            wlasciciel_bez_dra = zawieszony or (
+                koniec_dzialalnosci is not None
+                and not uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
+            )
             if (
                 not wlasciciel_bez_dra or place_kartoteka.czy_platnik_skladek(conn, okres)
             ) and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
@@ -1182,7 +1195,9 @@ def zaleglosci(
             if podatki_deklaracja.kwartal_zawieszony(conn, okres) if okres in okresy_kwartalne else zawieszony:
                 continue
             try:
-                # Za miesiąc 3 kwartału po końcu silnik odmawia, więc zaliczka jest narastająco do miesiąca zakończenia.
+                # Rozjazd daty końca (`KpirError`) trafia do `nie_sprawdzono` jak każda inna odmowa wyliczenia.
+                koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
+                # Zaliczka za miesiąc 3 kwartału po końcu to podatek narastająco do miesiąca zakończenia.
                 wynik = uslugi_podatki.dane_zaliczki(
                     cfg,
                     conn,
@@ -1486,6 +1501,7 @@ def zaleglosci(
                     "--zlozono <data z UPO>",
                 )
             )
+
     else:
         # Tor ksiąg: deklaracja rozliczeniowa PŁATNIKA składek. Dzień
         # terminu bierze z formy prawnej podmiotu (art. 47 ust. 1 u.s.u.s.:
@@ -1505,9 +1521,13 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        # Po zakończeniu działalności zostaje DRA płatnika (za miesiąc z wypłatą), składki właściciela już nie.
-        po_koncu = okres_po_koncu(okres, koniec)
-        if po_koncu and not place_kartoteka.czy_platnik_skladek(conn, okres):
+        # Po zakończeniu działalności zostaje DRA płatnika (za miesiąc z wypłatą) i z tytułu wspólnika (art. 8 ust. 6
+        # pkt 4 u.s.u.s.), składki z działalności jednoosobowej już nie.
+        if (
+            okres_po_koncu(okres, koniec)
+            and not place_kartoteka.czy_platnik_skladek(conn, okres)
+            and not uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
+        ):
             continue
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
         if podatki_profil.zawieszony_caly_okres(
@@ -1517,7 +1537,7 @@ def zaleglosci(
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):
                 naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzisiaj)
-            elif not po_koncu and not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
+            elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
                 cfg
             ) and uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres):
                 naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, okres, dzisiaj)
@@ -1555,8 +1575,11 @@ def zaleglosci(
         try:
             if not uslugi_rozliczenie.skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
                 continue
-            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
-        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres) is not None:
+                # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
+                continue
+            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError, KpirError) as blad:
             nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
             nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
             continue
@@ -1618,9 +1641,14 @@ def zaleglosci(
             )
         )
 
-    for okres, termin in _wystapienia_do_zakonczenia(
-        start, wczoraj, terminarz_model.REGULA_JPK_VAT, koniec
-    ):
+    for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_JPK_VAT):
+        # Po końcu zostaje tylko miesiąc 3 kwartału zakończenia u rozliczającego VAT kwartalnie: jego deklaracja i
+        # wpłata obejmują miesiące sprzed końca (art. 99 ust. 2 i art. 103 ust. 2 ustawy o VAT).
+        if koniec is not None and okres_po_koncu(okres, koniec) and not (
+            okres == zaliczki_sposob.miesiac_3_kwartalu(koniec)
+            and podatki_profil.jpk_kwartalny(conn, okres, start)
+        ):
+            continue
         dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
         if dotyczy is None:
             nie_sprawdzono.append(
@@ -1684,12 +1712,12 @@ def zaleglosci(
                 # P_51 kwartału czyta się w tym samym `try`: brak P_39 to pozycja „nie sprawdzono” z powodem,
                 # a nie wyjątek, który wywraca cały ekran zaległości.
                 try:
-                    kwartal = jpk_dane.zbierz_kwartal(
+                    dane_kwartalu = jpk_dane.zbierz_kwartal(
                         conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                     )
                     # Odmowa obniżenia (P_51 nie zgadza się z zapisanym wpisem) dotyczy tylko tego okresu:
                     # wyjątek ma trafić do `nie_sprawdzono`, a nie zrywać całej listy zaległości.
-                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
+                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_kwartalu.kwartal_dane.p_51_do_zaplaty)
                 except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
                     nie_sprawdzono.append(
                         Nieustalone(

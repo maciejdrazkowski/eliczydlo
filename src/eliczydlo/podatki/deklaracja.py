@@ -44,7 +44,7 @@ from __future__ import annotations
 from eliczydlo.bledy import PodatkiError
 import sqlite3
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -680,6 +680,7 @@ def wylicz_narastajaco(
     *,
     rok: int | None = None,
     od_dzialalnosci: date | None = None,
+    koniec_przebiegu: bool = False,
     data_zakonczenia: date | None = None,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
@@ -721,9 +722,14 @@ def wylicz_narastajaco(
     (`podatki.profil.poczatek_dzialalnosci`). Luka w profilu po rozpoczęciu
     działalności dalej odmawia.
 
-    `data_zakonczenia` to koniec działalności z configu. Miesiąc po nim nie ma kartoteki ani składki zdrowotnej
-    (zero, jak w `sprawdz_okres_nie_po_zakonczeniu`), więc przebieg roczny przechodzi przez grudzień bez odmowy.
+    `data_zakonczenia` to koniec działalności. Miesiąc po nim nie ma kartoteki ani składki zdrowotnej
+    (zero, jak w `sprawdz_okres_nie_po_zakonczeniu`), więc przebieg przez miesiące po końcu nie odmawia.
     Zaliczka za taki miesiąc liczy się jak dotąd; składka i odliczenie składek nie.
+
+    `koniec_przebiegu` ustawiają tylko przebiegi roczne, które kończą się miesiącem remanentu: przy
+    zaliczkach kwartalnych zamyka on niepełny kwartał w `miesiac_docelowy`, żeby zaliczka za ten kwartał
+    weszła do należnych za rok. Widok i wydruk zaliczki pokazują ją w miesiącu 3 kwartału
+    (`wylicz_miesiac_zaliczki`), więc tam flaga zostaje wyłączona.
 
     NAPRAWIONE: rozstrzyganie formy WYŁĄCZNIE na
     `miesiac_docelowy` (akapit wyżej) samo w sobie nie wykrywało, że
@@ -982,7 +988,12 @@ def wylicz_narastajaco(
                 zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
             )
             if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
-                if not zaliczki_sposob.koniec_kwartalu(miesiac):
+                # Koniec przebiegu rocznego w środku kwartału zamyka kwartał niepełny: jego zaliczka jest należna
+                # (art. 44 ust. 3g pkt 2–3 ustawy o PIT, podatek od dochodu od początku roku do zakończenia).
+                kwartal_zamkniety = zaliczki_sposob.koniec_kwartalu(miesiac) or (
+                    koniec_przebiegu and miesiac == miesiac_docelowy
+                )
+                if not kwartal_zamkniety:
                     # Zaliczka kwartalna płatna jest po kwartale, nie w każdym miesiącu (art. 44 ust. 6).
                     zaliczka_biezaca = Decimal("0")
                 # Zawieszenie zeruje zaliczkę kwartalną tylko, gdy obejmuje cały kwartał (art. 44 ust. 10). Zawieszony
@@ -1068,6 +1079,85 @@ def wylicz_narastajaco(
     return wynik_docelowy
 
 
+def kwartal_platny_po_koncu(
+    conn: sqlite3.Connection, miesiac: str, koniec_dzialalnosci: date, *, od_dzialalnosci: date | None
+) -> bool:
+    """Czy `miesiac` po końcu działalności niesie jeszcze zaliczkę PIT: miesiąc 3 kwartału, w którym działalność
+    się skończyła, przy zaliczkach kwartalnych (art. 44 ust. 3g i 3h ustawy o PIT). Jej termin to 20. dzień
+    miesiąca po kwartale, jak za pełny kwartał."""
+    return (
+        miesiac > koniec_dzialalnosci.strftime("%Y-%m")
+        and miesiac == zaliczki_sposob.miesiac_3_kwartalu(koniec_dzialalnosci)
+        and zaliczki_sposob.sposob_za_okres(conn, miesiac, od_dzialalnosci) == zaliczki_sposob.SPOSOB_KWARTALNE
+    )
+
+
+def wylicz_miesiac_zaliczki(
+    conn: sqlite3.Connection,
+    miesiac_startowy: str,
+    miesiac_docelowy: str,
+    *,
+    od_dzialalnosci: date | None,
+    koniec_dzialalnosci: date | None,
+) -> WynikMiesiaca:
+    """Zaliczka PIT miesiąca dla widoku i wydruku. Do miesiąca końca działalności to
+    `wylicz_narastajaco`. Po końcu zostaje tylko miesiąc z `kwartal_platny_po_koncu`: zaliczka za kwartał to
+    podatek narastająco do miesiąca zakończenia minus zaliczki należne wcześniej, a składki i kwot miesiąca nie
+    ma. Każdy inny miesiąc po końcu to odmowa `podatki.okres_po_zakonczeniu`.
+
+    Koniec działalności idzie do silnika: w miesiącu zakończenia okres ubezpieczenia zamknięty w tym dniu obejmuje
+    cały czas tytułu, więc wyliczenie nie odmawia, także gdy koniec wypada w środku miesiąca."""
+    if koniec_dzialalnosci is None or miesiac_docelowy <= koniec_dzialalnosci.strftime("%Y-%m"):
+        return wylicz_narastajaco(
+            conn,
+            miesiac_startowy,
+            miesiac_docelowy,
+            od_dzialalnosci=od_dzialalnosci,
+            data_zakonczenia=koniec_dzialalnosci,
+        )
+    if not kwartal_platny_po_koncu(conn, miesiac_docelowy, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci):
+        raise PodatkiError(
+            f"Działalność zakończyła się {koniec_dzialalnosci.isoformat()}, więc {miesiac_docelowy} jest po jej "
+            "końcu. Za ten miesiąc nie ma zobowiązań ani składki zdrowotnej.",
+            kod="podatki.okres_po_zakonczeniu",
+        )
+    miesiac_konca = koniec_dzialalnosci.strftime("%Y-%m")
+    wynik = wylicz_narastajaco(
+        conn,
+        miesiac_startowy,
+        miesiac_konca,
+        od_dzialalnosci=od_dzialalnosci,
+        data_zakonczenia=koniec_dzialalnosci,
+    )
+    rok = int(miesiac_docelowy[:4])
+    zero = Decimal("0")
+    return replace(
+        wynik,
+        miesiac=miesiac_docelowy,
+        przychod=zero,
+        koszty=zero,
+        dochod=zero,
+        skladka_zdrowotna=zero,
+        miesiac_podstawy_skladki=miesiac_docelowy,
+        dochod_podstawy_skladki=zero,
+        skladki_spoleczne_miesiac=zero,
+        skladki_reczne=False,
+        skladki_wakacje=False,
+        zaliczka_biezaca=max(wynik.zaliczka_narastajaco - wynik.zaliczki_nalezne_wczesniej, zero),
+        zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
+            conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac_docelowy
+        ),
+        # Składka za miesiąc zakończenia jest już za okres poprzedni, więc niezapłacona jest zaległością.
+        zaleglosc_skladki_zdrowotnej=max(
+            wynik.skladka_zdrowotna_narastajaco
+            - wplaty.suma_zaplacona_za_okresy_do(
+                conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=miesiac_konca
+            ),
+            zero,
+        ),
+    )
+
+
 def _sekcja_zaleglosci(w: WynikMiesiaca, *, na_dzien: date) -> str:
     """Blok o zaległościach — PUSTY, gdy nie ma czego wykazać.
 
@@ -1143,6 +1233,7 @@ def generuj_wydruk(
     miesiac_docelowy: str,
     nip_firmy: str,
     od_dzialalnosci: date | None = None,
+    koniec_dzialalnosci: date | None,
 ) -> str:
     """Wydruk czytelny dla człowieka:
     kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
@@ -1169,9 +1260,14 @@ def generuj_wydruk(
             "istnieje wyłącznie dla podatku liniowego (tekst i wzór "
             "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
-    w = wylicz_narastajaco(
-        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=od_dzialalnosci
+    w = wylicz_miesiac_zaliczki(
+        conn,
+        miesiac_startowy,
+        miesiac_docelowy,
+        od_dzialalnosci=od_dzialalnosci,
+        koniec_dzialalnosci=koniec_dzialalnosci,
     )
+    po_koncu = koniec_dzialalnosci is not None and miesiac_docelowy > koniec_dzialalnosci.strftime("%Y-%m")
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
     start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
     # Okno zaliczki zaczyna się w styczniu roku wydruku, więc zaległości z
@@ -1215,36 +1311,20 @@ def generuj_wydruk(
         )
     )
 
-    return f"""# Zaliczka PIT-36L i dane do DRA — {w.miesiac}
+    if po_koncu:
+        skladki_wiersz = f"{w.skladki_spoleczne_miesiac} zł (po zakończeniu działalności nie ma składek)"
+        sekcja_dra = f"""## Składka zdrowotna i DRA
 
-Dokument roboczy wygenerowany programem. Program NIE wysyła niczego do
-urzędu ani do ZUS — poniższe kwoty służą do ręcznego przelewu i ręcznego
-wypełnienia deklaracji.
-
-## Zaliczka na PIT-36L (podatek liniowy {modul.PIT_LINIOWY_STAWKA * 100}%)
-
-| Pozycja | Kwota |
-|---|---|
-| Przychód narastająco ({start_okna} – {w.miesiac}) | {w.przychod_narastajaco} zł |
-| Koszty uzyskania przychodu narastająco | {w.koszty_narastajaco} zł |
-| Składki społeczne z działalności | {w.skladki_spoleczne_miesiac} zł (odliczenie za {w.miesiac}, kod tytułu {podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)}) |
-| Dochód narastająco | {w.dochod_narastajaco} zł |
-| Składka zdrowotna należna narastająco | {w.skladka_zdrowotna_narastajaco} zł |
-| Składka zdrowotna ZAPŁACONA (ewidencja wpłat, wg dnia przelewu) | {w.skladka_zdrowotna_zaplacona_narastajaco} zł |
-| Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {obliczenia.odliczenie_skladki_zdrowotnej(w.skladka_zdrowotna_zaplacona_narastajaco, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY)} zł |
-| Zaliczka narastająco ({modul.PIT_LINIOWY_STAWKA * 100}%, zaokrąglona do pełnych zł) | {w.zaliczka_narastajaco} zł |
-| Zaliczka należna za poprzednie miesiące | {w.zaliczki_nalezne_wczesniej} zł |
-| Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
-| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
-
-Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
-podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L
-zniesione w 2007 r., zaliczkę się tylko wylicza i wpłaca).
-
-Jeżeli kwota do zapłaty wynosi 0 zł — **nie wpłacasz i nie informujesz
-urzędu**.
-
-## Dane do DRA (składka zdrowotna, ePłatnik PUE ZUS)
+Nie dotyczy: działalność zakończyła się {koniec_dzialalnosci}, więc za {w.miesiac} nie ma składki
+zdrowotnej ani DRA. Zaliczka wyżej to zaliczka za kwartał, policzona narastająco do miesiąca
+zakończenia; termin to 20. dzień miesiąca po kwartale (w dzień wolny najbliższy dzień roboczy).
+"""
+    else:
+        skladki_wiersz = (
+            f"{w.skladki_spoleczne_miesiac} zł (odliczenie za {w.miesiac}, kod tytułu "
+            f"{podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)})"
+        )
+        sekcja_dra = f"""## Dane do DRA (składka zdrowotna, ePłatnik PUE ZUS)
 
 | Pozycja | Kwota |
 |---|---|
@@ -1263,7 +1343,38 @@ Złożenie DRA: plik KEDU z programu (`zus dra-kedu --okres {w.miesiac}`) i
 import w ePłatniku (PUE/eZUS) — import i wysyłkę robi właściciel, program
 nie wysyła. Przyjęcie KEDU 5.7 przez ePłatnik nie jest jeszcze sprawdzone. Termin: 20. dzień miesiąca następnego (przesuwany na
 najbliższy dzień roboczy, jeśli 20. wypada w dzień wolny).
+"""
 
+    return f"""# Zaliczka PIT-36L i dane do DRA — {w.miesiac}
+
+Dokument roboczy wygenerowany programem. Program NIE wysyła niczego do
+urzędu ani do ZUS — poniższe kwoty służą do ręcznego przelewu i ręcznego
+wypełnienia deklaracji.
+
+## Zaliczka na PIT-36L (podatek liniowy {modul.PIT_LINIOWY_STAWKA * 100}%)
+
+| Pozycja | Kwota |
+|---|---|
+| Przychód narastająco ({start_okna} – {w.miesiac}) | {w.przychod_narastajaco} zł |
+| Koszty uzyskania przychodu narastająco | {w.koszty_narastajaco} zł |
+| Składki społeczne z działalności | {skladki_wiersz} |
+| Dochód narastająco | {w.dochod_narastajaco} zł |
+| Składka zdrowotna należna narastająco | {w.skladka_zdrowotna_narastajaco} zł |
+| Składka zdrowotna ZAPŁACONA (ewidencja wpłat, wg dnia przelewu) | {w.skladka_zdrowotna_zaplacona_narastajaco} zł |
+| Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {obliczenia.odliczenie_skladki_zdrowotnej(w.skladka_zdrowotna_zaplacona_narastajaco, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY)} zł |
+| Zaliczka narastająco ({modul.PIT_LINIOWY_STAWKA * 100}%, zaokrąglona do pełnych zł) | {w.zaliczka_narastajaco} zł |
+| Zaliczka należna za poprzednie miesiące | {w.zaliczki_nalezne_wczesniej} zł |
+| Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
+| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
+
+Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
+podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L
+zniesione w 2007 r., zaliczkę się tylko wylicza i wpłaca).
+
+Jeżeli kwota do zapłaty wynosi 0 zł — **nie wpłacasz i nie informujesz
+urzędu**.
+
+{sekcja_dra}
 {zdanie_o_latach_wczesniejszych}{sekcja_zaleglosci}## Zastrzeżenie
 
 Kwoty policzone z zapisów KPIR zamkniętych i otwartych do dnia

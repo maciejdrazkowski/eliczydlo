@@ -443,7 +443,8 @@ def test_limit_z_kursem_potwierdzonym_bez_argumentu_jak_z_kursem_podanym(kwartal
 def test_kwartalna_bez_kursu_i_bez_potwierdzenia_odmawia_z_obiema_drogami(kwartalna):
     cfg, conn = kwartalna
     _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
-    with pytest.raises(PodatkiError) as blad:
+    # Ta odmowa to walidacja danych wejściowych, jak `ryczalt.kurs_niedodatni` obok, więc jest NieprawidloweDaneError.
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=None)
     assert blad.value.kod == "ryczalt.kurs_wymagany"
     assert "--kurs-euro" in str(blad.value)

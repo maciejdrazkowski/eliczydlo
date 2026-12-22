@@ -280,7 +280,8 @@ def test_nkup_w_jdg_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia, baza_ksi
 
 def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Kwota, rachunek i rodzaj z wpisu dziennika, nie tylko sygnatura PNG. IX.02 DRA 2026-12 dla JDG
-    to 4876,67 zł (2359,30 właściciel + 2517,37 pracownica, `test_zus_kedu_platnika.py`), na rachunek
+    to 4876,67 zł (2359,30 właściciel + 2517,37 pracownica, `test_zus_kedu_platnika.py`), ale należność z DRA
+    to 4444,13 zł: miesięczna zdrowotna właściciela (432,54 zł) płacona jest osobną pozycją (735c3eadc). Rachunek
     składkowy z `[zus]`. PNG, który dostał użytkownik, ma sha256 zapisany w tym samym wpisie."""
     _przygotuj(ustawienia, baza_ksiegowa)
     przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
@@ -295,7 +296,7 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
         baza_ksiegowa.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany'").fetchone()[0]
     )
     assert dane_po["rodzaj"] == "skladki_zus_platnika"
-    assert Decimal(dane_po["kwota"]) == Decimal("4876.67")
+    assert Decimal(dane_po["kwota"]) == Decimal("4444.13")
     assert dane_po["rachunek"] == _RACHUNEK_ZUS
     assert "DRA 26M12" in dane_po["tytul"]
     assert dane_po["sha256"] == hashlib.sha256(odp.content).hexdigest()
@@ -590,6 +591,9 @@ def test_wniosek_bez_wpisu_cofa_sie_z_strony_zerujac_wyrownanie_na_311(
             okres_do_tekst="2026-11-10",
             data_porodu_tekst="2025-11-20",
             wniosek_30a_data_tekst="2025-11-25",
+            # Przy 21 osobach zasiłek 311 wypłaca płatnik, a V.02 wymaga decyzji o wynagrodzeniu. Konfiguracja tej
+            # sceny jej nie ma, więc decyzja idzie z zasiłku (program nie zgaduje).
+            pobiera_wynagrodzenie=True,
         ),
     )
     baza_ksiegowa.commit()

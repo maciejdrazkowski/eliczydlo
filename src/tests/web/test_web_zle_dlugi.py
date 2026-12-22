@@ -66,7 +66,9 @@ def test_kwota_kosztowa_z_formularza_idzie_do_uslugi_bez_zmiany(
         },
     )
     assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
-    assert wolania == [{"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "1000,00"}]
+    assert wolania == [
+        {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "1000,00", "zlozenie_zeznania": None}
+    ]
     assert "Podaj kwotę kosztową." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
 
@@ -135,9 +137,9 @@ def _zobowiazanie_po_terminie(ustawienia, conn) -> int:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
-            kurs_nbp, tabela_nbp
+            kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-R211', 'FZ R211/2026', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-r211', NULL, NULL)
+                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-r211', NULL, NULL, 'ok')
         """,
         (NIP_TESTOWY, "2026-03-10", "2026-03-10", "2026-03-10", "2026-03-10"),
     )

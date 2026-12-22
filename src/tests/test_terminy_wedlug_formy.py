@@ -392,3 +392,47 @@ def test_liniowy_z_kwartalnymi_zaliczkami_ma_wplate_za_kwartal_a_nie_miesieczna(
     # Zaliczka za II kwartał 2027 (okres do 30.06) płatna 20.07.2027; za I kwartał upłynęła 20.04.
     assert (date(2027, 7, 20), "Zaliczka PIT-36L za kwartał") in opisy
     assert not any(opis == "Zaliczka PIT-36L za poprzedni miesiąc" for _, opis in opisy)
+
+
+def _cfg_koniec_w_maju(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2026, 1, 1),
+                "data_zakonczenia": date(2026, 5, 31),
+                "status_vat": "niezarejestrowany",
+            },
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_koniec_w_maju_zaliczka_za_niepelny_kwartal_ma_termin_20_lipca(tmp_path, conn):
+    """Koniec działalności 31.05.2026, zaliczki kwartalne (art. 44 ust. 3g pkt 3 i ust. 6 ustawy o PIT).
+    Zaliczka za niepełny II kwartał ma okres 2026-06 (miesiąc 3 kwartału, choć po końcu działalności) i jest płatna
+    20. dnia miesiąca po kwartale: 20.07.2026 (poniedziałek). Kwota 950 zł (19 % z 5 000 zł) jest w widoku
+    czerwca, termin jej nie niesie."""
+    cfg = _cfg_koniec_w_maju(tmp_path)
+    _profil(conn, od=date(2026, 1, 1), forma="liniowy", zaliczki="kwartalne")
+
+    opisy = _pary(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 15)))
+
+    assert (date(2026, 7, 20), "Zaliczka PIT-36L za kwartał") in opisy
+    assert not any(data == date(2026, 6, 20) and "PIT-36L" in opis for data, opis in opisy)
+
+
+def test_koniec_w_maju_firma_na_zaliczkach_miesiecznych_ma_termin_20_czerwca(tmp_path, conn):
+    """Firma na zaliczkach miesięcznych: koniec w maju nie zmienia terminu zaliczki za maj. Ustawowy termin
+    20.06.2026 to sobota, więc przesuwa się na poniedziałek 22.06.2026 (art. 12 § 5 Ordynacji podatkowej)."""
+    cfg = _cfg_koniec_w_maju(tmp_path)
+    _profil(conn, od=date(2026, 1, 1), forma="liniowy")
+
+    opisy = _pary(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 15)))
+
+    assert (date(2026, 6, 22), "Zaliczka PIT-36L za poprzedni miesiąc") in opisy
+    assert not any(data == date(2026, 7, 20) and "PIT-36L" in opis for data, opis in opisy)

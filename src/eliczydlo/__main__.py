@@ -6462,6 +6462,11 @@ def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
     elif args.srodowisko == "test":
         print("  DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów (zapis tylko z --srodowisko prod).")
+    elif wynik.zakonczona_dnia:
+        print(
+            f"  OSTRZEŻENIE: działalność zakończona {wynik.zakonczona_dnia}; "
+            "nic nie zapisano do cache kontrahentów."
+        )
     elif wynik.znaleziony and wynik.adres:
         print("  zapisano do cache kontrahentów (kontrahenci_cache).")
     return 0
@@ -7703,8 +7708,8 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         return 1
     if system == harmonogram.SYSTEM_SYSTEMD:
-        print("Zapisz te pliki jako root pod podanymi ścieżkami w /etc/systemd/system/")
-        print("i włącz timery poleceniem z komentarza na końcu każdego bloku:")
+        print("Na serwerze jednostki tworzy deploy/instaluj.sh. Zamienników nie zapisuj;")
+        print("włącz timery poleceniem z każdego bloku poniżej:")
     else:
         print("Wklej to do PowerShella uruchomionego JAKO TEN SAM UŻYTKOWNIK,")
         print("który pracuje w programie — zadanie dziedziczy jego dostęp do plików:")
@@ -7731,7 +7736,7 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
     print()
     print("Potem uruchom OBA zadania raz ręcznie i sprawdź `harmonogram sprawdz`.")
     print("Samo zarejestrowanie zadania niczego nie dowodzi.")
-    if not args.backup_bez_wysylki:
+    if system != harmonogram.SYSTEM_SYSTEMD and not args.backup_bez_wysylki:
         print()
         print(
             "Zadanie backupu ma `--wyslij`. Zanim je zarejestrujesz, sprawdź, "
@@ -7773,6 +7778,7 @@ def _polecenie_harmonogram_sprawdz(args: argparse.Namespace) -> int:
             nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(cfg),
             nazwa_zadania_backupu_podmiotu=harmonogram.nazwa_zadania_backupu(cfg),
             zapytaj_szczegoly=lambda nazwa: harmonogram.zapytaj_szczegoly_zadania(cfg, nazwa),
+            wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
@@ -11937,6 +11943,9 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
             przychod=parsuj_kwote(args.przychod) if args.przychod else _Decimal("0"),
             przychod_z_kpir_wpisu_id=args.przychod_z_wpisu,
             powod_innego=args.powod,
+            ubezpieczony_dobrowolnie=(
+                None if args.ubezpieczony_dobrowolnie is None else args.ubezpieczony_dobrowolnie == "tak"
+            ),
         )
     except (
         ValueError,
@@ -12341,6 +12350,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_zbycie.add_argument(
         "--dokument", required=True, help="numer/opis dokumentu zbycia"
+    )
+    srodek_zbycie.add_argument(
+        "--ubezpieczony-dobrowolnie",
+        choices=["tak", "nie"],
+        default=None,
+        help=(
+            "wymagane przy likwidacji samochodu (--powod likwidacja): czy samochód był objęty ubezpieczeniem "
+            "dobrowolnym (art. 23 ust. 1 pkt 48 ustawy o PIT). Przy „nie” koszt wynosi 0"
+        ),
     )
     srodek_zbycie.add_argument(
         "--przychod",
@@ -17083,6 +17101,7 @@ def _polecenie_pit37_informacja_dodaj(args: argparse.Namespace) -> int:
             platnik_nip=args.nip,
             zrodlo=args.zrodlo,
             przychod_tekst=args.przychod,
+            osobna_za_inny_okres=args.osobna_za_inny_okres,
             koszty_tekst=args.koszty,
             dochod_tekst=args.dochod,
             zaliczka_tekst=args.zaliczka,
@@ -24715,7 +24734,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument(
         "--podstawa-miesieczna", required=True, metavar="KWOTA",
         help=(
-            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa, "
+            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąca ustania umowy), "
             "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16) i średnia miesięczna składników "
             "za okresy dłuższe z 12 poprzednich miesięcy (§ 17); nie suma wypłat z kilku miesięcy; bez nagród "
             "i wynagrodzeń jednorazowych z § 6 (wyłącza je płatnik, § 14); np. 6000,00"
@@ -24914,6 +24933,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pit37_dodaj_parser.add_argument("--platnik", required=True, help="nazwa płatnika")
     pit37_dodaj_parser.add_argument("--nip", required=True, help="NIP płatnika")
+    pit37_dodaj_parser.add_argument(
+        "--osobna-za-inny-okres",
+        action="store_true",
+        help="to osobna informacja od tego płatnika w tym samym źródle, a nie korekta (np. drugi PIT-11 po ponownym zatrudnieniu)",
+    )
     pit37_dodaj_parser.add_argument(
         "--zrodlo", required=True, choices=list(podatki_pit37.ZRODLA),
         help="źródło przychodu (zasiłek z ZUS: inne_zrodla)",

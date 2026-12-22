@@ -92,6 +92,11 @@ def koniec_kwartalu(miesiac: str) -> bool:
     return int(miesiac[5:7]) % 3 == 0
 
 
+def miesiac_3_kwartalu(dzien: date) -> str:
+    """Ostatni miesiąc (RRRR-MM) kwartału, w którym leży `dzien`."""
+    return f"{dzien.year:04d}-{(dzien.month - 1) // 3 * 3 + 3:02d}"
+
+
 def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> bool | None:
     """Odpowiedź z profilu obowiązującego `dzien`: `True`/`False`, a `None` to brak odpowiedzi albo brak profilu."""
     profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
