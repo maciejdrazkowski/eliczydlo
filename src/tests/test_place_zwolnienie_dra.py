@@ -180,6 +180,27 @@ def test_zmiana_wymiaru_razem_ze_zwolnieniem_dalej_odmawia_z_okresem(conn, tmp_p
     assert kartoteka.pobierz_umowe(conn, umowa_id).zwolnienie_fp is None
 
 
+def test_zatwierdzenie_odmawia_gdy_zwolnienie_zmienilo_sie_po_dodaniu_pozycji(conn, tmp_path):
+    # Pozycja za sierpień 2026 dodana bez zwolnienia: 5000 zł, składka FP 122,50 zł. Potem zwolnienie za powrót z urlopu
+    # 2 czerwca 2026 obejmuje sierpień. Zatwierdzenie nie przelicza pozycji, więc odmawia i każe ją dodać ponownie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista"), miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-05"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="5000,00"
+    )
+    _skoryguj(cfg, conn, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="innym zwolnieniu") as blad:
+        uslugi_place.zatwierdz_liste_plac(
+            cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=date(2026, 9, 1)
+        )
+    assert blad.value.kod == "place.zwolnienie_fp"
+    assert uslugi_place.pozycje_listy_plac(conn, lista_id)[0].zwolniona_fp is False
+
+
 def test_zmiana_rodzaju_zwolnienia_bez_nowej_daty_odmawia(conn, tmp_path):
     # Powrót z urlopu 2 czerwca 2026 zmieniony na bezrobotnego do 30 lat bez nowej daty: stara data nie przechodzi
     # na inne zdarzenie, więc umowa zostaje taka sama.

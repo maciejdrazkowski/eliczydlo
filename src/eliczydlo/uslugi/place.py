@@ -5825,6 +5825,35 @@ def _sprawdz_fep_przed_zatwierdzeniem(
         )
 
 
+def _sprawdz_zwolnienie_fp_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Składki FP i FGŚP pozycji liczą się ze zwolnienia umowy z chwili jej dodania. Gdy zwolnienie umowy zmieniło się
+    od tej chwili (wpisano je, zmieniono rodzaj albo datę, zdjęto), pozycja ma stare składki, a zatwierdzenie ich nie
+    przelicza. Zatwierdzonej listy nie poprawia się, więc odmowa z drogą jak przy FEP: usunąć pozycję i dodać ją ponownie.
+    Pozycja sprzed migracji 0482 nie ma zapisanego znacznika, więc nie ma z czym porównać."""
+    pierwszy, _ = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    for pozycja in pozycje:
+        if pozycja.zwolniona_fp is None:
+            continue
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+        urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+        wiekowe = obliczenia.wiek_na_dzien(urodzenie, pierwszy) >= obliczenia.PROG_WIEKOWY[obliczenia.plec_z_pesel(pesel)]
+        obecne = wiekowe or _zwolniony_fp(umowa.zwolnienie_fp, umowa.zwolnienie_fp_data, urodzenie, pierwszy)
+        if obecne == pozycja.zwolniona_fp:
+            continue
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) ma składki FP i FGŚP policzone przy innym zwolnieniu niż obecne "
+            f"zwolnienie umowy: {'obecne zwolnienie już działa' if obecne else 'obecnie zwolnienia nie ma'}. Zatwierdzenie "
+            "nie przelicza pozycji, więc lista się nie zatwierdzi. Usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), "
+            "dodaj ją ponownie i zatwierdź listę.",
+            kod="place.zwolnienie_fp",
+        )
+
+
 def _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
 ) -> None:
@@ -5948,6 +5977,7 @@ def zatwierdz_liste_plac(
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
     _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(conn, lista, pozycje)
     _sprawdz_fep_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_zwolnienie_fp_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
