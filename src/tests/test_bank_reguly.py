@@ -1358,6 +1358,45 @@ def test_zaliczka_cit_do_zlozonego_cit8_odmawia_usuniecia_i_zapisu(cfg, conn):
     assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [zaliczka]
 
 
+def test_usuniecie_wplaty_za_miesiac_granicy_sprawdza_zeznanie_jej_okresu(cfg, conn):
+    """Bramka usunięcia (`_sprawdz_usuniecie_wplaty`) brała rok z pierwszego dnia miesiąca, a nie okresu
+    wskazanego na wpłacie. Okres 2026/2027 kończy się 14.02.2027, a likwidacja zaczyna się 15.02.2027, więc
+    luty 2027 dzieli granicę. Wpłata wskazana likwidacji należy do roku 2027 i po złożeniu CIT-8 za 2027
+    odmawia usunięcia. Wpłata wskazana okresowi 2026/2027 należy do roku 2026 i usuwa się bez względu na to zeznanie."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    przed = ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14))
+    likwidacja = ksiegi_model.otworz_okres(
+        conn, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30)
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    wplata_likwidacji = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 2, 20),
+        okres="2027-02",
+        kwota=Decimal("1000.00"),
+        okres_obrotowy_id=likwidacja,
+    )
+    wplata_przed = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 2, 21),
+        okres="2027-02",
+        kwota=Decimal("800.00"),
+        okres_obrotowy_id=przed,
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2027")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _usun(cfg, conn, wplata_likwidacji)
+    assert blad.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "CIT-8 za 2027" in str(blad.value)
+
+    _usun(cfg, conn, wplata_przed)
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [wplata_likwidacji]
+
+
 def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, conn):
     """Potwierdzenie przelewu jest dowodem zapłaty. Usunięcie odmawia nawet bez złożonego zeznania,
     a powiązanie dokumentu z wpłatą liczy się tak samo jak plik przy zapisie."""

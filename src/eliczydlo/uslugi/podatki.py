@@ -788,7 +788,11 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
             kod="podatki.wplata_z_potwierdzeniem",
         )
     zeznanie = _zeznanie_obejmujace_wplate(
-        conn, rodzaj=wplata.rodzaj, data_wplaty=wplata.data_wplaty, okres=wplata.okres
+        conn,
+        rodzaj=wplata.rodzaj,
+        data_wplaty=wplata.data_wplaty,
+        okres=wplata.okres,
+        okres_obrotowy_id=wplata.okres_obrotowy_id,
     )
     if zeznanie is not None:
         nazwa, rok = zeznanie
