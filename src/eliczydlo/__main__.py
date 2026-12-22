@@ -15326,6 +15326,8 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
         f"{podatek}, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
     )
+    if wynik.okres_opis:
+        print(wynik.okres_opis)
     for ostrzezenie in wynik.ostrzezenia:
         print(f"UWAGA: {ostrzezenie}")
     return 0
@@ -24063,7 +24065,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_dywidenda.add_argument("--rodzaj", required=True, choices=["dywidenda", "zaliczka"])
     place_dywidenda.add_argument("--wspolnik", required=True, metavar="NAZWA")
-    place_dywidenda.add_argument("--rok-obrotowy", type=int, required=True, metavar="RRRR")
+    place_dywidenda.add_argument(
+        "--rok-obrotowy", type=int, required=True, metavar="RRRR",
+        help="rok, w którym kończy się rok obrotowy, np. 2026 dla roku od 1.07.2025 do 30.06.2026",
+    )
     place_dywidenda.add_argument(
         "--uchwala", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień uchwały wspólników albo zarządu (zaliczka)",

@@ -649,6 +649,7 @@ def zapisz_dywidende(
             f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek {stawka} % {wynik.pit} zł, "
             f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            + (f" {wynik.okres_opis}" if wynik.okres_opis else "")
             + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         )
 

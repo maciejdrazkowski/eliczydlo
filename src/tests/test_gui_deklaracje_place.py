@@ -32,6 +32,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pcc, pit4r, urzedy
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -317,6 +318,51 @@ _ODPOWIEDZI_DYWIDENDY = [
     ("2027-07-15", True),
     ("", True),
 ]
+
+
+def test_dywidenda_w_oknie_pyta_o_rok_konca_roku_obrotowego_i_pokazuje_okres(qtbot, watek, monkeypatch):
+    """Okres 1.07.2026 do 30.06.2027 wpisany jako 2026 (pierwszy rok spółki). Okno pyta o rok, w którym kończy się
+    rok obrotowy, a uchwała 1.07.2027 (dzień po końcu okresu) zapisuje wypłatę i pokazuje, za który okres."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY), nazwa="2026/2027",
+            data_od=date(2026, 7, 1), data_do=date(2027, 6, 30),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    etykiety: list[str] = []
+    odpowiedzi = iter(
+        [
+            ("2026", True),
+            ("dywidenda", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-07-01", True),
+            ("2027-07-01", True),
+            ("10000", True),
+            ("2027-07-15", True),
+            ("", True),
+        ]
+    )
+
+    def odpowiedz(*a, **k):
+        etykiety.append(a[2])
+        return next(odpowiedzi)
+
+    monkeypatch.setattr(QInputDialog, "getText", odpowiedz)
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    assert etykiety[0] == "Rok, w którym kończy się rok obrotowy (RRRR):"
+    tekst = ekran._werdykt_wyniku.text()
+    assert "podatek 19 % 1900 zł" in tekst
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in tekst
 
 
 def test_dywidenda_na_ryczalcie_w_oknie_pyta_o_podzial_i_udzial(qtbot, watek, monkeypatch):

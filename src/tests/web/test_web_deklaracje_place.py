@@ -343,6 +343,46 @@ def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_se
 
 @pokrywa_mutacje("zapisz_dywidende")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_pokazuje_okres_roku_obrotowego_innego_niz_kalendarzowy(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Okres 1.07.2026 do 30.06.2027 wpisany jako rok 2026. Uchwała 1.07.2027 (dzień po końcu okresu) zapisuje
+    wypłatę i strona podaje, za który okres. Ta sama usługa co okno i CLI."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst_testowy("okres"), nazwa="2026/2027",
+        data_od=date(2026, 7, 1), data_do=date(2027, 6, 30),
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-07-01",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT rok_obrotowy, pit_grosze FROM dywidenda") == [(2026, 190000)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_nazywa_rok_obrotowy_rokiem_konca_okresu(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert odp.status_code == 200
+    assert "Rok, w którym kończy się rok obrotowy" in tekst_widoczny(odp.text)
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dywidenda_po_odmowie_zapisuje_sie_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
     """Brak daty wypłaty to odmowa przed zapisem: poprawiona data z tym samym tokenem daje wiersz.
     Uchwała 30.06.2027, wypłata 15.07.2027, 10 000 zł: PIT 19 % = 1 900 zł. Bez flagi odmowy token zostaje
