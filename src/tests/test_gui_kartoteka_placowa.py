@@ -220,6 +220,9 @@ def test_dialog_umowy_przekazuje_odpowiedz_o_dziele_tak_nie_i_brak(qtbot):
     """Pole „Dzieło na rzecz własnego pracodawcy” idzie do usługi jako tak/nie, a brak wyboru jako None."""
     dialog = modul_ekranu._DodajUmoweDialog()
     qtbot.addWidget(dialog)
+    # `dane()` działa dopiero po wpisaniu PIT-2 i art. 31c (pusty wybór jest odmową przy OK, nie wartością domyślną).
+    dialog._pit2_platnikow.setCurrentIndex(dialog._pit2_platnikow.findData("1"))
+    dialog._wniosek_31c.setCurrentIndex(dialog._wniosek_31c.findData("nie"))
     assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is None
     dialog._dzielo_na_rzecz.setCurrentIndex(dialog._dzielo_na_rzecz.findData("tak"))
     assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is True
