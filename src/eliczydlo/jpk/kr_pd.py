@@ -45,7 +45,9 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 * D_1 to kolejny numer od 1 po wybranych dekretach (kolejność numeru z bazy).
   Daty zaksięgowania muszą rosnąć wraz z numerem, inaczej odmowa. Numer dekretu
   z bazy idzie do D_10 jako „nr <numer>: <opis>”.
-* D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
+* D_2 to stała „Dziennik”. D_9 to osoba odpowiedzialna za zapis z dekretu (`dekret.osoba_odpowiedzialna`,
+  ustalona na dzień zaksięgowania). Dekret bez niej (sprzed migracji 0182) bierze `[firma] osoba_odpowiedzialna`
+  z config.toml, a bez configu odmowa; config czytany jest tylko wtedy, gdy taki dekret jest w okresie.
 * D_3 i Kontrahent (T_1..T_3) z dokumentu źródłowego: polski NIP (T_2 = PL) albo kod kraju
   i numer zagraniczny z faktury sprzedaży (`KontrahentKr`). Zakup nie niesie kraju, więc zostaje NIP.
 * D_4, D_5, D_7 dla dekretu bez dokumentu: zapłata z wyciągu dostaje numer referencyjny banku,
@@ -87,6 +89,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 
@@ -167,6 +170,8 @@ OSTRZEZENIE_AMORTYZACJA = (
 )
 
 _MAX_OPIS_DEKRETU = 512
+#: D_9 to TZnakowyJPK, tak jak `[firma] osoba_odpowiedzialna` w `core.config` (tam ten sam limit).
+_MAKS_OSOBA_D_9 = 256
 #: TNrIdentyfikacjiPodatkowej z `ElementarneTypyDanych_v10-0E.xsd`: 1-50 znaków.
 _MAKS_NR_KONTRAHENTA = 50
 _MAX_OPIS_ZAPISU = 512
@@ -222,7 +227,6 @@ class Podmiot:
     nazwa: str
     regon: str | None
     siedziba: Siedziba
-    osoba_odpowiedzialna: str
 
 
 @dataclass(frozen=True)
@@ -262,6 +266,8 @@ class DekretKr:
     d_6: date
     d_7: date
     d_8: date
+    #: D_9: osoba odpowiedzialna za zapis, z dekretu albo (dla dekretu bez niej) z configu.
+    d_9: str
     d_10: str
     d_11_grosze: int
     d_12_ksef: str | None
@@ -553,7 +559,9 @@ def _zois(
     return tuple(wiersze)
 
 
-def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr, ...]:
+def _dzienniki(
+    conn: sqlite3.Connection, okres: OkresObrotowy, osoba_domyslna: Callable[[], str]
+) -> tuple[DekretKr, ...]:
     """Dziennik okresu. Ten sam warunek na dekrety co zestawienie: status z
     `STATUSY_W_KSIEGACH`, rodzaj inny niż bilans otwarcia, data operacji w
     okresie. Dzięki temu Z_4 i Z_7 sumują się do S_6 i S_7."""
@@ -562,7 +570,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
         f"""
         SELECT d.id AS dekret_id, d.numer, {nr_w_dzienniku_sql('d')} AS nr_w_dzienniku,
                d.data_operacji, d.data_zaksiegowania,
-               d.opis AS dekret_opis, d.dokument_id, dd.typ_dowodu,
+               d.opis AS dekret_opis, d.osoba_odpowiedzialna, d.dokument_id, dd.typ_dowodu,
                dd.numer_dowodu, dd.data_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
@@ -609,7 +617,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
         glowny = grupa[0]
         numer = int(glowny["numer"])
         zaksiegowano = date.fromisoformat(str(glowny["data_zaksiegowania"]))
-        dzienniki.append(_dekret_kr(glowny, grupa, numer, zaksiegowano))
+        dzienniki.append(_dekret_kr(glowny, grupa, numer, zaksiegowano, osoba_domyslna))
     if not dzienniki:
         raise _odmow("W okresie nie ma zatwierdzonych zapisów do dziennika.", "dziennik_pusty")
     return tuple(dzienniki)
@@ -712,7 +720,28 @@ def _kontrahent_kr(glowny: sqlite3.Row, numer: int) -> KontrahentKr | None:
     return KontrahentKr(str(glowny["fs_kod_kraju"]), numer_kontrahenta)
 
 
-def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksiegowano: date) -> DekretKr:
+def _osoba_d_9(glowny: sqlite3.Row, numer: int, osoba_domyslna: Callable[[], str]) -> str:
+    """D_9: osoba odpowiedzialna za zapis z dekretu. Dekret bez niej (NULL albo same spacje, sprzed migracji 0182)
+    bierze wartość z configu; `osoba_domyslna` jest wołane tylko wtedy, więc brak configu odmawia tylko takiemu dekretowi.
+    Spacje obcina się przed limitem, tak samo dla obu źródeł."""
+    osoba = str(glowny["osoba_odpowiedzialna"] or "").strip()
+    if not osoba:
+        osoba = osoba_domyslna().strip()
+    if len(osoba) > _MAKS_OSOBA_D_9:
+        raise _odmow(
+            f"Osoba odpowiedzialna dekretu nr {numer} ma więcej niż {_MAKS_OSOBA_D_9} znaków (D_9).",
+            "osoba_za_dluga",
+        )
+    return osoba
+
+
+def _dekret_kr(
+    glowny: sqlite3.Row,
+    grupa: list[sqlite3.Row],
+    numer: int,
+    zaksiegowano: date,
+    osoba_domyslna: Callable[[], str],
+) -> DekretKr:
     opis_dekretu = str(glowny["dekret_opis"] or "").strip()
     if len(opis_dekretu) > _MAX_OPIS_DEKRETU:
         raise _odmow(f"Opis dekretu nr {numer} ma więcej niż {_MAX_OPIS_DEKRETU} znaków.", "opis_za_dlugi")
@@ -779,6 +808,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         d_6=date.fromisoformat(str(glowny["data_operacji"])),
         d_7=d_7,
         d_8=zaksiegowano,
+        d_9=_osoba_d_9(glowny, numer, osoba_domyslna),
         d_10=opis_z_numerem,
         d_11_grosze=wn,
         d_12_ksef=ksef,
@@ -826,13 +856,17 @@ def zbierz(
     okres: OkresObrotowy,
     podmiot: Podmiot,
     sciezka_xsd: Path,
+    osoba_domyslna: Callable[[], str],
     znacznik_est: bool = False,
 ) -> DaneKrPd:
-    """Dane pliku za okres albo odmowa z przyczyną. Bez zapisu do bazy."""
+    """Dane pliku za okres albo odmowa z przyczyną. Bez zapisu do bazy.
+
+    `osoba_domyslna` daje `[firma] osoba_odpowiedzialna` dla dekretów bez osoby; wołana tylko przy takim dekrecie.
+    """
     _sprawdz_okres(conn, okres)
     konta = _konta(conn)
     zois = _zois(conn, okres, konta, _enum_znacznikow(sciezka_xsd))
-    dzienniki = _dzienniki(conn, okres)
+    dzienniki = _dzienniki(conn, okres, osoba_domyslna)
 
     # Dziennik i ZOiS liczą to samo, więc sumy muszą się zgadzać. Różnica
     # oznacza błąd spójności w danych, a nie coś do naprawienia w pliku.
@@ -950,7 +984,7 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime, ko
         _el(dziennik, "D_6", d.d_6.isoformat())
         _el(dziennik, "D_7", d.d_7.isoformat())
         _el(dziennik, "D_8", d.d_8.isoformat())
-        _el(dziennik, "D_9", podmiot.osoba_odpowiedzialna)
+        _el(dziennik, "D_9", d.d_9)
         _el(dziennik, "D_10", d.d_10)
         _el(dziennik, "D_11", _grosze_na_tekst(d.d_11_grosze))
         if d.d_12_ksef:
