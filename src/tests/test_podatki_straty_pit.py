@@ -204,9 +204,19 @@ def test_rok_2025_bez_odliczenia_bez_zmian(conn):
     # (`stawki_2025` nie istnieje) i nie zgaduje ich.
     rok = 2025
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
-    _strata_2025(conn)
+    strata_id = _strata_2025(conn)
     assert straty.suma_odliczen_roku(conn, rok) == D("0")
     assert straty.odliczone_w_roku(conn, rok) == D("0")
+    # Dolna granica okna (art. 9 ust. 3 ustawy o PIT: rok_powstania < rok <= rok_powstania + lata): rok powstania
+    # 2025 nie przyjmuje odliczenia. Maksimum dla tego roku to 0 (dochod 80 000 zł nie ma tu znaczenia), a zestaw
+    # z jednym odliczeniem odmawia kodem strata_poza_okresem. Bez dolnej granicy (`rok_powstania <= rok`) test pada.
+    strata = straty.wczytaj_strate(conn, strata_id)
+    assert strata is not None
+    assert straty.maks_odliczenie(strata, [], rok, jednorazowe=False, dochod_roku=D("80000")) == D("0")
+    odliczenie = straty.Odliczenie(id=1, strata_id=strata_id, rok=rok, kwota=D("1"), jednorazowe=False)
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(strata, [odliczenie])
+    assert blad.value.kod == "podatki.strata_poza_okresem"
 
 def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu_tak(conn):
     # Odliczenie za rok 2026 większe niż dochód roku 2026 (80 000 zł): zaliczka miesięczna
