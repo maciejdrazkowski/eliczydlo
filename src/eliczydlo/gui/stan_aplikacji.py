@@ -43,12 +43,17 @@ SRODOWISKA = ("test", "prod")
 ROK_NAJSTARSZY_SELEKTORA = 2020
 
 
-def dolna_granica_roku(rok: int) -> int:
+def dolna_granica_roku(rok: int, rok_rozpoczecia: int | None = None) -> int:
     """Dolna granica selektora roku, który ma pokazać `rok`.
 
     Sztywne 2020 przycinało rok firmy zaczętej wcześniej (np. 2015) przy `setValue`,
-    więc pasek pokazywał inny rok niż ten, z którego program liczy."""
-    return min(ROK_NAJSTARSZY_SELEKTORA, rok)
+    więc pasek pokazywał inny rok niż ten, z którego program liczy. Firma zaczęta przed 2020 musi
+    mieć w selektorze swój rok rozpoczęcia, a nie tylko rok zapamiętany: inaczej po wyborze
+    roku z dawnego okresu lata przed 2020 znikają z zakresu. Bez `rok_rozpoczecia` granica jak dotychczas."""
+    granica = min(ROK_NAJSTARSZY_SELEKTORA, rok)
+    if rok_rozpoczecia is not None:
+        granica = min(granica, rok_rozpoczecia)
+    return granica
 
 
 class StanAplikacji:

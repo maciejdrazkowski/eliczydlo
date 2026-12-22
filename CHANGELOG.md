@@ -9,6 +9,23 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
+- Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
+- VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
+- Strona VAT RR: zmiana rolnika działa jak w oknie. Pusty rachunek zostawia zapisany NRB, a jego usunięcie wymaga zaznaczenia. Wcześniej pusty rachunek kasował numer po cichu.
+- Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
+- Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.
+- Bank: błąd odczytu pominiętych propozycji wraca do ekranu Banku, a lista pominiętych zeruje się przy zmianie okresu.
+- Selektor roku w pasku i w Ustawieniach zaczyna się od roku rozpoczęcia firmy. Firma od 2018 r. widzi lata 2018 i 2019.
+- Rezydencja odbiorcy wypłat: osoba nie ma domyślnej pozycji („(bez wyboru)”), a pusta lista mówi to samo co CLI.
+- Tabela PIT-11 w deklaracjach płacowych pozwala zaznaczyć osobę, dla której przycisk zapisu wystawia plik.
+- CIT: po zmianie firmy znikają pola art. 18f (rozrachunek, potwierdzenie, koszt, dzień zeznania). Odmowa kreatora nkupu samochodu zostaje pod przyciskiem.
+- Ryczałt od dochodów spółek (ekran estoński): lista pozycji pokazuje opis pozycji, tak jak `estonski zestawienie`, bo pozycje o tym samym dniu i kwocie różnią się tylko opisem. Ostrzeżenie dodanej pozycji znika po zmianie roku i po zapisie, który nie dopisuje pozycji. Wcześniej doklejało się do każdego zestawienia.
+- Korekta faktury: po korekcie z niepełnym zapisem „Wystaw korektę” wraca dopiero po wpisaniu numeru innej faktury, a nie po restarcie okna. Ponowna korekta tej samej faktury nadal jest zablokowana. Wynik nierozstrzygnięty w oknie zdalnym też zostawia przycisk wyłączony, jak w kreatorze faktury.
+- Faktury sprzedaży, środowisko offline: okno pokazuje przed wyborem środowisko zapisane przy fakturze albo „brak”. Wcześniej wybierało się w ciemno.
+- Faktura VAT RR w oknie i na stronie: po zapłacie komunikat podaje prawo do odliczenia, powód i zwrot wpisany do KPiR, jak CLI. Po korekcie podaje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie, że różnica czeka na rozliczenie. Wcześniej komunikaty mówiły tylko numer faktury.
+- Faktura zaliczkowa, korekta i `faktury koryguj`: gdy faktura jest już w KSeF, a zapis pliku UPO na dysk nie wyszedł, okno i wydruk pokazują ostrzeżenie o UPO, tak jak przy wystawieniu faktury. Wcześniej zaliczka i korekta przyjmowały to bez słowa.
+- Faktura zaliczkowa: po wysyłce do KSeF z niepełnym zapisem przycisk „Wystaw dokument” zostaje wyłączony, także gdy błąd dotyczy listy zaliczek. Wynik nierozstrzygnięty w oknie zdalnym też go wyłącza, jak w kreatorze faktury. Wcześniej błąd listy go włączał, więc drugie kliknięcie wysyłało drugą fakturę z nowym numerem.
 - Dokończenie księgowania faktury sprzedaży na stronie przyjmuje „Faktura bez GTU” przy pustym polu kodów GTU. Wcześniej strona odmawiała, więc taką fakturę dało się domknąć tylko w oknie albo w CLI.
 - Wznowiony szkic przerwanej faktury offline24 otwiera kreator z trybem offline24 zaznaczonym. Wcześniej wracał jako online, więc „Dalej” i potwierdzenie wysłałyby fakturę do KSeF.
 - Zapis wpłaty podatku i wskazanie okresu obrotowego zaliczki CIT po odmowie przyjmują poprawione dane tym samym formularzem. Wcześniej poprawiony formularz dostawał starą odmowę i wpłaty nie zapisywał.

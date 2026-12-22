@@ -105,12 +105,16 @@ class WierszRR:
 
 @dataclass(frozen=True)
 class WierszRolnika:
-    """Rolnik ryczałtowy do wyboru przy fakturze VAT RR. PESEL nie wychodzi z listy, tylko to, czy jest wpisany."""
+    """Rolnik ryczałtowy do wyboru przy fakturze VAT RR. PESEL nie wychodzi z listy, tylko to, czy jest wpisany.
+
+    `rachunek` to zapisany NRB (albo None, gdy go nie ma). Okno zmiany rolnika wpisuje go w pole, żeby pusty
+    zapis nie kasował rachunku po cichu."""
 
     id: int
     nazwa: str
     nip: str | None
     pesel_podany: bool
+    rachunek: str | None = None
 
 
 def etykieta_rolnika(rolnik: WierszRolnika) -> str:
@@ -206,6 +210,16 @@ def dodaj_rolnika(
             ),
         )
         return int(cursor.lastrowid or 0)
+
+
+def rachunek_do_zapisu(zapisany: str | None, wpisany: str, usun: bool) -> str | None:
+    """Rachunek rolnika, który idzie do `zmien_rolnika`. Okno i strona biorą go tą samą regułą.
+
+    Pusty wpis zostawia zapisany numer. Usunięcie wymaga osobnego wyboru (`usun`), więc pusty zapis nie kasuje
+    rachunku po cichu. Wynik `None` znaczy usunięcie."""
+    if usun:
+        return None
+    return wpisany.strip() or zapisany
 
 
 def zmien_rolnika(
@@ -1570,8 +1584,16 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
 def lista_rolnikow(conn: sqlite3.Connection) -> list[WierszRolnika]:
     """Rolnicy ryczałtowi wg nazwy: lista do wyboru w oknie i na stronie przy fakturze VAT RR."""
     return [
-        WierszRolnika(id=int(w[0]), nazwa=str(w[1]), nip=w[2] or None, pesel_podany=bool(w[3]))
-        for w in conn.execute("SELECT id, nazwa, nip, pesel FROM rolnik_ryczaltowy ORDER BY nazwa, id").fetchall()
+        WierszRolnika(
+            id=int(w[0]),
+            nazwa=str(w[1]),
+            nip=w[2] or None,
+            pesel_podany=bool(w[3]),
+            rachunek=w[4] or None,
+        )
+        for w in conn.execute(
+            "SELECT id, nazwa, nip, pesel, rachunek FROM rolnik_ryczaltowy ORDER BY nazwa, id"
+        ).fetchall()
     ]
 
 

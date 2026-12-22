@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -53,6 +54,9 @@ _ZDANIE_PUSTE = (
     "Wpis spółki do KRS zakłada okres wspólnika w kartotece właściciela. Wykreślenie zamyka okres, który trwa. "
     "Składka zdrowotna wspólnika jest odrębna od składki JDG."
 )
+_ZDANIE_BEZ_ODPOWIEDZI_CHOROBOWEJ = (
+    "Wybierz odpowiedź o dobrowolną chorobową: zgłoszona albo nie zgłoszona. Program nie wybiera jej za ciebie."
+)
 
 
 class PanelWspolnika(QGroupBox):
@@ -62,6 +66,8 @@ class PanelWspolnika(QGroupBox):
         super().__init__("Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00)", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
+        #: Okresy z ostatniej listy po id: poprawka i usunięcie biorą daty wybranego okresu stąd.
+        self._okresy: dict[int, Any] = {}
 
         self._pole_wpis = QLineEdit()
         self._pole_wpis.setObjectName("wspolnik_data_wpisu")
@@ -84,6 +90,9 @@ class PanelWspolnika(QGroupBox):
 
         self._wybor_chorobowej = QComboBox()
         self._wybor_chorobowej.setObjectName("wspolnik_chorobowa")
+        # Pierwsza pozycja pusta: odpowiedź zapisanego okresu nie jest wartością startową, bo zapis bez wyboru
+        # zmieniłby „tak” na „nie” i zdjął składkę chorobową z DRA.
+        self._wybor_chorobowej.addItem("wybierz", "")
         self._wybor_chorobowej.addItem("dobrowolna chorobowa nie zgłoszona", "nie")
         self._wybor_chorobowej.addItem("dobrowolna chorobowa zgłoszona (2,45%)", "tak")
         self._przycisk_chorobowej = QPushButton("Zapisz odpowiedź o chorobową")
@@ -193,6 +202,7 @@ class PanelWspolnika(QGroupBox):
         self._przycisk_odswiez.clicked.connect(self._odswiez_okresy)
         self._przycisk_popraw.clicked.connect(self._popraw_okres)
         self._przycisk_usun.clicked.connect(self._usun_okres)
+        self._wybor_okresu.currentIndexChanged.connect(self._wypelnij_pola_okresu)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_OKRES, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ, self._blad)
@@ -246,6 +256,9 @@ class PanelWspolnika(QGroupBox):
         )
 
     def _zapisz_chorobowa(self) -> None:
+        if not (self._wybor_chorobowej.currentData() or ""):
+            self._komunikat.setText(_ZDANIE_BEZ_ODPOWIEDZI_CHOROBOWEJ)
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_CHOROBOWA,
@@ -265,6 +278,14 @@ class PanelWspolnika(QGroupBox):
         self._kontekst.wyslij(
             self._watek, _POL_LISTA_PO_ZAPISIE, polecenia.lista_okresow_wspolnika, opis="Okresy wspólnika"
         )
+
+    def _wypelnij_pola_okresu(self, _indeks: int) -> None:
+        """Po wyborze okresu pola poprawki pokazują jego daty, żeby pusty koniec nie oznaczał cicho okresu trwającego."""
+        okres = self._okresy.get(self._wybor_okresu.currentData())
+        if okres is None:
+            return
+        self._pole_popraw_od.setText(okres.obowiazuje_od.isoformat())
+        self._pole_popraw_do.setText("" if okres.obowiazuje_do is None else okres.obowiazuje_do.isoformat())
 
     def _popraw_okres(self) -> None:
         numer = self._wybor_okresu.currentData()
@@ -286,6 +307,17 @@ class PanelWspolnika(QGroupBox):
         if numer is None:
             self._komunikat.setText("Brak okresu do usunięcia: odśwież listę okresów.")
             return
+        okres = self._okresy[int(numer)]
+        do = okres.obowiazuje_do.isoformat() if okres.obowiazuje_do is not None else "bez końca"
+        # Usunięcie zabiera tytuł składek i odpowiedź o chorobową tego okresu, a nie ma cofnięcia.
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie okresu wspólnika",
+            f"Usunąć okres wspólnika nr {numer} (od {okres.obowiazuje_od.isoformat()}, do {do})? "
+            "Razem z nim znika tytuł składek i odpowiedź o chorobową tego okresu. Nie ma cofnięcia.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_USUN,
@@ -296,9 +328,11 @@ class PanelWspolnika(QGroupBox):
 
     def _wypelnij_okresy(self, okresy: Any) -> int:
         self._wybor_okresu.clear()
+        self._okresy = {}
         lista = tuple(okresy)
         for okres in lista:
             do = okres.obowiazuje_do.isoformat() if okres.obowiazuje_do is not None else "bez końca"
+            self._okresy[okres.id] = okres
             self._wybor_okresu.addItem(
                 f"nr {okres.id}: od {okres.obowiazuje_od.isoformat()}, do {do}", okres.id
             )

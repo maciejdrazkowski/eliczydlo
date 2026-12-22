@@ -548,7 +548,7 @@ class EkranPodatki(QWidget):
         # --- PIT-36L roczny ---
 
         self._selektor_rok_pit36l = QSpinBox()
-        self._selektor_rok_pit36l.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_pit36l.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_pit36l.setValue(stan.rok_podatkowy)
         self._przycisk_pit36l = QPushButton("Policz PIT-36L roczny")
         self._przycisk_zapisz_pit36l = QPushButton("Zapisz wydruk (.md)")

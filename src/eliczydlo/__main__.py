@@ -5397,6 +5397,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_terminu:
         print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
+    if wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
     # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: zdanie z usługi idzie na końcu,
     # a pola, których zapis nie wytworzył, nie są drukowane jako wynik.
     zastrzezenie = zastrzezenie_po_wysylce(wynik)
@@ -17437,7 +17439,7 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     if not wiersze:
-        print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
+        print(uslugi_rezydencja.ZDANIE_BRAK_REZYDENCJI)
         return 0
     for linia in uslugi_rezydencja.linie_listy(wiersze):
         print(linia)
