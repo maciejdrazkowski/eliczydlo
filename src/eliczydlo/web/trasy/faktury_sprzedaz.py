@@ -1212,6 +1212,9 @@ def kreator_formularz(request: Request) -> Response:
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
         if szkic is not None and szkic.termin_platnosci:
             termin = szkic.termin_platnosci
+        # Tryb wystawienia to skutek, nie wybór do odtworzenia z pamięci: wysyłka offline24 idzie inną drogą,
+        # więc wznowiony szkic offline wraca jako offline, a nie domyślne „online” (wysyłki nie da się cofnąć).
+        tryb = "offline" if szkic is not None and szkic.tryb_wystawienia == "offline" else "online"
         kontekst = _ctx_kreatora(
             kon,
             rok=rok,
@@ -1220,6 +1223,7 @@ def kreator_formularz(request: Request) -> Response:
             pola=pola,
             wiersze=wiersze,
             kontrahenci=_kontrahenci_do_podpowiedzi(kon),
+            znaczniki={"tp": "nie", "gtu": (), "tryb": tryb},
             baner_wznowienia=baner,
             odepnij_od=odepnij_od,
         )
@@ -1825,15 +1829,16 @@ def _opis_dokonczenia(wynik: Any) -> str:
 
 
 def _oznaczenia_dokonczenia(
-    gtu: str | None, bez_gtu: str, tp: str | None
+    gtu: str, bez_gtu: str, tp: str | None
 ) -> tuple[frozenset[str] | None, bool | None]:
     """GTU i TP z formularza dokończenia. Formularz pokazuje te pola tylko przy fakturze bez zapisanych
-    oznaczeń, więc brak obu w żądaniu znaczy: usługa bierze zapisane. Gdy pola są, odpowiedź musi być
-    jawna: pusty napis w kodach to nie „bez GTU”, trzeba zaznaczyć przycisk."""
-    if gtu is None and tp is None:
+    oznaczeń. Brak TP w żądaniu znaczy, że bloku nie było: usługa bierze zapisane, a pusty `gtu` jest wtedy bez
+    znaczenia. Gdy TP jest, odpowiedź musi być jawna: pusty napis w kodach to nie „bez GTU”, trzeba zaznaczyć
+    przycisk."""
+    if tp is None:
+        if gtu.strip() or bez_gtu.strip():
+            raise HTTPException(status_code=400, detail="Formularz GTU i TP jest niekompletny: podaj TP.")
         return None, None
-    if gtu is None or tp is None:
-        raise HTTPException(status_code=400, detail="Formularz GTU i TP jest niekompletny: podaj oba pola.")
     if bez_gtu.strip():
         if gtu.strip():
             raise HTTPException(
@@ -1878,7 +1883,7 @@ def dokoncz_ksiegowanie(
     faktura_id: int,
     token_operacji: str = Form(""),
     termin: str = Form(""),
-    gtu: str | None = Form(None),
+    gtu: str = Form(""),
     bez_gtu: str = Form(""),
     tp: str | None = Form(None),
 ) -> Response:

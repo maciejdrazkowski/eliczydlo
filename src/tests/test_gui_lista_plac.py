@@ -138,9 +138,10 @@ def test_okno_pokazuje_pozycje_i_wydruk_jak_usluga(qtbot, watek_z_lista):
     assert ekran._tabela_list.rowCount() == 1
     assert ekran._tabela_list.item(0, 3).text() == "robocza"
     assert ekran._tabela_pozycji.rowCount() == 1
-    assert ekran._tabela_pozycji.item(0, 0).text() == "Anna Testowa"
-    assert ekran._tabela_pozycji.item(0, 3).text() == "6000,00"
-    assert ekran._tabela_pozycji.item(0, 6).text() == "4420,43"
+    # Kolumna 0 to „Nr” pozycji, więc osoba, brutto i netto przesunęły się o jeden indeks względem dawnego układu.
+    assert ekran._tabela_pozycji.item(0, 1).text() == "Anna Testowa"
+    assert ekran._tabela_pozycji.item(0, 4).text() == "6000,00"
+    assert ekran._tabela_pozycji.item(0, 7).text() == "4420,43"
 
     conn = db.polacz(sciezka_bazy)
     try:
@@ -150,6 +151,69 @@ def test_okno_pokazuje_pozycje_i_wydruk_jak_usluga(qtbot, watek_z_lista):
     finally:
         conn.close()
     assert ekran._wydruk.toPlainText() == wydruk
+
+
+def test_pozycja_ma_numer_i_usuniecie_wymaga_zaznaczenia(qtbot, watek_z_lista):
+    """Tabela pozycji pokazuje numer pozycji w pierwszej kolumnie, bo potwierdzenie usunięcia go podaje.
+    „Usuń pozycję…” jest aktywny dopiero przy zaznaczonym wierszu."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    pozycja_id = ekran._pozycje[0].id
+
+    assert ekran._tabela_pozycji.item(0, 0).text() == str(pozycja_id)
+    assert not ekran._przycisk_usun_pozycje.isEnabled()
+
+    ekran._tabela_pozycji.selectRow(0)
+
+    assert ekran._przycisk_usun_pozycje.isEnabled()
+
+
+def test_usun_pozycje_pyta_o_osobe_i_brutto(qtbot, monkeypatch, watek_z_lista):
+    """Potwierdzenie usunięcia nazywa osobę i brutto zaznaczonej pozycji, żeby właściciel nie usunął innej, niż ma
+    przed oczami. Odpowiedź „Nie” niczego nie wysyła."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    pozycja_id = ekran._pozycje[0].id
+    ekran._tabela_pozycji.selectRow(0)
+
+    pytania: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda _okno, _tytul, tekst, *_a, **_k: pytania.append(tekst) or QMessageBox.StandardButton.No,
+    )
+    wyslane: list = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran._usun_pozycje()
+
+    assert len(pytania) == 1
+    # Brutto 6000,00 zł z umowy testowej (Anna Testowa), tak jak w tabeli.
+    assert f"pozycję nr {pozycja_id} (Anna Testowa, brutto 6000,00 zł)" in pytania[0]
+    assert wyslane == []
+
+
+def test_zmiana_listy_oprozznia_pozycje_poprzedniej(qtbot, monkeypatch, watek_z_lista):
+    """Przeładowanie pozycji czyści poprzednią listę od razu, a nie dopiero po odczycie: zaznaczenie wskazuje wiersz
+    w `_pozycje`, więc stara pozycja nie może zostać do usunięcia, dopóki nowa lista się nie wczyta."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    assert len(ekran._pozycje) == 1
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: None)
+
+    ekran._czytaj_wybrana()
+
+    assert ekran._pozycje == ()
+    assert ekran._tabela_pozycji.rowCount() == 0
 
 
 def test_nowa_lista_zaznacza_nowo_utworzona_a_nie_poprzednia(qtbot, monkeypatch, watek_z_lista):

@@ -6384,6 +6384,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
+        elif pozycja.nieustalona is not None:
+            print("    " + pozycja.tekst_tytulu)
         elif not pozycja.zaplacona:
             print("    numer KSeF: brak, faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
         print("    " + pozycja.obowiazek_108g.zdanie)

@@ -1420,6 +1420,18 @@ class PlatnoscDoZaplaty:
     #: gdy wiadomo. Wtedy tytuł przelewu i komunikat MPP się nie podaje, bo można by zapłacić całość drugi raz.
     nieustalona: str | None = None
 
+    @property
+    def tekst_tytulu(self) -> str:
+        """Kolumna „Tytuł przelewu” w oknie, na stronie i w CLI: tytuł, a bez niego powód, dlaczego go nie ma.
+        Zapłata nieustalona nie jest brakiem numeru KSeF, więc dostaje własny powód."""
+        if self.tytul_przelewu is not None:
+            return self.tytul_przelewu
+        if self.zaplacona:
+            return "zapłacona"
+        if self.nieustalona is not None:
+            return "nie ustalono zapłaty: tytuł przelewu nie jest podany"
+        return "brak numeru KSeF: tytuł bez numeru KSeF"
+
 
 _KODY_ZAPLATY_BEZ_KWOTY = ("kontrahent.zaplata_bez_kwoty_w_walucie", "kontrahent.zaplata_gotowkowa_w_walucie")
 
