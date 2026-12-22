@@ -34,7 +34,6 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -212,8 +211,9 @@ def zapisz_raport_kasy(
     (to samo co skrzynka), bo zwolnienia z obowiązku kas na ten rok może nie być. Gdy JPK za miesiąc raportu jest
     już złożony, wynik niesie zdanie o korekcie ewidencji (art. 109 ust. 3e ustawy o VAT).
 
-    Raport z zamkniętego miesiąca to odmowa: zapis zmieniłby rozliczony rejestr VAT, a program nie
-    ma wpisu korekty dla RO (`rejestr_vat.raport_kasy_zamkniety`).
+    Raport z zamkniętego miesiąca to odmowa (`rejestr_vat.raport_kasy_zamkniety`), bo zapis zmieniłby rozliczony
+    rejestr VAT. Wyjątek: z tego dnia jest stornowany raport. Wtedy nowy raport zastępuje błędny, a bez niego JPK
+    miesiąca straciłby tę sprzedaż.
 
     Ta sama data, stawka i kwota co wcześniejszy raport to odmowa, chyba że `potwierdz_druga_kase`
     mówi, że to druga kasa z tą samą kwotą (wtedy wpis przechodzi jako kolejny RO).
@@ -234,7 +234,7 @@ def zapisz_raport_kasy(
     with operacja(conn, kontekst):
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
-            if czy_miesiac_zamkniety(cfg, conn, raport.okres):
+            if czy_miesiac_zamkniety(cfg, conn, raport.okres) and not raport_kasy.ma_stornowany_raport(conn, dzien):
                 jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
                     f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
@@ -278,17 +278,23 @@ _KOREKTA_JPK = (
 
 
 def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
-    """Co zrobić ze sprzedażą z raportu kasy za zamknięty miesiąc. Program nie wpisuje jej do zamkniętego rejestru,
-    więc plik JPK z programu jej nie obejmie; korektę ewidencji wysyła się poza programem."""
+    """Co zrobić z raportem kasy za zamknięty miesiąc. Do zamkniętego rejestru wchodzi tylko raport zastępujący
+    stornowany; innej sprzedaży program nie wpisuje, więc plik JPK z programu jej nie obejmie i korektę ewidencji
+    wysyła się poza programem."""
     if jpk_zlozony:
-        return (
+        poza_programem = (
             f"JPK za {okres} jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
             "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
             "nie przyjmuje raportu: dopisz ją w korekcie poza programem."
         )
+    else:
+        poza_programem = (
+            f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
+            "nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
+        )
     return (
-        f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
-        "nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
+        f"{poza_programem} Jeśli ten raport zastępuje błędny raport z tego samego dnia, najpierw stornuj błędny "
+        "(`rejestr-vat raport-kasy-storno`): po stornie program przyjmie raport z tego dnia także w zamkniętym miesiącu."
     )
 
 
@@ -354,7 +360,7 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                 raise NieprawidloweDaneError(
                     f"Raport {numer} należy do miesiąca {okres}, a ten jest zamknięty. Jego usunięcie "
                     "zmieniłoby rozliczony rejestr VAT, więc nic nie usunięto. Wpisz storno raportu "
-                    "(`rejestr-vat raport-kasy-storno`) z dnia w otwartym miesiącu.",
+                    "(`rejestr-vat raport-kasy-storno`), które wpisze się w miesiącu raportu.",
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
@@ -369,13 +375,14 @@ def storno_raportu_kasy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str
 ) -> str:
     """Storno raportu kasy (RO) po numerze `RO/RRRR/NNNN`: nowy wiersz z kwotami ze znakiem minus w miesiącu
-    `data_storna` (`raport_kasy.storno`). Działa też dla raportu z zamkniętego miesiąca, którego
-    usunąć nie wolno. Data storna musi być RRRR-MM-DD, nie wcześniejsza niż dzień raportu i nie może
-    wypaść w zamkniętym miesiącu. Zwraca komunikat z numerem storna; gdy JPK za miesiąc raportu jest
-    złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
+    raportu (`raport_kasy.storno`), także gdy ten miesiąc jest zamknięty. To korekta ewidencji za okres
+    błędu (art. 109 ust. 3e ustawy o VAT), więc zamknięcie miesiąca jej nie blokuje. Data storna musi być
+    RRRR-MM-DD i nie wcześniejsza niż dzień raportu; trafia do dziennika. Zwraca komunikat z numerem storna; gdy
+    miesiąc raportu jest zamknięty, komunikat mówi, że poprawny raport za ten dzień można wpisać, a gdy JPK za ten
+    miesiąc jest złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
 
     Odmowy: `rejestr_vat.raport_kasy` (brak raportu, storno storna, drugie storno), `NieprawidloweDaneError`
-    (brak numeru, data, zamknięty miesiąc storna)."""
+    (brak numeru, data)."""
     numer = dowod.strip()
     if not numer:
         raise NieprawidloweDaneError(
@@ -387,27 +394,23 @@ def storno_raportu_kasy(
         raise NieprawidloweDaneError(
             f"Data storna {data_storna!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.raport_kasy"
         ) from None
-    okres_storna = okres_miesieczny(dzien)
     with operacja(conn, kontekst):
         with transakcja(conn):
             okres_raportu = raport_kasy.okres_raportu(conn, numer)
-            if czy_miesiac_zamkniety(cfg, conn, okres_storna):
-                raise NieprawidloweDaneError(
-                    f"Miesiąc {okres_storna} jest zamknięty, więc storno nie może się w nim wpisać. "
-                    "Wpisz storno z dnia w otwartym miesiącu. Nic nie stornowano.",
-                    kod="rejestr_vat.raport_kasy_zamkniety",
-                )
             _, numer_storna = raport_kasy.storno(conn, numer, dzien)
+            zamkniety = czy_miesiac_zamkniety(cfg, conn, okres_raportu)
             jpk_zlozony = jpk_zlozony_za_okres(conn, okres_raportu)
     komunikat = (
-        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_storna}. "
+        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_raportu}. "
         f"Raport {numer} zostaje w rejestrze, a storno go równoważy."
     )
-    if jpk_zlozony:
+    if zamkniety:
         komunikat += (
-            f" Za okres {okres_raportu} JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
-            " (art. 109 ust. 3e ustawy o VAT)."
+            f" Miesiąc {okres_raportu} jest zamknięty, ale po tym stornie program przyjmie poprawny raport z tego samego "
+            "dnia (`rejestr-vat raport-kasy`, w oknie i na stronie „Raport kasy (RO)”)."
         )
+    if jpk_zlozony:
+        komunikat += f" {_KOREKTA_JPK}"
     return komunikat
 
 

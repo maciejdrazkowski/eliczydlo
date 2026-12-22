@@ -402,8 +402,8 @@ zwolniony nie składa JPK_V7M, a raport kasy `zw` nie przyjmuje.
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto
-sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno wlicza się do
-miesiąca raportu, którego dotyczy, a wiersz storna w JPK zostaje w miesiącu storna.
+sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno stoi w miesiącu
+raportu, którego dotyczy, i tam się wlicza.
 `pozycje_limitu` podaje pozycje o progu: ostrzeżenie przy zapisie raportu i skrzynka pokazują
 tę samą treść. Podatnik, który zaczął działalność w roku, ma próg w proporcji do dni od
 `[dzialalnosc] data_rozpoczecia` do 31 grudnia; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
@@ -412,8 +412,15 @@ Suma liczy tylko to, co wpisano w programie.
 
 Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
 Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
-migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w miesiącu daty storna. Oryginał zostaje,
-a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w okresie stornowanego raportu, także zamkniętym.
+To korekta ewidencji za okres błędu (art. 109 ust. 3e ustawy o VAT), więc wiersz nosi datę i okres raportu,
+a data storna idzie tylko do dziennika. Gdy JPK za ten okres jest złożony, komunikat wskazuje korektę w ciągu 14 dni.
+Oryginał zostaje, a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+
+Zamknięty miesiąc nie przyjmuje nowego raportu, z jednym wyjątkiem: gdy z tego samego dnia jest stornowany raport,
+`raport-kasy` przyjmuje poprawny, bo inaczej JPK miesiąca straciłby tę sprzedaż. Gdy JPK za ten okres jest złożony,
+wynik wskazuje korektę. Każdy inny raport w zamkniętym miesiącu to odmowa, która podaje tę drogę.
+
 Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
 
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
@@ -425,9 +432,11 @@ Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalno
 
 Koszt w KPiR to netto w złotych, a VAT nieodliczony (przy `brak` cały podatek) idzie do kosztu razem z netto.
 
-Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
+Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Zapłata przed dniem dostawy przyjmuje się tylko z potwierdzeniem, że zapłacono całą fakturę (`--zaplata-calosc`, pole w oknie i na stronie): wtedy obowiązek przypada w dniu zapłaty dla całej kwoty. Zapłaty części przed dostawą program nie liczy (nie zna kwoty zaliczki), więc odmawia. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
+
+Zapisanej dostawy program nie anuluje ani nie koryguje: nie ma ani usunięcia, ani faktury korygującej na minus (netto musi być dodatnie). Korektę wiersza K_31/K_32, wiersza K_42/K_43 i kosztu w KPiR wykonuje się ręcznie, a korekta JPK_V7M za okres dostawy składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).
 
 Dostawa z art. 17 wchodzi do limitu zwolnienia z art. 99 ust. 7a jako zdarzenie z art. 99 ust. 7b pkt 3 (`podatki.profil`).
 

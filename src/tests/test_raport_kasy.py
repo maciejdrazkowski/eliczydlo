@@ -399,17 +399,17 @@ def test_przekroczenie_w_listopadzie_daje_jedna_pozycje_z_terminem_z_paragrafu_5
     assert "01.02.2027" in pozycje_2027[0].zdanie
 
 
-def test_storno_w_pozniejszym_miesiacu_cofa_przekroczenie_w_miesiacu_pierwotnym(conn):
-    # Marzec 2026: 25 000 zł brutto omyłkowo (23 148,15 zł netto przy 8 %), storno w kwietniu. Kwiecień: 2 500 zł brutto
+def test_storno_z_pozniejsza_data_cofa_przekroczenie_w_miesiacu_pierwotnym(conn):
+    # Marzec 2026: 25 000 zł brutto omyłkowo (23 148,15 zł netto przy 8 %), storno z datą kwietniową. Kwiecień: 2 500 zł brutto
     # (2 314,81 zł netto). Sprzedaż roku po storno to 2 314,81 zł, pod progiem.
     _zapisz(conn, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
     raport_kasy.storno(conn, "RO/2026/0001", date(2026, 4, 10))
     _zapisz(conn, data_raportu="2026-04-20", brutto="2500,00", stawka="8")
 
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026) == ()
-    # JPK nie zmienia się: storno zostaje w kwietniu, raport marcowy w marcu.
+    # Storno koryguje okres błędu (art. 109 ust. 3e ustawy o VAT), więc stoi w marcu obok raportu.
     okresy = dict(conn.execute("SELECT dowod_sprzedazy, okres FROM rejestr_vat_raport_kasy").fetchall())
-    assert okresy == {"RO/2026/0001": "2026-03", "RO/2026/0002": "2026-04", "RO/2026/0003": "2026-04"}
+    assert okresy == {"RO/2026/0001": "2026-03", "RO/2026/0002": "2026-03", "RO/2026/0003": "2026-04"}
 
 
 def test_bez_daty_rozpoczecia_pozycja_zamiast_bledu_zrodla(conn):

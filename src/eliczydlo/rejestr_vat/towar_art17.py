@@ -103,8 +103,8 @@ def _data(nazwa: str, tekst: str | None) -> date:
 
 def _data_zaplaty(tekst: str | None) -> date | None:
     """Data zapłaty jest opcjonalna. Bez niej obowiązek powstaje w dniu dostawy (art. 19a ust. 1). Zapłata przed
-    dostawą przesuwa obowiązek tylko na otrzymaną kwotę (art. 19a ust. 8), a program kwoty zaliczki nie zna, więc
-    `przygotuj` takiej zapłaty odmawia. Program nie zgaduje daty, której jeszcze nie ma."""
+    dostawą przesuwa obowiązek na dzień zapłaty tylko dla kwoty otrzymanej (art. 19a ust. 8), więc `przygotuj`
+    przyjmuje ją tylko jako zapłatę całości, potwierdzoną osobno. Program nie zgaduje daty, której jeszcze nie ma."""
     if not (tekst or "").strip():
         return None
     return _data("Data zapłaty", tekst)
@@ -153,6 +153,7 @@ def przygotuj(
     data_wystawienia: str,
     data_dostawy: str,
     data_zaplaty: str,
+    zaplata_calosc: bool | None,
     waluta: str,
     kwota_netto: Decimal,
     kwota_vat_obcego: Decimal,
@@ -171,7 +172,9 @@ def przygotuj(
     Odmowa, gdy: brak numeru albo nazwy dostawcy, dostawca z Polski, brak daty dostawy, kwota
     netto nie jest dodatnia, na fakturze jest polski VAT (dostawca bez siedziby w Polsce go nie
     wykazuje), brak oświadczenia dostawcy, stawka spoza 23/8/5, brak prawa do odliczenia,
-    a w walucie obcej brak kursu NBP albo kursu VAT z tabelą."""
+    a w walucie obcej brak kursu NBP albo kursu VAT z tabelą. Zapłata przed dniem dostawy wymaga
+    `zaplata_calosc=True`: obowiązek przy zapłacie dotyczy otrzymanej kwoty, więc program przyjmuje tylko
+    zapłatę całości (art. 19a ust. 8). Potwierdzenie bez zapłaty przed dostawą to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
     if not numer:
@@ -188,11 +191,19 @@ def przygotuj(
     d_dostawy = _data("Data dostawy", data_dostawy)
     d_zapl = _data_zaplaty(data_zaplaty)
     if d_zapl is not None and d_zapl < d_dostawy:
+        if zaplata_calosc is not True:
+            raise NieprawidloweDaneError(
+                f"Zapłata {d_zapl.isoformat()} jest przed dostawą {d_dostawy.isoformat()}. Przy zapłacie przed "
+                "dostawą obowiązek dotyczy otrzymanej kwoty (art. 19a ust. 8 ustawy o VAT), a program nie zna kwoty "
+                "zaliczki. Taka zapłata przyjmuje się tylko po potwierdzeniu, że zapłacono całą fakturę "
+                "(`--zaplata-calosc`, pole w oknie i na stronie). Przy zapłacie części wpisz zapłatę od dnia "
+                "dostawy albo pustą, gdy zapłaty jeszcze nie ma. Odmowa, bez zapisu.",
+                kod=_KOD,
+            )
+    elif zaplata_calosc:
         raise NieprawidloweDaneError(
-            f"Zapłata {d_zapl.isoformat()} jest przed dostawą {d_dostawy.isoformat()}. Przy zapłacie przed dostawą "
-            "obowiązek dotyczy tylko otrzymanej kwoty (art. 19a ust. 8 ustawy o VAT), a program nie zna kwoty "
-            "zaliczki i nie liczy VAT od części. Odmowa, bez zapisu: zapłata może być wpisana dopiero od dnia "
-            "dostawy albo pusta, gdy zapłaty jeszcze nie ma.",
+            "Potwierdzenie zapłaty całości przed dostawą ma sens tylko przy dacie zapłaty przed dniem dostawy. "
+            "Zostaw pole puste albo popraw datę zapłaty.",
             kod=_KOD,
         )
     d_obow = dzien_obowiazku(data_dostawy, data_zaplaty)
@@ -203,7 +214,11 @@ def przygotuj(
             f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN).", kod=_KOD
         )
     if kwota_netto <= 0:
-        raise NieprawidloweDaneError("Kwota netto musi być większa od zera.", kod=_KOD)
+        raise NieprawidloweDaneError(
+            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje ani nie anuluje: "
+            "korektę rejestru VAT i kosztu KPiR po dostawie art. 17 wykonuje się ręcznie.",
+            kod=_KOD,
+        )
     if kwota_vat_obcego != 0:
         raise NieprawidloweDaneError(
             "Faktura z polskim VAT nie jest dostawą z art. 17 ust. 1 pkt 5: dostawca bez siedziby "
