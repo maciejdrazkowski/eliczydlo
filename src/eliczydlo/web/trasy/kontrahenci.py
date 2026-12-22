@@ -33,7 +33,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.faktury_sprzedaz import fraza_wysylki
-from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.formaty import kwota, oznaczenie_waluty, tekst
 from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
@@ -108,7 +108,7 @@ def kontrahenci(request: Request) -> Response:
                 "faktura": p.faktura.numer_faktury,
                 "dostawca": p.faktura.sprzedawca_nazwa,
                 "nip": p.faktura.sprzedawca_nip,
-                "brutto": kwota(p.faktura.brutto),
+                "brutto": kwota(p.faktura.brutto, oznaczenie_waluty(p.faktura.waluta)),
                 "wystawiona": p.faktura.data_wystawienia,
                 "tytul": p.tytul_przelewu
                 or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
@@ -202,19 +202,43 @@ def _blad_zlecenia(request: Request, blad: KolejkaError) -> Response:
 
 
 @router.post("/kontrahenci/sprawdz-nip")
-def sprawdz_nip(request: Request, token_operacji: str = Form(""), nip: str = Form("")) -> Response:
+def sprawdz_nip(
+    request: Request,
+    token_operacji: str = Form(""),
+    nip: str = Form(""),
+    data_sprzedazy: str = Form(""),
+) -> Response:
+    """Sprawdza NIP na dzień sprzedaży z kreatora faktury (art. 21 ust. 1 ustawy o VAT) albo, bez daty, na dziś
+    jak lista kontrahentów. Wykaz nie podaje stanu na dzień przyszły, więc dla takiej daty nic nie zleca."""
     token = sprawdz_token(token_operacji)
     nip = nip.strip()
     if not nip:
         return fragment_zadania(request, None, blad="Podaj NIP przed sprawdzeniem.", status=400)
     with otworz(request, EKRAN) as kon:
+        dzis = kon.teraz.date()
+        na_dzien = dzis
+        if data_sprzedazy.strip():
+            try:
+                na_dzien = date.fromisoformat(data_sprzedazy.strip())
+            except ValueError:
+                return fragment_zadania(request, None, blad="Data sprzedaży ma format RRRR-MM-DD.", status=400)
+            if na_dzien > dzis:
+                return fragment_zadania(
+                    request,
+                    None,
+                    blad=(
+                        f"Data sprzedaży {na_dzien.isoformat()} jest w przyszłości: wykaz nie podaje stanu na ten dzień, "
+                        "więc NIP sprawdź w dniu dostawy."
+                    ),
+                    status=400,
+                )
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "kontrahent_sprawdz",
-                {"nip": nip, "na_dzien": kon.teraz.date().isoformat()},
-                kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} na białej liście"),
+                {"nip": nip, "na_dzien": na_dzien.isoformat()},
+                kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} na białej liście na {na_dzien.isoformat()}"),
             )
         except KolejkaError as blad:
             return _blad_zlecenia(request, blad)
@@ -387,7 +411,7 @@ def zapisz_zaplate_bez_rachunku(
         wynik, stan = operacje.jednorazowo(
             kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
+    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odnow_token="tok-zaplata-bez-rachunku")
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

@@ -8,6 +8,7 @@ Dowody: kod wyjścia i wiersze czytane SELECT-em, nie sam komunikat.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -225,3 +226,78 @@ def test_srodek_do_15000_bez_miesiaca_oddania_to_odmowa(jdg, capsys):
         assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def _faktura_zakupu_w_bazie(plik: Path, *, data: str = "2027-01-04") -> int:
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data=data, przyjecie_ksef=data)
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
+
+
+def _zakup_bez_zrodla_w_bazie(plik: Path) -> int:
+    # Zakup 2027 za 1 000 zł netto i 230 zł VAT przy proporcji 50 %. Źródło puste jak wiersz sprzed migracji 0407.
+    faktura = _faktura_zakupu_w_bazie(plik)
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        rv.zasilanie_zakup(
+            conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+        )
+        conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
+
+
+def _podstawa_w_bazie(plik: Path, faktura: int) -> str | None:
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return conn.execute(
+            "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_zrodlo_lista_pokazuje_zakup_bez_zrodla(jdg, capsys):
+    faktura = _zakup_bez_zrodla_w_bazie(jdg)
+
+    assert _korekty(jdg, "zrodlo", "lista") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert f"#{faktura}" in wyjscie
+    assert "VAT 230" in wyjscie
+
+
+def test_zrodlo_uzupelnij_zapisuje_zrodlo_a_drugi_raz_to_odmowa(jdg, capsys):
+    faktura = _zakup_bez_zrodla_w_bazie(jdg)
+
+    assert _korekty(jdg, "zrodlo", "uzupelnij", "--faktura-zakup", str(faktura), "--podstawa", "art90") == 0
+    assert _podstawa_w_bazie(jdg, faktura) == "art90"
+
+    assert _korekty(
+        jdg, "zrodlo", "uzupelnij", "--faktura-zakup", str(faktura), "--podstawa", "szacunek_ust8"
+    ) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _podstawa_w_bazie(jdg, faktura) == "art90"
+
+
+def test_pojazd_z_szacunkiem_wypisuje_zrodlo_proporcji(jdg, capsys):
+    # Zakup 2027 pojazdu 50 %. Obrotu 2026 nie ma, więc proporcja z art. 90 się nie liczy: szacunek 0,8, odliczenie 0,4.
+    faktura = _faktura_zakupu_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "pojazd", "--faktura-zakup", str(faktura), "--numer", "WA00001", "--udzial", "50",
+        "--rodzaj", "nabycie", "--szacunek", "0,8",
+    ) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "proporcja 40 %" in wyjscie
+    assert "szacunek z art. 90 ust. 8" in wyjscie

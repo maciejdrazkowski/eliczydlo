@@ -18,6 +18,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
+from tests.test_bank_dopasowanie import _dodaj_pozycje
 
 
 @pytest.fixture
@@ -93,6 +94,24 @@ def test_dokument_leżący_bez_ksiegowania_blokuje_obie_kategorie(repo, capsys):
     assert "Blokują wysyłkę deklaracji (1)" in wydruk
     assert "niezaksięgowany" in wydruk
     assert "Można zamknąć miesiąc: NIE" in wydruk
+
+
+def test_nieblokujaca_pozycja_wyciagu_jest_wypisana_a_miesiac_sie_nie_blokuje(repo, capsys):
+    """C160#1: pozycja wyciągu bez faktury z sierpnia 2026 nie blokuje miesiąca, ale konsola ma ją wypisać, tak jak
+    okno i strona. Bez tego wypisania problem nieblokujący był widoczny tylko w oknie."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        _dodaj_pozycje(conn, data_waluty="2026-08-15", opis="Przelew testowy")
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    assert _uruchom(repo, "rozliczenie", "status", "--okres", "2026-08") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "Nieblokujące, do wiadomości (1)" in wyjscie
+    assert "Przelew testowy" in wyjscie
 
 
 def test_status_nie_zostawia_wpisu_w_dzienniku(repo):

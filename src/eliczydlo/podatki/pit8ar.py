@@ -94,13 +94,17 @@ def _sprawdz_wiersz(przychod: Decimal, stawka: Decimal) -> None:
 
 
 def wiersz_pit8ar(przychod: Decimal, stawka: Decimal) -> WierszPit8ar:
-    """Wiersz PIT-8AR w pełnych złotych: podatek = przychód × stawka, zaokrąglony (art. 63 § 1 OP).
+    """Wiersz PIT-8AR w pełnych złotych: podstawa zaokrąglona do złotych, potem podatek = podstawa × stawka,
+    zaokrąglony do złotych (art. 63 § 1 OP). Dotyczy wierszy 1, 6 i 17; odsetki (14–16) idą przez
+    `wiersz_pit8ar_grosze`.
 
-    Przychód i stawka nieujemne; stawka większa niż 1 to błąd wpisu. Przykład:
-    przychód 126,32 zł, stawka 19 %: 126,32 × 0,19 = 24,0008, czyli 24 zł.
+    Przychód i stawka nieujemne; stawka większa niż 1 to błąd wpisu. Przykłady:
+    przychód 126,32 zł, stawka 19 %: podstawa 126 zł, 126 × 0,19 = 23,94, czyli 24 zł;
+    dywidenda 1 002,50 zł, stawka 19 %: podstawa 1 003 zł, 1 003 × 0,19 = 190,57, czyli 191 zł.
     """
     _sprawdz_wiersz(przychod, stawka)
-    podatek = (przychod * stawka).quantize(ZLOTO, rounding=ROUND_HALF_UP)
+    podstawa = przychod.quantize(ZLOTO, rounding=ROUND_HALF_UP)
+    podatek = (podstawa * stawka).quantize(ZLOTO, rounding=ROUND_HALF_UP)
     return WierszPit8ar(przychod=przychod, stawka=stawka, podatek=podatek)
 
 

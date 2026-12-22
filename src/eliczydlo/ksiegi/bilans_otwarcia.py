@@ -58,14 +58,13 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi import dziennik, model
+from eliczydlo.ksiegi import dziennik, model, plan_kont
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona
+from eliczydlo.ksiegi.model import Strona
 
 #: Kapitał zakładowy — konto, na którym stoi kwota z aktu
 #: założycielskiego (`plan_kont_wzorcowy.csv`). Stała jest tu po to,
@@ -174,6 +173,19 @@ def wprowadz_bilans_otwarcia(
                 "stornie bilans otwarcia wolno wprowadzić od nowa.", kod="ksiegi.bilans_otwarcia_juz_istnieje"
             )
 
+        for p in pozycje:
+            konto = plan_kont.wymagaj_konto_czynne(conn, p.konto_numer, okres.data_od)
+            if konto.rodzaj == "wynikowe":
+                raise KsiegiError(
+                    f"Konto „{konto.numer}” ({konto.nazwa}) jest wynikowe. Bilans "
+                    "otwarcia wpisuje stan na początek okresu, a konta wynikowe "
+                    "zaczynają każdy rok od zera: ich saldo z roku poprzedniego "
+                    "jest już przeniesione na konto 860 przez zamknięcie. Wpisane "
+                    "tutaj wróciłoby do RZiS i dochodu CIT nowego roku jako "
+                    "przychód albo koszt, którego w tym roku nie było.",
+                    kod="ksiegi.bilans_otwarcia_konto_wynikowe",
+                )
+
         return dziennik.zaksieguj(
             conn,
             data_operacji=okres.data_od,
@@ -190,63 +202,3 @@ def wprowadz_bilans_otwarcia(
             ],
             rodzaj="bilans_otwarcia",
         )
-
-
-@dataclass(frozen=True)
-class SaldoKapitalu:
-    """Saldo jednego konta kapitału, ze znakiem księgowym.
-
-    `saldo` jest dodatnie po stronie Ma — odwrotnie niż
-    `ksiega_glowna.saldo_konta`, które liczy Wn na plus. Kapitał jest
-    źródłem finansowania i stoi po stronie Ma; pokazywanie go jako
-    liczby ujemnej byłoby wiernym oddaniem konwencji technicznej i
-    kłamstwem wobec tego, co właściciel widzi w bilansie."""
-
-    konto_numer: str
-    konto_nazwa: str
-    saldo: Decimal
-
-
-def kapitaly(conn: sqlite3.Connection, *, na_dzien: date) -> tuple[SaldoKapitalu, ...]:
-    """Salda kont zespołu 8 (kapitały i wynik) na dzień.
-
-    Odczyt, nie ewidencja: kapitał zakładowy nie ma w tym programie
-    własnej tabeli i mieć nie będzie. Jego kwota JEST saldem konta 800 i
-    druga kopia tej liczby — w kartotece spółki, obok `[spolka]
-    kapital_zakladowy` z `config.toml` — rozjechałaby się przy pierwszym
-    podwyższeniu kapitału, którego ktoś nie przepisze w oba miejsca.
-
-    `config.toml` trzyma kapitał z aktu założycielskiego jako DANĄ
-    REJESTROWĄ (idzie do JPK i do dokumentów), a księga trzyma go jako
-    saldo. To nie są dwie kopie tej samej liczby: pierwsza mówi, co
-    zgłoszono do KRS, druga — co zaksięgowano.
-    """
-    conn.row_factory = sqlite3.Row
-    statusy = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
-    wiersze = conn.execute(
-        f"""
-        SELECT
-            k.numer AS numer,
-            k.nazwa AS nazwa,
-            COALESCE(SUM(CASE z.strona WHEN 'Ma' THEN z.kwota_grosze
-                                       ELSE -z.kwota_grosze END), 0) AS saldo_g
-          FROM konto AS k
-          JOIN zapis AS z ON z.konto_numer = k.numer
-          JOIN dekret AS d ON d.id = z.dekret_id
-         WHERE k.numer LIKE '8%'
-           AND d.status IN ({statusy})
-           AND d.data_operacji <= ?
-         GROUP BY k.numer, k.nazwa
-        HAVING saldo_g <> 0
-         ORDER BY k.numer
-        """,
-        (*STATUSY_W_KSIEGACH, na_dzien.isoformat()),
-    ).fetchall()
-    return tuple(
-        SaldoKapitalu(
-            konto_numer=str(w["numer"]),
-            konto_nazwa=str(w["nazwa"]),
-            saldo=model.z_groszy(int(w["saldo_g"])),
-        )
-        for w in wiersze
-    )

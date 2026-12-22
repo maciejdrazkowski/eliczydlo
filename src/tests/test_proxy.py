@@ -318,7 +318,7 @@ def test_nieznany_wzorzec_to_blad(wpis):
 
 def test_lista_domen_z_deploy_to_hosty_z_kodu():
     """`deploy/proxy-domeny.txt` (instalowany jako lista proxy) = hosty, z którymi łączy się
-    kod + Drive z A0. Domena dopisana albo zgubiona w jednym miejscu czerwieni test."""
+    kod + Drive z A0 + host poczty z wzorca `[mail]`. Domena dopisana albo zgubiona w jednym miejscu czerwieni test."""
     domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
     assert domeny.wzorce == frozenset({"mf-magazyn-jpk", "mf-magazyn-jpk-tst"})
     assert domeny.dokladne == {
@@ -336,6 +336,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
         "oauth2.googleapis.com": frozenset({443}),
         "www.googleapis.com": frozenset({443}),
         "test-bramka.edeklaracje.gov.pl": frozenset({443}),
+        "smtp.kowalski.example": frozenset({587}),
     }
 
 

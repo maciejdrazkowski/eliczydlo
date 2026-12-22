@@ -317,6 +317,67 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         watek.wait()
 
 
+def test_dialog_pozycji_zlecenia_bez_kwoty_pokazuje_odmowe_z_polem_do_uzupelnienia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    # Zlecenie bez kwoty należności i bez odpowiedzi „nieokreślona”: okno pokazuje odmowę pozycji z poleceniem,
+    # które kwotę uzupełnia, a wiersz nie powstaje.
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    conn = db.polacz(sciezka_bazy)
+    zlecenie_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zlecenie bez kwoty"),
+        imie="Ewa",
+        nazwisko="Zlecona",
+        pesel="85020212343",
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=None,
+    )
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+
+        odmowy: list[BaseException] = []
+        monkeypatch.setattr(
+            modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+        )
+        _wypelnij_dialog(
+            monkeypatch, _DodajPozycjeDialog, zlecenie_id, _brutto="3000,00", _godziny="90"
+        )
+
+        ekran._dodaj_pozycje()
+        qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+        assert odmowy[0].kod == "place.naleznosc"
+        assert "--naleznosc KWOTA" in str(odmowy[0])
+        conn = db.polacz(sciezka_bazy)
+        try:
+            assert conn.execute("SELECT count(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+        finally:
+            conn.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_dialog_pozycji_przekazuje_godziny(qtbot):
     # Okno nie liczy niczego: godziny trafiają do usługi takie, jak je wpisano. Podstawy z etatu
     # w oknie nie ma: usługa bierze ją z kartoteki podstaw osoby.
@@ -706,17 +767,27 @@ def test_nieobecnosc_z_okna_wola_usluge_z_polami_dialogu(qtbot, tmp_path, pomost
             _dni_u_innych="30",
         )
         wywolania: list[dict[str, object]] = []
+        komunikaty: list[tuple] = []
 
         def dodaj(cfg_, conn_, *, kontekst, **dane):
             wywolania.append(dane)
+            return uslugi_place.WynikNieobecnosci(
+                id=1,
+                dni_platnika=30,
+                dni_zasilku=0,
+                okres_do_platnika=date(2026, 11, 11),
+                kwota=Decimal("0.00"),
+            )
 
         monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_listy_plac", dodaj)
+        monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: komunikaty.append(argumenty))
         ekran._dodaj_nieobecnosc()
-        qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
+        qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
         assert wywolania[0]["lista_id"] == lista_id
         assert wywolania[0]["umowa_id"] == umowa_id
         assert wywolania[0]["okres_od_tekst"] == "2026-11-02"
         assert wywolania[0]["dni_u_innych_platnikow_tekst"] == "30"
+        assert "Dopisano na listę: 30 dni płaci płatnik" in komunikaty[0][2]
     finally:
         watek.zatrzymaj()
         watek.wait()

@@ -126,6 +126,13 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
 _BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
 #: Wartość pierwszej pozycji „— wybierz —” w kolumnie kosztu zakupu. Program nie wybiera kolumny za człowieka.
 _BEZ_WYBORU_KOLUMNA = "bez-wyboru"
+#: Źródła proporcji przy częściowym odliczeniu (migracja 0407): te same kody co `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`.
+_ZRODLA_PROPORCJI: tuple[tuple[str, str], ...] = (
+    ("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"),
+    ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)"),
+    ("pojazd_86a", "pojazd, połowa VAT (art. 86a)"),
+    ("prewspolczynnik_86_2a", "prewspółczynnik z art. 86 ust. 2a"),
+)
 
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
@@ -275,6 +282,11 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_proporcja = QLineEdit()
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
+        self._combo_podstawa = QComboBox()
+        self._combo_podstawa.addItem("— wybierz źródło —", "")
+        for kod, etykieta in _ZRODLA_PROPORCJI:
+            self._combo_podstawa.addItem(etykieta, kod)
+        self._combo_podstawa.setEnabled(False)
 
         self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
 
@@ -306,6 +318,10 @@ class ZaksiegujZakupDialog(QDialog):
                 self._combo_odliczenie.setCurrentIndex(indeks_odliczenia)
             if regula.proporcja is not None:
                 self._pole_proporcja.setText(formatuj_procent(regula.proporcja))
+            if regula.podstawa_czesciowego is not None:
+                indeks_podstawy = self._combo_podstawa.findData(regula.podstawa_czesciowego)
+                if indeks_podstawy >= 0:
+                    self._combo_podstawa.setCurrentIndex(indeks_podstawy)
             self._checkbox_srodek_trwaly.setChecked(regula.srodek_trwaly)
 
         formularz = QFormLayout()
@@ -313,6 +329,7 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Kolumna kosztu:", self._combo_kolumna)
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
+        formularz.addRow("Źródło proporcji:", self._combo_podstawa)
         formularz.addRow("", self._checkbox_srodek_trwaly)
         formularz.addRow("", self._checkbox_leasing)
         formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
@@ -328,6 +345,7 @@ class ZaksiegujZakupDialog(QDialog):
         self._przycisk_zaksieguj = przycisk_zaksieguj
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
         self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_podstawa.currentIndexChanged.connect(self._odliczenie_zmienione)
         self._odliczenie_zmienione(0)
         przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         przyciski.accepted.connect(self.accept)
@@ -345,9 +363,11 @@ class ZaksiegujZakupDialog(QDialog):
 
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+        self._combo_podstawa.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
         self._przycisk_zaksieguj.setEnabled(
             self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
             and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+            and (self._combo_odliczenie.currentData() != "czesciowe" or bool(self._combo_podstawa.currentData()))
         )
 
     def _leasing_zmienione(self, zaznaczone: bool) -> None:
@@ -362,6 +382,12 @@ class ZaksiegujZakupDialog(QDialog):
 
     def odliczenie(self) -> str:
         return self._combo_odliczenie.currentData()
+
+    def podstawa_czesciowego(self) -> str | None:
+        """Źródło proporcji przy `czesciowe`, inaczej `None`. Pusty wybór też `None`: usługa odmawia."""
+        if self._combo_odliczenie.currentData() != "czesciowe":
+            return None
+        return self._combo_podstawa.currentData() or None
 
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
@@ -421,8 +447,16 @@ class RegulaZakupuDialog(QDialog):
         self._pole_proporcja = QLineEdit()
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
+        self._combo_podstawa = QComboBox()
+        self._combo_podstawa.addItem("— wybierz źródło —", "")
+        for kod, etykieta in _ZRODLA_PROPORCJI:
+            self._combo_podstawa.addItem(etykieta, kod)
+        self._combo_podstawa.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
         self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_podstawa.currentIndexChanged.connect(self._kompletnosc)
+        self._combo_odliczenie.currentIndexChanged.connect(self._kompletnosc)
+        self._combo_kolumna.currentIndexChanged.connect(self._kompletnosc)
 
         self._checkbox_srodek_trwaly = QCheckBox("Reguła podpowiada środek trwały")
 
@@ -443,6 +477,7 @@ class RegulaZakupuDialog(QDialog):
         formularz.addRow("Kolumna kosztu:", self._combo_kolumna)
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
+        formularz.addRow("Źródło proporcji:", self._combo_podstawa)
         formularz.addRow("", self._checkbox_srodek_trwaly)
 
         uklad = QVBoxLayout(self)
@@ -460,7 +495,9 @@ class RegulaZakupuDialog(QDialog):
         self._kompletnosc()
 
     def _odliczenie_zmienione(self, _indeks: int) -> None:
-        self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+        czesciowe = self._combo_odliczenie.currentData() == "czesciowe"
+        self._pole_proporcja.setEnabled(czesciowe)
+        self._combo_podstawa.setEnabled(czesciowe)
 
     def _kompletnosc(self, *_a: object) -> None:
         nip = self._pole_nip.text().replace(" ", "")
@@ -469,6 +506,7 @@ class RegulaZakupuDialog(QDialog):
             and len(nip) == 10
             and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
             and self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+            and (self._combo_odliczenie.currentData() != "czesciowe" or bool(self._combo_podstawa.currentData()))
         )
 
     def sprzedawca_nip(self) -> str:
@@ -479,6 +517,12 @@ class RegulaZakupuDialog(QDialog):
 
     def odliczenie(self) -> str:
         return str(self._combo_odliczenie.currentData())
+
+    def podstawa_czesciowego(self) -> str | None:
+        """Źródło proporcji przy `czesciowe`, inaczej `None`. Pusty wybór to `None`: usługa odmawia zapisu."""
+        if self._combo_odliczenie.currentData() != "czesciowe":
+            return None
+        return self._combo_podstawa.currentData() or None
 
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
@@ -743,6 +787,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     towar_art17: bool
     stawka_vat: str | None
     oswiadczenie_art17: bool | None
+    zaplata_calosc: bool | None
     potwierdzam_art_28b: bool
 
 
@@ -819,7 +864,7 @@ class DokumentWewnetrznyDialog(QDialog):
                 ("", "— wybierz —"),
                 ("tak", "Tak"),
                 ("nie", "Nie"),
-                ("czesciowe", "Częściowe (program tego nie liczy, odmowa)"),
+                ("czesciowe", "Częściowe (VAT od całej ceny, art. 7 ust. 2)"),
             ]
         )
         self._ewidencja = _lista_wyboru([("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")])
@@ -980,6 +1025,9 @@ class CallOffZdarzenieDialog(QDialog):
         self._powod.addItem("dalsza wysyłka (art. 13k ust. 3)", "dalsza-wysylka")
         self._powod.addItem("utrata, kradzież albo zniszczenie (art. 13k ust. 4)", "utrata")
         formularz.addRow("Powód ustania (tylko ustanie)", self._powod)
+        self._nr_vat_wlasny = QLineEdit()
+        self._nr_vat_wlasny.setPlaceholderText("puste, gdy wysyłka ma już numer")
+        formularz.addRow("Numer VAT UE własny w kraju magazynu (ustanie, rozliczenie)", self._nr_vat_wlasny)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -997,6 +1045,7 @@ class CallOffZdarzenieDialog(QDialog):
             "data": self._data.text().strip(),
             "wartosc": self._wartosc.text().strip(),
             "powod": self._powod.currentData(),
+            "nr_vat_wlasny": self._nr_vat_wlasny.text().strip(),
         }
 
 
@@ -1036,7 +1085,7 @@ class CallOffDialog(QDialog):
         self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
-        formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
+        formularz.addRow("Numer VAT UE własny w kraju magazynu (nieobowiązkowy przy wysyłce)", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)
@@ -1242,6 +1291,9 @@ class ZakupZagranicznyDialog(QDialog):
             "bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest "
             "gazem, energią ani bonem"
         )
+        self._zaplata_calosc = QCheckBox(
+            "Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą"
+        )
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
@@ -1271,6 +1323,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._potwierdz_art_28b)
         formularz.addRow("", self._oswiadczenie)
+        formularz.addRow("", self._zaplata_calosc)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -1330,6 +1383,8 @@ class ZakupZagranicznyDialog(QDialog):
             "stawka_vat": self._stawka.currentData(),
             # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
             "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
+            # Potwierdzenie całości dotyczy tylko dostawy z zapłatą przed dniem dostawy (art. 19a ust. 8).
+            "zaplata_calosc": self._zaplata_calosc.isChecked() if self._towar_art17.isChecked() else None,
             "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 
@@ -1591,6 +1646,11 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self._pole_proporcja = QLineEdit()
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
+        self._combo_podstawa = QComboBox()
+        self._combo_podstawa.addItem("— wybierz źródło —", "")
+        for kod, etykieta in _ZRODLA_PROPORCJI:
+            self._combo_podstawa.addItem(etykieta, kod)
+        self._combo_podstawa.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
 
         self._combo_srodek_trwaly = QComboBox()
@@ -1602,6 +1662,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         formularz.addRow("Termin płatności:", self._data_termin)
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
+        formularz.addRow("Źródło proporcji:", self._combo_podstawa)
         formularz.addRow("Środek trwały:", self._combo_srodek_trwaly)
 
         self._przyciski = QDialogButtonBox(
@@ -1628,10 +1689,18 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
         self._combo_odliczenie.currentIndexChanged.connect(self._sprawdz_kompletnosc)
         self._combo_srodek_trwaly.currentIndexChanged.connect(self._sprawdz_kompletnosc)
+        self._combo_podstawa.currentIndexChanged.connect(self._sprawdz_kompletnosc)
         self._sprawdz_kompletnosc()
 
     def _odliczenie_zmienione(self, _indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+        self._combo_podstawa.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+
+    def podstawa_czesciowego(self) -> str | None:
+        """Źródło proporcji przy `czesciowe`, inaczej `None`. Pusty wybór też `None`: usługa odmawia."""
+        if self._combo_odliczenie.currentData() != "czesciowe":
+            return None
+        return self._combo_podstawa.currentData() or None
 
     def _sprawdz_kompletnosc(self, *_a: object) -> None:
         kompletne = (
@@ -1639,6 +1708,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
             and self._data_termin.wybrano()
             and self._combo_odliczenie.currentData() is not None
             and self._combo_srodek_trwaly.currentData() is not None
+            and (self._combo_odliczenie.currentData() != "czesciowe" or bool(self._combo_podstawa.currentData()))
         )
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(kompletne)
 

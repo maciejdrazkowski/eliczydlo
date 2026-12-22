@@ -446,3 +446,43 @@ def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypat
     ((rodzaj, okres, nadplata, tekst),) = _wiersze_uzasadnien(conn)
     assert (rodzaj, okres, tekst) == ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
     assert Decimal(str(nadplata)) == Decimal("10001")
+
+
+def _przyjety_plik_v7m(conn, *, proba_p51: str | None, rejestr_p51: str | None) -> None:
+    """Przyjęty JPK_V7M za `_OKRES` na prod: próba i wiersz rejestru z podanymi P_51 (`None` to NULL)."""
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'x.xml', '0', '0', '0', '0', '0', '0')",
+        (_OKRES,),
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, zakonczono_ts, wynik, p_51_do_zaplaty) "
+        "VALUES (?, 'prod', 'dane_autoryzujace', '2026-11-20T08:00:00.000Z', 'przetworzone', ?)",
+        (_OKRES, proba_p51),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, p_51_do_zaplaty, wyslano_ts) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone', ?, '2026-11-20T08:00:00.000Z')",
+        (_OKRES, rejestr_p51),
+    )
+    conn.commit()
+
+
+def test_nadplata_bierze_p51_z_wiersza_rejestru_gdy_proba_go_nie_niesie(jdg):
+    """Próba sprzed zapisu P_51 ma NULL, a wiersz rejestru tego samego przyjętego pliku ma 10 001 zł. Nadpłata
+    idzie z rejestru, więc wynosi 10 001 zł, a nie `None`. Bez poprawki `nadplata_korekty` czytał próbę,
+    dostawał NULL i oddawał `None` (program nie zna kwoty), więc ta asercja padała."""
+    _cfg, conn = jdg
+    _przyjety_plik_v7m(conn, proba_p51=None, rejestr_p51="10001")
+
+    assert jpk_dane.nadplata_korekty(conn, _OKRES, Decimal("0")) == Decimal("10001")
+
+
+def test_nadplata_nie_zgaduje_z_proby_gdy_wiersz_rejestru_nie_ma_p51(jdg):
+    """Próba niesie 10 001 zł, a wiersz rejestru przyjętego pliku ma NULL: kwota złożonego pliku jest nieznana.
+    Program nie zgaduje z próby, więc wynik to `None`. Bez poprawki próba dawała 10 001 zł, a ta asercja padała."""
+    _cfg, conn = jdg
+    _przyjety_plik_v7m(conn, proba_p51="10001", rejestr_p51=None)
+
+    assert jpk_dane.nadplata_korekty(conn, _OKRES, Decimal("0")) is None

@@ -444,4 +444,10 @@ def test_worker_wysyla_fakture_email_smtp(cfg, conn, tmp_path, monkeypatch):
         "SELECT operacja FROM dziennik_zdarzen WHERE command_id = ? ORDER BY id",
         (zlecenie.command_id,),
     ).fetchall()
-    assert [w[0] for w in wpisy] == ["kolejka_zlecono", "faktura_email_wyslana", "kolejka_zakonczono"]
+    # Wpis próby jest zatwierdzony przed rozmową SMTP, więc idzie przed wpisem sukcesu.
+    assert [w[0] for w in wpisy] == [
+        "kolejka_zlecono",
+        "faktura_email_wyslana.proba",
+        "faktura_email_wyslana",
+        "kolejka_zakonczono",
+    ]

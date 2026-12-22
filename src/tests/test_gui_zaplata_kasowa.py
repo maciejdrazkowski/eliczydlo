@@ -205,7 +205,9 @@ def _zaznacz(ekran, faktura_id: int) -> None:
     raise AssertionError(f"faktury id={faktura_id} nie ma na liście ekranu")
 
 
-def _podstaw_dialog(monkeypatch, modul, kwota: str) -> list[tuple[str, str]]:
+def _podstaw_dialog(
+    monkeypatch, modul, kwota: str, wynik=QDialog.DialogCode.Accepted
+) -> list[tuple[str, str]]:
     """Atrapa `ZaplataKasowaDialog` w module ekranu: zwraca zadane dzień i kwotę jak zatwierdzony dialog.
 
     Zapamiętuje (tytuł, numer faktury), żeby test wiedział, z którą fakturą okno otworzyło dialog."""
@@ -218,7 +220,7 @@ def _podstaw_dialog(monkeypatch, modul, kwota: str) -> list[tuple[str, str]]:
             otwarte.append((tytul, numer))
 
         def exec(self):
-            return self.DialogCode.Accepted
+            return wynik
 
         def zaplata(self):
             return _DZIEN_ZAPLATY, kwota
@@ -444,3 +446,41 @@ def test_zaplata_kasowa_zakupu_bez_wiersza_kasowego_jest_odmowa_i_odblokowuje_ek
     assert _wiersze(podmiot.sciezka, "SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup") == [(0,)]
     assert ekran._zajety is False
     assert ekran._przycisk_zaplata_kasowa.isEnabled() is True
+
+
+def test_zaplata_kasowa_sprzedazy_anulowana_nie_zapisuje_niczego(
+    qtbot, podmiot, watek_podmiotu, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Dialog zamknięty „Anuluj” mimo wpisanych dnia i kwoty (10.05.2027, 4 000,00 zł): usługa nie idzie,
+    zero wierszy zapłaty, ekran nie zajęty. Zajętość ustawiana jest synchronicznie przed zleceniem, więc
+    usunięcie strażnika `!= Accepted` czerwieni asercję `_zajety` od razu, bez czekania na wątek."""
+    otwarte = _podstaw_dialog(monkeypatch, ekran_sprzedaz, "4000,00", wynik=QDialog.DialogCode.Rejected)
+    adapter = _szpieg(monkeypatch, "zaplac_fakture_kasowo")
+    ekran = _ekran_sprzedazy(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+    _zaznacz(ekran, podmiot.sprzedaz_kasowa)
+
+    ekran._przycisk_zaplata_kasowa.click()
+
+    assert otwarte == [("Zapłata na metodzie kasowej", "FV/2027/1")]
+    assert adapter == []
+    assert _wiersze(podmiot.sciezka, "SELECT COUNT(*) FROM vat_kasowy_zaplata") == [(0,)]
+    assert ekran._zajety is False
+    assert list(zapadka_okien_bledu) == []
+
+
+def test_zaplata_kasowa_zakupu_anulowana_nie_zapisuje_niczego(
+    qtbot, podmiot, watek_podmiotu, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """To samo dla zakupu: dialog zamknięty „Anuluj” (6 150,00 zł, 10.05.2027) nie zleca zapisu."""
+    otwarte = _podstaw_dialog(monkeypatch, ekran_zakup, "6150,00", wynik=QDialog.DialogCode.Rejected)
+    adapter = _szpieg(monkeypatch, "zaplac_zakup_kasowo")
+    ekran = _ekran_zakupu(qtbot, podmiot, watek_podmiotu, pomost_zadan)
+    _zaznacz(ekran, podmiot.zakup_kasowy)
+
+    ekran._przycisk_zaplata_kasowa.click()
+
+    assert otwarte == [("Zapłata za zakup na metodzie kasowej", "FZ/2027/1")]
+    assert adapter == []
+    assert _wiersze(podmiot.sciezka, "SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup") == [(0,)]
+    assert ekran._zajety is False
+    assert list(zapadka_okien_bledu) == []

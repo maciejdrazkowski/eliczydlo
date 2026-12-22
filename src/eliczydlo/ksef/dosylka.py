@@ -190,6 +190,7 @@ def dosylka(
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
     po_fakturze: Callable[[WynikDosylkiFaktury], None] | None = None,
+    po_otwarciu_proby: Callable[[int, int, str], None] | None = None,
 ) -> list[WynikDosylkiFaktury]:
     """Wysyła do KSeF wszystkie faktury sprzedaży ze statusem
     'offline' POZA przypadkiem 'komunikat' (wyłączenie w
@@ -228,7 +229,11 @@ def dosylka(
 
     `po_fakturze` wołane jest po zatwierdzeniu KAŻDEJ faktury partii, także odrzuconej, zanim
     ruszy następna. Wynik faktury, którą KSeF już przyjął, nie zostaje tylko w pamięci: gdy
-    kolejna faktura rzuci wyjątkiem, wołający dostał już jej kolumnę 3, PDF i eksport."""
+    kolejna faktura rzuci wyjątkiem, wołający dostał już jej kolumnę 3, PDF i eksport.
+
+    `po_otwarciu_proby(proba_id, faktura_id, numer)` wołane jest zaraz po otwarciu próby wysyłki, PRZED
+    żądaniem do KSeF. Wyjątek po tym punkcie zostawia próbę otwartą: wysyłka mogła dojść, więc wołający
+    musi odróżnić „nic nie wysłano” od „wysyłka w toku”."""
     wiersze = _faktury_offline(conn)
     if not wiersze:
         return []
@@ -276,6 +281,8 @@ def dosylka(
         # (migracja 0025), więc nie zależy ona od tego, kto woła INSERT.
         with transakcja(conn):
             proba_id = otworz_probe(conn, wiersz["id"], wiersz["numer"], srodowisko)
+        if po_otwarciu_proby is not None:
+            po_otwarciu_proby(proba_id, wiersz["id"], wiersz["numer"])
 
         try:
             wynik_wysylki = ksef_wyslij.wyslij_fakture(

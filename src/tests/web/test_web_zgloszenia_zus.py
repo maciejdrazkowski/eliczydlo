@@ -88,7 +88,7 @@ def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
     odp = _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba="wlasciciel")
 
     assert odp.status_code == 200, odp.text
-    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
     tekst = tekst_strony(odp)
     assert sha in tekst and str(plik) in tekst
@@ -116,7 +116,7 @@ def test_zua_pracownika_z_umowy_zapisuje_plik_i_wpis_w_obu_formach(
     odp = _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba=str(umowa))
 
     assert odp.status_code == 200, odp.text
-    plik = ustawienia.cfg.sciezka("eksport") / f"ZUA-umowa-{umowa}-2026-01-01.xml"
+    plik = ustawienia.cfg.sciezka("eksport") / f"ZUA-umowa-{umowa}-2026-01-01-011000.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
     tekst = tekst_strony(odp)
     assert sha in tekst and "kod tytułu 01 10 00" in tekst
@@ -141,7 +141,7 @@ def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, us
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
     assert _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba="wlasciciel").status_code == 200
-    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
 
     odp = _post(
@@ -150,7 +150,7 @@ def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, us
     )
     assert odp.status_code == 200
     assert "attachment" in odp.headers["content-disposition"]
-    assert "ZUA-wlasciciel-2026-07-14.xml" in odp.headers["content-disposition"]
+    assert "ZUA-wlasciciel-2026-07-14-051000.xml" in odp.headers["content-disposition"]
     assert odp.content == plik.read_bytes()
 
     inny = _post(

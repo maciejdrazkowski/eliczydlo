@@ -77,6 +77,9 @@ _KODY_NIEZNANEJ: frozenset[str] = frozenset(
         "podatki.podstawa_mzp_brak",
     }
 )
+#: Odmowy należnego VAT, które wiersz zestawienia pokazuje jako „nieznana” z powodem. Obniżenie art. 108d liczone
+#: z innego P_51 (np. po późnej fakturze) trzeba wpisać ponownie; PIT, składka i CIT z niego nie zależą.
+_KODY_NIEZNANEJ_VAT: frozenset[str] = frozenset({jpk_dane.KOD_OBNIZENIE_NIEAKTUALNE})
 _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
     {
         "podatki.profil_cit_nieustalony",
@@ -92,6 +95,8 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_art38ae_poza_programem",
         "podatki.cit_stawka_bilansowa_nieustalona",
         "podatki.cit_wplata_na_granicy_okresow",
+        "podatki.cit_zyski_kapitalowe",
+        "podatki.cit_rozpoczynajacy_poza_rokiem",
         *ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT,
     }
 )
@@ -646,9 +651,7 @@ def _cit_wiersz(
             Decimal("0"),
         )
     try:
-        miesiace = uslugi_cit.miesiace_zaliczek(
-            conn, okres_id=okres_obrotowy.id
-        )
+        miesiace = uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id)
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
             return Skladnik.kwota_z(Decimal("0")), Decimal("0")
@@ -709,6 +712,10 @@ def zestawienie_roczne(
     try:
         vat_nalezne = _vat_nalezny(cfg, conn, rok, do_m)
     except PodatkiError as blad:
+        vat_nalezne = Skladnik.nieznana(str(blad))
+    except NieprawidloweDaneError as blad:
+        if blad.kod not in _KODY_NIEZNANEJ_VAT:
+            raise
         vat_nalezne = Skladnik.nieznana(str(blad))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok, do_miesiaca=f"{rok}-12"

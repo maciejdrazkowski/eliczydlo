@@ -132,7 +132,12 @@ _OPERACJE_WYSTAWIENIA = ("faktura_wyslana_ksef", "faktura_offline")
 _OPERACJA_ODRZUCENIA = "faktura_odrzucona_ksef"
 #: Wpisy księgowania po wysyłce, które zostawiają fakturę w KSeF bez pełnego zapisu: `.nieudana`
 #: (księgowanie wycofane) i `.nie_dokonczono` (PDF albo eksport po zatwierdzonym zapisie).
-_OPERACJE_NIEDOKONCZONEGO_ZAPISU = ("faktura_zaksiegowanie.nieudana", "faktura_zaksiegowanie.nie_dokonczono")
+_OPERACJE_NIEDOKONCZONEGO_ZAPISU = (
+    "faktura_zaksiegowanie.nieudana",
+    "faktura_zaksiegowanie.nie_dokonczono",
+    "faktura_dekretacja.nieudana",
+    "faktura_dekretacja.nie_dokonczono",
+)
 _ZDANIE_NIEDOKONCZONY_ZAPIS = (
     "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
     "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
@@ -290,7 +295,7 @@ class KreatorFakturyDialog(QDialog):
         self._pole_nip = QLineEdit()
         self._przycisk_sprawdz_nip = QPushButton("Sprawdź NIP")
         self._przycisk_sprawdz_nip.setToolTip(
-            "Sprawdza kontrahenta na białej liście VAT na dzień dzisiejszy "
+            "Sprawdza kontrahenta na białej liście VAT na datę sprzedaży "
             "i zapisuje wynik do cache."
         )
         self._etykieta_weryfikacji = QLabel("Kontrahent jeszcze niesprawdzony w tej sesji.")
@@ -889,14 +894,24 @@ class KreatorFakturyDialog(QDialog):
         if not nip:
             self._etykieta_weryfikacji.setText("Podaj NIP przed sprawdzeniem.")
             return
+        # Status nabywcy liczy się na dzień sprzedaży (art. 21 ust. 1 pkt 1 i 2 ustawy o VAT), więc
+        # sprawdza się dzień z pola „Data sprzedaży”, jak w `kontrahenci sprawdz NIP --data`. Wykaz nie podaje
+        # stanu na dzień przyszły, więc dla takiej daty nie pyta i mówi, kiedy sprawdzić.
+        dzien = _data_z_pola(self._data_sprzedazy)
+        if dzien > date.today():
+            self._etykieta_weryfikacji.setText(
+                f"Data sprzedaży {dzien.isoformat()} jest w przyszłości: wykaz nie podaje stanu na ten dzień, "
+                "więc NIP sprawdź w dniu dostawy."
+            )
+            return
         self._ustaw_zajety(True, "Sprawdzanie kontrahenta na białej liście VAT…")
         self._kontekst.wyslij(
             self._watek,
             _POL_SPRAWDZ_NIP,
             polecenia.sprawdz_kontrahenta,
             nip,
-            date.today(),
-            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT",
+            dzien,
+            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT na {dzien.isoformat()}",
             client=self._http,
         )
 

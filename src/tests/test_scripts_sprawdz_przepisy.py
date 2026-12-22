@@ -1417,6 +1417,8 @@ def test_akt_bez_wpisu_w_pamieci_to_ostrzezenie() -> None:
 def test_zapisz_odnosniki_aktow_zapisuje_daty_i_odnosniki_z_metadanych(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Zapis bierze odnośniki zmieniające, t.j. i wykonawcze; `Akty zmienione` aktu bazowego to nie jego odnośniki."""
     plik = tmp_path / "przepisy_odnosniki.json"
+    # Fixture `pamiec_odnosnikow` zapisuje pamięć pod tą samą ścieżką; ten test zaczyna od braku pliku.
+    plik.unlink()
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(
@@ -1501,6 +1503,8 @@ def test_zapisz_odnosniki_z_podanym_nowym_zapisuje_go_do_pamieci(tmp_path: Path,
 def test_zapisz_odnosniki_z_literowka_w_poleceniu_nic_nie_zapisuje(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Podany odnośnik, którego nie ma w metadanych, to błąd polecenia: plik nie powstaje."""
     plik = tmp_path / "przepisy_odnosniki.json"
+    # Fixture `pamiec_odnosnikow` zapisuje pamięć pod tą samą ścieżką; asercja „plik nie powstaje” wymaga braku pliku.
+    plik.unlink()
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))

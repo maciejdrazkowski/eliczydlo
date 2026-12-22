@@ -881,6 +881,19 @@ def test_dialog_ulgi_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monk
     assert dialog.result() == QDialog.DialogCode.Accepted
 
 
+def test_podpowiedz_podstawy_z_etatu_nie_mowi_o_minimum_jako_dolnej_granicy(qtbot):
+    """C137#7: podstawa z etatu poniżej minimum jest prawdziwą kwotą (art. 9 ust. 1a u.s.u.s.), a program
+    odmawia obliczenia tego miesiąca, a nie wpisu. Przed poprawką podpowiedź mówiła „nie niższa niż
+    minimalne wynagrodzenie”, czyli zachęcała do wpisania minimum (zbieg z samą zdrowotną zostawał bez składek)."""
+    dialog = PodstawaEtatuDialog("Jan Kowalski")
+    qtbot.addWidget(dialog)
+
+    podpowiedz = dialog._kwota.placeholderText()
+    assert "nie niższa" not in podpowiedz
+    assert "rzeczywista podstawa z etatu" in podpowiedz
+    assert "program odmawia" in podpowiedz
+
+
 def test_dialog_podstawy_z_etatu_nie_gubi_miesiaca_konca_przy_zaznaczonym_trwa(qtbot, monkeypatch):
     """Wpisany miesiąc końca przy zaznaczonym „Okno trwa” był po cichu pomijany (dialog zwracał `None`).
     Teraz OK odmawia z komunikatem i dialog nie zamyka się na oknie bez końca."""
