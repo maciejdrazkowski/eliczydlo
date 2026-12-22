@@ -59,6 +59,7 @@ from typing import Any
 
 import hashlib
 import re
+import shutil
 import sqlite3
 import tempfile
 from datetime import UTC, date, datetime
@@ -6824,6 +6825,23 @@ def plik_pit11(
 ) -> Path:
     """Ostatni wystawiony plik PIT-11 osoby, do pobrania. Skrót pliku zgadza się z rejestrem, inaczej odmowa."""
     return uslugi_place.plik_pit11(conn, rok=rok, ubezpieczony_id=ubezpieczony_id, katalog=_katalog_pit11(cfg, rok))
+
+
+def zapisz_plik_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    ubezpieczony_id: int,
+    cel: Path,
+) -> Path:
+    """Kopia wystawionego PIT-11 osoby za `rok` do `cel`: bajty pliku z rejestru, bez ponownego liczenia. Ta sama
+    funkcja co CLI `place pit11-pobierz`. Odmowa (skrót niezgodny z rejestrem) idzie wyjątkiem, zanim cokolwiek
+    zostanie skopiowane."""
+    zrodlo = plik_pit11(cfg, conn, kontekst=kontekst, rok=rok, ubezpieczony_id=ubezpieczony_id)
+    shutil.copyfile(zrodlo, cel)
+    return cel
 
 
 def zapisz_wniosek_pit11(
