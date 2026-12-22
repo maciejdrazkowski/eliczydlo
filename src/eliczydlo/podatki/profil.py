@@ -1372,18 +1372,28 @@ def _tylko_forma(przed: ProfilPodatkowy, po: ProfilPodatkowy) -> bool:
     return zalezne == po
 
 
+def _tylko_zaliczki(przed: ProfilPodatkowy, po: ProfilPodatkowy) -> bool:
+    """Czy zmiana rusza tylko sposób zaliczek PIT (art. 44 ustawy o PIT). Ten sposób nie wchodzi do JPK_V7, więc
+    blokuje go wyłącznie złożone zeznanie roczne za lata profilu, tak jak formę. Każde inne pole wraca do pełnego
+    sprawdzenia."""
+    if przed.zaliczki_sposob == po.zaliczki_sposob:
+        return False
+    return replace(przed, id=po.id, zaliczki_sposob=po.zaliczki_sposob) == po
+
+
 def _sprawdz_zlozone_przed_zmiana(
     conn: sqlite3.Connection, *, przed: ProfilPodatkowy, po: ProfilPodatkowy, przejscie_od: date | None = None
 ) -> None:
-    """Odmowa zmiany profilu, za którego okres złożono już plik z jego danymi. Zmiana samej formy blokuje tylko
-    złożone zeznanie roczne; każda inna zmiana (status VAT, częstotliwość, urząd, pozostałe dane) blokuje też JPK.
+    """Odmowa zmiany profilu, za którego okres złożono już plik z jego danymi. Zmiana samej formy albo samego sposobu
+    zaliczek blokuje tylko złożone zeznanie roczne; każda inna zmiana (status VAT, częstotliwość, urząd, pozostałe
+    dane) blokuje też JPK.
     `przejscie_od` to obowiązkowe przejście na miesięczne: JPK_V7K za kwartał tego dnia wtedy nie odmawia (`zlozony_okres_profilu`).
     Odpowiedź o wcześniejszej działalności nie wchodzi do żadnego złożonego pliku, więc jej zmiana się nie liczy.
     Wołający sprawdza to po zapisie, więc odmowa cofa zmianę."""
     po = replace(po, wczesniejsza_dzialalnosc=przed.wczesniejsza_dzialalnosc)
     if po == przed:
         return
-    if _tylko_forma(przed, po):
+    if _tylko_forma(przed, po) or _tylko_zaliczki(przed, po):
         zlozony = zlozone_zeznanie_rocznego(conn, przed)
     else:
         zlozony = zlozony_okres_profilu(conn, przed, przejscie_od=przejscie_od)
