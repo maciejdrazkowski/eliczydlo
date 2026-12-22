@@ -1101,6 +1101,8 @@ def test_rozliczenie_call_off_sprawdza_status_na_dzien_konwersji(tmp_path):
             obowiazuje_od=date(2028, 1, 1),
             forma_opodatkowania="liniowy",
             status_vat="zwolniony",
+            # Zwolnienie wymaga odpowiedzi z art. 113 ust. 13; „brak” wyłączeń to pusta krotka (wymagaj_odpowiedzi_art113).
+            wylaczenia_art113=(),
             czestotliwosc_jpk="miesieczna",
             kod_urzedu_skarbowego="1471",
             nazwa_urzedu="Urząd Skarbowy Testowy",
