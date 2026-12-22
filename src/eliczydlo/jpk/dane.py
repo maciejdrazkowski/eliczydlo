@@ -674,7 +674,7 @@ def _p39_okresu(
     """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
     (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
     może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
-    albo po powrocie w trakcie kwartału, art. 99 ust. 4 i 5 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
+    albo po powrocie na miesiące, art. 99 ust. 3c–3e, 5 i 6 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
 
     Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
     nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
