@@ -61,6 +61,7 @@ from tests.conftest import (
 )
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 from tests.test_skladki_spoleczne import PESEL_MEZCZYZNA_36, ZAKRES_PELNY
+from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _cfg as _cfg_platnika
 
 _NA_DZIEN = date(2026, 12, 7)
 _START_SPOLKI = date(2026, 1, 1)
@@ -1382,3 +1383,157 @@ def test_miesiace_bez_zatwierdzonej_listy_platnika_wymienione_w_oknach(tmp_path,
     assert [u for u in dane.okno_90.uzupelnienia if u.startswith("zaliczka PIT-4")] == [
         tekst + "2026-11, 2026-12, 2027-01"
     ]
+
+
+def test_saldo_wybiera_najswiezsza_date_nawet_gdy_wstawiona_pierwsza(tmp_path, conn):
+    """C295#2: `_salda` sortuje po dacie księgowania, a nie po numerze wiersza. Wyciąg z 5.12 (saldo 250,00 zł)
+    wstawiony przed wyciągiem z 1.12 (saldo 100,00 zł) daje saldo startowe 250,00 zł. Sortowanie po samym `id`
+    dałoby 100,00 zł. Ręcznie: najświeższa operacja to 5.12, saldo po niej 250,00 zł."""
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-05", kwota="150.00", saldo="250.00")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="100.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert [(s.rachunek, s.saldo) for s in dane.salda] == [("PLAAAA", Decimal("250.00"))]
+    assert dane.saldo_razem == Decimal("250.00")
+
+
+def test_wplata_czesciowa_vat_pomniejsza_pozostalo_w_obu_oknach(tmp_path, conn):
+    """C295#4: wpłata częściowa VAT 100,00 zł za listopad (zamknięty, należność 230,00 zł) i za grudzień (szacunek
+    z listopada, 230,00 zł). Pozostaje 130,00 zł w każdym z tych miesięcy; status „czesciowo” nie wypada z okien.
+    Ręcznie: okno 30 = składka zdrowotna za listopad 432,54 + VAT 130,00 + PIT 0,00 = 562,54 zł. Okno 90 = 562,54
+    (listopad) + 562,54 (grudzień: 0,00 + 432,54 + 130,00) + 662,54 (styczeń: 0,00 + 432,54 + 230,00) = 1787,62 zł.
+    Saldo 1000,00 zł: prognoza 30 = 437,46 zł, prognoza 90 = -787,62 zł. Gdyby `pozostalo` pomijało wpłatę,
+    okno 30 wyniosłoby 662,54 zł, a test by padł."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _zarejestruj_wplaty_zdrowotnej(conn)
+    _zaksieguj_listopad(conn)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
+    for okres in ("2026-11", "2026-12"):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_VAT,
+            data_wplaty=date(2026, 12, 1),
+            okres=okres,
+            kwota=Decimal("100.00"),
+        )
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    pit_za_listopad = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-11").wynik.zaliczka_biezaca
+    assert pit_za_listopad == Decimal("0.00")  # ręcznie: jak w test_kwoty_z_platnosci_miesiaca_szacunek...
+    vat_30 = [
+        (w.okres, w.kwota, w.zaplacono, w.pozostalo, w.szacunek)
+        for w in _po_oknach(dane, "30")
+        if w.nazwa == "VAT"
+    ]
+    assert vat_30 == [("2026-11", Decimal("230.00"), Decimal("100.00"), Decimal("130.00"), False)]
+    vat_90 = [
+        (w.okres, w.kwota, w.zaplacono, w.pozostalo, w.szacunek)
+        for w in _po_oknach(dane, "90")
+        if w.nazwa == "VAT" and w.okres == "2026-12"
+    ]
+    assert vat_90 == [("2026-12", Decimal("230.00"), Decimal("100.00"), Decimal("130.00"), True)]
+    assert dane.okno_30.wydatki == Decimal("562.54")
+    assert dane.okno_90.wydatki == Decimal("1787.62")
+    assert dane.okno_30.prognoza == Decimal("437.46")
+    assert dane.okno_90.prognoza == Decimal("-787.62")
+
+
+def test_zobowiazania_listy_plac_w_miesiacu_otwartym_ida_z_kwota_z_listy(tmp_path, conn):
+    """C295#5: lista za listopad (wypłata 10.12.2026) zatwierdzona. Zaliczka PIT-4 i DRA są okresu 2026-12 (miesiąc
+    wypłaty), a grudzień jest otwarty, więc bez wyjątku z `z_listy_plac` nie miałyby źródła szacunku i wypadłyby
+    z wpłat jako „bez kwoty”. Oba mają termin w styczniu 2027 (DRA 15.01, PIT-4 20.01), więc są w oknie 90.
+    Ręcznie PIT-4 Anny (umowa o pracę 6000 zł): składki 822,60 zł, podstawa 6000 − 822,60 − 250 = 4927,40 → 4927 zł,
+    zaliczka 12 % = 591,24 → 591,00 zł (te same liczby co w test_place_lista.py, komentarz przy zaliczce 591).
+    Kwota DRA idzie z silnika składek płatnika i tu jest tylko sprawdzona jako przeniesiona bez zmiany."""
+    cfg = _cfg_platnika(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst_testowy("zatwierdzenie listy płac"))
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    z_listy = [w for w in dane.wplaty if w.z_listy_plac]
+    assert len(z_listy) == 2
+    assert {w.okres for w in z_listy} == {"2026-12"}
+    assert all(not w.szacunek and w.okres_zrodla == "" and w.okno == "90" for w in z_listy)
+    assert Decimal("591.00") in [w.kwota for w in z_listy]
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=_NA_DZIEN)
+    kwoty_silnika = sorted(
+        p.kwota for p in platnosci.pozycje if p.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA
+    )
+    assert sorted(w.kwota for w in z_listy) == kwoty_silnika
+    assert not any("2026-12" in p.opis and "miesiąc otwarty" in p.opis for p in dane.bez_kwoty)
+    assert dane.okno_90.wydatki == sum(
+        (
+            w.pozostalo
+            for w in dane.wplaty
+            if w.okno in ("30", "90", "po terminie") and not w.poza_suma and w.pozostalo is not None
+        ),
+        Decimal("0"),
+    )
+
+
+def test_zakup_oplacony_pozycja_wyciagu_zdejmuje_fakture_z_zakupow_i_wydatkow(tmp_path, conn):
+    """C295#3: faktura zakupu 123,00 zł z terminem 2026-12-20 (XML) wchodzi do wydatków okna 30. Pozycja wyciągu
+    -123,00 zł dopasowana do niej (`wyciag_pozycja.faktura_zakupu_id`) zdejmuje ją z zakupów i z obu okien: wydatki
+    spadają dokładnie o 123,00 zł (ręcznie: 123,00 − 123,00 = 0,00 zł). Bez warunku `NOT EXISTS` na wyciągu faktura
+    wróciłaby do zakupów i ten test by padł."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/3", data="2026-12-01", brutto="123.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/3", "2026-12-20")
+
+    przed = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    assert [z.numer for z in przed.zakupy] == ["FZ/2026/3"]
+
+    bank_model.importuj(conn, [_operacja("PLAAAA", "2026-12-03", "-123.00", "877.00")])
+    pozycja_id = conn.execute("SELECT MAX(id) FROM wyciag_pozycja").fetchone()[0]
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/3') WHERE id = ?",
+        (pozycja_id,),
+    )
+    conn.commit()
+
+    po = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    assert po.zakupy == ()
+    assert po.okno_30.wydatki == przed.okno_30.wydatki - Decimal("123.00")
+    assert po.okno_90.wydatki == przed.okno_90.wydatki - Decimal("123.00")
+
+
+def test_zaliczka_cit_powyzej_progu_wchodzi_do_wplat_i_wydatkow_okna_30(tmp_path):
+    """C295#6: spółka z przychodem listopada 20 000,00 zł netto. Dochód narastająco 20 000,00 zł, podatek 9 %:
+    1 800,00 zł, czyli ponad próg 1000 zł z art. 25 ust. 18 ustawy o CIT, więc zaliczka jest do zapłaty. VAT
+    za listopad 23 % = 4 600,00 zł. Termin CIT 20.12.2026 (niedziela) przechodzi na 21.12, a VAT na 25.12; oba
+    w oknie 30. Ręcznie wydatki okna 30 = 1 800,00 + 4 600,00 = 6 400,00 zł. Zero w tym miejscu oznaczałoby, że
+    prognoza nigdy nie niesie zaliczki CIT powyżej progu."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    oznacz_profil_vat(conn)
+    try:
+        faktura_id = _faktura_sprzedazy_spolki(
+            conn, numer="FV/2026/11", data="2026-11-10", netto="20000.00", vat="4600.00", brutto="24600.00"
+        )
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy("dekretacja listopada"),
+            termin=date(2026, 12, 10),
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-11", kontekst=kontekst_testowy("domknięcie listopada")
+        )
+        _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    listopad = [(w.nazwa, w.okno, w.pozostalo) for w in dane.wplaty if w.okres == "2026-11"]
+    assert listopad == [
+        ("Zaliczka CIT", "30", Decimal("1800.00")),
+        ("VAT", "30", Decimal("4600.00")),
+    ]
+    assert dane.okno_30.wydatki == Decimal("6400.00")
