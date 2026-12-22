@@ -75,7 +75,7 @@ def _plik(cfg) -> object:
 def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:

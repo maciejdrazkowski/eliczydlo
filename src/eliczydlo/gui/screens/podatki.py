@@ -308,7 +308,7 @@ class EkranPodatki(QWidget):
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(naglowek_ekranu("Podatki"))
 
-        # --- Zaliczka PIT-36L narastająco ---
+        # --- Zaliczka PIT narastająco ---
 
         self._pole_miesiac = QLineEdit(QDate.currentDate().toString("yyyy-MM"))
         self._pole_miesiac.setToolTip("Miesiąc, za który liczona jest zaliczka (format RRRR-MM).")
@@ -369,7 +369,7 @@ class EkranPodatki(QWidget):
             self._etykieta_zaliczka_do_zaplaty,
         )
 
-        grupa_zaliczka = QGroupBox("Zaliczka PIT-36L narastająco i DRA")
+        grupa_zaliczka = QGroupBox("Zaliczka PIT narastająco i DRA")
         uklad_grupy_zaliczka = QVBoxLayout(grupa_zaliczka)
         uklad_grupy_zaliczka.addLayout(pasek_miesiac)
         uklad_grupy_zaliczka.addWidget(self._etykieta_skladki_spoleczne)

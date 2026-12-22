@@ -1327,6 +1327,67 @@ def test_import_z_wpisem_brak_idzie_do_jpk_pkpir_bez_k4_z_nazwa_i_adresem(cfg, c
     assert element.findtext("K_5B") == "Beispielweg 1, 10115 Berlin, Niemcy"
 
 
+_FAKTURA_USA_BRAK = ("2026-10-05", "US-BRAK/1", ("Atlas Consulting Inc.", "US", "BRAK"), "PLN", "500.00", None, None, None, None)
+_FAKTURA_GR_BRAK = ("2026-10-05", "GR-BRAK/1", ("Hellas Services AE", "GR", "BRAK"), "PLN", "500.00", None, None, None, None)
+
+
+def _kol5_kpir(conn: sqlite3.Connection, kpir_wpis_id: int) -> str:
+    return conn.execute("SELECT kol5_id_podatkowy_kraj FROM kpir_wpis WHERE id = ?", (kpir_wpis_id,)).fetchone()[0]
+
+
+def test_usluga_bez_numeru_z_kraju_spoza_ue_ma_w_kpir_sam_kod_kraju(cfg, conn):
+    # Wpis BRAK z USA: kol. 5 KPiR to „US”, a nie „USBRAK”. JPK_PKPiR nie dostaje K_4A, bo numeru nie ma.
+    # Dane syntetyczne: netto 500,00 zł, import 23 % przy pełnym prawie.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA_BRAK, adres_dostawcy=_ADRES_USA)
+
+    assert _kol5_kpir(conn, wynik.kpir_wpis_id) == "US"
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    assert element.findtext("K_4A") is None
+    assert element.findtext("K_4B") is None
+    assert element.findtext("K_5A") == "Atlas Consulting Inc."
+
+
+def test_dostawca_z_niemiec_bez_numeru_ma_kod_kraju_a_z_numerem_numer_w_kpir(cfg, conn):
+    # Wpis BRAK z Niemiec daje „DE” w kol. 5 KPiR, a dostawca z numerem VAT UE zostaje „DE123456789” jak dotąd.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    bez_numeru = _import_niemiec(cfg, conn)
+    assert _kol5_kpir(conn, bez_numeru.kpir_wpis_id) == "DE"
+
+    z_numerem = _import_niemiec(cfg, conn, numer_faktury="DE-NUM-1", nr_vat_dostawcy="DE123456789")
+    assert _kol5_kpir(conn, z_numerem.kpir_wpis_id) == "DE123456789"
+
+
+def test_usluga_bez_numeru_z_grecji_ma_kod_gr_w_kpir_i_jpk(cfg, conn):
+    # Kod ISO „GR”, a nie „EL”: EL to przedrostek numeru VAT UE. Wpis BRAK nie ma numeru, więc K_4A się nie wypisuje.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_GR_BRAK, adres_dostawcy=_ADRES_GR)
+
+    assert _kol5_kpir(conn, wynik.kpir_wpis_id) == "GR"
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    assert element.findtext("K_4A") is None
+    assert element.findtext("K_5A") == "Hellas Services AE"
+
+
+def test_grecja_z_numerem_ma_w_kpir_prefiks_vat_ue_a_w_jpk_kod_iso(cfg, conn):
+    # KPiR zostawia numer z faktury („EL123456789”), JPK_PKPiR wypisuje K_4A „GR” i numer bez prefiksu.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_GR, adres_dostawcy=_ADRES_GR)
+
+    assert _kol5_kpir(conn, wynik.kpir_wpis_id) == "EL123456789"
+    assert _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id).findtext("K_4A") == "GR"
+
+
+@pytest.mark.parametrize("nr_vat", ["BRAK", "EL123456789"])
+def test_kraj_el_zamiast_gr_odmawia_bez_zapisu(cfg, conn, nr_vat):
+    # „EL” to przedrostek VAT UE, nie kod kraju: program nie wpisuje go do kol. 5 ani do JPK, tylko odmawia.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = ("2026-10-05", "GR-EL/1", ("Hellas Services AE", "EL", nr_vat), "PLN", "500.00", None, None, None, None)
+    with pytest.raises(NieprawidloweDaneError, match="GR"):
+        _dodaj(cfg, conn, faktura, adres_dostawcy=_ADRES_GR)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+
 def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, capsys):
     sciezka_bazy = cfg.sciezka("baza_danych")
     sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)

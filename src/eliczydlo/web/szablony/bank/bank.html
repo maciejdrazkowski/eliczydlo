@@ -80,6 +80,8 @@
                   <input type="date" id="dz-{{ p.id }}" name="data_zlecenia">
                 </div>
                 <div class="pole">
+                  <label><input type="checkbox" name="potwierdz_srodek" value="tak"> Zapłata za środek trwały przed jego przyjęciem do używania: różnica kursowa koryguje cenę nabycia i nie idzie do KPiR (art. 22g ust. 5 ustawy o PIT)</label>
+                  <br>
                   <label><input type="checkbox" name="zgoda_na_nadplate" value="tak"> Zgoda na nadpłatę: płatność większa niż reszta do zapłaty zostaje przypisana, a raport rozrachunków pokaże kwotę do zwrotu</label>
                 </div>
                 <button type="submit">Rozstrzygnij</button>
@@ -217,6 +219,9 @@
                 <div class="pole">
                   <label for="ur-kwota-{{ p.id }}">Kwota w walucie faktury (rachunek w złotych)</label>
                   <input type="text" id="ur-kwota-{{ p.id }}" name="kwota_waluty" inputmode="decimal" placeholder="np. 1000,00">
+                </div>
+                <div class="pole">
+                  <label><input type="checkbox" name="potwierdz_srodek" value="tak"> Zapłata za środek trwały przed jego przyjęciem do używania: różnica koryguje cenę nabycia i nie idzie do KPiR</label>
                 </div>
                 <button type="submit">Uzupełnij różnicę</button>
               </form>

@@ -861,6 +861,8 @@ def zaksieguj_fakture_zakupu(
             ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
+        # Kol. 5 bywa pusta, gdy brak NIP-u (tak jak przy zwrocie RR): walidator i INSERT ją przyjmują.
+        kol5: str | None
         if poza_ksef:
             kol3 = None
             # Numer dostawcy spoza Polski bez własnego prefiksu (same cyfry) dostaje kod kraju dostawcy,
@@ -868,13 +870,17 @@ def zaksieguj_fakture_zakupu(
             kraj = row["kraj_dostawcy"]
             nr = row["dostawca_nr_vat"]
             if kraj and kraj != "PL" and nr:
-                # Ta sama reguła co JPK_PKPiR (`jpk/pkpir.py`): kod kraju dostawcy plus numer bez kodu. Przedrostek
-                # VAT UE (EL dla Grecji) rozpoznaje klasyfikator, a nie to, czy dwa pierwsze znaki są literami.
                 # Import leniwy: `rejestr_vat` czyta `kpir`, więc import na poziomie modułu tworzyłby cykl.
-                from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
+                from eliczydlo.rejestr_vat.import_uslug import BEZ_NUMERU, klasyfikuj_dostawce, kol5_bez_numeru
 
-                dostawca = klasyfikuj_dostawce(kraj, nr)
-                kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
+                if nr == BEZ_NUMERU:
+                    # Ta sama reguła co w JPK_PKPiR (`jpk/pkpir.py`): usługodawca bez numeru to sam kod kraju.
+                    kol5 = kol5_bez_numeru(kraj)
+                else:
+                    # Numer z przedrostkiem VAT UE (EL dla Grecji) zostaje w postaci z faktury. JPK_PKPiR
+                    # zamienia go na kod ISO (GR) przy wysyłce, bo K_4A przyjmuje tylko kody kraju.
+                    dostawca = klasyfikuj_dostawce(kraj, nr)
+                    kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
             else:
                 kol5 = nr
             if row["waluta"] == "PLN":

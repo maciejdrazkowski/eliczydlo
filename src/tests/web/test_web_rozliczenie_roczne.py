@@ -473,18 +473,19 @@ def test_wyliczenie_straty_z_ksiag_zapisuje_strate_z_dochodu_ujemnego(
     assert tuple(wiersz) == (ROK, "100.00", "ksiegi")
 
 
-@pytest.mark.parametrize(("kwota_drugi", "zapisow", "komunikat"), [
-    ("200000,00", 2, "Zapisano stratę"),
-    ("100000,00", 1, "nic nie zapisano drugi raz"),
+@pytest.mark.parametrize(("rok_drugi", "zapisow", "komunikat"), [
+    ("2024", 2, "Zapisano stratę"),
+    ("2025", 1, "nic nie zapisano drugi raz"),
 ])
 def test_skrot_danych_straty_inne_dane_to_zapis_a_te_same_to_powtorka(
-    klient, konto, zegar, baza_ksiegowa, kwota_drugi, zapisow, komunikat
+    klient, konto, zegar, baza_ksiegowa, rok_drugi, zapisow, komunikat
 ):
+    # Inne dane to strata z innego roku: na jeden rok przypada jedna strata, więc sama inna kwota byłaby odmową.
     csrf = zaloguj(klient, zegar)
     token = "token-straty-skrot-0123456789abcdef"
     _straty(klient, csrf, "dodaj", token, rok_powstania="2025", kwota="100000,00", odliczono_przed="0",
             jednorazowe_przed_programem="nie", uwagi="")
-    drugi = _straty(klient, csrf, "dodaj", token, rok_powstania="2025", kwota=kwota_drugi, odliczono_przed="0",
+    drugi = _straty(klient, csrf, "dodaj", token, rok_powstania=rok_drugi, kwota="100000,00", odliczono_przed="0",
                     jednorazowe_przed_programem="nie", uwagi="")
     assert komunikat in drugi.text, drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == zapisow

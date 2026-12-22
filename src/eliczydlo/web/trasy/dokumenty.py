@@ -32,7 +32,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
-from eliczydlo.web.formaty import kwota
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota_encji, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.wgrywanie import wczytaj_plik
@@ -186,13 +186,17 @@ def encje_do_powiazania(request: Request, dokument_id: str = Query(""), encja_ty
     if typ not in _WARTOSCI_ENCJI:
         raise HTTPException(status_code=400, detail=f"Nieznany rodzaj encji: {typ!r}.")
     with otworz(request, EKRAN) as kon:
-        lista = polecenia.pobierz_encje_dla_dokumentu(
-            kon.cfg,
-            kon.conn,
-            identyfikator,
-            encja_typ=typ,
-            kontekst=kon.kontekst(f"strona: lista encji typu {typ} dla dokumentu #{identyfikator}"),
-        )
+        try:
+            lista = polecenia.pobierz_encje_dla_dokumentu(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                encja_typ=typ,
+                kontekst=kon.kontekst(f"strona: lista encji typu {typ} dla dokumentu #{identyfikator}"),
+            )
+        except ODMOWY_DOMENOWE as blad:
+            # Brak dokumentu to odmowa usługi (ValueError), a nie błąd programu: strona pokazuje ją jako 404.
+            raise HTTPException(status_code=404, detail=opis_odmowy(blad)) from blad
     return SZABLONY.TemplateResponse(
         request,
         "dokumenty/_encje.html",
@@ -204,7 +208,10 @@ def encje_do_powiazania(request: Request, dokument_id: str = Query(""), encja_ty
                     "id": str(encja.encja_id),
                     "opis": ", ".join(
                         czesc
-                        for czesc in (f"nr {encja.encja_id}", encja.numer, encja.kontrahent, encja.data, kwota(encja.kwota))
+                        for czesc in (
+                            f"nr {encja.encja_id}", encja.numer, encja.kontrahent, encja.data,
+                            kwota_encji(encja.kwota, encja.waluta),
+                        )
                         if czesc
                     ),
                 }
@@ -502,6 +509,6 @@ def teka_pobierz(request: Request, okres: str = Query("")) -> Response:
         sciezka = kon.cfg.sciezka("eksport") / f"teka-ksiegowa-{okres_czysty}.zip"
         if not sciezka.is_file():
             raise HTTPException(
-                status_code=404, detail="Tekę za ten miesiąc trzeba najpierw zbudować przyciskiem „Pobierz tekę”."
+                status_code=404, detail="Tekę za ten miesiąc trzeba najpierw zbudować przyciskiem „Zbuduj tekę”."
             )
         return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))

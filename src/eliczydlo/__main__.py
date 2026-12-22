@@ -4489,7 +4489,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     print(
         f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
         f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
-        "Rozliczenia zakończonych miesięcy się nie zmieniają."
+        "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
@@ -4538,6 +4538,8 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
         f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
         f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
     )
+    for zdanie in wynik.zmiany:
+        print(f"  {zdanie}")
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
     conn.close()
@@ -5626,7 +5628,12 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 okres_od=args.okres_od,
                 okres_do=args.okres_do,
                 termin_platnosci=termin,
-                **_znaczniki_podmiotu(args),
+                jst=args.jst,
+                jst_nip=args.jst_nip,
+                jst_nazwa=args.jst_nazwa,
+                gv=args.gv,
+                gv_nip=args.gv_nip,
+                gv_nazwa=args.gv_nazwa,
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -8447,7 +8454,8 @@ def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
         conn.close()
 
     for encja in lista.pozycje:
-        kwota = "" if encja.kwota is None else str(encja.kwota)
+        waluta = "" if encja.waluta is None else f" {encja.waluta}"
+        kwota = "" if encja.kwota is None else f"{encja.kwota}{waluta}"
         print(f"{encja.encja_id}\t{encja.numer}\t{encja.kontrahent}\t{encja.data}\t{kwota}")
     if lista.ucieta:
         print(f"Pokazano {len(lista.pozycje)} z {lista.razem} encji tego rodzaju: lista jest ucięta.")
@@ -10099,6 +10107,29 @@ def _polecenie_zus_dra_rca_kedu_ujeto_recznie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
+    """`zus potwierdz-brak-wyplat --okres RRRR-MM`: płatnik potwierdza, że za miesiąc nie było wypłat.
+    DRA płatnika z umową w tym miesiącu niesie wtedy zerowy blok osoby bez wypłaty (JDG także blok właściciela). Ta sama funkcja co w oknie i na stronie
+    (`uslugi.zus.potwierdz_brak_wyplat`); zapis trafia do dziennika zdarzeń."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zus.potwierdz_brak_wyplat(
+            cfg, conn, args.okres, kontekst=_kontekst(cfg, f"zus potwierdz-brak-wyplat {args.okres}")
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Za {args.okres} zapisano w dzienniku, że nie było wypłat. Teraz `zus dra-rca-kedu --okres {args.okres}` "
+        "złoży DRA."
+    )
+    return 0
+
+
 def _polecenie_vat_ue(args: argparse.Namespace) -> int:
     """`vat-ue generuj|zloz|lista`: informacja VAT-UE/VAT-UEK za okres.
     Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
@@ -10989,6 +11020,8 @@ def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
         )
     else:
         print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
+        for ostrzezenie in wynik.ostrzezenia:
+            print(f"OSTRZEŻENIE: {ostrzezenie}")
         _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -11082,6 +11115,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
             data_zlecenia=args.data_zlecenia,
             zgoda_na_nadplate=args.zgoda_na_nadplate,
+            potwierdz_srodek_trwaly=args.potwierdz_srodek,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -11192,6 +11226,7 @@ def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
             kurs_platnosci=args.kurs,
             kwota_waluty=args.kwota_waluty,
             kontekst=_kontekst(cfg, f"bank roznica-kursowa uzupelnij --pozycja {args.pozycja}"),
+            potwierdz_srodek_trwaly=args.potwierdz_srodek,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -11199,6 +11234,8 @@ def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony.")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -24264,6 +24301,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "rachunek w wykazie i status VAT dostawcy; nie może być późniejsza niż data waluty; bez wartości domyślnej"
         ),
     )
+    bank_rozstrzygnij_parser.add_argument(
+        "--potwierdz-srodek",
+        action="store_true",
+        help=(
+            "zgoda na zapłatę za środek trwały przed jego przyjęciem do używania: różnica kursowa koryguje "
+            "cenę nabycia (art. 22g ust. 5 ustawy o PIT) i wiersz powstaje bez wpisu KPiR; bez zgody różnica niezerowa to odmowa"
+        ),
+    )
 
     bank_rozstrzygnij_parser.add_argument(
         "--zgoda-na-nadplate",
@@ -24381,6 +24426,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_roznica_uzupelnij.add_argument(
         "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu z „bank roznica-kursowa pary”"
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--potwierdz-srodek",
+        action="store_true",
+        help="zgoda na zapłatę za środek trwały przed jego przyjęciem: różnica koryguje cenę nabycia, bez wpisu KPiR",
     )
     bank_roznica_uzupelnij.add_argument(
         "--kurs",
@@ -25628,6 +25678,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "działalności) jako ujęte ręcznie; pozycja znika ze Skrzynki",
     )
     zus_dra_rca_ujeto_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    zus_potwierdz_brak_wyplat_parser = zus_sub.add_parser(
+        "potwierdz-brak-wyplat",
+        help="potwierdzenie, że za miesiąc nie było wypłat: DRA płatnika z umową w tym "
+        "miesiącu niesie wtedy zerowy blok takiej osoby; zapis trafia do dziennika zdarzeń",
+    )
+    zus_potwierdz_brak_wyplat_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(
         "lista", help="wpisy rejestru ręcznego"
@@ -28425,6 +28481,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zus_dra_rca_kedu_zlozenie(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-ujeto-recznie":
             return _polecenie_zus_dra_rca_kedu_ujeto_recznie(args)
+        if getattr(args, "zus_polecenie", None) == "potwierdz-brak-wyplat":
+            return _polecenie_zus_potwierdz_brak_wyplat(args)
 
     if args.polecenie == "wyposazenie":
         # Ewidencja wyposażenia towarzyszy KPiR (kolumna 15 księgi); tor
