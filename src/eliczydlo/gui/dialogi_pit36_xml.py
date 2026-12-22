@@ -551,7 +551,7 @@ class PanelXmlPit36(QGroupBox):
             self._komunikat.setText(f"Wydruk PIT-36 zapisany: {wynik}")
             self._pokaz_wynik(False)
             # W trybie zdalnym wydruk leży na serwerze: przycisk go pobiera i otwiera (lokalnie się nie pojawia).
-            self._otworz_plik.ustaw_plik(wynik)
+            self._otworz_plik.ustaw_plik(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia != _POL_XML_PIT36:
             return

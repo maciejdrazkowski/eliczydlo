@@ -34,7 +34,7 @@
   <p>Suma brutto z raportu dobowego kasy rejestrującej dla jednej stawki VAT. Program liczy netto i VAT i wpisuje raport do rejestru VAT jako RO. Żadne pole nie ma wartości domyślnej: brak daty, kwoty albo stawki to odmowa.</p>
   <form method="post" action="/faktury-sprzedaz/raport-kasy" hx-post="/faktury-sprzedaz/raport-kasy" hx-target="#wynik-raportu-kasy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-raport-kasy" name="token_operacji" value="{{ token_raport_kasy }}">
+    <input type="hidden" name="token_operacji" value="{{ token_raport_kasy }}">
     <label for="rk_data">Dzień, którego dotyczy raport</label>
     <input type="date" id="rk_data" name="data_raportu" required>
     <label for="rk_brutto">Suma brutto z raportu w zł (z VAT)</label>
@@ -55,7 +55,7 @@
   <p>Usuwa raport z rejestru VAT. Zamknięty miesiąc odmawia, a ślad zostaje w dzienniku zdarzeń. Numer usuniętego raportu nie wraca do puli.</p>
   <form method="post" action="/faktury-sprzedaz/raport-kasy/usun" hx-post="/faktury-sprzedaz/raport-kasy/usun" hx-target="#wynik-usuniecia-raportu-kasy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-raport-kasy-usun" name="token_operacji" value="{{ token_usun_raport_kasy }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_raport_kasy }}">
     <label for="rk_usun_numer">Numer raportu, np. RO/2026/0003</label>
     <input type="text" id="rk_usun_numer" name="numer" required>
     <label for="rk_usun_potwierdzenie">Wpisz ten sam numer, aby potwierdzić usunięcie</label>
@@ -70,7 +70,7 @@
   <p>Dla raportu z zamkniętego miesiąca, którego nie wolno usunąć. Program wpisuje nowy RO z kwotami ze znakiem minus w miesiącu raportu, bo to korekta ewidencji za okres błędu (art. 109 ust. 3e ustawy o VAT). Oryginał zostaje w rejestrze, a storno go równoważy. Dzień storna nie może być wcześniej niż dzień raportu i idzie do dziennika zdarzeń.</p>
   <form method="post" action="/faktury-sprzedaz/raport-kasy/storno" hx-post="/faktury-sprzedaz/raport-kasy/storno" hx-target="#wynik-storna-raportu-kasy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-raport-kasy-storno" name="token_operacji" value="{{ token_storno_raportu_kasy }}">
+    <input type="hidden" name="token_operacji" value="{{ token_storno_raportu_kasy }}">
     <label for="rk_storno_numer">Numer raportu do storna, np. RO/2026/0003</label>
     <input type="text" id="rk_storno_numer" name="numer" required>
     <label for="rk_storno_data">Dzień storna</label>
@@ -87,7 +87,7 @@
   <p>Zapłata spoza wyciągu bankowego za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Zapłata z dopasowanego wyciągu wchodzi do rozliczenia sama. Żadne pole nie ma wartości domyślnej: brak id, dnia albo kwoty to odmowa.</p>
   <form method="post" action="/faktury-sprzedaz/zaplata-kasowa" hx-post="/faktury-sprzedaz/zaplata-kasowa" hx-target="#wynik-zaplaty-kasowej">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-zaplata-kasowa" name="token_operacji" value="{{ token_zaplata_kasowa }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaplata_kasowa }}">
     <label for="zk_faktura">Id faktury (jak w poleceniu `podatki vat-kasowy zaplata --faktura`)</label>
     <input type="text" id="zk_faktura" name="faktura_id" inputmode="numeric" required>
     <label for="zk_data">Dzień otrzymania zapłaty</label>
@@ -118,7 +118,7 @@
         <td>
           <form method="post" action="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-post="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-target="#wynik-cofniecia-zaplaty">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" id="tok-cofnij-{{ z.rodzaj }}-{{ z.id }}" name="token_operacji" value="{{ z.token }}">
+            <input type="hidden" name="token_operacji" value="{{ z.token }}">
             <input type="hidden" name="rodzaj" value="{{ z.rodzaj }}">
             <input type="hidden" name="zaplata_id" value="{{ z.id }}">
             <label for="cofnij_{{ z.rodzaj }}_{{ z.id }}">Wpisz <code>{{ z.fraza }}</code></label>

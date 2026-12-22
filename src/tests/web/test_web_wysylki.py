@@ -124,7 +124,7 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
     drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     rejestr = wiersze(
         baza_ksiegowa,
         "SELECT kanal, rodzaj, okres, status, zrodlo, identyfikator, kwota, zlozono FROM zlozenie",
@@ -197,7 +197,7 @@ def test_zmiana_statusu_zostawia_wiersz_zapisuje_dziennik_i_jest_jednorazowa(kli
     drugi = klient.post("/wysylki/status", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert f"Zmieniono status złożenia #{zlozenie_id} na odrzucone" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     # Wiersz zostaje w rejestrze, zmienia się tylko stan; zmiana idzie do dziennika raz.
     assert wiersze(baza_ksiegowa, "SELECT count(*), max(status) FROM zlozenie") == [(1, "odrzucone")]
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1

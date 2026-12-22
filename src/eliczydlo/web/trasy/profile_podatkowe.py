@@ -287,7 +287,7 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-dodaj",
+        skrot_danych=True,
     )
 
 
@@ -518,7 +518,7 @@ def zaplanuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-zaplanuj",
+        skrot_danych=True,
     )
 
 
@@ -584,7 +584,7 @@ def popraw(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-popraw",
+        skrot_danych=True,
     )
 
 
