@@ -3409,6 +3409,23 @@ def zaplac_fakture_kasowo(
     )
 
 
+def lista_zaplat_kasowych(conn: sqlite3.Connection) -> tuple[uslugi_vat_kasowy.ZaplataReczna, ...]:
+    """Zapłaty spoza wyciągu wpisane ręcznie (metoda kasowa), sprzedaż i zakup. Czysty odczyt dla okna i strony."""
+    return uslugi_vat_kasowy.lista_zaplat(conn)
+
+
+def cofnij_zaplate_kasowo(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: uslugi_vat_kasowy.RodzajZaplaty,
+    zaplata_id: int,
+) -> uslugi_vat_kasowy.ZaplataReczna:
+    """Usuwa błędnie wpisaną zapłatę spoza wyciągu. Okno, strona i CLI `podatki vat-kasowy cofnij` wołają tę samą usługę."""
+    return uslugi_vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=kontekst, rodzaj=rodzaj, zaplata_id=zaplata_id)
+
+
 def zaplac_zakup_kasowo(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

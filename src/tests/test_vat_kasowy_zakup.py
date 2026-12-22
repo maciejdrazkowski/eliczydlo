@@ -24,6 +24,7 @@ from eliczydlo.jpk import v7k
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
@@ -103,6 +104,22 @@ def test_reczna_zaplata_zakupu_w_innym_dniu_niz_przelew_z_wyciagu_przechodzi(con
     )
 
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
+
+
+def test_cofniecie_recznej_zaplaty_zakupu_przez_polecenie_usuwa_wiersz_i_zostawia_slad(conn, cfg):
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    (zaplata_id,) = conn.execute("SELECT id FROM vat_kasowy_zaplata_zakup").fetchone()
+
+    polecenia.cofnij_zaplate_kasowo(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="zakup", zaplata_id=zaplata_id,
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'").fetchone()[0] == 1
 
 
 def _zakup_kasowy(conn) -> int:

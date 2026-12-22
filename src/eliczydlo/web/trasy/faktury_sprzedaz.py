@@ -191,6 +191,11 @@ def faktury_sprzedaz(request: Request) -> Response:
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
+            "token_cofnij_zaplate_kasowa": operacje.nowy_token(),
+            "zaplaty_reczne": [
+                {"rodzaj": z.rodzaj, "id": str(z.id), "faktura": z.numer_faktury, "data": z.data_zaplaty, "kwota": z.kwota_brutto}
+                for z in polecenia.lista_zaplat_kasowych(kon.conn)
+            ],
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
             "fraza_dosylki": fraza_wysylki(srodowisko, kon.cfg.firma_nip),
@@ -305,6 +310,33 @@ def zaplata_kasowa(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/zaplata-kasowa/cofnij")
+def cofnij_zaplate_kasowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    zaplata_id: str = Form(""),
+) -> Response:
+    """Cofnięcie ręcznej zapłaty kasowej (sprzedaż albo zakup): ta sama usługa co `podatki vat-kasowy cofnij`.
+    Pusty albo nieznany numer to odmowa usługi, nic nie zostaje usunięte."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            zaplata = polecenia.cofnij_zaplate_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: cofnięcie zapłaty kasowej nr {zaplata_id.strip()} ({rodzaj.strip()})"),
+                rodzaj=rodzaj.strip(),
+                zaplata_id=numer_z_formularza(zaplata_id, "Numer zapłaty"),
+            )
+            return {
+                "wynik": f"Cofnięto zapłatę nr {zaplata.id} ({zaplata.kwota_brutto} zł z dnia {zaplata.data_zaplaty}). Ślad zostaje w dzienniku zdarzeń."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_cofnij_zaplate_kasowa", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty na metodzie kasowej", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")

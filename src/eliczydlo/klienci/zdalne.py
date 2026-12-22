@@ -687,6 +687,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaloz_podmiot": OpisZapisu(pliki=(ArgumentPlikowy("katalog", LOKALNY_TYLKO),)),
     # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
     "zaplac_zakup_kasowo": OpisZapisu(),
+    # Cofnięcie ręcznej zapłaty kasowej (sprzedaż albo zakup): ta sama usługa co CLI `podatki vat-kasowy cofnij`.
+    "cofnij_zaplate_kasowo": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),

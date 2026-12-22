@@ -81,4 +81,31 @@
   </form>
   <div id="wynik-zaplaty-kasowej" aria-live="polite"></div>
 </section>
+
+<section>
+  <h2>Ręczne zapłaty na metodzie kasowej</h2>
+  <p>Zapłaty spoza wyciągu wpisane ręcznie, sprzedaż i zakup. Pomyłkę cofa się tutaj; ślad zostaje w dzienniku zdarzeń.</p>
+  {% if zaplaty_reczne %}
+  <ul>
+    {% for z in zaplaty_reczne %}
+    <li>nr {{ z.id }}: {{ z.rodzaj }}, faktura {{ z.faktura }}, dnia {{ z.data }}, {{ z.kwota }} zł</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Brak zapłat wpisanych ręcznie.</p>
+  {% endif %}
+  <form method="post" action="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-post="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-target="#wynik-cofniecia-zaplaty-kasowej">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_cofnij_zaplate_kasowa }}">
+    <label for="zc_rodzaj">Rodzaj zapłaty</label>
+    <select id="zc_rodzaj" name="rodzaj" required>
+      <option value="sprzedaz">sprzedaż</option>
+      <option value="zakup">zakup</option>
+    </select>
+    <label for="zc_id">Numer zapłaty z listy powyżej</label>
+    <input type="text" id="zc_id" name="zaplata_id" inputmode="numeric" required>
+    <button type="submit">Cofnij zapłatę</button>
+  </form>
+  <div id="wynik-cofniecia-zaplaty-kasowej" aria-live="polite"></div>
+</section>
 {% endblock %}

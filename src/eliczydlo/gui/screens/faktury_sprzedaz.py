@@ -73,6 +73,7 @@ _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
+_POL_COFNIJ_ZAPLATE_KASOWA = "faktury_sprzedazy_cofnij_zaplate_kasowa"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -168,6 +169,11 @@ class EkranFakturySprzedazy(QWidget):
             "Dla zaznaczonej faktury offline: awaria, niedostępność albo komunikat i data zakończenia "
             "przyczyny z komunikatu MF. Od tych danych zależy termin dosyłki (art. 106nha ustawy o VAT)."
         )
+        self._przycisk_cofnij_zaplate_kasowa = QPushButton("Cofnij zapłatę kasową…")
+        self._przycisk_cofnij_zaplate_kasowa.setToolTip(
+            "Usuwa błędnie wpisaną zapłatę spoza wyciągu (sprzedaż albo zakup). Numer zapłaty jest na liście "
+            "„Ręczne zapłaty na metodzie kasowej” na stronie albo w `podatki vat-kasowy lista`."
+        )
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
         self._przycisk_zaplata_kasowa.setToolTip(
@@ -253,6 +259,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
+        pasek.addWidget(self._przycisk_cofnij_zaplate_kasowa)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -310,6 +317,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
+        self._przycisk_cofnij_zaplate_kasowa.clicked.connect(self._cofnij_zaplate_kasowa)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -575,6 +583,31 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Zapłata na metodzie kasowej faktury {wiersz.numer}",
         )
 
+    def _cofnij_zaplate_kasowa(self) -> None:
+        """Cofnięcie ręcznej zapłaty kasowej (sprzedaż albo zakup): ta sama usługa co `podatki vat-kasowy cofnij`
+        (`polecenia.cofnij_zaplate_kasowo`). Numer zapłaty wpisuje użytkownik z listy; program nie wybiera go sam."""
+        tytul = "Cofnięcie zapłaty na metodzie kasowej"
+        rodzaj, zatwierdzono = QInputDialog.getItem(
+            self, tytul, "Rodzaj zapłaty:", ["sprzedaz", "zakup"], 0, False
+        )
+        if not zatwierdzono:
+            return
+        numer, zatwierdzono = QInputDialog.getInt(
+            self, tytul, "Numer zapłaty z listy (`podatki vat-kasowy lista`):", 1, 1
+        )
+        if not zatwierdzono:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ZAPLATE_KASOWA,
+            polecenia.cofnij_zaplate_kasowo,
+            rodzaj=rodzaj,
+            zaplata_id=numer,
+            opis=f"Cofnięcie zapłaty na metodzie kasowej nr {numer} ({rodzaj})",
+        )
+
     def _dodaj_raport_kasy(self) -> None:
         dialog = RaportKasyDialog(parent=self)
         if dialog.exec() != RaportKasyDialog.DialogCode.Accepted:
@@ -706,6 +739,7 @@ class EkranFakturySprzedazy(QWidget):
             not self._zajety and wiersz is not None and wiersz.status == "offline"
         )
         self._przycisk_zaplata_kasowa.setEnabled(not self._zajety and wiersz is not None)
+        self._przycisk_cofnij_zaplate_kasowa.setEnabled(not self._zajety)
 
     def _zaznaczony_wiersz(self):
         indeksy = self._tabela.selectionModel().selectedRows()
