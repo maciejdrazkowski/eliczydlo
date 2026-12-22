@@ -2037,29 +2037,41 @@ def zgloszenie_wspolnika(
     if rodzaj == "ZUA":
         # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa, a przy `jdg` składki
         # społeczne płaci JDG, więc wspólnik zgłasza tylko zdrowotną (README zus, `tytul_skladek = jdg`).
-        if okres.tytul_skladek is None:
+        # Tytuł z miesiąca wpisu: ZUA jest za dzień wpisu, a tytuł może się potem zmienić od innego miesiąca.
+        tytul_skladek = podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres.id, okres.obowiazuje_od)
+        if tytul_skladek is None:
             raise NieprawidloweDaneError(
                 "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
                 "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
                 kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
             )
         zakres = (
-            ZAKRES_WSPOLNIKA if okres.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK else ("zdrowotne",)
+            ZAKRES_WSPOLNIKA if tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK else ("zdrowotne",)
         )
-        return zgloszenie_do_ubezpieczen(
+        wynik = zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
         )
+        conn.execute(
+            "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', ?)",
+            (okres.id, str(wynik.sciezka)),
+        )
+        return wynik
     if okres.obowiazuje_do is None:
         raise NieprawidloweDaneError(
             "Okres wspólnika trwa, bo nie wpisano wykreślenia z KRS, więc nie ma ostatniego dnia do "
             "wyrejestrowania. Wpisz wykreślenie (`podatki wspolnik-zamknij --do`), a potem zgłoś ZWUA.",
             kod="zus.zgloszenie_tytul_trwa",
         )
-    return wyrejestrowanie_zwua(
+    wynik = wyrejestrowanie_zwua(
         cfg, conn, umowa_id=None, kod_przyczyny=kod_przyczyny, dzis=dzis,
         kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_do, klucz_pliku="wspolnik",
     )
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZWUA', ?)",
+        (okres.id, str(wynik.sciezka)),
+    )
+    return wynik
 
 
 def zgloszenie_zus(

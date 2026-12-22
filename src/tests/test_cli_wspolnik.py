@@ -114,13 +114,13 @@ def test_tytul_skladek_przez_cli_przy_wpisie_i_bez_wpisu(repo, monkeypatch, caps
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--tytul-skladek", "wspolnik") == 0
 
-    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM okres_wspolnika")] == [("wspolnik",)]
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM wspolnik_tytul_skladek")] == [("wspolnik",)]
     assert len(_dziennik(repo, "okres_wspolnika_tytul_skladek")) == 1
     assert "Ustawiono tytuł składek wspolnik" in capsys.readouterr().out
 
     assert _uruchom(repo, "podatki", "wspolnik-zamknij", "--do", "2027-08-31") == 0
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-09-01", "--tytul-skladek", "jdg") == 0
-    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM okres_wspolnika ORDER BY id")] == [
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM wspolnik_tytul_skladek ORDER BY id")] == [
         ("wspolnik",),
         ("jdg",),
     ]

@@ -346,7 +346,10 @@ def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
     )
     conn.commit()
 
-    tytuly = {o.obowiazuje_od: o.tytul_skladek for o in podatki_wspolnik.okresy(conn)}
+    tytuly = {
+        o.obowiazuje_od: podatki_wspolnik.tytul_skladek_na_miesiac(conn, o.id, o.obowiazuje_od)
+        for o in podatki_wspolnik.okresy(conn)
+    }
     assert tytuly == {date(2026, 9, 1): "wspolnik", date(2026, 7, 1): None}
     assert id_okresu == 2
     wpisy = conn.execute(
@@ -355,12 +358,103 @@ def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
     assert wpisy == 1
 
 
+def test_zmiana_tytulu_dziala_od_biezacego_miesiaca(conn):
+    """JDG od marca 2027, zmiana na wspólnika 15.07.2027: od lipca wspólnik, marzec-czerwiec zostają przy JDG.
+    Zmiana tytułu działa od miesiąca wyboru, nie wstecz."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2027, 7, 15))
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "jdg"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 6, 1)) == "jdg"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 7, 1)) == "wspolnik"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2028, 1, 1)) == "wspolnik"
+
+
+def test_pierwszy_wybor_tytulu_obowiazuje_od_poczatku_okresu(conn):
+    """Okres od marca 2027 bez tytułu: pierwszy wybór w lipcu obowiązuje od marca, bo nie było czego zmieniać."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) is None
+
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2027, 7, 15))
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "wspolnik"
+
+
+def test_zmiana_tytulu_po_wykresleniu_odmawia_bez_zapisu(conn):
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=date(2027, 6, 30), tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2027, 7, 1))
+    assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_PO_OKRESIE
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek WHERE tytul_skladek = 'wspolnik'").fetchone()[0] == 0
+
+
+def test_poprawka_okresu_po_przygotowaniu_zus_odmawia_bez_zmian(conn):
+    """ZUA za 2027-03-01 przygotowana: poprawka daty odmawia i daty w bazie zostają (2027-03-01)."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', 'ZUA-wspolnik-2027-03-01.xml')",
+        (okres_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    assert odmowa.value.kod == podatki_wspolnik.KOD_OKRES_ZGLOSZONY
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2027-03-01"
+
+
+def test_poprawka_okresu_bez_zgloszenia_przesuwa_tytul_z_poczatkiem(conn):
+    """Zły dzień wpisu 2027-03-01 zamiast 2027-04-01 (bez zgłoszenia): po poprawie tytuł JDG jest od kwietnia."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) is None
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 4, 1)) == "jdg"
+
+
+def test_usuniecie_okresu_bez_zgloszenia_kasuje_tytul_razem_z_okresem(conn):
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
+    conn.commit()
+
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0
+
+
 def test_tytul_skladek_spoza_listy_odmawia_bez_zapisu(tmp_path, conn):
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None)
     conn.commit()
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
-        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg_i_wspolnik")
+        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg_i_wspolnik", dzis=date(2026, 9, 1))
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_WARTOSC
-    assert conn.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0

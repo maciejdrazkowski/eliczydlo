@@ -1234,9 +1234,14 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
     # Wspólnik z wybranym tytułem płaci składki z kodu 05 43 00, a nie z okresów JDG: tytuł
     # rozstrzyga zbieg (art. 9 ust. 3 u.s.u.s.), więc przed kartoteką JDG.
     wspolnik_w_miesiacu = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, poczatek)
-    if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK:
+    tytul_w_miesiacu = (
+        None
+        if wspolnik_w_miesiacu is None
+        else podatki_wspolnik.tytul_skladek_na_miesiac(conn, wspolnik_w_miesiacu.id, poczatek)
+    )
+    if wspolnik_w_miesiacu is not None and tytul_w_miesiacu == podatki_wspolnik.TYTUL_WSPOLNIK:
         return _skladki_wspolnika(conn, poczatek, wspolnik_w_miesiacu)
-    if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek is None:
+    if wspolnik_w_miesiacu is not None and tytul_w_miesiacu is None:
         raise PodatkiError(
             f"W miesiącu {miesiac} nakłada się okres JDG i okres wspólnika jednoosobowej spółki z o.o., "
             "a nie wybrano tytułu składek. Składki z działalności albo składki wspólnika płaci się z jednego "

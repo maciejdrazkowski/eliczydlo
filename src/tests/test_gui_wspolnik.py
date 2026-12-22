@@ -94,7 +94,7 @@ def test_tytul_skladek_w_panelu_wybiera_wspolnika_w_najnowszym_okresie(
 
     polaczenie = sqlite3.connect(sciezka_bazy)
     try:
-        assert polaczenie.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+        assert polaczenie.execute("SELECT tytul_skladek FROM wspolnik_tytul_skladek").fetchone()[0] == "wspolnik"
     finally:
         polaczenie.close()
 

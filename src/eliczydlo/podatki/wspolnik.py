@@ -51,6 +51,8 @@ KOD_BRAK_OKRESU = "podatki.wspolnik_brak_okresu"
 KOD_MIESIAC_NIEPELNY = "podatki.wspolnik_miesiac_niepelny"
 KOD_TYTUL_NIEUSTALONY = "podatki.wspolnik_tytul_nieustalony"
 KOD_TYTUL_WARTOSC = "podatki.wspolnik_tytul_wartosc"
+KOD_TYTUL_PO_OKRESIE = "podatki.wspolnik_tytul_po_okresie"
+KOD_OKRES_ZGLOSZONY = "podatki.wspolnik_okres_zgloszony"
 KOD_CHOROBOWA_NIEUSTALONA = "podatki.wspolnik_chorobowa_nieustalona"
 KOD_CHOROBOWA_WARTOSC = "podatki.wspolnik_chorobowa_wartosc"
 
@@ -72,8 +74,6 @@ class OkresWspolnika:
     obowiazuje_od: date
     #: Dzień wykreślenia z KRS, włącznie. `None` = okres trwa.
     obowiazuje_do: date | None
-    #: Tytuł składek przy zbiegu z JDG: 'jdg', 'wspolnik' albo `None` (nie wybrano).
-    tytul_skladek: str | None = None
     #: Dobrowolna chorobowa zgłoszona przez właściciela (art. 11 ust. 2 u.s.u.s.): `True`, `False`, albo `None`
     #: (brak odpowiedzi). Przy `None` składki okresu odmawiają, bo program nie zgaduje.
     chorobowa: bool | None = None
@@ -132,7 +132,7 @@ def _sprawdz_tytul(tytul_skladek: str | None) -> None:
 
 def _okresy(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[OkresWspolnika, ...]:
     wiersze = conn.execute(
-        "SELECT id, ubezpieczony_id, obowiazuje_od, obowiazuje_do, tytul_skladek, chorobowa FROM okres_wspolnika "
+        "SELECT id, ubezpieczony_id, obowiazuje_od, obowiazuje_do, chorobowa FROM okres_wspolnika "
         "WHERE ubezpieczony_id = ? ORDER BY obowiazuje_od DESC",
         (ubezpieczony_id,),
     ).fetchall()
@@ -142,8 +142,7 @@ def _okresy(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[OkresWspoln
             ubezpieczony_id=int(w[1]),
             obowiazuje_od=date.fromisoformat(w[2]),
             obowiazuje_do=date.fromisoformat(w[3]) if w[3] is not None else None,
-            tytul_skladek=w[4],
-            chorobowa=None if w[5] is None else bool(w[5]),
+            chorobowa=None if w[4] is None else bool(w[4]),
         )
         for w in wiersze
     )
@@ -189,33 +188,65 @@ def zapisz_okres(
     with transakcja(conn):
         try:
             kursor = conn.execute(
-                "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od, obowiazuje_do, tytul_skladek) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od, obowiazuje_do) VALUES (?, ?, ?)",
                 (
                     ubezpieczony_id,
                     obowiazuje_od.isoformat(),
                     obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
-                    tytul_skladek,
                 ),
             )
         except sqlite3.IntegrityError as kolizja:
             if _PODPIS_NAKLADANIE not in str(kolizja):
                 raise
             raise PodatkiError(str(kolizja), kod=KOD_NAKLADANIE) from kolizja
-        return wymagany_lastrowid(kursor)
+        okres_id = wymagany_lastrowid(kursor)
+        if tytul_skladek is not None:
+            _zapisz_tytul(conn, okres_id=okres_id, od_miesiaca=obowiazuje_od.replace(day=1), tytul_skladek=tytul_skladek)
+        return okres_id
 
 
-def ustaw_tytul_skladek(conn: sqlite3.Connection, *, tytul_skladek: str) -> int:
-    """Zapisuje tytuł składek w najnowszym okresie wspólnika i zwraca jego id. Brak wyboru (NULL) przy zbiegu
-    z JDG blokuje DRA i składki miesiąca, więc wybór jest jedynym sposobem, żeby ten zbieg ruszył."""
+def ustaw_tytul_skladek(conn: sqlite3.Connection, *, tytul_skladek: str, dzis: date) -> int:
+    """Zapisuje tytuł składek w najnowszym okresie wspólnika i zwraca jego id.
+
+    Zmiana obowiązuje od bieżącego miesiąca (`dzis`), więc miesiące już liczone zostają przy swoim tytule.
+    Pierwszy wybór w okresie obowiązuje od jego początku: wcześniej nie było tytułu do zmiany. Brak wyboru
+    (brak wiersza) przy zbiegu z JDG blokuje DRA i składki miesiąca, więc wybór jest jedynym sposobem, żeby ten zbieg ruszył."""
     _sprawdz_tytul(tytul_skladek)
     najnowszy = okres_do_zgloszenia(conn)
-    with transakcja(conn):
-        conn.execute(
-            "UPDATE okres_wspolnika SET tytul_skladek = ? WHERE id = ?",
-            (tytul_skladek, najnowszy.id),
+    ma_tytul = conn.execute(
+        "SELECT 1 FROM wspolnik_tytul_skladek WHERE okres_id = ? LIMIT 1", (najnowszy.id,)
+    ).fetchone() is not None
+    start = najnowszy.obowiazuje_od.replace(day=1)
+    od_miesiaca = max(dzis.replace(day=1), start) if ma_tytul else start
+    if najnowszy.obowiazuje_do is not None and od_miesiaca > najnowszy.obowiazuje_do.replace(day=1):
+        raise PodatkiError(
+            f"Okres wspólnika kończy się {najnowszy.obowiazuje_do.isoformat()}, a zmiana tytułu działałaby od "
+            f"{od_miesiaca.strftime('%Y-%m')}, czyli po jego końcu.",
+            kod=KOD_TYTUL_PO_OKRESIE,
         )
+    with transakcja(conn):
+        _zapisz_tytul(conn, okres_id=najnowszy.id, od_miesiaca=od_miesiaca, tytul_skladek=tytul_skladek)
     return najnowszy.id
+
+
+def _zapisz_tytul(conn: sqlite3.Connection, *, okres_id: int, od_miesiaca: date, tytul_skladek: str) -> None:
+    """Tytuł od miesiąca. Drugi zapis w tym samym miesiącu nadpisuje pierwszy."""
+    conn.execute(
+        "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) VALUES (?, ?, ?) "
+        "ON CONFLICT (okres_id, od_miesiaca) DO UPDATE SET tytul_skladek = excluded.tytul_skladek",
+        (okres_id, od_miesiaca.isoformat(), tytul_skladek),
+    )
+
+
+def tytul_skladek_na_miesiac(conn: sqlite3.Connection, okres_id: int, miesiac: date) -> str | None:
+    """Tytuł składek obowiązujący w `miesiac` w okresie `okres_id`: ostatnia zmiana nie późniejsza niż ten
+    miesiąc. `None` przed pierwszym wyborem, bo program nie zgaduje tytułu."""
+    wiersz = conn.execute(
+        "SELECT tytul_skladek FROM wspolnik_tytul_skladek WHERE okres_id = ? AND od_miesiaca <= ? "
+        "ORDER BY od_miesiaca DESC LIMIT 1",
+        (okres_id, miesiac.replace(day=1).isoformat()),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
 
 
 def ustaw_chorobowa(conn: sqlite3.Connection, *, chorobowa: bool) -> int:
@@ -253,6 +284,93 @@ def zamknij_okres(conn: sqlite3.Connection, *, obowiazuje_do: date) -> int:
             (obowiazuje_do.isoformat(), okres.id),
         )
     return okres.id
+
+
+def _okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresWspolnika:
+    for okres in okresy(conn):
+        if okres.id == okres_id:
+            return okres
+    raise NieprawidloweDaneError(f"Nie ma okresu wspólnika nr {okres_id}.", kod=KOD_BRAK_OKRESU)
+
+
+def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | None:
+    """Co stoi na przeszkodzie poprawce okresu: ZUA/ZWUA przygotowane przez program (wiersz `wspolnik_zgloszenie`)
+    albo DRA złożona za miesiąc okresu (rejestr złożeń, kanał `zus_dra`, bez odrzuconych). `None`, gdy nic nie stoi."""
+    zgloszenie = conn.execute(
+        "SELECT rodzaj, sciezka FROM wspolnik_zgloszenie WHERE okres_id = ? ORDER BY id LIMIT 1", (okres.id,)
+    ).fetchone()
+    if zgloszenie is not None:
+        return f"{zgloszenie[0]} za ten okres już przygotowano ({zgloszenie[1]})"
+    do_miesiaca = okres.obowiazuje_do.strftime("%Y-%m") if okres.obowiazuje_do is not None else "9999-12"
+    dra = conn.execute(
+        "SELECT okres FROM zlozenie WHERE kanal = 'zus_dra' AND status <> 'odrzucone' "
+        "AND okres BETWEEN ? AND ? ORDER BY okres LIMIT 1",
+        (okres.obowiazuje_od.strftime("%Y-%m"), do_miesiaca),
+    ).fetchone()
+    if dra is not None:
+        return f"DRA za {dra[0]} już złożono"
+    return None
+
+
+def popraw_okres(
+    conn: sqlite3.Connection, *, okres_id: int, obowiazuje_od: date, obowiazuje_do: date | None
+) -> int:
+    """Poprawia daty okresu wspólnika po błędnym wpisie (zły dzień wpisu albo wykreślenia) i zwraca jego id.
+
+    Odmawia, gdy za ten okres przygotowano ZUA/ZWUA albo złożono DRA: takie dokumenty trzeba korygować w ZUS.
+    Gdy zmienia się początek, pierwszy tytuł składek przesuwa się razem z nim."""
+    okres = _okres_po_id(conn, okres_id)
+    przeszkoda = _zgloszony_okres(conn, okres)
+    if przeszkoda is not None:
+        raise PodatkiError(
+            f"Nie poprawiam okresu wspólnika: {przeszkoda}. Korekta dat wymaga korekty w ZUS.",
+            kod=KOD_OKRES_ZGLOSZONY,
+        )
+    if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
+        raise NieprawidloweDaneError(
+            f"Data wykreślenia {obowiazuje_do.isoformat()} jest wcześniejsza niż wpis do KRS "
+            f"{obowiazuje_od.isoformat()}.",
+            kod="podatki.wspolnik_daty",
+        )
+    with transakcja(conn):
+        try:
+            conn.execute(
+                "UPDATE okres_wspolnika SET obowiazuje_od = ?, obowiazuje_do = ? WHERE id = ?",
+                (
+                    obowiazuje_od.isoformat(),
+                    obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                    okres_id,
+                ),
+            )
+        except sqlite3.IntegrityError as kolizja:
+            if _PODPIS_NAKLADANIE not in str(kolizja):
+                raise
+            raise PodatkiError(str(kolizja), kod=KOD_NAKLADANIE) from kolizja
+        if obowiazuje_od != okres.obowiazuje_od:
+            conn.execute(
+                "UPDATE wspolnik_tytul_skladek SET od_miesiaca = ? WHERE okres_id = ? AND od_miesiaca = ?",
+                (
+                    obowiazuje_od.replace(day=1).isoformat(),
+                    okres_id,
+                    okres.obowiazuje_od.replace(day=1).isoformat(),
+                ),
+            )
+    return okres_id
+
+
+def usun_okres(conn: sqlite3.Connection, *, okres_id: int) -> int:
+    """Usuwa okres wspólnika wpisany przez pomyłkę i zwraca jego id. Te same odmowy co `popraw_okres`."""
+    okres = _okres_po_id(conn, okres_id)
+    przeszkoda = _zgloszony_okres(conn, okres)
+    if przeszkoda is not None:
+        raise PodatkiError(
+            f"Nie usuwam okresu wspólnika: {przeszkoda}. Zgłoszenie korygujesz w ZUS.",
+            kod=KOD_OKRES_ZGLOSZONY,
+        )
+    with transakcja(conn):
+        conn.execute("DELETE FROM wspolnik_tytul_skladek WHERE okres_id = ?", (okres_id,))
+        conn.execute("DELETE FROM okres_wspolnika WHERE id = ?", (okres_id,))
+    return okres_id
 
 
 def okres_do_zgloszenia(conn: sqlite3.Connection) -> OkresWspolnika:

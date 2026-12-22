@@ -86,7 +86,7 @@ def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, u
 
     assert odp.status_code == 200
     assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
-    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM wspolnik_tytul_skladek").fetchone()[0] == "wspolnik"
 
 
 def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -96,7 +96,7 @@ def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji
     odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="oba")
 
     assert "nie istnieje" in tekst_strony(odp)
-    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("ustaw_chorobowa_wspolnika")
@@ -157,7 +157,10 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     baza_ksiegowa.commit()
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
     # Zbieg z JDG wymaga wybranego tytułu składek, a ten test sprawdza tylko plik i termin.
-    baza_ksiegowa.execute("UPDATE okres_wspolnika SET tytul_skladek = 'wspolnik'")
+    baza_ksiegowa.execute(
+        "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) "
+        "SELECT id, substr(obowiazuje_od, 1, 7) || '-01', 'wspolnik' FROM okres_wspolnika"
+    )
     baza_ksiegowa.commit()
 
     odp = _post(
