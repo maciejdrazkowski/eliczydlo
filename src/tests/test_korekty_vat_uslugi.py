@@ -2135,6 +2135,27 @@ def test_bez_zwolnien_w_roku_poprzednim_i_biezacym_daje_sam_udzial(conn):
     )
 
 
+def _np_i_i_zwolniona_w_2027(conn):
+    for numer, stawka, data in (("FV/NP/1", "np I", "2027-02-10"), ("FV/ZW/1", "zw", "2027-02-11")):
+        rv.zasilanie_sprzedaz(
+            conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=((stawka, "1000.00", "0.00"),), data=data)
+        )
+
+
+def test_np_i_obok_zwolnionej_w_biezacym_roku_nie_blokuje_proporcji_z_roku_poprzedniego(conn):
+    # 2026: 80 000 zł z prawem i 20 000 zł zwolnione, czyli 80 % na cały 2027 (art. 90 ust. 4). Sprzedaż z 2027 nie
+    # wchodzi do tej proporcji, więc np I obok zwolnionej w 2027 nie może zatrzymać zakupu.
+    _sprzedaz_roku(conn, 2026, netto="80000.00", vat="18400.00", zwolnione="20000.00")
+    _np_i_i_zwolniona_w_2027(conn)
+    assert korekty_vat.proporcja_roku(conn, 2027).proporcja == Decimal("0.80")
+
+
+def test_np_i_obok_zwolnionej_przy_braku_obrotu_poprzedniego_to_szacunek(conn):
+    # Bez obrotu 2026 i ze zwolnieniem w 2027 nie ma 100 % z danych: proporcja jest szacunkowa (ust. 8), bez wyjątku.
+    _np_i_i_zwolniona_w_2027(conn)
+    assert korekty_vat.proporcja_roku(conn, 2027).proporcja is None
+
+
 def test_zwolnienie_po_zakupie_w_tym_samym_roku_daje_korekte_roczna(conn):
     # 2027: sprzedaż 1 000 zł bez zwolnień, więc przy zakupie pojazd-50 (VAT 230 zł) proporcja 100 %: odliczone 115 zł.
     # Później w 2027 sprzedaż zwolniona 250 zł: proporcja roku 1 000 / 1 250 = 80 %. Korekta roczna art. 91 ust. 1 idzie z

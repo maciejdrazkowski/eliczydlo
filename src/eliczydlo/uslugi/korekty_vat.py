@@ -487,6 +487,18 @@ def _vat_nieodliczony_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     )
 
 
+def _sprzedaz_bez_zwolnien(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy w `rok` jest sprzedaż i żadna nie jest zwolniona. „np I” obok zwolnionej, przy której `_obroty_roku` odmawia,
+    to też rok ze zwolnieniem."""
+    try:
+        z_prawem, calkowity = _obroty_roku(conn, rok)
+    except NieprawidloweDaneError as blad:
+        if blad.kod != "korekty.np_bez_wskazania":
+            raise
+        return False
+    return calkowity > _ZERO and calkowity == z_prawem
+
+
 def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
     """Proporcja art. 90 dla `rok` z obrotu roku poprzedniego (ust. 3 i 4, zaokrąglona w górę).
 
@@ -494,31 +506,18 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
     prewspółczynnik szacunkowy (ust. 8) podaje podatnik, a jego zawiadomienie idzie do
     25. dnia miesiąca po pierwszym zastosowaniu. Odczyt, niczego nie zapisuje.
 
-    Gdy w roku poprzednim i w `rok` nie ma sprzedaży zwolnionej (K_10), a w `rok` jest sprzedaż opodatkowana, proporcja
+    Wyjątek: gdy w roku poprzednim i w `rok` nie ma sprzedaży zwolnionej (K_10), a w `rok` jest sprzedaż, proporcja
     to 100 % z samych danych (art. 90 ust. 3: udział obrotu z prawem w całym obrocie). Nie jest to szacunek z ust. 8.
     Zwolnienie pojawiające się później w `rok` zmienia proporcję roku, więc różnicę wyrównuje korekta roczna."""
     z_prawem, calkowity = _obroty_roku(conn, rok - 1)
     nieodliczony = _vat_nieodliczony_roku(conn, rok)
-    z_prawem_biezacy, calkowity_biezacy = _obroty_roku(conn, rok)
-    if (
-        calkowity_biezacy > _ZERO
-        and calkowity_biezacy == z_prawem_biezacy
-        and calkowity == z_prawem
-    ):
-        return ProporcjaRoku(
-            rok=rok,
-            obrot_z_prawem=z_prawem,
-            obrot_calkowity=calkowity,
-            proporcja=_JEDEN,
-            alternatywa=None,
-            nieodliczony_w_roku=nieodliczony,
-        )
     if calkowity < rejestr_regul.wartosc(rejestr_regul.VAT_PROG_OBROTU_UST8, date(rok, 1, 1)):
+        # Bieżący rok czyta się dopiero tutaj: gdy obrót roku poprzedniego wystarcza, sprzedaż z `rok` niczego nie zmienia.
         return ProporcjaRoku(
             rok=rok,
             obrot_z_prawem=z_prawem,
             obrot_calkowity=calkowity,
-            proporcja=None,
+            proporcja=_JEDEN if calkowity == z_prawem and _sprzedaz_bez_zwolnien(conn, rok) else None,
             alternatywa=None,
             nieodliczony_w_roku=nieodliczony,
         )
