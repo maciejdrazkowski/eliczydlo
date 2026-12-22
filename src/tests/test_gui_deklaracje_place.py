@@ -549,7 +549,7 @@ def test_dywidenda_bez_roku_obrotowego_odmawia_przed_zapisem(qtbot, watek, monke
 
     ekran._dywidenda()
 
-    assert avisy == ["Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
+    assert avisy == ["Rok, w którym kończy się rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
     assert ekran._zajety is False
     conn = db.polacz(sciezka_bazy)
     try:
