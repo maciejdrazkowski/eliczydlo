@@ -725,8 +725,9 @@ def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
             numery = ", ".join(str(w[0]) for w in dywidendy)
             raise PodatkiError(
                 f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
-                "Cofnięcie wpłaty zmieniłoby rozliczenie dywidendy, a program nie ma czynności cofnięcia dywidendy, "
-                "więc wpłaty nie cofa.",
+                "Cofnięcie wpłaty zmieniłoby rozliczenie dywidendy. Najpierw cofnij każdą dywidendę poleceniem "
+                "`place cofnij-dywidende --nr N` (N z listy), a potem wpłatę. Po złożonym PIT-8AR albo IFT-1R za rok "
+                "wypłaty cofnięcie dywidendy odmawia i wtedy wpłata też zostaje.",
                 kod="podatki.estonski_podstawa_dywidenda",
             )
         cofniecie = kwota_zl * 100
@@ -782,8 +783,9 @@ def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
             numery = ", ".join(str(w[0]) for w in dywidendy)
             raise PodatkiError(
                 f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
-                "Usunięcie zmieniłoby limit podziału, a program nie ma czynności cofnięcia dywidendy, "
-                "więc pozycji nie usuwa.",
+                "Usunięcie zmieniłoby limit podziału. Najpierw cofnij każdą dywidendę poleceniem "
+                "`place cofnij-dywidende --nr N` (N z listy), a potem pozycję. Po złożonym PIT-8AR albo IFT-1R za rok "
+                "wypłaty cofnięcie dywidendy odmawia i wtedy pozycja też zostaje.",
                 kod="podatki.estonski_podstawa_dywidenda",
             )
         # Usunięcie zmienia podatek od sumy okresu, więc udziały pozostałych pozycji przelicza się od nowa.

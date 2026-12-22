@@ -555,7 +555,7 @@ def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
     _ryczalt(conn)
     podzial = _podzial(conn)
     uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=10000)
-    uslugi_dywidenda.zapisz_dywidende(
+    wynik = uslugi_dywidenda.zapisz_dywidende(
         cfg, conn,
         kontekst=kontekst_testowy("dywidenda"),
         rodzaj="dywidenda",
@@ -573,13 +573,16 @@ def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
         uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
 
     assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
+    assert f"(nr {wynik.id})" in str(blad.value)
+    assert "`place cofnij-dywidende --nr N`" in str(blad.value)
+    assert "PIT-8AR albo IFT-1R" in str(blad.value)
     assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000000
 
 
 def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):
     _ryczalt(conn)
     podzial = _podzial(conn)
-    uslugi_dywidenda.zapisz_dywidende(
+    wynik = uslugi_dywidenda.zapisz_dywidende(
         cfg, conn,
         kontekst=kontekst_testowy("dywidenda"),
         rodzaj="dywidenda",
@@ -597,6 +600,9 @@ def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):
         uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=podzial.id)
 
     assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
+    assert f"(nr {wynik.id})" in str(blad.value)
+    assert "`place cofnij-dywidende --nr N`" in str(blad.value)
+    assert "PIT-8AR albo IFT-1R" in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
