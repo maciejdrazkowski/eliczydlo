@@ -25,7 +25,7 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 - Korekta FK w spółce nie ma przycisku ponowienia (okno, strona, CLI): dekretacja jej nie księguje, a wysyłka zostawiłaby korektę w KSeF bez storna. Wskazuje `faktury koryguj`.
 - Ponowienie korekty z datą wystawienia innego dnia niż dziś odmawia przed wysyłką, tak jak wystawienie korekty.
 - Wznowienie szkicu po próbie odczytuje czas wytworzenia z `Naglowek`, więc wznowienie tą samą treścią przechodzi zamiast odmawiać z powodu braku skrótu.
-- Wznowienie szkicu po próbie odmawia przed numerem, gdy nowe wystawienie ma inną korygowaną fakturę, typ korekty, zastępowaną fakturę albo zaliczki niż szkic.
+- Wznowienie szkicu po próbie odmawia przed numerem, gdy nowe wystawienie ma inną korygowaną fakturę, typ korekty, zastępowaną fakturę albo zaliczki niż szkic. Gdy próba nie ma jeszcze wyniku, odmowa każe najpierw ją rozstrzygnąć, a nie ponowić wysyłkę.
 - Za wysłaną treść bierze się zapis zbudowania sprzed ostatniej próby, a nie najnowszy, także z nieudanego wznowienia.
 - `faktury ponow-wysylke` pokazuje numer, środowisko próby i datę wystawienia i dla środowiska `prod` wymaga `--potwierdzam-srodowisko`. Pokazuje też ostrzeżenia o pliku UPO i sekretach.
 - Podpowiedzi po odmowie i po odrzuceniu numeru podają polecenie zastępcze właściwe dla serii (korekta i rozliczenie nie wystawiają się zwykłym `--zastepuje`).

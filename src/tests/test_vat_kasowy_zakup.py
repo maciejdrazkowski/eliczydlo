@@ -410,6 +410,9 @@ def test_mk_podany_dla_faktury_spoza_ksef_niesie_metode_kasowa_dostawcy(conn):
     Ręcznie: netto 1000,00 zł, VAT 230,00 zł, wpływ 10.11.2027. Wiersz dostaje `kasowa = 1` i MK."""
     _profil_miesieczny(conn)
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10", przyjecie_ksef="2027-11-10")
+    # Pomocnik zakłada zakup z KSeF z P_16 = 2; spoza KSeF pliku nie ma (pusta ścieżka).
+    conn.execute("UPDATE faktura_zakupu SET zrodlo = 'poza_ksef', sciezka_xml = '' WHERE id = ?", (faktura_id,))
+    conn.commit()
     rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", dokument_zakupu="MK")
     assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(1, "MK")]
 
@@ -915,6 +918,8 @@ def _zakup_bez_mk_w_kpir(conn, tmp_path: Path, cfg) -> int:
     Ręcznie: netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł; zapłata 615,00 zł w grudniu = połowa brutto, więc
     K_42 = 1000 × 615 / 1230 = 500,00 zł i K_43 = 230 × 615 / 1230 = 115,00 zł."""
     _profil_miesieczny(conn)
+    # KPiR roku zaczyna się remanentem początkowym (pozycja 1), bez niego zakup się nie zaksięguje.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
     faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
     rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
     conn.execute(
@@ -1055,7 +1060,7 @@ def test_zakup_z_ksef_bez_xml_odmawia_przy_prawie_do_odliczenia(conn):
     """Zakup z KSeF bez pliku XML: bez XML nie wiadomo, czy sprzedawca ma P_16, więc zasilanie odmawia
     `faktury.zakup_bez_xml` i nic nie zapisuje. Ręcznie: netto 1000,00 zł, VAT 230,00 zł, zakup z KSeF."""
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
-    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE id = ?", (faktura_id,))
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = '' WHERE id = ?", (faktura_id,))
     conn.commit()
 
     with pytest.raises(VatJpkError) as blad:
@@ -1067,7 +1072,7 @@ def test_zakup_z_ksef_bez_xml_odmawia_przy_prawie_do_odliczenia(conn):
 def test_zakup_z_ksef_bez_xml_przy_prawie_brak_przechodzi(conn):
     """Prawo `brak` nie wchodzi do JPK, więc brak XML go nie zatrzymuje: wiersz powstaje bez kwot i bez MK."""
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
-    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE id = ?", (faktura_id,))
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = '' WHERE id = ?", (faktura_id,))
     conn.commit()
 
     rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
@@ -1080,7 +1085,7 @@ def test_zakup_spoza_ksef_bez_xml_idzie_bez_mk(conn):
     wiersz dostaje `dokument_zakupu` NULL (bez odpowiedzi MK od wołającego)."""
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
     conn.execute(
-        "UPDATE faktura_zakupu SET zrodlo = 'poza_ksef', sciezka_xml = NULL WHERE id = ?", (faktura_id,)
+        "UPDATE faktura_zakupu SET zrodlo = 'poza_ksef', sciezka_xml = '' WHERE id = ?", (faktura_id,)
     )
     conn.commit()
 
