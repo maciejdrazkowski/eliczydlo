@@ -247,7 +247,10 @@ def _kontrahenci(ile: int) -> tuple[KontrahentCache, ...]:
 def test_zalegla_odpowiedz_nie_wpada_na_przelaczony_ekran_kontrahentow(
     qtbot, cfg, watek, okno_z_powloka
 ):
-    ekran = EkranKontrahenci(cfg, watek, okno_z_powloka)
+    from eliczydlo.gui.stan_aplikacji import StanAplikacji
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranKontrahenci(cfg, watek, stan, okno_z_powloka)
     _sprawdz_zapadke(
         ekran, okno_z_powloka, _POL_KONTRAHENCI, ekran._model.rowCount, _kontrahenci
     )

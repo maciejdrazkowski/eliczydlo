@@ -287,6 +287,9 @@ class EkranSme(QWidget):
         dialog = _FormularzDialog(f"Kurs euro EBC na rok {self._rok.value()}", _POLA_KURSU, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        wartosci = dialog.wartosci()
+        if not self._potwierdz_kurs(f"euro EUR/PLN {wartosci['kurs_tekst']}", wartosci["dzien_kursu_tekst"]):
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -294,14 +297,27 @@ class EkranSme(QWidget):
             polecenia.zapisz_kurs_euro_sme,
             opis=f"Zapis kursu euro EBC na rok {self._rok.value()}.",
             rok=self._rok.value(),
-            **dialog.wartosci(),
+            **wartosci,
         )
+
+    def _potwierdz_kurs(self, opis_kursu: str, dzien: str) -> bool:
+        """Kursu roku nie da się potem zmienić, a wpływa na każdą fakturę w walucie. Program pyta więc przed zapisem."""
+        pytanie = (
+            f"Zapisać kurs {opis_kursu} z dnia {dzien} na rok {self._rok.value()}?\n\n"
+            "Tego kursu nie da się potem poprawić ani usunąć w programie. Wpływa na przeliczone faktury i limit."
+        )
+        odpowiedz = QMessageBox.question(self, "Potwierdź kurs EBC", pytanie)
+        return odpowiedz == QMessageBox.StandardButton.Yes
 
     def _wpisz_kurs_waluty(self) -> None:
         dialog = _FormularzDialog(
             f"Kurs EBC waluty na rok {self._rok.value()}", _POLA_KURSU_WALUTY, self
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wartosci = dialog.wartosci()
+        opis_kursu = f"EBC {wartosci['waluta'].upper()} {wartosci['kurs_tekst']}"
+        if not self._potwierdz_kurs(opis_kursu, wartosci["dzien_kursu_tekst"]):
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -310,7 +326,7 @@ class EkranSme(QWidget):
             polecenia.zapisz_kurs_waluty_sme,
             opis=f"Zapis kursu EBC waluty na rok {self._rok.value()}.",
             rok=self._rok.value(),
-            **dialog.wartosci(),
+            **wartosci,
         )
 
     def _zapisz_informacje(self) -> None:

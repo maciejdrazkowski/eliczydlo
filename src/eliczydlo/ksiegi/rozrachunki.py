@@ -322,6 +322,17 @@ def otworz_rozrachunek(
     return rozrachunek_id
 
 
+#: Granica rozliczeń, gdy pytanie nie dotyczy konkretnego dnia: każde rozliczenie się liczy.
+_BEZ_GRANICY_ROZLICZEN = "9999-12-31"
+
+
+def _granica_rozliczen(na_dzien: date | None) -> str:
+    """Rozliczenie dekretem datowanym PO `na_dzien` nie zdejmuje rozrachunku widzianego na
+    ten dzień. Bez tego zapłata z lutego zamykałaby fakturę ze stycznia także w zestawieniu
+    na 31.01, a saldo konta na 31.01 jej nie zna."""
+    return _BEZ_GRANICY_ROZLICZEN if na_dzien is None else na_dzien.isoformat()
+
+
 _SQL_ROZRACHUNKI = f"""
     SELECT
         r.id                AS id,
@@ -341,7 +352,7 @@ _SQL_ROZRACHUNKI = f"""
               JOIN zapis AS zr  ON zr.id = rr.zapis_id
               JOIN dekret AS dr ON dr.id = zr.dekret_id
              WHERE rr.rozrachunek_id = r.id
-               AND dr.data_operacji <= COALESCE(?, '9999-12-31')
+               AND dr.data_operacji <= ?
         ), 0)               AS rozliczono_g
       FROM rozrachunek AS r
       JOIN zapis AS z  ON z.id = r.zapis_id
@@ -399,12 +410,8 @@ def rozrachunki(
     """
     _ustaw_row_factory(conn)
     sql = _SQL_ROZRACHUNKI
-    # Pierwszy parametr to granica dat rozliczeń w podzapytaniu SELECT, które stoi
-    # przed WHERE. Bez `na_dzien` granica jest daleko w przyszłości: rozliczenia całe.
-    parametry: list[object] = [
-        None if na_dzien is None else na_dzien.isoformat(),
-        *STATUSY_W_KSIEGACH,
-    ]
+    # Parametr granicy wiąże się pierwszy: podzapytanie o rozliczenia stoi w SELECT, przed WHERE.
+    parametry: list[object] = [_granica_rozliczen(na_dzien), *STATUSY_W_KSIEGACH]
     if na_dzien is not None:
         sql += " AND d.data_operacji <= ?"
         parametry.append(na_dzien.isoformat())
@@ -436,7 +443,8 @@ def rozrachunek(conn: sqlite3.Connection, rozrachunek_id: int) -> Rozrachunek:
     miejsca, w którym gorzej widać, o który rozrachunek chodziło."""
     _ustaw_row_factory(conn)
     wiersz = conn.execute(
-        _SQL_ROZRACHUNKI + " AND r.id = ?", (None, *STATUSY_W_KSIEGACH, rozrachunek_id)
+        _SQL_ROZRACHUNKI + " AND r.id = ?",
+        (_BEZ_GRANICY_ROZLICZEN, *STATUSY_W_KSIEGACH, rozrachunek_id),
     ).fetchone()
     if wiersz is None:
         raise KsiegiError(
@@ -633,6 +641,18 @@ def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None
         if wiersz is None:
             raise KsiegiError(
                 f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}.", kod="ksiegi.rozliczenie_nieznane"
+            )
+        # Ulga z art. 18f liczy się od wpłat rozrachunku (także sprzed wpisu, bo granica jest po id), więc
+        # wpłatę takiego rozrachunku cofa się dopiero po usunięciu wpisów ulgi.
+        ulga = conn.execute(
+            "SELECT 1 FROM zly_dlug_cit WHERE rozrachunek_id = ? LIMIT 1",
+            (int(wiersz["rozrachunek_id"]),),
+        ).fetchone()
+        if ulga is not None:
+            raise KsiegiError(
+                f"Rozrachunek {int(wiersz['rozrachunek_id'])} ma wpis ulgi na złe długi (art. 18f CIT). "
+                "Najpierw usuń wpisy ewidencji różnic tej ulgi (`cit roznica usun`), a potem cofaj wpłatę.",
+                kod="ksiegi.rozliczenie_objete_ulga",
             )
         conn.execute(
             "DELETE FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)

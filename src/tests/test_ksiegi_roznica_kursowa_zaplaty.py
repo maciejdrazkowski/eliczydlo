@@ -169,6 +169,24 @@ def test_zaplata_nizsza_w_zlotych_zostaje_pominieta_i_faktura_otwarta(spolka) ->
     assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
 
 
+def test_nadwyzka_ponad_dziesiec_procent_zobowiazania_zostaje_pominieta(spolka) -> None:
+    """C196#12: przelew 6600,00 zł przypisany do jednej faktury, której zobowiązanie to 5301,30 zł.
+    Ręcznie: nadwyżka 6600,00 - 5301,30 = 1298,70 zł, czyli 1298,70 / 5301,30 = 24,5% zobowiązania,
+    więcej niż 10%. Kurs tak nie przesuwa, więc nadwyżka to najpewniej inna faktura w tym przelewie. Program
+    nie księguje 755 i zostawia pozycję człowiekowi; liczba dekretów się nie zmienia."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-6600.00")
+
+    assert wynik.domkniete == ()
+    assert len(wynik.pominiete) == 1
+    assert "więcej niż 10%" in wynik.pominiete[0].powod
+    assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
 def test_zaplata_z_rachunku_w_walucie_obcej_zostaje_pominieta(spolka) -> None:
     """Rachunek nie w złotych: program nie zna kursu zapłaty, więc pozycja zostaje człowiekowi."""
     cfg, conn = spolka

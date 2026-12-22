@@ -36,6 +36,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdarzenie }}">
     <label>Rodzaj <select name="rodzaj" required>
+      <option value="" disabled selected>— wybierz rodzaj —</option>
       <option value="wpis_krs">wpis do KRS</option>
       <option value="zbycie_udzialow">zbycie udziałów</option>
       <option value="zmiana_krs">zmiana w KRS</option>
