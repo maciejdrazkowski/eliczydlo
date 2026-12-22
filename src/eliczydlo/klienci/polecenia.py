@@ -8783,6 +8783,8 @@ class WierszObrotow:
     obroty_ma: str
     saldo_wn: str
     saldo_ma: str
+    obroty_wn_okres: str
+    obroty_ma_okres: str
 
 
 @dataclass(frozen=True)
@@ -8871,6 +8873,8 @@ def pobierz_obroty_i_salda(
             obroty_ma=formatuj_kwote(wiersz.obroty_ma),
             saldo_wn=formatuj_kwote(wiersz.saldo_wn),
             saldo_ma=formatuj_kwote(wiersz.saldo_ma),
+            obroty_wn_okres=formatuj_kwote(wiersz.obroty_wn_okres),
+            obroty_ma_okres=formatuj_kwote(wiersz.obroty_ma_okres),
         )
         for wiersz in zestawienie.wiersze
     )
@@ -8884,6 +8888,8 @@ def pobierz_obroty_i_salda(
             obroty_ma=formatuj_kwote(zestawienie.suma_obrotow_ma),
             saldo_wn=formatuj_kwote(zestawienie.suma_sald_wn),
             saldo_ma=formatuj_kwote(zestawienie.suma_sald_ma),
+            obroty_wn_okres=formatuj_kwote(zestawienie.suma_obrotow_okres_wn),
+            obroty_ma_okres=formatuj_kwote(zestawienie.suma_obrotow_okres_ma),
         )
         if wiersze
         else None

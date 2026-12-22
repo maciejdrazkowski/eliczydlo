@@ -62,6 +62,8 @@ _POLA_ZESTAWIENIA: tuple[str, ...] = (
     "obroty_ma",
     "saldo_wn",
     "saldo_ma",
+    "obroty_wn_okres",
+    "obroty_ma_okres",
 )
 
 _POLA_KSIEGI: tuple[str, ...] = (
@@ -139,6 +141,8 @@ def eksportuj_zestawienie(
                     _kwota(w.obroty_ma),
                     _kwota(w.saldo_wn),
                     _kwota(w.saldo_ma),
+                    _kwota(w.obroty_wn_okres),
+                    _kwota(w.obroty_ma_okres),
                 ]
             )
         writer.writerow(
@@ -151,6 +155,8 @@ def eksportuj_zestawienie(
                 _kwota(zestawienie.suma_obrotow_ma),
                 _kwota(zestawienie.suma_sald_wn),
                 _kwota(zestawienie.suma_sald_ma),
+                _kwota(zestawienie.suma_obrotow_okres_wn),
+                _kwota(zestawienie.suma_obrotow_okres_ma),
             ]
         )
     return sciezka
