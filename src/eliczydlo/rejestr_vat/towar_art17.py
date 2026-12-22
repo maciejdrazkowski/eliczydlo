@@ -36,7 +36,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
 from eliczydlo.podatki.momenty import data_obowiazku_vat
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.rejestr_vat.import_uslug import PREFIKS_NR_KSEF, Dostawca, klasyfikuj_dostawce
+from eliczydlo.rejestr_vat.import_uslug import Dostawca, buduj_nr_ksef_techniczny, klasyfikuj_dostawce
 
 _GROSZ = Decimal("0.01")
 _KOD = "rejestr_vat.zakup_towaru_art17"
@@ -87,7 +87,7 @@ class ZakupTowaruArt17:
 
     @property
     def nr_ksef_techniczny(self) -> str:
-        return f"{PREFIKS_NR_KSEF}{self.dostawca.nr_vat}/{self.numer_faktury}"
+        return buduj_nr_ksef_techniczny(self.dostawca, self.nazwa_dostawcy, self.numer_faktury)
 
 
 def _zaokr(kwota: Decimal) -> Decimal:
