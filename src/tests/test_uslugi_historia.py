@@ -135,7 +135,7 @@ def test_wpis_rozklada_kolumny_na_pola_gotowe_do_pokazania(conn: sqlite3.Connect
     assert wpis is not None
     assert wpis.id == wpis_id
     assert wpis.ts == "2026-08-22T10:42:13.418Z"
-    assert wpis.data_tekst == "22.08.2026 10:42"
+    assert wpis.data_tekst == "22.08.2026 12:42"
     assert wpis.okres == "2026-08"
     assert wpis.operacja == "jpk_v7m_wysylka"
     assert wpis.encja == "jpk_wysylka"
@@ -169,7 +169,7 @@ def test_nierozpoznany_znacznik_czasu_daje_pusty_napis_a_nie_zmyslona_date(
     assert wpis is not None
     assert wpis.ts == "nie-jest-data"
     assert wpis.data_tekst == ""
-    assert wpis.okres == "nie-jes"[:7]
+    assert wpis.okres == ""
 
 
 def test_puste_kolumny_daja_puste_napisy_nie_none(conn: sqlite3.Connection):
@@ -187,15 +187,43 @@ def test_puste_kolumny_daja_puste_napisy_nie_none(conn: sqlite3.Connection):
 # --- filtry -----------------------------------------------------------------
 
 
-def test_filtr_okresu_idzie_po_prefiksie_znacznika(conn: sqlite3.Connection):
-    _wstaw(conn, ts="2026-07-31T23:59:00.000Z", operacja="lipcowa")
-    _wstaw(conn, ts="2026-08-01T00:00:00.000Z", operacja="sierpniowa")
-    _wstaw(conn, ts="2026-08-31T23:59:00.000Z", operacja="tez_sierpniowa")
+def test_filtr_okresu_idzie_po_czasie_polskim(conn: sqlite3.Connection):
+    """Sierpień w czasie polskim (CEST, +2 h) zaczyna się o 22:00 UTC 31.07. Wpis z 31.07 21:59Z to
+    31.07 23:59 w Polsce (lipiec), a 31.08 22:00Z to 01.09 00:00 (wrzesień). Przed poprawką filtr ciął po UTC."""
+    _wstaw(conn, ts="2026-07-31T21:59:00.000Z", operacja="lipcowa")
+    _wstaw(conn, ts="2026-07-31T22:00:00.000Z", operacja="sierpniowa")
+    _wstaw(conn, ts="2026-08-31T20:00:00.000Z", operacja="tez_sierpniowa")
+    _wstaw(conn, ts="2026-08-31T22:00:00.000Z", operacja="wrzesniowa")
 
     wynik = historia.strona(conn, filtr=historia.FiltrHistorii(okres="2026-08"))
 
     assert {w.operacja for w in wynik.wpisy} == {"sierpniowa", "tez_sierpniowa"}
     assert wynik.liczba_wszystkich == 2
+
+
+def test_zima_granica_miesiaca_i_data_w_czasie_polskim(conn: sqlite3.Connection):
+    """31.01 23:30Z to 01.02 00:30 w Polsce (CET, +1 h). Wpis wpada do lutego, nie do stycznia,
+    a ekran pokazuje 01.02.2026 00:30, nie 31.01 23:30. Ostatnia sekunda stycznia w Polsce to 22:59:59.999Z."""
+    wpis_id = _wstaw(conn, ts="2026-01-31T23:30:00.000Z", operacja="lutowa")
+    _wstaw(conn, ts="2026-01-31T22:59:59.999Z", operacja="styczniowa")
+
+    wpis = historia.wpis(conn, wpis_id)
+    assert wpis is not None
+    assert wpis.data_tekst == "01.02.2026 00:30"
+    assert wpis.okres == "2026-02"
+    styczen = historia.strona(conn, filtr=historia.FiltrHistorii(okres="2026-01"))
+    assert [w.operacja for w in styczen.wpisy] == ["styczniowa"]
+    assert historia.dostepne_okresy(conn) == ("2026-02", "2026-01")
+
+
+def test_data_tekst_letnia_zmiana_czasu_dodaje_dwie_godziny(conn: sqlite3.Connection):
+    """04.08.2026 14:00Z to 16:00 czasu letniego w Polsce (CEST, +2 h). Przed poprawką pokazywało 14:00."""
+    wpis_id = _wstaw(conn, ts="2026-08-04T14:00:00.000Z")
+
+    wpis = historia.wpis(conn, wpis_id)
+    assert wpis is not None
+    assert wpis.data_tekst == "04.08.2026 16:00"
+    assert wpis.okres == "2026-08"
 
 
 def test_filtr_encji_zaweza_do_jednej_tabeli(conn: sqlite3.Connection):

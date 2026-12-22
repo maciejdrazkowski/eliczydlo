@@ -593,8 +593,14 @@ def sprawdz_gus_i_zapisz_cache(
         wynik = gus.sprawdz(czysty, srodowisko=srodowisko, klucz=klucz, client=client)
 
         # Dane z rejestru testowego nie są prawdą o kontrahencie: zapis do cache
-        # (z którego JPK_PKPiR bierze K_5A i K_5B) wyłącznie dla produkcji.
-        if srodowisko == gus.SRODOWISKO_PROD and wynik.znaleziony and wynik.adres:
+        # (z którego JPK_PKPiR bierze K_5A i K_5B) wyłącznie dla produkcji. Działalność
+        # zakończona nie nadpisuje cache po cichu: nazwa i adres z rejestru są już historyczne.
+        if (
+            srodowisko == gus.SRODOWISKO_PROD
+            and wynik.znaleziony
+            and wynik.adres
+            and wynik.zakonczona_dnia is None
+        ):
             poprzedni = kontrahenci_cache.pobierz(conn, czysty)
             kontrahenci_cache.zapisz(
                 conn,

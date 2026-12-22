@@ -680,6 +680,8 @@ def test_ujemna_korekta_w_p48_nie_daje_orzeczenia_o_progu(conn_czynny, cfg, monk
     # zmniejsza P_48 do 500 zł. Licznik 500 przez P_48 500 dałby 100 %, a udział z faktur okresu to 50 %: program
     # nie orzeka i nie podaje procentu. Dane okresu są fikcyjne, bo korekty K_46 mają własny generator.
     class _DaneOkresu:
+        # P_39 znane (pusty powód): sprawdzany jest tylko próg z P_48 i korekty K_46.
+        p_39_powod = ""
         p_48_podatek_naliczony = Decimal("500")
         k_46 = Decimal("-500")
         vat_naliczony_zaplacony_mpp = Decimal("500")
@@ -1161,6 +1163,9 @@ def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst
     rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
     _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    # Luty i marzec: deklaracji za poprzedni miesiąc w programie nie ma, więc P_39 wpisuje człowiek (zero).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-02", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-03", "0", kontekst=kontekst)
     _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))

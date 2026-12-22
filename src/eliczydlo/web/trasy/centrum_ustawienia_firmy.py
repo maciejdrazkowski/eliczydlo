@@ -160,7 +160,7 @@ def zapisz(
         operacja="ustawienia_firmy_zapisz",
         tytul="Zmiana danych firmy",
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-ustawienia-firmy",
+        skrot_danych=True,
         token=token_operacji,
         wykonaj=wykonaj,
     )
@@ -197,7 +197,7 @@ def zmiana_danych(
         operacja="zmiana_danych_podmiotu_zapisz",
         tytul="Zmiana danych w CEIDG i NIP-8",
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-zmiana-danych",
+        skrot_danych=True,
         token=token_operacji,
         wykonaj=wykonaj,
     )
