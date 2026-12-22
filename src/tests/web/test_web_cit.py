@@ -422,7 +422,6 @@ def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
 
 
 @SPOLKA
-@SPOLKA
 def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
