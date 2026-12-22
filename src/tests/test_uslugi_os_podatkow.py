@@ -993,14 +993,15 @@ def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(t
     # Pełny ZUS właściciela (05 10 00, podstawa 5 652,00 zł) z kartoteki: odliczenie PIT za miesiąc
     # 1 788,29 zł (E 1 103,27 + R 452,16 + C 138,47 + W 94,39; FP/FS nie wchodzą). Trzy zamknięte
     # miesiące po 20 000,00 zł przychodu dają dochód 3 × (20 000,00 − 1 788,29) = 54 635,13 zł.
-    # Bez składki dochód byłby 60 000,00 zł.
+    # Pozycja skali zaokrągla dochód z księgi do pełnych złotych (ROUND_HALF_UP, `_pozycja_z_prog`, d822e7fe8),
+    # więc pokazuje 54 635 zł. Bez składki dochód byłby 60 000,00 zł.
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     zasiej_zus_wlasciciela(conn, rok=ROK)
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 
-    assert skala.uzycie == Decimal("54635.13")
+    assert skala.uzycie == Decimal("54635.00")
 
 
 def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
@@ -1359,6 +1360,7 @@ def test_strata_z_lat_ubieglych_obniza_dochod_do_progu_skali(tmp_path, conn):
         kwota=Decimal("80000"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=ROK, kwota=Decimal("40000"), jednorazowe=False)
@@ -1390,6 +1392,7 @@ def test_danina_2027_odlicza_strate_a_2026_nie(tmp_path, conn):
         kwota=Decimal("80000"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=2027, kwota=Decimal("40000"), jednorazowe=False)

@@ -1305,7 +1305,9 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
+                    "gdy próba ma numer referencyjny: `python -m eliczydlo jpk dopytaj-status "
+                    f"--okres {okres} --srodowisko prod` (zapisuje wynik i UPO); "
+                    "w innym razie sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
                     f"(`jpk zamknij-probe --okres {okres} --srodowisko <test|prod>`, "
                     "z `--przyjeta NUMER_REFERENCYJNY` gdy urząd przyjął deklarację, "
                     "z `--potwierdzam-odrzucenie` gdy deklaracji nie ma w urzędzie)"
@@ -1982,9 +1984,16 @@ NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
 
 #: Zdanie na miesiącu, który nie jest miesiącem zaliczki kwartalnej: karty CIT nie ma w kroku 4 ani w sumie.
 ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA = (
-    "Zaliczka CIT — w tym miesiącu zaliczki nie ma. Społka na zaliczkach kwartalnych płaci je "
+    "Zaliczka CIT — w tym miesiącu zaliczki nie ma. Spółka na zaliczkach kwartalnych płaci je "
     "za marzec, czerwiec, wrzesień i grudzień, w terminie do 20. dnia miesiąca po kwartale "
     "(art. 25 ust. 1b i 1c ustawy o CIT)."
+)
+
+#: Zdanie na każdym miesiącu spółki na ryczałcie od dochodów spółek. Zaliczek z art. 25 tu nie ma, więc zdanie
+#: o kwartalnym kalendarzu byłoby nieprawdą także w marcu, a podatek liczy się w rocznej deklaracji.
+ZDANIE_CIT_RYCZALT = (
+    "Zaliczka CIT — w tym miesiącu zaliczki nie ma: spółka płaci ryczałt od dochodów spółek "
+    "(art. 28f i nast. ustawy o CIT), a podatek liczy się w rocznej deklaracji (art. 28r ust. 1)."
 )
 
 #: Zdania „nie dotyczy” dla spółki cywilnej. Dochód dzielą wspólnicy według udziałów (art. 8
@@ -2049,7 +2058,7 @@ def _zaliczka_cit_lub_powod(
 
 
 def _miesiace_zaliczek_lub_powod(
-    conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[str, ...], str]:
     """`(miesiące, "")` albo `(powód)` — za które miesiące okresu
     obrotowego, do którego należy `okres`, spółka płaci zaliczkę CIT.
@@ -2067,9 +2076,16 @@ def _miesiace_zaliczek_lub_powod(
     if okres_obrotowy is None:
         return (), "miesiąc poza okresami obrotowymi (`ksiegi okres otworz`)"
     try:
-        return uslugi_cit.miesiace_zaliczek(conn, okres_id=okres_obrotowy.id), ""
+        return uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id), ""
     except PodatkiError:
         return (), "brak kartoteki podatkowej spółki (`cit profil ustal`)"
+
+
+def _spolka_na_ryczalcie(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy kartoteka CIT spółki na ostatni dzień miesiąca `okres` ma formę ryczałtu od dochodów spółek.
+    Ryczałt nie ma zaliczek miesięcznych ani kwartalnych, więc zdanie o kwartale go nie dotyczy."""
+    karta = uslugi_cit.profil_lub_brak(conn, na_dzien=_granice_miesiaca(okres)[1])
+    return karta is not None and karta.status_podatnika == "ryczalt"
 
 
 def _pozycja_cit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> PozycjaWyliczenia:
@@ -2236,13 +2252,14 @@ def _wyliczenia_miesiaca_ksiegi(
     kwota_vat = kwoty_vat[0]
     # W miesiącu bez zaliczki kwartalnej karta CIT z kwotą byłaby zobowiązaniem, którego nie ma;
     # ten sam kalendarz, który krok 6 stosuje do wiersza CIT, rozstrzyga o tym.
-    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(cfg, conn, okres)
     if not powod_kalendarza and okres not in miesiace_zaliczek:
+        zdanie_cit = ZDANIE_CIT_RYCZALT if _spolka_na_ryczalcie(conn, okres) else ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA
         return WyliczeniaMiesiaca(
             okres=okres,
             pozycje=(vat,),
             zrodla_kpir=not _prowadzi_ksiegi(cfg),
-            nie_dotyczy=NIE_DOTYCZY_SPOLKI + (ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA,),
+            nie_dotyczy=NIE_DOTYCZY_SPOLKI + (zdanie_cit,),
             razem_tekst=_KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł",
             razem=kwota_vat,
             wersja_regul=rejestr_regul.wersja_regul_cit(date.fromisoformat(f"{okres}-01")),
@@ -3231,7 +3248,7 @@ def _platnosci_miesiaca_ksiegi(
 
     # KTÓRE miesiące okresu dostają zobowiązanie z tytułu zaliczki CIT,
     # rozstrzyga kartoteka podatkowa, nie kalendarz.
-    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(cfg, conn, okres)
     zaliczka_cit, powod_zaliczki = _zaliczka_cit_lub_powod(cfg, conn, okres)
     # Zapłacono liczy się tylko do okresu, z którego pochodzi zaliczka, tą samą regułą co
     # `suma_zaplacona_za_okresy_do`. Inaczej wpłata wskazana staremu okresowi zamykałaby też
@@ -3911,6 +3928,20 @@ def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
         return False
 
 
+def _wplacono_zaliczke_ryczaltu(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Ile zapłacono zaliczki ryczałtu (rodzaj PPE) za `okres`. Przy wpłatach kwartalnych wpłata to jeden wpis
+    na dowolny miesiąc kwartału (`podatki.wplaty`), a zaliczka należy się za cały kwartał, więc suma idzie po
+    trzech miesiącach kwartału. Wołać tylko dla okresów na ryczałcie (`wplaty_kwartalne` wymaga formy ryczałtu)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    sumy = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok)
+    if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        return sumy.get(okres, Decimal("0"))
+    pierwszy = (miesiac - 1) // 3 * 3 + 1
+    return sum(
+        (sumy.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(pierwszy, pierwszy + 3)), Decimal("0")
+    )
+
+
 def _zaliczka_ryczaltu_kroku6(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3927,9 +3958,7 @@ def _zaliczka_ryczaltu_kroku6(
     pozycji (`None`), bo wtedy nic nie jest należne. Kwotę liczy ta sama usługa co `ryczalt zaliczka` i
     `ryczalt zaliczka-kwartalna`. Odmowa idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
-    zaplacono = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
-    ).get(okres, Decimal("0"))
+    zaplacono = _wplacono_zaliczke_ryczaltu(conn, okres)
     if uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
         if miesiac % 3 != 0:
             return None
@@ -4069,9 +4098,11 @@ def _platnosci_miesiaca_jdg(
     ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
     # Wpłaty ryczałtu są rodzaju PPE, nie PIT-36L: suma musi czytać ten rodzaj, inaczej zapłacona
     # zaliczka nie trafia do „Zarejestrowano”.
-    wplacono_pit = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU if ryczalt else wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
-    ).get(okres, Decimal("0"))
+    wplacono_pit = (
+        _wplacono_zaliczke_ryczaltu(conn, okres)
+        if ryczalt
+        else wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(okres, Decimal("0"))
+    )
     pit: ZobowiazanieDoZaplaty | None
     if ryczalt:
         pit = _zaliczka_ryczaltu_kroku6(

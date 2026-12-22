@@ -29,12 +29,12 @@ SELECT id, substr(obowiazuje_od, 1, 7) || '-01', tytul_skladek
 
 ALTER TABLE okres_wspolnika DROP COLUMN tytul_skladek;
 
--- Zgłoszenie ZUA albo ZWUA przygotowane przez program dla okresu wspólnika. Po nim okres nie
+-- Zgłoszenie ZUA, ZZA albo ZWUA przygotowane przez program dla okresu wspólnika. Po nim okres nie
 -- da się poprawić ani usunąć (program nie wie, czy plik poszedł do ZUS, więc odmawia od przygotowania).
 CREATE TABLE IF NOT EXISTS wspolnik_zgloszenie (
     id INTEGER PRIMARY KEY,
     okres_id INTEGER NOT NULL REFERENCES okres_wspolnika (id),
-    rodzaj TEXT NOT NULL CHECK (rodzaj IN ('ZUA', 'ZWUA')),
+    rodzaj TEXT NOT NULL CHECK (rodzaj IN ('ZUA', 'ZZA', 'ZWUA')),
     sciezka TEXT NOT NULL,
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     entity_id TEXT NOT NULL DEFAULT ''
@@ -49,26 +49,28 @@ BEGIN
      WHERE rowid = NEW.rowid;
 END;
 
--- Zgłoszenia ZUA i ZWUA wspólnika przygotowane przed tą tabelą zostały tylko w dzienniku. Nazwa pliku niesie datę,
--- która wskazuje okres (`uslugi.zus.zgloszenie_wspolnika`): ZUA `ZUA-wspolnik-<początek okresu>.xml`, ZWUA
--- `ZWUA-wspolnik-<dzień po wykreśleniu>.xml`. Ślad zapisuje tę nazwę w `dane_po.plik`, więc okres bierze się z niej,
--- a ścieżka zostaje samą nazwą pliku. Jeżeli poprawka dat zmieniła datę przed tą migracją, wiersz się nie tworzy
--- i takie zgłoszenie nie blokuje poprawki okresu.
+-- Zgłoszenia wspólnika przygotowane przed tą tabelą zostały tylko w dzienniku. Nazwa pliku niesie rodzaj i datę,
+-- która wskazuje okres (`uslugi.zus.zgloszenie_wspolnika`): ZUA i ZZA początek okresu, ZWUA dzień po wykreśleniu.
+-- Nazwy są dwie: `<rodzaj>-wspolnik-<data>.xml` i `<rodzaj>-wspolnik-<data>-<sześć cyfr kodu tytułu>.xml`.
+-- Ślad zapisuje nazwę w `dane_po.plik`, więc okres bierze się z niej, a ścieżka zostaje samą nazwą pliku.
+-- Jeżeli poprawka dat zmieniła datę przed tą migracją, wiersz się nie tworzy i takie zgłoszenie nie blokuje
+-- poprawki okresu.
+WITH wzor (okres_id, rodzaj, nazwa) AS (
+    SELECT id, 'ZUA', 'ZUA-wspolnik-' || obowiazuje_od FROM okres_wspolnika
+    UNION ALL
+    SELECT id, 'ZZA', 'ZZA-wspolnik-' || obowiazuje_od FROM okres_wspolnika
+    UNION ALL
+    SELECT id, 'ZWUA', 'ZWUA-wspolnik-' || date(obowiazuje_do, '+1 day') FROM okres_wspolnika
+     WHERE obowiazuje_do IS NOT NULL
+)
 INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka, utworzono_ts)
-SELECT o.id, 'ZUA', MIN(json_extract(d.dane_po, '$.plik')), MIN(d.ts)
+SELECT w.okres_id, w.rodzaj, MIN(json_extract(d.dane_po, '$.plik')), MIN(d.ts)
   FROM dziennik_zdarzen AS d
-  JOIN okres_wspolnika AS o
-    ON json_extract(d.dane_po, '$.plik') = 'ZUA-wspolnik-' || o.obowiazuje_od || '.xml'
+  JOIN wzor AS w
+    ON json_extract(d.dane_po, '$.plik') = w.nazwa || '.xml'
+    OR json_extract(d.dane_po, '$.plik') GLOB w.nazwa || '-[0-9][0-9][0-9][0-9][0-9][0-9].xml'
  WHERE d.encja = 'zgloszenie_zus'
- GROUP BY o.id;
-
-INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka, utworzono_ts)
-SELECT o.id, 'ZWUA', MIN(json_extract(d.dane_po, '$.plik')), MIN(d.ts)
-  FROM dziennik_zdarzen AS d
-  JOIN okres_wspolnika AS o
-    ON json_extract(d.dane_po, '$.plik') = 'ZWUA-wspolnik-' || date(o.obowiazuje_do, '+1 day') || '.xml'
- WHERE d.encja = 'zgloszenie_zus'
- GROUP BY o.id;
+ GROUP BY w.okres_id, w.rodzaj;
 
 -- Wynagrodzenie płatnika bez ujęcia w księgach (przyczyna_braku) można oznaczyć jako ujęte ręcznie.
 -- Znacznik to czas oznaczenia; NULL znaczy, że pozycja nadal czeka w Skrzynce.

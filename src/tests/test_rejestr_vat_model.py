@@ -270,10 +270,19 @@ def test_zasilanie_zakup_z_innym_prawem_niz_wiersz_odmawia_i_nie_rusza_wiersza(c
 def test_zasilanie_zakup_z_ta_sama_proporcja_zwraca_istniejacy_wiersz(conn):
     """Ta sama proporcja zapisana jako 0,5 i 0.50 to ten sam wiersz; inna proporcja to odmowa."""
     faktura_id = _dodaj_fakture_zakupu(conn)
-    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
-    assert rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50")) == rv_id
+    rv_id = rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
+    assert (
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50"), podstawa_czesciowego="art90"
+        )
+        == rv_id
+    )
     with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
-        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"))
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"), podstawa_czesciowego="art90"
+        )
 
 
 # Przykładowa faktura z KSeF: KSeF zapisał chwilę
@@ -310,7 +319,7 @@ def test_zasilanie_zakup_srodek_trwaly_uzywa_k40_k41(conn):
 def test_zasilanie_zakup_czesciowe_odliczenie_mnozy_tylko_vat(conn):
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
     rv_id = rv.zasilanie_zakup(
-        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5")
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
     )
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
@@ -332,6 +341,23 @@ def test_zasilanie_zakup_czesciowe_bez_proporcji_odrzucone(conn):
     faktura_id = _dodaj_fakture_zakupu(conn)
     with pytest.raises(ValueError, match="proporcja"):
         rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe")
+
+
+def test_zasilanie_zakup_czesciowe_bez_podstawy_odrzucone_przed_zapisem(conn):
+    # Proporcja bez źródła nie idzie do korekty rocznej: program nie zgaduje, skąd wzięła się liczba.
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
+    assert blad.value.kod == "rejestr_vat.podstawa_brak"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zasilanie_zakup_podstawa_przy_pelnym_prawie_odrzucona(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", podstawa_czesciowego="art90")
+    assert blad.value.kod == "rejestr_vat.podstawa_zla"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 def test_zasilanie_zakup_proporcja_poza_zakresem_odrzucona(conn):
     faktura_id = _dodaj_fakture_zakupu(conn)

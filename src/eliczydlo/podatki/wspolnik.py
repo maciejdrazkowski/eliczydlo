@@ -338,7 +338,7 @@ def _okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresWspolnika:
 
 
 def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | None:
-    """Co stoi na przeszkodzie poprawce okresu: ZUA/ZWUA przygotowane przez program (wiersz `wspolnik_zgloszenie`)
+    """Co stoi na przeszkodzie poprawce okresu: ZUA/ZZA/ZWUA przygotowane przez program (wiersz `wspolnik_zgloszenie`)
     albo DRA złożona za miesiąc okresu (rejestr złożeń, kanał `zus_dra`, bez odrzuconych). `None`, gdy nic nie stoi.
     Wiersze `wspolnik_zgloszenie` sprzed tej tabeli odtwarza z dziennika migracja 0360, po dacie w nazwie pliku."""
     zgloszenie = conn.execute(
@@ -397,7 +397,7 @@ def popraw_okres(
 ) -> int:
     """Poprawia daty okresu wspólnika po błędnym wpisie (zły dzień wpisu albo wykreślenia) i zwraca jego id.
 
-    Odmawia, gdy za ten okres przygotowano ZUA/ZWUA albo złożono DRA: takie dokumenty trzeba korygować w ZUS.
+    Odmawia, gdy za ten okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA: takie dokumenty trzeba korygować w ZUS.
     Zapisy tytułu składek i chorobowej idą za nowym początkiem (`_przesun_poczatek`); zmiana samego końca ich nie rusza."""
     okres = _okres_po_id(conn, okres_id)
     przeszkoda = _zgloszony_okres(conn, okres)

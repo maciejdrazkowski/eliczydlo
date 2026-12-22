@@ -138,7 +138,10 @@ def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
     try:
         # Ewidencja pliku to jego miesiąc: sprzedaż z 10.05 wchodzi do pliku maja, pierwszego miesiąca II kwartału.
         maj = uslugi_jpk.generuj_v7k(cfg, conn, "2027-05", kontekst=kontekst_testowy(), uzasadnienie=None)
-        # Plik czerwca zamyka kwartał; reszta 8 300 zł przypada dopiero 11.09.2027, więc nie ma jej tu.
+        # Plik czerwca zamyka kwartał i niesie P_39. Deklaracja za marzec 2027 leży poza programem, a w I kwartale
+        # nie było zapłaty ani zakupu, więc nadwyżka wpisana jawnie to zero (program nie zgaduje P_39).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2027-06", "0", kontekst=kontekst_testowy())
+        # Reszta 8 300 zł przypada dopiero 11.09.2027, więc nie ma jej w tym pliku.
         uslugi_jpk.generuj_v7k(cfg, conn, "2027-06", kontekst=kontekst_testowy(), uzasadnienie=None)
     finally:
         conn.close()

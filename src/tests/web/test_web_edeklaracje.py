@@ -406,3 +406,44 @@ def test_kolejka_odmawia_wysylki_z_kwota_w_parametrach_przed_zapisem(baza_ksiego
             {"sciezka_xml": str(plik_zeznania), "kwota_przychodu": _KWOTA},
             kontekst=kontekst(),
         )
+
+
+def test_po_zakonczonej_wysylce_formularz_dostaje_nowy_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
+):
+    """C231#5: zakończone zlecenie niesie w stanie zadania nowy `tok-wysylka` (hx-swap-oob), więc drugie
+    zlecenie z tym formularzem (inny skrót pliku) jest nowym zadaniem. Przed poprawką token zostawał stary i kolejka
+    odmawiała 409 z opisem zadania pierwszego. Oczekiwane: nowy token różny od TOKEN, drugi wiersz kolejki, status 200."""
+    _kwota_w_configu(ustawienia)
+    assert _wyslij(klient, csrf_sesji).status_code == 200
+    _podstaw_bramke(monkeypatch, Atrapa((301, "w trakcie"), [(200, "pobierz UPO", _UPO)]))
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+
+    stan = klient.get(f"/zadania/{TOKEN}?odnow=tok-wysylka").text
+    nowy = stan.split('id="tok-wysylka" name="token_operacji" value="')[1].split('"')[0]
+    assert nowy != TOKEN
+
+    sha = hashlib.sha256(plik_zeznania.read_bytes()).hexdigest()
+    assert _wyslij(klient, csrf_sesji, token_operacji=nowy, sha256=sha).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan") == [(2,)]
+
+
+def test_wgranie_pliku_odnawia_token_i_drugi_plik_sie_zapisuje(klient, csrf_sesji, ustawienia):
+    """C231#5: wgranie to operacja lokalna z jednorazowym tokenem. Bez nowego tokenu drugi plik z tym
+    formularzem dostaje powtórkę wyniku pierwszego i nie zostaje zapisany. Odpowiedź niesie `tok-wgranie`
+    z nowym tokenem, więc drugi plik ma w katalogu deklaracji 2026 swoją nazwę."""
+
+    def wgraj(nazwa: str, token: str):
+        return klient.post(
+            "/podatki/edeklaracje/plik",
+            data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"},
+            files={"plik": (nazwa, _XML, "application/xml")},
+        )
+
+    odp = wgraj("Pierwszy-2026.xml", TOKEN)
+    assert odp.status_code == 200
+    nowy = odp.text.split('id="tok-wgranie" name="token_operacji" value="')[1].split('"')[0]
+    assert nowy != TOKEN
+    assert wgraj("Drugi-2026.xml", nowy).status_code == 200
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje"
+    assert (katalog / "Drugi-2026.xml").read_bytes() == _XML

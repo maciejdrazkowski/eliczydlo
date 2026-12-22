@@ -1240,9 +1240,10 @@ def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Respo
     return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"tekst": tekst}, "wykonano")
 
 
-def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie], *, odnow_token: str = "") -> Response:
-    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta). `odnow_token` oddaje nowy
-    token pola formularza po zakończeniu zadania, jak przy dosyłce faktury (patrz `fragment_zadania`)."""
+def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie], *, odnow_token: str) -> Response:
+    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta). `odnow_token` (id pola
+    `token_operacji` formularza) dostaje nowy token, gdy zadanie się zakończy: kolejne zlecenie z tym formularzem
+    jest wtedy nowym zadaniem, a nie powtórką poprzedniego z innymi danymi (409)."""
     try:
         zadanie = zlec()
     except KolejkaError as blad:
@@ -1305,6 +1306,7 @@ def wyslij_edeklaracje(
                 parametry,
                 kontekst=kon.kontekst(f"strona: wysyłka zeznania {zeznanie.nazwa} do bramki testowej"),
             ),
+            odnow_token="tok-wysylka",
         )
 
 
@@ -1373,7 +1375,7 @@ async def wgraj_zeznanie(
                 return {"tekst": f"Plik „{nazwa}” zapisany w katalogu deklaracji {rok_i}. Odśwież stronę, aby wybrać go z listy."}
 
             wynik, stan = operacje.jednorazowo(kon.ust, "edeklaracje_plik", token_operacji, wykonaj)
-            return odpowiedz_wyniku(request, "Plik zeznania", wynik, stan)
+            return odpowiedz_wyniku(request, "Plik zeznania", wynik, stan, odnow_token="tok-wgranie")
 
     return await run_in_threadpool(zapisz)
 

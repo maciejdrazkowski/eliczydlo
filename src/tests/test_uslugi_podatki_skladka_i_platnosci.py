@@ -391,6 +391,8 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
     # Firma działa od 14.07.2026, więc lipiec nie był cały przed startem: nadwyżkę za sierpień wpisuje człowiek (zero).
+    # Zapis nadwyżki to operacja na podmiocie, więc baza testowa musi mieć zapisanego właściciela.
+    oznacz_podmiot(conn)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
@@ -604,6 +606,45 @@ def test_firma_od_lat_bez_deklaracji_i_wpisu_ma_pit_i_skladke_a_vat_bez_kwoty_z_
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
     assert dane.zobowiazania[2].kwota == "230,00 zł"
+
+
+def test_suma_platnosci_z_nieznanym_vat_jest_niepelna_a_nie_zerem(tmp_path, conn):
+    """Ta sama firma co wyżej: VAT za sierpień 2026 bez P_39, PIT i składka mają kwoty. Suma „Do zapłaty razem”
+    i „Po terminie” nie może wyglądać na pełną (ani na zero): ma być „—” z nazwą nieznanej kwoty, a liczby
+    `None`. Po wpisie P_39 = 0 VAT wynosi 230,00 zł (P_51 z faktury 1000,00 + 230,00), suma wraca do liczby."""
+    oznacz_podmiot(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2020, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    assert dane.zobowiazania[2].kwota_dec is None
+    assert dane.zobowiazania[0].kwota_dec is not None
+    assert dane.do_zaplaty_razem == "— (suma niepełna, nieznana kwota: VAT)"
+    assert dane.po_terminie_razem == "— (suma niepełna, nieznana kwota: VAT)"
+    assert dane.do_zaplaty_razem_dec is None
+    assert dane.po_terminie_razem_dec is None
+
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    pit, skladka, vat = dane.zobowiazania
+    assert vat.kwota_dec == Decimal("230.00")
+    assert dane.do_zaplaty_razem_dec == pit.do_zaplaty_dec + skladka.do_zaplaty_dec + vat.do_zaplaty_dec
 
 
 def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path, conn):

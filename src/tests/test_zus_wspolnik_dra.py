@@ -21,6 +21,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
@@ -31,9 +32,12 @@ from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, RODZA
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import XSD_DIR, kontekst_testowy
-from tests.test_zus_kedu import DZIS, _baza, _pole, _sciezka
+from tests.dane_zgloszenia import DANE_OSOBY
+from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _baza, _pole, _sciezka
 
 
 def _wspolnik_od_wrzesnia(conn, tytul: str | None) -> None:
@@ -170,6 +174,51 @@ def test_wspolnik_bez_odpowiedzi_o_chorobowa_odmawia_a_zgloszona_liczy_2_45(tmp_
     conn.close()
     assert (tak.podstawa, tak.chorobowe) == (Decimal("5652.00"), Decimal("138.47"))
     assert nie.chorobowe == Decimal("0.00")
+
+
+def test_zmiana_chorobowej_w_okresie_zua_i_dra_czytaja_ta_sama_odpowiedz(tmp_path, przecietne_2026):
+    """Okres wspólnika od 1.09.2026 z odpowiedzią „tak”, od 1.11 zmiana na „nie” (bez potwierdzenia, bo żaden
+    miesiąc nie jest rozliczony). ZUA z 1.09 niesie wniosek o chorobowe (VIII p5, p6 = 1.09), bo odpowiedź obowiązująca
+    od 1.09 to „tak”. Składka DRA za wrzesień i październik zawiera chorobową 2,45 % z 5652,00 = 138,47 zł, za
+    listopad 0,00 zł. Ta sama funkcja `chorobowa_w_miesiacu` daje wniosek i składkę, więc rozjazdu nie ma."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst_testowy("zgloszenie"), pesel_tekst=PESEL_TESTOWY, **DANE_OSOBY
+    )
+
+    uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        od_miesiaca_tekst="2026-11-01",
+        dzisiaj=date(2026, 10, 20),
+    )
+    assert podatki_wspolnik.zmiany_chorobowej(conn, podatki_wspolnik.okres_do_zgloszenia(conn).id) == (
+        (date(2026, 11, 1), False),
+    )
+
+    chorobowa_wrzesien = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09").chorobowe
+    chorobowa_pazdziernik = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10").chorobowe
+    chorobowa_listopad = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11").chorobowe
+    assert (chorobowa_wrzesien, chorobowa_pazdziernik, chorobowa_listopad) == (
+        Decimal("138.47"), Decimal("138.47"), Decimal("0.00"),
+    )
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    conn.close()
+
+    _sprawdz_xsd(wynik)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces={"k": PRZESTRZEN_NAZW}) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces={"k": PRZESTRZEN_NAZW}) == "2026-09-01"
+    assert wynik.termin == date(2026, 9, 8)
+    assert wynik.po_terminie is False
 
 
 def _zmiana_chorobowej_z_oplata_grudnia(conn):
@@ -418,6 +467,49 @@ def test_platnik_jdg_z_okresem_wspolnika_odmawia(tmp_path, przecietne_2026):
         uslugi_zus._platnik_jdg(cfg, conn, "2026-09", DZIS)
     conn.close()
     assert blad.value.kod == "zus.dra_rca_wspolnik"
+
+
+def _zawieszenie_wrzesnia(conn) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-09-01', '2026-09-30', 'wniosek testowy')"
+    )
+    conn.commit()
+
+
+def test_zawieszona_jdg_ryczaltu_z_tytulem_wspolnika_bez_bloku_xi_jdg(tmp_path, przecietne_2026):
+    """Ryczałt zawieszony w całym wrześniu 2026 z tytułem wspólnika: JDG nie płaci za siebie, więc zdrowotna JDG jest 0 zł
+    i blok XI nie niesie ryczałtu (p12–p17). Zostaje składka wspólnika 810,00 zł w VI.02 i XI p18–p20.
+    Bez poprawki `_zbuduj_dra` liczył zdrowotną JDG z przychodu i blok XI z ryczałtu."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None, forma_profilu="ryczalt")
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+    _zawieszenie_wrzesnia(conn)
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert wynik.forma == "ryczalt"
+    assert wynik.skladka == Decimal("0.00")
+    assert wynik.skladka_wspolnika == Decimal("810.00")
+    # IX.02 = składki wspólnika i FP/FS z trybu + składka wspólnika, bez zdrowotnej JDG.
+    assert wynik.do_zaplaty == tryb.suma_do_zaplaty + Decimal("810.00")
+    xi = etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSDRA/k:XI", namespaces={"k": PRZESTRZEN_NAZW})[0]
+    assert [el.tag.rsplit("}", 1)[-1] for el in xi] == ["p18", "p19", "p20"]
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "810.00"
+    _sprawdz_xsd(wynik)
+
+
+def test_zawieszona_jdg_z_tytulem_jdg_odmawia_kodu_zamiast_zgadywac(tmp_path, przecietne_2026):
+    """Tytuł jdg przy zawieszeniu w całym miesiącu: składka zdrowotna wspólnika zostaje w DRA, ale tryb składek nie podaje
+    kodu tytułu dla zawieszonego miesiąca, więc program odmawia kodem `zus.zawieszenie_jdg_tytul`. Bez poprawki odmowa
+    miała kod `zus.zawieszenie`, bo sprawdzano tytuł wspólnika."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "jdg")
+    _zawieszenie_wrzesnia(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "zus.zawieszenie_jdg_tytul"
 
 
 def test_zawieszona_jdg_z_tytulem_wspolnika_buduje_dra_ze_skladkami_wspolnika(tmp_path, przecietne_2026):

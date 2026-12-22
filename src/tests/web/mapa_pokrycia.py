@@ -138,6 +138,7 @@ MAPA: dict[str, Wpis] = {
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
     # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
     "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
+    "podziel_korekte_zakupu_kasowo": Wpis("faktury_zakup", "2"),
     # Cofnięcie błędnej zapłaty kasowej (sprzedaż i zakup): lista na ekranie sprzedaży w oknie i na stronie, CLI `cofnij`.
     "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
@@ -194,6 +195,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
     # Zamknięcie próby JPK (przyjętej albo odrzuconej): okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
     "zamknij_probe_jpk": Wpis("vat_jpk", "4"),
+    # Dopytanie o status przerwanej wysyłki JPK: okno i strona wołają tę samą funkcję co `jpk dopytaj-status`.
+    "dopytaj_status_jpk": Wpis("vat_jpk", "4"),
     # Nadwyżka z poprzedniej deklaracji (P_39) wpisana przez człowieka: okno i strona wołają tę samą funkcję co `jpk nadwyzka-otwarcia`.
     "ustaw_nadwyzke_otwarcia_jpk": Wpis("vat_jpk", "4"),
     # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
@@ -226,7 +229,10 @@ MAPA: dict[str, Wpis] = {
     "importuj_csv_wyciagu": Wpis("bank", "3"),
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
+    # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
+    "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "ustaw_date_zlecenia": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
@@ -247,6 +253,8 @@ MAPA: dict[str, Wpis] = {
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
+    "zapisz_remanent_miesieczny": Wpis("remanenty", "4"),
+    "wycofaj_remanent_miesieczny": Wpis("remanenty", "4"),
     "zapisz_zakonczenie_dzialalnosci": Wpis("remanenty", "4"),
     "zapisz_spis_zakonczenia": Wpis("remanenty", "4"),
     "zapisz_przeksztalcenia": Wpis("remanenty", "4"),
@@ -278,6 +286,7 @@ MAPA: dict[str, Wpis] = {
     "ustal_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
+    "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
@@ -299,6 +308,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
     "usun_nabycie_ue": Wpis("vat_ue", "4"),
+    "wycofaj_nabycie_ue": Wpis("vat_ue", "4"),
+    "wycofaj_dowod_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
@@ -322,9 +333,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
-    "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
-    "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
-    "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
+    "zapisz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "zakoncz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "zapisz_doreczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
     "odwolaj_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
@@ -357,6 +368,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_dane_zgloszenia_osoby": Wpis("kartoteka_placowa", "5"),
+    "dane_zgloszenia_osoby_stan": Wpis("kartoteka_placowa", "5"),
     "zapisz_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "zamknij_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "usun_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
@@ -416,6 +428,10 @@ MAPA: dict[str, Wpis] = {
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
+    # Wniosek o wyrównanie do 100 % za miesiąc bez nowego zasiłku: ten sam ekran, ta sama usługa co CLI i okno.
+    "zloz_wniosek_wyrownania_macierzynskiego": Wpis("dra_rca_platnika", "5c"),
+    # Cofnięcie wniosku bez wpisu 311 z listy nieobecności DRA: ten sam ekran i ta sama usługa co `place zasilek-zus wniosek-wyrownania-usun`.
+    "usun_wniosek_wyrownania": Wpis("dra_rca_platnika", "5c"),
     "dodaj_roznice_cit": Wpis("cit", "5c"),
     "ustal_profil_cit": Wpis("cit", "5c"),
     "usun_roznice_cit": Wpis("cit", "5c"),
@@ -447,6 +463,7 @@ MAPA: dict[str, Wpis] = {
     # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "uzupelnij_dowod_dekretu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
     # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
     "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
@@ -466,6 +483,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zmiane_danych_podmiotu": Wpis("centrum_ustawienia_firmy", "5"),
     "zapisz_decyzje_podatku_lokalnego": Wpis("podatki_lokalne", "3"),
     "zapisz_czynnosc_cywilnoprawna": Wpis("czynnosci_cywilnoprawne", "3"),
+    # Wycofanie czynności PCC: ten sam ekran i etap co zapis, trasa `/czynnosci-cywilnoprawne/wycofaj`.
+    "wycofaj_czynnosc_cywilnoprawna": Wpis("czynnosci_cywilnoprawne", "3"),
     "zapisz_kalendarz": Wpis("skrzynka", "1e"),
     "zmien_srodowisko_ksef": Wpis("ustawienia", "5"),
     # Sprawdzenie nowej wersji: okno, strona i konsola wołają tę samą

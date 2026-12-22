@@ -18,7 +18,8 @@ integratorów):
    referencyjnym sesji; bez tego bramka traktuje sesję jako porzuconą.
 4. ``GET {base_url}/api/Storage/Status/{numer}`` w pętli do wyniku
    ostatecznego: kody 100-199 to przetwarzanie w toku, 200 oznacza
-   przyjęcie i UPO w polu ``Upo``, 300 to nieznany numer, 4xx to odmowa.
+   przyjęcie i UPO w polu ``Upo``, 300 to nieprawidłowy numer referencyjny (dotyczy zapytania, nie deklaracji, więc
+   wynik pozostaje nierozstrzygnięty), 4xx to odmowa.
    Status potrafi przyjść z HTTP 400 (kody w JSON), więc JSON jest
    czytany niezależnie od kodu HTTP; odpowiedzi 5xx trafiają w ten sam
    budżet prób co przetwarzanie w toku.
@@ -46,10 +47,11 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -92,14 +94,28 @@ KOD_PROXY_ODMOWA = "jpk.proxy_odmowa"
 #: Ta sama odmowa podczas odpytywania o status, czyli po FinishUpload: bramka mogła
 #: już przyjąć deklarację, więc próba zostaje nierozstrzygnięta.
 KOD_PROXY_NIEROZSTRZYGNIETE = "jpk.proxy_nierozstrzygniete"
-#: Jawne odrzucenie deklaracji przez bramkę: werdykt w Status (kod z przedziału 300+)
+#: Jawne odrzucenie deklaracji przez bramkę: werdykt w Status (kod 4xx)
 #: albo odpowiedź 4xx z kodem bramki na InitUpload/FinishUpload. Bramka odpowiedziała
 #: decyzją, więc `uslugi.jpk` zamyka próbę jako odrzuconą i zapisuje treść odpowiedzi.
 KOD_ODRZUCENIE = "jpk.bramka.odrzucenie"
-#: Każdy inny błąd po stronie bramki (5xx, odpowiedź bez JSON-a, brak wymaganego pola,
-#: rozjazd adresów uploadu, błąd Put Blob, Status bez kodu): nie wiadomo, czy deklaracja
-#: doszła, więc próba zostaje otwarta.
+#: Błąd po stronie bramki, który nie jest decyzją ani odmową przed siecią, po FinishUpload
+#: (Status bez kodu, odpowiedź bez JSON-a na FinishUpload, 5xx): nie wiadomo, czy deklaracja
+#: doszła, więc próba zostaje otwarta. Przed FinishUpload ten sam błąd dostaje `KOD_NIE_ZGLOSZONO`.
 KOD_BRAMKA = "jpk.bramka"
+#: Błąd InitUpload albo Put Blob przed FinishUpload (5xx, odpowiedź bez oczekiwanej treści,
+#: zerwane połączenie, rozjazd adresów uploadu): FinishUpload nie doszedł, więc deklaracja
+#: nie została zgłoszona. `uslugi.jpk` zamyka próbę sama, bez wiersza rejestru złożeń.
+KOD_NIE_ZGLOSZONO = "jpk.bramka.nie_zgloszono"
+#: Duplikat dokumentu, który urząd już przetworzył (InitUpload 170, Status 407 i 411).
+#: Identyczny plik jest w urzędzie, więc to NIE jest odrzucenie deklaracji: próba zostaje
+#: nierozstrzygnięta, a treść urzędu (numer referencyjny oryginału, jeśli podany) idzie do `szczegoly`.
+KOD_DUPLIKAT = "jpk.bramka.duplikat"
+_KODY_DUPLIKATU = frozenset({"170", "407", "411"})
+_WSKAZOWKA_DUPLIKATU = (
+    "Deklaracja jest już w urzędzie, więc próba nie jest zamykana jako odrzucona. "
+    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy deklaracja za ten okres jest złożona, "
+    "i nie wysyłaj jej ponownie na ślepo."
+)
 
 
 @dataclass(frozen=True)
@@ -231,7 +247,7 @@ def wyslij(
     rok_skladania: int | None = None,
     proby_pollingu: int = _PROBY_POLLINGU,
     odstep_pollingu_s: float = _ODSTEP_POLLINGU_S,
-    na_numer_referencyjny: Callable[[str], None] | None = None,
+    po_init_upload: Callable[[str], None] | None = None,
 ) -> WynikWysylkiJPK:
     """Wysyła wygenerowany plik JPK na bramkę e-Dokumenty MF.
 
@@ -244,9 +260,12 @@ def wyslij(
     jest gotowy.
 
     `rok_skladania` domyślnie rok bieżący; decyduje, z którego zeznania
-    brana jest kwota autoryzująca (N-2). `na_numer_referencyjny` dostaje numer
-    sesji zaraz po InitUpload, zanim cokolwiek pójdzie na magazyn. Parametry pollingu są tu dla
-    testów; program biegnie na domyślnych."""
+    brana jest kwota autoryzująca (N-2). Parametry pollingu są tu dla
+    testów; program biegnie na domyślnych.
+
+    `po_init_upload` dostaje numer referencyjny zaraz po InitUpload, zanim
+    cokolwiek pójdzie dalej: wołający zapisuje go w wierszu próby, więc
+    błąd transportu później nie gubi numeru, pod którym urząd przyjął dokument."""
     paczka, init_upload = _przygotuj(
         xml_bytes,
         cfg=cfg,
@@ -259,12 +278,20 @@ def wyslij(
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
-        if na_numer_referencyjny is not None:
-            # Numer zapisuje się zaraz po otwarciu sesji: wysyłka przerwana później
-            # zostaje z numerem, po którym da się dopytać bramkę.
-            na_numer_referencyjny(numer_referencyjny)
-        _wyslij_czesci(http, paczka, instrukcje)
+        try:
+            numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
+        except VatJpkError as blad:
+            raise _przed_zgloszeniem(blad) from blad
+        except httpx.TransportError as blad:
+            raise _zerwanie_przed_zgloszeniem(blad) from blad
+        if po_init_upload is not None:
+            po_init_upload(numer_referencyjny)
+        try:
+            _wyslij_czesci(http, paczka, instrukcje)
+        except VatJpkError as blad:
+            raise _przed_zgloszeniem(blad) from blad
+        except httpx.TransportError as blad:
+            raise _zerwanie_przed_zgloszeniem(blad) from blad
         _zakoncz(http, base_url, numer_referencyjny, instrukcje)
 
         kod, opis, details, upo = _czekaj_na_status(
@@ -282,6 +309,25 @@ def wyslij(
     finally:
         if wlasny_klient:
             http.close()
+
+
+def _przed_zgloszeniem(blad: VatJpkError) -> VatJpkError:
+    """Błąd InitUpload albo Put Blob, zanim sesja została domknięta FinishUpload: deklaracja na pewno
+    nie jest zgłoszona, więc to nie jest niepewny wynik. Decyzja bramki (`KOD_ODRZUCENIE`,
+    `KOD_DUPLIKAT`) i odmowa proxy zostają ze swoim kodem; każdy inny błąd kroku dostaje
+    `KOD_NIE_ZGLOSZONO`."""
+    if blad.kod != KOD_BRAMKA:
+        return blad
+    return VatJpkError(str(blad), kod=KOD_NIE_ZGLOSZONO)
+
+
+def _zerwanie_przed_zgloszeniem(blad: httpx.TransportError) -> VatJpkError:
+    """Zerwane połączenie przy InitUpload albo Put Blob (laptop bez sieci): FinishUpload nie doszedł."""
+    return VatJpkError(
+        f"Połączenie z bramką zerwało się przed domknięciem sesji ({type(blad).__name__}: {blad}). "
+        "Deklaracja nie została zgłoszona: FinishUpload nie doszedł.",
+        kod=KOD_NIE_ZGLOSZONO,
+    )
 
 
 def _init_upload(
@@ -392,17 +438,23 @@ def _status(
     Zwraca (kod, opis, details, upo), gdy odpowiedź jest czytelnym
     statusem — kod siedzi w JSON niezależnie od HTTP 200/400. Zwraca
     ``None`` dla odpowiedzi 5xx i bez JSON-a (serwer, nie decyzja o
-    dokumencie): takie pytanie nie rozstrzyga i trafia w budżet prób.
-    Odpowiedź 4xx bez czytelnego statusu jest natomiast ostateczna —
-    adres albo kontrakt nie działa i odpytywanie nic nie zmieni."""
-    odpowiedz = _zadanie(
-        http,
-        "GET",
-        f"{base_url}/api/Storage/Status/{numer_referencyjny}",
-        kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
-        numer=numer_referencyjny,
-        headers={"Accept": "application/json"},
-    )
+    dokumencie) oraz dla błędu transportu (zerwane połączenie, timeout):
+    takie pytanie nie rozstrzyga i trafia w budżet prób. Odpowiedź 4xx bez
+    czytelnego statusu jest natomiast ostateczna — adres albo kontrakt nie
+    działa i odpytywanie nic nie zmieni."""
+    try:
+        odpowiedz = _zadanie(
+            http,
+            "GET",
+            f"{base_url}/api/Storage/Status/{numer_referencyjny}",
+            kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
+            numer=numer_referencyjny,
+            headers={"Accept": "application/json"},
+        )
+    except httpx.TransportError:
+        # Zerwanie po stronie klienta nie mówi, co bramka zdecydowała o dokumencie.
+        # Liczy się w budżet prób, a numer jest już zapisany w wierszu próby.
+        return None
     try:
         dane = odpowiedz.json()
     except ValueError:
@@ -424,6 +476,83 @@ def _status(
     return None
 
 
+def _ocen_status(kod: int, opis: str, details: str) -> bool:
+    """Werdykt jednej odpowiedzi Status, wspólny dla pollingu (`_czekaj_na_status`) i dopytania
+    (`sprawdz_status`): True, gdy bramka przyjęła deklarację (200); False, gdy nadal przetwarza;
+    wyjątek, gdy wynik jest ostateczny: duplikat (`KOD_DUPLIKAT`) albo odmowa (`KOD_ODRZUCENIE`)."""
+    if kod == _KOD_PRZYJETO:
+        return True
+    if str(kod) in _KODY_DUPLIKATU:
+        raise VatJpkError(
+            f"Bramka e-Dokumenty uznała deklarację za duplikat (Status {kod}: {opis})."
+            + (f" Szczegóły urzędu: {details}" if details else "")
+            + f" {_WSKAZOWKA_DUPLIKATU}",
+            kod=KOD_DUPLIKAT,
+        )
+    if kod == _KOD_NIEZNANY_NUMER:
+        # 300 dotyczy numeru w zapytaniu, nie decyzji o deklaracji: próba zostaje otwarta.
+        return False
+    if 400 <= kod < 500:
+        raise VatJpkError(
+            f"Bramka e-Dokumenty zakończyła przetwarzanie "
+            f"deklaracji odmownie (Status {kod}: {opis})."
+            + (f" Szczegóły urzędu: {details}" if details else ""),
+            kod=KOD_ODRZUCENIE,
+        )
+    return False
+
+
+def _nierozstrzygniete(numer: str, kod: int, opis: str, *, budzet: str = "") -> TimeoutError:
+    """Wynik nierozstrzygnięty: bramka nie przyjęła ani nie odrzuciła deklaracji (1xx w toku, 300).
+    To `TimeoutError`, nie `VatJpkError`, więc `uslugi.jpk` zostawia próbę otwartą."""
+    stan = (
+        "wciąż przetwarza deklarację"
+        if _PRZETWARZANE_OD <= kod <= _PRZETWARZANE_DO
+        else "nie rozstrzygnęła deklaracji"
+    )
+    return TimeoutError(
+        f"Bramka {stan} (numer {numer}, Status {kod}: {opis}){budzet} — wynik pozostaje "
+        "nierozstrzygnięty. Dopytanie o status tym samym numerem referencyjnym: "
+        "`jpk dopytaj-status` (albo przycisk w oknie VAT i JPK)."
+    )
+
+
+def sprawdz_status(
+    base_url: str,
+    numer_referencyjny: str,
+    *,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiJPK:
+    """Jedno pytanie o status po numerze referencyjnym sesji, bez pollingu. Służy do dopytania
+    o próbę, której wyniku program nie zapisał (zerwane połączenie, wyczerpany budżet).
+
+    Kody interpretuje `_ocen_status`, tak jak `wyslij`: przyjęcie (200) daje wynik z UPO,
+    duplikat i odmowa to wyjątki z kodami `KOD_DUPLIKAT` i `KOD_ODRZUCENIE`. Kod w toku, 300, odpowiedź
+    bez czytelnego statusu i błąd transportu to `TimeoutError`: wynik nadal jest nierozstrzygnięty."""
+    wlasny_klient = client is None
+    http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        wynik = _status(http, base_url, numer_referencyjny)
+    finally:
+        if wlasny_klient:
+            http.close()
+    if wynik is None:
+        raise TimeoutError(
+            f"Bramka nie zwróciła czytelnego statusu deklaracji ({numer_referencyjny}) — wynik "
+            "pozostaje nierozstrzygnięty. Dopytaj ponownie tym samym numerem."
+        )
+    kod, opis, details, upo = wynik
+    if not _ocen_status(kod, opis, details):
+        raise _nierozstrzygniete(numer_referencyjny, kod, opis)
+    return WynikWysylkiJPK(
+        numer_referencyjny=numer_referencyjny,
+        status_kod=kod,
+        status_opis=opis,
+        upo_ref=None,
+        upo_xml=_upo_bajty(upo) if upo else None,
+    )
+
+
 def _czekaj_na_status(
     http: httpx.Client,
     base_url: str,
@@ -433,36 +562,29 @@ def _czekaj_na_status(
 ) -> tuple[int, str, str, str | None]:
     """Krok 4: polling do wyniku ostatecznego albo wyczerpania budżetu.
 
-    Odmowa urzędu (kod 300 albo 4xx) to `VatJpkError` (kod `jpk.bramka.odrzucenie`)
-    z opisem i
-    szczegółami urzędu. Wyczerpany budżet to `TimeoutError`: wynik
+    Odmowa urzędu (kod 4xx) to `VatJpkError` (kod `jpk.bramka.odrzucenie`)
+    z opisem i szczegółami urzędu. Duplikat (Status 407 i 411) to `KOD_DUPLIKAT`, nie odmowa.
+    Wyczerpany budżet to `TimeoutError`: wynik
     pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
     przyjęta), więc próba po stronie programu zostaje nierozstrzygnięta
     zamiast udawać odmowę — numer referencyjny pozwala dopytać ponownie."""
-    widziano_w_toku = False
+    ostatni: tuple[int, str] | None = None
     for próba in range(max(1, proby)):
         wynik = _status(http, base_url, numer_referencyjny)
         if wynik is not None:
-            kod, opis, details, upo = wynik
-            if kod == _KOD_PRZYJETO:
+            kod, opis, details, _upo = wynik
+            if _ocen_status(kod, opis, details):
                 return wynik
-            if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
-                raise VatJpkError(
-                    f"Bramka e-Dokumenty zakończyła przetwarzanie "
-                    f"deklaracji odmownie (Status {kod}: {opis})."
-                    + (f" Szczegóły urzędu: {details}" if details else ""),
-                    kod=KOD_ODRZUCENIE,
-                )
-            widziano_w_toku = True
+            ostatni = (kod, opis)
         if próba < proby - 1 and odstep_s > 0:
             time.sleep(odstep_s)
-    if widziano_w_toku:
-        raise TimeoutError(
-            f"Bramka wciąż przetwarza deklarację (numer "
-            f"{numer_referencyjny}) po {proby} odpytaniach co {odstep_s:g} s "
-            "— budżet oczekiwania wyczerpany, wynik pozostaje "
-            "nierozstrzygnięty. Status dopytuje się tym samym numerem "
-            "referencyjnym."
+    if ostatni is not None:
+        kod, opis = ostatni
+        raise _nierozstrzygniete(
+            numer_referencyjny,
+            kod,
+            opis,
+            budzet=f" po {proby} odpytaniach co {odstep_s:g} s, budżet oczekiwania wyczerpany",
         )
     raise TimeoutError(
         f"Bramka nie zwróciła czytelnego statusu deklaracji "
@@ -548,8 +670,9 @@ def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str, *, decyzja: bool) -> 
     ciało (Azure Blob zwraca XML błędu).
 
     `decyzja=True` to odpowiedź bramki z kodem i treścią 4xx (jawna odmowa, np.
-    złe metadane): kod `KOD_ODRZUCENIE`, próba zamyka się jako odrzucona. 5xx, odpowiedź
-    bez JSON-a i błędy Put Blob to nie decyzja: `KOD_BRAMKA`, próba zostaje otwarta."""
+    złe metadane): kod `KOD_ODRZUCENIE`, próba zamyka się jako odrzucona. 5xx i odpowiedź
+    bez JSON-a to nie decyzja: `KOD_BRAMKA`, a przed FinishUpload `_przed_zgloszeniem` zamienia go
+    na `KOD_NIE_ZGLOSZONO`."""
     try:
         dane = odpowiedz.json()
     except ValueError:
@@ -558,6 +681,13 @@ def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str, *, decyzja: bool) -> 
     if isinstance(dane, dict) and dane.get("Code") is not None:
         komunikat = dane.get("Message") or dane.get("Description") or ""
         zlecenie = dane.get("RequestId", "")
+        if str(dane.get("Code")) in _KODY_DUPLIKATU:
+            return VatJpkError(
+                f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
+                f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}. "
+                f"{_WSKAZOWKA_DUPLIKATU}",
+                kod=KOD_DUPLIKAT,
+            )
         return VatJpkError(
             f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
             f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}"

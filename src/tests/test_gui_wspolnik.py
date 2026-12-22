@@ -66,6 +66,8 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
             "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) "
             "SELECT id, substr(obowiazuje_od, 1, 7) || '-01', 'wspolnik' FROM okres_wspolnika"
         )
+        # ZUA wspólnika wymaga też odpowiedzi o dobrowolną chorobową.
+        conn.execute("UPDATE okres_wspolnika SET chorobowa = 0")
 
     kartoteka, zgloszenia = _zgloszenia_zus(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)
@@ -75,7 +77,7 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     zgloszenia._przycisk.click()
     qtbot.waitUntil(lambda: zgloszenia.ostatni_plik is not None, timeout=10000)
 
-    assert zgloszenia.ostatni_plik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    assert zgloszenia.ostatni_plik.sciezka.name == "ZUA-wspolnik-2027-03-01-054300.xml"
     assert zgloszenia.ostatni_plik.kod_tytulu == "054300"
     assert "termin zgłoszenia: 2027-03-08" in zgloszenia._wydruk.toPlainText()
 

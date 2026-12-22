@@ -156,11 +156,12 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
-    # Zbieg z JDG wymaga wybranego tytułu składek, a ten test sprawdza tylko plik i termin.
+    # Zbieg z JDG wymaga wybranego tytułu składek, a ZUA odpowiedzi o chorobową; ten test sprawdza tylko plik i termin.
     baza_ksiegowa.execute(
         "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) "
         "SELECT id, substr(obowiazuje_od, 1, 7) || '-01', 'wspolnik' FROM okres_wspolnika"
     )
+    baza_ksiegowa.execute("UPDATE okres_wspolnika SET chorobowa = 0")
     baza_ksiegowa.commit()
 
     odp = _post(
@@ -172,7 +173,7 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     tekst = tekst_strony(odp)
     assert "kod tytułu 05 43 00" in tekst
     assert "termin zgłoszenia: 2027-03-08" in tekst
-    assert (ustawienia.cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").is_file()
+    assert (ustawienia.cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01-054300.xml").is_file()
     assert PESEL_TESTOWY not in tekst
 
 
@@ -223,6 +224,7 @@ def test_poprawka_okresu_po_zus_na_stronie_nie_zmienia_daty(klient, csrf_sesji, 
         "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) "
         "SELECT id, substr(obowiazuje_od, 1, 7) || '-01', 'wspolnik' FROM okres_wspolnika"
     )
+    baza_ksiegowa.execute("UPDATE okres_wspolnika SET chorobowa = 0")
     baza_ksiegowa.commit()
     _post(
         klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token="e" * 32,
@@ -267,5 +269,8 @@ def test_formularz_zgloszen_zus_na_kartotece_ma_wybor_wspolnika(klient, csrf_ses
     odp = klient.get("/kartoteka-placowa")
 
     assert odp.status_code == 200
-    assert '<option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA albo ZWUA, kod 05 43 00)</option>' in odp.text
+    assert (
+        '<option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA przy tytule wspólnika, ZZA przy tytule jdg, '
+        "ZWUA, kod 05 43 00)</option>" in odp.text
+    )
     assert 'action="/kartoteka-placowa/zgloszenie-zus"' in odp.text

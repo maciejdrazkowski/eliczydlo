@@ -227,7 +227,7 @@ def test_bez_daty_doreczenia_termin_z_art_47_par_3_i_odsetki(conn, kontekst):
     pozycja = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))[0]
     assert pozycja.termin == date(2027, 1, 25)
     assert pozycja.odsetki_odmowa is None
-    # 2000 zł × 10,5 % × 57 dni / 365 = 32,79 zł, zaokrąglone do 33 zł (stawka 10,5 % bez końca od 10.03.2026).
+    # 2000 zł × 10,5 % × 57 dni / 365 = 32,79 zł, zaokrąglone do 33 zł (stawka 10,5 % bez końca od 05.03.2026).
     assert pozycja.odsetki == Decimal("33")
 
 

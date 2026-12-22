@@ -124,6 +124,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     podatki_wspolnik.zapisz_okres(
         conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
     )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
 
@@ -135,7 +136,7 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 3, 1)
     assert wynik.termin == date(2027, 3, 8) and not wynik.po_terminie
-    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     # Wspólnik: I p1 zaznaczone, data powstania w VI p1 i VII p1, bez chorobowego (ani obowiązkowego, ani wniosku w VIII).
@@ -164,13 +165,12 @@ def test_zua_wspolnika_przy_zbiegu_z_jdg_bez_tytulu_odmawia_bez_pliku(tmp_path, 
 
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_NIEUSTALONY
     assert "--tytul-skladek" in str(odmowa.value)
-    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").exists()
+    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01-054300.xml").exists()
 
 
-def test_zua_wspolnika_z_tytulem_jdg_niesie_tylko_zdrowotna(tmp_path, conn, kontekst):
-    """`tytul_skladek = jdg`: składki społeczne płaci JDG, a wspólnik zgłasza tylko zdrowotną (README zus, sekcja
-    „Wspólnik w DRA właściciela”). W pliku ZUA nie ma VI p2 (emerytalne), p3 (rentowe), p4 (chorobowe) i p5
-    (wypadkowe), a blok VII (zdrowotne) jest. Data powstania 1.03.2027 zostaje w VI p1, termin 8.03.2027."""
+def test_zza_wspolnika_zapisuje_zgloszenie_i_blokuje_poprawke_okresu(tmp_path, conn, kontekst):
+    """Tytuł jdg w miesiącu wpisu daje ZZA. Po przygotowaniu pliku okresu nie da się poprawić, tak jak po ZUA,
+    więc wiersz `wspolnik_zgloszenie` z rodzajem ZZA musi przejść przez CHECK tabeli."""
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(
@@ -180,17 +180,16 @@ def test_zua_wspolnika_z_tytulem_jdg_niesie_tylko_zdrowotna(tmp_path, conn, kont
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
         data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
     )
 
-    assert wynik.kod_tytulu == "054300" and wynik.termin == date(2027, 3, 8)
-    _zxsd_ok(cfg, wynik.sciezka)
-    root = etree.fromstring(wynik.sciezka.read_bytes())
-    assert root.findtext("k:ZUSZUA/k:VI/k:p1", namespaces=NS) == "2027-03-01"
-    for pole in ("p2", "p3", "p4", "p5"):
-        assert root.find(f"k:ZUSZUA/k:VI/k:{pole}", NS) is None, pole
-    assert root.find("k:ZUSZUA/k:VII", NS) is not None
+    assert wynik.sciezka.name == "ZZA-wspolnik-2027-03-01-054300.xml"
+    assert [tuple(w) for w in conn.execute("SELECT rodzaj FROM wspolnik_zgloszenie")] == [("ZZA",)]
+    okres_id = podatki_wspolnik.okresy(conn)[0].id
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    assert odmowa.value.kod == podatki_wspolnik.KOD_OKRES_ZGLOSZONY
 
 
 def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
@@ -208,7 +207,7 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
     assert wynik.rodzaj == "ZWUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 7, 1)
     assert wynik.termin == date(2027, 7, 7)
-    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -276,7 +275,9 @@ def test_zamkniecie_bez_otwartego_okresu_odmawia(tmp_path, conn):
 def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
-    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
+    )
     conn.commit()
 
     with pytest.raises(NieprawidloweDaneError) as zza:

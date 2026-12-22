@@ -1326,16 +1326,22 @@ def dane_skladki_zdrowotnej(
     # PRZED kartą `wyliczenie` niżej: karta czyta stopę miesiąca
     # `miesiac` z tej samej tabeli, zamiast odczytywać ją osobno.
     rok_skladkowy = skladka_roczna.rok_skladkowy_dla(miesiac)
-    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
     wszystkie_miesiace = skladka_roczna.skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzisiaj,
         data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
-    # Odmowy wyżej gwarantują `miesiac_startowy <= miesiac <= koniec` (koniec to miesiąc
+    if miesiac not in miesiace_wg_nazwy:
+        # Styczeń na ryczałcie wypada z sum roku składkowego (`skladki_miesieczne`), więc tej tabeli nie ma.
+        raise PodatkiError(
+            f"Składki za {miesiac} program nie liczy w tym widoku: miesiąc jest na ryczałcie i nie wchodzi do "
+            "sumy roku składkowego. Jego składkę liczy rozliczenie ryczałtu.",
+            kod="podatki.forma_opodatkowania_nieobslugiwana",
+        )
+    # Odmowy wyżej gwarantują start (`cfg.data_rozpoczecia`) <= miesiac <= koniec (miesiąc
     # `data_zakonczenia`, jeśli jest). `skladki_miesieczne` pomija miesiące po końcu, więc wpis
     # dla `miesiac` tu zawsze jest, a `KeyError` oznaczałby błąd programu, nie stan danych.
     miesiac_biezacy = miesiace_wg_nazwy[miesiac]
@@ -1510,7 +1516,7 @@ def zapisz_wydruk_skladki(
     miesiace = skladka_roczna.skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzis,
         data_zakonczenia=cfg.data_zakonczenia,
     )
@@ -1552,7 +1558,9 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return pit36_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -1586,7 +1594,9 @@ def pobierz_dane_danina_solidarnosciowa(
     (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
     funkcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return danina_solidarnosciowa.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return danina_solidarnosciowa.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_danina_solidarnosciowa(
@@ -2062,13 +2072,19 @@ def dane_platnosci(
         # więc zostaje VAT spółki; zaliczki wspólników idą do `informacje`, bez kodu QR.
         zobowiazania = tuple(z for z in zobowiazania if z.rodzaj == "vat")
 
+    # Suma wlicza tylko zobowiązania tej formy: spółka cywilna płaci sam VAT (PIT i składka są
+    # wspólników). Kwota nieznana nie jest zerem, więc gdy którejś brakuje, obie sumy są „—”
+    # z nazwą brakującej kwoty, a nie cichą sumą reszty.
+    naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
+    if not sp_cywilna:
+        naleznosci.append(("PIT", kwota_pit, wplacono_pit, termin_us))
+        naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
+    naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
+    nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]
+
     do_zaplaty_razem = Decimal("0")
     po_terminie_razem = Decimal("0")
-    for kwota, wplacono, termin in (
-        (kwota_pit, wplacono_pit, termin_us),
-        (kwota_skladka, wplacono_skladka, termin_us),
-        (kwota_vat, wplacono_vat, termin_vat),
-    ):
+    for _nazwa, kwota, wplacono, termin in naleznosci:
         if kwota is None or kwota <= 0:
             continue
         do_zaplaty = max(kwota - wplacono, Decimal("0"))
@@ -2076,14 +2092,28 @@ def dane_platnosci(
         if do_zaplaty > 0 and termin < dzisiaj:
             po_terminie_razem += do_zaplaty
 
+    napis_razem: str
+    napis_po_terminie: str
+    dec_razem: Decimal | None
+    dec_po_terminie: Decimal | None
+    if nieznane:
+        powod = "nieznana kwota" if len(nieznane) == 1 else "nieznane kwoty"
+        napis_razem = napis_po_terminie = f"— (suma niepełna, {powod}: {', '.join(nieznane)})"
+        dec_razem = dec_po_terminie = None
+    else:
+        napis_razem = f"{formatuj_kwote(do_zaplaty_razem)} zł"
+        napis_po_terminie = f"{formatuj_kwote(po_terminie_razem)} zł"
+        dec_razem = do_zaplaty_razem
+        dec_po_terminie = po_terminie_razem
+
     return DanePlatnosci(
         okres=okres,
-        do_zaplaty_razem=f"{formatuj_kwote(do_zaplaty_razem)} zł",
-        po_terminie_razem=f"{formatuj_kwote(po_terminie_razem)} zł",
+        do_zaplaty_razem=napis_razem,
+        po_terminie_razem=napis_po_terminie,
         liczba_uzgodnionych_w_banku=_uzgodnione_w_banku(conn, okres),
         zobowiazania=zobowiazania,
-        do_zaplaty_razem_dec=do_zaplaty_razem,
-        po_terminie_razem_dec=po_terminie_razem,
+        do_zaplaty_razem_dec=dec_razem,
+        po_terminie_razem_dec=dec_po_terminie,
         informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
     )
 
@@ -3088,7 +3118,7 @@ def popraw_okres_wspolnika(
     obowiazuje_do_tekst: str,
 ) -> int:
     """`podatki wspolnik-popraw`, okno i strona: poprawa dat okresu wspólnika po błędnym wpisie. Odmawia, gdy za ten
-    okres przygotowano ZUA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający."""
+    okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
@@ -3298,8 +3328,8 @@ def zamknij_okres_ubezpieczenia(
 ) -> str:
     """`Zamknij okres` (CLI `podatki okres-zamknij`, okno, strona): ustanie obowiązku od dnia po
     ostatnim dniu okresu, np. przed zawieszeniem albo po wykreśleniu z KRS. Okres, który trwa,
-    dostaje datę końca; następny okres pilnuje baza. Dziennik ma stan przed i po oraz miesiące do korekty DRA.
-    Zwraca komunikat dla użytkownika."""
+    dostaje datę końca, a okres z już ustawioną datą dostaje ją poprawioną; następny okres pilnuje baza.
+    Dziennik ma stan przed i po oraz miesiące do korekty DRA. Zwraca komunikat dla użytkownika."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_do = _parsuj_date_pola(
         obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Obowiązuje do"
@@ -3319,7 +3349,7 @@ def zamknij_okres_ubezpieczenia(
             operacja="okres_ubezpieczenia_zamkniety",
             encja="okres_ubezpieczenia",
             encja_id=okres_id,
-            dane_przed={"obowiazuje_do": None},
+            dane_przed={"obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None},
             dane_po={
                 "obowiazuje_od": przed.obowiazuje_od.isoformat(),
                 "obowiazuje_do": po.obowiazuje_do.isoformat() if po.obowiazuje_do else None,
@@ -3327,7 +3357,7 @@ def zamknij_okres_ubezpieczenia(
             },
         )
     return _komunikat_korekty(
-        f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.isoformat()}.", do_korekty
+        f"Ustawiono koniec okresu ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.isoformat()}.", do_korekty
     )
 
 
@@ -3672,19 +3702,18 @@ def rozliczenie_roczne_skladki(
     tak samo jak `zrodla_reguly` i `pobierz_dane_pit36_roczny` wyżej —
     nie przyjmuje `Kontekst`.
 
-    Jedyne, co ta funkcja DODAJE, to `miesiac_startowy` z
-    `cfg.data_rozpoczecia` — dokładnie tym samym sposobem, którym liczą
-    go `dane_zaliczki`, `dane_skladki_zdrowotnej` i
-    `zapisz_wydruk_skladki` w tym pliku (`strftime("%Y-%m")`), więc
-    zaliczka, podgląd miesięczny i rozliczenie roczne startują z tego
-    samego miesiąca. Drugi sposób liczenia miesiąca startowego byłby
-    dokładnie tą klasą rozjazdu, przed którą broni docstring modułu
-    („jedna ścieżka liczenia dla obu powłok”).
+    Jedyne, co ta funkcja DODAJE, to `data_rozpoczecia` z
+    `cfg.data_rozpoczecia` — ten sam dzień, którym liczą start
+    `dane_zaliczki`, `dane_skladki_zdrowotnej` i
+    `zapisz_wydruk_skladki` w tym pliku, więc zaliczka, podgląd miesięczny
+    i rozliczenie roczne startują z tego samego dnia. Drugi sposób liczenia
+    startu byłby dokładnie tą klasą rozjazdu, przed którą broni docstring
+    modułu („jedna ścieżka liczenia dla obu powłok”).
 
     Dlaczego pośrednik, skoro `gui.polecenia.pobierz_dane_pit36l_roczny`
     woła swoją funkcję domenową wprost: `pit36l_roczny.wylicz` bierze
     `(conn, rok)` i nic więcej, a
-    `skladka_roczna.wylicz` wymaga `miesiac_startowy` i `dzis`, których
+    `skladka_roczna.wylicz` wymaga `data_rozpoczecia` i `dzis`, których
     adapter GUI nie ma skąd wziąć bez sięgnięcia do `cfg`. Bez tego
     pośrednika reguła „miesiąc startowy = `cfg.data_rozpoczecia`”
     wylądowałaby w `gui/**`, gdzie reguł być nie wolno.
@@ -3697,11 +3726,10 @@ def rozliczenie_roczne_skladki(
     powód, więc wołający ma co pokazać człowiekowi; zamiana ich tutaj na
     wspólny typ zabrałaby tę informację i niczego nie dała."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    miesiac_startowy = _data_rozpoczecia_dzialalnosci(cfg).strftime("%Y-%m")
     return skladka_roczna.wylicz(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=_data_rozpoczecia_dzialalnosci(cfg),
         dzis=dzis,
         wlicz_zbycie_majatku=wlicz_zbycie_majatku,
         data_zakonczenia=cfg.data_zakonczenia,
@@ -3921,6 +3949,7 @@ def _pozycja_pit36l(
     *,
     stawki_dostepne: bool,
     od_dzialalnosci: date,
+    data_zakonczenia: date | None = None,
 ) -> PozycjaListyKontrolnej:
     """`podatki.pit36_roczny.wylicz` albo `podatki.pit36l_roczny.wylicz`, wybrane po formie roku — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
@@ -3954,11 +3983,15 @@ def _pozycja_pit36l(
         )
     try:
         if skala:
-            pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+            pit36_roczny.wylicz(
+                conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+            )
         elif ryczalt:
-            uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+            uslugi_ryczalt.pit28_roczny(conn, rok=rok, data_zakonczenia=data_zakonczenia)
         else:
-            pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+            pit36l_roczny.wylicz(
+                conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+            )
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=nazwa,
@@ -4354,7 +4387,13 @@ def dane_rozliczenia_rocznego(
     else:
         stawki_dostepne = stawki.czy_dostepne(rok)
         pozycje = (
-            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne, od_dzialalnosci=cfg.data_rozpoczecia),
+            _pozycja_pit36l(
+                conn,
+                rok,
+                stawki_dostepne=stawki_dostepne,
+                od_dzialalnosci=cfg.data_rozpoczecia,
+                data_zakonczenia=cfg.data_zakonczenia,
+            ),
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
@@ -4539,7 +4578,9 @@ def _zeznanie_pit36l_xml_zapisz(
         data_wytworzenia=dzis,
     )
 
-    dane = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    dane = pit36l_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
         raise PodatkiError(
             f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
@@ -4570,7 +4611,9 @@ def _zeznanie_pit36l_xml_zapisz(
         uzasadnienie=uzasadnienie,
         na_dzien=dzis,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     pozycje = pit36l_xml.pozycje(
         dane,
         zaliczki,
@@ -4766,7 +4809,9 @@ def _zeznanie_pit36_xml_zapisz(
         adres=dane_zeznania.adres,
         kod_urzedu=kod_urzedu,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
         conn,
@@ -4775,6 +4820,7 @@ def _zeznanie_pit36_xml_zapisz(
         malzonek=dane_zeznania.malzonek,
         ulgi=ulgi,
         od_dzialalnosci=cfg.data_rozpoczecia,
+        data_zakonczenia=cfg.data_zakonczenia,
         stan_cywilny=dane_zeznania.stan_cywilny,
         malzonek_osobno=dane_zeznania.malzonek_osobno,
     )

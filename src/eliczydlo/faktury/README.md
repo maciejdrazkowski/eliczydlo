@@ -174,7 +174,7 @@ Daty: `--data-wystawienia` nie rusza daty sprzedaży. Data przychodu w PIT to wc
 sprzedaży i wystawienia (art. 14 ust. 1c ustawy o PIT), a data sprzedaży trafia na fakturę
 (art. 106e ust. 1 pkt 3 ustawy o VAT). Zmienia ją wyłącznie jawne `--data-sprzedazy` (CLI, okno i strona).
 
-Art. 9a przy zatwierdzeniu: nabywca z listy `[podatki] nip_pracodawcow` wymaga potwierdzenia.
+Art. 9a przy zatwierdzeniu: nabywca z listy `[podatki] nip_pracodawcow` wymaga potwierdzenia. Listy nie czyta spółka z o.o. (`forma_prawna = "sp_zoo"`): płaci CIT i nie ma pracodawcy w rozumieniu art. 9a ust. 3 PIT, więc jej faktura nie czeka na potwierdzenie.
 Okno pokazuje ostrzeżenie w osobnym pytaniu przed pytaniem o wysyłkę, a strona odmawia bez zaznaczenia
 potwierdzenia, zanim plan trafi do kolejki. CLI: `faktury wystaw-z-planu --potwierdz-9a`.
 

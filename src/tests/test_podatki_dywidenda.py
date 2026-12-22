@@ -184,10 +184,25 @@ def test_pozyczka_od_wspolnika_jest_zwolniona_z_pcc():
 
 
 def test_pozyczka_dla_wspolnika_nie_daje_spolce_pozycji_pcc():
-    rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(pcc.POZYCZKA_DLA_WSPOLNIKA)
+    rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(pcc.POZYCZKA_DLA_WSPOLNIKA, podatnik_vat=False)
     assert rozstrzygniecie.zwolniona is False
     assert rozstrzygniecie.platnik == "wspólnik"
     assert "nie ma pozycji PCC" in rozstrzygniecie.komunikat
+
+
+def test_pozyczka_dla_wspolnika_od_podatnika_vat_zwalnia_z_pcc_powyzej_progu():
+    # 100 000 zł = 10 000 000 gr. Art. 2 pkt 4 lit. b ustawy o PCC: zwolniona z VAT czynność nie podlega PCC.
+    rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(
+        pcc.POZYCZKA_DLA_WSPOLNIKA, wartosc_grosze=10_000_000, na_dzien=date(2027, 3, 10), podatnik_vat=True
+    )
+    assert rozstrzygniecie.zwolniona is True
+    assert rozstrzygniecie.platnik is None
+    assert "art. 2 pkt 4 lit. b" in rozstrzygniecie.komunikat
+
+
+def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_nie_zgaduje():
+    with pytest.raises(ValueError, match="podatnik VAT"):
+        pcc.rozstrzygnij_pozyczke_wspolnika(pcc.POZYCZKA_DLA_WSPOLNIKA)
 
 
 def test_nieznany_kierunek_pozyczki_odmawia():

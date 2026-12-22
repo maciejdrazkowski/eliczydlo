@@ -81,6 +81,7 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
             termin=None,
             tryb="online",
             seria="ZAL",
+            konta={"srodki_pieniezne": "130"},
             http=client,
         )
     numer_zal = zal.wystawienie.numer
@@ -128,3 +129,87 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
     assert _saldo(conn, "201") == Decimal("-1115.00")
     assert _saldo(conn, "221") == Decimal("-115.00")
     conn.close()
+
+
+_ARGUMENTY_KORYGUJ = [
+    "faktury", "koryguj", "--faktura", "ZAL/2027/1", "--kwota-zaplaty", "615.00",
+    "--przyczyna", "zmniejszenie zaliczki", "--typ-korekty", "2", "--data", "2027-04-10",
+]
+
+
+def test_cli_koryguj_odrzucona_korekta_mowi_o_odrzuceniu(spolka_pliki, monkeypatch, capsys):
+    """C157#3: korekta odrzucona przez KSeF (`FakturaOdrzuconaError`, podklasa FakturyError) ma własny komunikat.
+    Przed poprawką łapała ją wcześniejsza gałąź FakturyError i wychodziła jako „ODMOWA” z treścią o poleceniu,
+    którego nie ma. Kwota nie dotyczy."""
+    from eliczydlo.bledy import FakturaOdrzuconaError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    plik, _sciezka_bazy = spolka_pliki
+
+    def _odrzucona(*args, **kwargs):
+        raise FakturaOdrzuconaError.z_odmowy(faktura_id=7, numer="FK/2027/1", powod="błędny NIP")
+
+    monkeypatch.setattr(klienci_polecenia, "koryguj_fakture", _odrzucona)
+    kod = main(["--config", str(plik), *_ARGUMENTY_KORYGUJ])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "KSeF ODRZUCIŁ fakturę korygującą FK/2027/1." in wyjscie
+    assert "ODMOWA" not in wyjscie
+
+
+def test_cli_koryguj_blad_ksiegowania_po_wysylce_wskazuje_domkniecie(spolka_pliki, monkeypatch, capsys):
+    """C157#3: `FakturyError` bez odrzucenia może paść po wysyłce (księgowanie). CLI nie zgaduje, którą
+    z dwóch sytuacji ma przed sobą, więc podaje ją jako błąd i wskazuje, jak sprawdzić i domknąć korektę.
+    Przed poprawką wychodziło jako „ODMOWA” bez tej wskazówki. Kwota nie dotyczy."""
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    plik, _sciezka_bazy = spolka_pliki
+
+    def _blad(*args, **kwargs):
+        raise FakturyError("miesiąc zamknięty między sprawdzeniem a zapisem", kod="faktury.test")
+
+    monkeypatch.setattr(klienci_polecenia, "koryguj_fakture", _blad)
+    kod = main(["--config", str(plik), *_ARGUMENTY_KORYGUJ])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD: miesiąc zamknięty między sprawdzeniem a zapisem" in wyjscie
+    assert "faktury dokoncz-ksiegowanie" in wyjscie
+    assert "ODMOWA" not in wyjscie
+
+
+def test_druk_wystawienia_zal_pokazuje_ostrzezenia_jak_faktura(spolka_pliki, capsys):
+    """C157#4: `faktury zaliczka` i `faktury rozliczenie` drukują te same ostrzeżenia z wystawienia co
+    `faktury wystaw`: biała lista, sekrety, VAT UE, termin wystawienia i limit zwolnienia. Przed poprawką
+    ZAL i ROZ wypisywały tylko numer i status. Kwota nie dotyczy."""
+    from types import SimpleNamespace
+
+    from eliczydlo.__main__ import _wypisz_naglowek_wystawienia
+
+    _plik, sciezka_bazy = spolka_pliki
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2027/9",
+        status="przyjeta",
+        nr_ksef=None,
+        faktura_id=999,
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=("rachunek spoza białej listy",),
+        ostrzezenia_bezpieczenstwa=("sekret w treści",),
+        ostrzezenia_vat_ue=("kontrahent z UE",),
+        ostrzezenia_terminu=("wystawiona po terminie",),
+        ostrzezenie_pliku_upo=None,
+    )
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wypisz_naglowek_wystawienia(wystawienie, conn, ("limit zwolnienia przekroczony",))
+    finally:
+        conn.close()
+
+    wyjscie = capsys.readouterr().out
+    assert "  OSTRZEŻENIE: rachunek spoza białej listy" in wyjscie
+    assert "  OSTRZEŻENIE (sekrety): sekret w treści" in wyjscie
+    assert "  UWAGA VAT UE: kontrahent z UE" in wyjscie
+    assert "  OSTRZEŻENIE (termin wystawienia): wystawiona po terminie" in wyjscie
+    assert "  OSTRZEŻENIE (limit zwolnienia z VAT): limit zwolnienia przekroczony" in wyjscie

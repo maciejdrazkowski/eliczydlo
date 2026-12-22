@@ -9,7 +9,8 @@
 <details class="sekcja">
   <summary>Sprawdź NIP nabywcy na białej liście VAT</summary>
   <p class="przytlumiony">Sprawdzenie idzie przez worker; nie blokuje wystawienia faktury, ale niezweryfikowany kontrahent to ostrzeżenie, nie zgoda.</p>
-  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" class="w-wierszu" data-nowy-token>
+  {#- Status nabywcy liczy się na dzień sprzedaży, więc formularz dokłada pole daty z głównego formularza (hx-include). -#}
+  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" hx-include="#data_sprzedazy" class="w-wierszu" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_nip }}">
     <div class="pole">

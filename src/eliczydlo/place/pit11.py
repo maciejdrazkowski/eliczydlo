@@ -24,6 +24,8 @@ class PozycjaRoku:
     """Pozycja zatwierdzonej listy wypłaconej w roku, z kwotami do PIT-11."""
 
     ubezpieczony_id: int
+    #: Umowa, z której płynie pozycja.
+    umowa_id: int
     #: Numer pozycji i miesiąc należności listy, żeby komunikat o braku podziału mógł ją wymienić.
     pozycja_id: int
     miesiac_naleznosci: str
@@ -130,7 +132,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     # Zlecenie i dzieło z ryczałtem 12 % idą do PIT-8AR (art. 30 ust. 1 pkt 5a i ust. 8 ustawy o PIT): tych
     # przychodów nie łączy się z dochodami z art. 27, więc PIT-11 ich nie wykazuje. Flaga zapisana przy liczeniu.
     wiersze = kursor.execute(
-        "SELECT p.id AS pozycja_id, l.miesiac_naleznosci AS miesiac, u.ubezpieczony_id, u.rodzaj, p.brutto, "
+        "SELECT p.id AS pozycja_id, l.miesiac_naleznosci AS miesiac, u.id AS umowa_id, u.ubezpieczony_id, u.rodzaj, p.brutto, "
         "p.zasilek_platnika, "
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
@@ -143,10 +145,12 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "ORDER BY u.ubezpieczony_id, p.id",
         (str(rok),),
     ).fetchall()
+
     zasilki = _zasilki_pozycji(conn, rok)
     return [
         PozycjaRoku(
             ubezpieczony_id=int(w["ubezpieczony_id"]),
+            umowa_id=int(w["umowa_id"]),
             pozycja_id=int(w["pozycja_id"]),
             miesiac_naleznosci=w["miesiac"],
             rodzaj=w["rodzaj"],

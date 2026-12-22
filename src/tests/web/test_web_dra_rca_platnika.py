@@ -28,8 +28,10 @@ from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
     _pesel_nr,
+    _platnik_21_osob_z_dwunastoma_listami,
     _umowa,
     _wlasciciel_jdg,
+    _zasilek,
     przygotuj_mzp_styczen_2027,
 )
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -505,6 +507,77 @@ def test_znacznik_fep_z_cli_zapisuje_wiersz_i_odmawia_bez_podstawy(podmiot_web, 
     )
     assert kod == 1 and "ODMOWA" in wyjscie
     assert wiersze(baza_ksiegowa, "SELECT od_dnia FROM ubezpieczony_fep") == [("2026-11-15",)]
+
+
+@pokrywa_mutacje("zloz_wniosek_wyrownania_macierzynskiego")
+def test_wniosek_wyrownania_z_strony_i_z_cli_ta_sama_odmowa_bez_wiersza(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI: wniosek o wyrównanie do 100 % za miesiąc bez zasiłku 311 idzie przez tę samą usługę.
+    Przy 2 ubezpieczonych ZUS wypłaca zasiłki (art. 61 ust. 1 pkt 2 lit. a), więc wniosek nie ma gdzie wejść: ta sama
+    odmowa w CLI i na stronie, a w bazie zero wierszy wniosku."""
+    kontekst = kontekst_testowy("parytet wniosku o wyrównanie")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    baza_ksiegowa.commit()
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "zasilek-zus", "wniosek-wyrownania", "--umowa", str(anna),
+        "--miesiac", "2026-12", "--data-porodu", "2025-11-20",
+    )
+    assert kod == 1
+    assert "ODMOWA" in wyjscie and "wypłaca ZUS" in wyjscie
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania", okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", data_porodu="2025-11-20",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "wypłaca ZUS" in tekst_strony(odp)
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+
+
+@pokrywa_mutacje("usun_wniosek_wyrownania")
+def test_wniosek_bez_wpisu_cofa_sie_z_strony_zerujac_wyrownanie_na_311(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Wniosek o wyrównanie złożony bez wpisu 311 cofa się z tabeli nieobecności DRA: strona woła tę samą usługę co CLI.
+    Po złożeniu komunikat mówi, że pliku DRA program nie zbuduje. Po cofnięciu wiersz wniosku znika, a wyrównanie schodzi z zasiłku 311."""
+    kontekst = kontekst_testowy("cofnięcie wniosku o wyrównanie na stronie")
+    umowy = _platnik_21_osob_z_dwunastoma_listami(ustawienia.cfg, baza_ksiegowa, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-10",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania", okres="2027-01", umowa_id=str(umowy[0]),
+        miesiac_naleznosci="2026-12", data_porodu="2025-11-20",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "nie zbuduje" in tekst_strony(odp)
+    wniosek_id = wiersze(baza_ksiegowa, "SELECT id FROM wniosek_wyrownania_macierzynskiego")
+    assert wniosek_id == [(1,)]
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania/usun", token=TOKEN_2, okres="2027-01",
+        nieobecnosc_id="1",
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+    assert wiersze(
+        baza_ksiegowa, "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ) == [(None, None)]
 
 
 @pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
