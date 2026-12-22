@@ -179,6 +179,19 @@ def test_brak_stawki_kwoty_lub_daty_to_odmowa_bez_zapisu(conn, brutto, stawka, d
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
 
 
+def test_raport_z_trzecim_miejscem_po_przecinku_jest_odmowa():
+    # 100,005 zł brutto × 100 / 123 = 81,3049…, netto 81,30; podatek to brutto minus netto = 18,705.
+    # Trzy miejsca po przecinku trafiłyby do K_xx bez zaokrąglenia i JPK_V7M odrzuciłby cały miesiąc.
+    with pytest.raises(NieprawidloweDaneError, match="dwa miejsca"):
+        raport_kasy.przygotuj(data_raportu=date(2026, 12, 10), stawka="23", brutto=Decimal("100.005"))
+
+
+def test_raport_z_kwota_z_zerem_na_koncu_przechodzi():
+    # 1230,50 zł brutto × 100 / 123 = 1000,4065… → netto 1000,41; podatek 1230,50 − 1000,41 = 230,09.
+    raport = raport_kasy.przygotuj(data_raportu=date(2026, 12, 10), stawka="23", brutto=Decimal("1230.500"))
+    assert (raport.netto, raport.podatek) == (Decimal("1000.41"), Decimal("230.09"))
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()

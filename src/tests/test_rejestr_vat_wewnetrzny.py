@@ -339,6 +339,13 @@ def test_prawo_do_odliczenia_dla_uslugi_jest_odmowa(conn):
         _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="23", odliczenie="tak")
 
 
+def test_wartosc_z_trzecim_miejscem_po_przecinku_jest_odmowa_bez_zapisu(conn):
+    # 500,005 zł × 23 % = 115,00115 zł. Bez odmowy K_19 = 500.005, a JPK_V7M odrzuciłby miesiąc (TKwotowy).
+    with pytest.raises(NieprawidloweDaneError, match="dwa miejsca"):
+        _zapisz(conn, rodzaj="przekazanie", wartosc="500,005", stawka="23", odliczenie="tak")
+    assert _liczba_wierszy(conn) == 0
+
+
 def test_stawka_spoza_listy_jest_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError, match="Stawka"):
         _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="0")

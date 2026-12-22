@@ -81,6 +81,10 @@ def przygotuj(*, data_raportu: date, stawka: str, brutto: Decimal) -> RaportKasy
         raise _odmowa(f"Stawka VAT {stawka!r} nie jest obsługiwana w raporcie kasy. Dopuszczone: 23, 8, 5.")
     if brutto <= 0:
         raise _odmowa("Kwota brutto z raportu kasy musi być większa od zera.")
+    if brutto != _zaokr(brutto):
+        # Podatek to brutto minus netto, więc kwota z trzecim miejscem po przecinku trafia do K_xx
+        # bez zaokrąglenia i JPK_V7M odrzuca cały miesiąc (TKwotowy: dwa miejsca).
+        raise _odmowa(f"Kwota brutto {brutto} zł ma więcej niż dwa miejsca po przecinku. Wpisz kwotę co do grosza.")
     netto = _zaokr(brutto * Decimal("100") / (Decimal("100") + Decimal(stawka)))
     return RaportKasy(
         data_raportu=data_raportu,
