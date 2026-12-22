@@ -175,6 +175,7 @@ __all__ = [
     "Skrzynka",
     "skrzynka_pracy",
     "terminy_podmiotu",
+    "terminy_zapisow",
 ]
 
 #: Cztery zakładki skrzynki pracy, bez `Nowe` — patrz docstring modułu.
@@ -4879,6 +4880,57 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok:04d}-{miesiac:02d}"
 
 
+def _vat_ue_niezlozony(conn: sqlite3.Connection, za: str) -> bool:
+    """Informacja VAT-UE za `za` jest do złożenia: są WDT albo usługi art. 28b, a złożenie nie jest odnotowane."""
+    return uslugi_vat_ue.informacja_wymagana(conn, za) and not uslugi_vat_ue.zlozona(conn, za)
+
+
+def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
+    """Zakończone kwartały od zgłoszenia OSS, za które złożenie VIU-DO nie jest odnotowane. Bez zgłoszenia pusta lista."""
+    stan = uslugi_oss.stan(conn, dzisiaj)
+    if stan.rejestracja is None:
+        return []
+    return [
+        (rok, kwartal)
+        for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj)
+        if not uslugi_zlozenia.czy_zlozono(
+            conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
+        )
+    ]
+
+
+def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_model.Termin]:
+    """Terminy z zapisów podatnika, których nie ma w `terminy_podmiotu`, a które Skrzynka pokazuje jako pozycje:
+    VAT-UE za poprzedni miesiąc (`_pozycje_vat_ue`), VIU-DO za kwartał bez złożenia (`_pozycje_oss`) i raty decyzji
+    jeszcze nieopłacone (`_pozycje_rat_decyzji`). Warunki są te same co przy pozycjach, z jedną różnicą: data
+    decyzji tu nie blokuje raty. Kalendarz pyta o terminy w kilku dniach okresu, a decyzja wpisana między tymi dniami
+    zniknęłaby z listy; o racie decyduje więc tylko to, czy jej termin nie minął i czy jest nieopłacona."""
+    wynik: list[terminarz_model.Termin] = []
+    za = _poprzedni_okres(f"{dzisiaj:%Y-%m}")
+    if _vat_ue_niezlozony(conn, za):
+        termin = terminarz_model.termin_vat_ue(za)
+        if termin.data >= dzisiaj:
+            wynik.append(
+                replace(termin, opis=f"VAT-UE za {za}: informacja podsumowująca (art. 100 ust. 3 ustawy o VAT)")
+            )
+    for rok, kwartal in _kwartaly_viu_do_niezlozone(conn, dzisiaj):
+        termin = terminarz_model.termin_viu_do(rok, kwartal)
+        if termin.data >= dzisiaj:
+            wynik.append(replace(termin, opis=f"VIU-DO za {kwartal}. kwartał {rok} (art. 130c ust. 2 ustawy o VAT)"))
+    for decyzja in uslugi_decyzje.lista(conn):
+        nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
+        for rata in decyzja.raty:
+            if rata.pozostalo > 0 and rata.termin >= dzisiaj:
+                wynik.append(
+                    terminarz_model.Termin(
+                        data=rata.termin,
+                        opis=f"Rata {rata.nr} z {len(decyzja.raty)}: {nazwa} za {decyzja.okres} (decyzja nr {decyzja.id})",
+                        data_ustawowa=rata.termin,
+                    )
+                )
+    return wynik
+
+
 def _pozycje_vat_ue(
     conn: sqlite3.Connection, okres: str, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -4886,7 +4938,7 @@ def _pozycje_vat_ue(
     na rzecz podatnika UE, a informacja nie jest odnotowana jako złożona.
     Termin z terminarza (`terminarz.model.termin_vat_ue`), nie z tego modułu."""
     za = _poprzedni_okres(okres)
-    if not uslugi_vat_ue.informacja_wymagana(conn, za) or uslugi_vat_ue.zlozona(conn, za):
+    if not _vat_ue_niezlozony(conn, za):
         return ()
     termin = terminarz_model.termin_vat_ue(za).data
     return (
@@ -4916,15 +4968,8 @@ def _pozycje_oss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzyn
     zerowa też się składa (art. 130c ust. 1), więc brak sprzedaży nie zdejmuje pozycji. Bez
     zgłoszenia nie ma obowiązku VIU-DO, więc nie ma pozycji (art. 130b ust. 1: zgłoszenie jest
     dobrowolne)."""
-    stan = uslugi_oss.stan(conn, dzisiaj)
-    if stan.rejestracja is None:
-        return ()
     pozycje: list[PozycjaSkrzynki] = []
-    for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj):
-        if uslugi_zlozenia.czy_zlozono(
-            conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
-        ):
-            continue
+    for rok, kwartal in _kwartaly_viu_do_niezlozone(conn, dzisiaj):
         termin = terminarz_model.termin_viu_do(rok, kwartal).data
         pozycje.append(
             PozycjaSkrzynki(
