@@ -130,6 +130,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
+        # Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu (art. 25 ust. 2 pkt 3): jawna flaga.
+        "zbycie_srodka_trwalego": "bool?",
         # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
         "nabywca_nip": "str?",
         "srodowisko": "str?",
@@ -212,20 +214,23 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "faktura_zakupu_id": "int",
         "kurs": "str?",
         "tabela": "str?",
+        "kurs_vat": "str?",
+        "tabela_vat": "str?",
         "z_nbp": "bool?",
     },
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
     # Dekret zakupu w walucie obcej bierze kurs NBP dnia operacji, więc zapis idzie przez kolejkę.
     # Proporcja idzie napisem z formularza (`0,5` albo `50%`), a adapter parsuje ją jak przy odliczeniu.
+    # Konto kosztu nie jest obowiązkowe na poziomie zlecenia: faktura zaliczkowa (ZAL) go nie ma, a zwykłą
+    # fakturę usługa odrzuci, gdy go brakuje. Te same pola niesie okno, strona i `ksiegi dekret zakup`.
     "faktura_zakup_zadekretuj": {
         "faktura_zakupu_id": "int",
-        "konto_kosztu": "str",
+        "konto_kosztu": "str?",
         "termin": "data",
         "odliczenie": "str",
         "proporcja": "str?",
         "podstawa_czesciowego": "str?",
         "srodek_trwaly": "bool",
-        # Zaliczki idą do dekretu tak jak w oknie; bez nich zlecenie z kolejki pominęłoby ich rozliczenie.
         "konto_zaliczek": "str?",
         "zaliczki": "lista_int?",
     },

@@ -48,6 +48,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
     znacznik = sorted(kr_pd._enum_znacznikow(SCHEMAT))[0]
     dekret = kr_pd.DekretKr(
         numer=1,
+        nr_w_dzienniku=1,
         kontrahent=None,
         d_4="FV 1/01/2026",
         d_5="Zakup usług",

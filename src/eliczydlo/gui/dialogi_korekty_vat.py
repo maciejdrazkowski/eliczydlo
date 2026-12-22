@@ -93,7 +93,7 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_srodek.setObjectName("korekty_pojazd_srodek")
         self._pojazd_szacunek = QLineEdit()
         self._pojazd_szacunek.setObjectName("korekty_pojazd_szacunek")
-        self._pojazd_szacunek.setPlaceholderText("np. 0,8 albo 80%; tylko bez obrotu roku poprzedniego")
+        self._pojazd_szacunek.setPlaceholderText("np. 0,8 albo 80%; tylko gdy program nie zna proporcji (bez obrotu roku poprzedniego albo przy np I obok zwolnionej)")
         self._przycisk_pojazd = QPushButton("Zapisz pojazd")
         self._przycisk_pojazd.setObjectName("korekty_pojazd_zapisz")
 
