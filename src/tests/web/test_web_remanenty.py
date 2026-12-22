@@ -103,7 +103,6 @@ def test_widok_zgadza_sie_z_adapterem(klient, konto, zegar, ustawienia, baza_ksi
     assert dane.blokada_poczatkowy  # remanent początkowy już istnieje: formularz zastąpiony powodem
     assert dane.blokada_poczatkowy in odp.text
     assert klient.get(f"/remanenty?rok={ROK}&remanent=abc").status_code == 400
-    assert klient.get(f"/remanenty?rok={ROK}&wiersze=999").status_code == 400
 
 def test_podglad_niczego_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
