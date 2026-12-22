@@ -1153,13 +1153,14 @@ def test_v7k_upo_produkcyjne_i_testowe_leza_obok_siebie(tmp_path, conn, kontekst
     _profil_v7k(conn, czestotliwosc="kwartalna")
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
 
-    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PROD</UPO>"))) as client:
-        prod = uslugi_jpk.wyslij_v7k_i_zapisz(
-            cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst
-        )
+    # Test przed produkcją: po złożeniu na prod ten plik nie jest już pierwotną deklaracją.
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>TEST</UPO>"))) as client:
         testowa = uslugi_jpk.wyslij_v7k_i_zapisz(
             cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+        )
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PROD</UPO>"))) as client:
+        prod = uslugi_jpk.wyslij_v7k_i_zapisz(
+            cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst
         )
 
     assert prod.sciezka_upo.name == "JPK_V7K_2026-10-UPO.xml"
@@ -1423,6 +1424,7 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="50000.00", vat="11500.00", data="2026-10-10"),
         prawo_do_odliczenia="pelne",
     )
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"

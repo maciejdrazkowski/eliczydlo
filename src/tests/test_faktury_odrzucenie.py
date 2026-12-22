@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, KpirError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -155,6 +155,8 @@ def _podmien_wysylke(monkeypatch, wyniki: list) -> None:
 def test_odrzucenie_zapisuje_status_i_nie_ksieguje(conn, cfg, monkeypatch):
     """Wyjątek, a nie zwykły wynik — bo inaczej każdy wołający musiałby
     PAMIĘTAĆ o sprawdzeniu statusu przed księgowaniem."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    przed = conn.execute("SELECT count(*) FROM kpir_wpis").fetchone()[0]
     _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
 
     with pytest.raises(faktury_wystaw.FakturaOdrzuconaError) as blad:
@@ -172,7 +174,7 @@ def test_odrzucenie_zapisuje_status_i_nie_ksieguje(conn, cfg, monkeypatch):
     assert faktura["status"] == "odrzucona"
     assert "P_15" in faktura["powod_odrzucenia"]
 
-    assert conn.execute("SELECT count(*) FROM kpir_wpis").fetchone()[0] == 0, (
+    assert conn.execute("SELECT count(*) FROM kpir_wpis").fetchone()[0] == przed, (
         "faktura odrzucona nie istnieje w KSeF — jej zaksięgowanie byłoby "
         "przychodem z dokumentu, którego nie ma"
     )
@@ -610,7 +612,8 @@ def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg,
     przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
 
     _podmien_wysylke(monkeypatch, [])
-    with pytest.raises(FakturyError, match="zamkniętym miesiącu"):
+    # Nowa faktura ma ten sam miesiąc, więc pierwsza odmawia kontrola księgowania przychodu.
+    with pytest.raises((FakturyError, KpirError), match="zamknięty"):
         uslugi_faktury.wystaw_i_zaksieguj(
             cfg, conn, _zbuduj_dane,
             kontekst=kontekst_testowy("wystawienie", nip="1122003017"),

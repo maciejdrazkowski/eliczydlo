@@ -307,6 +307,10 @@ def _kwota_podzialu(surowa: str | None) -> Decimal | None:
     return None if surowa is None else Decimal(surowa)
 
 
+#: Kolumny w kolejności, której wymaga `_z_wiersza_pozycji`. Każde zapytanie o pozycje bierze ten sam zestaw.
+_KOLUMNY_ODCZYTU = (*_KOLUMNY_POZYCJI, "dni_przepracowane", "podstawa_zaliczki")
+
+
 def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
     wartosci = {
         nazwa: Decimal(w[indeks])
@@ -331,7 +335,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
 
 def pozycje_listy(conn: sqlite3.Connection, lista_id: int) -> list[PozycjaListy]:
     wiersze = conn.execute(
-        "SELECT " + ", ".join((*_KOLUMNY_POZYCJI, "dni_przepracowane", "podstawa_zaliczki"))
+        "SELECT " + ", ".join(_KOLUMNY_ODCZYTU)
         + " FROM pozycja_listy_plac WHERE lista_plac_id = ? ORDER BY id",
         (lista_id,),
     ).fetchall()
@@ -407,7 +411,7 @@ def pozycje_miesiaca_zatwierdzone(
     """Pozycje tej umowy z ZATWIERDZONYCH list za `miesiac_naleznosci` z wypłatą w `rok_wyplaty`, w kolejności
     zapisu. Druga wypłata w miesiącu liczy z nich limit art. 83 narastająco; listy robocze się nie liczą."""
     wiersze = conn.execute(
-        "SELECT " + ", ".join(f"p.{kolumna}" for kolumna in (*_KOLUMNY_POZYCJI, "dni_przepracowane"))
+        "SELECT " + ", ".join(f"p.{kolumna}" for kolumna in _KOLUMNY_ODCZYTU)
         + " FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' AND l.miesiac_naleznosci = ? "
         "AND substr(l.data_wyplaty, 1, 4) = ? AND p.umowa_placowa_id = ? ORDER BY p.id",

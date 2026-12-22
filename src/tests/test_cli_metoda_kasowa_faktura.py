@@ -7,12 +7,15 @@ rezerwacją numeru. Profil kwartalny, zapis „tak”, faktura 2 000,00 zł z da
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, oznacz_profil_vat
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
@@ -37,6 +40,7 @@ def repo(tmp_path: Path) -> Path:
     try:
         db.migruj(conn)
         oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     finally:
         conn.close()
     return tmp_path

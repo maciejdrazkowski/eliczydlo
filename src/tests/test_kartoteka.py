@@ -1316,7 +1316,7 @@ def _konfiguracja_ksef(repo: Path) -> None:
     """Adres środowiska testowego, którego wymaga zapytanie o metadane przy
     rozstrzyganiu. Sieci nie ma: `_mock_metadanych` ją zaślepia."""
     with (repo / "config.toml").open("a", encoding="utf-8") as plik:
-        plik.write('[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
+        plik.write('[sekrety]\nzrodlo = "dpapi"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
 
 
 def _postarz_otwarta_probe(repo: Path) -> None:

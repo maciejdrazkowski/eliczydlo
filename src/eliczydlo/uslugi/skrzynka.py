@@ -3681,6 +3681,13 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI,
         # 12 miesięcy z art. 91 ust. 7c ustawy o VAT dla środka do 15 000 zł liczy JDG i spółkę tak samo.
         rejestr_regul.VAT_MIESIECY_KOREKTY_7C,
+        rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU,
+        rejestr_regul.VAT_PROG_POJAZDU_UST6,
+        rejestr_regul.VAT_MIESIECY_POJAZDU_UST6,
+        # Rachunek VAT: wniosek o przekazanie środków i przelewy z niego dotyczą każdego czynnego podatnika.
+        rejestr_regul.VAT_RACHUNEK_TERMIN_POSTANOWIENIA_DNI,
+        rejestr_regul.VAT_RACHUNEK_PROG_UDZIALU_MPP,
+        rejestr_regul.VAT_RACHUNEK_DZIELNIK_OBNIZENIA,
         # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
         rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
         # Skala z 31.12.2021 liczy zaliczkę z art. 83 ust. 2b dla pracowników i zleceniobiorców obu form. Klucze

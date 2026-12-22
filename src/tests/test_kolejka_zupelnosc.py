@@ -94,7 +94,8 @@ def _krok(klucz: Klucz) -> tuple[str | None, tuple[Klucz, ...]]:
                 nastepne.extend(
                     (metoda.__module__, metoda.__qualname__)
                     for metoda in vars(cel_obiekt).values()
-                    if isinstance(metoda, types.FunctionType)
+                    # Metody NamedTuple mają `__module__` „collections”, więc nie da się ich odszukać ani nie są nasze.
+                    if isinstance(metoda, types.FunctionType) and metoda.__module__.startswith("eliczydlo")
                 )
     return znacznik, tuple(nastepne)
 
