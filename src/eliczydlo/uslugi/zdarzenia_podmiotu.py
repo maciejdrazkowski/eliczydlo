@@ -26,6 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
+from eliczydlo.uslugi.wejscie import operacja
 
 ENCJA = "zdarzenie_podmiotu"
 ENCJA_PKD = "pkd_potwierdzenie"
@@ -181,7 +182,7 @@ def zapisz_zdarzenie(
         oplaty_grosze=oplaty_grosze,
         bilans=bilans,
     )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         dziennik.zapisz(
             conn,
             f"podmiot.zdarzenie.{rodzaj}",
@@ -233,7 +234,7 @@ def potwierdz_pkd(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kont
             "W config.toml [firma] pkd jest puste. Wpisz kod PKD 2025 firmy, zanim go potwierdzisz.",
             kod="podmiot.pkd_brak",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         dziennik.zapisz(
             conn,
             "podmiot.pkd.potwierdz",

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -24,7 +24,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -360,3 +360,36 @@ def test_uchwala_2028_krs_w_sobote_bez_przesuniecia(spolka):
     )
     assert date(2028, 7, 15).weekday() == 5
     assert any(d == date(2028, 7, 15) and "Złożenie sprawozdania w KRS" in opis for d, opis in _terminy(cfg, conn, date(2028, 7, 1)))
+
+
+def test_zapis_zdarzenia_niesie_koperte_polecenia_w_dzienniku(spolka):
+    """Wpis daty zdarzenia dostaje command_id, source i reason z koperty polecenia. Przed poprawką
+    usługa nie wchodziła w operację, więc wszystkie trzy pola zostawały puste (NULL)."""
+    _, conn = spolka
+    kontekst = _kontekst()
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=kontekst)
+    wpis = dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA)[-1]
+    assert (wpis["command_id"], wpis["source"], wpis["reason"]) == (kontekst.command_id, "test", "zdarzenie podmiotu")
+
+
+def test_potwierdzenie_pkd_niesie_koperte_polecenia_w_dzienniku(spolka, monkeypatch):
+    """Potwierdzenie PKD dostaje command_id i reason z koperty polecenia (przed poprawką puste)."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    kontekst = _kontekst()
+    uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=kontekst)
+    wpis = dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA_PKD)[-1]
+    assert (wpis["command_id"], wpis["reason"]) == (kontekst.command_id, "zdarzenie podmiotu")
+
+
+def test_zapis_zdarzenia_odmawia_bazy_innego_podmiotu(spolka):
+    """Kontekst z NIP innego podmiotu niż baza: odmowa przed zapisem. Przed poprawką zapis przechodził."""
+    _, conn = spolka
+    with pytest.raises(BazaError):
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="wpis_krs",
+            data=date(2027, 3, 1),
+            kontekst=kontekst_testowy("zdarzenie podmiotu", nip=NIP_TESTOWY),
+        )
+    assert _wpisy_zdarzen(conn) == 0
