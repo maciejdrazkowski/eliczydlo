@@ -18538,7 +18538,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--fp",
         action="store_true",
-        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; wymaga NIP nabywcy",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z NIP na paragonie albo konsument (brak_id)",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",

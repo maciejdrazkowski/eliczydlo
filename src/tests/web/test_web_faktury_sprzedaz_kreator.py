@@ -644,9 +644,12 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
 
 
 @JDG
-def test_fp_bez_nip_nabywcy_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Faktura do paragonu wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT): bez NIP to odmowa."""
-    dane = _formularz(csrf_sesji, nabywca_rodzaj_id="brak_id", nabywca_nip="", faktura_do_paragonu="tak")
+def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Podatnik dostaje fakturę do paragonu tylko z NIP na paragonie (art. 106b ust. 5 ustawy o VAT)."""
+    dane = _formularz(
+        csrf_sesji, nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US",
+        faktura_do_paragonu="tak",
+    )
 
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
 
