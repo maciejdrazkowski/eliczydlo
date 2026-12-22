@@ -304,7 +304,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232).
     Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
     wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
-    trafia do skrzynki z ryzykiem 30 % podatku (art. 108a ust. 7 ustawy o VAT).
+    trafia do skrzynki z ryzykiem do 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT).
 
 python -m eliczydlo bank eksportuj
     Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego
