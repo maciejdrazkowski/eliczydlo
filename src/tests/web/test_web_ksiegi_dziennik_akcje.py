@@ -58,6 +58,30 @@ def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_odmawia(
     assert wiersze(ustawienia, "SELECT nazwa FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny",)]
 
 
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_pustej_nazwy_zwalnia_token_i_poprawiona_osoba_sie_zapisuje(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Pusta nazwa odmawia przed zapisem, więc token zostaje zwolniony. Poprawiona nazwa pod tym samym tokenem
+    # ma się zapisać, a nie oddać zapamiętaną odmowę (zablokowany token).
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN}
+
+    odmowa = klient.post("/ksiegi/dziennik/osoba", data={**dane, "nazwa": ""})
+
+    assert "musi mieć nazwę" in odmowa.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM osoba_odpowiedzialna_ksiag")[0][0] == 0
+
+    poprawiona = klient.post("/ksiegi/dziennik/osoba", data={**dane, "nazwa": "Anna Testowa"})
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Anna Testowa." in poprawiona.text
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Anna Testowa", "2026-01-01")]
+
+
 @pokrywa_mutacje("wydruk_dziennika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_wydruk_dziennika_zapisuje_plik_i_wpis_dziennika(

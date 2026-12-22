@@ -109,6 +109,7 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -311,6 +312,7 @@ def stawka(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
