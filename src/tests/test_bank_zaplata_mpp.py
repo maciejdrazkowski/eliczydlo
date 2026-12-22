@@ -28,6 +28,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -220,10 +221,12 @@ def test_nieczynny_bez_odliczenia_koszt_to_caly_brutto(conn, cfg, tmp_path):
     assert "24600,00" in koszt[0].zdanie
 
 
-def test_srodek_trwaly_powyzej_progu_daje_pozycje_bez_kwoty(conn, cfg, tmp_path):
-    """Środek trwały powyżej progu: KPiR ma w kolumnach 12-15 zero, bo koszt idzie przez odpisy. Zerowy
-    koszt nie może kasować pozycji po cichu, bo płatność poza MPP wyłącza też część odpisów. Program
-    odpisów nie liczy, więc pozycja nie podaje kwoty."""
+def test_srodek_trwaly_powyzej_progu_zmniejsza_odpisy_i_obejmuje_nastepne(conn, cfg, tmp_path):
+    """Środek trwały powyżej progu: KPiR ma w kolumnach 12-15 zero, bo koszt idzie przez odpisy. Płatność
+    24 600,00 zł poza MPP za fakturę 24 600,00 zł brutto to udział 100 %. Odpisy już zaliczone zmniejsza się
+    o ten udział w miesiącu płatności, a z każdego następnego odpisu tej części nie zalicza się do kosztów
+    (art. 22p ust. 1 pkt 3 i ust. 3 pkt 1 PIT). Program księguje odpisy w pełnej kwocie, tej części sam nie wyłącza
+    i nie podaje ich kwot."""
     faktura = _zakup(conn, tmp_path, numer="FZ-SR", data="2026-12-20")
     _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
     pozycja = _platnosc(conn, data="2027-01-05")
@@ -233,19 +236,85 @@ def test_srodek_trwaly_powyzej_progu_daje_pozycje_bez_kwoty(conn, cfg, tmp_path)
 
     assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
     assert "odpis" in koszt[0].tytul
-    assert "nie podaje kwoty" in koszt[0].zdanie
+    assert "100,00 %" in koszt[0].zdanie
+    assert "nie podaje ich kwot" in koszt[0].zdanie
+    assert "Program księguje odpisy w pełnej kwocie" in koszt[0].zdanie
+    assert "nie liczy odpisów" not in koszt[0].zdanie
+    assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
+    assert "Korekta idzie" not in koszt[0].zdanie
     assert "art. 22p ust. 3 pkt 1" in koszt[0].zdanie
     assert "pozycji z załącznika nr 15" in koszt[0].zdanie
-    assert "01.2027" in koszt[0].zdanie
+    assert "w miesiącu 01.2027" in koszt[0].zdanie
+    assert "01.2027" in koszt[0].naprawa
 
 
-def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
+def test_srodek_trwaly_czesciowa_zaplata_podaje_udzial_zamiast_calosci(conn, cfg, tmp_path):
+    """Środek powyżej progu, zapłata 12 300,00 zł poza MPP za fakturę 24 600,00 zł brutto: udział 50 %, więc
+    połowa każdego odpisu nie jest kosztem. Stara pozycja nie podawała udziału wcale."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-SR2", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "50,00 %" in koszt[0].zdanie
+    assert "100,00 %" not in koszt[0].zdanie
+    assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
+    assert "Udział dotyczy tylko tej części odpisu, która przypada na wartość z tej faktury" in koszt[0].zdanie
+    assert "przypadającej na wartość z tej faktury" in koszt[0].naprawa
+
+
+def test_zakup_nie_srodek_z_zerowym_kosztem_nie_mowi_o_odpisach(conn, cfg, tmp_path):
+    """Zakup oznaczony jako środek i potem decyzją „to nie środek”: flaga w rejestrze VAT zostaje, a KPiR ma zero,
+    bo księgowano go jako środek powyżej progu. Program nie może pisać o odpisach, których nie będzie, i nie zgaduje
+    kwoty, bo nie wie, gdzie jest koszt."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-NS", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne", srodek_trwaly=True)
+    uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+        conn, kontekst=kontekst_testowy("test"), faktura_zakupu_id=faktura, uzasadnienie="towar do sprzedaży"
+    )
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert koszt[0].tytul.endswith("koszt do sprawdzenia")
+    assert "odpis" not in koszt[0].tytul
+    assert "odpis" not in koszt[0].zdanie
+    assert "nie podaje kwoty" in koszt[0].zdanie
+
+
+def test_srodek_bez_wpisu_w_kpir_pisze_o_odpisach_i_wydatku_jednorazowym(conn, tmp_path):
+    """Spółka prowadząca księgi: flaga środka jest w rejestrze VAT, a KPiR nie ma wpisu z faktury. Program nie wie,
+    czy koszt wszedł jednorazowo, czy przez odpisy, więc pisze o obu, podaje udział 100 % i nie podaje kwoty."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-SP", data="2026-12-20")
+    rv_model.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert "czy koszt wszedł jednorazowo, czy przez odpisy" in koszt[0].zdanie
+    assert "100,00 %" in koszt[0].zdanie
+    assert "Z następnych odpisów i z wydatku, którego jeszcze nie zaliczono" in koszt[0].zdanie
+    assert "z dekretu" not in koszt[0].zdanie
+    assert "nie podaje kwoty korekty" in koszt[0].zdanie
+
+
+@pytest.mark.parametrize("w_kpir", [True, False], ids=["z_wpisem_w_kpir", "bez_wpisu_w_kpir"])
+def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path, w_kpir):
     """Reprezentacja nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 ustawy o PIT), więc
-    płatność poza MPP nie ma czego wyłączać: brak pozycji kosztu, także bez wpisu w KPiR."""
+    płatność poza MPP nie ma czego wyłączać: brak pozycji kosztu, także bez wpisu w KPiR. Drugi
+    przypadek pilnuje, że warunek reprezentacji stoi przed gałęzią zerowego kosztu, a nie w niej."""
     faktura = _zakup(conn, tmp_path, numer="FZ-REP", data="2026-12-20")
     conn.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = ?", (faktura,))
     conn.commit()
-    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    if w_kpir:
+        _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
 

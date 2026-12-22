@@ -2510,6 +2510,11 @@ def _powod_braku_kwoty_waluty(waluta_rachunku: str | None, waluta_faktury: str) 
     return None
 
 
+def _procent(udzial: Decimal) -> str:
+    """Udział ułamkowy jako procent z dwoma miejscami po przecinku, np. „50,00 %”."""
+    return f"{formatuj_kwote(udzial * 100)} %"
+
+
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
@@ -2572,41 +2577,87 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
             brutto = Decimal(wiersz["brutto"])
-            if koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
-                # KPiR zeruje koszt zakupu tylko dla środka trwałego albo WNiP powyżej progu (kpir/model.py),
-                # bo reprezentację odrzucono wyżej. Koszt idzie wtedy przez odpisy, których program nie liczy.
-                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: część odpisów do wyłączenia"
+            zaplata_w_brutto = min(zaplata, brutto)
+            powod_braku_kwoty = _powod_braku_kwoty_waluty(
+                waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
+            )
+            # Środek rozpoznaje flaga w rejestrze VAT, a nie zerowy koszt w KPiR: zeruje go też decyzja „to nie środek”.
+            srodek = uslugi_kpir.czy_zakup_srodkiem(conn, wiersz["faktura_id"])
+            if powod_braku_kwoty is None:
+                udzial = _procent(zaplata_w_brutto / brutto)
+                udzial_zdanie = f"Płatność poza MPP to {udzial} wartości brutto faktury."
+            else:
+                udzial = "udział zapłaty w brutto"
+                udzial_zdanie = f"Udziału program nie podaje: {powod_braku_kwoty}; kursu płatności nie zna."
+            if koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0 and not srodek:
+                # Zerowy koszt bez flagi środka: zakup oznaczono „to nie środek”, a KPiR i tak ma zero. Koszt nie idzie
+                # przez odpisy, więc program nie pisze o nich, tylko nie wie, gdzie koszt jest, i nie zgaduje kwoty.
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do sprawdzenia"
                 opis_kwoty = (
-                    "Faktura jest w KPiR jako środek trwały albo WNiP powyżej progu, więc jej koszt idzie przez "
-                    "odpisy amortyzacyjne, a nie przez kolumny 12–15. Program nie liczy odpisów, więc nie podaje kwoty. "
-                    "Przepisy stosuje się odpowiednio do środka trwałego albo WNiP (art. 22p ust. 3 pkt 1 ustawy o PIT, "
-                    "art. 15d ust. 3 pkt 1 ustawy o CIT)."
+                    "KPiR ma z tej faktury zero zł, a zakup oznaczono jako nie środek trwały, więc program nie wie, "
+                    f"gdzie jest koszt, i nie podaje kwoty. Koszt ujęty innym wpisem zmniejsz o część zapłaconą poza MPP "
+                    f"w miesiącu {miesiac} (art. 22p ust. 2 PIT, art. 15d ust. 2 CIT), a nieujęty w tej części pomiń "
+                    "(art. 22p ust. 1 pkt 3 PIT, art. 15d ust. 1 pkt 3 CIT)."
                 )
                 naprawa_koszt = (
-                    f"Zmniejsz odpisy od tej faktury o część przypadającą na płatność poza MPP, w miesiącu {miesiac}. "
+                    "Sprawdź, gdzie w księgach jest koszt tej faktury, i zmniejsz go o część zapłaconą poza MPP. "
                     "Program tej korekty nie księguje sam."
+                )
+            elif koszt_zaksiegowany is not None and koszt_zaksiegowany <= 0:
+                # Środek z zerowym kosztem w KPiR: KPiR zeruje koszt tylko dla środka powyżej progu (kpir/model.py),
+                # bo reprezentację odrzucono wyżej. Koszt idzie wtedy przez odpisy, które program księguje w pełnej kwocie.
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: część odpisów do wyłączenia"
+                opis_kwoty = (
+                    "Faktura jest środkiem trwałym albo WNiP, więc jej koszt idzie przez odpisy amortyzacyjne "
+                    "(art. 22p ust. 3 pkt 1 ustawy o PIT, art. 15d ust. 3 pkt 1 ustawy o CIT), a w KPiR z tej faktury "
+                    f"nie ma kosztu. {udzial_zdanie} Udział dotyczy tylko tej części odpisu, która przypada na wartość "
+                    "z tej faktury: gdy wartość początkowa środka obejmuje też inne koszty, ta część jest mniejsza, "
+                    "a program jej nie wylicza. "
+                    f"Odpisy już zaliczone do kosztów zmniejsz o tę część w miesiącu "
+                    f"{miesiac}, a gdy nie można, zwiększ przychody (art. 22p ust. 2 pkt 2 PIT, art. 15d ust. 2 pkt 2 CIT). "
+                    "Z każdego następnego odpisu tej części nie zaliczaj do kosztów. Program księguje odpisy w pełnej kwocie, "
+                    "tej części sam nie wyłącza i nie podaje ich kwot."
+                )
+                naprawa_koszt = (
+                    f"Zmniejsz odpisy już zaliczone o {udzial} części odpisu przypadającej na wartość z tej faktury "
+                    f"w miesiącu {miesiac} i z każdego następnego odpisu "
+                    "nie zaliczaj tej części do kosztów. Program tej korekty nie księguje sam."
+                )
+            elif koszt_zaksiegowany is None and srodek:
+                # Flaga środka bez wpisu w KPiR (spółka prowadząca księgi): program nie wie, czy koszt wszedł
+                # jednorazowo, czy przez odpisy, więc pisze o obu i nie podaje kwoty.
+                tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
+                opis_kwoty = (
+                    "Faktura jest środkiem trwałym albo WNiP, a z tej faktury nie ma wpisu w KPiR, więc program nie wie, "
+                    f"czy koszt wszedł jednorazowo, czy przez odpisy. {udzial_zdanie} Koszt już zaliczony (wydatek "
+                    f"jednorazowy albo odpisy) zmniejsz o tę część w miesiącu {miesiac}, a gdy nie można, zwiększ "
+                    "przychody (art. 22p ust. 2 pkt 2 PIT, art. 15d ust. 2 pkt 2 CIT). Z następnych odpisów i z wydatku, "
+                    "którego jeszcze nie zaliczono, tej części nie zaliczaj do kosztów (art. 22p ust. 1 pkt 3 PIT, "
+                    "art. 15d ust. 1 pkt 3 CIT). Program nie podaje kwoty korekty."
+                )
+                naprawa_koszt = (
+                    f"Zmniejsz koszt już zaliczony z tej faktury o {udzial} w miesiącu {miesiac}, a z każdego "
+                    "następnego odpisu nie zaliczaj tej części do kosztów. Program tej korekty nie księguje sam."
                 )
             elif koszt_zaksiegowany is None:
                 tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
                 opis_kwoty = (
                     "Program nie zna kosztu zaksięgowanego z tej faktury: czyta go tylko z KPiR, a wpisu tam nie ma. "
                     "Spółka prowadząca księgi nie ma KPiR, więc jej koszt trzeba wziąć z dekretu w księgach. "
-                    "Program nie podaje kwoty korekty."
+                    f"Program nie podaje kwoty korekty. Korekta idzie w miesiącu zapłaty {miesiac}."
                 )
                 naprawa_koszt = (
                     f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
                     "Program tej korekty nie księguje sam."
                 )
             else:
-                powod_braku_kwoty = _powod_braku_kwoty_waluty(
-                    waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
-                )
                 if powod_braku_kwoty is not None:
                     tytul_koszt = f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia"
                     opis_kwoty = (
                         f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, ale "
                         f"{powod_braku_kwoty}. Program nie przelicza płatności na walutę faktury, więc nie podaje "
-                        "kwoty korekty."
+                        f"kwoty korekty. Korekta idzie w miesiącu zapłaty {miesiac}. Gdy kosztu nie da się "
+                        "zmniejszyć, zwiększ przychody (art. 22p ust. 2 pkt 2 PIT, art. 15d ust. 2 pkt 2 CIT)."
                     )
                     naprawa_koszt = (
                         f"Zmniejsz koszt zaksięgowany z tej faktury o część zapłaconą poza MPP w miesiącu {miesiac}. "
@@ -2622,7 +2673,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                         f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
                         f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata, brutto), waluta)} z "
                         f"{_kwota_z_waluty(brutto, waluta)} brutto, więc wyłączona część kosztu to "
-                        f"{formatuj_kwote(czesc)} zł. Koszt nie obejmuje korekt zakupu, które program księguje osobno."
+                        f"{formatuj_kwote(czesc)} zł. Koszt nie obejmuje korekt zakupu, które program księguje osobno. "
+                        f"Korekta idzie w miesiącu zapłaty {miesiac}. Gdy kosztu nie da się zmniejszyć, zwiększ "
+                        "przychody (art. 22p ust. 2 pkt 2 PIT, art. 15d ust. 2 pkt 2 CIT)."
                     )
                     naprawa_koszt = (
                         f"W KPiR albo w księgach zmniejsz koszt o {formatuj_kwote(czesc)} zł w miesiącu {miesiac}. "
@@ -2630,9 +2683,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     )
             zdanie_koszt = (
                 f"Faktura {numer} wystawiona przed 1.01.2027 r. zapłacona poza MPP wyłącza z kosztów część kosztu "
-                "zaksięgowanego z tej faktury (art. 22p ust. 1 pkt 3 ustawy o PIT albo art. 15d ust. 1 pkt 3 "
+                "z tej faktury (art. 22p ust. 1 pkt 3 ustawy o PIT albo art. 15d ust. 1 pkt 3 "
                 "ustawy o CIT), w tej części, w jakiej płatność została dokonana z pominięciem MPP. "
-                f"{opis_kwoty} Korekta idzie w miesiącu zapłaty {miesiac}. "
+                f"{opis_kwoty} "
                 "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15 do ustawy o VAT (art. 108a ust. 1a): "
                 "gdy faktura ma też pozycje spoza niego, program ich kosztu nie rozdziela."
             )

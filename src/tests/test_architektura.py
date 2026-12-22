@@ -1475,6 +1475,7 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "zakupy_bez_przyjetego_srodka": (
         "odczyt skrzynki: zakupy powyżej progu bez powiązanego środka, nic nie zapisuje"
     ),
+    "czy_zakup_srodkiem": "odczyt flagi środka z rejestru VAT i decyzji dziennika; nic nie zapisuje",
     "wartosc_zakupu_jako_srodka": (
         "odczyt: netto plus VAT nieodliczony z rejestru, minimum wartości środka przy przyjęciu; nic nie zapisuje"
     ),
