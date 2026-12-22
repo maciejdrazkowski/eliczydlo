@@ -53,6 +53,7 @@ zastępczą wstawioną za brakujący most.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -111,18 +112,29 @@ def _wklad(strona: str, kwota_grosze: int) -> int:
 # ---------------------------------------------------------------------
 
 
+_ZNAKI_POZA_KLUCZEM = re.compile(r"[^0-9A-Z]")
+
+
 def _klucz_kontrahenta(nip: str) -> str:
-    """Identyfikator kontrahenta w tej samej postaci, co `kontrahenci_cache`
-    i `uslugi.dokumenty._nip_w_zapisie`: bez białych znaków i myślników,
-    wielkimi literami, bez przedrostka PL.
+    """Identyfikator kontrahenta w tej samej postaci, co `uslugi.dokumenty._nip_w_zapisie`:
+    wielkie litery i cyfry, bez przedrostka PL. Każdy inny znak (spacja, kreska, kropka)
+    wypada, bo kropka w numerze konta byłaby poziomem analityki.
 
     Litery kraju zostają. `CZ12345678` i `12345678` to dwa różne podmioty;
     wycięcie liter zrobiłoby z nich jedno konto.
     """
-    czysty = "".join(znak for znak in nip.upper() if not znak.isspace() and znak != "-")
+    czysty = _ZNAKI_POZA_KLUCZEM.sub("", nip.upper())
     if czysty.startswith("PL"):
         czysty = czysty[2:]
     return czysty
+
+
+def _klucz_stary(nip: str) -> str:
+    """Klucz z zapisów sprzed rozróżnienia liter: same cyfry. Konta założone wtedy mają
+    ten klucz, więc `200.12345678` może należeć do `12345678`, `CZ12345678` albo `U12345678`.
+    Nie przenumerowujemy ich: program rozstrzyga takie konto po fakturze (`_klucz_podmiotu_zapisu`).
+    """
+    return "".join(znak for znak in _klucz_kontrahenta(nip) if znak.isdigit())
 
 
 def numer_analityczny(konto_syntetyczne: str, nip: str) -> str:
@@ -136,12 +148,50 @@ def numer_analityczny(konto_syntetyczne: str, nip: str) -> str:
     """
     klucz = _klucz_kontrahenta(nip)
     if not any(znak.isdigit() for znak in klucz):
-        raise ValueError(
+        raise KsiegiError(
             f"„{nip}” nie zawiera ani jednej cyfry, więc nie jest identyfikatorem "
             "kontrahenta. Analityka rozrachunków jest kluczowana NIP-em kontrahenta — "
-            "bez niego konto nie wskazuje, kto jest dłużnikiem."
+            "bez niego konto nie wskazuje, kto jest dłużnikiem.",
+            kod="ksiegi.nip_bez_cyfr",
         )
     return f"{konto_syntetyczne.strip()}.{klucz}"
+
+
+def _nadrzedne_rozrachunkowe(conn: sqlite3.Connection, konto_syntetyczne: str) -> plan_kont.Konto:
+    """Konto syntetyczne, pod którym wisi analityka rozrachunku — albo odmowa.
+
+    Jedno miejsce odmów dla zakładania konta kontrahenta: `zapewnij_konto_rozrachunkowe` i
+    `sprawdz_konto_rozrachunkowe` (pre-walidacja przed numerem faktury) wołają tę samą funkcję.
+    """
+    _ustaw_row_factory(conn)
+    nadrzedne = plan_kont.konto(conn, konto_syntetyczne.strip())
+    if nadrzedne is None:
+        raise KsiegiError(
+            f"W planie kont nie ma konta syntetycznego „{konto_syntetyczne}”. "
+            "Analityka rozrachunków wisi pod kontem syntetycznym — załóż je "
+            "albo zasiej wzorcowy plan kont.", kod="ksiegi.konto_nieznane"
+        )
+    if nadrzedne.zespol != ZESPOL_ROZRACHUNKOW:
+        raise KsiegiError(
+            f"Konto „{nadrzedne.numer}” należy do zespołu {nadrzedne.zespol}, "
+            f"a rozrachunki mieszkają w zespole {ZESPOL_ROZRACHUNKOW}. "
+            "Analityka po NIP-ie pod kontem kosztowym albo bankowym nie jest "
+            "rozrachunkiem.", kod="ksiegi.zapis_nie_rozrachunkowy"
+        )
+    return nadrzedne
+
+
+def sprawdz_konto_rozrachunkowe(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    konto_syntetyczne: str = KONTO_ODBIORCY,
+) -> str:
+    """Odmowy zakładania konta analitycznego kontrahenta, BEZ zapisu. Zwraca numer, który
+    `zapewnij_konto_rozrachunkowe` założy. Wołane przed numerem faktury, żeby odmowa
+    nie zapadła po rezerwacji numeru i wysyłce do KSeF."""
+    nadrzedne = _nadrzedne_rozrachunkowe(conn, konto_syntetyczne)
+    return numer_analityczny(nadrzedne.numer, nip)
 
 
 def zapewnij_konto_rozrachunkowe(
@@ -165,22 +215,7 @@ def zapewnij_konto_rozrachunkowe(
     analityka pod kontem rozrachunkowym jest tym samym rodzajem konta co
     ono, a wybór inny niż dziedziczenie byłby wyborem bez przesłanki.
     """
-    _ustaw_row_factory(conn)
-    nadrzedne = plan_kont.konto(conn, konto_syntetyczne.strip())
-    if nadrzedne is None:
-        raise KsiegiError(
-            f"W planie kont nie ma konta syntetycznego „{konto_syntetyczne}”. "
-            "Analityka rozrachunków wisi pod kontem syntetycznym — załóż je "
-            "albo zasiej wzorcowy plan kont.", kod="ksiegi.konto_nieznane"
-        )
-    if nadrzedne.zespol != ZESPOL_ROZRACHUNKOW:
-        raise KsiegiError(
-            f"Konto „{nadrzedne.numer}” należy do zespołu {nadrzedne.zespol}, "
-            f"a rozrachunki mieszkają w zespole {ZESPOL_ROZRACHUNKOW}. "
-            "Analityka po NIP-ie pod kontem kosztowym albo bankowym nie jest "
-            "rozrachunkiem.", kod="ksiegi.zapis_nie_rozrachunkowy"
-        )
-
+    nadrzedne = _nadrzedne_rozrachunkowe(conn, konto_syntetyczne)
     numer = numer_analityczny(nadrzedne.numer, nip)
     istniejace = plan_kont.konto(conn, numer)
     if istniejace is not None:
@@ -397,6 +432,64 @@ def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
     )
 
 
+_TABELE_PODMIOTU_FAKTURY: dict[str, tuple[str, str]] = {
+    "faktura_sprzedazy": ("faktura_sprzedazy", "nabywca_nip"),
+    "faktura_zakupu": ("faktura_zakupu", "sprzedawca_nip"),
+}
+
+
+def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] | None:
+    """(rodzaj, id) faktury, której dekret stoi za tym zapisem, albo `None`, gdy dekret faktury nie ma."""
+    wiersz = conn.execute(
+        """
+        SELECT dok.encja_typ, dok.encja_id
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE z.id = ?
+        """,
+        (zapis_id,),
+    ).fetchone()
+    if wiersz is None or str(wiersz[0]) not in _TABELE_PODMIOTU_FAKTURY:
+        return None
+    return str(wiersz[0]), int(wiersz[1])
+
+
+def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | None:
+    """Klucz kontrahenta z faktury, której dekret stoi za tym zapisem, albo `None`, gdy takiej
+    faktury nie ma (bilans otwarcia, dekret ręczny). Tylko faktura mówi, czyje jest konto w starej postaci."""
+    faktura = _faktura_zapisu(conn, zapis_id)
+    if faktura is None:
+        return None
+    tabela, kolumna = _TABELE_PODMIOTU_FAKTURY[faktura[0]]
+    nip = conn.execute(
+        f"SELECT {kolumna} FROM {tabela} WHERE id = ?",  # noqa: S608 — nazwy ze stałych
+        (faktura[1],),
+    ).fetchone()
+    if nip is None or not nip[0]:
+        return None
+    return _klucz_kontrahenta(str(nip[0])) or None
+
+
+def _pasuje_do_nip(conn: sqlite3.Connection, rozrachunek: Rozrachunek, nip: str) -> bool:
+    """Czy konto rozrachunku należy do kontrahenta `nip`.
+
+    Konto w nowej postaci (z literą) jest jednoznaczne. Konto z samymi cyframi może należeć do
+    innego podmiotu o tych samych cyfrach (`12345678`, `CZ12345678`, `U12345678` dawały jedno konto),
+    więc gdy faktura mówi, czyj jest dekret, decyduje ona. Bez faktury konto z cyframi zostaje przy
+    kontrahencie o takim samym kluczu, a konto w starej postaci dla nipu z literą nie przechodzi."""
+    klucz = _klucz_kontrahenta(nip)
+    konto_klucz = rozrachunek.kontrahent_nip
+    if konto_klucz not in (klucz, _klucz_stary(nip)):
+        return False
+    podmiot = _klucz_podmiotu_zapisu(conn, rozrachunek.zapis_id)
+    if konto_klucz == klucz:
+        if not konto_klucz.isdigit():
+            return True
+        return podmiot is None or podmiot == klucz
+    return podmiot == klucz
+
+
 def rozrachunki(
     conn: sqlite3.Connection,
     *,
@@ -431,8 +524,10 @@ def rozrachunki(
         sql += " AND d.data_operacji <= ?"
         parametry.append(na_dzien.isoformat())
     if nip is not None:
-        sql += " AND z.konto_numer LIKE ?"
+        # Konto w starej postaci (same cyfry) wpada do zbioru kandydatów; `_pasuje_do_nip` je rozstrzyga.
+        sql += " AND (z.konto_numer LIKE ? OR z.konto_numer LIKE ?)"
         parametry.append(f"%.{_klucz_kontrahenta(nip)}")
+        parametry.append(f"%.{_klucz_stary(nip)}")
     if konto_syntetyczne is not None:
         sql += " AND (z.konto_numer = ? OR z.konto_numer LIKE ?)"
         parametry.append(konto_syntetyczne)
@@ -442,6 +537,8 @@ def rozrachunki(
     wynik = [
         _rozrachunek_z_wiersza(w) for w in conn.execute(sql, tuple(parametry)).fetchall()
     ]
+    if nip is not None:
+        wynik = [r for r in wynik if _pasuje_do_nip(conn, r, nip)]
     if rodzaj is not None:
         wynik = [r for r in wynik if r.rodzaj == rodzaj]
     if tylko_otwarte:
@@ -525,86 +622,70 @@ def _wykorzystano_z_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
     return int(wiersz[0])
 
 
-def _sprawdz_pozycje_wyciagu(
-    conn: sqlite3.Connection,
-    *,
-    rozrachunek_id: int,
-    rodzaj: RodzajRozrachunku,
-    zapis_id: int,
-    dekret_zapisu_id: int,
-    wyciag_pozycja_id: int,
-) -> None:
-    """Pozycja wyciągu podana jako dowód zapłaty musi być zapłatą TEGO rozrachunku: istnieć, być przypisana do
-    faktury rozrachunku, płynąć w jego kierunku i mieć dekret wpłaty zgodny z zapisem. Inaczej rozliczenie
-    zapisałoby się z cudzym dowodem, a pozycja zniknęłaby z listy do domknięcia."""
-    pozycja = conn.execute(
+def _limit_pozycji_wyciagu(
+    conn: sqlite3.Connection, *, rozrachunek: Rozrachunek, pozycja_id: int
+) -> tuple[int, int]:
+    """Grosze, które pozycja wyciągu może zdjąć z tego rozrachunku: `(limit, już użyte)`.
+
+    Odmawia przed zapisem, gdy pozycji nie ma, jej kierunek nie zgadza się z rozrachunkiem (wpłata to kwota
+    dodatnia, zapłata ujemna), pozycja jest przypisana do innej faktury albo przydział nie jest tą fakturą.
+    Pozycja bez przypisania nie ma faktury do porównania, więc liczy się tylko jej łączne użycie: nie może
+    być rozliczona ponad swoją kwotę. Przydział i pozycja przypisana wprost limitują się do tej jednej faktury.
+    """
+    wiersz = conn.execute(
         "SELECT kwota, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?",
-        (wyciag_pozycja_id,),
+        (pozycja_id,),
     ).fetchone()
-    if pozycja is None:
+    if wiersz is None:
         raise KsiegiError(
-            f"Nie ma pozycji wyciągu o identyfikatorze {wyciag_pozycja_id}.",
-            kod="ksiegi.pozycja_wyciagu_nieznana",
+            f"Nie ma pozycji wyciągu o identyfikatorze {pozycja_id}, więc nie ma czym rozliczyć "
+            f"rozrachunku {rozrachunek.id}.",
+            kod="ksiegi.pozycja_nieznana",
         )
-    kwota = Decimal(str(pozycja[0]))
-
-    przypisane: set[tuple[str, int]] = {
-        ("faktura_sprzedazy", int(r[0]))
-        for r in conn.execute(
-            "SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
-            (wyciag_pozycja_id,),
-        )
-    }
-    if pozycja[1] is not None:
-        przypisane.add(("faktura_sprzedazy", int(pozycja[1])))
-    if pozycja[2] is not None:
-        przypisane.add(("faktura_zakupu", int(pozycja[2])))
-    faktura = conn.execute(
-        """
-        SELECT dok.encja_typ, dok.encja_id
-          FROM rozrachunek AS r
-          JOIN zapis AS z ON z.id = r.zapis_id
-          JOIN dekret AS d ON d.id = z.dekret_id
-          JOIN dokument AS dok ON dok.id = d.dokument_id
-         WHERE r.id = ?
-        """,
-        (rozrachunek_id,),
-    ).fetchone()
-    if faktura is None or (str(faktura[0]), int(faktura[1])) not in przypisane:
+    kwota = Decimal(str(wiersz[0]))
+    naleznosc = rozrachunek.rodzaj == "naleznosc"
+    if kwota == 0 or (kwota > 0) != naleznosc:
         raise KsiegiError(
-            f"Pozycja wyciągu {wyciag_pozycja_id} nie jest zapłatą faktury rozrachunku {rozrachunek_id}: "
-            "bank przypisał ją do innej faktury albo do żadnej. Rozliczenie zdjęłoby dług, "
-            "którego ta wpłata nie zapłaciła.",
-            kod="ksiegi.pozycja_wyciagu_niespojna",
+            f"Pozycja wyciągu {pozycja_id} ma kwotę {kwota} zł, a rozrachunek {rozrachunek.id} to "
+            f"{'należność' if naleznosc else 'zobowiązanie'}. Wpłata to kwota dodatnia, zapłata ujemna, "
+            "więc ta pozycja nie zdejmuje długu tego kierunku.",
+            kod="ksiegi.pozycja_zly_kierunek",
         )
 
-    wplywa = kwota > 0
-    if wplywa != (rodzaj == "naleznosc") or kwota == 0:
+    faktura = _faktura_zapisu(conn, rozrachunek.zapis_id)
+    przydzialy = conn.execute(
+        "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
+        (pozycja_id,),
+    ).fetchall()
+    przypisane: set[tuple[str, int]] = {("faktura_sprzedazy", int(p[0])) for p in przydzialy}
+    if wiersz[1] is not None:
+        przypisane.add(("faktura_sprzedazy", int(wiersz[1])))
+    if wiersz[2] is not None:
+        przypisane.add(("faktura_zakupu", int(wiersz[2])))
+    if przypisane and faktura not in przypisane:
+        wskazane = ", ".join(f"{rodzaj} {id_}" for rodzaj, id_ in sorted(przypisane))
+        cel = "dekretu bez faktury" if faktura is None else f"{faktura[0]} {faktura[1]}"
         raise KsiegiError(
-            f"Pozycja wyciągu {wyciag_pozycja_id} ma kwotę {kwota} zł, a rozrachunek {rozrachunek_id} to "
-            f"{'należność, którą zapłata musi wpłynąć' if rodzaj == 'naleznosc' else 'zobowiązanie, którego zapłata musi wypłynąć'}. "
-            "Przelew w drugą stronę nie zdejmuje tego długu.",
-            kod="ksiegi.pozycja_wyciagu_kierunek",
+            f"Pozycja wyciągu {pozycja_id} jest przypisana do: {wskazane}, a rozrachunek "
+            f"{rozrachunek.id} należy do: {cel}. Rozliczenie zdjęłoby dług, którego ta wpłata nie dotyczy.",
+            kod="ksiegi.pozycja_inna_faktura",
         )
 
-    typ = "sprzedaz" if str(faktura[0]) == "faktura_sprzedazy" else "zakup"
-    # Tylko czynny dekret wpłaty: po stornie stary wiersz wskazuje dekret stornowany, a nowa wpłata go zastąpi.
-    wplata = conn.execute(
-        """
-        SELECT w.dekret_id
-          FROM wyciag_pozycja_dekret_wplaty AS w
-          JOIN dekret AS d ON d.id = w.dekret_id
-         WHERE w.pozycja_id = ? AND w.typ = ? AND w.faktura_id = ?
-           AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
-        """,
-        (wyciag_pozycja_id, typ, int(faktura[1])),
-    ).fetchone()
-    if wplata is not None and int(wplata[0]) != dekret_zapisu_id:
-        raise KsiegiError(
-            f"Dekret wpłaty tej pozycji wyciągu ({wplata[0]}) nie jest dekretem zapisu {zapis_id} "
-            f"({dekret_zapisu_id}). Zapis z innej wpłaty nie zdejmuje długu z tej pozycji.",
-            kod="ksiegi.pozycja_wyciagu_niespojna",
+    przydzial = next(
+        (int(p[1]) for p in przydzialy if faktura == ("faktura_sprzedazy", int(p[0]))), None
+    )
+    if przydzial is not None and faktura is not None:
+        uzyte = rozliczone_z_pozycji(
+            conn, pozycja_id=pozycja_id, encja_typ=faktura[0], faktura_id=faktura[1]
         )
+        return przydzial, uzyte
+    uzyte = int(
+        conn.execute(
+            "SELECT COALESCE(SUM(kwota_grosze), 0) FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
+            (pozycja_id,),
+        ).fetchone()[0]
+    )
+    return na_grosze(abs(kwota)), uzyte
 
 
 def rozlicz(
@@ -631,6 +712,11 @@ def rozlicz(
     """
     with transakcja(conn):
         docelowy = rozrachunek(conn, rozrachunek_id)
+        limit_pozycji = (
+            None
+            if wyciag_pozycja_id is None
+            else _limit_pozycji_wyciagu(conn, rozrachunek=docelowy, pozycja_id=wyciag_pozycja_id)
+        )
         wiersz_zapisu = _zapis(conn, zapis_id)
         if str(wiersz_zapisu["status_dekretu"]) == "stornowany":
             # Storno wycofało wpłatę: jej dekret został stornowany, a zapis nie zdejmuje już długu.
@@ -670,15 +756,6 @@ def rozlicz(
                 "samej stronie).", kod="ksiegi.rozliczenie_niespojne"
             )
 
-        if wyciag_pozycja_id is not None:
-            _sprawdz_pozycje_wyciagu(
-                conn,
-                rozrachunek_id=rozrachunek_id,
-                rodzaj=docelowy.rodzaj,
-                zapis_id=zapis_id,
-                dekret_zapisu_id=int(wiersz_zapisu["dekret_id"]),
-                wyciag_pozycja_id=wyciag_pozycja_id,
-            )
         pozostalo_g = abs(wklad_otwarcia) - _rozliczono_groszy(conn, rozrachunek_id)
         wolne_z_zapisu_g = abs(wklad_zapisu) - _wykorzystano_z_zapisu(conn, zapis_id)
         kwota_g = (
@@ -711,6 +788,16 @@ def rozlicz(
                 "domyka kilku faktur po tyle samo każda — suma otwartych "
                 "rozrachunków przestałaby się zgadzać z saldem konta.", kod="ksiegi.rozliczenie_nadmiarowe"
             )
+
+        if limit_pozycji is not None:
+            limit_g, uzyte_g = limit_pozycji
+            if kwota_g > limit_g - uzyte_g:
+                raise KsiegiError(
+                    f"Pozycja wyciągu {wyciag_pozycja_id} ma {z_groszy(limit_g)} zł, z czego "
+                    f"{z_groszy(uzyte_g)} zł już rozliczono. Rozliczenie {z_groszy(kwota_g)} zł "
+                    "przekroczyłoby tę pozycję.",
+                    kod="ksiegi.pozycja_wyciagu_wyczerpana",
+                )
 
         cur = conn.execute(
             """

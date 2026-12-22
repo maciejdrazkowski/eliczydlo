@@ -1709,8 +1709,17 @@ def _sprawdz_dekret_przed_numerem(
     for schemat, kwoty, data_operacji, data_zaksiegowania_kroku, nip in kroki:
         ksiegi_model.wymagaj_okres_otwarty(conn, data_operacji)
         ksiegi_osoba.wymagaj_obowiazujacej(conn, data_zaksiegowania_kroku)
+        wzor_kroku = ksiegi_dekretacja.schemat(schemat)
+        # Zakładanie konta kontrahenta odmawia PRZED numerem: to samo konto, które założy `zadekretuj`.
+        for wiersz in wzor_kroku.wiersze:
+            if wiersz.analityka_nip and wiersz.konto is not None and (nip or "").strip():
+                ksiegi_rozrachunki.sprawdz_konto_rozrachunkowe(
+                    conn,
+                    nip=str(nip),
+                    konto_syntetyczne=(konta or {}).get(wiersz.rola, wiersz.konto),
+                )
         for pozycja in ksiegi_dekretacja.zbuduj_pozycje(
-            ksiegi_dekretacja.schemat(schemat), kwoty, konta=konta, nip=nip
+            wzor_kroku, kwoty, konta=konta, nip=nip
         ):
             _wymagaj_konto_schematu(conn, pozycja.konto_numer, data_operacji)
 
@@ -2889,7 +2898,7 @@ def domknij_rozrachunki_z_wyciagu(
                     )
                 )
                 continue
-            rozrachunek_id, _konto = znaleziony
+            rozrachunek_id, konto_rozrachunku = znaleziony
 
             # Ręczne rozliczenie tej wpłaty z `wyciag_pozycja_id` już zdjęło część przydziału. Domknięcie
             # księguje więc tylko resztę, a nie całą pozycję drugi raz.
@@ -3093,6 +3102,8 @@ def domknij_rozrachunki_z_wyciagu(
                         nip=nip,
                         dokument_id=None,
                         konta=konta,
+                        # Wpłata zdejmuje dług z konta, na którym leży rozrachunek faktury (może być założone starym kluczem).
+                        konto_rozrachunku=konto_rozrachunku,
                     )
                     if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
                         # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza

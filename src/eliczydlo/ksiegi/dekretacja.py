@@ -74,7 +74,7 @@ from typing import Literal, Mapping
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi import dziennik, rozrachunki
+from eliczydlo.ksiegi import dziennik, plan_kont, rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona, na_grosze, z_groszy
 
@@ -464,7 +464,12 @@ class KwotyDokumentu:
         return self.brutto
 
 
-def _numer_konta(wiersz: WierszSchematu, konta: Mapping[str, str], nip: str | None) -> str:
+def _numer_konta(
+    wiersz: WierszSchematu,
+    konta: Mapping[str, str],
+    nip: str | None,
+    konto_rozrachunku: str | None = None,
+) -> str:
     """Numer konta dla wiersza schematu.
 
     Podstawienie z `konta` WYGRYWA nad numerem ze schematu. To jest ta
@@ -484,6 +489,16 @@ def _numer_konta(wiersz: WierszSchematu, konta: Mapping[str, str], nip: str | No
         )
     if not wiersz.analityka_nip:
         return numer
+    if konto_rozrachunku is not None:
+        # Istniejący rozrachunek leży na koncie, które mogło powstać starym kluczem NIP-u. Liczenie
+        # numeru z NIP-u z dokumentu dałoby drugie konto tego samego kontrahenta, więc bierze się konto rozrachunku.
+        if konto_rozrachunku.rpartition(".")[0] != numer:
+            raise KsiegiError(
+                f"Rozrachunek stoi na koncie „{konto_rozrachunku}”, a wiersz roli „{wiersz.rola}” "
+                f"idzie na konto „{numer}”. Zapis z innego konta nie zdejmuje tego długu.",
+                kod="ksiegi.rozliczenie_niespojne",
+            )
+        return konto_rozrachunku
     if not (nip or "").strip():
         raise KsiegiError(
             f"Wiersz roli „{wiersz.rola}” prowadzi analitykę po NIP-ie "
@@ -500,6 +515,7 @@ def zbuduj_pozycje(
     *,
     konta: Mapping[str, str] | None = None,
     nip: str | None = None,
+    konto_rozrachunku: str | None = None,
 ) -> list[PozycjaDekretu]:
     """Zamienia schemat i kwoty dokumentu na pozycje dekretu. CZYSTA —
     nie dotyka bazy, więc wolno ją zawołać, żeby zobaczyć dekret ZANIM
@@ -515,7 +531,7 @@ def zbuduj_pozycje(
     podstawienia: Mapping[str, str] = konta or {}
     pozycje = [
         PozycjaDekretu(
-            konto_numer=_numer_konta(wiersz, podstawienia, nip),
+            konto_numer=_numer_konta(wiersz, podstawienia, nip, konto_rozrachunku),
             strona=wiersz.strona,
             kwota=kwoty.kwota(wiersz.zrodlo),
             opis=wiersz.rola,
@@ -698,9 +714,14 @@ def zadekretuj(
     dokument_id: int | None = None,
     termin: date | None = None,
     konta: Mapping[str, str] | None = None,
+    konto_rozrachunku: str | None = None,
 ) -> WynikDekretacji:
     """Buduje dekret ze schematu, zatwierdza go i — gdy schemat tak mówi
     — otwiera rozrachunek na zapisie rozrachunkowym.
+
+    `konto_rozrachunku` podaje konto analityczne ISTNIEJĄCEGO rozrachunku, na którym ma wylądować
+    zapis wiersza z analityką (wpłata, zapłata domykająca ten rozrachunek). Bez niego konto liczy się z NIP-u,
+    a dla kontrahenta z literą w NIP-ie ze starych zapisów to inne konto niż to, na którym stoi dług.
 
     Wszystko w JEDNEJ transakcji. Dekret bez rozrachunku byłby kwotą na
     koncie rozrachunkowym, do której żaden rozrachunek się nie przyznaje
@@ -723,6 +744,12 @@ def zadekretuj(
                 "wiekowania, bo „po terminie” nie ma miary.", kod="ksiegi.termin_niewskazany"
             )
 
+    if konto_rozrachunku is not None and plan_kont.konto(conn, konto_rozrachunku) is None:
+        raise KsiegiError(
+            f"Rozrachunek stoi na koncie „{konto_rozrachunku}”, którego nie ma w planie kont.",
+            kod="ksiegi.konto_nieznane",
+        )
+
     with transakcja(conn):
         if dokument_id is not None:
             istniejacy = dekret_dokumentu(conn, dokument_id)
@@ -742,19 +769,25 @@ def zadekretuj(
         for wiersz in wzor.wiersze:
             if not (wiersz.analityka_nip and wiersz.konto is not None):
                 continue
+            if konto_rozrachunku is not None:
+                # Konto rozrachunku już istnieje, a jego pochodzenie (stary albo nowy klucz) to nie jest sprawa tego zapisu.
+                continue
             if not (nip or "").strip():
                 # Odmowa należy do `_numer_konta` (niżej, w
                 # `zbuduj_pozycje`) — mówi ona, KTÓREJ roli brakuje NIP-u.
                 continue
+            # Syntetyczne konto zakładanej analityki to to samo, które wybiera `_numer_konta` (z podstawieniem `konta`).
             rozrachunki.zapewnij_konto_rozrachunkowe(
                 conn,
                 nip=str(nip),
                 obowiazuje_od=data_operacji,
-                konto_syntetyczne=wiersz.konto,
+                konto_syntetyczne=(konta or {}).get(wiersz.rola, wiersz.konto),
                 nazwa=nazwa_kontrahenta,
             )
 
-        pozycje = zbuduj_pozycje(wzor, kwoty, konta=konta, nip=nip)
+        pozycje = zbuduj_pozycje(
+            wzor, kwoty, konta=konta, nip=nip, konto_rozrachunku=konto_rozrachunku
+        )
         dekret_id = dziennik.zaksieguj(
             conn,
             data_operacji=data_operacji,
@@ -769,7 +802,7 @@ def zadekretuj(
         rozrachunek_id: int | None = None
         if wiersz_rozrachunku is not None:
             konto_rozrachunkowe = _numer_konta(
-                wiersz_rozrachunku, konta or {}, nip
+                wiersz_rozrachunku, konta or {}, nip, konto_rozrachunku
             )
             zapis_rozrachunkowy_id = _zapis_konta(conn, dekret_id, konto_rozrachunkowe)
             if (
