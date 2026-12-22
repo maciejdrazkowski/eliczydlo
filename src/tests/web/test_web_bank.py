@@ -443,7 +443,6 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
 
 
-@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
@@ -467,7 +466,6 @@ def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
     assert f'href="/bank?okres={OKRES}"' in odp.text
 
 
-@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_bez_pominietych_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     monkeypatch.setattr(
