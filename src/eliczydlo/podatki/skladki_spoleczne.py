@@ -1218,27 +1218,34 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
         conn, ubezpieczony_id=wlasciciel, miesiac=miesiac
     ) or Decimal("0.00")
-    # Miesiąc, którego program nie policzył, wchodzi do sumy górną granicą. Przycinanie idzie tylko na
-    # podstawie dokładnej: gdy górna granica już przekracza limit, a dokładnej nie ma, program odmawia.
-    wykorzystane = etat
+    # Miesiąc, którego program nie policzył, wchodzi do sumy górną granicą (`gorna`), a jego podstawa jest
+    # nieznana. Pewne miesiące dają sumę dolną (`pewne`): gdy same wyczerpują limit, zero jest pewne bez względu
+    # na nieznane. Odmowa dotyczy tylko wyniku, który zależy od nieznanego miesiąca.
+    pewne = etat
+    gorna = etat
     nieznane: list[str] = []
     for numer in range(1, mies):
         miesiac_wczesniej = f"{rok:04d}-{numer:02d}"
         baza, pewna = _baza_er_za_miesiac(conn, wlasciciel, miesiac_wczesniej)
-        wykorzystane += baza
-        if not pewna:
+        gorna += baza
+        if pewna:
+            pewne += baza
+        else:
             nieznane.append(miesiac_wczesniej)
     limit = rejestr_regul.wartosc(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))
-    if wynik.podstawa <= max(Decimal("0.00"), limit - wykorzystane):
+    if pewne >= limit:
+        return _przytnij_er_do_limitu(wynik, Decimal("0.00"), date(rok, mies, 1))
+    if wynik.podstawa <= max(Decimal("0.00"), limit - gorna):
         return wynik
     if nieznane:
         raise PodatkiError(
-            f"Za {', '.join(nieznane)} program nie policzy składek, więc nie zna podstawy emerytalnej i rentowej, "
-            f"a od niej zależy, ile z rocznego limitu {rejestr_regul.liczba_tekst(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))} zł "
-            f"zostało na {miesiac}. Najpierw rozstrzygnij ten miesiąc (komunikat przy jego liczeniu), "
-            "potem policz bieżący.", kod="podatki.zakres_skladek_nieobslugiwany"
+            f"Program nie zna podstawy emerytalnej i rentowej za {', '.join(nieznane)}, bo tych miesięcy nie liczy. "
+            f"Od niej zależy, ile z rocznego limitu {rejestr_regul.liczba_tekst(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))} zł "
+            f"zostało na {miesiac}, a program tego nie zgaduje. Kwota składek wpisana ręcznie za te miesiące "
+            f"nie daje podstawy, więc składek za {miesiac} program nie policzy.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
         )
-    pozostalo = max(Decimal("0.00"), limit - wykorzystane)
+    pozostalo = max(Decimal("0.00"), limit - pewne)
     return _przytnij_er_do_limitu(wynik, pozostalo, date(rok, mies, 1))
 
 

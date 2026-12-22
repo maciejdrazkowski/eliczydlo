@@ -2144,6 +2144,35 @@ def test_roczna_podstawa_ponad_limit_zostawia_pelna_podstawe_i_przycina_podstawe
     assert listopad.wypadkowe == Decimal("501.00")
 
 
+def test_pewne_miesiace_wyczerpuja_limit_bez_odmowy_przez_nieznany_marzec(tmp_path: Path):
+    """E067: marzec zaczyna się 15.03 z podstawą 30 000 zł ponad najniższą, więc to pierwszy niepełny miesiąc, którego
+    program nie liczy. Jego podstawa jest nieznana, a górna granica to 30 000 zł. Pewne miesiące to styczeń, luty i
+    kwiecień–listopad, po 30 000 zł: 10 × 30 000 = 300 000 zł > limit 282 600 zł. Grudzień ma więc zero do limitu bez
+    względu na marzec: E i R zero, bez odmowy. Wypadkowa idzie od pełnej podstawy: 30 000 × 1,67 % = 501,00 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 2, 28), podstawa="30000.00")
+    _okres(conn, uid, "05 10 00", od=date(2026, 3, 15), podstawa="30000.00")
+
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert (grudzien.podstawa, grudzien.podstawa_er) == (Decimal("30000.00"), Decimal("0.00"))
+    assert (grudzien.emerytalne, grudzien.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert grudzien.wypadkowe == Decimal("501.00")
+
+
+def test_nieznany_marzec_wiazacy_limit_nadal_odmawia(tmp_path: Path):
+    """Ten sam marzec, ale pewne miesiące to 270 000 zł (styczeń, luty, kwiecień–październik), więc listopad zależy od
+    podstawy marca: 282 600 − 270 000 − marzec = 12 600 zł − marzec. Od 0 zł (marzec 12 600 zł albo więcej) do
+    12 600 zł (marzec 0 zł). Program nie zgaduje i odmawia, nazywając marzec."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 2, 28), podstawa="30000.00")
+    _okres(conn, uid, "05 10 00", od=date(2026, 3, 15), podstawa="30000.00")
+
+    with pytest.raises(PodatkiError, match="nie zna podstawy emerytalnej i rentowej za 2026-03"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    conn.close()
+
+
 def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
     """C064#10: w rocznej podstawie liczy się też etat z kartoteki podstaw z etatu (art. 19 ust. 1 u.s.u.s.,
     osoba, nie płatnik). Jan-wrzesień po 30 000 zł = 270 000 zł. Październik to zbieg z etatem 12 600 zł: z
