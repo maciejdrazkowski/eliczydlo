@@ -923,9 +923,8 @@ def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
 
 def test_jdg_z_umowa_w_miesiacu_dra_bez_listy_odmawia_nie_zgadujac_wyplaty(tmp_path, conn, kontekst):
     # Anna zatrudniona od 1.12.2026. Za grudzień nie ma zatwierdzonej listy: program nie wie, czy płaca za grudzień
-    # wypłacona w grudniu (wtedy DRA za grudzień musi ją nieść), czy w styczniu. Dotychczasowe przyjęcie płacy z dołu
-    # przepuszczało DRA z samym właścicielem i zaniżało składki, jeśli wypłata była w grudniu. Teraz odmawia
-    # `zus.dra_rca_brak_listy` przed zapisem pliku. Ten test utrwalał poprzednie przyjęcie.
+    # wypłacona w grudniu (wtedy DRA za grudzień musi ją nieść), czy w styczniu. Bez potwierdzenia braku wypłat
+    # odmawia `zus.dra_rca_brak_listy` przed zapisem pliku i pokazuje polecenie potwierdzenia.
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
@@ -936,7 +935,111 @@ def test_jdg_z_umowa_w_miesiacu_dra_bez_listy_odmawia_nie_zgadujac_wyplaty(tmp_p
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert "zus potwierdz-brak-wyplat --okres 2026-12" in str(blad.value)
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlasciciela(tmp_path, conn, kontekst):
+    # Ta sama kartoteka: Anna od 1.12.2026, płaca za grudzień wypłacona 10.01.2027, więc w DRA 12/2026 nie ma wypłaty.
+    # Właściciel potwierdza brak wypłat w 12/2026 i DRA niesie sam blok właściciela. Pusty RCA nie przechodzi XSD
+    # (`t_RCA`, element III z co najmniej jednym blokiem), więc Anny w RCA nie ma. Ręcznie: właściciel 05 10,
+    # podstawa 5652,00: E 1103,27 + R 452,16 + chorobowe 138,47 + wypadkowe 94,39 = IV.37 1788,29; zdrowotna
+    # 9 % x 4806,00 = 432,54 (VI.07); FP+FS 2,45 % = 138,47 (VII.03, FGSP płaci płatnik tylko za pracownika: 0,00).
+    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30; do zapłaty bez zdrowotnej (osobna wpłata) = 2359,30 - 432,54 = 1926,76.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.sciezka.exists()
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1788.29")  # IV.37
+    assert wynik.zdrowotna == Decimal("432.54")  # VI.07
+    assert wynik.fp_fs_fgsp == Decimal("138.47")  # VII.03
+    assert wynik.ix02 == Decimal("2359.30")  # IX.02
+    assert wynik.do_zaplaty == Decimal("1926.76")
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "1"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.30"
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:B/k:p4") == "5652.00"
+    assert _pole(wlasciciel, "k:B/k:p29") == "1788.29"
+    assert _pole(wlasciciel, "k:C/k:p4") == "432.54"
+    assert xml.xpath(f"/k:KEDU/k:ZUSRCA/k:III[k:A/k:p4='{PESEL_PRACOWNIK}']", namespaces=NS) == []
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 1
+
+
+def test_potwierdzenie_braku_wyplat_odmawia_przy_liscie_z_wyplata_w_tym_miesiacu(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)  # lista za 11/2026, wypłata 10.12.2026
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    assert blad.value.kod == "zus.brak_wyplat_jest_lista"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
+
+
+def test_potwierdzenie_braku_wyplat_tylko_dla_jdg(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)  # spółka
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    assert blad.value.kod == "zus.brak_wyplat_nie_jdg"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
+
+
+def test_potwierdzenie_braku_wyplat_nie_powtarza_sie(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="jdg")
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    assert blad.value.kod == "zus.brak_wyplat_juz_potwierdzony"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 1
+
+
+def test_potwierdzenie_nie_zastepuje_umowy_za_miesiac_naleznosci(tmp_path, conn, kontekst):
+    # Anna od 1.11.2026: umowa za listopad (miesiąc należności DRA za grudzień) nie jest na zasiłku i nie ma listy,
+    # więc potwierdzenie braku wypłat w grudniu nie wystarcza: program nie wie, czy jej płaca za listopad wypadła.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-11-01")
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert "potwierdzono brak wypłat" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_jdg_z_umowa_styczen_z_lista_idzie_zwykla_droga(tmp_path, conn, kontekst):
+    # Płaca za grudzień (lista 12/2026) wypłacona 10.01.2027: DRA za styczeń niesie ją z listy, bez potwierdzenia.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-12", wyplata="2027-01-10", numer="12/2026", pozycje=[(umowa_id, "6000.00")]
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=date(2027, 1, 10))
+
+    assert wynik.sciezka.exists()
+    assert wynik.liczba_osob == 2
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
 
 
 def test_spolka_bez_wyplaty_i_bez_umowy_za_naleznosci_dalej_odmawia(tmp_path, conn, kontekst):

@@ -1738,19 +1738,74 @@ def _zatwierdzone_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> list[pla
     ]
 
 
+def brak_wyplat_potwierdzony(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy właściciel potwierdził, że za `okres` nie było wypłat (wpis `potwierdz_brak_wyplat` w dzienniku).
+    Program tego nie wnioskuje z kartoteki ani z braku listy: bez wpisu potwierdzenia nie ma."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat' "
+            "AND json_extract(dane_po, '$.okres') = ? LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
+
+
 def _brak_listy_dozwolony(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, miesiac: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    miesiac: str,
+    *,
+    brak_wyplat_potwierdzony: bool,
 ) -> bool:
     """Czy DRA za `okres` może pójść bez zatwierdzonej listy z wypłatą. Umowy z obowiązkiem za miesiąc należności
-    (`miesiac`) i za miesiąc DRA (`okres`) muszą być cały czas na zasiłku ZUS. Bez żadnej takiej umowy zgodzić się może
-    tylko JDG: jej właściciel płaci za siebie, a nie ma czego zgłosić z wypłat. Społka odmawia."""
-    for m in (miesiac, okres):
+    (`miesiac`) muszą być cały czas na zasiłku ZUS. Umowy za miesiąc DRA (`okres`) też, chyba że właściciel potwierdził
+    brak wypłat w `okres`: wtedy z tego miesiąca nie ma w tej DRA żadnej wypłaty do wykazania, a program nie zgaduje,
+    czy wypłata wypadła. Bez żadnej takiej umowy zgodzić się może tylko JDG: jej właściciel płaci za siebie.
+    Spółka odmawia."""
+    miesiace = (miesiac,) if brak_wyplat_potwierdzony else (miesiac, okres)
+    for m in miesiace:
         for umowa in _umowy_z_obowiazkiem(conn, m):
             if not _caly_aktywny_czas_na_zasilku(conn, umowa, m):
                 return False
+    if brak_wyplat_potwierdzony:
+        # Potwierdzenie przyjmuje tylko JDG (`potwierdz_brak_wyplat`), a jej DRA niesie blok właściciela.
+        return cfg.forma_prawna == "jdg"
     return cfg.forma_prawna == "jdg" or any(
         _umowy_z_obowiazkiem(conn, m) for m in (miesiac, okres)
     )
+
+
+def _odmowa_bez_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    miesiac: str,
+    *,
+    potwierdzony: bool,
+) -> str:
+    """Treść odmowy DRA bez zatwierdzonej listy. Gdy potwierdzenie braku wypłat wystarczyłoby, podaje jego polecenie;
+    gdy potwierdzenie już jest, a umowa za miesiąc należności nie jest na zasiłku, mówi to wprost."""
+    if potwierdzony:
+        return (
+            f"Za {okres} potwierdzono brak wypłat, ale umowa z obowiązkiem za miesiąc należności {miesiac} "
+            "nie jest cały czas na zasiłku ZUS. Program nie zgaduje, czy jej płaca za ten miesiąc wypadła "
+            f"w {okres}, więc DRA nie powstaje."
+        )
+    poczatek = (
+        f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami zgłoszonymi nie ma czego zgłosić."
+    )
+    if cfg.forma_prawna == "jdg" and _brak_listy_dozwolony(
+        cfg, conn, okres, miesiac, brak_wyplat_potwierdzony=True
+    ):
+        return (
+            poczatek
+            + f" Jeśli w {okres} nie było wypłat, potwierdź to poleceniem "
+            f"`zus potwierdz-brak-wyplat --okres {okres}`; wtedy DRA płatnika niesie blok właściciela JDG. "
+            "Program nie zgaduje wypłaty."
+        )
+    return poczatek
 
 
 def _dane_platnika(
@@ -1759,7 +1814,8 @@ def _dane_platnika(
     """Dane DRA z zatwierdzonych list o wypłacie w `okres`. Odmowa, gdy: lista za
     ten miesiąc jest robocza (jej pozycje wypadłyby z sum), nie ma zatwierdzonej
     listy, a osoba z umową za miesiąc należności nie jest cały czas na zasiłku (JDG bez takiej umowy
-    składa DRA z samym blokiem właściciela), albo stopy nie ma na koniec miesiąca wypłaty. Stopa idzie
+    składa DRA z samym blokiem właściciela), albo stopy nie ma na koniec miesiąca wypłaty. Umowa za miesiąc DRA
+    przechodzi bez listy tylko po potwierdzeniu braku wypłat (`potwierdz_brak_wyplat`). Stopa idzie
     z miesiąca wypłaty (okresu DRA). Listy z różnych miesięcy należności wchodzą do jednej DRA, a każdy
     miesiąc sprawdza swoje umowy. Program nie zgaduje stopy. Dla JDG w sumach jest też właściciel
     (`_platnik_jdg`); płatnikiem jest zawsze nazwa skrócona z configu (II.p6), także dla JDG. Zwraca dane i zdanie
@@ -1782,16 +1838,17 @@ def _dane_platnika(
     if zatwierdzone:
         miesiace = tuple(sorted({lista.miesiac_naleznosci for lista in zatwierdzone}))
     else:
-        # Bez listy DRA powstaje tylko wtedy, gdy każda osoba z umową za miesiąc należności
-        # jest na zasiłku ZUS przez cały swój czas: wynagrodzenia nie ma, więc listy nie ma.
-        # JDG bez takiej umowy (pierwszy miesiąc zatrudnienia przy płacy z dołu) nie ma czego zgłosić
-        # z wypłat, a własne składki płaci za każdy miesiąc (art. 46 ust. 1 u.s.u.s.), więc DRA idzie
-        # z samym blokiem właściciela. Spółka bez takiej umowy odmawia jak dotąd.
+        # Bez listy DRA powstaje tylko wtedy, gdy każda osoba z umową za miesiąc należności jest na zasiłku ZUS
+        # przez cały swój czas: wynagrodzenia nie ma, więc listy nie ma. Umowa z obowiązkiem za miesiąc DRA
+        # (pierwszy miesiąc zatrudnienia przy płacy z dołu) idzie bez listy tylko z potwierdzeniem właściciela
+        # braku wypłat w tym miesiącu: bez niego program nie wie, czy płaca wypadła w `okres`, i odmawia.
+        # Po potwierdzeniu JDG bez takiej umowy i z umową bez wypłaty składa DRA z samym blokiem właściciela
+        # (art. 46 ust. 1 u.s.u.s.). Spółka bez takiej umowy odmawia jak dotąd.
         miesiac = miesiac_naleznosci_dla_dra(okres)
-        if not _brak_listy_dozwolony(cfg, conn, okres, miesiac):
+        potwierdzony = brak_wyplat_potwierdzony(conn, okres)
+        if not _brak_listy_dozwolony(cfg, conn, okres, miesiac, brak_wyplat_potwierdzony=potwierdzony):
             raise NieprawidloweDaneError(
-                f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
-                "zgłoszonymi nie ma czego zgłosić.",
+                _odmowa_bez_listy(cfg, conn, okres, miesiac, potwierdzony=potwierdzony),
                 kod="zus.dra_rca_brak_listy",
             )
         miesiace = (miesiac,)
@@ -2024,6 +2081,43 @@ def liczba_stanowisk_fep_z_tekstu(tekst: str) -> int | None:
     return int(czysty)
 
 
+def potwierdz_brak_wyplat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> None:
+    """Zapisuje w dzienniku, że za `okres` nie było wypłat. To jedyna droga do DRA płatnika JDG z umową w tym
+    miesiącu, gdy zatwierdzonej listy z wypłatą jeszcze nie ma: DRA wtedy niesie blok właściciela, a osoba bez wypłaty
+    nie wchodzi do RCA. Nic nie wylicza i niczego nie wysyła.
+
+    Odmawia bez zapisu: dla spółki (potwierdzenie dotyczy JDG), gdy za `okres` jest lista płac z datą wypłaty w tym
+    miesiącu (każdy status: program nie ma podstaw, żeby zaprzeczać liście), gdy potwierdzenie już jest."""
+    kedu.sprawdz_format_okresu(okres)
+    if cfg.forma_prawna != "jdg":
+        raise NieprawidloweDaneError(
+            "Potwierdzenie braku wypłat dotyczy JDG: jej właściciel płaci składki za siebie w każdym miesiącu, "
+            "więc DRA niesie wtedy blok właściciela. Spółka takiego bloku nie ma, a program nie przyjmuje "
+            "tego potwierdzenia.",
+            kod="zus.brak_wyplat_nie_jdg",
+        )
+    if any(lista.data_wyplaty.strftime("%Y-%m") == okres for lista in place_lista.lista_list(conn)):
+        raise NieprawidloweDaneError(
+            f"Za wypłaty w {okres} jest lista płac z tą datą wypłaty. Brak wypłat nie da się potwierdzić, "
+            "bo to sprzeczne z listą.",
+            kod="zus.brak_wyplat_jest_lista",
+        )
+    if brak_wyplat_potwierdzony(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Brak wypłat za {okres} jest już potwierdzony w dzienniku.",
+            kod="zus.brak_wyplat_juz_potwierdzony",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="brak_wyplat_potwierdzony",
+            encja="zus_brak_wyplat",
+            dane_po={"okres": okres},
+        )
+
+
 def dra_rca_kedu_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, stanowiska_fep_tekst: str = ""
 ) -> PlikDraRcaKedu:
@@ -2034,7 +2128,8 @@ def dra_rca_kedu_platnika(
     do sum jako osoba za siebie. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
     `kedu_platnika.buduj_xml` względem RCA.
 
-    Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
+    Bez zatwierdzonej listy z wypłatą odmawia, chyba że właściciel JDG potwierdził brak wypłat w `okres`
+    (`potwierdz_brak_wyplat`). Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
     configu, niezgodność z XSD). Złożony plik jest nietykalny jak w
     `dra_kedu`; wcześniejszy plik tego okresu dostaje `….nieaktualny`."""
     kedu.sprawdz_format_okresu(okres)
