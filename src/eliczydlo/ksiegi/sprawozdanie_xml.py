@@ -456,4 +456,21 @@ def zbuduj(
             + "\n  ".join(wynik.bledy[:10]),
             kod="ksiegi.sprawozdanie_xml_niezgodne",
         )
+    # Builder pisze tylko pozycje z listy wzoru. Pozycja spoza niej (np. pasywa A.III) znika z pliku po cichu,
+    # więc sumy pliku muszą zgadzać się z bilansem, a nie tylko przechodzić XSD.
+    aktywa_w_pliku = _kwota_elementu(root, "Aktywa")
+    pasywa_w_pliku = _kwota_elementu(root, "Pasywa")
+    if aktywa_w_pliku != spr.suma_aktywow or pasywa_w_pliku != spr.suma_pasywow:
+        raise KsiegiError(
+            f"e-Sprawozdanie ({rodzaj}) nie niesie wszystkich pozycji bilansu: w pliku aktywa {aktywa_w_pliku}, "
+            f"pasywa {pasywa_w_pliku}, a w bilansie {spr.suma_aktywow} i {spr.suma_pasywow}. Pozycja spoza wzoru "
+            "nie wchodzi do pliku, więc plik nie powstał.",
+            kod="ksiegi.xml_pozycja_poza_wzorem",
+        )
     return xml
+
+
+def _kwota_elementu(root: etree._Element, nazwa: str) -> Decimal:
+    """Kwota bieżąca sumy (`KwotaA`) elementu o tej nazwie lokalnej, np. `Aktywa` albo `Pasywa`."""
+    wynik = root.xpath(f"//*[local-name()='{nazwa}']/*[local-name()='KwotaA']/text()")
+    return Decimal(wynik[0])

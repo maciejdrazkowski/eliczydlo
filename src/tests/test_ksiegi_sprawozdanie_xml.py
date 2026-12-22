@@ -412,6 +412,33 @@ def test_kredyt_krotkoterminowy_i_kapital_rezerwowy_maja_swoje_pozycje(tmp_path:
     conn.close()
 
 
+def test_pozycja_spoza_wzoru_to_odmowa_a_nie_plik_bez_niej(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pasywa A.III nie ma w wzorze, więc builder by ją po cichu zgubił. Bilans w programie się zgadza (aktywa +100,
+    # pasywa +100 jako A.III), a suma pasywów w pliku wyszłaby 100 zł za mała. Ręcznie: plik ma 100 zł różnicy.
+    from dataclasses import replace
+
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    oryginalne = uslugi_ksiegi.ksiegi_sprawozdanie.sporzadz
+
+    def z_pozycja_spoza_wzoru(*args: object, **kwargs: object) -> object:
+        spr = oryginalne(*args, **kwargs)
+        pierwsza = next(w for w in spr.aktywa if " w tym" not in w.pozycja)
+        aktywa = tuple(replace(w, kwota=w.kwota + Decimal("100.00")) if w is pierwsza else w for w in spr.aktywa)
+        dodatkowa = uslugi_ksiegi.ksiegi_sprawozdanie.WierszSprawozdania(
+            "A.III", "Kapitał z aktualizacji wyceny", Decimal("100.00"), None
+        )
+        return replace(spr, aktywa=aktywa, pasywa=spr.pasywa + (dodatkowa,))
+
+    monkeypatch.setattr(uslugi_ksiegi.ksiegi_sprawozdanie, "sporzadz", z_pozycja_spoza_wzoru)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    assert blad.value.kod == "ksiegi.xml_pozycja_poza_wzorem"
+    conn.close()
+
+
 def test_xml_za_rok_ktory_sie_nie_skonczyl_to_odmowa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 6, 1))
