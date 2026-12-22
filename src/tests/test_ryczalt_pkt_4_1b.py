@@ -30,8 +30,9 @@ def baza(tmp_path):
     conn.close()
 
 
-def _wpisz(conn, *, data, kwota: str, punkt: str, powiazany: bool = False, dowod: str = "FV/1"):
+def _wpisz(cfg, conn, *, data, kwota: str, punkt: str, powiazany: bool = False, dowod: str = "FV/1"):
     return uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=data,
@@ -54,13 +55,14 @@ def test_korekta_pkt_4_schodzaca_pod_prog_zdejmuje_nadwyzke_z_wyzszej_stawki(baz
     # Ręcznie: 90 000 zł (8,5 %), 10 000 zł (8,5 %, razem 100 000), 20 000 zł (12,5 %, nadwyżka).
     # Korekta pierwszego wpisu o 50 000 zł: rok ma 70 000 zł, cała kwota 8,5 %: 8,5 % z 70 000 zł = 5 950 zł.
     # Zdjęcie 20 000 zł idzie z wiersza 12,5 % (korekta 20 000 zł), reszta 30 000 zł z wpisu 8,5 %.
-    _cfg, conn = baza
-    pierwszy = _wpisz(conn, data=date(2026, 1, 10), kwota="90000", punkt="4", dowod="FV/a")
-    _wpisz(conn, data=date(2026, 2, 5), kwota="10000", punkt="4", dowod="FV/b")
-    wyzszy = _wpisz(conn, data=date(2026, 2, 20), kwota="20000", punkt="4", dowod="FV/c")
+    cfg, conn = baza
+    pierwszy = _wpisz(cfg, conn, data=date(2026, 1, 10), kwota="90000", punkt="4", dowod="FV/a")
+    _wpisz(cfg, conn, data=date(2026, 2, 5), kwota="10000", punkt="4", dowod="FV/b")
+    wyzszy = _wpisz(cfg, conn, data=date(2026, 2, 20), kwota="20000", punkt="4", dowod="FV/c")
     assert wyzszy.stawka_procent == "12.5"
 
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=pierwszy.id,
@@ -92,7 +94,7 @@ def test_stawka_punktu_4_liczy_sie_w_transakcji_zapisu(baza, monkeypatch):
     # Drugie połączenie próbuje zacząć transakcję pisarza dokładnie wtedy, gdy program liczy stawkę.
     # Z poprawką pisarz trzyma już blokadę (BEGIN IMMEDIATE), więc drugie połączenie nie wejdzie;
     # bez poprawki odczyt sumy był przed transakcją i drugi zapis przechodził między odczytem a wpisem.
-    _cfg, conn = baza
+    cfg, conn = baza
     sciezka = conn.execute("PRAGMA database_list").fetchone()[2]
     obce = sqlite3.connect(sciezka, timeout=0, isolation_level=None)
     zdarzenia: list[str] = []
@@ -109,84 +111,85 @@ def test_stawka_punktu_4_liczy_sie_w_transakcji_zapisu(baza, monkeypatch):
 
     monkeypatch.setattr(uslugi_ryczalt, "_stawka_wpisu_z_bazy", proba_pisarza)
     try:
-        _wpisz(conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/a")
+        _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/a")
     finally:
         obce.close()
     assert zdarzenia == ["zablokowane"]
 
 
 def test_punkt_4_stawka_zalezy_od_progu_narastajaco_w_roku(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     # 60 000 zł po 8,5 % (60 000 do progu), 40 000 zł do progu równo (100 000 zł): 8,5 %.
-    assert _wpisz(conn, data=date(2026, 3, 1), kwota="60000", punkt="4", dowod="FV/a").stawka_procent == "8.5"
-    assert _wpisz(conn, data=date(2026, 6, 1), kwota="40000", punkt="4", dowod="FV/b").stawka_procent == "8.5"
+    assert _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="60000", punkt="4", dowod="FV/a").stawka_procent == "8.5"
+    assert _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="40000", punkt="4", dowod="FV/b").stawka_procent == "8.5"
     # Kolejny wpis w całości ponad próg: 12,5 %.
-    assert _wpisz(conn, data=date(2026, 9, 1), kwota="10000", punkt="4", dowod="FV/c").stawka_procent == "12.5"
+    assert _wpisz(cfg, conn, data=date(2026, 9, 1), kwota="10000", punkt="4", dowod="FV/c").stawka_procent == "12.5"
     assert _liczba_wierszy(conn) == 3
 
 
 def test_punkt_4_wpis_przez_prog_odmawia_bez_zapisu(baza):
-    _cfg, conn = baza
-    _wpisz(conn, data=date(2026, 3, 1), kwota="60000", punkt="4", dowod="FV/a")
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="60000", punkt="4", dowod="FV/a")
     with pytest.raises(PodatkiError) as blad:
-        _wpisz(conn, data=date(2026, 6, 1), kwota="50000", punkt="4", dowod="FV/b")
+        _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="50000", punkt="4", dowod="FV/b")
     assert blad.value.kod == podatki_ryczalt.KOD_PKT_4_PROG
     assert _liczba_wierszy(conn) == 1
 
 
 def test_punkt_4_wpis_wsteczny_przed_pozniejszym_odmawia(baza):
-    _cfg, conn = baza
-    _wpisz(conn, data=date(2026, 6, 1), kwota="1000", punkt="4", dowod="FV/a")
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="1000", punkt="4", dowod="FV/a")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _wpisz(conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/b")
+        _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/b")
     assert blad.value.kod == "ryczalt.pkt_4_kolejnosc"
     assert _liczba_wierszy(conn) == 1
 
 
 def test_punkt_4_podmiot_powiazany_ponad_prog_od_2027_15_procent(baza):
-    _cfg, conn = baza
-    _wpisz(conn, data=date(2027, 1, 5), kwota="100000", punkt="4", dowod="FV/a")
-    wpis = _wpisz(conn, data=date(2027, 2, 5), kwota="10000", punkt="4", dowod="FV/b", powiazany=True)
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2027, 1, 5), kwota="100000", punkt="4", dowod="FV/a")
+    wpis = _wpisz(cfg, conn, data=date(2027, 2, 5), kwota="10000", punkt="4", dowod="FV/b", powiazany=True)
     assert wpis.stawka_procent == "15"
     assert wpis.podmiot_powiazany is True
 
 
 def test_punkt_4_flaga_przed_2027_odmawia(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     with pytest.raises(PodatkiError) as blad:
-        _wpisz(conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/a", powiazany=True)
+        _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/a", powiazany=True)
     assert blad.value.kod == podatki_ryczalt.KOD_PUNKT_OD_LAT
     assert _liczba_wierszy(conn) == 0
 
 
 def test_punkt_1b_bez_flagi_odmawia_i_nie_zapisuje(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     with pytest.raises(PodatkiError) as blad:
-        _wpisz(conn, data=date(2027, 3, 1), kwota="1000", punkt="1b", dowod="FV/a")
+        _wpisz(cfg, conn, data=date(2027, 3, 1), kwota="1000", punkt="1b", dowod="FV/a")
     assert blad.value.kod == podatki_ryczalt.KOD_1B_BEZ_FLAGI
     assert _liczba_wierszy(conn) == 0
 
 
 def test_punkt_1b_z_flaga_od_2027_17_procent(baza):
-    _cfg, conn = baza
-    wpis = _wpisz(conn, data=date(2027, 3, 1), kwota="1000", punkt="1b", dowod="FV/a", powiazany=True)
+    cfg, conn = baza
+    wpis = _wpisz(cfg, conn, data=date(2027, 3, 1), kwota="1000", punkt="1b", dowod="FV/a", powiazany=True)
     assert wpis.stawka_procent == "17"
     assert wpis.podmiot_powiazany is True
 
 
 def test_punkt_1b_w_2026_odmawia(baza):
-    _cfg, conn = baza
+    cfg, conn = baza
     with pytest.raises(PodatkiError) as blad:
-        _wpisz(conn, data=date(2026, 3, 1), kwota="1000", punkt="1b", dowod="FV/a", powiazany=True)
+        _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="1b", dowod="FV/a", powiazany=True)
     assert blad.value.kod == podatki_ryczalt.KOD_PUNKT_OD_LAT
     assert _liczba_wierszy(conn) == 0
 
 
 def test_korekta_dziedziczy_flage_i_stawke_punktu_4(baza):
-    _cfg, conn = baza
-    oryginal = _wpisz(conn, data=date(2027, 1, 5), kwota="100000", punkt="4", dowod="FV/a")
-    wpis = _wpisz(conn, data=date(2027, 2, 5), kwota="10000", punkt="4", dowod="FV/b", powiazany=True)
+    cfg, conn = baza
+    oryginal = _wpisz(cfg, conn, data=date(2027, 1, 5), kwota="100000", punkt="4", dowod="FV/a")
+    wpis = _wpisz(cfg, conn, data=date(2027, 2, 5), kwota="10000", punkt="4", dowod="FV/b", powiazany=True)
     (korekta,) = uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wpis.id,
@@ -205,18 +208,19 @@ def test_korekta_dziedziczy_flage_i_stawke_punktu_4(baza):
 def test_prog_pkt_4_liczy_tylko_biezacy_rok_nie_poprzedni(baza):
     # Ręcznie: 2026 r. 100 000 zł, cały w progu, 8,5 %. Próg jest roczny: 2027 r. zaczyna od zera, więc
     # 10 000 zł to 8,5 % (850 zł). Gdyby suma sięgała do 2026 r., wpis 2027 r. miałby 12,5 %.
-    _cfg, conn = baza
-    assert _wpisz(conn, data=date(2026, 3, 1), kwota="100000", punkt="4", dowod="FV/a").stawka_procent == "8.5"
-    assert _wpisz(conn, data=date(2027, 1, 5), kwota="10000", punkt="4", dowod="FV/b").stawka_procent == "8.5"
+    cfg, conn = baza
+    assert _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="100000", punkt="4", dowod="FV/a").stawka_procent == "8.5"
+    assert _wpisz(cfg, conn, data=date(2027, 1, 5), kwota="10000", punkt="4", dowod="FV/b").stawka_procent == "8.5"
 
 
 def test_korekta_zmniejszajaca_sume_przywraca_nizsza_stawke_kolejnemu_wpisowi(baza):
     # Ręcznie: 2026 r. wpis 100 000 zł (8,5 %), korekta -50 000 zł: suma roku 50 000 zł. Kolejny wpis 50 000 zł:
     # narastająco 50 000 + 50 000 = 100 000 zł, cały w progu, 8,5 %. Bez korekty w sumie suma byłaby 100 000 zł
     # przed wpisem, a cały wpis 50 000 zł ponad próg, czyli 12,5 %.
-    _cfg, conn = baza
-    pierwszy = _wpisz(conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
+    cfg, conn = baza
+    pierwszy = _wpisz(cfg, conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=pierwszy.id,
@@ -226,7 +230,7 @@ def test_korekta_zmniejszajaca_sume_przywraca_nizsza_stawke_kolejnemu_wpisowi(ba
         data_wpisu=date(2026, 3, 5),
         dzisiaj=DZISIAJ_2027,
     )
-    kolejny = _wpisz(conn, data=date(2026, 6, 1), kwota="50000", punkt="4", dowod="FV/b")
+    kolejny = _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="50000", punkt="4", dowod="FV/b")
     assert kolejny.stawka_procent == "8.5"
 
 
@@ -234,9 +238,10 @@ def test_korekta_pkt_4_ponizej_progu_schodzi_ze_stawki_8_5_procent(baza):
     # Ręcznie: najem prywatny 2 000 zł (8,5 %), cały rok poniżej progu 100 000 zł. Korekta 500 zł nie
     # przekracza progu, więc nie ma wyższej stawki do zdjęcia: cała korekta schodzi z 8,5 %.
     # Podatek mniejszy o 500 zł × 8,5 % = 42,50 zł.
-    _cfg, conn = baza
-    wpis = _wpisz(conn, data=date(2026, 1, 10), kwota="2000", punkt="4", dowod="FV/a")
+    cfg, conn = baza
+    wpis = _wpisz(cfg, conn, data=date(2026, 1, 10), kwota="2000", punkt="4", dowod="FV/a")
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wpis.id,
@@ -258,13 +263,14 @@ def test_korekta_pkt_4_limit_liczy_sie_od_wpisu_i_od_wiersza_zdjecia(baza):
     # więc zdjęcie 30 000 zł idzie z wiersza B. Limit wpisu A to 100 000 - 30 000 = 70 000 zł: korekta A o 80 000 zł
     # odmawia. Z wiersza B zeszło już 30 000 zł, zostało 20 000 zł: korekta B o 50 000 zł odmawia (reszta 30 000 zł
     # wymagałaby zdjęcia z 8,5 %), a korekta B o 20 000 zł przechodzi. Końcowo B wyzerowany, A ma 70 000 zł.
-    _cfg, conn = baza
-    wpis_a = _wpisz(conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
-    wpis_b = _wpisz(conn, data=date(2026, 2, 1), kwota="50000", punkt="4", dowod="FV/b")
+    cfg, conn = baza
+    wpis_a = _wpisz(cfg, conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
+    wpis_b = _wpisz(cfg, conn, data=date(2026, 2, 1), kwota="50000", punkt="4", dowod="FV/b")
     assert wpis_b.stawka_procent == "12.5"
 
     def koryguj(id_wpisu: int, kwota: str):
         return uslugi_ryczalt.skoryguj_przychod(
+            cfg,
             conn,
             kontekst=kontekst_testowy(),
             id_wpisu=id_wpisu,
@@ -299,12 +305,13 @@ def test_korekta_pkt_4_limit_liczy_sie_od_wpisu_i_od_wiersza_zdjecia(baza):
 def test_korekta_pkt_4_komunikat_podaje_kwote_lacznie_i_rozbicie_na_stawki(baza):
     # Ręcznie: 90 000 zł (8,5 %), 10 000 zł (8,5 %), 20 000 zł (12,5 %, nadwyżka). Korekta pierwszego o 50 000 zł:
     # 20 000 zł zdejmuje wiersz 12,5 %, 30 000 zł wiersz 8,5 %. Komunikat podaje 50 000 zł łącznie i oba rozbicia.
-    _cfg, conn = baza
-    pierwszy = _wpisz(conn, data=date(2026, 1, 10), kwota="90000", punkt="4", dowod="FV/a")
-    _wpisz(conn, data=date(2026, 2, 5), kwota="10000", punkt="4", dowod="FV/b")
-    _wpisz(conn, data=date(2026, 2, 20), kwota="20000", punkt="4", dowod="FV/c")
+    cfg, conn = baza
+    pierwszy = _wpisz(cfg, conn, data=date(2026, 1, 10), kwota="90000", punkt="4", dowod="FV/a")
+    _wpisz(cfg, conn, data=date(2026, 2, 5), kwota="10000", punkt="4", dowod="FV/b")
+    _wpisz(cfg, conn, data=date(2026, 2, 20), kwota="20000", punkt="4", dowod="FV/c")
 
     korekty = uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=pierwszy.id,
@@ -328,12 +335,13 @@ def test_korekta_pkt_4_w_pozniejszym_roku_schodzi_ze_stawki_wpisu(baza):
     # Ręcznie: 2026 r. wpis 100 000 zł (8,5 %) i wpis 20 000 zł ponad próg (12,5 %). Rabat 5 000 zł do wpisu
     # 12,5 % w 2027 r.: próg jest roczny, więc w 2027 r. nie ma nadwyżki do zdjęcia. Jeden wiersz -5 000 zł
     # ze stawką wpisu 12,5 %, co daje 5 000 zł × 12,5 % = 625 zł mniej podatku w 2027 r.
-    _cfg, conn = baza
-    _wpisz(conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
-    wyzszy = _wpisz(conn, data=date(2026, 2, 1), kwota="20000", punkt="4", dowod="FV/b")
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 1, 10), kwota="100000", punkt="4", dowod="FV/a")
+    wyzszy = _wpisz(cfg, conn, data=date(2026, 2, 1), kwota="20000", punkt="4", dowod="FV/b")
     assert wyzszy.stawka_procent == "12.5"
 
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wyzszy.id,

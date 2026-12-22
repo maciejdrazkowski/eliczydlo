@@ -33,6 +33,19 @@ def test_pracownik_bez_znacznika_nie_ma_fep():
     assert w.fep == Decimal("0")
 
 
+def test_fep_liczy_sie_od_podstawy_w_limicie_er():
+    # Art. 36 ust. 3: podstawa E i R po limicie z art. 19 ust. 1 u.s.u.s. Brutto 10 000 przy pozostałym limicie E i R
+    # 3000 zł: 3000 × 1,5 % = 45,00 zł. Bez limitu wyszłoby 10 000 × 1,5 % = 150,00 zł.
+    w = _wylicz(brutto=Decimal("10000.00"), fep_aktywny=True, limit_er=Decimal("3000.00"))
+    assert w.fep == Decimal("45.00")
+
+
+def test_fep_po_wyczerpaniu_limitu_er_jest_zero():
+    # Limit 0 (30-krotność już wyczerpana): podstawa E i R zero, więc FEP zero, mimo że znacznik jest.
+    w = _wylicz(brutto=Decimal("10000.00"), fep_aktywny=True, limit_er=Decimal("0"))
+    assert w.fep == Decimal("0")
+
+
 def test_znacznik_pokrywa_miesiac_w_calosci_albo_tylko_czesciowo():
     pierwszy, ostatni = date(2026, 11, 1), date(2026, 11, 30)
     caly = fep.ZnacznikFep(1, date(2026, 10, 1), "praca pod ziemią", date(2026, 11, 30))

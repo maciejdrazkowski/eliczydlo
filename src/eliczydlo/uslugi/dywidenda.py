@@ -796,6 +796,16 @@ def _wpisy(conn: sqlite3.Connection, *, warunek: str, parametry: tuple[object, .
     return tuple(sorted(wpisy, key=lambda w: (w.data_wyplaty, w.wspolnik, w.tabela, w.id)))
 
 
+def lata_z_pit(conn: sqlite3.Connection) -> frozenset[int]:
+    """Lata, w których wypłacono dywidendę, zaliczkę albo odsetki z pobranym PIT, czyli za które płatnik składa
+    PIT-8AR (art. 42 ust. 1a ustawy o PIT). Czysty odczyt."""
+    wiersze = conn.execute(
+        "SELECT data_wyplaty FROM dywidenda WHERE pit_grosze > 0 "
+        "UNION SELECT data_wyplaty FROM odsetki_wspolnika WHERE pit_grosze > 0"
+    ).fetchall()
+    return frozenset(int(str(w[0])[:4]) for w in wiersze)
+
+
 def wpisy_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> tuple[WpisWspolnika, ...]:
     """Lista wpisów dywidend, zaliczek i odsetek z wypłatą w `rok`, z numerami do usunięcia. Czysty odczyt."""
     wymagaj_spolki_wspolnika(cfg)

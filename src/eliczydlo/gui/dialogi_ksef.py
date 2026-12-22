@@ -721,10 +721,10 @@ class UzupelnijKursZakupuDialog(QDialog):
             )
         uklad.addWidget(QLabel(opis))
         self._nbp = QRadioButton("Pobierz kurs z NBP (ostatni dzień roboczy przed wystawieniem)")
-        self._reczny = QRadioButton("Wpisz kurs i tabelę z tabeli NBP")
+        self._reczny = QRadioButton("Wpisz kurs i tabelę z tabel NBP")
         self._nbp.setChecked(True)
-        # Ręczny wpis zapisuje kurs PIT, a ten jest już w fakturze, więc gdy brakuje tylko kursu VAT, zostaje NBP.
-        self._reczny.setEnabled(wiersz.kurs_nbp is None)
+        # Kurs PIT jest już w fakturze, gdy brakuje tylko kursu VAT: wtedy ręcznie wpisuje się tylko VAT.
+        self._pit_do_wpisu = wiersz.kurs_nbp is None
         uklad.addWidget(self._nbp)
         uklad.addWidget(self._reczny)
 
@@ -733,8 +733,14 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._pole_kurs.setPlaceholderText("kurs, np. 4,3100")
         self._pole_tabela = QLineEdit()
         self._pole_tabela.setPlaceholderText("tabela, np. 173/A/NBP/2026")
-        formularz.addRow("Kurs:", self._pole_kurs)
-        formularz.addRow("Tabela:", self._pole_tabela)
+        self._pole_kurs_vat = QLineEdit()
+        self._pole_kurs_vat.setPlaceholderText("kurs VAT, np. 4,3000 (gdy waluty nie ma w tabeli A)")
+        self._pole_tabela_vat = QLineEdit()
+        self._pole_tabela_vat.setPlaceholderText("tabela VAT, np. 173/B/NBP/2026")
+        formularz.addRow("Kurs PIT:", self._pole_kurs)
+        formularz.addRow("Tabela PIT:", self._pole_tabela)
+        formularz.addRow("Kurs VAT:", self._pole_kurs_vat)
+        formularz.addRow("Tabela VAT:", self._pole_tabela_vat)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(
@@ -748,23 +754,39 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._nbp.toggled.connect(self._odswiez)
         self._pole_kurs.textChanged.connect(self._odswiez)
         self._pole_tabela.textChanged.connect(self._odswiez)
+        self._pole_kurs_vat.textChanged.connect(self._odswiez)
+        self._pole_tabela_vat.textChanged.connect(self._odswiez)
         self._odswiez()
 
     def _odswiez(self, *_argumenty: object) -> None:
         reczny = self._reczny.isChecked()
-        self._pole_kurs.setEnabled(reczny)
-        self._pole_tabela.setEnabled(reczny)
-        gotowe = self.z_nbp() or bool(self.kurs() and self.tabela())
+        pit = reczny and self._pit_do_wpisu
+        self._pole_kurs.setEnabled(pit)
+        self._pole_tabela.setEnabled(pit)
+        self._pole_kurs_vat.setEnabled(reczny)
+        self._pole_tabela_vat.setEnabled(reczny)
+        # Gdy kurs PIT brakuje, ręczny wpis musi go podać; gdy jest, wystarczy kurs VAT.
+        if self._pit_do_wpisu:
+            gotowe_reczny = bool(self.kurs() and self.tabela())
+        else:
+            gotowe_reczny = bool(self.kurs_vat() and self.tabela_vat())
+        gotowe = self.z_nbp() or (reczny and gotowe_reczny)
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
 
     def z_nbp(self) -> bool:
         return self._nbp.isChecked()
 
     def kurs(self) -> str:
-        return self._pole_kurs.text().strip()
+        return self._pole_kurs.text().strip() if self._pit_do_wpisu else ""
 
     def tabela(self) -> str:
-        return self._pole_tabela.text().strip()
+        return self._pole_tabela.text().strip() if self._pit_do_wpisu else ""
+
+    def kurs_vat(self) -> str:
+        return self._pole_kurs_vat.text().strip()
+
+    def tabela_vat(self) -> str:
+        return self._pole_tabela_vat.text().strip()
 
 
 class ParametryZakupuZagranicznego(TypedDict):

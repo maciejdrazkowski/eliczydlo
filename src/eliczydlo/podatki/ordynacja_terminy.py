@@ -24,6 +24,8 @@ MIESIACE_NA_INTERPRETACJE = 3
 DNI_NA_OPLATE_INTERPRETACJI = 7
 #: Art. 86b § 1 i art. 86c § 1 Ordynacji: informacja o schemacie w 30 dni.
 DNI_NA_MDR_SCHEMAT = 30
+#: Art. 86c § 5 Ordynacji (brzmienie od 1.10.2026): 14 dni od otrzymania informacji o obowiązku po terminie.
+DNI_NA_MDR_SCHEMAT_PO_INFORMACJI = 14
 #: Wybór programu, nie przepis: pozycja w skrzynce pojawia się tyle dni przed końcem pełnomocnictwa.
 DNI_PRZED_KONCEM_PELNOMOCNICTWA = 30
 
@@ -177,6 +179,12 @@ def _miesiac_pozniej(rok: int, miesiac: int, o: int) -> tuple[int, int]:
 def termin_mdr_schemat(data_zdarzenia: date) -> date:
     """MDR-1, art. 86b § 1 i art. 86c § 1 Ordynacji: 30 dni od dnia następnego po zdarzeniu."""
     return dodaj_dni(data_zdarzenia, DNI_NA_MDR_SCHEMAT)
+
+
+def termin_mdr_schemat_po_informacji(otrzymano: date) -> date:
+    """Art. 86c § 5 Ordynacji (od 1.10.2026): korzystający poinformowany o obowiązku po upływie terminu z § 1
+    przekazuje informację niezwłocznie, nie później niż w 14 dni od dnia otrzymania tej informacji."""
+    return dodaj_dni(otrzymano, DNI_NA_MDR_SCHEMAT_PO_INFORMACJI)
 
 
 def termin_mdr_stosowania(koniec_okresu: date) -> date:

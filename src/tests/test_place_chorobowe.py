@@ -373,7 +373,12 @@ def test_podstawa_przejeta_przy_przerwie_dluzszej_niz_miesiac_odmawia(tmp_path, 
 
     with pytest.raises(NieprawidloweDaneError, match="jest dłuższa niż miesiąc"):
         _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, "5500,00")
-    assert _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, None).kwota > 0
+    wynik = _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, None)
+    # Podstawa z historii 12 miesięcy: 6000,00 (brutto 6953,30 minus 9,76 %, 1,5 % i 2,45 %). 6000 × 5 × 80 % / 30 = 800,00.
+    assert wynik.kwota == D("800.00")
+    assert conn.execute(
+        "SELECT podstawa_wymiaru FROM nieobecnosc_listy_plac WHERE id = ?", (wynik.id,)
+    ).fetchone() == ("6000.00",)
 
 
 def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
@@ -418,7 +423,7 @@ def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kont
     with pytest.raises(NieprawidloweDaneError, match="sprzed poprawki") as blad:
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
     assert blad.value.kod == "place.ekwiwalent"
-    assert "nową listę za ten sam miesiąc" in str(blad.value)
+    assert "usuń ją z roboczej listy" in str(blad.value)
     assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
 
 
@@ -446,33 +451,35 @@ def test_ekwiwalent_bez_pozycji_umowy_odmawia_zatwierdzenia(tmp_path, conn, kont
     assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
 
 
-def test_nowa_lista_za_ten_sam_miesiac_przyjmuje_ekwiwalent_po_odmowie(tmp_path, conn, kontekst):
-    # Droga z komunikatu: stara robocza lista zostaje, a druga lista za ten sam miesiąc przyjmuje ekwiwalent i pozycję
-    # tej umowy. Ekwiwalent liczy się od miesięcznej podstawy 6000,00 (5 dni): 1434,03, tak samo jak na starej liście.
+def test_droga_z_komunikatu_zatwierdza_te_sama_liste(tmp_path, conn, kontekst):
+    # Ekwiwalent sprzed poprawki z pozycją na roboczej liście. Droga z komunikatu na tej samej liście: usuń pozycję,
+    # wpisz ekwiwalent ponownie z podstawą 6000,00 (5 dni: 6000 × 5 / 20,92 = 1434,03), dodaj pozycję od nowa.
+    # Lista się zatwierdza, a brutto to 6000 + 1434,03 = 7434,03.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)
-    stara = _lista_listopad(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
-        cfg, conn, kontekst=kontekst, lista_id=stara, umowa_id=umowa_id,
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
     )
-    uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=stara, umowa_id=umowa_id, brutto_tekst="6000,00",
-    )
-    nowa = _lista_listopad(cfg, conn, kontekst)
-
-    assert nowa != stara
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    ).id
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL")
+    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
     wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
-        cfg, conn, kontekst=kontekst, lista_id=nowa, umowa_id=umowa_id,
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
     )
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=nowa, umowa_id=umowa_id, brutto_tekst="6000,00",
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
     )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+
     assert wynik.kwota == D("1434.03")
-    assert lista_plac.odczytaj_liste(conn, nowa).status == "roboczy"
-    assert lista_plac.odczytaj_liste(conn, stara).status == "roboczy"
+    assert lista_plac.odczytaj_liste(conn, lista_id).status == "zatwierdzona"
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.03"
 
 
 def test_ekwiwalent_sprzed_poprawki_odmawia_pozycji(tmp_path, conn, kontekst):
@@ -507,7 +514,10 @@ def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
         dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
     )
     assert conn.execute("SELECT COUNT(*) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 1
-    assert conn.execute("SELECT dni FROM ekwiwalent_urlopu_listy").fetchone()[0] == 2
+    # Ponowny zapis liczy kwotę od nowych dni: 6000 × 2 / 20,92 = 573,61, a nie zostaje 1434,03 z pierwszego zapisu.
+    assert conn.execute("SELECT dni, podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
+        2, "6000.00", "573.61",
+    )
 
 
 def test_ewidencja_zero_przepracowanych_godzin_dozwolone_wymiar_zero_nie(tmp_path, conn, kontekst):

@@ -328,6 +328,8 @@ MAPA: dict[str, Wpis] = {
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "potwierdz_kurs_malego_podatnika": Wpis("profile_podatkowe", "5"),
+    "potwierdz_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
+    "cofnij_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "popraw_profil_podatkowy": Wpis("profile_podatkowe", "5"),
@@ -355,6 +357,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_pismo_organu": Wpis("korespondencja_urzedu", "5"),
     "zapisz_odbior_pisma": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_schemat": Wpis("korespondencja_urzedu", "5"),
+    "zapisz_mdr_otrzymano": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_stosowanie": Wpis("korespondencja_urzedu", "5"),
     "zapisz_przekazanie_mdr": Wpis("korespondencja_urzedu", "5"),
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),

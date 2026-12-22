@@ -752,7 +752,7 @@ def _zalegle_zgloszenia_zus(
         termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
         identyfikator = uslugi_zus.identyfikator_zgloszenia(
             conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od,
-            kod_umowy=umowa.kod_tytulu,
+            kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_od,
         )
         if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator):
             continue
