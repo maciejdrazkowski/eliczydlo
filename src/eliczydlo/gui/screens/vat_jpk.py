@@ -159,7 +159,7 @@ _BRAK_METODY_SPOLKI_HTML = (
 #: „brak profilu”: o profilu ekran mówi dopiero po odpowiedzi z bazy.
 _METODA_NIESPRAWDZONA = "niesprawdzona"
 _NIESPRAWDZONA_HTML = (
-    "<br>Metoda JPK (miesięczna albo kwartalna) zostanie odczytana z profilu po kliknięciu „Pokaż rejestry” "
+    "<br>Metoda JPK (miesięczna albo kwartalna) zostanie odczytana po kliknięciu „Pokaż rejestry” "
     "dla wybranego okresu."
 )
 
