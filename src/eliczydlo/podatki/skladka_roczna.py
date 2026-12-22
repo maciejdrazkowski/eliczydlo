@@ -21,16 +21,18 @@ miesiąc nie może mieć w programie dwóch różnych kwot ANI dwóch różnych
 stóp (ekran 14 czytał stopę osobno, zawsze liniową — 4,9% niezależnie od
 profilu — dokładnie ta niespójność, którą zamyka). Rok składkowy
 przechodzi przez granicę roku kalendarzowego — styczeń następnego roku
-należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy. Kto
+należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy, chyba że jest na ryczałcie
+(`_styczen_na_ryczalcie`). Kto
 zsumuje tylko luty–grudzień, zaniży sumę i wyliczy dopłatę, której nie ma.
 
 `wylicz` niżej — rozliczenie ROCZNE — liczy `max(stawka × podstawa; 9% × minimum)`.
-Stawka to 4,9% dla podatku liniowego (art. 79a ust. 1 pkt 2) i 9% dla skali
-(art. 79 ust. 1). Minimum z art. 81 ust. 2b jest takie samo dla obu form. Rok
-z formą mieszaną albo ryczałtem nadal odmawia.
+Stawka to 4,9% dla podatku liniowego (art. 79a ust. 1) i 9% dla skali
+(art. 79 ust. 1). Minimalna podstawa liczy miesiące z art. 81 ust. 2b (rok kalendarzowy
+dochodu) i jest liczona tak samo dla obu form. Rok z formą mieszaną albo ryczałtem
+nadal odmawia.
 
 **Składka roczna** — `max(4,9% × roczna podstawa; 9% × minimalna roczna
-podstawa)` (art. 79a ust. 1 pkt 2). Dwie różne stawki w jednym wzorze i to
+podstawa)` (art. 79a ust. 1 dla liniowego, art. 79 ust. 1 dla skali). Dwie różne stawki w jednym wzorze i to
 jest miejsce, w którym najłatwiej się pomylić: progu minimalnego NIE liczy
 się stawką 4,9%.
 
@@ -50,12 +52,12 @@ liczba miesięcy w minimum rocznym mogą się różnić. Działalność od
 14.07.2026 (przykład) daje SIEDEM składek w roku składkowym (VII.2026 – I.2027) i
 SZEŚć miesięcy podlegania w roku kalendarzowym 2026 (VII–XII). Ustawa mówi o tym
 dwa razy różnie: art. 81 ust. 2b liczy „miesiące podlegania ubezpieczeniu zdrowotnemu
-w roku kalendarzowym, za który ustalany był dochód", a art. 79a ust. 1 pkt 2, który program
-stosuje dla liniowego, liczy „miesiące w roku składkowym". Oba przepisy są w ustawie,
+w roku kalendarzowym, za który ustalany był dochód", a art. 79a ust. 1 pkt 2, który dotyczy
+podatku liniowego, liczy „miesiące w roku składkowym". Oba przepisy są w ustawie,
 więc żaden z wariantów nie jest tylko poradnikiem.
 
-Program liczy wg art. 81 ust. 2b i podaje wynik wariantu z art. 79a ust. 1 pkt 2 obok, ale
-tylko wtedy, gdy oba warianty faktycznie dają różną składkę roczną
+Program liczy wg art. 81 ust. 2b i dla liniowego podaje wynik wariantu z art. 79a ust. 1 pkt 2
+obok, ale tylko wtedy, gdy oba warianty faktycznie dają różną składkę roczną
 (minimum wiąże jedynie przy niskim dochodzie — przy wysokim obie drogi
 prowadzą do tej samej kwoty i wypisywanie „rozbieżności", która niczego
 nie zmienia, byłoby hałasem). Rozstrzygnięcie należy do właściciela;
@@ -172,17 +174,23 @@ class RozliczenieRoczneSkladki:
     #: NADPŁATA (art. 81 ust. 2i), ujemna to DOPŁATA (ust. 2j).
     roznica: Decimal
     #: Wariant sporny: minimum liczone z miesięcy roku SKŁADKOWEGO,
-    #: jak pisze art. 79a ust. 1 pkt 2 (liniowy). Patrz docstring modułu.
+    #: jak pisze art. 79a ust. 1 pkt 2. Ten przepis dotyczy podatku liniowego,
+    #: więc dla skali wariantu nie ma (`None`). Patrz docstring modułu.
     miesiecy_podlegania_w_roku_skladkowym: int
-    skladka_roczna_wariant_zus: Decimal
+    skladka_roczna_wariant_zus: Decimal | None
     wersja_regul: str
     #: Forma opodatkowania całego roku: 'skala' albo 'liniowy' (ryczałt i zmiana formy odmawiają wyżej).
     forma_roku: str
+    #: Styczeń R+1 jest na ryczałcie i wypadł z sumy składek miesięcznych (patrz `_styczen_na_ryczalcie`).
+    styczen_na_ryczalcie: bool = False
 
     @property
     def rozbieznosc_interpretacyjna(self) -> bool:
-        """Czy spór o liczbę miesięcy zmienia tu cokolwiek w pieniądzach."""
-        return self.skladka_roczna != self.skladka_roczna_wariant_zus
+        """Czy spór o liczbę miesięcy zmienia tu cokolwiek w pieniądzach. Wariantu nie ma dla skali."""
+        return (
+            self.skladka_roczna_wariant_zus is not None
+            and self.skladka_roczna != self.skladka_roczna_wariant_zus
+        )
 
     @property
     def kierunek(self) -> str:
@@ -243,17 +251,41 @@ def rok_skladkowy_dla(miesiac: str) -> int:
     return rok - 1 if mies < MIESIAC_POCZATKU_ROKU_SKLADKOWEGO else rok
 
 
+def _miesiace_objete(
+    rok_skladkowy: int, data_rozpoczecia: date, data_zakonczenia: date | None
+) -> list[str]:
+    """Miesiące roku składkowego, w których działalność miała tytuł do ubezpieczenia: od miesiąca startu
+    do miesiąca zakończenia (jeśli jest)."""
+    miesiac_startowy = data_rozpoczecia.strftime("%Y-%m")
+    miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
+    return [m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy]
+
+
+def _styczen_na_ryczalcie(
+    conn: sqlite3.Connection, rok_skladkowy: int, data_rozpoczecia: date, objete: list[str]
+) -> bool:
+    """Czy styczeń R+1, ostatni miesiąc roku składkowego R, jest na ryczałcie. Taki styczeń wypada z sumy
+    roku R: ryczałt nie ma składki miesięcznej w tym module, a jego wpłatę zalicza rozliczenie ryczałtu R+1
+    (`uslugi.ryczalt.rozliczenie_zdrowotnej_roku`, art. 81 ust. 2e). Zostawienie go w sumie R liczyłoby ją dwa razy
+    i odmawiałoby roku R przez formę, która go nie dotyczy. Start w tym stycznia nie wchodzi w ten wyjątek:
+    wtedy nie ma roku dochodu R, więc zostaje odmowa formy."""
+    styczen = f"{rok_skladkowy + 1:04d}-01"
+    if styczen not in objete or data_rozpoczecia >= date(rok_skladkowy + 1, 1, 1):
+        return False
+    return deklaracja.forma_w_okresie(conn, styczen, data_rozpoczecia) == "ryczalt"
+
+
 def skladki_miesieczne(
     conn: sqlite3.Connection,
     *,
     rok_skladkowy: int,
-    miesiac_startowy: str,
+    data_rozpoczecia: date,
     dzis: date,
     data_zakonczenia: date | None = None,
 ) -> tuple[SkladkaMiesieczna, ...]:
-    """Składki należne za miesiące roku składkowego, od `miesiac_startowy`.
+    """Składki należne za miesiące roku składkowego, od miesiąca `data_rozpoczecia`.
 
-    Miesiące roku składkowego wcześniejsze niż `miesiac_startowy` są
+    Miesiące roku składkowego wcześniejsze niż miesiąc `data_rozpoczecia` są
     pomijane — przed rozpoczęciem działalności nie było tytułu do
     ubezpieczenia, więc nie ma za nie składki (a nie: jest zerowa).
 
@@ -263,25 +295,27 @@ def skladki_miesieczne(
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
-    miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
-    objete = [
-        m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy
-    ]
+    objete = _miesiace_objete(rok_skladkowy, data_rozpoczecia, data_zakonczenia)
     if not objete:
         # Rok składkowy w całości przed rozpoczęciem działalności. Wyjście
         # PRZED odczytem stawek: modułu stawek na tamten rok może nie być,
         # a brak stawek to zupełnie inna wiadomość niż „nie było wtedy
         # jeszcze firmy" i nie wolno jej tu podstawić.
         return ()
+    if _styczen_na_ryczalcie(conn, rok_skladkowy, data_rozpoczecia, objete):
+        objete = [m for m in objete if m != f"{rok_skladkowy + 1:04d}-01"]
 
     biezacy_miesiac = dzis.strftime("%Y-%m")
 
     wynik: list[SkladkaMiesieczna] = []
     # Początek działalności to miesiąc startowy. Narastający dochód i składki z kartoteki liczą się od
     # niego, nie od początku roku: miesiące przed startem nie mają tytułu do ubezpieczenia i nie są odmową.
-    od_dzialalnosci = date.fromisoformat(f"{miesiac_startowy}-01")
+    # Dzień startu, a nie pierwszy dzień miesiąca: profil zaczynający się w połowie miesiąca startu obowiązuje
+    # od tego dnia, a przed nim nie ma formy opodatkowania.
     for miesiac in objete:
-        w = deklaracja.skladka_za_miesiac_wg_profilu(conn, miesiac, od_dzialalnosci=od_dzialalnosci)
+        w = deklaracja.skladka_za_miesiac_wg_profilu(
+            conn, miesiac, od_dzialalnosci=data_rozpoczecia
+        )
         wynik.append(
             SkladkaMiesieczna(
                 miesiac=miesiac,
@@ -556,7 +590,7 @@ def wylicz(
     conn: sqlite3.Connection,
     *,
     rok_skladkowy: int,
-    miesiac_startowy: str,
+    data_rozpoczecia: date,
     dzis: date,
     wlicz_zbycie_majatku: bool = False,
     data_zakonczenia: date | None = None,
@@ -582,13 +616,13 @@ def wylicz(
     miesiace = skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=data_rozpoczecia,
         dzis=dzis,
         data_zakonczenia=data_zakonczenia,
     )
     if not miesiace:
         raise PodatkiError(
-            f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu "
+            f"Działalność zaczyna się {data_rozpoczecia.isoformat()}, czyli po końcu "
             f"roku składkowego {rok_skladkowy}/{rok_skladkowy + 1} — nie ma "
             "czego rozliczać.", kod="podatki.rozliczenie_niemozliwe"
         )
@@ -680,16 +714,22 @@ def wylicz(
 
     # Miesiące objęte zawieszeniem w całości nie podlegają ubezpieczeniu (art. 36a ust. 2), więc
     # nie wchodzą do minimum ani w wariancie ZUS roku składkowego.
+    # Styczeń na ryczałcie wypada z sumy, ale nadal jest miesiącem podlegania roku składkowego (wariant z art. 79a).
+    objete_roku = _miesiace_objete(rok_skladkowy, data_rozpoczecia, data_zakonczenia)
+    styczen_ryczaltowy = _styczen_na_ryczalcie(conn, rok_skladkowy, data_rozpoczecia, objete_roku)
     liczba_miesiecy_podlegania = sum(
-        1 for m in miesiace if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m.miesiac)
+        1 for m in objete_roku if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m)
     )
-    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO (art. 79a ust. 1 pkt 2).
-    skladka_wariant_zus = max(
-        skladka_od_dochodu,
-        (podstawa_minimalna_miesieczna * liczba_miesiecy_podlegania * stawka_ogolna).quantize(
-            _GROSZE, rounding=ROUND_HALF_UP
-        ),
-    )
+    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO (art. 79a ust. 1 pkt 2). Ten przepis
+    # odnosi się do podatku liniowego, więc dla skali wariantu nie liczy się wcale.
+    skladka_wariant_zus: Decimal | None = None
+    if forma_roku == "liniowy":
+        skladka_wariant_zus = max(
+            skladka_od_dochodu,
+            (podstawa_minimalna_miesieczna * liczba_miesiecy_podlegania * stawka_ogolna).quantize(
+                _GROSZE, rounding=ROUND_HALF_UP
+            ),
+        )
 
     suma_naleznych = sum((m.skladka for m in miesiace), Decimal("0"))
 
@@ -716,6 +756,7 @@ def wylicz(
         skladka_roczna_wariant_zus=skladka_wariant_zus,
         wersja_regul=rejestr_regul.wersja_regul(okres_od),
         forma_roku=forma_roku,
+        styczen_na_ryczalcie=styczen_ryczaltowy,
     )
 
 
@@ -725,6 +766,19 @@ def formatuj_wydruk(r: RozliczenieRoczneSkladki) -> str:
     Program nie wysyła niczego do ZUS, więc to jest artefakt do ręcznego
     użycia, dokładnie jak wydruk miesięczny."""
     termin_wniosku = r.termin_wniosku
+    podstawa_stawki = "art. 79a ust. 1" if r.forma_roku == "liniowy" else "art. 79 ust. 1"
+    if r.styczen_na_ryczalcie:
+        akapit_styczen = (
+            f"Styczeń {r.okres_do.year} jest na ryczałcie, więc do sumy nie wchodzi: jego składkę "
+            f"liczy rozliczenie ryczałtu za {r.okres_do.year} (art. 81 ust. 2e), a wpłata za ten miesiąc tam "
+            "się zalicza. Minimum roczne liczy miesiące roku kalendarzowego "
+            f"{r.rok_dochodu} (art. 81 ust. 2b), więc przy niskim dochodzie wynik może wyjść o jedną "
+            "składkę minimalną inaczej niż przy sumie z tym miesiącem. Przed złożeniem sprawdź to w poradniku ZUS."
+        )
+    else:
+        akapit_styczen = (
+            f"Styczeń {r.okres_do.year} należy jeszcze do TEGO roku składkowego i wchodzi\ndo sumy."
+        )
     if termin_wniosku is not None:
         akapit_zwrotu = (
             "Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R\n"
@@ -795,9 +849,10 @@ DRA albo w III.F ZUS RCA (art. 81 ust. 2ze): policz to poleceniem z opcją
 `--wlicz-zbycie-majatku`.
 """
 
+    wariant = r.skladka_roczna_wariant_zus
     sekcja_sporu = (
         ""
-        if not r.rozbieznosc_interpretacyjna
+        if wariant is None or not r.rozbieznosc_interpretacyjna
         else f"""
 ## Rozstrzygnięcie należące do właściciela
 
@@ -807,10 +862,10 @@ roku składkowego:
 | Podstawa | Miesięcy | Składka roczna |
 |---|---:|---:|
 | ustawa, art. 81 ust. 2b („w roku kalendarzowym”) | {r.miesiecy_podlegania_w_roku_dochodu} | {r.skladka_roczna} zł |
-| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | {r.miesiecy_podlegania_w_roku_skladkowym} | {r.skladka_roczna_wariant_zus} zł |
+| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | {r.miesiecy_podlegania_w_roku_skladkowym} | {wariant} zł |
 
 Program liczy wg art. 81 ust. 2b. Różnica w wyniku: \
-{abs(r.skladka_roczna - r.skladka_roczna_wariant_zus)} zł. Przed złożeniem
+{abs(r.skladka_roczna - wariant)} zł. Przed złożeniem
 dokumentu sprawdź kwotę kalkulatorem rocznej składki na zus.pl albo wystąp
 o interpretację indywidualną.
 """
@@ -829,10 +884,9 @@ w ZUS DRA (blok XII) albo w ZUS RCA (blok III.F, JDG z pracownikami, za kwiecie�
 {wiersze_miesiecy}
 | | | **razem** | **{r.suma_skladek_naleznych} zł** |
 
-Styczeń {r.okres_do.year} należy jeszcze do TEGO roku składkowego i wchodzi
-do sumy. Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
+{akapit_styczen} Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
 {sekcja_zaleglosci}
-## Składka roczna (art. 79a ust. 1 pkt 2)
+## Składka roczna ({podstawa_stawki})
 
 | Pozycja | Kwota |
 |---|---:|

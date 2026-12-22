@@ -9190,7 +9190,6 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     rok_skladkowy = args.rok_skladkowy
-    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
     # Dzień liczenia jest jawny, bo rozstrzyga o dwóch rzeczach naraz: czy
     # rok składkowy już się skończył i które miesiące są jeszcze projekcją.
     # Wynik ma dać się odtworzyć „na dzień", a nie tylko na teraz.
@@ -9200,7 +9199,7 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
         rozliczenie = skladka_roczna.wylicz(
             conn,
             rok_skladkowy=rok_skladkowy,
-            miesiac_startowy=miesiac_startowy,
+            data_rozpoczecia=cfg.data_rozpoczecia,
             dzis=dzis,
             wlicz_zbycie_majatku=args.wlicz_zbycie_majatku,
             data_zakonczenia=cfg.data_zakonczenia,
@@ -9220,7 +9219,7 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
             miesiace = skladka_roczna.skladki_miesieczne(
                 conn,
                 rok_skladkowy=rok_skladkowy,
-                miesiac_startowy=miesiac_startowy,
+                data_rozpoczecia=cfg.data_rozpoczecia,
                 dzis=dzis,
                 data_zakonczenia=cfg.data_zakonczenia,
             )

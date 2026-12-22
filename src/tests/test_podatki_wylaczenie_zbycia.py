@@ -152,7 +152,7 @@ def test_roczna_podstawa_skladki_tez_pomija_zbycie(conn: sqlite3.Connection):
     rozliczenie = skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
     )
 
@@ -176,7 +176,7 @@ def test_roczna_podstawa_z_doliczonym_zbyciem_na_zadanie(conn: sqlite3.Connectio
     rozliczenie = skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
         wlicz_zbycie_majatku=True,
     )
@@ -530,7 +530,7 @@ def test_roczna_podstawa_z_dodatnim_wynikiem_ma_wlasciwy_znak_kosztu(
     rozliczenie = skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
     )
 
@@ -613,7 +613,7 @@ def _domknij_rok_i_wylicz(conn: sqlite3.Connection):
     return skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
     )
 
@@ -750,19 +750,19 @@ def test_reszta_faktury_zbycia_w_zawieszeniu_idzie_wedlug_odpowiedzi(conn: sqlit
 
     with pytest.raises(PodatkiError):
         skladka_roczna.wylicz(
-            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+            conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=date(2027, 2, 1)
         )
 
     conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
     nie = skladka_roczna.wylicz(
-        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+        conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=date(2027, 2, 1)
     )
     assert nie.roczna_podstawa == Decimal("99900.00")
 
     conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 1")
     with pytest.raises(PodatkiError) as blad:
         skladka_roczna.wylicz(
-            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+            conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=date(2027, 2, 1)
         )
     assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
 

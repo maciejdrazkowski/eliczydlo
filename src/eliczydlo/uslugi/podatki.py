@@ -1326,16 +1326,22 @@ def dane_skladki_zdrowotnej(
     # PRZED kartą `wyliczenie` niżej: karta czyta stopę miesiąca
     # `miesiac` z tej samej tabeli, zamiast odczytywać ją osobno.
     rok_skladkowy = skladka_roczna.rok_skladkowy_dla(miesiac)
-    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
     wszystkie_miesiace = skladka_roczna.skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzisiaj,
         data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
-    # Odmowy wyżej gwarantują `miesiac_startowy <= miesiac <= koniec` (koniec to miesiąc
+    if miesiac not in miesiace_wg_nazwy:
+        # Styczeń na ryczałcie wypada z sum roku składkowego (`skladki_miesieczne`), więc tej tabeli nie ma.
+        raise PodatkiError(
+            f"Składki za {miesiac} program nie liczy w tym widoku: miesiąc jest na ryczałcie i nie wchodzi do "
+            "sumy roku składkowego. Jego składkę liczy rozliczenie ryczałtu.",
+            kod="podatki.forma_opodatkowania_nieobslugiwana",
+        )
+    # Odmowy wyżej gwarantują start (`cfg.data_rozpoczecia`) <= miesiac <= koniec (miesiąc
     # `data_zakonczenia`, jeśli jest). `skladki_miesieczne` pomija miesiące po końcu, więc wpis
     # dla `miesiac` tu zawsze jest, a `KeyError` oznaczałby błąd programu, nie stan danych.
     miesiac_biezacy = miesiace_wg_nazwy[miesiac]
@@ -1510,7 +1516,7 @@ def zapisz_wydruk_skladki(
     miesiace = skladka_roczna.skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzis,
         data_zakonczenia=cfg.data_zakonczenia,
     )
@@ -3631,19 +3637,18 @@ def rozliczenie_roczne_skladki(
     tak samo jak `zrodla_reguly` i `pobierz_dane_pit36_roczny` wyżej —
     nie przyjmuje `Kontekst`.
 
-    Jedyne, co ta funkcja DODAJE, to `miesiac_startowy` z
-    `cfg.data_rozpoczecia` — dokładnie tym samym sposobem, którym liczą
-    go `dane_zaliczki`, `dane_skladki_zdrowotnej` i
-    `zapisz_wydruk_skladki` w tym pliku (`strftime("%Y-%m")`), więc
-    zaliczka, podgląd miesięczny i rozliczenie roczne startują z tego
-    samego miesiąca. Drugi sposób liczenia miesiąca startowego byłby
-    dokładnie tą klasą rozjazdu, przed którą broni docstring modułu
-    („jedna ścieżka liczenia dla obu powłok”).
+    Jedyne, co ta funkcja DODAJE, to `data_rozpoczecia` z
+    `cfg.data_rozpoczecia` — ten sam dzień, którym liczą start
+    `dane_zaliczki`, `dane_skladki_zdrowotnej` i
+    `zapisz_wydruk_skladki` w tym pliku, więc zaliczka, podgląd miesięczny
+    i rozliczenie roczne startują z tego samego dnia. Drugi sposób liczenia
+    startu byłby dokładnie tą klasą rozjazdu, przed którą broni docstring
+    modułu („jedna ścieżka liczenia dla obu powłok”).
 
     Dlaczego pośrednik, skoro `gui.polecenia.pobierz_dane_pit36l_roczny`
     woła swoją funkcję domenową wprost: `pit36l_roczny.wylicz` bierze
     `(conn, rok)` i nic więcej, a
-    `skladka_roczna.wylicz` wymaga `miesiac_startowy` i `dzis`, których
+    `skladka_roczna.wylicz` wymaga `data_rozpoczecia` i `dzis`, których
     adapter GUI nie ma skąd wziąć bez sięgnięcia do `cfg`. Bez tego
     pośrednika reguła „miesiąc startowy = `cfg.data_rozpoczecia`”
     wylądowałaby w `gui/**`, gdzie reguł być nie wolno.
@@ -3656,11 +3661,10 @@ def rozliczenie_roczne_skladki(
     powód, więc wołający ma co pokazać człowiekowi; zamiana ich tutaj na
     wspólny typ zabrałaby tę informację i niczego nie dała."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    miesiac_startowy = _data_rozpoczecia_dzialalnosci(cfg).strftime("%Y-%m")
     return skladka_roczna.wylicz(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=_data_rozpoczecia_dzialalnosci(cfg),
         dzis=dzis,
         wlicz_zbycie_majatku=wlicz_zbycie_majatku,
         data_zakonczenia=cfg.data_zakonczenia,
