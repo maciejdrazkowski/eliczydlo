@@ -154,6 +154,40 @@ def test_storno_w_zamknietym_miesiacu_raportu_wymaga_korekty_gdy_jpk_zlozony(spo
     ).fetchone() == ("2026-12", "-1000.00", "-230.00")
 
 
+def test_po_stornie_w_zamknietym_miesiacu_przechodzi_tylko_poprawny_raport_z_tego_dnia(spolka) -> None:
+    """Raport z 10.03.2026 wpisany na 1000,00 zł zamiast 100,00 zł. Po zamknięciu marca i stornie poprawny raport
+    z tego dnia wchodzi, więc brutto marca to 1000,00 − 1000,00 + 100,00 = 100,00 zł; przy 23 % raport 100,00 zł to
+    netto 81,30 zł (100 × 100 / 123) i VAT 18,70 zł. Raport z 11.03 niczego nie zastępuje, więc jest odmawiany."""
+    cfg, conn = spolka
+    _zapisz(cfg, conn, data_raportu="2026-03-10", brutto="1000,00")
+    _zamknij_rok_2026(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-03', '2026-04-25', 'przyjete', 'recznie')"
+    )
+
+    komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
+    )
+    wynik = _zapisz(cfg, conn, data_raportu="2026-03-10", brutto="100,00")
+
+    assert "po tym stornie program przyjmie poprawny raport z tego samego dnia" in komunikat
+    assert (wynik.netto, wynik.podatek) == (Decimal("81.30"), Decimal("18.70"))
+    assert wynik.opis.endswith(
+        "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+        "(art. 109 ust. 3e ustawy o VAT)."
+    )
+    marzec = conn.execute("SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres = '2026-03'").fetchall()
+    assert sum((Decimal(brutto) for (brutto,) in marzec), Decimal("0")) == Decimal("100.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, data_raportu="2026-03-11", brutto="100,00")
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    assert "`rejestr-vat raport-kasy-storno`" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 3
+
+
 def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku(spolka) -> None:
     """Storno z 2027 r. raportu z 2026 r. wpisuje się w okresie 2026-12, więc zmniejsza sprzedaż konsumentów 2026 r.
     (próg kas), a nie 2027 r. Ręcznie: 1230,00 zł z 2026-12-10 i 1230,00 zł z 2027-01-03; po stornie 2026 r. to 0,00 zł,

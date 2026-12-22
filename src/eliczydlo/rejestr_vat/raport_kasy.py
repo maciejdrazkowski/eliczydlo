@@ -198,7 +198,8 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
     Wiersz dostaje okres i dzień stornowanego raportu: korekta ewidencji dotyczy miesiąca błędu, a storno
     wpisane w innym miesiącu zostawiłoby błędną sprzedaż w JPK za swój okres i zaniżyło inny. Data storna
     trafia do dziennika zdarzeń. Oryginał zostaje w tabeli, bo jego JPK mógł już pójść do urzędu.
-    Raport można stornować raz, a storno nie stornuje się. Zwraca (id wiersza, numer storna `RO/RRRR/NNNN`)."""
+    Raport można stornować raz, a storno nie stornuje się. Po stornie zapis przyjmuje poprawny raport z tego dnia
+    także w zamkniętym miesiącu (`ma_stornowany_raport`). Zwraca (id wiersza, numer storna `RO/RRRR/NNNN`)."""
     with transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, data_raportu, stawka, brutto, netto, podatek, koryguje_dowod, "
@@ -265,8 +266,7 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
 def _sprzedaz_miesieczna(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     """Netto sprzedaży konsumentom roku `rok` po miesiącach (`RRRR-MM`): raporty RO oraz faktury do nabywcy
     bez NIP (`brak_id`) wystawione i przyjęte w tym roku. Storno (`koryguje_dowod`) idzie do miesiąca raportu,
-    który równoważy: pomyłka zapisana w miesiącu X nie może przekroczyć progu w miesiącu storna. Wiersz storna
-    w JPK zostaje w swoim miesiącu, a to liczenie dotyczy tylko progu. Sumuje się w Pythonie, bo kwoty są w TEXT,
+    który równoważy, więc pomyłka zapisana w miesiącu X nie przekracza progu w żadnym innym miesiącu. Sumuje się w Pythonie, bo kwoty są w TEXT,
     a SQLite sumuje je jako zmiennoprzecinkowe."""
     wiersze = [
         *conn.execute(
@@ -520,6 +520,18 @@ def _pozycja_nastepnego_roku(
         + suma
         + _dopisek_proporcji(data_rozpoczecia, rok),
         f"Przed 1 stycznia {rok + 1} r. zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
+    )
+
+
+def ma_stornowany_raport(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy z dnia `dzien` jest w rejestrze stornowany raport. Wiersz storna nosi dzień stornowanego raportu,
+    więc wystarczy wiersz z `koryguje_dowod`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND koryguje_dowod IS NOT NULL LIMIT 1",
+            (dzien.isoformat(),),
+        ).fetchone()
+        is not None
     )
 
 

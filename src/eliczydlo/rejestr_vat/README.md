@@ -389,8 +389,8 @@ zwolniony nie składa JPK_V7M, a raport kasy `zw` nie przyjmuje.
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto
-sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno wlicza się do
-miesiąca raportu, którego dotyczy, a wiersz storna w JPK zostaje w miesiącu storna.
+sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno stoi w miesiącu
+raportu, którego dotyczy, i tam się wlicza.
 `pozycje_limitu` podaje pozycje o progu: ostrzeżenie przy zapisie raportu i skrzynka pokazują
 tę samą treść. Podatnik, który zaczął działalność w roku, ma próg w proporcji do dni od
 `[dzialalnosc] data_rozpoczecia` do 31 grudnia; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
@@ -403,6 +403,11 @@ migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w okresie stornowanego
 To korekta ewidencji za okres błędu (art. 109 ust. 3e ustawy o VAT), więc wiersz nosi datę i okres raportu,
 a data storna idzie tylko do dziennika. Gdy JPK za ten okres jest złożony, komunikat wskazuje korektę w ciągu 14 dni.
 Oryginał zostaje, a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+
+Zamknięty miesiąc nie przyjmuje nowego raportu, z jednym wyjątkiem: gdy z tego samego dnia jest stornowany raport,
+`raport-kasy` przyjmuje poprawny, bo inaczej JPK miesiąca straciłby tę sprzedaż. Gdy JPK za ten okres jest złożony,
+wynik wskazuje korektę. Każdy inny raport w zamkniętym miesiącu to odmowa, która podaje tę drogę.
+
 Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
 
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)

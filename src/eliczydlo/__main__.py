@@ -21842,7 +21842,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data",
         required=True,
         metavar="YYYY-MM-DD",
-        help="dzień storna; musi być w otwartym miesiącu i nie może być wcześniej niż dzień raportu",
+        help="dzień storna; nie może być wcześniej niż dzień raportu, idzie do dziennika",
     )
     wewnetrzny_parser = rejestr_vat_sub.add_parser(
         "dokument-wewnetrzny",
