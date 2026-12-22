@@ -890,6 +890,45 @@ def wywolania(monkeypatch) -> list[dict]:
     monkeypatch.setattr(uslugi_faktury, "koryguj_i_zaksieguj", falszywa)
     return zapisane
 
+def test_cli_koryguj_drukuje_ostrzezenie_pliku_upo(tmp_path, monkeypatch, capsys):
+    """Korekta przyjęta w KSeF, a zapis UPO nie wyszedł: `faktury koryguj` ma wypisać to ostrzeżenie jak
+    `faktury wystaw`, a kod wyjścia zostaje 0, bo korekta jest w KSeF i zaksięgowana. Przed poprawką wydruk pomijał
+    pole `ostrzezenie_pliku_upo`. Kwoty nie dotyczą tego testu."""
+    from types import SimpleNamespace
+
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+
+    def sukces(cfg, conn, **kwargs):
+        wystawienie = SimpleNamespace(
+            faktura_id=1,
+            numer="FK/2026/1",
+            status="przyjeta",
+            nr_ksef="TEST-KSEF-0001",
+            sciezka_upo=None,
+            ostrzezenia_bialej_listy=[],
+            ostrzezenia_bezpieczenstwa=[],
+            ostrzezenia_vat_ue=[],
+            ostrzezenia_terminu=[],
+            ostrzezenie_pliku_upo="Brak miejsca na dysku.",
+        )
+        return WynikWystawieniaIZaksiegowania(
+            wystawienie=wystawienie,
+            dane=None,
+            sciezka_pdf=None,
+            kpir_wpis_id=None,
+            rejestr_vat_id=None,
+            eksport=[],
+            ostrzezenie_zapisu=None,
+        )
+
+    monkeypatch.setattr(uslugi_faktury, "koryguj_i_zaksieguj", sukces)
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 0
+    assert "  OSTRZEŻENIE (plik UPO, wystawienie zostaje): Brak miejsca na dysku." in capsys.readouterr().out
+
+
 def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys):
     from eliczydlo.__main__ import main
 

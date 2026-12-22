@@ -30,7 +30,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
@@ -351,6 +351,9 @@ class EkranFakturyZaliczkowej(QWidget):
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_terminu,
         ]
+        # Faktura jest już w KSeF, a zapis UPO padł: okno mówi to samo co kreator i CLI.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(f"Plik UPO nie zapisany (wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
         # Termin zapisu w KPiR pilnuje tylko wynik z wpisem KPiR; bez wpisu pole jest puste (`uslugi.faktury`).
         ostrzezenie_zapisu = getattr(wynik, "ostrzezenie_zapisu", None)
         if ostrzezenie_zapisu:
@@ -438,6 +441,20 @@ class EkranFakturyZaliczkowej(QWidget):
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        self._przycisk_wystaw.setEnabled(True)
-        self._przycisk_wykonanie.setEnabled(True)
+        # Przycisk wystawienia wraca tylko po błędzie podglądu albo samego wystawienia. Błąd innego polecenia tego
+        # ekranu go nie włącza, bo wysyłka może już być w KSeF. Wynik nierozstrzygnięty zostawia przycisk wyłączony:
+        # zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
+        nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
+        if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
+            self._przycisk_wystaw.setEnabled(False)
+            self._komunikat.setText(
+                "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
+                "dopóki nie sprawdzisz w liście faktur sprzedaży, czy już istnieje."
+            )
+        elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
+            self._przycisk_wystaw.setEnabled(True)
+        if id_polecenia == _POL_WYKONANIE and nierozstrzygniety:
+            self._przycisk_wykonanie.setEnabled(False)
+        elif id_polecenia == _POL_WYKONANIE:
+            self._przycisk_wykonanie.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
