@@ -5,9 +5,10 @@ Strona woła te same funkcje co CLI `korekty-vat` i okno (`klienci.polecenia`), 
 zapisany z formularza jest wierszem, który zapisałoby polecenie. Zwrot nadwyżki przy JPK_V7M
 przechodzi przez tę samą walidację co CLI: nieznany kod to odmowa przed generacją.
 
-MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` usunięcie `bool(przebieg)` z
-`wpisz_pojazd_vat` → czerwony `test_pojazd_z_formularza_zapisuje_wiersz_rejestru` (wiersz
-`rejestr_vat_pojazd` ma inny udział). Po cofnięciu zielono.
+MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` zamiana `ewidencja_przebiegu=bool(przebieg)` na `False`
+czerwieni `test_pojazd_z_formularza_z_podstawami_zapisuje_kolumny_i_srodek` (formularz wysyła `przebieg`, a wiersz
+`rejestr_vat_pojazd` ma `ewidencja_przebiegu = 1`). `test_pojazd_z_formularza_zapisuje_wiersz_rejestru` nie wysyła
+`przebieg`, więc tej mutacji nie łapie: pilnuje udziału i samego zapisu wiersza.
 """
 
 from __future__ import annotations
@@ -30,8 +31,19 @@ def _zakup_srodka(baza, netto: str, vat: str, data: str, prawo: str = "brak") ->
     return faktura
 
 
+def _obrot_roku_poprzedniego(baza) -> None:
+    # Sprzedaż 2026 za 100 000 zł netto: proporcja art. 90 za 2027 to 100 % (ust. 3 i 4). Bez obrotu usługa pojazdu
+    # odmawia (proporcja szacunkowa, ust. 8), więc testy zapisu pojazdu zasiewają obrót.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        baza, numer="PROP/2026", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
+    )
+    rv.zasilanie_sprzedaz(baza, sprzedaz)
+    baza.commit()
+
+
 @pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_ksiegowa):
+    _obrot_roku_poprzedniego(baza_ksiegowa)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -59,6 +71,7 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
 @pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient, csrf_sesji, baza_ksiegowa):
     """Zaznaczona „konstrukcja” daje 100 % bez przewozu i ewidencji. Wiersz niesie flagę, a odmowy nie ma."""
+    _obrot_roku_poprzedniego(baza_ksiegowa)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -102,6 +115,45 @@ def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesj
 
     assert "komunikat-blad" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("wpisz_pojazd_vat")
+def test_pojazd_z_formularza_z_podstawami_zapisuje_kolumny_i_srodek(klient, csrf_sesji, baza_ksiegowa):
+    # Zaznaczone przebieg, przewóz i środek trwały z formularza: każde pole trafia do wiersza pojazdu i do rejestru
+    # zakupu. Rachunek ręczny: netto 1 000 zł, VAT 230 zł, udział 100 % i proporcja 100 % (obrót 2026 = 100 000 zł),
+    # więc K_40 = 1 000 zł (netto środka), K_41 = 230 zł (cały VAT), prawo pełne.
+    _obrot_roku_poprzedniego(baza_ksiegowa)
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "100",
+            "przebieg": "1", "przewoz": "1", "srodek": "1",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "Pojazd z faktury zakupu" in odp.text
+    pojazd = baza_ksiegowa.execute(
+        "SELECT udzial, przewoz_10_osob, ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, "
+        "odprzedaz_najem_bez_ewidencji FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in pojazd] == [("1", 1, 1, 0, 0)]
+    zakup = baza_ksiegowa.execute(
+        "SELECT srodek_trwaly, prawo_do_odliczenia, k_40, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [(w[0], w[1], Decimal(w[2]), Decimal(w[3])) for w in zakup] == [
+        (1, "pelne", Decimal("1000"), Decimal("230"))
+    ]
 
 
 def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
