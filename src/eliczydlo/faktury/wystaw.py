@@ -56,7 +56,7 @@ import httpx
 
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -150,6 +150,9 @@ class WynikWystawienia:
     #: o limicie leży w `uslugi`, a ta warstwa jej nie importuje. Puste, gdy
     #: sprzedaż nie jest zwolniona albo nie przekracza limitu.
     ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
+    #: Błąd zapisu pliku UPO po wysłaniu do KSeF (`PlikWynikuError`, tekst). Wysyłka się dokonała, więc
+    #: wystawienie i księgowanie zostają; plik czeka w `plik_oczekujacy` na `eliczydlo plik ponow`.
+    ostrzezenie_pliku_upo: str | None = None
 
 
 #: Polecenie, którym wystawia się nową fakturę danej serii w miejsce odrzuconej.
@@ -589,6 +592,27 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
     return True
 
 
+def _sprawdz_szkic_nie_nalezy_do_planu(conn: sqlite3.Connection, rok: int, seria: numeracja.Seria) -> None:
+    """Szkic przypisany do planu w `wystawiana` należy do tego planu. Inne wystawienie podjęłoby go
+    z nową treścią (`wystaw` wznawia pierwszy niedokończony szkic roku i serii), a KSeF dostałby tę
+    fakturę pod numerem planu, którego treść już nie pasuje. Odmowa stoi przed każdym zapisem;
+    drogą naprawczą jest wznowienie planu."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is None:
+        return
+    plan = conn.execute(
+        "SELECT id FROM plan_faktury WHERE faktura_id = ? AND status = 'wystawiana'", (szkic.id,)
+    ).fetchone()
+    if plan is None:
+        return
+    raise FakturyError(
+        f"Szkic {szkic.numer} należy do planu nr {plan[0]}, który jest w wystawianiu. "
+        "Inne wystawienie przejęłoby ten szkic i zmieniło jego treść, a KSeF dostałby ją pod numerem planu. "
+        f"Wznów plan: `faktury plan wznow --id {plan[0]}` (pyta KSeF, nie wysyła ponownie).",
+        kod="faktury.szkic_planu",
+    )
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -660,6 +684,7 @@ def wystaw(
         raise FakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
             "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
+    _sprawdz_szkic_nie_nalezy_do_planu(conn, rok, seria)
     sprawdz_przed_numerem(
         cfg,
         conn,
@@ -1130,7 +1155,7 @@ def wystaw(
     if wynik_wysylki.upo_xml is not None:
         sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
 
-    with transakcja(conn):
+    with ZapisPoWysylce() as zapis, transakcja(conn):
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
@@ -1193,7 +1218,8 @@ def wystaw(
         tryb_wystawienia="online",
         nr_ksef=wynik_wysylki.nr_ksef,
         sciezka_xml=sciezka_xml,
-        sciezka_upo=sciezka_upo,
+        sciezka_upo=None if zapis.blad is not None else sciezka_upo,
+        ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
         ostrzezenia_bialej_listy=ostrzezenia_bialej,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,

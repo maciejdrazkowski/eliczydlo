@@ -26,7 +26,7 @@ import re
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -51,6 +51,7 @@ __all__ = [
     "BrakKursuEbcWaluty",
     "EU_BEZ_POLSKI",
     "InformacjaKwartalna",
+    "PanstwoZwolnienia",
     "Przekroczenie",
     "SprzedazUE",
     "StanRoku",
@@ -65,11 +66,14 @@ __all__ = [
     "limit_roku",
     "limit_roku_znany",
     "przekroczenie",
+    "rezygnuj_zwolnienie",
+    "skutecznosc_rezygnacji",
     "stan_roku",
     "suma_roku",
     "termin_nominalny_informacji",
     "termin_informacji_kwartalnej",
     "termin_przekroczenia",
+    "popraw_kurs_ebc",
     "zapisz_kurs_ebc",
     "zapisz_kurs_euro",
     "zapisz_wydruk_informacji",
@@ -120,12 +124,31 @@ def limit_roku_znany(rok: int) -> Decimal | None:
 
 
 @dataclass(frozen=True)
+class PanstwoZwolnienia:
+    """Państwo, w którym podatnik korzysta ze zwolnienia SME: pierwszy dzień (`od`) i ostatni dzień (`do`, włącznie).
+    `do` to `None`, gdy zwolnienie w tym państwie trwa bez końca."""
+
+    kod: str
+    od: date
+    do: date | None
+
+
+@dataclass(frozen=True)
 class Zwolnienie:
-    """Numer EX podmiotu i państwa, w których z niego korzysta."""
+    """Numer EX podmiotu: początek (`od`) i koniec (`numer_do`, gdy dezaktywowany), a także okresy państw.
+    `panstwa` to państwa, w których zwolnienie trwa bez końca."""
 
     numer_ex: str
-    panstwa: tuple[str, ...]
     od: date
+    numer_do: date | None
+    okresy: tuple[PanstwoZwolnienia, ...]
+
+    @property
+    def panstwa(self) -> tuple[str, ...]:
+        return tuple(p.kod for p in self.okresy if p.do is None)
+
+    def panstwo(self, kod: str) -> PanstwoZwolnienia | None:
+        return next((p for p in self.okresy if p.kod == kod), None)
 
 
 @dataclass(frozen=True)
@@ -269,13 +292,18 @@ def _dzien_kursu_ebc_poprawny(dzien: date, rok: int) -> bool:
 
 def zwolnienie(conn: sqlite3.Connection) -> Zwolnienie | None:
     """Wpisany numer EX i państwa, albo `None`, gdy podmiot nie ma numeru SME."""
-    wiersz = conn.execute("SELECT numer_ex, panstwa, od FROM zwolnienie_sme WHERE id = 1").fetchone()
+    wiersz = conn.execute("SELECT numer_ex, numer_od, numer_do FROM zwolnienie_sme WHERE id = 1").fetchone()
     if wiersz is None:
         return None
+    okresy = tuple(
+        PanstwoZwolnienia(kod=kod, od=date.fromisoformat(od), do=None if do is None else date.fromisoformat(do))
+        for kod, od, do in conn.execute("SELECT panstwo, od, do FROM zwolnienie_sme_panstwo ORDER BY panstwo").fetchall()
+    )
     return Zwolnienie(
         numer_ex=wiersz[0],
-        panstwa=tuple(wiersz[1].split(",")),
-        od=date.fromisoformat(wiersz[2]),
+        od=date.fromisoformat(wiersz[1]),
+        numer_do=None if wiersz[2] is None else date.fromisoformat(wiersz[2]),
+        okresy=okresy,
     )
 
 
@@ -287,7 +315,10 @@ def zapisz_zwolnienie(
     od: date,
     kontekst: Kontekst,
 ) -> Zwolnienie:
-    """Zapisuje numer EX, państwa i dzień obowiązywania. Ponowny zapis zastępuje poprzedni."""
+    """Zapisuje numer EX i państwa ze zwolnieniem od `od`. Nowy numer (albo numer po dezaktywacji) dostaje `od`
+    jako początek. Nowe państwo dostaje `od` swoje, a państwo już czynne zostaje z dniem, od którego działa.
+    Numer czynny nie zmienia się przy dopisaniu państw (art. 113b ust. 8). Państwa czynnego ta funkcja nie
+    usuwa: na to jest `rezygnuj_zwolnienie`."""
     numer = numer_ex.strip().upper()
     if not _NUMER_EX.fullmatch(numer):
         raise NieprawidloweDaneError(
@@ -306,20 +337,135 @@ def zapisz_zwolnienie(
         )
     with operacja(conn, kontekst):
         with transakcja(conn):
-            conn.execute(
-                "INSERT INTO zwolnienie_sme (id, numer_ex, panstwa, od) VALUES (1, ?, ?, ?) "
-                "ON CONFLICT(id) DO UPDATE SET numer_ex = excluded.numer_ex, "
-                "panstwa = excluded.panstwa, od = excluded.od",
-                (numer, ",".join(kody), od.isoformat()),
-            )
+            biezacy = zwolnienie(conn)
+            if biezacy is None or biezacy.numer_do is not None:
+                if biezacy is not None and biezacy.numer_do is not None and numer == biezacy.numer_ex:
+                    raise NieprawidloweDaneError(
+                        f"Numer EX {numer} został dezaktywowany, ostatni dzień jego ważności to "
+                        f"{biezacy.numer_do.strftime('%d.%m.%Y')}. "
+                        "Nowy numer nadaje naczelnik urzędu skarbowego, a wpisanego już nie wpisuje się ponownie."
+                    )
+                conn.execute("DELETE FROM zwolnienie_sme_panstwo")
+                conn.execute(
+                    "INSERT INTO zwolnienie_sme (id, numer_ex, numer_od, numer_do) VALUES (1, ?, ?, NULL) "
+                    "ON CONFLICT(id) DO UPDATE SET numer_ex = excluded.numer_ex, "
+                    "numer_od = excluded.numer_od, numer_do = NULL",
+                    (numer, od.isoformat()),
+                )
+                nowe = kody
+            else:
+                if numer != biezacy.numer_ex:
+                    raise NieprawidloweDaneError(
+                        f"Numer EX {biezacy.numer_ex} jest czynny. Zmiana numeru wymaga rezygnacji ze wszystkich "
+                        "państw (`sme rezygnacja`), a potem wpisania nowego numeru."
+                    )
+                brakujace = [k for k in biezacy.panstwa if k not in kody]
+                if brakujace:
+                    raise NieprawidloweDaneError(
+                        f"Państwa {', '.join(brakujace)} mają czynne zwolnienie, a nie ma ich na liście. Rezygnację "
+                        "wpisuje się poleceniem `sme rezygnacja`, nie przez ponowny zapis listy."
+                    )
+                nowe = [k for k in kody if k not in biezacy.panstwa]
+                if not nowe:
+                    raise NieprawidloweDaneError(
+                        f"Państwa {', '.join(kody)} już mają czynne zwolnienie. Nie ma nic do dopisania."
+                    )
+            for kod in nowe:
+                conn.execute(
+                    "INSERT INTO zwolnienie_sme_panstwo (panstwo, od, do) VALUES (?, ?, NULL) "
+                    "ON CONFLICT(panstwo) DO UPDATE SET od = excluded.od, do = NULL",
+                    (kod, od.isoformat()),
+                )
             dziennik.zapisz(
                 conn,
                 operacja="zwolnienie_sme_zapisane",
                 encja="zwolnienie_sme",
                 encja_id=1,
-                dane_po={"numer_ex": numer, "panstwa": kody, "od": od.isoformat()},
+                dane_po={"numer_ex": numer, "panstwa": nowe, "od": od.isoformat()},
             )
-    return Zwolnienie(numer_ex=numer, panstwa=tuple(kody), od=od)
+    wynik = zwolnienie(conn)
+    if wynik is None:
+        raise NieprawidloweDaneError("Zapis numeru EX nie zostawił wiersza zwolnienia.")
+    return wynik
+
+
+def skutecznosc_rezygnacji(zlozono: date) -> date:
+    """Pierwszy dzień, od którego rezygnacja ze zwolnienia jest skuteczna (art. 113b ust. 10 ustawy o VAT): pierwszy
+    miesiąc kwartału następującego po kwartale zgłoszenia, gdy zgłoszono w pierwszym albo drugim miesiącu kwartału,
+    a drugi miesiąc, gdy zgłoszono w ostatnim. Program liczy to z daty zgłoszenia, bez zgadywania."""
+    indeks = zlozono.year * 12 + (zlozono.month - 1)
+    poczatek_nastepnego = (indeks // 3 + 1) * 3
+    skuteczny = poczatek_nastepnego + (1 if indeks % 3 == 2 else 0)
+    return date(skuteczny // 12, skuteczny % 12 + 1, 1)
+
+
+def rezygnuj_zwolnienie(
+    conn: sqlite3.Connection,
+    *,
+    panstwa: Iterable[str],
+    zlozono: date,
+    kontekst: Kontekst,
+) -> Zwolnienie:
+    """Rezygnacja ze zwolnienia w wybranych państwach (art. 113b ust. 7 pkt 2 i ust. 10). Ostatni dzień zwolnienia to
+    dzień przed `skutecznosc_rezygnacji(zlozono)`. Gdy rezygnacja obejmuje wszystkie czynne państwa, numer EX jest
+    dezaktywowany tym samym dniem (ust. 11). Program nie zgaduje: państwo bez czynnego zwolnienia to odmowa."""
+    zw = zwolnienie(conn)
+    if zw is None:
+        raise NieprawidloweDaneError(
+            "Brak numeru EX, więc nie ma z czego rezygnować. CO ZROBIĆ: wpisz numer EX poleceniem `sme ustaw`."
+        )
+    kody = sorted({k.strip().upper() for k in panstwa if k.strip()})
+    if not kody:
+        raise NieprawidloweDaneError("Podaj co najmniej jedno państwo, z którego rezygnujesz.")
+    if zlozono > date.today():
+        raise NieprawidloweDaneError(
+            f"Nie odnotuje się rezygnacji z przyszłości: {zlozono.strftime('%d.%m.%Y')} jest po dzisiejszym dniu. "
+            "Podaj dzień, w którym rezygnacja została zgłoszona."
+        )
+    nieczynne = [k for k in kody if k not in zw.panstwa]
+    if nieczynne:
+        raise NieprawidloweDaneError(
+            f"Państwa {', '.join(nieczynne)} nie mają czynnego zwolnienia SME, więc nie ma z czego rezygnować. "
+            "Stan widać poleceniem `sme pokaz`."
+        )
+    skuteczna = skutecznosc_rezygnacji(zlozono)
+    ostatni_dzien = skuteczna - timedelta(days=1)
+    for kod in kody:
+        okres = zw.panstwo(kod)
+        if okres is not None and ostatni_dzien < okres.od:
+            raise NieprawidloweDaneError(
+                f"Rezygnacja z {kod} byłaby skuteczna od {skuteczna.strftime('%d.%m.%Y')}, czyli przed dniem, od którego "
+                f"zwolnienie w {kod} obowiązuje ({okres.od.strftime('%d.%m.%Y')}). Zgłoszenie musi być późniejsze."
+            )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            for kod in kody:
+                conn.execute(
+                    "UPDATE zwolnienie_sme_panstwo SET do = ? WHERE panstwo = ?", (ostatni_dzien.isoformat(), kod)
+                )
+            po = zwolnienie(conn)
+            if po is None:
+                raise NieprawidloweDaneError("Rezygnacja nie zostawiła wiersza zwolnienia.")
+            numer_do = None
+            if not po.panstwa:
+                numer_do = max(p.do for p in po.okresy if p.do is not None)
+                conn.execute("UPDATE zwolnienie_sme SET numer_do = ? WHERE id = 1", (numer_do.isoformat(),))
+            dziennik.zapisz(
+                conn,
+                operacja="zwolnienie_sme_rezygnacja",
+                encja="zwolnienie_sme",
+                encja_id=1,
+                dane_po={
+                    "panstwa": kody,
+                    "zlozono": zlozono.isoformat(),
+                    "skuteczna_od": skuteczna.isoformat(),
+                    "numer_do": None if numer_do is None else numer_do.isoformat(),
+                },
+            )
+    wynik = zwolnienie(conn)
+    if wynik is None:
+        raise NieprawidloweDaneError("Rezygnacja nie zostawiła wiersza zwolnienia.")
+    return wynik
 
 
 def kurs_wpis(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, date, str] | None:
@@ -454,6 +600,79 @@ def zapisz_kurs_ebc(
                     "zrodlo": zrodlo.strip(),
                 },
             )
+
+
+def popraw_kurs_ebc(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    waluta: str,
+    dzien_kursu: date,
+    kurs: Decimal,
+    zrodlo: str,
+    powod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Korekta błędnie wpisanego kursu EBC waluty roku `rok` (np. 112,345 zamiast 11,2345). Program nie zgaduje:
+    korekta wymaga powodu, a stary i nowy kurs idą do dziennika. Obrót liczy się od razu nowym kursem (`_eur`),
+    więc zwraca numery faktur tej waluty z roku: mogły dostać numer ze zwolnieniem przy starym kursie. Program ich
+    nie zmienia, tylko ostrzega."""
+    waluta = waluta.strip().upper()
+    if not _WALUTA.fullmatch(waluta):
+        raise NieprawidloweDaneError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO, np. SEK.", kod="sme.waluta")
+    if waluta in ("PLN", "EUR"):
+        raise NieprawidloweDaneError(
+            "PLN i EUR mają swój kurs (`sme kurs`), a ta korekta jest dla walut obcych.", kod="sme.waluta"
+        )
+    if kurs <= 0:
+        raise NieprawidloweDaneError("Kurs musi być dodatni.", kod="sme.kurs")
+    if dzien_kursu.year != rok or not _dzien_kursu_ebc_poprawny(dzien_kursu, rok):
+        raise NieprawidloweDaneError(
+            f"Kurs EBC z {dzien_kursu.strftime('%d.%m.%Y')} nie jest kursem z początku roku {rok}. Podaj dzień od 1 do "
+            f"{_OSTATNI_DZIEN_KURSU_EBC} stycznia {rok}: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował.",
+            kod="sme.kurs_dzien",
+        )
+    if not zrodlo.strip():
+        raise NieprawidloweDaneError("Podaj źródło kursu, np. „kurs EBC SEK z 2.01.2027”.", kod="sme.zrodlo")
+    if not powod.strip():
+        raise NieprawidloweDaneError(
+            "Podaj powód korekty, np. „literówka w kursie”: trafi do dziennika.", kod="sme.powod"
+        )
+    wpis = kurs_ebc_wpis(conn, rok, waluta)
+    if wpis is None:
+        raise NieprawidloweDaneError(
+            f"Kursu EBC {waluta} na rok {rok} nie ma, więc nie ma czego korygować. Wpisz go poleceniem `sme kurs-waluty`.",
+            kod="sme.brak_kursu_ebc_waluty",
+        )
+    stary = {"kurs": format(wpis[0], "f"), "dzien_kursu": wpis[1].isoformat(), "zrodlo": wpis[2]}
+    nowy = {"kurs": format(kurs, "f"), "dzien_kursu": dzien_kursu.isoformat(), "zrodlo": zrodlo.strip()}
+    if stary == nowy:
+        raise NieprawidloweDaneError("Kurs jest już taki, więc korekta nic nie zmienia.", kod="sme.korekta_bez_zmian")
+    faktury = tuple(
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT numer FROM faktura_sprzedazy "
+            "WHERE waluta = ? AND status NOT IN ('robocza', 'odrzucona') "
+            "AND COALESCE(data_sprzedazy, data_wystawienia) BETWEEN ? AND ? "
+            "ORDER BY COALESCE(data_sprzedazy, data_wystawienia), id",
+            (waluta, date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+        ).fetchall()
+    )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE kurs_ebc_waluty SET kurs = ?, dzien_kursu = ?, zrodlo = ? WHERE rok = ? AND waluta = ?",
+                (nowy["kurs"], nowy["dzien_kursu"], nowy["zrodlo"], rok, waluta),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="kurs_ebc_waluty_skorygowany",
+                encja="kurs_ebc_waluty",
+                encja_id=rok,
+                dane_przed=stary,
+                dane_po={**nowy, "rok": rok, "waluta": waluta, "powod": powod.strip()},
+            )
+    return faktury
 
 
 def informacja_zlozona(conn: sqlite3.Connection, *, rok: int, kwartal: int) -> date | None:
@@ -793,10 +1012,11 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             "poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`.",
             kod="sme.brak_numeru_ex",
         )
-    if kraj not in zw.panstwa:
+    okres = zw.panstwo(kraj)
+    if okres is None:
         raise FakturyError(
-            f"Państwo {kraj} nie jest na liście państw ze zwolnieniem SME ({', '.join(zw.panstwa)}). "
-            "CO ZROBIĆ: dodaj je poleceniem `sme ustaw` z pełną listą państw.",
+            f"Państwo {kraj} nie jest na liście państw ze zwolnieniem SME ({', '.join(zw.panstwa) or 'brak czynnych'}). "
+            "CO ZROBIĆ: dopisz je poleceniem `sme ustaw` z listą państw.",
             kod="sme.panstwo_spoza_listy",
         )
     dzien = dane.data_sprzedazy or dane.data_wystawienia
@@ -805,6 +1025,18 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             f"Numer EX {zw.numer_ex} obowiązuje od {zw.od.strftime('%d.%m.%Y')}, a sprzedaż jest z "
             f"{dzien.strftime('%d.%m.%Y')}. Zwolnienia SME przed tą datą nie ma.",
             kod="sme.przed_numerem_ex",
+        )
+    if dzien < okres.od:
+        raise FakturyError(
+            f"Zwolnienie w {kraj} obowiązuje od {okres.od.strftime('%d.%m.%Y')}, a sprzedaż jest z "
+            f"{dzien.strftime('%d.%m.%Y')}.",
+            kod="sme.przed_panstwem",
+        )
+    if okres.do is not None and dzien > okres.do:
+        raise FakturyError(
+            f"Zwolnienie w {kraj} przestało obowiązywać {okres.do.strftime('%d.%m.%Y')} (rezygnacja, art. 113b "
+            f"ust. 10 ustawy o VAT), więc sprzedaż z {dzien.strftime('%d.%m.%Y')} nie może być zwolniona w {kraj}.",
+            kod="sme.po_rezygnacji",
         )
     limit = limit_roku(dzien.year)
     if suma_roku(conn, dzien.year - 1) > limit:

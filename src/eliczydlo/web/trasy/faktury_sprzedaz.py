@@ -40,6 +40,7 @@ import re
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -59,6 +60,7 @@ from eliczydlo.faktury.model import (
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -170,6 +172,7 @@ def faktury_sprzedaz(request: Request) -> Response:
         )
         proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
         plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
+        zaplaty = polecenia.lista_zaplat_kasowych(kon.cfg, kon.conn, kontekst=kon.kontekst("zapłaty kasowe"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
@@ -190,7 +193,21 @@ def faktury_sprzedaz(request: Request) -> Response:
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
+            "token_storno_raportu_kasy": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
+            "zaplaty": [
+                {
+                    "rodzaj": z.rodzaj,
+                    "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                    "id": str(z.id),
+                    "data": z.data_zaplaty,
+                    "kwota": kwota(Decimal(z.kwota_brutto)),
+                    "faktura": z.numer_faktury,
+                    "fraza": f"COFNIJ {z.rodzaj} {z.id}",
+                    "token": operacje.nowy_token(),
+                }
+                for z in zaplaty
+            ],
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
             "fraza_dosylki": fraza_wysylki(srodowisko, kon.cfg.firma_nip),
@@ -285,6 +302,36 @@ def usun_raport_kasy(
     return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
 
 
+@router.post("/faktury-sprzedaz/raport-kasy/storno")
+def storno_raportu_kasy(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    data_storna: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: ta sama funkcja co
+    `rejestr-vat raport-kasy-storno` i okno. Numer trzeba wpisać ponownie jako potwierdzenie; zgodność
+    sprawdza się PRZED zapisem. Data storna idzie jako napis, a usługa odmawia złej daty."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, numer.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.storno_raportu_kasy(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: storno raportu kasy (RO)"),
+                dowod=numer.strip(),
+                data_storna=data_storna.strip(),
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Storno raportu kasy (RO)", wynik, stan)
+
+
 @router.post("/faktury-sprzedaz/zaplata-kasowa")
 def zaplata_kasowa(
     request: Request,
@@ -312,6 +359,43 @@ def zaplata_kasowa(
             kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/zaplata-kasowa/cofnij")
+def cofnij_zaplate_kasowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    zaplata_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Cofnięcie błędnie wpisanej zapłaty kasowej (sprzedaż albo zakup): ta sama funkcja co
+    `podatki vat-kasowy cofnij` i okno. Fraza `COFNIJ <rodzaj> <nr>` budowana po stronie serwera. Odmowa
+    przed zapisem zwalnia token, więc poprawione potwierdzenie wykonuje się tym samym tokenem."""
+    operacje.sprawdz_token(token_operacji)
+    if rodzaj not in ("sprzedaz", "zakup"):
+        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż albo zakup.")
+    nr = numer_z_formularza(zaplata_id, "Numer zapłaty")
+    sprawdz_potwierdzenie(potwierdzenie, f"COFNIJ {rodzaj} {nr}")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            usunieta = polecenia.cofnij_zaplate_kasowa(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: cofnięcie zapłaty kasowej"),
+                rodzaj=rodzaj,
+                zaplata_id=nr,
+            )
+            return {
+                "wynik": f"Usunięto zapłatę {usunieta.kwota_brutto} zł z {usunieta.data_zaplaty} za fakturę "
+                f"{usunieta.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty kasowej", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -380,7 +464,7 @@ def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")
 
 
 @router.post("/faktury-sprzedaz/kurs-nbp")
-def pobierz_kurs_nbp(
+async def pobierz_kurs_nbp(
     request: Request,
     token_kurs_nbp: str = Form(""),
     rodzaj: str = Form(""),
@@ -388,7 +472,7 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     usluga_budowlana: str = Form("nie"),
-    poz_stawka_vat: list[str] = Form([]),
+    poz_id: list[str] = Form([]),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
     Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_powstania_kursu_vat`
@@ -419,6 +503,10 @@ def pobierz_kurs_nbp(
         return fragment_zadania(
             request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
         )
+    # Przełączniki stawek są per wiersz (`stawka_<id>`, wiersz niesie `poz_id`), tak jak w zależności
+    # formularza. Listy `poz_stawka_vat` formularz kreatora nie wysyła, więc czytanie jej dawało zawsze brak WDT.
+    pola = await request.form()
+    poz_stawka_vat = [str(pola.get(f"stawka_{i}", "")) for i in poz_id]
     if rodzaj == "vat":
         dzien = dzien_powstania_kursu_vat(
             sprzedaz,
@@ -490,6 +578,9 @@ def zapisz_stan_recznie(
                 + ("DOSZŁA do KSeF" if stan == "doszla" else "NIE DOSZŁA do KSeF")
                 + ". Próba zamknięta."
             )
+            opis_ksiegi = opis_ksiegi_po_doszlej(wynik.kpir) if stan == "doszla" else ""
+            if opis_ksiegi:
+                zdanie += " " + opis_ksiegi
             ostrzezenia = list(wynik.rozstrzygniecie.ostrzezenia_bezpieczenstwa)
             if ostrzezenia:
                 zdanie += " OSTRZEŻENIE o sekretach: " + "; ".join(ostrzezenia)
@@ -1341,7 +1432,11 @@ def przypadek_offline(
             )
             return {"tekst": _opis_przypadku(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj)
+        # Odmowa przypadku (status, przypadek, data) wychodzi przed zapisem, więc zwalnia token: poprawione pola
+        # tym samym tokenem mają się wykonać.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 

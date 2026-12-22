@@ -153,7 +153,7 @@ def _zgoda_w_dialogu(monkeypatch, zgoda: bool) -> list[dict]:
     return pokazane
 
 
-@pytest.mark.parametrize(("tryb", "stawka_pozycji"), [("vat", "23"), ("zwolniony_113", "zw")])
+@pytest.mark.parametrize(("tryb", "stawka_pozycji"), [("vat", "23")])
 def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch, tryb, stawka_pozycji
 ):
@@ -161,8 +161,8 @@ def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
     ekran._tryb_vat.setCurrentText(tryb)
-    # Zwolnienie z art. 113 wymaga stawki „zw” we wszystkich pozycjach. Okno nie wpisuje stawki samo,
-    # więc test podaje ją jawnie; bez tego podgląd odmawia przed dialogiem i adapter nie dostaje wywołania.
+    # Zaliczka nie ma trybu zwolnienia (art. 113): podgląd odmawia takiej kombinacji przed dialogiem,
+    # więc przekazanie trybu sprawdza się tylko dla VAT.
     ekran._pozycja_stawka.setText(stawka_pozycji)
     _zgoda_w_dialogu(monkeypatch, zgoda=True)
 

@@ -1483,6 +1483,12 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona: termin zapisu w KPiR",
                 wynik.ostrzezenie_zapisu,
             )
+        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.wystawienie.ostrzezenie_pliku_upo:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona: plik UPO nie zapisany",
+                wynik.wystawienie.ostrzezenie_pliku_upo,
+            )
         self.faktura_wystawiona.emit()
         self.accept()
 

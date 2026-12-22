@@ -228,10 +228,16 @@ def test_podglad_upo_testowego_tylko_na_jawne_srodowisko(repo, capsys):
 
 
 def test_podglad_okresu_bez_wygenerowanego_pliku_odmawia(repo, capsys):
+    # Profil miesięczny rozstrzyga metodę, więc CLI dochodzi do odmowy o braku pliku, a nie do
+    # odmowy „z profilu nie da się ustalić metody” (ta przeszłaby ten test bez sprawdzenia pliku).
+    polaczenie = _polacz(repo)
+    oznacz_profil_vat(polaczenie)
+    polaczenie.close()
     kod = _uruchom(repo, "jpk", "podglad", "--okres", "2026-12")
     wyjscie = capsys.readouterr().out
     assert kod == 1
     assert "BŁĄD" in wyjscie
+    assert "nie ma wygenerowanego JPK_V7M" in wyjscie
     assert "2026-12" in wyjscie
 
 

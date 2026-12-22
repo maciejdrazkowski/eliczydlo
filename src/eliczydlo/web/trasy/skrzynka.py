@@ -57,6 +57,7 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 #: Pisemne potwierdzenia zapisu wpisu przekształcenia i usunięcia zawieszenia. Frazy podaje trasa.
 FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 FRAZA_USUNIECIA_ZAWIESZENIA = "USUŃ ZAWIESZENIE"
+FRAZA_LIKWIDACJI = "OTWORZ LIKWIDACJE"
 KOLUMNY_ZAWIESZEN = (
     Kolumna("nr", "Nr"),
     Kolumna("od", "Od"),
@@ -82,6 +83,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
+    "Księgi rachunkowe": "zamkniecia",
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",
@@ -93,9 +95,9 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Księgi": "ksiegi_obroty_salda",
     "Dziennik": "ksiegi_dziennik",
-    "Księgi rachunkowe": "ksiegi_plan_kont",
+    "Księgi": "ksiegi_obroty_salda",
+    "Podatek CIT": "cit",
     "Podatki lokalne": None,
 }
 
@@ -311,6 +313,11 @@ def skrzynka(request: Request) -> Response:
             "token_kalendarz": operacje.nowy_token(),
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
+            "token_wycofanie": operacje.nowy_token(),
+            "zdarzenia_do_wycofania": [
+                {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+                for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+            ],
             "token_likwidacja": operacje.nowy_token(),
             "token_zawieszenie": operacje.nowy_token(),
             "token_ogloszenie": operacje.nowy_token(),
@@ -534,22 +541,55 @@ def zdarzenie_dodaj(
     return _przekierowanie_albo_409(wynik)
 
 
+@router.post(f"{EKRAN.sciezka}/zdarzenie/wycofanie")
+def zdarzenie_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis: str = Form(""),
+) -> Response:
+    """Wycofuje zapisaną datę zdarzenia podmiotu: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.wycofaj_zdarzenie`). Numer, który nie jest liczbą, to 400; odmowa
+    (nie ma takiego zdarzenia, już wycofane) to 409 bez wpisu."""
+    operacje.sprawdz_token(token_operacji)
+    if not wpis.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Numer zdarzenia musi być liczbą.")
+    wpis_id = int(wpis)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.wycofaj_zdarzenie(
+                kon.cfg,
+                kon.conn,
+                wpis_id=wpis_id,
+                kontekst=kon.kontekst("strona: wycofanie zdarzenia podmiotu"),
+            )
+            return {"tekst": f"Zdarzenie nr {wpis_id} wycofane."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zdarzenie_wycofanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
 @router.post(f"{EKRAN.sciezka}/likwidacja")
 def likwidacja_otworz(
     request: Request,
     token_operacji: str = Form(""),
     data: str = Form(""),
     podstawa: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
     (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu i zwalnia
-    token, żeby poprawiony formularz mógł wykonać się ponownie."""
+    token, żeby poprawiony formularz mógł wykonać się ponownie. Otwarcie zamyka okres obrotowy
+    nieodwracalnie, więc wymaga pisemnego potwierdzenia z datą: brak albo zły napis to 400 bez zapisu."""
     operacje.sprawdz_token(token_operacji)
     try:
         date.fromisoformat(data)
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    sprawdz_potwierdzenie(potwierdzenie, f"{FRAZA_LIKWIDACJI} {data}")
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:

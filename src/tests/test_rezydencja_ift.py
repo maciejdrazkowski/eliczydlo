@@ -18,6 +18,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.klienci import polecenia
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.place import pit11 as place_pit11
@@ -370,6 +371,39 @@ def test_odsetki_zostaja_z_rezydencja_z_dnia_wyplaty(spolka):
     assert [(w.rodzaj, str(w.kwota), str(w.pit), w.rezydencja.kraj) for w in zestawienie.ift1r] == [
         ("odsetki", "1000", "190", "DE")
     ]
+
+
+def test_adapter_okna_i_strony_zdejmuje_powiazanie_przez_odlacz(spolka):
+    """Okno i strona wołają adapter, nie CLI. Bez `odlacz` w adapterze przypięta osoba z umowy zostaje na stałe
+    (kolejny zapis odmawia `ubezpieczony_inny`). Adapter przekazuje zdjęcie do usługi."""
+    cfg, conn = spolka
+    osoba = _osoba_umowy(conn, _umowa_dzielo(cfg, conn))
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+
+    zdjeta = polecenia.zapisz_rezydencje_odbiorcy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA),
+        odbiorca="Ludmila Testova",
+        osoba="fizyczna",
+        kraj="CZ",
+        odlacz=True,
+    )
+    assert zdjeta.ubezpieczony_id is None
+    assert uslugi_rezydencja.dla_ubezpieczonego(conn, osoba) is None
+
+
+def test_lista_rezydencji_w_adapterze_pokazuje_wiersz_z_certyfikatem(spolka):
+    """Lista dla okna i strony ma ten sam wiersz co CLI `place rezydencja lista`: osoba, kraj i certyfikat z datą."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Alfa", kraj="NL", cert_data=date(2026, 1, 10), cert_wazny_do=date(2027, 1, 9))
+
+    linie = polecenia.lista_rezydencji_odbiorcow(
+        cfg, conn, kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY_SPOLKA)
+    )
+    assert linie == (
+        "Alfa  osoba fizyczna  kraj NL  certyfikat od 2026-01-10 do 2027-01-09: stawkę z umowy ustala człowiek",
+    )
 
 
 def test_odsetki_bez_certyfikatu_nie_maja_notki(spolka):

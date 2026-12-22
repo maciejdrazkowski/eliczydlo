@@ -1375,6 +1375,13 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
         "exec",
         lambda self: QDialog.DialogCode.Rejected,
     )
+    # Odbiorcy są niepuste: wtedy jedyną bramką przed zleceniem jest odpowiedź dialogu (`exec`).
+    # Bez niej okno zleciłoby wysyłkę, a pusty adres go nie zatrzymuje.
+    monkeypatch.setattr(
+        ekran_modul.WyslijFaktureMailaDialog,
+        "odbiorcy",
+        lambda self: ("nabywca@example.test",),
+    )
     zlecenia: list[object] = []
     monkeypatch.setattr(
         polecenia,
@@ -1384,7 +1391,10 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
 
     ekran._przycisk_email.click()
 
+    # Zlecenie idzie do wątku roboczego, więc sprawdzamy to, co okno ustawia synchronicznie.
     assert zlecenia == []
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._zajety is False
 
 def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
