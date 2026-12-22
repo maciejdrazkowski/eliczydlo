@@ -111,6 +111,24 @@ def _cfg(tmp_path, **kwargs):
     return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path, **kwargs))
 
 
+def _wstaw_wiszaca_probe(watek, okres: str = "2026-10") -> None:
+    """Próba wysyłki, której nikt nie rozstrzygnął (jak po restarcie programu). Próba wisi za
+    deklaracją: `proba_wysylki_jpk.okres` odwołuje się do `jpk_v7m_deklaracja`, więc wiersz
+    deklaracji idzie pierwszy, tak jak po generacji w programie."""
+    watek.conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'JPK_V7M.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
+    watek.conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES (?, 'test', 'dane_autoryzujace', 'TimeoutError')",
+        (okres,),
+    )
+    watek.conn.commit()
+
+
 def _pokaz_okres(qtbot, ekran, okres: str) -> None:
     """Ustawia okres i naciska „Pokaż rejestry”, czyli jedyne miejsce, gdzie
     ekran pyta o metodę JPK (`_POL_METODA`). Do tego czasu generacja jest
@@ -282,11 +300,7 @@ def test_okres_pokazany_po_restarcie_pokazuje_wiszaca_probe_z_bazy(qtbot, watek_
     """Po restarcie programu nie ma pamięci o wysyłce: pokazanie okresu czyta nierozstrzygniętą próbę z bazy,
     więc zdanie, zamknięcie i zablokowana wysyłka wracają same."""
     cfg, watek = watek_z_profilem
-    watek.conn.execute(
-        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
-        "VALUES ('2026-10', 'test', 'dane_autoryzujace', 'TimeoutError')"
-    )
-    watek.conn.commit()
+    _wstaw_wiszaca_probe(watek)
     ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
@@ -306,11 +320,7 @@ def test_timeout_bramki_przy_wiszacej_probie_pokazuje_zdanie_bez_okna_bledu(qtbo
     cfg, watek = watek_z_profilem
     ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
-    watek.conn.execute(
-        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
-        "VALUES ('2026-10', 'test', 'dane_autoryzujace', 'TimeoutError')"
-    )
-    watek.conn.commit()
+    _wstaw_wiszaca_probe(watek)
     _pokaz_okres(qtbot, ekran, "2026-10")
     okna: list[tuple] = []
     monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
@@ -698,6 +708,7 @@ srodowisko_domyslne = "test"
 base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 
 [jpk]
+srodowisko_domyslne = "test"
 """,
         encoding="utf-8",
     )
