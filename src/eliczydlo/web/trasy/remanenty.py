@@ -433,7 +433,12 @@ def zapisz(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"remanent_{rodzaj}", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            f"remanent_{rodzaj}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Remanent {_RODZAJE[rodzaj]} {rok_i}")
         # Po odmowie formularz wraca z wpisanymi wierszami, tak jak w podglądzie, a nie pusty.
@@ -643,7 +648,12 @@ def przeksztalcenie_spis(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "spis_przeksztalcenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "spis_przeksztalcenia",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień przekształcenia")
         wpisany = {"przeksztalcenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
@@ -676,7 +686,12 @@ def zakonczenie_spis(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "spis_zakonczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "spis_zakonczenia",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień zakończenia")
         wpisany = {"zakonczenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
