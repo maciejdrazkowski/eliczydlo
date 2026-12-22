@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import ordynacja_terminy as reguly
 
 RODZAJE_PELNOMOCNICTWA: dict[str, str] = {
@@ -169,7 +170,29 @@ def lista_pelnomocnictw(conn: sqlite3.Connection) -> list[Pelnomocnictwo]:
     ]
 
 
-def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
+def koniec_roku_dla(conn: sqlite3.Connection, ksiegi_handlowe: bool, dzien: date) -> date | None:
+    """Koniec roku podatkowego, w którym wypada `dzien` (art. 14m § 2 pkt 1 Ordynacji). Osoba fizyczna prowadząca
+    KPiR ma rok kalendarzowy. Podatnik z księgami rachunkowymi ma rok podatkowy spółki, czyli okres obrotowy obejmujący
+    dzień (art. 8 ust. 1 CIT). `None`, gdy takiego okresu nie ma: program nie zgaduje końca roku."""
+    if not ksiegi_handlowe:
+        return date(dzien.year, 12, 31)
+    okres = ksiegi_model.okres_dla_daty(conn, dzien)
+    return None if okres is None else okres.data_do
+
+
+def ochrona_nieustalona(i: Interpretacja) -> bool:
+    """Zmiana jest wpisana, wpis ważny, a koniec ochrony nie da się policzyć (brak okresu obrotowego)."""
+    return i.data_zmiany is not None and i.uniewazniono is None and i.ochrona_do is None
+
+
+def opis_ochrony(i: Interpretacja) -> str:
+    """Kolumna „ochrona do”: data, „nie ustalono” gdy brak okresu obrotowego, inaczej „bez zmiany”."""
+    if i.ochrona_do is not None:
+        return i.ochrona_do.isoformat()
+    return "nie ustalono" if ochrona_nieustalona(i) else "bez zmiany"
+
+
+def lista_interpretacji(conn: sqlite3.Connection, ksiegi_handlowe: bool) -> list[Interpretacja]:
     wiersze = conn.execute(
         "SELECT id, znak, zakres, data_zlozenia, dni_wylaczone, data_wydania, data_doreczenia, data_zmiany, "
         "rozliczenie, zamkniecie, data_zamkniecia, uniewazniono, powod_uniewazniania "
@@ -183,6 +206,10 @@ def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
         zmiana = _d(w[7])
         # Wpis unieważniony nie wywołuje skutków: ani milczenia, ani ochrony po zmianie.
         unieważniony = w[11] is not None
+        ochrona = None
+        if not unieważniony and zmiana is not None:
+            koniec_roku = koniec_roku_dla(conn, ksiegi_handlowe, zmiana) if w[8] == "roczne" else None
+            ochrona = reguly.koniec_ochrony_interpretacji(zmiana, w[8], koniec_roku)
         wyniki.append(
             Interpretacja(
                 id=w[0], znak=w[1], zakres=w[2], data_zlozenia=zlozenie, dni_wylaczone=w[4],
@@ -192,9 +219,7 @@ def lista_interpretacji(conn: sqlite3.Connection) -> list[Interpretacja]:
                 stan_wydania=stan,
                 milczaca_od=None if unieważniony else reguly.interpretacja_milczaca_od(stan, termin, w[9]),
                 oplata_do=reguly.oplata_interpretacji_do(zlozenie),
-                ochrona_do=(
-                    None if unieważniony or zmiana is None else reguly.koniec_ochrony_interpretacji(zmiana, w[8])
-                ),
+                ochrona_do=ochrona,
                 uniewazniono=_d(w[11]),
                 powod_uniewazniania=w[12],
             )

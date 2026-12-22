@@ -362,3 +362,33 @@ def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch
     assert "FAKTURA ROZLICZENIOWA" in teksty
     assert "ODLICZONE ZALICZKI" in teksty
     assert any(t.startswith("ZAL/2026/1 z dnia") for t in teksty)
+
+
+def test_rozliczenie_podaje_numer_ksef_zaliczki_pod_jej_wierszem(tmp_path, monkeypatch):
+    """Art. 106f ust. 3: faktura ROZ wymienia numer KSeF zaliczki, gdy jest nadany. Numer stoi pod wierszem
+    tej zaliczki (ZAL/2026/1), a nie gdziekolwiek na stronie. Numer fikcyjny."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    nr_ksef = "0000000000-20260310-0A1B2C3D4E5F-6A7B8C9D0E1F-AA"
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+    dane = replace(
+        _dane(),
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("3000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        rozliczone_zaliczki=(ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=nr_ksef, zaliczka=zaliczka),),
+    )
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "roz.pdf")
+
+    wiersz_zaliczki = next(i for i, t in enumerate(teksty) if t.startswith("ZAL/2026/1 z dnia"))
+    assert teksty.index(f"Nr KSeF: {nr_ksef}") == wiersz_zaliczki + 2

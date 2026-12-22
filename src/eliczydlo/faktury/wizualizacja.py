@@ -571,6 +571,10 @@ class _Uklad:
             c.drawString(_LEWY, y, f"{rozliczana.numer} z dnia {_data(zaliczka.data_otrzymania)}")
             c.drawRightString(_PRAWY, y, f"{_kwota(zaliczka.kwota_zaplaty)} PLN")
             y -= 4.5 * mm
+            # Art. 106f ust. 3: faktura rozliczeniowa podaje numer KSeF każdej zaliczki, gdy jest nadany.
+            if rozliczana.nr_ksef is not None:
+                c.drawString(_LEWY, y, f"Nr KSeF: {rozliczana.nr_ksef}")
+                y -= 4.5 * mm
         return y
 
     def _wartosc_zamowienia(self, y: float) -> float:
