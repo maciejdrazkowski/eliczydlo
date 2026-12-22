@@ -621,6 +621,18 @@ def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None
             raise KsiegiError(
                 f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}.", kod="ksiegi.rozliczenie_nieznane"
             )
+        # Ulga z art. 18f liczy się od wpłat rozrachunku (także sprzed wpisu, bo granica jest po id), więc
+        # wpłatę takiego rozrachunku cofa się dopiero po usunięciu wpisów ulgi.
+        ulga = conn.execute(
+            "SELECT 1 FROM zly_dlug_cit WHERE rozrachunek_id = ? LIMIT 1",
+            (int(wiersz["rozrachunek_id"]),),
+        ).fetchone()
+        if ulga is not None:
+            raise KsiegiError(
+                f"Rozrachunek {int(wiersz['rozrachunek_id'])} ma wpis ulgi na złe długi (art. 18f CIT). "
+                "Najpierw usuń wpisy ewidencji różnic tej ulgi (`cit roznica usun`), a potem cofaj wpłatę.",
+                kod="ksiegi.rozliczenie_objete_ulga",
+            )
         conn.execute(
             "DELETE FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
         )
