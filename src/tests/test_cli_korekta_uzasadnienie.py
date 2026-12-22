@@ -191,7 +191,9 @@ def test_cli_jpk_v7m_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
     )
 
     assert kod == 0, capsys.readouterr().out
-    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").exists()
+    xml = (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").read_bytes()
+    # C031#1: uzasadnienie idzie do pliku (P_ORDZU), nie tylko do bazy.
+    assert "<P_ORDZU>Zawyżony podatek naliczony</P_ORDZU>".encode("utf-8") in xml
     wiersze = _uzasadnienia(cfg)
     assert [(rodzaj, okres, tekst) for rodzaj, okres, _nadplata, tekst in wiersze] == [
         ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
@@ -234,8 +236,31 @@ def test_cli_jpk_v7k_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
     )
 
     assert kod == 0, capsys.readouterr().out
-    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-09_korekta.xml").exists()
+    xml = (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-09_korekta.xml").read_bytes()
+    assert "<P_ORDZU>Zawyżony podatek naliczony</P_ORDZU>".encode("utf-8") in xml
     wiersze = _uzasadnienia(cfg)
     assert [(rodzaj, okres, tekst) for rodzaj, okres, _nadplata, tekst in wiersze] == [
         ("JPK_V7K", "2026-09", "Zawyżony podatek naliczony")
     ]
+
+
+def test_cli_jpk_v7k_uzasadnienie_w_miesiacu_bez_deklaracji_kod_1_bez_pliku(tmp_path, capsys):
+    """Miesiąc 2 kwartału nie ma deklaracji (P_ORDZU idzie do niej), więc korekta
+    z uzasadnieniem jest odmowiona: bez pliku i bez wiersza uzasadnienia."""
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _zloz(conn, "JPK_V7K", "2026-08")
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(plik), "jpk", "v7k", "--okres", "2026-08",
+            "--uzasadnienie", "Zawyżony podatek naliczony",
+        ]
+    )
+
+    assert kod == 1
+    assert "Uzasadnienie korekty idzie do deklaracji kwartalnej" in capsys.readouterr().out
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-08_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []

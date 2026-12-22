@@ -15,6 +15,7 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -25,10 +26,11 @@ import httpx
 
 from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
+from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import podglad as jpk_podglad
@@ -73,46 +75,105 @@ def ostrzezenie_zmiany_srodowiska_jpk(stare: str, nowe: str) -> str | None:
     return UWAGA_SRODOWISKO_TEST if nowe == "test" else UWAGA_SRODOWISKO_PROD
 
 
-def nazwa_xml_wysylki(okres: str, srodowisko: str) -> str:
+def nazwa_xml_wysylki(okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M") -> str:
     """Nazwa pliku XML podawana bramce w `FileName` i w metadanych. Testowa wysyłka niesie
     znacznik `-TEST-` tak jak jej UPO, więc plik z bramki testowej nie wygląda na złożenie.
-    Treść XML jest ta sama, zmienia się tylko nazwa."""
+    Treść XML jest ta sama, zmienia się tylko nazwa. `rodzaj` to `JPK_V7M` albo `JPK_V7K`."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
     znacznik = "" if srodowisko == "prod" else "-TEST"
-    return f"JPK_V7M_{okres}{znacznik}.xml"
+    return f"{rodzaj}_{okres}{znacznik}.xml"
 
 
-def nazwa_upo(okres: str, srodowisko: str) -> str:
+def nazwa_upo(
+    okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M", sufiks_korekty: str = "", numer: int = 1
+) -> str:
     """Nazwa pliku UPO wysyłki. Testowe UPO niesie znacznik `-TEST-`, więc nie da się
     go pomylić z potwierdzeniem złożenia, a nie nadpisze UPO produkcyjnego za ten
-    sam okres."""
+    sam okres. UPO korekty niesie sufiks jej pliku XML (`_korekta`, `_korekta2`, ...),
+    więc każda korekta tego okresu ma własne UPO i nie zajmuje miejsca UPO złożenia
+    pierwotnego ani UPO poprzedniej korekty."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
-    znacznik = "" if srodowisko == "prod" else "-TEST"
-    return f"JPK_V7M_{okres}{znacznik}-UPO.xml"
+    if numer > 1 and srodowisko == "prod":
+        raise ValueError("numer UPO większy niż 1 dotyczy tylko wysyłki testowej")
+    # Numer >1 to kolejna testowa wysyłka tego okresu. Nazwa nadal niesie `-TEST-`, więc
+    # `przenies_stare_upo_testowe` jej nie rusza.
+    if srodowisko == "prod":
+        znacznik = ""
+    else:
+        znacznik = "-TEST" if numer == 1 else f"-TEST-{numer}"
+    return f"{rodzaj}_{okres}{sufiks_korekty}{znacznik}-UPO.xml"
 
 
-def _straz_pliku_upo(conn: sqlite3.Connection, okres: str, srodowisko: str) -> None:
-    """Odmowa wysyłki, gdy plik UPO tego środowiska jest już wskazany przez wiersz
-    `jpk_v7m_wysylka` z INNEGO środowiska. Zapis UPO nadpisałby wtedy plik, na który
-    patrzy tamten wiersz: UPO testowe podpisane jako produkcyjne albo odwrotnie.
-    Sprawdzane przed wysyłką, zanim cokolwiek wyjdzie, więc odmowa nie zostawia śladu."""
-    nazwa = nazwa_upo(okres, srodowisko)
-    # `sciezka_upo` zapisana jest bezwzględnie; dopasowanie po nazwie pliku nie zależy od
-    # tego, jaką postać napisu ta ścieżka miała w chwili zapisu.
-    cudzy = conn.execute(
-        "SELECT srodowisko FROM jpk_v7m_wysylka "
-        "WHERE okres = ? AND srodowisko <> ? AND sciezka_upo IS NOT NULL "
-        "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
-        (okres, srodowisko, nazwa, nazwa),
-    ).fetchone()
-    if cudzy is not None:
-        raise VatJpkError(
-            f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
-            f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
-            "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
-            "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
-            kod="jpk.upo_kolizja_srodowisk",
-        )
+#: Tabela rejestru złożeń dla każdego rodzaju deklaracji. Nazwy są stałymi modułu,
+#: więc trafiają do SQL bez ryzyka.
+_TABELA_WYSYLKI_PO_RODZAJU: dict[str, str] = {
+    "JPK_V7M": "jpk_v7m_wysylka",
+    "JPK_V7K": "jpk_v7k_wysylka",
+}
+
+
+def _sufiks_korekty(sciezka_xml: Path) -> str:
+    """Sufiks `_korekta`, `_korekta2`, ... z nazwy pliku XML korekty (generatory V7M i V7K),
+    pusty dla złożenia pierwotnego. Plik korekty niesie numer, więc jej UPO dostaje własną
+    nazwę także przy kolejnej korekcie tego samego okresu."""
+    dopasowanie = re.search(r"_korekta\d*$", sciezka_xml.stem)
+    return dopasowanie.group(0) if dopasowanie else ""
+
+
+def _straz_pliku_upo(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    okres: str,
+    srodowisko: str,
+    sciezka_xml: Path,
+    *,
+    rodzaj: str,
+) -> str:
+    """Odmowa wysyłki, zanim cokolwiek wyjdzie, gdy zapis UPO trafiłby w plik, który już
+    istnieje, albo w plik wskazany przez wiersz tego samego okresu z INNEGO środowiska.
+    UPO istniejącego pliku nie nadpisuje się nigdy: to dowód tego, co wróciło z bramki,
+    a wysyłki nie da się cofnąć. Odmowa nie zostawia śladu w tabeli prób.
+
+    Zwraca nazwę pliku UPO, na który zapisze się wysyłka. Testowa wysyłka tego samego okresu,
+    która już zapisała UPO (wiersz wskazuje plik), dostaje kolejny numer, a poprzednie UPO zostaje
+    bajt w bajt. Plik bez wiersza jest osierocony: nie wiadomo, czy wysyłka doszła, więc odmowa."""
+    katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
+    tabela = _TABELA_WYSYLKI_PO_RODZAJU[rodzaj]
+    sufiks = _sufiks_korekty(sciezka_xml)
+    numer = 1
+    while True:
+        nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, sufiks_korekty=sufiks, numer=numer)
+        # `sciezka_upo` zapisana jest bezwzględnie; dopasowanie po nazwie pliku nie zależy od
+        # tego, jaką postać napisu ta ścieżka miała w chwili zapisu.
+        cudzy = conn.execute(
+            f"SELECT srodowisko FROM {tabela} "
+            "WHERE okres = ? AND srodowisko <> ? AND sciezka_upo IS NOT NULL "
+            "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+            (okres, srodowisko, nazwa, nazwa),
+        ).fetchone()
+        if cudzy is not None:
+            raise VatJpkError(
+                f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
+                f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
+                "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
+                "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
+                kod="jpk.upo_kolizja_srodowisk",
+            )
+        zapisany = conn.execute(
+            f"SELECT 1 FROM {tabela} WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
+            "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+            (okres, srodowisko, nazwa, nazwa),
+        ).fetchone() is not None
+        if not zapisany and not (katalog / nazwa).exists():
+            return nazwa
+        if srodowisko == "prod" or not zapisany:
+            raise VatJpkError(
+                f"Plik UPO {nazwa} już istnieje w {katalog}. Wysyłka nie poszła i żaden plik "
+                "nie zostanie nadpisany. To UPO poprzedniej wysyłki tego okresu albo plik, którego "
+                "rejestr wysyłek nie zna: sprawdź, czy tamta wysyłka doszła, zanim cokolwiek zrobisz.",
+                kod="jpk.upo_istnieje",
+            )
+        numer += 1
 
 
 @dataclass(frozen=True)
@@ -385,6 +446,7 @@ class WynikWysylkiIZapisu:
     sciezka_upo: Path | None
 
 
+<<<<<<< HEAD
 #: Odmowa, gdy plik JPK na dysku nie zgadza się z obecnym stanem rejestrów. Tekst stoi w usłudze,
 #: więc okno, strona i CLI pokazują to samo.
 _PLIK_NIEAKTUALNY = (
@@ -457,6 +519,62 @@ def _wymagaj_zgodnosci_pliku_v7k(
         raise VatJpkError(
             _PLIK_NIEAKTUALNY.format(rodzaj="JPK_V7K", okres=okres), kod="jpk.plik_nieaktualny"
         )
+=======
+@dataclass(frozen=True)
+class _TabeleWysylki:
+    """Tabele jednej drogi wysyłki: próba, rejestr złożeń i nazwa operacji w dzienniku."""
+
+    proba: str
+    wysylka: str
+    operacja: str
+
+
+_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jpk_v7m")
+_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k")
+
+
+def _zamknij_probe_po_bledzie(
+    conn: sqlite3.Connection,
+    blad: Exception,
+    *,
+    proba_id: int,
+    okres: str,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji,
+    tabele: _TabeleWysylki,
+) -> None:
+    """Zapisuje skutek nieudanego żądania do bramki. Ten sam podział kodów dla V7M i V7K:
+    - odmowa proxy przed FinishUpload (`KOD_PROXY_ODMOWA`) i jawne odrzucenie przez bramkę
+      (`KOD_ODRZUCENIE`) zamykają próbę jako odrzuconą;
+    - tylko jawne odrzucenie dostaje wiersz rejestru złożeń i wpis w dzienniku, bo
+      bramka odpowiedziała decyzją;
+    - każdy inny błąd (`KOD_BRAMKA`, transport) zostawia próbę OTWARTĄ: deklaracja
+      mogła dojść, więc nie wolno jej wysyłać na ślepo."""
+    kod = blad.kod if isinstance(blad, VatJpkError) else None
+    with transakcja(conn):
+        conn.execute(
+            f"UPDATE {tabele.proba} SET szczegoly = ? WHERE id = ?",
+            (f"{nazwa_bledu(blad)}: {blad}", proba_id),
+        )
+        if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE):
+            conn.execute(
+                f"UPDATE {tabele.proba} SET zakonczono_ts = "
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
+                (proba_id,),
+            )
+        if kod == jpk_bramka.KOD_ODRZUCENIE:
+            conn.execute(
+                f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
+                "VALUES (?, ?, ?, 'odrzucone', ?)",
+                (okres, tryb_autoryzacji, srodowisko, str(blad)),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja=f"{tabele.operacja}.odrzucona",
+                encja=tabele.wysylka,
+                dane_po={"okres": okres, "srodowisko": srodowisko, "blad": str(blad)},
+            )
+>>>>>>> 6f540c28
 
 
 def wyslij_v7m_i_zapisz(
@@ -526,7 +644,7 @@ def wyslij_v7m_i_zapisz(
             # jej warunkiem).
             base_url = cfg.jpk_bramka_base_url(srodowisko)
             jpk_bramka.sprawdz_srodowisko(srodowisko)
-            _straz_pliku_upo(conn, okres, srodowisko)
+            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7M")
 
             # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
             # — w tym samym miejscu i z tego samego powodu, co
@@ -599,7 +717,7 @@ def wyslij_v7m_i_zapisz(
                 "VALUES (?, ?, ?)",
                 (okres, srodowisko, tryb_autoryzacji),
             )
-            proba_id = kursor_proby.lastrowid
+            proba_id = wymagany_lastrowid(kursor_proby)
 
 
         try:
@@ -628,52 +746,22 @@ def wyslij_v7m_i_zapisz(
             # kodu, Put Blob, Status bez decyzji) zostaje otwarty: deklaracja
             # mogła dojść. Odmowy PRZED sesją (`jpk.szyfrowanie.*`,
             # `jpk.metadane.*`) nie dostają wiersza 'odrzucone'.
-            with transakcja(conn):
-                conn.execute(
-                    "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",
-                    (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
-                )
-                if (
-                    isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE)
-                ):
-                    # Odmowa proxy przed FinishUpload i jawne odrzucenie przez bramkę
-                    # zamykają próbę jako odrzuconą: sesja nie dała ważnego wyniku, a
-                    # ślad zostaje w `proba_wysylki_jpk` z treścią błędu.
-                    conn.execute(
-                        "UPDATE proba_wysylki_jpk SET zakonczono_ts = "
-                        "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' "
-                        "WHERE id = ?",
-                        (proba_id,),
-                    )
-                if (
-                    isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod == jpk_bramka.KOD_ODRZUCENIE
-                ):
-                    # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
-                    # odpowiedziała, więc jest co pokazać w historii okresu.
-                    conn.execute(
-                        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
-                        "VALUES (?, ?, ?, 'odrzucone', ?)",
-                        (okres, tryb_autoryzacji, srodowisko, str(blad_wysylki)),
-                    )
-                    dziennik.zapisz(
-                        conn,
-                        operacja="wysylka_jpk_v7m.odrzucona",
-                        encja="jpk_v7m_wysylka",
-                        dane_po={
-                            "okres": okres,
-                            "srodowisko": srodowisko,
-                            "blad": str(blad_wysylki),
-                        },
-                    )
+            _zamknij_probe_po_bledzie(
+                conn,
+                blad_wysylki,
+                proba_id=proba_id,
+                okres=okres,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                tabele=_TABELE_V7M,
+            )
             raise
 
         sciezka_upo: Path | None = None
         upo_xml = wynik.upo_xml
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-            sciezka_upo = katalog / nazwa_upo(okres, srodowisko)
+            sciezka_upo = katalog / nazwa_upo_wysylki
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
@@ -780,6 +868,8 @@ def wyslij_v7k_i_zapisz(
             jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
             jpk_szyfrowanie.certyfikat_mf(srodowisko)
 
+            nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj="JPK_V7K")
+
             wiszaca = nierozstrzygnieta_proba(
                 conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k"
             )
@@ -824,7 +914,7 @@ def wyslij_v7k_i_zapisz(
                 "VALUES (?, ?, ?)",
                 (okres, srodowisko, tryb_autoryzacji),
             )
-            proba_id = kursor_proby.lastrowid
+            proba_id = wymagany_lastrowid(kursor_proby)
 
         try:
             wynik = jpk_bramka.wyslij(
@@ -834,57 +924,31 @@ def wyslij_v7k_i_zapisz(
                 srodowisko=srodowisko,
                 tryb_autoryzacji=tryb_autoryzacji,
                 client=client,
-                sciezka_xml=sciezka_xml,
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
-            # urzędu (patrz uzasadnienie w `wyslij_v7m_i_zapisz`): próba zostaje
-            # OTWARTA, zapisujemy wyłącznie treść błędu.
-            with transakcja(conn):
-                conn.execute(
-                    "UPDATE proba_wysylki_jpk_v7k SET szczegoly = ? WHERE id = ?",
-                    (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
-                )
-                if (
-                    isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod == "jpk.bramka"
-                ):
-                    # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
-                    # odpowiedziała, więc jest co pokazać w historii okresu.
-                    conn.execute(
-                        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
-                        "VALUES (?, ?, ?, 'odrzucone', ?)",
-                        (okres, tryb_autoryzacji, srodowisko, str(blad_wysylki)),
-                    )
-                    dziennik.zapisz(
-                        conn,
-                        operacja="wysylka_jpk_v7k.odrzucona",
-                        encja="jpk_v7k_wysylka",
-                        dane_po={
-                            "okres": okres,
-                            "srodowisko": srodowisko,
-                            "blad": str(blad_wysylki),
-                        },
-                    )
+            # urzędu: próba zostaje OTWARTA, chyba że bramka odpowiedziała jawnie.
+            # Podział kodów jak w V7M, w jednym miejscu (`_zamknij_probe_po_bledzie`).
+            _zamknij_probe_po_bledzie(
+                conn,
+                blad_wysylki,
+                proba_id=proba_id,
+                okres=okres,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                tabele=_TABELE_V7K,
+            )
             raise
 
         sciezka_upo: Path | None = None
         upo_xml = wynik.upo_xml
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-            sciezka_upo = katalog / f"JPK_V7K_{okres}-UPO.xml"
+            sciezka_upo = katalog / nazwa_upo_wysylki
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
-            if upo_xml is not None and sciezka_upo is not None:
-                docelowa_upo = sciezka_upo
-
-                def zapisz_upo() -> None:
-                    docelowa_upo.parent.mkdir(parents=True, exist_ok=True)
-                    docelowa_upo.write_bytes(upo_xml)
-
-                po_zatwierdzeniu(conn, zapisz_upo)
-
             conn.execute(
                 "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, sciezka_upo) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -907,16 +971,28 @@ def wyslij_v7k_i_zapisz(
                 """,
                 (status, wynik.numer_referencyjny, proba_id),
             )
-            dziennik.zapisz(
-                conn,
-                operacja="wysylka_jpk_v7k",
-                encja="jpk_v7k_wysylka",
-                dane_po={
-                    "okres": okres,
-                    "status": status,
-                    "numer_referencyjny": wynik.numer_referencyjny,
-                },
-            )
+            dane_po = {
+                "okres": okres,
+                "status": status,
+                "numer_referencyjny": wynik.numer_referencyjny,
+            }
+            if upo_xml is not None and sciezka_upo is not None:
+                # Ten sam zapis co w V7M: wpis i UPO w jednej transakcji, plik po commicie.
+                zapisz_wpis_z_plikiem(
+                    conn,
+                    operacja="wysylka_jpk_v7k",
+                    encja="jpk_v7k_wysylka",
+                    sciezka=sciezka_upo,
+                    bajty=upo_xml,
+                    dane_po=dane_po,
+                )
+            else:
+                dziennik.zapisz(
+                    conn,
+                    operacja="wysylka_jpk_v7k",
+                    encja="jpk_v7k_wysylka",
+                    dane_po=dane_po,
+                )
 
         return WynikWysylkiIZapisu(
             okres=okres,

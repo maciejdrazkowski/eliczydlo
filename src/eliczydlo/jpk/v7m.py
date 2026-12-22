@@ -34,6 +34,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
@@ -186,7 +187,9 @@ def podmiot1_osoba_niefizyczna(
     element(osoba, "Email", email)
 
 
-def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
+def _deklaracja(
+    root: etree._Element, dane: DaneOkresuJPK, uzasadnienie: str | None = None
+) -> None:
     deklaracja = etree.SubElement(root, "Deklaracja")
     naglowek = etree.SubElement(deklaracja, "Naglowek")
     kod = etree.SubElement(naglowek, "KodFormularzaDekl")
@@ -197,11 +200,13 @@ def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     kod.set("wersjaSchemy", "1-0E")
     element(naglowek, "WariantFormularzaDekl", "23")
 
-    pozycje_szczegolowe(deklaracja, dane)
+    pozycje_szczegolowe(deklaracja, dane, uzasadnienie=uzasadnienie)
     pouczenia(deklaracja)
 
 
-def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> None:
+def pozycje_szczegolowe(
+    deklaracja: etree._Element, kwoty: DaneOkresuJPK, *, uzasadnienie: str | None = None
+) -> None:
     """PozycjeSzczegolowe P_10..P_62 z kwot `DaneOkresuJPK` — dopisuje element
     do DOPISANEJ deklaracji. Tabela pozycji i kolejność pól są WSPÓLNE dla
     V7M i V7K (schemy różnią się tylko nagłówkiem deklaracji: VAT-7 (23) wobec
@@ -285,6 +290,10 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
         element(pozycje, ZWROTY_NADWYZKI[kwoty.zwrot_termin], "1")
     if kwoty.p_62_do_przeniesienia:
         element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
+    # P_ORDZU to ostatni element sekwencji PozycjeSzczegolowe w schemie (po P_68 i P_69).
+    # Uzasadnienie korekty idzie tu, a nie tylko do bazy: urząd ma je dostać w pliku.
+    if uzasadnienie is not None:
+        element(pozycje, "P_ORDZU", uzasadnienie)
 
 
 def pouczenia(deklaracja: etree._Element) -> None:
@@ -294,6 +303,18 @@ def pouczenia(deklaracja: etree._Element) -> None:
     weryfikacji. Sekwencja schemy każe mu iść po `PozycjeSzczegolowe`, więc
     wołający dopisuje pozycje przed nim."""
     element(deklaracja, "Pouczenia", "1")
+
+
+def _znacznik_bez_ksef(znacznik: str | None, dowod: str) -> str:
+    """Element wyboru `OFF|BFK|DI` dla dowodu bez numeru KSeF. Brak znacznika to brak danych:
+    program nie zgaduje, czy dowód jest fakturą spoza KSeF, więc JPK nie powstaje."""
+    if znacznik is None:
+        raise NieprawidloweDaneError(
+            f"Dowód {dowod} nie ma numeru KSeF ani oznaczenia spoza KSeF (BFK, OFF albo DI), "
+            "więc JPK nie powstaje. Uzupełnij numer KSeF albo tryb dokumentu.",
+            kod="jpk.brak_znacznika_dowodu",
+        )
+    return znacznik
 
 
 def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
@@ -309,10 +330,8 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
         element(w, "DataSprzedazy", wiersz.data_sprzedazy)
     if wiersz.nr_ksef:
         element(w, "NrKSeF", wiersz.nr_ksef)
-    elif wiersz.bfk:
-        element(w, "BFK", "1")
     else:
-        element(w, "OFF", "1")
+        element(w, _znacznik_bez_ksef(wiersz.znacznik, wiersz.dowod_sprzedazy), "1")
     if wiersz.typ_dokumentu:
         element(w, "TypDokumentu", wiersz.typ_dokumentu)
     for kod in wiersz.gtu:
@@ -325,12 +344,21 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
 
 
 def wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
+    # NrDostawcy jest wymagany w XSD (ZakupWiersz, bez minOccurs). Brak numeru to brak danych:
+    # program nie wpisuje wypełniacza w polu, które trafia do urzędu.
+    nr_dostawcy = (wiersz.nr_dostawcy or "").strip()
+    if not nr_dostawcy:
+        raise NieprawidloweDaneError(
+            f"Zakup {wiersz.dowod_zakupu} od {wiersz.nazwa_dostawcy} nie ma numeru dostawcy, "
+            "a schema JPK go wymaga (NrDostawcy). JPK nie powstaje: uzupełnij numer dostawcy "
+            "w danych tego dowodu zakupu.",
+            kod="jpk.brak_nr_dostawcy",
+        )
     w = etree.SubElement(parent, "ZakupWiersz")
     element(w, "LpZakupu", str(wiersz.lp))
     if wiersz.kod_kraju_tin:
         element(w, "KodKrajuNadaniaTIN", wiersz.kod_kraju_tin)
-    if wiersz.nr_dostawcy:
-        element(w, "NrDostawcy", wiersz.nr_dostawcy)
+    element(w, "NrDostawcy", nr_dostawcy)
     element(w, "NazwaDostawcy", wiersz.nazwa_dostawcy)
     element(w, "DowodZakupu", wiersz.dowod_zakupu)
     element(w, "DataZakupu", wiersz.data_zakupu)
@@ -338,10 +366,8 @@ def wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
         element(w, "DataWplywu", wiersz.data_wplywu)
     if wiersz.nr_ksef:
         element(w, "NrKSeF", wiersz.nr_ksef)
-    elif wiersz.bfk:
-        element(w, "BFK", "1")
     else:
-        element(w, "OFF", "1")
+        element(w, _znacznik_bez_ksef(wiersz.znacznik, wiersz.dowod_zakupu), "1")
     if wiersz.dokument_zakupu:
         element(w, "DokumentZakupu", wiersz.dokument_zakupu)
     if wiersz.imp:
@@ -381,6 +407,7 @@ def _zbuduj_dokument(
     kod_urzedu: str,
     wytworzenie: datetime,
     wpisz_podmiot1: Callable[[etree._Element], None],
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """Wszystko poza `Podmiot1` — czyli wszystko, co obu formom prawnym
     wychodzi identycznie.
@@ -399,7 +426,7 @@ def _zbuduj_dokument(
 
     naglowek_jpk(root, dane, kod_urzedu, wytworzenie)
     wpisz_podmiot1(root)
-    _deklaracja(root, dane)
+    _deklaracja(root, dane, uzasadnienie)
     ewidencja(root, dane)
 
     return do_bajtow(root)
@@ -415,6 +442,7 @@ def buduj_xml(
     email: str,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją)
     dla podatnika będącego OSOBĄ FIZYCZNĄ (`Podmiot1/OsobaFizyczna`).
@@ -436,6 +464,7 @@ def buduj_xml(
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
         lambda root: podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -447,6 +476,7 @@ def buduj_xml_osoba_niefizyczna(
     email: str,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """To samo co `buduj_xml`, ale dla podatnika niebędącego osobą
     fizyczną (spółka) — `Podmiot1/OsobaNiefizyczna`.
@@ -460,6 +490,7 @@ def buduj_xml_osoba_niefizyczna(
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
         lambda root: podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -515,6 +546,13 @@ def czas_wytworzenia_z_pliku(xml_bytes: bytes) -> datetime:
     return datetime.strptime(tekst, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).astimezone()
 
 
+def uzasadnienie_z_pliku(xml_bytes: bytes) -> str | None:
+    """Uzasadnienie korekty (P_ORDZU) z pliku albo None. To tekst użytkownika, a nie dana z rejestrów, więc
+    kontrola zgodności bierze go z pliku; inaczej każda korekta z uzasadnieniem byłaby „nieaktualna”."""
+    pole = etree.fromstring(xml_bytes).find(".//{*}P_ORDZU")
+    return None if pole is None else pole.text
+
+
 def xml_okresu(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -523,6 +561,7 @@ def xml_okresu(
     korekty: jpk_dane.KorektyZakupu,
     data_wytworzenia: datetime,
     zwrot_termin: str | None,
+    uzasadnienie: str | None,
 ) -> bytes:
     """Bajty JPK_V7M, jakie `generuj` zapisałby z obecnych danych, bez zapisu pliku i wiersza.
     Wysyłka porównuje nimi plik na dysku, żeby nie wysłać deklaracji sprzed zmiany ewidencji (C119#1)."""
@@ -531,7 +570,23 @@ def xml_okresu(
         dane,
         kod_urzedu=kod_urzedu_okresu(cfg, conn, okres, data_wytworzenia.date()),
         data_wytworzenia=data_wytworzenia,
+        uzasadnienie=uzasadnienie,
     )
+
+
+def sciezka_korekty(katalog: Path, rodzaj: str, okres: str) -> Path:
+    """Plik korekty okresu: pierwszy wolny z nazw `_korekta`, `_korekta2`, `_korekta3`, ...
+
+    Każda korekta to osobna wysyłka z własnym UPO, a plik już zapisanej korekty jest dowodem
+    tego, co poszło do urzędu. Dlatego nazwa wybierana jest tak, żeby nie nadpisać żadnego
+    istniejącego pliku. Sufiks niesie też UPO tej korekty (`uslugi.jpk.nazwa_upo`)."""
+    numer = 1
+    while True:
+        sufiks = "_korekta" if numer == 1 else f"_korekta{numer}"
+        sciezka = katalog / f"{rodzaj}_{okres}{sufiks}.xml"
+        if not sciezka.exists():
+            return sciezka
+        numer += 1
 
 
 def generuj(
@@ -612,7 +667,9 @@ def generuj(
         zbuduj = budowniczy_xml(cfg)
         kod_urzedu = kod_urzedu_okresu(cfg, conn, okres, wytworzenie.date())
 
-        xml_bytes = zbuduj(dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie)
+        xml_bytes = zbuduj(
+            dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie, uzasadnienie=tekst_uzasadnienia
+        )
 
         xsd_sciezka = cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
         WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
@@ -620,9 +677,13 @@ def generuj(
         rok = int(okres[:4])
         katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
         # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
-        # tego, co poszło do urzędu, i nie wolno go nadpisać.
-        sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
-        sciezka_xml = katalog / f"JPK_V7M_{okres}{sufiks}.xml"
+        # tego, co poszło do urzędu, i nie wolno go nadpisać. Kolejna korekta tego samego
+        # okresu dostaje następny wolny numer, bo poprzednia korekta też jest już dowodem.
+        sciezka_xml = (
+            sciezka_korekty(katalog, "JPK_V7M", okres)
+            if dane.cel_zlozenia == 2
+            else katalog / f"JPK_V7M_{okres}.xml"
+        )
 
         if tekst_uzasadnienia is not None:
             podatki_korekta.zapisz(

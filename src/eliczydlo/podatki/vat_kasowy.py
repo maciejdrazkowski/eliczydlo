@@ -183,7 +183,8 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
     Dane wiersza są te same co w `jpk.dane.zbierz`, więc wiersz części wygląda jak wiersz rejestru."""
     conn.row_factory = sqlite3.Row
     faktury = conn.execute(
-        "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+        "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
+        "f.offline_przypadek "
         "FROM rejestr_vat_sprzedaz w LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
         "WHERE w.kasowa = 1 ORDER BY w.faktura_sprzedazy_id"
     ).fetchall()

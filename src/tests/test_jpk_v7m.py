@@ -442,7 +442,7 @@ def test_golden_jpk_2026_11_p51_to_roznica_pol_p38_i_p48(conn, cfg, walidator):
             jpk_dane.WierszSprzedazy(
                 lp=i, nr_kontrahenta="x", nazwa_kontrahenta="x", dowod_sprzedazy=f"S{i}",
                 data_wystawienia="2026-11-05", data_sprzedazy=None, nr_ksef=None,
-                typ_dokumentu=None, gtu=(), tp=False, kwoty=kwoty,
+                typ_dokumentu=None, gtu=(), tp=False, kwoty=kwoty, znacznik="BFK",
             )
             for i, kwoty in enumerate(
                 [{"k_19": Decimal(n), "k_20": Decimal(v)} for _, n, v in sprzedaz]
@@ -455,6 +455,7 @@ def test_golden_jpk_2026_11_p51_to_roznica_pol_p38_i_p48(conn, cfg, walidator):
                 lp=i, nr_dostawcy=None, nazwa_dostawcy="x", dowod_zakupu=f"Z{i}",
                 data_zakupu="2026-11-04", data_wplywu=None, nr_ksef=None, dokument_zakupu=None,
                 imp=False, srodek_trwaly=False, kwoty={"k_42": Decimal(n), "k_43": Decimal(v)},
+                znacznik="BFK",
             )
             for i, (n, v) in enumerate(zakup, start=1)
         ),

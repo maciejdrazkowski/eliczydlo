@@ -31,6 +31,7 @@ def _wiersz(kwoty: dict[str, Decimal]) -> jpk_dane.WierszSprzedazy:
         gtu=(),
         tp=False,
         kwoty=kwoty,
+        znacznik="BFK",
     )
 
 

@@ -85,24 +85,34 @@ def _faktura(
     nabywca_nip: str = "123456789",
     kod: str = "DE",
     pozycje: tuple[tuple[str, str], ...] = (("0 WDT", "1000.00"),),
+    offline_przypadek: str | None = None,
+    offline: bool = False,
 ) -> int:
     """Faktura sprzedaży z pozycjami zasilona rejestrem tak jak w produkcji.
 
     Numer KSeF ma postać ze schemy JPK (NIP-RRRRMMDD-HEX-HEX-HEX), bo JPK
-    przechodzi walidację XSD; zmyślony NIP sprzedawcy, bez sumy kontrolnej."""
+    przechodzi walidację XSD; zmyślony NIP sprzedawcy, bez sumy kontrolnej.
+    `offline_przypadek` daje fakturę offline bez numeru KSeF (status `offline`), jak po
+    wystawieniu w trybie awaryjnym."""
     numer = f"FV/2026/{nr}"
-    nr_ksef = f"1122003017-{data.replace('-', '')}-ABCDEF-123456-{nr:02X}"
+    # Offline bez przypadku (offline24) to faktura bez numeru KSeF, tak jak awaria i komunikat.
+    czy_offline = offline or offline_przypadek is not None
+    nr_ksef = None if czy_offline else f"1122003017-{data.replace('-', '')}-ABCDEF-123456-{nr:02X}"
+    status = "offline" if czy_offline else "przyjeta"
     cur = conn.execute(
         """
         INSERT INTO faktura_sprzedazy (
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-            tryb_vat, netto, vat, brutto, status, nr_ksef,
-            nabywca_kod_kraju, nabywca_rodzaj_id, vat_ue_posrednik
+            tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef,
+            nabywca_kod_kraju, nabywca_rodzaj_id, vat_ue_posrednik, offline_przypadek
         ) VALUES (?, 2026, ?, ?, ?, '1122003017', ?, 'Kontrahent', 'ul. Testowa 1',
-                  'vat', '0', '0', '0', 'przyjeta', ?, ?, 'vat_ue', 0)
+                  'vat', '0', '0', '0', ?, ?, ?, ?, 'vat_ue', 0, ?)
         """,
-        (numer, nr, data, data, nabywca_nip, nr_ksef, kod),
+        (
+            numer, nr, data, data, nabywca_nip, status,
+            "offline" if czy_offline else "online", nr_ksef, kod, offline_przypadek,
+        ),
     )
     faktura_id = cur.lastrowid
     for lp, (stawka, netto) in enumerate(pozycje, start=1):
@@ -148,7 +158,7 @@ def test_wnt_1000_eur_po_430_daje_k23_k24_i_naliczony(cfg_i_baza):
     # Należny z WNT równa się naliczonemu: saldo zero, bo towar idzie do działalności opodatkowanej.
     assert dane.podatek_nalezny == dane.podatek_naliczony == Decimal("989.00")
     wiersz = dane.sprzedaz[0]
-    assert (wiersz.kod_kraju_tin, wiersz.nr_kontrahenta, wiersz.bfk) == ("DE", "123456789", True)
+    assert (wiersz.kod_kraju_tin, wiersz.nr_kontrahenta, wiersz.znacznik) == ("DE", "123456789", "BFK")
     assert dane.zakup[0].nr_dostawcy == "123456789"
     assert dane.zakup[0].imp is False
 

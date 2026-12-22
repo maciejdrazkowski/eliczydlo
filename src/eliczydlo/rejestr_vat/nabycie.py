@@ -548,8 +548,14 @@ _KOLUMNY_KRAJOWE: dict[str, tuple[str, str]] = {
 #: Wiersze rejestru z dostaw WDT albo eksportu (k_21 albo k_22), z dowodem wywozu. Stawki krajowe są na
 #: pozycjach faktury (`_pozycje_wywozu`), nie na wierszu.
 _SQL_WYWOZY = """
+<<<<<<< HEAD
 SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.kurs_nbp AS kurs_faktury,
        d.rodzaj AS rodzaj_dowodu, d.data_otrzymania
+=======
+SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id,
+       f.nr_ksef AS nr_ksef_faktury, f.offline_przypadek,
+       d.rodzaj AS rodzaj_dowodu, d.data_otrzymania, s.stawka_vat AS stawka_krajowa
+>>>>>>> 6f540c28
 FROM rejestr_vat_sprzedaz w
 LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
 LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id

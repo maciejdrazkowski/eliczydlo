@@ -139,7 +139,9 @@ def ostrzezenie_kwartalne(
     )
 
 
-def _deklaracja(root: etree._Element, dane: DaneKwartaluV7K) -> None:
+def _deklaracja(
+    root: etree._Element, dane: DaneKwartaluV7K, uzasadnienie: str | None = None
+) -> None:
     """Deklaracja kwartalna — TYLKO w pliku za ostatni miesiąc kwartału
     (`dane.z_deklaracja`); pliki za miesiące 1 i 2 kwartału elementu nie
     dostają (`Deklaracja` ma w schemie `minOccurs="0"`) i od tego zależy
@@ -161,7 +163,7 @@ def _deklaracja(root: etree._Element, dane: DaneKwartaluV7K) -> None:
     v7m.element(naglowek, "WariantFormularzaDekl", "17")
     v7m.element(naglowek, "Kwartal", str(dane.kwartal))
 
-    v7m.pozycje_szczegolowe(deklaracja, dane.kwartal_dane)
+    v7m.pozycje_szczegolowe(deklaracja, dane.kwartal_dane, uzasadnienie=uzasadnienie)
     v7m.pouczenia(deklaracja)
 
 
@@ -170,6 +172,7 @@ def _zbuduj_dokument(
     kod_urzedu: str,
     wytworzenie: datetime,
     wpisz_podmiot1: Callable[[etree._Element], None],
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """Skład dokumentu JPK_V7K: nagłówek JPK, `Podmiot1`, DEKLARACJA tylko
     za ostatni miesiąc kwartału, `Ewidencja` zawsze (za miesiąc pliku).
@@ -181,7 +184,7 @@ def _zbuduj_dokument(
 
     v7m.naglowek_jpk(root, dane, kod_urzedu, wytworzenie, kod_systemowy=_KOD_SYSTEMOWY)
     wpisz_podmiot1(root)
-    _deklaracja(root, dane)
+    _deklaracja(root, dane, uzasadnienie)
     v7m.ewidencja(root, dane.miesiac)
 
     return do_bajtow(root)
@@ -197,6 +200,7 @@ def buduj_xml(
     email: str,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """Bajty XML JPK_V7K dla podatnika będącego OSOBĄ FIZYCZNĄ
     (`Podmiot1/OsobaFizyczna`) — gałąź `Podmiot1` jest wspólna z V7M i
@@ -207,6 +211,7 @@ def buduj_xml(
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
         lambda root: v7m.podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -218,14 +223,16 @@ def buduj_xml_osoba_niefizyczna(
     email: str,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> bytes:
-    """Bajty XML JPK_V7K dla podatnika niebędącego osobą fizyczną
+    """Bajty XML JPK_V7K dla podatnika niebiędącego osobą fizyczną
     (`Podmiot1/OsobaNiefizyczna`) — patrz `buduj_xml` wyżej."""
     return _zbuduj_dokument(
         dane,
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
         lambda root: v7m.podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -274,6 +281,7 @@ def xml_kwartalu(
     korekty: dict[str, jpk_dane.KorektyZakupu] | None,
     data_wytworzenia: datetime,
     zwrot_termin: str | None,
+    uzasadnienie: str | None,
 ) -> bytes:
     """Bajty JPK_V7K, jakie `generuj` zapisałby z obecnych danych, bez zapisu pliku i wiersza.
     Odpowiednik `v7m.xml_okresu` dla kwartalnej deklaracji; wysyłka tym porównuje plik na dysku."""
@@ -282,6 +290,7 @@ def xml_kwartalu(
         dane,
         kod_urzedu=v7m.kod_urzedu_okresu(cfg, conn, okres, data_wytworzenia.date()),
         data_wytworzenia=data_wytworzenia,
+        uzasadnienie=uzasadnienie,
     )
 
 
@@ -337,6 +346,14 @@ def generuj(
             uzasadnienie=uzasadnienie,
             na_dzien=wytworzenie.date(),
         )
+        # Uzasadnienie korekty jest w deklaracji (P_ORDZU), a deklaracja jest tylko w pliku za
+        # ostatni miesiąc kwartału. Plik za miesiąc 1 lub 2 nie ma miejsca na nie, więc odmowa.
+        if tekst_uzasadnienia is not None and not dane.z_deklaracja:
+            raise PodatkiError(
+                "Uzasadnienie korekty idzie do deklaracji kwartalnej, a plik za ten miesiąc jej "
+                "nie ma. Złóż korektę za ostatni miesiąc kwartału albo usuń --uzasadnienie.",
+                kod="jpk.v7k_uzasadnienie_bez_deklaracji",
+            )
 
         # Kolejność odczytów configu i `kod_urzedu_dla_okresu` przeniesiona z
         # `jpk.v7m.generuj` bez zmian (świadoma kolejność zgłaszania braków
@@ -344,7 +361,9 @@ def generuj(
         zbuduj = budowniczy_xml(cfg)
         kod_urzedu = v7m.kod_urzedu_okresu(cfg, conn, okres, wytworzenie.date())
 
-        xml_bytes = zbuduj(dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie)
+        xml_bytes = zbuduj(
+            dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie, uzasadnienie=tekst_uzasadnienia
+        )
 
         xsd_sciezka = cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"
         WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
@@ -353,8 +372,11 @@ def generuj(
         katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
         # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
         # tego, co poszło do urzędu, i nie wolno go nadpisać.
-        sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
-        sciezka_xml = katalog / f"JPK_V7K_{okres}{sufiks}.xml"
+        sciezka_xml = (
+            v7m.sciezka_korekty(katalog, "JPK_V7K", okres)
+            if dane.cel_zlozenia == 2
+            else katalog / f"JPK_V7K_{okres}.xml"
+        )
 
         if tekst_uzasadnienia is not None:
             podatki_korekta.zapisz(

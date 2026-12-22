@@ -94,7 +94,7 @@ def test_dokument_wchodzi_do_jpk_jako_wew_bez_ksef(conn):
     assert wiersz.nr_kontrahenta == "BRAK"
     assert wiersz.nazwa_kontrahenta == "Anna Nowak"
     assert wiersz.dowod_sprzedazy == "WEW/2026/0001"
-    assert wiersz.bfk is True
+    assert wiersz.znacznik == "DI"
     assert wiersz.kwoty == {"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}
     assert okres.k_19 == Decimal("500.00")
     assert okres.k_20 == Decimal("115.00")
@@ -102,7 +102,9 @@ def test_dokument_wchodzi_do_jpk_jako_wew_bez_ksef(conn):
     ewidencja = etree.Element("Ewidencja")
     v7m.wiersz_sprzedazy(ewidencja, wiersz)
     assert ewidencja.find(".//TypDokumentu").text == "WEW"
-    assert ewidencja.find(".//BFK").text == "1"
+    # WEW to dowód inny niż faktura (DI), nie faktura spoza KSeF (BFK).
+    assert ewidencja.find(".//DI").text == "1"
+    assert ewidencja.find(".//BFK") is None
     assert ewidencja.find(".//K_20").text == "115.00"
     assert ewidencja.find(".//NrKSeF") is None
 
