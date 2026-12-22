@@ -320,6 +320,8 @@ SELECT
     f.data_wystawienia  AS data_wystawienia,
     f.data_sprzedazy    AS data_sprzedazy,
     f.usluga_okresowa   AS usluga_okresowa,
+    f.koryguje_fakture_id AS koryguje_fakture_id,
+    f.typ_korekty       AS typ_korekty,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
     COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) AS netto,
@@ -412,11 +414,24 @@ def _faktury_z_wierszy(
         # Miesiąc wpisu KPiR to miesiąc dnia przychodu, nie wystawienia (art. 14 ust. 1c PIT).
         # Usługa okresowa bez daty sprzedaży nie ma dnia przychodu (koniec okresu): wiersz zostaje bez miesiąca.
         okresowa = bool(w["usluga_okresowa"])
-        dzien_przychodu = (
-            dzien_przychodu_faktury(data_sprzedazy, data_wystawienia, okresowa=okresowa)
-            if data_wystawienia and (data_sprzedazy is not None or not okresowa)
-            else None
-        )
+        if w["koryguje_fakture_id"] is not None:
+            # Korekta ma wpis wg TypKorekty (`_dzien_ksiegowy_korekty`); miesiąc i forma idą z tego samego dnia co zapis.
+            dzien_przychodu = (
+                _dzien_ksiegowy_korekty(
+                    conn,
+                    korygowana_id=w["koryguje_fakture_id"],
+                    typ_korekty=w["typ_korekty"],
+                    data_wystawienia=data_wystawienia,
+                )
+                if data_wystawienia
+                else None
+            )
+        else:
+            dzien_przychodu = (
+                dzien_przychodu_faktury(data_sprzedazy, data_wystawienia, okresowa=okresowa)
+                if data_wystawienia and (data_sprzedazy is not None or not okresowa)
+                else None
+            )
         miesiac = okres_miesieczny(dzien_przychodu) if dzien_przychodu is not None else None
         # Podatnik na ryczałcie nie prowadzi KPiR: jego faktura nie ma wpisu do domknięcia, więc to nie jest brak KPiR.
         ryczalt = dzien_przychodu is not None and podatki_profil.forma_ryczalt_dnia(conn, dzien_przychodu)
@@ -1500,6 +1515,28 @@ def _czy_korekta(conn: sqlite3.Connection, faktura_id: int) -> bool:
     return wiersz is not None and wiersz[0] == "FK"
 
 
+def _dzien_ksiegowy_korekty(
+    conn: sqlite3.Connection, *, korygowana_id: int, typ_korekty: int, data_wystawienia: date
+) -> date | None:
+    """Dzień, którym korekta trafia do księgi. Od niego zależą forma (ryczałt czy KPiR) i miesiąc wpisu.
+
+    Ten sam wybór co `_okres_kpir_korekty`: TypKorekty=2 księguje się w dniu wystawienia korekty. TypKorekty=1
+    (oraz 3, które `_okres_kpir_korekty` i tak odmawia) księguje się w miesiącu ujęcia korygowanej, więc dniem jest
+    dzień przychodu korygowanej, a nie data wystawienia korekty. Forma liczona z daty wystawienia korekty dawała
+    inną odpowiedź niż lista i zapis, gdy podatnik zmienił formę między tymi datami."""
+    if typ_korekty == 2:
+        return data_wystawienia
+    wiersz = conn.execute(
+        "SELECT data_sprzedazy, data_wystawienia, usluga_okresowa FROM faktura_sprzedazy WHERE id = ?",
+        (korygowana_id,),
+    ).fetchone()
+    surowa_sprzedaz, surowe_wystawienie, okresowa = wiersz[0], wiersz[1], bool(wiersz[2])
+    if surowe_wystawienie is None or (okresowa and surowa_sprzedaz is None):
+        return None
+    sprzedaz = date.fromisoformat(surowa_sprzedaz) if surowa_sprzedaz is not None else None
+    return dzien_przychodu_faktury(sprzedaz, date.fromisoformat(surowe_wystawienie), okresowa=okresowa)
+
+
 def _okres_kpir_korekty(
     conn: sqlite3.Connection,
     *,
@@ -1783,7 +1820,17 @@ def _przygotuj_korekte(
         )
 
     # Ryczałt nie prowadzi KPiR: korekta jego faktury nie ma wpisu do odtworzenia ani miesiąca do sprawdzenia.
-    ryczalt = kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and podatki_profil.forma_ryczalt_dnia(conn, data_wystawienia)
+    # Forma korekty idzie za dniem jej wpisu, nie za datą wystawienia: przy TypKorekty=1 wpis jest w miesiącu korygowanej.
+    dzien_ksiegowy = _dzien_ksiegowy_korekty(
+        conn, korygowana_id=f["id"], typ_korekty=typ_korekty, data_wystawienia=data_wystawienia
+    )
+    ryczalt = (
+        kpir
+        and f["seria"] != "ZAL"
+        and not f["faktura_do_paragonu"]
+        and dzien_ksiegowy is not None
+        and podatki_profil.forma_ryczalt_dnia(conn, dzien_ksiegowy)
+    )
     if not kpir or f["seria"] == "ZAL" or f["faktura_do_paragonu"] or ryczalt:
         # Zaliczka nie jest w KPiR (art. 14 ust. 3 pkt 1 PIT), więc zamknięty miesiąc KPiR jej nie blokuje.
         # Księgi spółki (`kpir=False`) nie mają miesiąca KPiR; datę dekretów niesie korekta.
