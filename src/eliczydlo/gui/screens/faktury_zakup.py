@@ -58,6 +58,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
@@ -1292,10 +1293,13 @@ class EkranFakturyZakupu(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ANULUJ_WEWNETRZNY,
-            partial(
-                polecenia.anuluj_dokument_wewnetrzny,
-                dowod=numer.strip(),
-                powod=powod.strip(),
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(
+                    polecenia.anuluj_dokument_wewnetrzny,
+                    dowod=numer.strip(),
+                    powod=powod.strip(),
+                ),
             ),
             opis=f"Anulowanie dokumentu wewnętrznego {numer.strip()}",
         )
