@@ -6,6 +6,7 @@ podatki_deklaracja.py`), nie testowaną funkcją."""
 from __future__ import annotations
 
 from eliczydlo.bledy import KpirError, PodatkiError
+import re
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -181,6 +182,14 @@ def test_wylicz_bez_remanentu_koncowego_rzuca_niekompletny(conn: sqlite3.Connect
         pit36l_roczny.wylicz(conn, 2026)
 
 
+def _wiersz_wydruku(wydruk: str, etykieta: str) -> Decimal | None:
+    """Kwota z wiersza tabeli wydruku `| **etykieta** | **kwota zł** |`, `None` gdy wiersza nie ma."""
+    wynik = re.search(
+        rf"^\| \*\*{re.escape(etykieta)}\*\* \| \*\*(-?[\d.]+) zł\*\* \|$", wydruk, re.MULTILINE
+    )
+    return None if wynik is None else Decimal(wynik.group(1))
+
+
 def test_formatuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
     _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
     rok = 2026
@@ -197,8 +206,10 @@ def test_formatuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
     dane = pit36l_roczny.wylicz(conn, rok)
     wydruk = pit36l_roczny.formatuj_wydruk(dane)
     assert "PIT-36L" in wydruk
-    assert str(dane.dochod_roczny) in wydruk
-    assert str(dane.podatek_nalezny_roczny) in wydruk
+    # Przychód 1000 zł bez kosztów i zaliczek: podatek 19 % = 190 zł, cała kwota to dopłata (policzone ręcznie).
+    assert _wiersz_wydruku(wydruk, "Dochód roczny (po korekcie remanentowej)") == Decimal("1000")
+    assert _wiersz_wydruku(wydruk, "Podatek należny roczny") == Decimal("190")
+    assert _wiersz_wydruku(wydruk, "DOPŁATA do urzędu") == Decimal("190")
 
 
 def test_wydruk_roczny_nie_nazywa_skladki_zaplacona(conn: sqlite3.Connection):
@@ -495,3 +506,27 @@ def test_wynagrodzenie_w_naturze_zdejmuje_koszt_w_zaliczce_podstawie_skladki_i_z
 
     assert dane.koszty_roczne == Decimal("0")
     assert dane.dochod_roczny == Decimal("50000.00")
+
+
+def test_wydruk_nadplaty_pokazuje_zwrot_z_reczna_kwota(conn: sqlite3.Connection):
+    # Przychód 1000 zł: podatek 19 % = 190 zł. Zaliczka za marzec wpłacona 250 zł przewyższa podatek,
+    # więc zwrot to 250 − 190 = 60 zł. Wiersz kierunku musi mówić NADPŁATA, a nie DOPŁATA.
+    _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "1000.00", 1)
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("250"),
+    )
+
+    wydruk = pit36l_roczny.formatuj_wydruk(pit36l_roczny.wylicz(conn, rok))
+
+    assert _wiersz_wydruku(wydruk, "NADPŁATA (zwrot)") == Decimal("60")
+    assert _wiersz_wydruku(wydruk, "Podatek należny roczny") == Decimal("190")

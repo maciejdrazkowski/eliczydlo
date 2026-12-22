@@ -313,3 +313,17 @@ def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawieni
         data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "", "odliczenie": "pelne", "srodek_trwaly": "nie"},
     )
     assert "Podaj id nabycia" in odp.text
+
+
+@pokrywa_mutacje("usun_nabycie_ue")
+def test_usuniecie_nabycia_z_formularza_kasuje_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+    odp = klient.post(
+        "/vat-ue/nabycie-usun",
+        data={"csrf": csrf, "token_operacji": "token-usun-nabycie-0123456789abcdef", "nabycie_id": "1"},
+    )
+    assert "Usunięto nabycie 1 za" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0

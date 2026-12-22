@@ -592,6 +592,7 @@ def _przelacz_i_poczekaj(qtbot, pomost_zadan, przelacznik, entity_id: str) -> Ok
     nagłówku (emisja sygnału okna), a nie wywołaniem `przelacz` wprost."""
     stare_okno = przelacznik.okno
     assert stare_okno is not None
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=15000)
     with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=15000) as blok:
         stare_okno.zadano_przelaczenie_podmiotu.emit(entity_id)
     okno = blok.args[0]

@@ -177,3 +177,30 @@ def test_ksiega_konta_csv_bez_numeru_i_z_nieistniejacym_kontem_nie_zapisuje_plik
     )
     assert odp.status_code == 409
     assert (sorted(eksport.iterdir()) if eksport.exists() else []) == przed
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ksiega_konta_csv_przekazuje_zaznaczona_analityke(klient, csrf_sesji, konto, ustawienia, monkeypatch, forma_prawna):
+    """Pole `z_analityka` ze strony idzie do tej samej funkcji co `ksiegi ksiega --z-analityka`.
+    Bez zaznaczenia pole nie przychodzi i funkcja dostaje `False`."""
+    wolania: list[dict] = []
+
+    def _spy(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs)
+        plik = cfg.sciezka("eksport") / "ksiega-spy.csv"
+        plik.parent.mkdir(parents=True, exist_ok=True)
+        plik.write_text("x", encoding="utf-8")
+        return plik
+
+    monkeypatch.setattr(polecenia, "zapisz_ksiege_glowna_csv", _spy)
+    odp = klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "200", "z_analityka": "1"},
+    )
+    assert odp.status_code == 200, odp.text
+    odp = klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "200"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wolania == [{"konto_numer": "200", "z_analityka": True}, {"konto_numer": "200", "z_analityka": False}]

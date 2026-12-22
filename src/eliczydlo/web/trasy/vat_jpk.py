@@ -174,7 +174,7 @@ def _widok(
     blad: str = "",
     uzgodnienie: bool = False,
     odmowy: tuple[str, ...] = (),
-    zapisany: str = "",
+    sciezka_zapisu: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
@@ -190,7 +190,7 @@ def _widok(
         "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
         "blad": blad,
         "odmowy_pozycji": odmowy,
-        "zapisany_plik": zapisany,
+        "sciezka_zapisu": sciezka_zapisu,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
@@ -286,20 +286,23 @@ def _widok(
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"
         if stan == "miesieczna":
             # Formularz V7M pokazuje plik, który pójdzie do urzędu: datę powstania i kwoty z zapisanego pliku.
-            zapisany, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
+            podglad, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
                 lambda: polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, okres, kontekst=kontekst)
             )
-            if zapisany is not None:
+            if podglad is not None:
                 widok["zapisany_plik"] = {
-                    "data_wytworzenia": dict(zapisany.naglowek).get("Data wytworzenia JPK", ""),
+                    "data_wytworzenia": dict(podglad.naglowek).get("Data wytworzenia JPK", ""),
                     "sumy": [
                         (pole.kod, pole.wartosc)
-                        for pole in zapisany.deklaracja
+                        for pole in podglad.deklaracja
                         if pole.kod in _POLA_ZAPISANEGO_PLIKU
                     ],
                 }
         if widok["wysylka_dotyczy"]:
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
+            # Dane autoryzujące są tylko dla osoby fizycznej (`jpk.bramka.sprawdz_tryb_autoryzacji`): dla spółki
+            # formularz wysyłki nie pojawia się, bo zlecenie zawsze padłoby w kolejce (C256#9).
+            widok["osoba_fizyczna"] = kon.cfg.forma_prawna == "jdg"
         if uzgodnienie:
             raport = polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
             widok["raport"] = raport.tekst_raportu()
@@ -375,10 +378,10 @@ def _strona(
     uzgodnienie: bool = False,
     status: int = 200,
     odmowy: tuple[str, ...] = (),
-    zapisany: str = "",
+    sciezka_zapisu: str = "",
 ) -> Response:
     widok = _widok(
-        kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, zapisany=zapisany
+        kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, sciezka_zapisu=sciezka_zapisu
     )
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
@@ -434,7 +437,7 @@ def _wynik_albo_blad(
             okres,
             rok,
             odmowy=odmowy,
-            zapisany=str(wynik.sciezka_xml),
+            sciezka_zapisu=str(wynik.sciezka_xml),
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -574,7 +577,9 @@ def korekty_pojazd(
     request: Request,
     token_operacji: str = Form(""),
     faktura_zakupu: str = Form(""),
+    numer_pojazdu: str = Form(""),
     udzial: str = Form(""),
+    rodzaj_wiersza: str = Form(""),
     przebieg: str = Form(""),
     przewoz: str = Form(""),
     srodek: str = Form(""),
@@ -590,10 +595,12 @@ def korekty_pojazd(
             kon.cfg,
             kon.conn,
             faktura_zakupu_id=faktura,
+            numer_pojazdu=numer_pojazdu,
             udzial_procent=udzial_procent,
             ewidencja_przebiegu=bool(przebieg),
             przewoz_10_osob=bool(przewoz),
             srodek_trwaly=bool(srodek),
+            rodzaj_wiersza=rodzaj_wiersza.strip(),
             konstrukcja_wyklucza_prywatne=bool(konstrukcja),
             odprzedaz_najem_bez_ewidencji=bool(odprzedaz),
             kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
@@ -624,6 +631,7 @@ def korekty_zmiana(
     rok_oddania: str = Form(""),
     miesiac_oddania: str = Form(""),
     nieruchomosc: str = Form(""),
+    podstawa_pelnego: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -639,6 +647,7 @@ def korekty_zmiana(
             rok_oddania_tekst=rok_oddania,
             miesiac_oddania_tekst=miesiac_oddania,
             nieruchomosc_tekst=nieruchomosc,
+            podstawa_pelnego_tekst=podstawa_pelnego,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
         zdania = polecenia.zdania_harmonogramu_vat(

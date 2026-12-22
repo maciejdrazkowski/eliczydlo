@@ -581,6 +581,62 @@ def test_rozstrzygnij_odbiorce_zwraca_nazwe_lub_komunikat(tmp_path):
 # --- wiersz poleceń ---------------------------------------------------
 
 
+def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
+    """VAT za okres 230,00 zł, wpłacono 80,00 zł: reszta do zapłaty 150,00 zł (liczone ręcznie). Kolumna
+    „Kwota do zapłaty” i kod QR niosą tę samą resztę; należność 230,00 zł zostaje w `kwota`."""
+    from eliczydlo.uslugi import podatki as uslugi_p
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn)
+        uslugi_p.zapisz_wplate(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            rodzaj="vat",
+            data_tekst="2026-09-25",
+            okres=OKRES,
+            kwota_tekst="80",
+            uwagi="",
+        )
+        pozycje = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES, dzisiaj=DZISIAJ).pozycje
+        vat = next(p for p in pozycje if p.rodzaj == "vat")
+        assert (vat.kwota, vat.zaplacono, vat.pozostalo) == (
+            Decimal("230.00"),
+            Decimal("80.00"),
+            Decimal("150.00"),
+        )
+        wynik = uslugi_przelew_qr.generuj(
+            cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+        )
+        assert wynik.kwota == Decimal("150.00")
+    finally:
+        conn.close()
+
+
+def test_zaliczka_cit_reszta_nie_odejmuje_wplat_drugi_raz():
+    """Zaliczka CIT niesie w `kwota` już resztę (`do_zaplaty`): podatek narastająco 1000,00 zł, wpłacono
+    200,00 zł, zostaje 800,00 zł. Dawne `kwota - zaplacono` dawało 600,00 zł."""
+    from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
+
+    pozycja = ZobowiazanieDoZaplaty(
+        rodzaj="zaliczka_cit",
+        nazwa="Zaliczka CIT",
+        kwota_tekst="800,00 zł",
+        termin="2026-09-20",
+        odbiorca="",
+        rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst="200,00 zł",
+        status="czesciowo",
+        kwota=Decimal("800.00"),
+        zaplacono=Decimal("200.00"),
+        reszta_po_wplatach=True,
+    )
+    assert pozycja.pozostalo == Decimal("800.00")
+
+
 def _uruchom(repo: Path, *argv: str) -> int:
     from eliczydlo.__main__ import main
 

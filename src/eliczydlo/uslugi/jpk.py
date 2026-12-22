@@ -15,6 +15,7 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
 from decimal import Decimal
@@ -587,6 +588,31 @@ def _wymagaj_zgodnosci_pliku_v7k(
         )
 
 
+def _skrot_pliku(xml_bytes: bytes) -> str:
+    """SHA-256 bajtów pliku tak, jak idą do bramki. Trafia do wiersza złożenia (`skrot_pliku`)."""
+    return hashlib.sha256(xml_bytes).hexdigest()
+
+
+def _wymagaj_nowego_pliku(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
+) -> None:
+    """Plik o tym skrócie, który bramka już przyjęła na tym środowisku (`wyslane` albo `przetworzone`), nie
+    idzie drugi raz: druga wysyłka tego samego pliku to druga deklaracja za ten sam okres w urzędzie (C098#8).
+    Odmowa stoi PRZED wierszem próby, więc nic nie wychodzi i nie zostaje ślad blokujący."""
+    wiersz = conn.execute(
+        f"SELECT id FROM {wysylka} WHERE okres = ? AND srodowisko = ? AND skrot_pliku = ? "
+        "AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+        (okres, srodowisko, skrot),
+    ).fetchone()
+    if wiersz is not None:
+        raise VatJpkError(
+            f"Ten plik {rodzaj} za {okres} został już przyjęty przez bramkę {srodowisko} "
+            f"(wiersz {wysylka} id={wiersz[0]}). Nic nie wysłano: druga wysyłka tego samego pliku "
+            "dałaby drugą deklarację w urzędzie. UPO tej wysyłki jest w podglądzie UPO.",
+            kod="jpk.plik_juz_wyslany",
+        )
+
+
 @dataclass(frozen=True)
 class _TabeleWysylki:
     """Tabele jednej drogi wysyłki: próba, rejestr złożeń i nazwa operacji w dzienniku."""
@@ -791,6 +817,10 @@ def wyslij_v7m_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            skrot = _skrot_pliku(xml_bytes)
+            _wymagaj_nowego_pliku(
+                conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=skrot, rodzaj="JPK_V7M"
+            )
             # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
             # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
             # uzupełnieniu configu nie może zostać ślad blokujący kolejne podejście.
@@ -859,8 +889,8 @@ def wyslij_v7m_i_zapisz(
         with transakcja(conn):
             conn.execute(
                 "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-                "sciezka_upo, p_51_do_zaplaty) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?))",
+                "sciezka_upo, skrot_pliku, p_51_do_zaplaty) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?))",
                 (
                     okres,
                     tryb_autoryzacji,
@@ -869,6 +899,7 @@ def wyslij_v7m_i_zapisz(
                     wynik.numer_referencyjny,
                     wynik.upo_ref,
                     str(sciezka_upo) if sciezka_upo else None,
+                    skrot,
                     okres,
                 ),
             )
@@ -1004,6 +1035,10 @@ def wyslij_v7k_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            skrot = _skrot_pliku(xml_bytes)
+            _wymagaj_nowego_pliku(
+                conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=skrot, rodzaj="JPK_V7K"
+            )
             # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
             jpk_bramka.sprawdz_przed_sesja(
                 xml_bytes,
@@ -1057,8 +1092,8 @@ def wyslij_v7k_i_zapisz(
         with transakcja(conn):
             conn.execute(
                 "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-                "sciezka_upo, p_51_do_zaplaty) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?))",
+                "sciezka_upo, skrot_pliku, p_51_do_zaplaty) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?))",
                 (
                     okres,
                     tryb_autoryzacji,
@@ -1067,6 +1102,7 @@ def wyslij_v7k_i_zapisz(
                     wynik.numer_referencyjny,
                     wynik.upo_ref,
                     str(sciezka_upo) if sciezka_upo else None,
+                    skrot,
                     okres,
                 ),
             )

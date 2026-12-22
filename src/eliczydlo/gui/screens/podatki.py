@@ -426,7 +426,9 @@ class EkranPodatki(QWidget):
         self._tabela_platnosci.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela_platnosci.verticalHeader().setVisible(False)
         self._tabela_platnosci.setMinimumHeight(_wysokosc_tabeli(1))
-        self._tabela_platnosci.setMaximumHeight(_wysokosc_tabeli(2))
+        # Trzy pozycje płatności (PIT-36L, składka zdrowotna, VAT) i poziomy pasek przewijania, który
+        # dokłada się, gdy osiem kolumn nie mieści się w szerokości; bez niego trzeci wiersz jest ucięty.
+        self._tabela_platnosci.setMaximumHeight(_wysokosc_tabeli(3) + styl.SZEROKOSC_PASKA_PRZEWIJANIA)
         zastosuj_wyglad_tabeli(self._tabela_platnosci)
 
         self._etykieta_platnosci_puste = QLabel(_ZDANIE_PLATNOSCI_NIEPOLICZONE)
@@ -493,7 +495,8 @@ class EkranPodatki(QWidget):
         self._tabela_wyliczenie_skladki.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self._tabela_wyliczenie_skladki.verticalHeader().setVisible(False)
         self._tabela_wyliczenie_skladki.setMinimumHeight(_wysokosc_tabeli(1))
-        self._tabela_wyliczenie_skladki.setMaximumHeight(_wysokosc_tabeli(3))
+        # Najwięcej sześć rubryk: stopa, minimalna składka, miesiąc, dochód, składka należna i (liniowiec) limit odliczenia.
+        self._tabela_wyliczenie_skladki.setMaximumHeight(_wysokosc_tabeli(6))
         #: Ostatnie `wyliczenie` z `DaneSkladkiZdrowotnej` — czytane przez
         #: `_pokaz_zrodla_skladki(indeks)` po kliknięciu przycisku w
         #: wierszu (Qt nie niesie danych domenowych w samym przycisku).
@@ -967,7 +970,7 @@ class EkranPodatki(QWidget):
         od zaliczki i PIT-36L wyżej): oś czyta progi bezpośrednio z rejestru
         reguł i świadomie pokazuje pozycje „nieznane" zamiast odmawiać całości."""
         rok_tekst = self._pole_rok_os.text().strip()
-        if not rok_tekst.isdigit():
+        if len(rok_tekst) != 4 or not rok_tekst.isdigit():
             QMessageBox.warning(self, "Brak danych", "Podaj rok (RRRR).")
             return
         self._przycisk_os.setEnabled(False)
@@ -1464,6 +1467,11 @@ class EkranPodatki(QWidget):
             pass
         elif id_polecenia == _POL_ZAPISZ_SKLADKA:
             self._przycisk_zapisz_skladke.setEnabled(True)
+        elif id_polecenia == _POL_OS_PODATKOW:
+            # Każdy błąd osi (zły rok, błąd bazy, odmowa domeny) odblokowuje przycisk i pokazuje okno;
+            # oś poprzedniego roku nie zostaje pod nową nazwą.
+            self._przycisk_os.setEnabled(True)
+            self._wyczysc_os()
         elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
             # Odmowa przed wysyłką (plik, kwota, dokument) albo błąd bramki:
             # numer referencyjny dokumentu w toku zostaje do ponownego
@@ -1501,6 +1509,10 @@ class EkranPodatki(QWidget):
         self._wyczysc_pola()
         self._tabela_platnosci.setRowCount(0)
         self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEAKTUALNE)
+        # Zeznania XML liczą zaliczki zapłacone i dopłatę z tej samej ewidencji: stary plik i wydruk
+        # wyglądałyby na aktualne, a „Wyślij ten plik do bramki testowej” zostałoby włączone.
+        self.panel_xml_pit36l.uniewaznij()
+        self.panel_xml_pit36.uniewaznij()
 
     def _pokaz_ewidencje_wplat(self, dane) -> None:
         # Lista rodzajów zależy od roku (zaliczka ryczałtu tylko w roku na ryczałcie), więc przebudowuje

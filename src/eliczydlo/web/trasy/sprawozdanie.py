@@ -9,8 +9,8 @@ co CLI `ksiegi zatrudnienie` / `ksiegi podpis`. Wydruk: POST →
 `polecenia.eksportuj_sprawozdanie`, który liczy sprawozdanie OD NOWA,
 zapisuje plik w `20_BIEZACE/{rok}/sprawozdanie/` i wpis w dzienniku
 zdarzeń; odpowiedzią jest pobranie tego pliku (token operacji: powtórka
-oddaje ten sam plik, nie generuje drugiego). To NIE jest e-Sprawozdanie
-w strukturze MF — takiego pliku program nie wytwarza. Tor: księgi
+oddaje ten sam plik, nie generuje drugiego). Plik e-Sprawozdania XML (wzór MF,
+załączniki nr 4 i 5) to POST → `polecenia.eksportuj_sprawozdanie_xml`. Tor: księgi
 handlowe (KPiR: 404).
 """
 

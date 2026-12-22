@@ -169,7 +169,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
-        okres = wiersz[0]
+        okres: str = wiersz[0]
         if uslugi_vat_ue.zlozona(conn, okres):
             raise NieprawidloweDaneError(
                 f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "

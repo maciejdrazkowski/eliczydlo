@@ -119,6 +119,10 @@ _ZDANIE_PUSTE = (
     "Przed pierwszym plikiem wpisz dane zeznania (adres, małżonek przy wspólnym rozliczeniu)."
 )
 
+_ZDANIE_NIEAKTUALNE = (
+    "Wpłaty się zmieniły: plik XML i wydruk są nieaktualne. Zapisz plik ponownie."
+)
+
 #: Pola adresu i małżonka w kolejności formularza; klucze to parametry usługi.
 _POLA_ADRESU: tuple[tuple[str, str], ...] = (
     ("wojewodztwo", "Województwo"),
@@ -372,6 +376,12 @@ class PanelXmlPit36(QGroupBox):
         self._watek.router_bledow.zarejestruj(_POL_WYDRUK_PIT36, self._blad_wydruku)
         for id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad_ulg)
+
+    def uniewaznij(self) -> None:
+        """Zmiana ewidencji wpłat: wydruk i ścieżka pliku nie odpowiadają już kwotom, więc znikają.
+        Ulgi zostają, bo ich zmiana nie zmienia wpłat."""
+        self._komunikat.setText(_ZDANIE_NIEAKTUALNE)
+        self._pokaz_wynik(False)
 
     def wyczysc(self) -> None:
         """Stan jak po zbudowaniu, też po przełączeniu podmiotu: wydruk jednej firmy
