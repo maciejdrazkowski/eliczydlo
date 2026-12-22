@@ -62,6 +62,9 @@ UWAGA_SRODOWISKO_PROD = (
     "Środowisko PROD: wysyłka składa deklarację JPK_V7M w urzędzie przez bramkę "
     "produkcyjną MF. Skutek jest nieodwracalny."
 )
+#: Nazwa pozycji „podatek naliczony” w widoku miesiąca podatnika kwartalnego: okno i strona pokazują ją tym samym
+#: napisem. Bez nadwyżki z poprzedniego kwartału, bo ta należy do deklaracji kwartalnej, a nie do miesiąca.
+NAZWA_NALICZONEGO_MIESIACA = "Podatek naliczony miesiąca (bez nadwyżki z poprzedniego kwartału)"
 
 
 def srodowisko_wysylki_jpk(cfg: Konfiguracja) -> str:
