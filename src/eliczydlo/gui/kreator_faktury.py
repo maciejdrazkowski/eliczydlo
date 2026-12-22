@@ -134,6 +134,10 @@ _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
     "Serwer wykonał to polecenie — faktura ZOSTAŁA wystawiona. Zamknij kreator i "
     "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
 )
+_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU = (
+    "Serwer zakończył to polecenie, ale nie ma wpisu o wystawieniu faktury — faktury NIE "
+    "potwierdzono. Sprawdź listę faktur sprzedaży, zanim wystawisz ją ponownie."
+)
 
 _KOLUMNY_POZYCJI = (
     "Nazwa",
@@ -923,6 +927,7 @@ class KreatorFakturyDialog(QDialog):
             srodowisko,
             parent=self,
             waluta=waluta,
+            tryb=self._tryb_wystawienia(),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -1152,8 +1157,9 @@ class KreatorFakturyDialog(QDialog):
                     opis="Odczyt wpisu dziennika o odrzuceniu faktury przez KSeF",
                 )
             else:
-                self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
-                self.faktura_wystawiona.emit()
+                # Serwer zakończył polecenie bez wpisu o wystawieniu: faktury nie ma w dzienniku
+                # albo wynik jest nieznany. Nie mówimy „wystawiona”, a formularz zostaje zablokowany.
+                self._etykieta_siec.setText(_ZDANIE_BEZ_WPISU_O_WYSTAWIENIU)
 
     def _zdejmij_nierozstrzygniete(self) -> None:
         """Stan polecenia rozstrzygnięty tak, że ponowne wystawienie jest bezpieczne:

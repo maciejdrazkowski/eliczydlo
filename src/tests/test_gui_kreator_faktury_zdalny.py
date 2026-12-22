@@ -166,15 +166,16 @@ def test_sprawdzenie_stanu_gdy_serwer_wykonal_polecenie_pokazuje_numer_i_zamyka_
     assert nr_ksef and f"Numer KSeF: {nr_ksef}" in dialog.komunikaty_testu[0]
     assert len(_zapisy_faktury(watek)) == 1, "numer z dziennika, bez ponowienia zapisu"
 
-def test_zakonczone_bez_wpisu_o_wystawieniu_zostawia_zdanie_bez_numeru(qtbot, kreator, pomost_zadan):
+def test_zakonczone_bez_wpisu_o_wystawieniu_mowi_ze_faktury_nie_potwierdzono(qtbot, kreator, pomost_zadan):
     dialog, watek = kreator
     _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
     watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": []}
 
-    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
         dialog._przycisk_sprawdz_stan.click()
+    qtbot.waitUntil(lambda: "NIE potwierdzono" in dialog._etykieta_siec.text(), timeout=5000)
 
-    assert "ZOSTAŁA wystawiona" in dialog._etykieta_siec.text()
+    assert "ZOSTAŁA wystawiona" not in dialog._etykieta_siec.text()
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert dialog.komunikaty_testu == []
