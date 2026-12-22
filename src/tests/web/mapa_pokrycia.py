@@ -476,6 +476,8 @@ MAPA: dict[str, Wpis] = {
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    # Potwierdzenie braku wypłat w miesiącu DRA: ten sam panel, co plik DRA płatnika.
+    "potwierdz_brak_wyplat_zus": Wpis("dra_rca_platnika", "5c"),
     # Wynagrodzenie płatnika bez ujęcia w księgach oznaczone ręcznie: ten sam ekran co odnotowanie DRA.
     "oznacz_wynagrodzenie_ujete_recznie": Wpis("dra_rca_platnika", "5c"),
     # Lista nieobecności DRA: usunięcie wpisu z roboczej listy i zasiłku ZUS przed złożeniem DRA.
