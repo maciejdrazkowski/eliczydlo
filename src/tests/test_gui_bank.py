@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from decimal import Decimal
 
+from eliczydlo.bank.dopasowanie import WierszDoPrzejrzenia
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -1211,3 +1212,76 @@ def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _okno_rozstrzygniecia_bez_kandydata(qtbot, monkeypatch, *, rodzaj, id_faktury="", mpp=None, kurs=""):
+    """Okno rozstrzygnięcia pozycji bez podpowiedzi, z odpowiedziami zaznaczonymi jak u właściciela.
+    `rodzaj` to zaznaczony radiobutton („sprzedaz”, „zakup”, „brak” albo None), `mpp` to „tak”, „nie” albo None.
+    Modalnego `exec` nikt nie woła: testuje się `_sprobuj_zaakceptowac` i jego wyniki. Zwraca okno i listę
+    tytułów ostrzeżeń."""
+    okno = _DialogRozstrzygniecia(
+        WierszDoPrzejrzenia(pozycja_id=7, kwota=Decimal("-500.00"), opis="przelew za fakture", kandydat=None)
+    )
+    qtbot.addWidget(okno)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]) or QMessageBox.StandardButton.Ok
+    )
+    radiobuttony = {"sprzedaz": okno._rb_sprzedaz, "zakup": okno._rb_zakup, "brak": okno._rb_brak}
+    if rodzaj is not None:
+        radiobuttony[rodzaj].setChecked(True)
+    if rodzaj == "sprzedaz":
+        okno._pole_sprzedaz.setText(id_faktury)
+    if rodzaj == "zakup":
+        okno._pole_zakup.setText(id_faktury)
+    if mpp is not None:
+        (okno._rb_mpp_tak if mpp == "tak" else okno._rb_mpp_nie).setChecked(True)
+    okno._pole_kurs.setText(kurs)
+    return okno, ostrzezenia
+
+
+@pytest.mark.parametrize(
+    ("rodzaj", "id_faktury", "mpp", "kurs", "wybor", "mpp_oczekiwane", "kurs_oczekiwany"),
+    [
+        # Zakup z odpowiedzią o MPP i kursem: odpowiedź „tak” idzie jako True, kurs bez zmian.
+        ("zakup", "1", "tak", "4,2500", ("zakup", 1), True, "4,2500"),
+        ("zakup", "1", "nie", "", ("zakup", 1), False, None),
+        # Brak zaznaczonej odpowiedzi o MPP to None, nie domyślne False.
+        ("zakup", "1", None, "", ("zakup", 1), None, None),
+        # MPP dotyczy tylko zakupu: przy sprzedaży zaznaczone „tak” nie daje odpowiedzi.
+        ("sprzedaz", "2", "tak", "", ("sprzedaz", 2), None, None),
+        # Przy braku dopasowania kurs z pola nie trafia do wyniku.
+        ("brak", "", "tak", "4,2500", ("brak", None), None, None),
+    ],
+)
+def test_rozstrzygniecie_oddaje_wybor_mpp_i_kurs_z_zaznaczonego_okna(
+    qtbot, monkeypatch, rodzaj, id_faktury, mpp, kurs, wybor, mpp_oczekiwane, kurs_oczekiwany
+):
+    okno, ostrzezenia = _okno_rozstrzygniecia_bez_kandydata(
+        qtbot, monkeypatch, rodzaj=rodzaj, id_faktury=id_faktury, mpp=mpp, kurs=kurs
+    )
+    with qtbot.waitSignal(okno.accepted, timeout=1000):
+        okno._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == []
+    assert okno.wybor() == wybor
+    assert okno.mpp() is mpp_oczekiwane
+    assert okno.kurs() == kurs_oczekiwany
+
+
+def test_rozstrzygniecie_bez_zaznaczonego_wyboru_nie_zamyka_okna(qtbot, monkeypatch):
+    okno, ostrzezenia = _okno_rozstrzygniecia_bez_kandydata(qtbot, monkeypatch, rodzaj=None)
+    with qtbot.assertNotEmitted(okno.accepted):
+        okno._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Brak wyboru"]
+
+
+def test_rozstrzygniecie_zakupu_z_nieliczbowym_id_nie_zamyka_okna(qtbot, monkeypatch):
+    okno, ostrzezenia = _okno_rozstrzygniecia_bez_kandydata(
+        qtbot, monkeypatch, rodzaj="zakup", id_faktury="faktura", mpp="tak"
+    )
+    with qtbot.assertNotEmitted(okno.accepted):
+        okno._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Nieprawidłowy id"]
