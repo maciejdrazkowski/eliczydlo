@@ -2067,6 +2067,41 @@ def _wejscie_nabycia(conn, faktura, *, udzial, ewidencja=False, przewoz=False):
     )
 
 
+def _wiersz_zakupu_pojazdu(conn, faktura):
+    return conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+
+
+def test_pojazd_50_proc_bez_podstawy_odlicza_polowe_vat(conn):
+    # Faktura 1000,00 zł netto i VAT 230,00 zł. Bez podstawy z art. 86a ust. 3 i 4 udział to 50 %: 230 x 0,5 = 115,00 zł.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=50)
+
+    assert _wiersz_zakupu_pojazdu(conn, faktura) == ("czesciowe", "0.5", "115.00")
+
+
+def test_pojazd_100_proc_z_ewidencja_odlicza_cala_kwote_vat(conn):
+    # Sama ewidencja przebiegu (wyłączne użycie do działalności) daje 100 %: 230,00 zł VAT w całości.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
+
+    wiersz = _wiersz_zakupu_pojazdu(conn, faktura)
+    assert wiersz[0] == "pelne"
+    assert wiersz[2] == "230.00"
+
+
+def test_pojazd_100_proc_z_przewozem_10_osob_odlicza_cala_kwote_vat(conn):
+    # Przewóz co najmniej 10 osób bez ewidencji też daje 100 %: 230,00 zł VAT w całości.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, przewoz=True)
+
+    wiersz = _wiersz_zakupu_pojazdu(conn, faktura)
+    assert wiersz[0] == "pelne"
+    assert wiersz[2] == "230.00"
+
+
 def test_pojazd_po_ksiegowaniu_to_odmowa_bez_wiersza(conn):
     # Udział z pojazdu musi być znany przed księgowaniem, bo od niego zależy koszt w KPiR (art. 86a ust. 1).
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")

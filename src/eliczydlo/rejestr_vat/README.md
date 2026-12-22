@@ -105,8 +105,7 @@ wołający:
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
-  `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
-  pojazdu.
+  Regułę udziału 50 i 100 % stosuje tylko `uslugi.korekty_vat.wejscie_pojazdu`, jedyna droga zapisu pojazdu.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
