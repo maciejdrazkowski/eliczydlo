@@ -537,20 +537,55 @@ def test_kurs_nbp_ponad_6_miejsc_albo_wykladnik_to_odmowa():
     KursNbp(waluta="EUR", kurs=Decimal("4.123456"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
 
 
-def test_odtworz_nabywca_zagraniczny_bez_nip_to_odmowa_z_powodem():
-    """XML nabywcy z numerem VAT UE nie ma NIP. Odtworzenie PDF ma odmówić z powodem,
-    a nie zgłosić brak elementu, który w takim pliku celowo nie występuje."""
+def test_odtworz_nabywca_vat_ue_i_nr_id_odtwarza_sie_bajt_w_bajt():
+    """Nabywca z UE niesie w FA(3) `KodUE`+`NrVatUE`, a nabywca spoza UE `KodKraju`+`NrID`, oba bez NIP. Odtworzenie
+    z tych elementów daje ten sam rodzaj identyfikatora, numer bez prefiksu i kraj, więc XML składa się bajt w bajt.
+    Kod kraju GR daje prefiks VAT UE EL, a nie GR."""
     from eliczydlo.faktury import odtworz
 
-    ns = odtworz._NS["f"]
-    podmiot = etree.fromstring(
-        f'<Podmiot2 xmlns="{ns}"><DaneIdentyfikacyjne><KodUE>DE</KodUE>'
-        "<NrVatUE>123456789</NrVatUE><Nazwa>Muster GmbH</Nazwa></DaneIdentyfikacyjne>"
-        "<Adres><KodKraju>DE</KodKraju><AdresL1>Hauptstr. 1</AdresL1></Adres></Podmiot2>"
+    grecja = Podmiot(
+        nip="123456789", nazwa="Hellas SA", adres_l1="Syntagma 1", adres_l2="10563 Ateny",
+        kod_kraju="GR", rodzaj_id="vat_ue",
     )
+    przypadki = (
+        _faktura(pozycje=(_poz("0 WDT", "1000.00"),)),
+        _faktura(pozycje=(_poz("0 WDT", "1000.00"),), nabywca=grecja),
+        _faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_SPOZA_UE),
+    )
+    for dane in przypadki:
+        xml = buduj_fa3(dane, data_wytworzenia=_CZAS)
+        odtworzone = odtworz.dane_z_fa3(
+            xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False,
+            waluta="EUR", kurs=_KURS_VAT, kurs_pit=_KURS_PIT,
+        )
+        assert odtworzone.nabywca == dane.nabywca
+        odtworz.sprawdz_odtworzenie(odtworzone, xml)
+    assert b"<KodUE>EL</KodUE>" in buduj_fa3(przypadki[1], data_wytworzenia=_CZAS)
 
-    with pytest.raises(ValueError, match="bez NIP"):
-        odtworz._podmiot(podmiot, nip_opcjonalny=True)
+
+def test_odtworz_vat_ue_z_kodem_ue_innym_niz_kraj_adresu_to_odmowa():
+    from eliczydlo.faktury import odtworz
+
+    xml = buduj_fa3(_faktura(pozycje=(_poz("0 WDT", "1000.00"),)), data_wytworzenia=_CZAS)
+    assert b"<KodUE>DE</KodUE>" in xml
+    zly = xml.replace(b"<KodUE>DE</KodUE>", b"<KodUE>FR</KodUE>")
+    with pytest.raises(ValueError, match="KodUE 'FR'"):
+        odtworz.dane_z_fa3(
+            zly, zalacznik_15_wierszy=(False,), usluga_budowlana=False,
+            waluta="EUR", kurs=_KURS_VAT, kurs_pit=_KURS_PIT,
+        )
+
+
+def test_odtworz_faktury_obcej_bez_kursu_albo_z_inna_waluta_to_odmowa():
+    from eliczydlo.faktury import odtworz
+
+    xml = buduj_fa3(_faktura(pozycje=(_poz("0 WDT", "1000.00"),)), data_wytworzenia=_CZAS)
+    with pytest.raises(ValueError, match="dwóch kursów"):
+        odtworz.dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False, waluta="EUR")
+    with pytest.raises(ValueError, match="KodWaluty"):
+        odtworz.dane_z_fa3(
+            xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False, waluta="PLN", kurs=_KURS_VAT,
+        )
 
 
 def test_ostrzezenia_vat_ue_tylko_dla_wdt_i_np_ii():

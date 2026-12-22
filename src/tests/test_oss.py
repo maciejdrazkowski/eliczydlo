@@ -1256,6 +1256,8 @@ def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
         korekta=DaneKorekty(
             przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
             numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
+            # Brutto pozycji: 1000,00 zł netto + 230,00 zł VAT (23 %) + 190,00 zł podatku państwa (19 %).
+            kwota_przed=Decimal("1420.00"),
         ),
     )
     with pytest.raises(OssError) as blad:
