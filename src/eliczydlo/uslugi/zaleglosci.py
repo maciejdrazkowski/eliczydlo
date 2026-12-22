@@ -615,7 +615,7 @@ def zaleglosci(
             for okres, termin in terminarz_model.wystapienia(
                 start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT
             )
-            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres)
+            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres, od_dzialalnosci=start)
         }
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA

@@ -175,7 +175,7 @@ def test_rok_likwidacji_bez_zamknietego_miesiaca_do_zakonczenia_odmawia(conn: sq
         zamkniecie_roku.waliduj_kompletnosc_roku(conn, 2027)
 
 
-def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_p38(conn: sqlite3.Connection):
+def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_k33_p33_p38(conn: sqlite3.Connection):
     _zapisz_poczatkowy(conn)
     _spis_likwidacyjny(
         conn,
@@ -187,18 +187,20 @@ def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_p38(conn: s
         Decimal("5500"),
     )
 
-    p33 = jpk_dane._p33_spisu_zaprzestania(conn, "2027-09")
-    assert p33 == Decimal("1000")  # 920 + 80 + 0 (zwolnienie)
-    assert jpk_dane._p33_spisu_zaprzestania(conn, "2027-10") == Decimal("0")
+    # 4 000 zł x 23 % = 920 zł, 1 000 zł x 8 % = 80 zł, 500 zł zw = 0 zł: razem 1 000 zł.
+    podatek, data_spisu = jpk_dane._spis_zaprzestania(conn, "2027-09")
+    assert podatek == Decimal("1000")
+    assert data_spisu == "2027-09-30"
+    assert jpk_dane._spis_zaprzestania(conn, "2027-10")[0] == Decimal("0")
 
-    dane = jpk_dane.DaneOkresuJPK(
-        okres="2027-09",
-        sprzedaz=(),
-        zakup=(),
-        p_39_nadwyzka_z_poprzedniej=Decimal("0"),
-        p_33_spis_zaprzestania=p33,
-    )
+    # Ewidencja niesie podatek od spisu jako K_33 w wierszu WEW (SprzedazWiersz), a P_33, P_38
+    # i SprzedazCtrl/PodatekNalezny liczą się z tego wiersza, więc są zgodne z ewidencją.
+    dane = jpk_dane.zbierz(conn, "2027-09")
+    assert [w.kwoty for w in dane.sprzedaz] == [{"k_33": Decimal("1000")}]
+    assert dane.k_33 == Decimal("1000")
+    assert dane.p_33 == Decimal("1000")
     assert dane.p_38_podatek_nalezny == Decimal("1000")
+    assert dane.podatek_nalezny == Decimal("1000")
 
 
 def test_zakonczenie_zapisuje_dziennik_i_zwraca_blok_do_configu(tmp_path, conn: sqlite3.Connection, kontekst):
@@ -448,9 +450,10 @@ def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Conn
     # (art. 14 ust. 5 i 8 ustawy o VAT).
     # Deklaracja kwartalna (V7K) wykazuje ten sam podatek w P_33, bo sumuje trzy miesiące kwartału.
     kwartal = jpk_dane.zbierz_kwartal(conn, "2027-09")
-    assert kwartal.kwartal_dane.p_33_spis_zaprzestania == Decimal("920")
+    assert kwartal.kwartal_dane.p_33 == Decimal("920")
     assert kwartal.kwartal_dane.p_38_podatek_nalezny == Decimal("920")
-    assert kwartal.miesiac.p_33_spis_zaprzestania == Decimal("920")
+    assert kwartal.kwartal_dane.podatek_nalezny == Decimal("920")
+    assert kwartal.miesiac.p_33 == Decimal("920")
 
 
 def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
@@ -474,6 +477,9 @@ def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
     )
 
     assert b"<P_33>920</P_33>" in xml
+    # Ewidencja: wiersz spisu z K_33, a SprzedazCtrl/PodatekNalezny go liczy (XSD V7M, K_33 w SprzedazWiersz).
+    assert b"<K_33>920" in xml
+    assert b"<PodatekNalezny>920" in xml
     WalidatorXSD(XSD_JPK_V7M).waliduj_lub_wyjatek(xml)
 
 
@@ -493,7 +499,7 @@ def test_remanent_kpir_i_p33_rozdzielaja_skladniki_spisu(conn: sqlite3.Connectio
 
     wartosc = conn.execute("SELECT wartosc FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()[0]
     assert Decimal(wartosc) == Decimal("1000")
-    assert jpk_dane.zbierz(conn, "2027-09").p_33_spis_zaprzestania == Decimal("1150")
+    assert jpk_dane.zbierz(conn, "2027-09").p_33 == Decimal("1150")
 
 
 def test_spis_zakonczenia_liczy_remanent_bez_skladnika_spisu_vat(tmp_path, conn: sqlite3.Connection, kontekst):

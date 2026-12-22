@@ -26,6 +26,7 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
   przelicza się kursem EBC tej waluty z pierwszego dnia roku (`sme kurs-waluty`). Bez niego odmawia się tylko tej faktury, a obrót roku pokazuje brak; kursu NBP z faktury nie używa się.
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
+- **Metoda kasowa** (art. 21 ust. 1 ustawy o VAT, P_16 = 1): program rozlicza na niej tylko stawki 23, 8, 5, 0 i zw. Faktura z np I, np II, WDT albo eksportem odmawia przed rezerwacją numeru, bo `podatki.vat_kasowy` nie rozkłada tych kwot na zapłaty.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
 
 ## Model sprzedaży: B2B/B2G i sprzedaż konsumentom
