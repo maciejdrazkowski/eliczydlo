@@ -122,6 +122,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_rolnikow_rr",
         "zdania_harmonogramu_vat",
         "zdania_proporcji_vat",
+        "zdania_zakupow_bez_zrodla_vat",
         "pobierz_informacje_vat_ue",
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
@@ -569,6 +570,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_kartoteke_vat_spolki",
     "popraw_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
+    "uzupelnij_zrodlo_proporcji_vat",
     "zmiana_przeznaczenia_vat",
     "zastosuj_ulge_zle_dlugi_vat",
     "ustal_osobe_odpowiedzialna",

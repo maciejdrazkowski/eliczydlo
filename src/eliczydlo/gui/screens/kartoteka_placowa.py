@@ -220,6 +220,9 @@ class _DodajUmoweDialog(QDialog):
         self._ppk_rezygnacja.setPlaceholderText("RRRR-MM-DD, tylko przy „nie uczestniczy”")
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
+        self._naleznosc = QLineEdit()
+        self._naleznosc.setPlaceholderText("kwota w zł, np. 600,00 — zlecenie i dzieło")
+        self._naleznosc_nieokreslona = QCheckBox("w umowie kwota należności nie jest określona")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Imię:", self._imie)
@@ -232,6 +235,8 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
+        uklad_formularza.addRow("Kwota należności w umowie:", self._naleznosc)
+        uklad_formularza.addRow("", self._naleznosc_nieokreslona)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("Dzieło na rzecz własnego pracodawcy:", self._dzielo_na_rzecz)
         uklad_formularza.addRow("PIT-2:", self._pit2)
@@ -324,6 +329,8 @@ class _DodajUmoweDialog(QDialog):
             "oswiadczenie": _wybrane(self._oswiadczenie),
             "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
             "wymiar_etatu": self._wymiar.text().strip() or None,
+            "naleznosc_umowy_tekst": self._naleznosc.text().strip() or None,
+            "naleznosc_nieokreslona": self._naleznosc_nieokreslona.isChecked(),
         }
 
 
@@ -360,6 +367,8 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(self._ppk, umowa.ppk)
         self._ppk_rezygnacja.setText(umowa.ppk_rezygnacja.isoformat() if umowa.ppk_rezygnacja else "")
         self._wymiar.setText(umowa.wymiar_etatu or "")
+        self._naleznosc.setText("" if umowa.naleznosc_umowy is None else str(umowa.naleznosc_umowy))
+        self._naleznosc_nieokreslona.setChecked(umowa.naleznosc_nieokreslona)
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
         self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")
         self._oswiadczenie_data.setText(

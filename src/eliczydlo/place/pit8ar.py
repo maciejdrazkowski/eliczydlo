@@ -55,13 +55,15 @@ class PozycjaWyplaty:
     rodzaj: str
     brutto: Decimal
     ubezpieczony_id: int
+    #: Umowa pozycji.
+    umowa_id: int
     #: Zaliczka zapisana na pozycji (już potrącona z wypłaty, zaokrąglona do złotych).
     zaliczka: Decimal
 
 
 def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWyplaty]:
     wiersze = conn.execute(
-        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, u.ubezpieczony_id, p.zaliczka "
+        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, u.ubezpieczony_id, p.zaliczka, u.id "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
@@ -77,6 +79,7 @@ def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWy
             brutto=Decimal(w[3]),
             ubezpieczony_id=int(w[4]),
             zaliczka=Decimal(w[5]),
+            umowa_id=int(w[6]),
         )
         for w in wiersze
     ]

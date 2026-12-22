@@ -270,8 +270,8 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
         {"miesiac": "sierpien"},
         {"kolumna_kosztu": "99"},
         {"odliczenie": ""},
-        {"odliczenie": "czesciowe", "proporcja": ""},
-        {"odliczenie": "czesciowe", "proporcja": "dużo"},
+        {"odliczenie": "czesciowe", "podstawa_czesciowego": "art90", "proporcja": ""},
+        {"odliczenie": "czesciowe", "podstawa_czesciowego": "art90", "proporcja": "dużo"},
         {"srodek_trwaly": ""},
     ):
         odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, **zmiana))
@@ -286,7 +286,9 @@ def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, 
     230,00 − 197,80 = 32,20 zł wchodzi do kosztu razem z netto 1000,00 zł: koszt w kol. 15 = 1032,20 zł."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86%")
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(
+            csrf_sesji, odliczenie="czesciowe", podstawa_czesciowego="art90", proporcja="86%"
+        )
     )
     assert odp.status_code == 200, odp.text
     (k_43,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
@@ -306,7 +308,9 @@ def test_proporcja_0_5_z_przecinkiem_daje_te_sama_kwote_co_50_procent(
     ułamek, a K_43 jest ręcznie policzonym VAT-em razy 0,5."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(
+            csrf_sesji, odliczenie="czesciowe", podstawa_czesciowego="art90", proporcja="0,5"
+        )
     )
     assert odp.status_code == 200, odp.text
     (proporcja,) = wiersz(ustawienia, "SELECT proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
@@ -1062,7 +1066,7 @@ def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
         ({"termin": ""}, "Podaj termin płatności"),
         ({"termin": "jutro"}, "RRRR-MM-DD"),
         ({"odliczenie": ""}, "Wybierz prawo do odliczenia"),
-        ({"odliczenie": "czesciowe", "proporcja": ""}, "Proporcja odliczenia"),
+        ({"odliczenie": "czesciowe", "podstawa_czesciowego": "art90", "proporcja": ""}, "Proporcja odliczenia"),
         ({"srodek_trwaly": ""}, "wybierz tak albo nie"),
     ):
         odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, **zmiana))
@@ -1137,7 +1141,8 @@ def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ul
     _zasiej_zakup_z_dowodem(baza_ksiegowa)
 
     odp = klient.post(
-        "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+        "/faktury-zakup/1/zadekretuj",
+        data=_dane_dekretu(csrf_sesji, odliczenie="czesciowe", podstawa_czesciowego="art90", proporcja="0,5"),
     )
 
     assert odp.status_code == 200, odp.text
@@ -1491,14 +1496,39 @@ def test_regula_z_ulamkiem_zapisuje_proporcje_jak_parser_domeny(
             "kolumna_kosztu": "15",
             "odliczenie": "czesciowe",
             "proporcja": "0,5",
+            "podstawa_czesciowego": "art90",
             "srodek_trwaly": "nie",
         },
     )
     assert odp.status_code == 200, odp.text
-    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM regula_zakupu") == (
+    assert wiersz(
+        ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego FROM regula_zakupu"
+    ) == (
         "czesciowe",
         "0.5",
+        "art90",
     )
+
+
+@JDG
+def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    odp = klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "czesciowe",
+            "proporcja": "0,5",
+            "podstawa_czesciowego": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert "Wybierz źródło proporcji" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
 @pokrywa_mutacje("dodaj_regule_zakupu")
