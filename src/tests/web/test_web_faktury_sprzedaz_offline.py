@@ -583,6 +583,19 @@ def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji
     ) == [("prod",)]
 
 
+def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Faktura offline ma zapisane środowisko 'test'. Karta pokazuje je nad wyborem i nie mówi, że go brakuje.
+    Bez tego użytkownik wybrałby 'prod', nadpisał zapis, a dosyłka wysłałaby fakturę do produkcyjnego KSeF."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    strona = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+
+    assert strona.status_code == 200
+    assert "Zapisane środowisko tej faktury: test." in strona.text
+    assert "Faktura sprzed migracji 0277" not in strona.text
+    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in strona.text
+
+
 @pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_srodowisko_offline_strona_odmawia_po_wyslaniu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Po wysyłce (status 'przyjeta') środowiska nie zmienia się: odmowa wraca 409 z przyczyną i nic nie zapisuje."""

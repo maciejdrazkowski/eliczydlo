@@ -521,6 +521,23 @@ def test_ekran_ma_wybor_roku_i_pokazuje_wybrany_rok(klient, csrf_sesji, ustawien
 
 
 @SPOLKA
+def test_formularze_estonskiego_nie_powtarzaja_identyfikatorow_pol(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Każde pole formularza ma id z prefiksem tego formularza. Bez prefiksu `od`, `rok`, `kwota` i `podstawa_id`
+    powtarzały się w trzech albo czterech formularzach, a etykieta prowadziła do pola z innego formularza."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    strona = klient.get("/estonski?rok=2027").text
+
+    identyfikatory = re.findall(r'<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"', strona)
+    assert sorted({i for i in identyfikatory if identyfikatory.count(i) > 1}) == []
+    for id_pola in (
+        "oswiadczenia-od", "status-rok", "zawiadomienie-od", "podstawa-kwota", "zaplata-kwota",
+        "wplata-cofnij-kwota", "podstawa-usun-podstawa_id", "cit8e-rok",
+    ):
+        assert f'id="{id_pola}"' in strona, id_pola
+
+
+@SPOLKA
 def test_spolka_rozpoczynajaca_bez_kartoteki_wybiera_zaliczki_na_stronie(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):

@@ -1025,6 +1025,15 @@ def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(k
     assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [(None, 1)]
 
 
+def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klient, konto, csrf_sesji, ustawienia):
+    """Wpłaty ryczałtu w formularzu dodania profilu mają zaznaczone „miesięcznie” (art. 21 ust. 1 ustawy o PIT),
+    tak jak okno i CLI. To jedyne zaznaczenie tego pola na stronie: formularze zmiany i korekty mają pustą
+    opcję „bez zmian”, a pozostałe wybory dodania nie mają domyślnej odpowiedzi."""
+    strona = klient.get("/profile-podatkowe").text
+    zaznaczone = re.findall(r'name="wplaty_ryczaltu" value="(\w+)"[^>]* checked', strona)
+    assert zaznaczone == ["miesieczna"]
+
+
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_postepowanie_na_obu_torach_zapisuje_wiersz_i_pokazuje_go(klient, konto, csrf_sesji, ustawienia, forma_prawna):
     """Art. 81b Ordynacji dotyczy każdej formy: spółka z o.o. wpisuje kontrolę VAT na ekranie postępowań.

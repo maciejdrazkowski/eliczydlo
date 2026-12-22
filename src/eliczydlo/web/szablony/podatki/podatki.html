@@ -178,6 +178,7 @@
                     <input type="hidden" name="id_wplaty" value="{{ w.id }}">
                     <label for="okres-wplaty-{{ w.id }}">Okres obrotowy</label>
                     <select id="okres-wplaty-{{ w.id }}" name="okres_obrotowy" required>
+                      <option value="">— wybierz —</option>
                       {% for numer, opis in wplaty.okresy %}<option value="{{ numer }}">nr {{ numer }}: {{ opis }}</option>{% endfor %}
                     </select>
                     <button type="submit" class="drugorzedny">Wskaż okres</button>
