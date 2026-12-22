@@ -1168,7 +1168,7 @@ def _termin_zaliczki_okresu(
 
     # Zaliczka kwartalna obejmuje trzy miesiące kończące się miesiącem rozliczeniowym, więc odpada
     # dopiero wtedy, gdy jej PIERWSZY miesiąc jest po wykreśleniu, a nie gdy po nim jest miesiąc rozliczeniowy.
-    wstecz = 2 if podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek == "kwartalna" else 0
+    wstecz = 2 if uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres.id) == "kwartalna" else 0
     opis = terminarz_model.REGULA_ZALICZKA_CIT[1]
     for miesiac in miesiace:
         # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.

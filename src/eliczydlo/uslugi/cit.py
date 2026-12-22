@@ -1114,6 +1114,15 @@ def zaliczka(
     )
 
 
+def _czestotliwosc_z_kartoteki(karta: podatki_cit.ProfilCit) -> CzestotliwoscZaliczek:
+    """Kwartalne zaliczki przysługują tylko rozpoczynającym i małym podatnikom (art. 25 ust. 1b). Wiersz
+    „pozostały” zapisany przed zakazem w `ustal_profil` też płaci miesięcznie, więc kalendarz i termin
+    nie zależą od tego, kiedy wiersz powstał."""
+    if karta.status_podatnika == "pozostaly":
+        return "miesieczna"
+    return karta.czestotliwosc_zaliczek
+
+
 def miesiace_zaliczek(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
     """Miesiące, za które okres płaci zaliczkę — wedle częstotliwości z
     kartoteki podatkowej. Odmawia, gdy kartoteki nie ma: kalendarz
@@ -1128,7 +1137,7 @@ def miesiace_zaliczek(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: 
     karta = podatki_cit.profil(conn, okres.data_do)
     if karta.status_podatnika == "ryczalt":
         return ()
-    czestotliwosc = karta.czestotliwosc_zaliczek
+    czestotliwosc = _czestotliwosc_z_kartoteki(karta)
     if karta.status_podatnika == "rozpoczynajacy":
         poczatek = zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
         if poczatek is None or not okres.data_od <= poczatek <= okres.data_do:
@@ -1138,9 +1147,10 @@ def miesiace_zaliczek(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: 
 
 def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
     """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu. Odmawia, gdy
-    kartoteki nie ma. Lista miesięcy (`miesiace_zaliczek`) może z tej wartości odstąpić dla rozpoczynającego."""
+    kartoteki nie ma. Lista miesięcy (`miesiace_zaliczek`) może z tej wartości odstąpić dla rozpoczynającego.
+    „Pozostały” zawsze ma `miesieczna`, bo zakaz kwartalnych zaliczek obejmuje też wiersze sprzed niego."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
+    return _czestotliwosc_z_kartoteki(podatki_cit.profil(conn, okres.data_do))
 
 
 def ewidencja_roczna(
