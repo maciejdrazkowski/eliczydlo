@@ -675,7 +675,7 @@ def opis_nabycia_do_potwierdzenia(conn: sqlite3.Connection, *, nabycie_id: int) 
 
 def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
     """Numer faktury, nabywca, rodzaj i netto aktywnego dowodu wywozu, o które okno pyta przed wycofaniem.
-    Netto to suma pozycji `0 WDT` albo `0 EX` tej faktury, w walucie faktury (bez przeliczenia). Tylko odczyt."""
+    Netto to suma pozycji `0 WDT` albo `0 EX` tej faktury po korekcie, w walucie faktury (bez przeliczenia). Tylko odczyt."""
     wiersz = conn.execute(
         "SELECT f.numer, f.nabywca_nazwa, d.rodzaj, f.waluta FROM faktura_sprzedazy f "
         "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = f.id AND d.wycofane_dnia IS NULL "
@@ -690,7 +690,8 @@ def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_
     numer, nabywca, rodzaj, waluta = wiersz
     netto = sum(
         (Decimal(r[0]) for r in conn.execute(
-            "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = ?",
+            # Wiersz przed korektą (`stan_przed` = 1) to stan, który korekta zastąpiła, więc nie wchodzi do netto dowodu.
+            "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = ? AND stan_przed = 0",
             (faktura_sprzedazy_id, _STAWKA_DOWODU[rodzaj]),
         ).fetchall()),
         Decimal("0"),

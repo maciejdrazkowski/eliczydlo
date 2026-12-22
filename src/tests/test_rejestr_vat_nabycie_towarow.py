@@ -3036,6 +3036,22 @@ def test_opis_dowodu_do_wycofania_podaje_walute_faktury(cfg_i_baza):
     assert opis.endswith("netto 1000.00 EUR")
 
 
+def test_opis_dowodu_na_korekcie_podaje_netto_po_korekcie(cfg_i_baza):
+    # WDT 1000,00 zł z 15.09.2026 skorygowany na 900,00 zł (wiersz przed 1000,00 i wiersz po 900,00). Dowód stoi na korekcie,
+    # więc okno pyta o netto po korekcie: 900,00 zł. Suma przed i po to 1900,00 zł, czyli wartość, której nie ma w fakturze.
+    _cfg, conn = cfg_i_baza
+    korzen = _wdt_wrzesien(conn)
+    korekta = _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "900.00"),), typ=2,
+    )
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=korekta, rodzaj="WDT", data_otrzymania=date(2026, 10, 26), dokument="CMR 17/2026"
+    )
+    opis = nabycie.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=korekta)
+    assert opis.endswith("netto 900.00 PLN")
+
+
 def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
     # WDT 1000 z 15.09.2026, dowod 20.10.2026 przed terminem za wrzesien (26.10): 0 % w JPK za wrzesien.
     # JPK za wrzesien zlozony z 0 %. Wycofanie dowodu zmienia ten plik, wiec komunikat ma to powiedziec.
