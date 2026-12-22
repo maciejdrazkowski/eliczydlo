@@ -6865,7 +6865,7 @@ def dodaj_rachunek(
     wlasciciel_nazwa: str,
     iban: str,
     nazwa_banku: str | None = None,
-    waluta: str = "PLN",
+    waluta: str,
     domyslny: bool = False,
 ) -> int:
     """`wlasciciel_typ` na stałe `'wlasny'` — ta sama decyzja, którą CLI

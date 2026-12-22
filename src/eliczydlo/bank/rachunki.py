@@ -170,6 +170,10 @@ def wstaw_rachunek(
     założyć, że zwrócone `id` jest zawsze świeże z `AUTOINCREMENT`.
 
     Zwraca `id` wiersza (nowego albo reaktywowanego)."""
+    # Kod ISO 4217 sprawdza się tu, przed wstawieniem: inaczej CHECK migracji 0026 zwraca surowy
+    # `IntegrityError` zamiast komunikatu. Ten sam wzorzec co `ustaw_walute_rachunku`.
+    if not re.fullmatch(r"[A-Z]{3}", waluta):
+        raise BankError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO 4217 wielkimi literami.", kod="bank.waluta")
     if wlasciciel_typ not in WLASCICIEL_TYPY:
         raise BankError(
             f"wlasciciel_typ={wlasciciel_typ!r} nie jest jednym z "
