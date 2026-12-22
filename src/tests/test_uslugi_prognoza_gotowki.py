@@ -1137,6 +1137,45 @@ def test_saldo_z_pliku_od_najnowszej_operacji_bierze_koniec_dnia(conn):
     assert razem == Decimal("1000.00")
 
 
+@pytest.mark.parametrize("kolejnosc", ["rosnaco", "malejaco"])
+def test_petla_w_dniu_bierze_saldo_zamkniecia_poprzedniego_dnia(conn, kolejnosc):
+    # Ręcznie: 3.12 saldo zamknięcia 1000 zł. 4.12 wpływ 500 zł (1500 zł), potem wypłata 500 zł (1000 zł).
+    # Koniec dnia to 1000 zł, bez względu na to, czy plik idzie od najstarszej, czy od najnowszej operacji.
+    # Przed poprawką plik od najnowszej operacji dawał 1500 zł: w pętli salda wygrywało największe id.
+    konto = "PL61109010140000071219812874"
+    dzien = [
+        _operacja(konto, "2026-12-04", "500.00", "1500.00"),
+        _operacja(konto, "2026-12-04", "-500.00", "1000.00"),
+    ]
+    if kolejnosc == "malejaco":
+        dzien.reverse()
+    bank_model.importuj(conn, [_operacja(konto, "2026-12-03", "1000.00", "1000.00"), *dzien])
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("1000.00")]
+    assert razem == Decimal("1000.00")
+
+
+def test_petla_w_dniu_bez_salda_poprzedniego_dnia_jest_nieznana(conn):
+    # Bez wiersza poprzedniego dnia nie ma punktu startu. Dwie operacje w pętli dają ten sam obraz w obu kierunkach
+    # pliku, więc program nie wybiera końca i mówi, że saldo nie jest znane, zamiast podać największe id.
+    konto = "PL61109010140000071219812874"
+    bank_model.importuj(
+        conn,
+        [
+            _operacja(konto, "2026-12-04", "500.00", "1500.00"),
+            _operacja(konto, "2026-12-04", "-500.00", "1000.00"),
+        ],
+    )
+
+    salda, razem, powod = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [None]
+    assert razem is None
+    assert "nie daje się ustalić" in powod
+
+
 def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
     bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-20", "10.00", "500.00")])
     bank_model.importuj(conn, [_operacja("61 1090 1014 0000 0712 1981 2874", "2026-12-21", "20.00", "520.00")])
