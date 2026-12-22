@@ -267,7 +267,8 @@ def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.S
     _sprawdz_wykluczone(okres, jest)
     if not jest.pozycje:
         raise VatUeError(
-            f"Za {okres} nie ma pozycji do informacji VAT-UE: informacja nie powstaje." + "".join(f"\n- {uwaga}" for uwaga in jest.ostrzezenia),
+            f"Za {okres} nie ma pozycji do informacji VAT-UE: informacja nie powstaje."
+            + "".join(f"\n- {uwaga}" for uwaga in jest.ostrzezenia),
             kod="vat_ue.brak_transakcji",
         )
 
