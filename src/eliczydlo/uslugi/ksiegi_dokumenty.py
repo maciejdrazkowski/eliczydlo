@@ -392,6 +392,14 @@ def zadekretuj_fakture_sprzedazy(
         faktura = _wiersz_faktury(
             conn, tabela="faktura_sprzedazy", faktura_id=faktura_id
         )
+        # Księgi przyjmują tylko fakturę wysłaną albo offline. Robocza nie wyszła, a odrzucona nie istnieje
+        # w KSeF; dekret takiej faktury tworzyłby przychód, VAT i należność bez dokumentu.
+        if faktura["status"] not in ("wyslana", "przyjeta", "offline"):
+            raise KsiegiError(
+                f"Faktura {faktura['numer']} ma status {faktura['status']!r}: księgi przyjmują tylko "
+                "fakturę wysłaną, przyjętą albo offline. Nic nie zostało zaksięgowane.",
+                kod="ksiegi.faktura_nieprzyjeta",
+            )
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id
         )
