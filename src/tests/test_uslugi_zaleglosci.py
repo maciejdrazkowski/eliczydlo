@@ -15,7 +15,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
@@ -1652,3 +1652,27 @@ def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty
     )
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 2, 23))
     assert skladki(wynik) == []
+
+
+def test_polecenie_zalegle_dra_w_miesiacu_wakacji_wskazuje_droge_platnika(tmp_path, conn, monkeypatch):
+    """Uwaga 4: w miesiącu wakacji składkowych zaległość DRA podaje polecenie płatnika, bo `zlozenia dodaj` (DRA
+    właściciela) odmawia przy pliku płatnika. Funkcja prywatna wołana wprost: pełny `zaleglosci` liczy też zaliczki
+    i składki, a to nie dotyczy tej pozycji. Bez poprawki wakacyjny miesiąc dostaje `zlozenia dodaj`."""
+    cfg = _cfg(tmp_path)
+    monkeypatch.setattr(uslugi_zus, "wakacje_wlasciciela", lambda cfg_, conn_, okres: okres == "2026-09")
+    polecenie = uslugi_zaleglosci._polecenie_zlozenia_dra(cfg, conn, "2026-09")
+    assert "python -m eliczydlo zus dra-rca-kedu-zlozenie --okres 2026-09" in polecenie
+    assert "zlozenia dodaj" not in polecenie
+    assert "zlozenia dodaj" in uslugi_zaleglosci._polecenie_zlozenia_dra(cfg, conn, "2026-08")
+
+
+def test_polecenie_zalegle_dra_bez_ustalonego_trybu_podaje_powod(tmp_path, conn, monkeypatch):
+    """Uwaga 4: gdy tryb składek za miesiąc nie daje się ustalić, pozycja niesie powód z wyjątku, a nie zgadniętą drogę.
+    Wyjątek w pętli zaległości przerwałby cały wykaz, więc zamiast niego jest treść powodu."""
+    cfg = _cfg(tmp_path)
+
+    def _brak_trybu(cfg_, conn_, okres):
+        raise PodatkiError("brak trybu składek za test", kod="podatki.test")
+
+    monkeypatch.setattr(uslugi_zus, "wakacje_wlasciciela", _brak_trybu)
+    assert "brak trybu składek za test" in uslugi_zaleglosci._polecenie_zlozenia_dra(cfg, conn, "2026-09")
