@@ -43,6 +43,7 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
+from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -54,6 +55,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.place import lista as place_lista
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -79,6 +81,7 @@ from tests.test_zus_kedu_platnika import (
     _wlasciciel_jdg,
 )
 from tests.test_zus_kedu_platnika import _cfg as _cfg_dra
+from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -87,6 +90,8 @@ _NAZWA_SKROCONA = "PRZYKLAD SP Z O O"
 #: Fikcyjny rachunek składkowy (kontrolna poprawna), jak w `test_przelew_qr.py`.
 _RACHUNEK_ZUS = "74101000712222111111111100"
 _DZIS_PO_TERMINIE_SPOLKI = date(2027, 1, 16)
+#: Fikcyjny rachunek własny z poprawną sumą kontrolną, jak w `test_cli_bank_propozycje.py`.
+_IBAN_WLASNY = "PL61109010140000071219812874"
 
 
 @pytest.fixture
@@ -1889,6 +1894,14 @@ def test_usuniecie_wplaty_w_terminie_przywraca_nkup_z_ta_sama_kwota_i_okresem(sp
     assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
 
 
+class _DzienPoTerminie(date):
+    """Dzisiejsza data po terminie DRA 2026-12 (15.01.2027): cofnięcie decyzji czyta `date.today()`."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 1, 16)
+
+
 def _zamknij_okres(conn, nazwa: str) -> None:
     okres = next(o for o in uslugi_ksiegi.okresy(conn) if o.nazwa == nazwa)
     uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres.id)
@@ -2000,6 +2013,43 @@ def test_usuniecie_wplaty_bez_naleznych_nie_wycofuje_usuniecia_i_mowi_o_nkup(spo
     assert zdanie is not None and "nie da się policzyć należnych" in zdanie
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
+def test_cofniecie_zatwierdzonej_wplaty_skladek_zwraca_zdanie_o_nkup(spolka_z_lista, monkeypatch):
+    """BB1: nkup 1769,70 ujęty 30.11.2026, a wpłata składek 3815,67 z przelewu z wyciągu (15.01.2027, w terminie) go
+    zdjęła. Przelew zatwierdzony przez bank jako wpłata utworzona. Cofnięcie decyzji po terminie usuwa wpłatę i
+    przywraca nkup, więc zwraca zdanie z numerem nkup. Ręcznie: 1228,80 + 540,90 = 1769,70 zł."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _rachunek_wlasny(conn, _IBAN_WLASNY, "PLN")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny=_IBAN_WLASNY,
+        kwota=Decimal("-3815.67"),
+        opis="ZUS składki za 11.2026",
+        kontrahent_rachunek=_RACHUNEK_ZUS,
+        data_waluty="2027-01-15",
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    bank_reguly.zapisz_decyzje(
+        conn,
+        pozycja_id,
+        decyzja="zatwierdzona",
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        okres="2026-12",
+        data_wplaty="2027-01-15",
+    )
+    bank_reguly.zapisz_wplate_decyzji(conn, pozycja_id, wplata_id=wynik.wplata_id, utworzona=True)
+    monkeypatch.setattr(uslugi_podatki, "date", _DzienPoTerminie)
+
+    zdanie = uslugi_bank.cofnij_decyzje_propozycji(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("cofnięcie decyzji")
+    )
+
+    assert zdanie is not None and "Nkup nr" in zdanie
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
 
 
 def test_usuniecie_wplaty_przed_terminem_nie_ujmuje_nkup_i_nic_o_nim_nie_mowi(spolka_z_lista):
