@@ -440,3 +440,26 @@ def test_wydruk_pokazuje_nature_i_wlacza_ja_do_sumy(jdg, rejestr_2027):
     wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista)
     assert "\n  natura 300,00\n" in wydruk
     assert ", natura 300,00" in wydruk.split("SUMA")[1]
+
+
+def test_pit11_odmawia_gdy_przychod_ppk_nie_ma_listy_w_miesiacu_przekazania(tmp_path, jdg, rejestr_2027):
+    """Grudniowa wpłata 150 zł (1,5 % × 10 000 zł) przekazana 10.01.2027, a lista stycznia nie powstała. Przychód
+    wchodzi tylko do pozycji listy z wypłatą w styczniu, więc PIT-11 za 2027 odmawia, zamiast go pominąć. Przed
+    poprawką PIT-11 nie sprawdzał tego i szedł dalej, a odmowa z kodem place.ppk nie padała."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, _bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=uczestnik, brutto="10000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    luty = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-02-26", numer="2/2027")
+    _pozycja(cfg, conn, lista_id=luty, umowa_id=uczestnik, brutto="10000")
+    _zatwierdz(cfg, conn, luty, date(2027, 2, 26))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst_testowy("pit11"), rok=2027, katalog=tmp_path, dzis=date(2028, 2, 1)
+        )
+    assert blad.value.kod == "place.ppk"
+    assert "2027-01" in str(blad.value)
+    assert f"Umowy nr {uczestnik} " in str(blad.value)

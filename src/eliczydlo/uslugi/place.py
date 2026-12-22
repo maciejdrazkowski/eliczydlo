@@ -4494,14 +4494,7 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
                 kod="place.ppk",
             )
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
-    przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres_wyplaty)
-    if not przychod:
-        return
-    ujete: set[int] = set()
-    for l in wszystkie:
-        if _okres_wyplaty(l.data_wyplaty) == okres_wyplaty:
-            ujete.update(p.umowa_id for p in lista_plac.pozycje_listy(conn, l.id))
-    brak = sorted(umowa for umowa in przychod if umowa not in ujete)
+    brak = _umowy_bez_listy_przychodu_ppk(conn, okres_wyplaty)
     if brak:
         raise NieprawidloweDaneError(
             "Umowy nr " + ", ".join(str(u) for u in brak) + f" mają w {okres_wyplaty} przychód z wpłat PPK "
@@ -4509,6 +4502,35 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
             "(z brutto 0, jeśli nie pracowały) zanim zatwierdzisz listę.",
             kod="place.ppk",
         )
+
+
+def _umowy_bez_listy_przychodu_ppk(conn: sqlite3.Connection, okres: str) -> list[int]:
+    """Umowy z przychodem PPK z przekazań w miesiącu `okres` ('RRRR-MM'), które nie mają pozycji na żadnej liście
+    z wypłatą w tym miesiącu. Przychód wchodzi tylko do pozycji takiej listy, więc bez niej przepada."""
+    przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres)
+    if not przychod:
+        return []
+    ujete: set[int] = set()
+    for l in lista_plac.lista_list(conn):
+        if _okres_wyplaty(l.data_wyplaty) == okres:
+            ujete.update(p.umowa_id for p in lista_plac.pozycje_listy(conn, l.id))
+    return sorted(umowa for umowa in przychod if umowa not in ujete)
+
+
+def _odmow_gdy_przychod_ppk_bez_listy(conn: sqlite3.Connection, rok: int) -> None:
+    """PIT-11 za `rok` nie pomija przychodu PPK z przekazania w żadnym miesiącu roku: taki przychód nie ma listy,
+    więc nie wejdzie do informacji. Odmowa całego roku, bo brak listy nie zależy od osoby."""
+    for miesiac in range(1, 13):
+        okres = f"{rok}-{miesiac:02d}"
+        brak = _umowy_bez_listy_przychodu_ppk(conn, okres)
+        if brak:
+            raise NieprawidloweDaneError(
+                "Umowy nr " + ", ".join(str(u) for u in brak) + f" mają w {okres} przychód z wpłat PPK "
+                f"z przekazania, a nie ma ich na listach z wypłatą w tym miesiącu. PIT-11 za {rok} r. tego "
+                "przychodu nie wykaże. Dopisz ich pozycje na liście z wypłatą w tym miesiącu (z brutto 0, jeśli "
+                "nie pracowały), zatwierdź ją i dopiero potem wystaw PIT-11.",
+                kod="place.ppk",
+            )
 
 
 def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac.PozycjaListy) -> None:
@@ -6365,7 +6387,8 @@ def wystaw_pit11(
     """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
     brak adresu, urzędu, już wydana informacja, istniejący plik albo wzór
-    niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia. Przychód PPK z przekazania bez listy
+    w swoim miesiącu też odmawia, bo PIT-11 nie ma skąd go wykazać.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -6374,6 +6397,7 @@ def wystaw_pit11(
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
     _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
+    _odmow_gdy_przychod_ppk_bez_listy(conn, rok)
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
