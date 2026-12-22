@@ -507,7 +507,7 @@ def test_uniewaznienie_pelnomocnictwa_zostaje_na_liscie_z_oznaczeniem(klient, ko
     )
     assert odp.status_code == 200 and "Unieważniono wpis nr 1." in odp.text
     assert wiersze(ustawienia, "SELECT uniewazniono, powod_uniewazniania FROM pelnomocnictwo") == [
-        ("2027-02-01", "zły pelnomocnik")
+        ("2027-02-01", "zły pełnomocnik")
     ]
     assert liczba_dziennika(ustawienia, "pelnomocnictwo_uniewazniono") == 1
     # Wpis zostaje na liście z oznaczeniem i nie działa już dziś.

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -435,9 +435,28 @@ def dopisz_dowod(
     return _uruchom_zapis(request, token_operacji, "pismo_dowod", "Dowód otrzymania", wykonaj)
 
 
-def _uniewaznij(
-    request: Request, token: str, rejestr: str, wpis_id: int, data_uniewaznienia: str, powod: str, opis: str
+#: Rejestry, których wpis można unieważnić, z nazwą do dziennika.
+_REJESTRY_UNIEWAZNIENIA = {
+    "pelnomocnictwo": "pełnomocnictwo",
+    "interpretacja": "wniosek",
+    "pismo": "pismo",
+    "mdr": "MDR",
+}
+
+
+@router.post(f"{EKRAN.sciezka}/{{rejestr}}/uniewaznij")
+def uniewaznij(
+    request: Request,
+    rejestr: str,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_uniewaznienia: str = Form(""),
+    powod: str = Form(""),
 ) -> Response:
+    opis = _REJESTRY_UNIEWAZNIENIA.get(rejestr)
+    if opis is None:
+        raise HTTPException(status_code=404)
+
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data unieważnienia": data_uniewaznienia, "powód": powod})
         polecenia.uniewaznij_wpis(
@@ -446,51 +465,7 @@ def _uniewaznij(
         )
         return f"Unieważniono wpis nr {wpis_id}."
 
-    return _uruchom_zapis(request, token, f"{rejestr}_uniewaznij", "Unieważnienie wpisu", wykonaj)
-
-
-@router.post(f"{EKRAN.sciezka}/pelnomocnictwo/uniewaznij")
-def uniewaznij_pelnomocnictwo(
-    request: Request,
-    token_operacji: str = Form(""),
-    wpis_id: int = Form(...),
-    data_uniewaznienia: str = Form(""),
-    powod: str = Form(""),
-) -> Response:
-    return _uniewaznij(request, token_operacji, "pelnomocnictwo", wpis_id, data_uniewaznienia, powod, "pełnomocnictwo")
-
-
-@router.post(f"{EKRAN.sciezka}/interpretacja/uniewaznij")
-def uniewaznij_interpretacje(
-    request: Request,
-    token_operacji: str = Form(""),
-    wpis_id: int = Form(...),
-    data_uniewaznienia: str = Form(""),
-    powod: str = Form(""),
-) -> Response:
-    return _uniewaznij(request, token_operacji, "interpretacja", wpis_id, data_uniewaznienia, powod, "wniosek")
-
-
-@router.post(f"{EKRAN.sciezka}/pismo/uniewaznij")
-def uniewaznij_pismo(
-    request: Request,
-    token_operacji: str = Form(""),
-    wpis_id: int = Form(...),
-    data_uniewaznienia: str = Form(""),
-    powod: str = Form(""),
-) -> Response:
-    return _uniewaznij(request, token_operacji, "pismo", wpis_id, data_uniewaznienia, powod, "pismo")
-
-
-@router.post(f"{EKRAN.sciezka}/mdr/uniewaznij")
-def uniewaznij_mdr(
-    request: Request,
-    token_operacji: str = Form(""),
-    wpis_id: int = Form(...),
-    data_uniewaznienia: str = Form(""),
-    powod: str = Form(""),
-) -> Response:
-    return _uniewaznij(request, token_operacji, "mdr", wpis_id, data_uniewaznienia, powod, "MDR")
+    return _uruchom_zapis(request, token_operacji, f"{rejestr}_uniewaznij", "Unieważnienie wpisu", wykonaj)
 
 
 @router.post(f"{EKRAN.sciezka}/pismo/zalatw")
