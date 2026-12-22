@@ -2760,7 +2760,7 @@ def _wynagrodzenia_podstawy(conn: sqlite3.Connection, umowa_id: int, miesiace: l
 
 
 def _odpowiedzi_czasu_pracy(
-    tekst: str | None, miesiace: list[str]
+    tekst: str | None, miesiace: list[str], miesiace_podstawy: list[str] | None = None
 ) -> dict[str, tuple[bool, Decimal | None]]:
     """Odpowiedzi „przepracował co najmniej połowę czasu pracy” za 12 miesięcy podstawy (art. 38 ust. 2 pkt 1 i 2)
     z jednego pola: `RRRR-MM:tak:KWOTA` albo `RRRR-MM:nie[:KWOTA]`, rozdzielone średnikami. KWOTA to uzupełnienie
@@ -2806,12 +2806,23 @@ def _odpowiedzi_czasu_pracy(
             f"Brak odpowiedzi o czas pracy za: {', '.join(brak)}. Bez tego program nie liczy podstawy.",
             kod="place.zasilek",
         )
-    obce = [m for m in odpowiedzi if m not in miesiace]
+    wszystkie = miesiace if miesiace_podstawy is None else miesiace_podstawy
+    obce = [m for m in odpowiedzi if m not in wszystkie]
     if obce:
         raise NieprawidloweDaneError(
-            f"Miesiące {', '.join(obce)} nie należą do 12 miesięcy podstawy.", kod="place.zasilek"
+            f"Miesiące {', '.join(obce)} nie należą do miesięcy podstawy.", kod="place.zasilek"
         )
     return odpowiedzi
+
+
+def _poczatek_ubezpieczenia(conn: sqlite3.Connection, umowa_id: int) -> date:
+    """Początek nieprzerwanego ubezpieczenia tej osoby u płatnika: najwcześniejsza umowa z łańcucha `_umowy_bez_przerwy`."""
+    poczatki = [
+        umowa.obowiazuje_od
+        for umowa in (kartoteka.pobierz_umowe(conn, u) for u in _umowy_bez_przerwy(conn, umowa_id))
+        if umowa is not None
+    ]
+    return min(poczatki)
 
 
 def _podstawa_zasilku(
@@ -2835,12 +2846,12 @@ def _podstawa_zasilku(
         )
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
     miesiace = _miesiace_podstawy(miesiac, na_dzien)
-    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, miesiace)
+    # Art. 36 ust. 2: do średniej wchodzą tylko pełne miesiące ubezpieczenia, więc odpowiedzi są za nie.
+    pelne = place_zasilki.pelne_miesiace_ubezpieczenia(miesiace, _poczatek_ubezpieczenia(conn, umowa_id))
+    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, list(pelne), miesiace_podstawy=miesiace)
+    wynagrodzenia = dict(zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True))
     return place_zasilki.podstawa_wymiaru(
-        [
-            place_zasilki.MiesiacPodstawy(m, w, odpowiedzi[m][0], odpowiedzi[m][1])
-            for m, w in zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True)
-        ],
+        [place_zasilki.MiesiacPodstawy(m, wynagrodzenia[m], odpowiedzi[m][0], odpowiedzi[m][1]) for m in pelne],
         minimalne_wynagrodzenie=minimalne,
         # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
         pelny_wymiar=umowa.wymiar_etatu == "1/1",

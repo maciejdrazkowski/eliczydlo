@@ -72,10 +72,32 @@ def test_bez_dolnej_granicy_przy_niepelnym_wymiarze():
     assert podstawa == D("4000.00")
 
 
-def test_odmowa_gdy_brak_dwunastu_miesiecy():
-    # art. 36 ust. 1: 12 miesięcy. Przy 11 wpisach program nie dzieli przez 11 ani nie uzupełnia.
-    with pytest.raises(NieprawidloweDaneError, match="12 pełnych miesięcy"):
-        z.podstawa_wymiaru(_dwanascie("4000.00")[:11], minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True, na_dzien=NA_DZIEN)
+def test_art_36_ust_2_srednia_z_jedenastu_pelnych_miesiecy():
+    # Art. 36 ust. 2: 11 pełnych miesięcy po 6000,00 zł to średnia 6000,00 zł. Program nie dzieli przez 12
+    # ani nie odmawia, bo niezdolność powstała po pełnych miesiącach ubezpieczenia.
+    podstawa = z.podstawa_wymiaru(
+        _dwanascie("6000.00")[:11], minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True, na_dzien=NA_DZIEN
+    )
+    assert podstawa == D("6000.00")
+
+
+def test_art_36_ust_2_pelne_miesiace_po_poczatku_ubezpieczenia():
+    # Ubezpieczenie od 10.01.2026: styczeń nie jest pełny (10 > 1), więc pełne są luty-maj (4 miesiące).
+    # Okno 12 miesięcy przed czerwcem to 2025-06..2026-05; przed początkiem i styczeń wypadają.
+    okno = [f"2025-{n:02d}" for n in range(6, 13)] + [f"2026-{n:02d}" for n in range(1, 6)]
+    pelne = z.pelne_miesiace_ubezpieczenia(okno, date(2026, 1, 10))
+    assert pelne == ("2026-02", "2026-03", "2026-04", "2026-05")
+    # Srednia z czterech pełnych miesięcy po 4000,00 zł: 16000,00 / 4 = 4000,00 zł.
+    miesiace = [_m("4000.00", miesiac=m) for m in pelne]
+    assert z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=False, na_dzien=NA_DZIEN) == D("4000.00")
+
+
+def test_art_37_niezdolnosc_przed_pierwszym_pelnym_miesiacem_odmawia():
+    # Ubezpieczenie od 10.06.2026, niezdolność od 15.06.2026: pierwszy pełny miesiąc to lipiec, więc
+    # żadnego pełnego miesiąca przed niezdolnością nie ma: art. 37 ust. 1, odmowa z nazwanym przepisem.
+    okno = [f"2025-{n:02d}" for n in range(6, 13)] + [f"2026-{n:02d}" for n in range(1, 6)]
+    with pytest.raises(NieprawidloweDaneError, match="art. 37 ust. 1"):
+        z.pelne_miesiace_ubezpieczenia(okno, date(2026, 6, 10))
 
 
 def test_miesiac_nie_wypada_ze_sredniej_art_38_ust_2_pkt_1():
