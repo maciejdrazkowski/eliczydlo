@@ -32,7 +32,7 @@ from eliczydlo.core import db
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
-_KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-11"
+_KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-A1"
 
 
 class _SesjaMock:

@@ -53,7 +53,7 @@ from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
-from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
+from eliczydlo.ksef.numer import blad_numeru_ksef
 
 _HTTP_TIMEOUT_S = 60.0
 _STRONA_ROZMIAR = 100
@@ -142,7 +142,7 @@ def wczytaj_probe(conn: sqlite3.Connection, proba_id: int) -> sqlite3.Row:
         """
         SELECT p.id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts, p.zakonczono_ts,
                p.wynik, p.szczegoly, f.numer, f.status AS status_faktury,
-               f.nr_ksef AS nr_ksef_faktury
+               f.nr_ksef AS nr_ksef_faktury, f.sprzedawca_nip AS sprzedawca_nip
         FROM proba_wysylki_ksef p
         JOIN faktura_sprzedazy f ON f.id = p.faktura_id
         WHERE p.id = ?
@@ -634,12 +634,14 @@ def rozstrzygnij_recznie(
             f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "
             "(`--nr-ksef`) — bez niego program zapisałby status „przyjęta” bez "
             "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR.", kod="ksef.rozstrzygnij")
-    if doszla and nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef.strip()):
-        # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
-        raise KsefError(
-            f"„{nr_ksef.strip()}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX "
-            "(cyfry i litery od A do F), a przepisuje się go z aplikacji KSeF albo z UPO.",
-            kod="ksef.rozstrzygnij")
+    if doszla and nr_ksef:
+        powod = blad_numeru_ksef(nr_ksef.strip(), proba["sprzedawca_nip"])
+        if powod is not None:
+            # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
+            raise KsefError(
+                f"„{nr_ksef.strip()}” nie jest numerem KSeF tej faktury: {powod}. "
+                "Przepisz numer dokładnie z aplikacji KSeF albo z UPO.",
+                kod="ksef.rozstrzygnij")
 
     return _zamknij(
         conn,
