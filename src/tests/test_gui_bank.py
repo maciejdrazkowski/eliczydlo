@@ -1290,3 +1290,36 @@ def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_odmowa_nie_zostawia_zapadki_i_cofniecie_nie_zdejmuje_cudzej_pozycji(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Uwaga 15 recenzji W53. Odmowa rozdziału zostawiała w oknie numer pozycji „w trakcie”, a udane cofnięcie
+    przypisania zdejmowało z listy tę pozycję, a nie swoją. Scenariusz: rozdział pozycji 7 odmawia (`_blad`), potem
+    cofnięcie przypisania pozycji 9 idzie OK. Pozycja 7 musi zostać na liście, zapadka wyzerowana w obu drogach.
+    Bez poprawki zapadka wskazuje pozycję 7 i zdejmuje ją z listy po udanym cofnięciu.
+    """
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path, lambda conn: None)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+        wyslane: list[str] = []
+        monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _w, pol, *_a, **_k: wyslane.append(pol))
+        monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *_a, **_k: (9, True))
+
+        ekran._pozycja_w_trakcie_rozstrzygania = 7
+        ekran._blad("rozdzial-7", RuntimeError("odmowa rozdziału"))
+        assert ekran._pozycja_w_trakcie_rozstrzygania is None
+
+        ekran._pozycja_w_trakcie_rozstrzygania = 7
+        ekran._cofnij_przypisanie()
+        assert ekran._pozycja_w_trakcie_rozstrzygania is None
+        assert wyslane == [ekran_bank._POL_COFNIJ_PRZYPISANIE]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

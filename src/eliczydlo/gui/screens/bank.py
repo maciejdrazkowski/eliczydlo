@@ -115,6 +115,8 @@ _POL_ROZDZIEL = "bank_rozdziel"
 _POL_COFNIJ_PRZYPISANIE = "bank_cofnij_przypisanie"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
 _POL_ZALICZKA = "bank_zaliczka_z_wyciagu"
+_POL_ROZLICZ = "bank_rozlicz_rozrachunek"
+_POL_COFNIJ_ROZLICZENIE = "bank_cofnij_rozliczenie"
 _POL_PROPOZYCJE = "bank_propozycje"
 _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
@@ -577,6 +579,14 @@ class EkranBank(QWidget):
         self._przycisk_zaliczka = QPushButton("Zwrot lub dopłata zaliczki…")
         self._przycisk_zaliczka.clicked.connect(self._zaliczka_z_wyciagu)
         self._przycisk_zaliczka.setVisible(self._ksiegi_handlowe)
+        # Rozliczenie rozrachunku ZAPISEM i cofnięcie tego powiązania: te same polecenia co `ksiegi rozrachunki`
+        # i strona. Tor ksiąg handlowych, więc tylko dla spółki.
+        self._przycisk_rozlicz = QPushButton("Rozlicz rozrachunek…")
+        self._przycisk_rozlicz.clicked.connect(self._rozlicz_rozrachunek)
+        self._przycisk_rozlicz.setVisible(self._ksiegi_handlowe)
+        self._przycisk_cofnij_rozliczenie = QPushButton("Cofnij rozliczenie…")
+        self._przycisk_cofnij_rozliczenie.clicked.connect(self._cofnij_rozliczenie)
+        self._przycisk_cofnij_rozliczenie.setVisible(self._ksiegi_handlowe)
         self._przycisk_import_csv = QPushButton("Importuj wyciąg CSV…")
         self._przycisk_import_csv.clicked.connect(self._importuj_csv)
         self._przycisk_import_mt940 = QPushButton("Importuj wyciąg MT940…")
@@ -591,6 +601,8 @@ class EkranBank(QWidget):
         pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
         pasek_nierozliczone.addWidget(self._przycisk_domknij)
         pasek_nierozliczone.addWidget(self._przycisk_zaliczka)
+        pasek_nierozliczone.addWidget(self._przycisk_rozlicz)
+        pasek_nierozliczone.addWidget(self._przycisk_cofnij_rozliczenie)
         pasek_nierozliczone.addWidget(self._przycisk_import_csv)
         pasek_nierozliczone.addWidget(self._przycisk_import_mt940)
         pasek_nierozliczone.addStretch()
@@ -933,6 +945,16 @@ class EkranBank(QWidget):
             self._po_rozstrzygnieciu()
             if isinstance(wynik, WynikZatwierdzenia) and wynik.uwagi:
                 QMessageBox.information(self, "Uwagi przy dopasowaniu", wynik.uwagi)
+        elif id_polecenia == _POL_ROZLICZ:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Rozliczenie rozrachunku", f"Rozliczenie #{wynik} zapisane.")
+            self._pokaz()
+        elif id_polecenia == _POL_COFNIJ_ROZLICZENIE:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Cofnięcie rozliczenia", "Rozliczenie cofnięte; zapisy zostały bez zmian."
+            )
+            self._pokaz()
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
@@ -1367,6 +1389,9 @@ class EkranBank(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Odmowa nic nie zmienia w bazie, więc pozycja zostaje na liście. Zapadka „w trakcie” zostaje
+        # wyzerowana, bo inaczej następne udane polecenie zdjęłoby z listy pozycję, której nie dotyczyło.
+        self._pozycja_w_trakcie_rozstrzygania = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -1378,6 +1403,8 @@ class EkranBank(QWidget):
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
         self._przycisk_zaliczka.setEnabled(not zajety)
+        self._przycisk_rozlicz.setEnabled(not zajety)
+        self._przycisk_cofnij_rozliczenie.setEnabled(not zajety)
         self._przycisk_import_csv.setEnabled(not zajety)
         self._przycisk_import_mt940.setEnabled(not zajety)
         self._przycisk_dodaj_regule.setEnabled(not zajety)
@@ -1595,6 +1622,9 @@ class EkranBank(QWidget):
         )
         if not ok:
             return
+        # Cofnięcie nie zdejmuje żadnej pozycji z listy „do przejrzenia”, więc nie może zostać zapadki
+        # po poprzedniej, odrzuconej operacji (`_po_rozstrzygnieciu` zdjąłby z listy tamtą pozycję).
+        self._pozycja_w_trakcie_rozstrzygania = None
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1602,6 +1632,51 @@ class EkranBank(QWidget):
             polecenia.cofnij_przypisanie,
             pozycja,
             opis=f"Cofnięcie przypisania pozycji wyciągu #{pozycja} do faktury.",
+        )
+
+    def _rozlicz_rozrachunek(self) -> None:
+        """Rozliczenie rozrachunku zapisem wpłaty, bez domykania z wyciągu. Numery podaje się wprost, tak jak w
+        `ksiegi rozrachunki rozlicz`; kwota pusta znaczy "ile się da", jak w usłudze."""
+        rozrachunek, ok = QInputDialog.getInt(
+            self, "Rozlicz rozrachunek", "Id rozrachunku (naleznosci albo zobowiazania):", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        zapis, ok = QInputDialog.getInt(
+            self, "Rozlicz rozrachunek", "Id zapisu rozliczającego (wpłata z księg):", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        kwota, ok = QInputDialog.getText(
+            self, "Rozlicz rozrachunek", "Kwota (puste: ile się da):"
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZLICZ,
+            polecenia.rozlicz_rozrachunek,
+            opis=f"Rozliczenie rozrachunku #{rozrachunek} zapisem #{zapis}.",
+            rozrachunek_id=rozrachunek,
+            zapis_id=zapis,
+            kwota=kwota.strip() or None,
+        )
+
+    def _cofnij_rozliczenie(self) -> None:
+        """Cofnięcie powiązania rozliczenia. Zapisy zostają (jak `ksiegi rozrachunki cofnij`)."""
+        rozliczenie, ok = QInputDialog.getInt(
+            self, "Cofnij rozliczenie", "Id rozliczenia, którego powiązanie cofasz:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ROZLICZENIE,
+            polecenia.cofnij_rozliczenie,
+            opis=f"Cofnięcie rozliczenia #{rozliczenie}.",
+            rozliczenie_id=rozliczenie,
         )
 
     def _rozstrzygnij(self) -> None:
