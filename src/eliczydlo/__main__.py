@@ -7387,13 +7387,12 @@ def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
     pokazuje numer, środowisko próby i datę wystawienia; dla `prod` wymaga `--potwierdzam-srodowisko`."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.faktury import odtworz as faktury_odtworz
-    from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
     cfg, conn = _otworz_baze(args)
     try:
-        podsumowanie = faktury_wystaw.podsumowanie_ponowienia(conn, args.id, dzisiaj=date.today())
+        podsumowanie = klienci_polecenia.podsumowanie_ponowienia(cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury ponow-wysylke"))
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -7457,7 +7456,7 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        podsumowanie = faktury_wystaw.podsumowanie_ponowienia(conn, args.id, dzisiaj=date.today())
+        podsumowanie = klienci_polecenia.podsumowanie_ponowienia(cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury zamknij-szkic"))
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         conn.close()

@@ -339,6 +339,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_dane_pulpitu",
         "pobierz_stan_sme",
         "lista_obnizen_zobowiazania_vat",
+        # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera, a nie z kopii okna.
+        "podsumowanie_ponowienia",
     }
 )
 

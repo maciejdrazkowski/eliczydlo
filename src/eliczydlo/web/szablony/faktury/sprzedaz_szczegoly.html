@@ -33,7 +33,14 @@
 {% if f.ponowienie %}
 <section>
   <h3>Ponów wysyłkę</h3>
-  <p class="przytlumiony">Próba wysyłki tej faktury została zamknięta jako nie doszła. Ponowienie wyśle do KSeF dokładnie tę samą treść XML, bez zmian w formularzu. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
+  <p class="przytlumiony">Próba wysyłki tej faktury została zamknięta jako nie doszła. Ponowienie wyśle do KSeF dokładnie tę samą treść XML, bez zmian w formularzu. Wysyłka jest nieodwracalna.</p>
+  {% if podsumowanie_ponow %}
+  <p class="przytlumiony">Numer: <strong>{{ podsumowanie_ponow.numer }}</strong>. Środowisko próby: <strong>{{ (podsumowanie_ponow.srodowisko or "brak") | upper }}</strong>. Data wystawienia (P_1) z zapisanej treści: <strong>{{ podsumowanie_ponow.data_wystawienia.isoformat() if podsumowanie_ponow.data_wystawienia else "brak w zapisanej treści" }}</strong>.</p>
+  {% if podsumowanie_ponow.ostrzezenie_daty %}
+  <p class="przytlumiony"><strong>UWAGA: {{ podsumowanie_ponow.ostrzezenie_daty }}</strong></p>
+  {% endif %}
+  {% endif %}
+  <p class="przytlumiony">Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-target="#wynik-ponow">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ponow }}">

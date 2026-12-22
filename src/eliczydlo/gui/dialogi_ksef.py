@@ -74,6 +74,7 @@ from eliczydlo.core.kwoty import (
     parsuj_liste_id,
     parsuj_proporcje_ulamek,
 )
+from eliczydlo.faktury.wystaw import PodsumowaniePonowienia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -615,12 +616,20 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
     """Potwierdzenie ponowienia wysyłki szkicu, którego próba została zamknięta jako nie doszła. Do KSeF idzie
     dokładnie ten sam zapisany XML (bez formularza), w środowisku tej próby. Wysyłka jest nieodwracalna, więc dialog mówi to wprost."""
 
-    def __init__(self, numer: str, srodowisko: str, parent: QWidget | None = None) -> None:
+    def __init__(self, podsumowanie: PodsumowaniePonowienia, parent: QWidget | None = None) -> None:
+        """`podsumowanie` to odczyt usługi (`polecenia.podsumowanie_ponowienia`): numer, środowisko próby, data P_1
+        i ostrzeżenie o dacie. Dialog nie czyta bazy, tylko pokazuje to, co pobrał adapter przez wątek roboczy."""
+        srodowisko = podsumowanie.srodowisko or ""
+        numer = podsumowanie.numer
+        data = podsumowanie.data_wystawienia.isoformat() if podsumowanie.data_wystawienia else "brak w zapisanej treści"
         skutki = (
             f"Faktura {numer}: do KSeF pójdzie dokładnie ta sama treść XML, która była w przerwanej próbie.\n"
             f"Środowisko próby: {srodowisko.upper()}.\n"
+            f"Data wystawienia (P_1) z zapisanej treści: {data}.\n"
             "Numer KSeF trafi do faktury, a dowód do dziennika zdarzeń."
         )
+        if podsumowanie.ostrzezenie_daty:
+            skutki += f"\nUWAGA: {podsumowanie.ostrzezenie_daty}"
         if srodowisko == "prod":
             skutki += "\nŚrodowisko produkcyjne: faktura trafi do KSeF nieodwracalnie."
         super().__init__(

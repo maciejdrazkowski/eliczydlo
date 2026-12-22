@@ -76,6 +76,7 @@ _POL_USUN_RAPORT_KASY = "faktury_sprzedazy_usun_raport_kasy"
 _POL_STORNO_RAPORT_KASY = "faktury_sprzedazy_storno_raportu_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PONOW = "faktury_sprzedazy_ponow_wysylke"
+_POL_PODSUMOWANIE_PONOW = "faktury_sprzedazy_podsumowanie_ponowienia"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_RODZAJ_ZAL15 = "faktury_sprzedazy_rodzaj_zal15"
@@ -383,6 +384,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PONOW, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PODSUMOWANIE_PONOW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ_SZKIC, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
@@ -496,6 +498,8 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_DOSYLKA:
             self._pokaz_wynik_dosylki(wynik)
             self.odswiez()
+        if id_polecenia == _POL_PODSUMOWANIE_PONOW:
+            self._pokaz_potwierdzenie_ponowienia(wynik)
         if id_polecenia == _POL_PONOW:
             self._pokaz_wynik_ponowienia(wynik)
             self.odswiez()
@@ -525,14 +529,26 @@ class EkranFakturySprzedazy(QWidget):
             self.odswiez()
 
     def _ponow_wysylke(self) -> None:
-        """Ponowienie wysyłki szkicu z zamkniętą próbą: ta sama funkcja co `faktury ponow-wysylke` i strona
-        (`polecenia.ponow_wysylke_zapisanej`). Okno przekazuje tylko id faktury, a treść bierze z zapisanego XML.
-        Akcja istnieje wyłącznie dla wiersza z `ponowienie_mozliwe`; dialog pokazuje środowisko próby przed wysyłką."""
+        """Ponowienie wysyłki szkicu z zamkniętą próbą. Krok 1: odczyt przez wątek roboczy (`polecenia.podsumowanie_ponowienia`):
+        numer, środowisko próby i data P_1 z zapisanej treści. Okno nie czyta bazy. Krok 2 po potwierdzeniu właściwa
+        wysyłka, ta sama funkcja co `faktury ponow-wysylke` i strona (`polecenia.ponow_wysylke_zapisanej`). Akcja istnieje
+        wyłącznie dla wiersza z `ponowienie_mozliwe`."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.ponowienie_mozliwe:
             return
-        srodowisko = wiersz.srodowisko_proby or ""
-        dialog = PotwierdzeniePonowieniaDialog(wiersz.numer, srodowisko, parent=self)
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSUMOWANIE_PONOW,
+            polecenia.podsumowanie_ponowienia,
+            faktura_id=wiersz.id,
+            opis=f"Podsumowanie ponowienia wysyłki faktury {wiersz.numer}",
+        )
+
+    def _pokaz_potwierdzenie_ponowienia(self, podsumowanie) -> None:
+        """Krok 2: dialog z numerem, środowiskiem próby, datą P_1 i ostrzeżeniem z usługi. Po akceptacji zleca wysyłkę."""
+        dialog = PotwierdzeniePonowieniaDialog(podsumowanie, parent=self)
         if dialog.exec() != PotwierdzeniePonowieniaDialog.DialogCode.Accepted:
             return
         self._zlecenia_w_locie += 1
@@ -541,8 +557,8 @@ class EkranFakturySprzedazy(QWidget):
             self._watek,
             _POL_PONOW,
             potwierdzone_w_dialogu(self._watek, polecenia.ponow_wysylke_zapisanej),
-            opis=f"Ponowienie wysyłki faktury {wiersz.numer} ({srodowisko})",
-            faktura_id=wiersz.id,
+            opis=f"Ponowienie wysyłki faktury {podsumowanie.numer} ({podsumowanie.srodowisko or ''})",
+            faktura_id=podsumowanie.faktura_id,
         )
 
     def _pokaz_wynik_ponowienia(self, wynik) -> None:

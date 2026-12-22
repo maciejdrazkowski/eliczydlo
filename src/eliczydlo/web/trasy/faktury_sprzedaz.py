@@ -1629,6 +1629,13 @@ def _strona_szczegolow(
             "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
             "token_zamknij": operacje.nowy_token(),
             "fraza_zamkniecia": polecenia.fraza_zamkniecia_szkicu(w.srodowisko_proby or "", w.numer),
+            "podsumowanie_ponow": (
+                polecenia.podsumowanie_ponowienia(
+                    kon.cfg, kon.conn, faktura_id, kontekst=kon.kontekst(f"strona: podsumowanie ponowienia {w.numer}")
+                )
+                if w.ponowienie_mozliwe
+                else None
+            ),
         },
         status=status,
     )

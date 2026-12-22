@@ -368,6 +368,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_dane_pulpitu",
         "pobierz_stan_sme",
         "lista_obnizen_zobowiazania_vat",
+        # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera.
+        "podsumowanie_ponowienia",
     }
 
 

@@ -148,7 +148,14 @@ from eliczydlo.faktury.widok import (
     faktury_roku,
     szkic_do_wznowienia,
 )
-from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
+from eliczydlo.faktury.wystaw import (
+    FakturaOdrzuconaError,
+    OfflinePrzypadek,
+    PodsumowaniePonowienia,
+    TrybWystawienia,
+    WynikPonowienia,
+)
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -515,6 +522,19 @@ def pobierz_faktury_sprzedazy(
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, rok)
     return uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, rok)
+
+
+def podsumowanie_ponowienia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+) -> PodsumowaniePonowienia:
+    """Odczyt przed ponowieniem: numer, środowisko próby i data P_1 z zapisanej treści, z ostrzeżeniem o dacie. Okno i strona
+    czytają go przez wątek roboczy, a CLI `faktury ponow-wysylke` tą samą funkcją, więc potwierdzenie pokazuje to samo co
+    wysyłka. Odczyt nic nie zapisuje; `kontekst` jest tu tylko dla spójności sygnatury z resztą adapterów."""
+    return faktury_wystaw.podsumowanie_ponowienia(conn, faktura_id, dzisiaj=zegar.teraz().date())
 
 
 def dokoncz_ksiegowanie(
