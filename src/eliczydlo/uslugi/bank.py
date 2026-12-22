@@ -205,6 +205,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
+    data_zlecenia: date | None = None,
 ) -> list[Path]:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -229,7 +230,21 @@ def zatwierdz_dopasowanie(
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            data_zlecenia=data_zlecenia,
         )
+        return eksportuj_wyciagi(cfg, conn)
+
+
+def ustaw_dzien_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date, kontekst: Kontekst
+) -> list[Path]:
+    """Uzupełnia dzień zlecenia przelewu przy zapłacie dopasowanej do faktury zakupu. Okno, strona i CLI
+    wołają tę funkcję; sam dzień nie wchodzi do eksportu, ale mutacja `wyciag_pozycja` kończy się jak
+    pozostałe, więc eksport jest regenerowany tak samo."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.ustaw_dzien_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
         return eksportuj_wyciagi(cfg, conn)
 
 

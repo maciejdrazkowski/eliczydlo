@@ -947,13 +947,14 @@ def _zaw_nr_dla_rachunku(conn: sqlite3.Connection, nip: str, rachunek: str) -> d
     """ZAW-NR obowiązujący dla pary (NIP, rachunek). Składa się go przy PIERWSZEJ zapłacie na ten
     rachunek, w terminie od jej zlecenia (art. 22p ust. 4 pkt 1 PIT, art. 117ba § 3 pkt 2 OP), a
     zwalnia też późniejsze zapłaty na ten rachunek. Zwraca najwcześniejsze zawiadomienie po
-    pierwszej zapłacie, jeśli mieści się w terminie; inaczej `None`. Wybranie pierwszej zapłaty
-    z wyciągu jest tu jedyną rzeczą, której program nie zna z dokumentu: wynika z pozycji wyciągu."""
+    z pierwszej zapłaty; inaczej `None`. Pierwszą zapłatą jest najwcześniejszy DZIEŃ ZLECENIA z wyciągu
+    (`wyciag_pozycja.data_zlecenia`); zapłaty bez dnia tu nie wchodzą, a komunikat ich nie rozstrzyga."""
     daty = [
-        date.fromisoformat(w["data_waluty"])
+        date.fromisoformat(w["data_zlecenia"])
         for w in conn.execute(
-            "SELECT w.data_waluty, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja AS w "
-            "JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id WHERE f.sprzedawca_nip = ?",
+            "SELECT w.data_zlecenia, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja AS w "
+            "JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id "
+            "WHERE f.sprzedawca_nip = ? AND w.data_zlecenia IS NOT NULL",
             (nip,),
         ).fetchall()
         if Decimal(w["kwota"]) < 0 and _znormalizuj(w["kontrahent_rachunek"] or "") == rachunek
@@ -1002,9 +1003,21 @@ def komunikat_kosztu_faktury(
         nip = faktura["sprzedawca_nip"]
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
+        # Rachunek, na który choć jedna zapłata tego dostawcy nie ma dnia zlecenia, jest nierozstrzygalny: bez tego
+        # dnia nie wiadomo, od kiedy biegnie termin ZAW-NR, więc program nie orzeka o żadnej zapłacie na ten rachunek.
+        rachunki_bez_dnia = {
+            _znormalizuj(r["kontrahent_rachunek"] or "")
+            for r in conn.execute(
+                "SELECT w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja AS w "
+                "JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id "
+                "WHERE f.sprzedawca_nip = ? AND w.data_zlecenia IS NULL",
+                (nip,),
+            ).fetchall()
+            if Decimal(r["kwota"]) < 0 and _znormalizuj(r["kontrahent_rachunek"] or "")
+        }
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
+            "SELECT data_waluty, data_zlecenia, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
@@ -1012,29 +1025,35 @@ def komunikat_kosztu_faktury(
             if kwota >= 0:
                 continue
             rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
+            # Dzień zlecenia decyduje o wykazie, o miesiącu i o ZAW-NR. Bez niego program nie orzeka, a data
+            # waluty służy tylko jako placeholder pola `data`, który przy nieznanym dniu nie jest czytany.
+            dzien_txt = w["data_zlecenia"]
+            nieznany = dzien_txt is None or (rachunek != "" and rachunek in rachunki_bez_dnia)
+            dzien = date.fromisoformat(dzien_txt if dzien_txt is not None else w["data_waluty"])
             w_wykazie = False
             zaw_nr = None
-            if rachunek:
+            if rachunek and not nieznany:
                 w_wykazie = (
                     conn.execute(
                         "SELECT 1 FROM weryfikacja_rachunku "
                         "WHERE nip = ? AND rachunek_znormalizowany = ? "
                         "AND przypisany = 1 AND data_sprawdzenia = ? LIMIT 1",
-                        (nip, rachunek, w["data_waluty"]),
+                        (nip, rachunek, dzien.isoformat()),
                     ).fetchone()
                     is not None
                 )
                 zaw_nr = _zaw_nr_dla_rachunku(conn, nip, rachunek)
             platnosci.append(
                 Platnosc(
-                    data=date.fromisoformat(w["data_waluty"]),
+                    data=dzien,
                     kwota=-kwota,
                     w_wykazie=w_wykazie,
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
                     dostawca_czynny=(
-                        False if rozlicza_nabywca else _dostawca_czynny(conn, nip, date.fromisoformat(w["data_waluty"]))
+                        False if rozlicza_nabywca else (None if nieznany else _dostawca_czynny(conn, nip, dzien))
                     ),
+                    dzien_nieznany=nieznany,
                 )
             )
         for g in conn.execute(

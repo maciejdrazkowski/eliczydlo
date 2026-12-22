@@ -293,6 +293,44 @@ CSV_WYCIAG = (
 RACHUNEK_WLASNY_CSV = "PL27114020040000300201355387"
 
 
+@pokrywa_mutacje("ustaw_dzien_zlecenia", "zatwierdz_dopasowanie")
+def test_dzien_zlecenia_zapisuje_sie_przy_rozstrzygnieciu_i_po_nim(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Zapłata 1230 zł z wyciągu (waluta 4.01.2027) dopasowana do faktury zakupu. Dzień zlecenia 31.12.2026
+    zapisuje się przy rozstrzygnięciu; dzień po dacie waluty to odmowa bez zmiany w bazie; później dzień można
+    uzupełnić osobnym poleceniem dla już dopasowanej pozycji."""
+    baza_ksiegowa.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+        "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, waluta, netto, vat, "
+        "brutto, sciezka_xml, hash_sha256_ksef, status_walidacji_xsd) VALUES ('KSEF-DZ', 'FZ/DZ', '1111111111', "
+        "'Dostawca', ?, '2026-12-01', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', "
+        "'PLN', '1000.00', '230.00', '1230.00', 'x.xml', 'hash', 'ok')",
+        (NIP_TESTOWY,),
+    )
+    faktura_id = baza_ksiegowa.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = 'KSEF-DZ'").fetchone()[0]
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-1230.00"), opis="zaplata FZ/DZ")
+    baza_ksiegowa.execute("UPDATE wyciag_pozycja SET data_waluty = '2027-01-04' WHERE id = ?", (pozycja_id,))
+    baza_ksiegowa.commit()
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "wybor": "zakup", "faktura_id": str(faktura_id)}
+
+    za_pozno = klient.post("/bank/rozstrzygnij", data={**dane, "dzien_zlecenia": "2027-01-05", "token_operacji": TOKEN + "d1"})
+
+    assert "późniejszy" in za_pozno.text
+    assert baza_ksiegowa.execute("SELECT faktura_zakupu_id, data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone() == (None, None)
+
+    przypisana = klient.post("/bank/rozstrzygnij", data={**dane, "dzien_zlecenia": "2026-12-31", "token_operacji": TOKEN + "d2"})
+
+    assert przypisana.status_code == 200 and "dopasowana" in przypisana.text
+    assert baza_ksiegowa.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "2026-12-31"
+
+    poprawiona = klient.post(
+        "/bank/dzien-zlecenia",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "dzien_zlecenia": "2026-12-30", "token_operacji": TOKEN + "d3"},
+    )
+
+    assert poprawiona.status_code == 200
+    assert baza_ksiegowa.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "2026-12-30"
+
+
 def _wgraj_csv(klient, csrf, tresc, rachunek="", token=TOKEN):
     return klient.post(
         "/bank/csv",

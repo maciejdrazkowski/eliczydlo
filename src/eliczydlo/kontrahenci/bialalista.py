@@ -288,6 +288,10 @@ class Platnosc:
     #: Zapłata w mechanizmie podzielonej płatności. Przelew spoza wykazu w MPP nie wyłącza kosztu
     #: (art. 22p ust. 4 pkt 3 PIT). Brak znacznika w wyciągu to `False`, jak dotąd.
     zaplata_mpp: bool = False
+    #: Dzień zlecenia przelewu nieznany (albo rachunek ma taki dzień w innej zapłacie): nie wiadomo, czy rachunek był
+    #: w wykazie i czy termin ZAW-NR został dotrzymany. Taka zapłata nie wyklucza kosztu i nie rodzi ostrzeżenia;
+    #: komunikat mówi tylko, że dzień trzeba podać. Pole `data` jest wtedy bez znaczenia.
+    dzien_nieznany: bool = False
 
 
 @dataclass(frozen=True)
@@ -359,11 +363,15 @@ def komunikat_kosztu(
     nieustalone: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
+    bez_dnia = Decimal(0)
     for p in platnosci:
         if p.bez_rachunku:
             wylaczone[(p.data.year, p.data.month)] = (
                 wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
             )
+            continue
+        if p.dzien_nieznany:
+            bez_dnia += p.kwota
             continue
         if p.w_wykazie:
             continue
@@ -428,12 +436,18 @@ def komunikat_kosztu(
             "Zmniejszenie dotyczy tylko czynnego podatnika VAT (art. 22p ust. 1 pkt 2 ustawy o PIT, "
             "art. 15d ust. 1 pkt 2 ustawy o CIT)."
         )
+    if bez_dnia:
+        linie.append(
+            f"Nie ustalono, czy zapłata {formatuj_kwote(bez_dnia)} zł na rachunek spoza wykazu wyklucza koszt: "
+            "nie podano dnia zlecenia przelewu (wykaz i termin ZAW-NR liczy się od tego dnia). Podaj dzień zlecenia "
+            "i sprawdź komunikat ponownie; do tego czasu program nie orzeka."
+        )
     if bez_skutku:
         linie.append(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if not wylaczenia and not do_ustalenia:
+    if not wylaczenia and not do_ustalenia and not bez_dnia:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(

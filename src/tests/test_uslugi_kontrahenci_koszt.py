@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
@@ -62,10 +63,11 @@ def _zasiej_zaplate_z_wyciagu(
         INSERT INTO wyciag_pozycja
             (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
              typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
-             pewnosc_dopasowania)
-        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne')
+             pewnosc_dopasowania, data_zlecenia)
+        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
         """,
-        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id),
+        # Dzień zlecenia jawnie równy dacie waluty: bez niego program nie orzeka o zapłacie (zob. komunikat kosztu).
+        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id, data_waluty),
     )
     conn.commit()
 
@@ -390,3 +392,68 @@ def test_oznaczenie_progu_i_sprawdzenia_w_liscie_do_zaplaty(conn):
         "Powyżej 15 000 zł: sprawdzenie rachunku obowiązkowe; "
         "ostatnie pozytywne sprawdzenie rachunku 2026-08-27."
     )
+
+
+def _zaplata_z_dniem_zlecenia(conn, faktura: int, data_waluty: str, dzien: str | None, hash_: str) -> int:
+    """Zapłata 20 000 zł z wyciągu na rachunek spoza wykazu, dostawca czynny w obu dniach (zlecenia i waluty)."""
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "20000.00", data_waluty, _RACHUNEK_SPOZA, hash_)
+    pozycja = int(conn.execute("SELECT id FROM wyciag_pozycja WHERE hash_pozycji = ?", (hash_,)).fetchone()[0])
+    conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = ? WHERE id = ?", (dzien, pozycja))
+    conn.commit()
+    return pozycja
+
+
+def test_dzien_zlecenia_przesuwa_wykaz_na_dzien_zlecenia(conn):
+    """Przelew zlecono 31.12.2026, waluta 4.01.2027. Rachunek był w wykazie 31.12, a 4.01 nie sprawdzono go wcale.
+    Liczy się dzień zlecenia: zapłata jest w wykazie, więc nie ma wyłączenia w 01.2027 ani ostrzeżenia."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z1")
+    _zasiej_status_vat(conn, "2026-12-31")
+    _zasiej_status_vat(conn, "2027-01-04")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-31")
+    _zaplata_z_dniem_zlecenia(conn, faktura, "2027-01-04", "2026-12-31", "h-z1")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert (wynik.wylaczenia, wynik.ostrzezenia) == ((), ())
+
+
+def test_zaw_nr_liczy_sie_od_dnia_zlecenia_nie_od_daty_waluty(conn):
+    """Zlecono 31.12.2026, waluta 4.01.2027, ZAW-NR 8.01.2027: 8 dni od zlecenia, czyli poza 7-dniowym terminem.
+    Od daty waluty byłoby to 4 dni i termin by został dotrzymany. Koszt 20 000 zł wypada w miesiącu zlecenia."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z2")
+    _zasiej_status_vat(conn, "2026-12-31")
+    _zasiej_status_vat(conn, "2027-01-04")
+    _zaplata_z_dniem_zlecenia(conn, faktura, "2027-01-04", "2026-12-31", "h-z2")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek="PL 10 2030 4050 6070 8090 1011 1213",
+        data_zlozenia=date(2027, 1, 8),
+        kontekst=kontekst_testowy("zaw-nr od zlecenia"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_zaplata_bez_dnia_zlecenia_nie_orzeka_o_wylaczeniu(conn):
+    """Zapłata 15.12.2026 z wyciągu bez dnia zlecenia, na rachunek spoza wykazu, dostawca czynny. Bez dnia nie wiadomo,
+    czy rachunek był w wykazie, więc program nie wylicza wyłączenia ani ostrzeżenia, tylko mówi, co uzupełnić."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z3")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zaplata_z_dniem_zlecenia(conn, faktura, "2026-12-15", None, "h-z3")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
+    assert "dnia zlecenia przelewu" in wynik.tekst
+
+
+def test_ustaw_dzien_zlecenia_odrzuca_dzien_pozniejszy_niz_waluta(conn):
+    """Dzień zlecenia 31.12.2026 przy walucie 4.01.2027 zapisuje się; dzień 5.01.2027, po walucie, to odmowa."""
+    faktura = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z4")
+    pozycja = _zaplata_z_dniem_zlecenia(conn, faktura, "2027-01-04", None, "h-z4")
+
+    bank_dopasowanie.ustaw_dzien_zlecenia(conn, pozycja, data_zlecenia=date(2026, 12, 31))
+    zapisany = conn.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0]
+    assert zapisany == "2026-12-31"
+    with pytest.raises(BankError):
+        bank_dopasowanie.ustaw_dzien_zlecenia(conn, pozycja, data_zlecenia=date(2027, 1, 5))

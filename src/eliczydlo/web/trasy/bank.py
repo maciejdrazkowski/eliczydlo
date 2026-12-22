@@ -20,6 +20,7 @@ sam decyduje, gdzie leży kopia oryginału.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
@@ -288,6 +289,7 @@ def rozstrzygnij(
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
+    dzien_zlecenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -303,6 +305,7 @@ def rozstrzygnij(
         raise HTTPException(status_code=400, detail="Podaj dodatnią liczbę całkowitą — id faktury.")
     if mpp.strip() not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
+    zlecenie = _dzien_zlecenia(dzien_zlecenia)
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -327,11 +330,53 @@ def rozstrzygnij(
                 kurs_platnosci=kurs.strip() or None,
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
+                data_zlecenia=zlecenie,
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"bank_rozstrzygnij:{pozycja}", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan)
+
+
+def _dzien_zlecenia(tekst: str) -> date | None:
+    """Pusty tekst to brak dnia (`None`); inny musi być datą RRRR-MM-DD, bo zły dzień to 400 przed zużyciem tokenu."""
+    if not tekst.strip():
+        return None
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Dzień zlecenia przelewu podaj jako RRRR-MM-DD.") from None
+
+
+@router.post("/bank/dzien-zlecenia")
+def dzien_zlecenia_zapaty(
+    request: Request,
+    pozycja_id: str = Form(""),
+    dzien_zlecenia: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Dzień zlecenia przelewu dla zapłaty, która już jest dopasowana do faktury zakupu. Pusty dzień to 400:
+    bez niego program nie orzeka o wykazie, więc nie ma czego zapisać."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    dzien = _dzien_zlecenia(dzien_zlecenia)
+    if dzien is None:
+        raise HTTPException(status_code=400, detail="Podaj dzień zlecenia przelewu, RRRR-MM-DD.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustaw_dzien_zlecenia(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                data_zlecenia=dzien,
+                kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — dzień zlecenia przelewu"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: dzień zlecenia przelewu {dzien.isoformat()}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_dzien_zlecenia:{pozycja}", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Dzień zlecenia przelewu", wynik, stan)
 
 
 @router.post("/bank/domknij-rozrachunki")

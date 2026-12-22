@@ -9162,6 +9162,29 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_dzien_zlecenia(args: argparse.Namespace) -> int:
+    """`bank dzien-zlecenia --pozycja ID --data RRRR-MM-DD` — dzień zlecenia przelewu dla zapłaty już
+    dopasowanej do faktury zakupu. Okno i strona wołają tę samą funkcję (`polecenia.ustaw_dzien_zlecenia`)."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_dzien_zlecenia(
+            cfg,
+            conn,
+            args.pozycja,
+            data_zlecenia=args.dzien,
+            kontekst=_kontekst(cfg, f"bank dzien-zlecenia: pozycja {args.pozycja}"),
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycja {args.pozycja}: dzień zlecenia przelewu {args.dzien.isoformat()}.")
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -9194,6 +9217,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
+            data_zlecenia=args.dzien_zlecenia,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -19569,6 +19593,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
         ),
     )
+    bank_rozstrzygnij_parser.add_argument(
+        "--dzien-zlecenia",
+        dest="dzien_zlecenia",
+        type=date.fromisoformat,
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="dzień zlecenia przelewu, tylko dla faktury zakupu; wykaz i termin ZAW-NR liczy się od niego, a nie od daty waluty",
+    )
+
+    bank_dzien_zlecenia_parser = bank_sub.add_parser(
+        "dzien-zlecenia",
+        help="uzupełnij dzień zlecenia przelewu zapłaty już dopasowanej do faktury zakupu",
+    )
+    bank_dzien_zlecenia_parser.add_argument("--pozycja", type=int, required=True, metavar="ID")
+    bank_dzien_zlecenia_parser.add_argument(
+        "--data", dest="dzien", type=date.fromisoformat, required=True, metavar="RRRR-MM-DD",
+        help="dzień, w którym przelew zlecono",
+    )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
@@ -23046,6 +23088,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "dzien-zlecenia":
+            return _polecenie_bank_dzien_zlecenia(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

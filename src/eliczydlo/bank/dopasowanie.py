@@ -971,6 +971,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
+    data_zlecenia: date | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -1009,10 +1010,16 @@ def zatwierdz_dopasowanie(
             )
         else:
             znacznik_mpp = None
+        if data_zlecenia is not None and typ != "zakup":
+            raise BankError(
+                "Dzień zlecenia przelewu dotyczy tylko zapłaty za fakturę zakupu.",
+                kod="bank.dzien_zlecenia_nie_dotyczy",
+            )
+        _sprawdz_dzien_zlecenia(data_zlecenia, pozycja["data_waluty"])
         conn.execute(
-            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ? "
-            "WHERE id = ?",
-            (faktura_id, znacznik_mpp, pozycja_id),
+            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ?, "
+            "data_zlecenia = ? WHERE id = ?",
+            (faktura_id, znacznik_mpp, None if data_zlecenia is None else data_zlecenia.isoformat(), pozycja_id),
         )
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
@@ -1045,7 +1052,50 @@ def zatwierdz_dopasowanie(
                 "faktura_id": faktura_id,
                 "recznie": True,
                 "zaplata_mpp": znacznik_mpp,
+                "data_zlecenia": None if data_zlecenia is None else data_zlecenia.isoformat(),
             },
+        )
+
+
+def _sprawdz_dzien_zlecenia(data_zlecenia: date | None, data_waluty: str) -> None:
+    """Dzień zlecenia przelewu nie jest późniejszy niż dzień waluty z wyciągu (przelew zlecony wcześniej
+    dopiero się rozlicza). Brak dnia to `None`, a program nie wstawia go z daty waluty."""
+    if data_zlecenia is not None and data_zlecenia > date.fromisoformat(data_waluty):
+        raise BankError(
+            f"Dzień zlecenia przelewu {data_zlecenia.isoformat()} jest późniejszy niż dzień waluty "
+            f"{data_waluty} z wyciągu. Podaj dzień, w którym przelew zlecono.",
+            kod="bank.dzien_zlecenia_zle",
+        )
+
+
+def ustaw_dzien_zlecenia(conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date) -> None:
+    """Uzupełnia dzień zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Bez niego program nie
+    orzeka o wykazie ani o wyłączeniu kosztu z tej zapłaty (art. 22p ust. 1 pkt 2 PIT: wykaz liczy się na dzień
+    zlecenia, a nie na dzień waluty). Zatwierdzenia nie da się powtórzyć, więc dzień ustawia się osobną czynnością."""
+    conn.row_factory = sqlite3.Row
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, kwota, data_waluty, faktura_zakupu_id, data_zlecenia FROM wyciag_pozycja WHERE id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise BankError(f"Nie ma pozycji wyciągu o numerze {pozycja_id}.", kod="bank.pozycja")
+        if wiersz["faktura_zakupu_id"] is None or _dec(wiersz["kwota"]) >= 0:
+            raise BankError(
+                "Dzień zlecenia dotyczy tylko zapłaty z wyciągu dopasowanej do faktury zakupu.",
+                kod="bank.dzien_zlecenia_nie_dotyczy",
+            )
+        _sprawdz_dzien_zlecenia(data_zlecenia, wiersz["data_waluty"])
+        conn.execute(
+            "UPDATE wyciag_pozycja SET data_zlecenia = ? WHERE id = ?", (data_zlecenia.isoformat(), pozycja_id)
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dzien_zlecenia_ustawiony",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"id": pozycja_id, "data_zlecenia": wiersz["data_zlecenia"]},
+            dane_po={"id": pozycja_id, "data_zlecenia": data_zlecenia.isoformat()},
         )
 
 

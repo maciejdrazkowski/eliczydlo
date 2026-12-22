@@ -5278,6 +5278,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: str | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
+    data_zlecenia: date | None = None,
 ) -> list[Path]:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -5302,7 +5303,16 @@ def zatwierdz_dopasowanie(
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
         zaplata_mpp=zaplata_mpp,
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
+        data_zlecenia=data_zlecenia,
     )
+
+
+def ustaw_dzien_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date, kontekst: Kontekst
+) -> list[Path]:
+    """Dzień zlecenia przelewu dla zapłaty już dopasowanej do faktury zakupu. Okno, strona i CLI
+    (`bank dzien-zlecenia`) wołają tę funkcję; wybór dnia zostaje po stronie człowieka."""
+    return uslugi_bank.ustaw_dzien_zlecenia(cfg, conn, pozycja_id, data_zlecenia=data_zlecenia, kontekst=kontekst)
 
 
 def oznacz_bez_dopasowania(

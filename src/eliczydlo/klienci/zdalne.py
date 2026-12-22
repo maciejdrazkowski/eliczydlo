@@ -426,6 +426,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_roznice_cit",
     "ujmij_koszt_samochodu",
     "ustaw_dane_samochodu",
+    "ustaw_dzien_zlecenia",
     "ujmij_zly_dlug",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
