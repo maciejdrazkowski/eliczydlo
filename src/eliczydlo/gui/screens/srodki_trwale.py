@@ -107,10 +107,10 @@ def _slad_odpisu(wynik) -> str:
     )
 
 
-#: Kolumna "Nazwa" (indeks 0) jest jedyną o nieprzewidywalnie długiej
-#: treści; reszta dopasowuje szerokość do zawartości (ten sam wzorzec
-#: naprawy nagłówków co pozostałe ekrany tabelaryczne).
-_KOLUMNA_ROZCIAGANA = 0
+#: Kolumna "Nazwa" (indeks 0) ma stałą szerokość, a nie resztę miejsca: rozciągana przy
+#: ośmiu kolumnach dopasowanych do treści ściskała się do ~48 px i pokazywała samo "…".
+#: Suma szerokości przekracza budżet stosu, więc tabela przewija się w poziomie, a nazwa,
+#: data i stawka zostają całe.
 
 #: Szerokość: przy
 #: realnym budżecie stosu (~900 px przy oknie 1180x820) osiem kolumn na
@@ -125,11 +125,12 @@ _KOLUMNA_ROZCIAGANA = 0
 #: dobrane pod TREŚĆ komórki (kwota, data, procent), z zapasem — nagłówek
 #: dłuższy niż kolumna dostaje "…", dane nigdy nie są ucinane.
 _SZEROKOSC_KOLUMNY: dict[int, int] = {
+    0: 200,  # Nazwa
     1: 55,   # KŚT
-    2: 105,  # Data przyjęcia
+    2: 125,  # Data przyjęcia
     3: 115,  # Wartość początkowa
     4: 90,   # Metoda
-    5: 75,   # Stawka roczna
+    5: 90,   # Stawka roczna
     6: 105,  # Odpis miesięczny
     7: 105,  # Dotychczasowe odpisy
     8: 105,  # Wartość netto
@@ -170,21 +171,12 @@ class EkranSrodkiTrwale(QWidget):
         zastosuj_wyglad_tabeli(self._tabela)
         naglowek_tabeli = self._tabela.horizontalHeader()
         for kolumna in range(self._model.columnCount()):
-            if kolumna == _KOLUMNA_ROZCIAGANA:
-                naglowek_tabeli.setSectionResizeMode(
-                    kolumna, QHeaderView.ResizeMode.Stretch
-                )
-            else:
-                # `Interactive`, nie `ResizeToContents` — patrz komentarz
-                # przy `_SZEROKOSC_KOLUMNY`. Właściciel może dalej ręcznie
-                # poszerzyć kolumnę myszą, ale start jest pod treść
-                # komórki, nie pod pełną etykietę nagłówka.
-                naglowek_tabeli.setSectionResizeMode(
-                    kolumna, QHeaderView.ResizeMode.Interactive
-                )
-                naglowek_tabeli.resizeSection(
-                    kolumna, _SZEROKOSC_KOLUMNY[kolumna]
-                )
+            # `Interactive`, nie `ResizeToContents` — patrz komentarz
+            # przy `_SZEROKOSC_KOLUMNY`. Właściciel może dalej ręcznie
+            # poszerzyć kolumnę myszą, ale start jest pod treść
+            # komórki, nie pod pełną etykietę nagłówka.
+            naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.Interactive)
+            naglowek_tabeli.resizeSection(kolumna, _SZEROKOSC_KOLUMNY[kolumna])
 
         self._przycisk_przyjmij = QPushButton("Przyjmij środek trwały")
         # JEDEN przycisk pierwszorzędny na ekran — jedyny
