@@ -212,16 +212,23 @@ def _tekst_skladek_karty(wynik: WynikMiesiaca) -> str:
     )
 
 
-def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal) -> str:
+def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal, wakacje: bool) -> str:
     """Powód zerowej składki społecznej, dopisany do wyjaśnienia.
 
-    Zero bez powodu wygląda jak błąd. Opisujemy tylko dwa przypadki, w których
-    zero wynika z przepisu: zbieg tytułów (05 10/05 12 bez składek społecznych
-    przy etacie) i ulga na start (05 40). Przy innym kodzie zero nie jest znane
-    z góry, więc zdania nie dopisujemy.
+    Zero bez powodu wygląda jak błąd. Opisujemy tylko przypadki, w których zero
+    wynika z przepisu: wakacje składkowe (składki z budżetu, odliczenie zero; to
+    `wakacje`, z kartoteki, a nie z kodu, bo kod 05 10 bywa też zwykłym zbiegiem),
+    zbieg tytułów (05 10/05 12 bez składek społecznych przy etacie) i ulga na start
+    (05 40). Przy innym kodzie zero nie jest znane z góry, więc zdania nie dopisujemy.
     """
     if kwota != 0:
         return ""
+    if wakacje:
+        return (
+            " Zero to wakacje składkowe: składki społeczne za ten miesiąc są należne, ale finansuje je "
+            "budżet państwa (art. 16 ust. 4a ustawy o systemie ubezpieczeń społecznych), więc "
+            "odliczenie z działalności wynosi zero."
+        )
     kod = kod_tytulu[:4]
     if kod in skladki_spoleczne.KOD_STANDARADOWE:
         return (
@@ -279,7 +286,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     )
 
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
-        wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
+        wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
     )
     return DaneZaliczki(
         wynik=wynik,
@@ -1321,7 +1328,7 @@ def dane_skladki_zdrowotnej(
         wyliczenie=wyliczenie,
         wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
         + _zdanie_o_zerowych_skladkach(
-            wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
+            wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
         ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""

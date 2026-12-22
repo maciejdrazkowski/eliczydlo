@@ -156,6 +156,8 @@ class WynikMiesiaca:
     #: Kwota za miesiąc wpisana ręcznie (pierwszy niepełny miesiąc, zob.
     #: `skladki_spoleczne.odliczenie_miesiaca`), a nie wyliczona z kartoteki.
     skladki_reczne: bool = False
+    #: Wakacje składkowe za `miesiac` (art. 17a): składki z budżetu, odliczenie z działalności to zero.
+    skladki_wakacje: bool = False
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -914,6 +916,7 @@ def wylicz_narastajaco(
                 skladki_spoleczne_miesiac=tryb_miesiaca.odliczenie_pit,
                 kod_tytulu_skladek=tryb_miesiaca.kod_tytulu,
                 skladki_reczne=tryb_miesiaca.reczna,
+                skladki_wakacje=tryb_miesiaca.wakacje,
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca
