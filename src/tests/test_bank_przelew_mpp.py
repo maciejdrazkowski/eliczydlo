@@ -22,6 +22,7 @@ from eliczydlo.bank import przelew_mpp
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
 
@@ -269,3 +270,86 @@ def test_do_zaplaty_podaje_komunikat_mpp_dla_p18a_1(repo, tmp_path, capsys):
     assert "kwota podatku 4600,00 zł" in wyjscie
     assert "kwota brutto 24600,00 zł" in wyjscie
     assert "numer KSeF KSEF-A" in wyjscie
+
+
+# --- waluta obca: kwoty i próg w złotych (art. 108a ust. 1a i 3 ustawy o VAT) ---
+
+
+def _zakup_w_euro(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str,
+    netto: str,
+    vat: str,
+    brutto: str,
+    kurs: str | None,
+) -> int:
+    """Zakup w EUR z P_18A = 1, wystawiony i wykonany 15.12.2026 (wtorek). Kurs PIT i kurs VAT pochodzą z tego
+    samego dnia tabeli (14.12.2026), więc wystarczy `kurs_nbp`. `kurs=None` to brak kursu w bazie."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, data_wykonania, netto, vat, brutto, waluta,
+            kurs_nbp, tabela_nbp, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca GmbH', '1122003017', ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?)
+        """,
+        (
+            f"KSEF-{numer}", numer, _NIP, "2026-12-15", "2026-12-15", "2026-12-15", "2026-12-15",
+            "2026-12-15", netto, vat, brutto, kurs, "114/A/NBP/2026" if kurs else None, _xml(tmp_path, f"{numer}.xml", "1"),
+        ),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_komunikat_mpp_w_euro_podaje_kwoty_w_zlotych(conn, tmp_path):
+    # Netto 4 000,00 EUR, VAT 920,00 EUR, brutto 4 920,00 EUR, kurs 4,2000 (ręcznie):
+    # VAT 920 × 4,2 = 3 864,00 zł; netto 4 000 × 4,2 = 16 800,00 zł; brutto 16 800 + 3 864 = 20 664,00 zł.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E1", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+
+    komunikat = przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 4))
+
+    assert komunikat is not None
+    assert "kwota podatku 3864,00 zł" in komunikat
+    assert "kwota brutto 20664,00 zł" in komunikat
+    assert "920,00 zł" not in komunikat
+
+
+def test_komunikat_mpp_w_euro_bez_kursu_odmawia(conn, tmp_path):
+    # Bez kursu nie ma kwoty w złotych: komunikat z liczbą w euro podpisaną jako złote byłby błędem.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E2", netto="4000.00", vat="920.00", brutto="4920.00", kurs=None
+    )
+
+    with pytest.raises(BankError) as blad:
+        przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 4))
+
+    assert blad.value.kod == "bank.mpp_brak_kursu"
+
+
+def test_faktura_w_euro_przekracza_prog_w_zlotych(conn, tmp_path):
+    # 3 700,00 EUR × 4,2000 = 15 540,00 zł: powyżej 15 000 zł, choć liczba 3 700 jest poniżej progu.
+    # VAT 700 × 4,2 = 2 940,00 zł; netto 3 000 × 4,2 = 12 600,00 zł; suma 15 540,00 zł.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E3", netto="3000.00", vat="700.00", brutto="3700.00", kurs="4,2000"
+    )
+
+    lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
+
+    assert [f.faktura_zakupu_id for f in lista] == [faktura]
+
+
+def test_faktura_w_euro_bez_kursu_zostaje_na_liscie_sprawdzenia(conn, tmp_path):
+    # Bez kursu nie wiadomo, czy próg przekroczono, więc faktura zostaje na liście, zamiast zniknąć jako niska.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E4", netto="8.00", vat="2.00", brutto="10.00", kurs=None
+    )
+
+    lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
+
+    assert [f.faktura_zakupu_id for f in lista] == [faktura]
