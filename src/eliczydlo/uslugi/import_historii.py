@@ -89,6 +89,11 @@ class PodgladImportu:
     def liczba_odmow(self) -> int:
         return sum(1 for w in self.wiersze if w.stan == STAN_ODMOWA)
 
+    @property
+    def skroty_sha256(self) -> tuple[str, ...]:
+        """Skróty plików partii: strona przekazuje je przy zatwierdzeniu, żeby sprawdzić, że to te same pliki."""
+        return tuple(w.plik_sha256 for w in self.wiersze)
+
 
 @dataclass(frozen=True)
 class WierszImportu:
@@ -263,14 +268,25 @@ def zatwierdz_faktury_fa3(
     pliki: Sequence[tuple[str, bytes]],
     *,
     kontekst: Kontekst,
+    oczekiwane_sha256: Sequence[str] | None = None,
 ) -> WynikZatwierdzenia:
-    """Zatwierdzenie podglądu: sprawdzenie partii i wstawienie do rejestru."""
+    """Zatwierdzenie podglądu: sprawdzenie partii i wstawienie do rejestru.
+
+    `oczekiwane_sha256` (skróty z podglądu) to sprawdzenie, że zatwierdzane pliki są
+    dokładnie tymi, które podgląd pokazał; bez niego partia idzie jak jest (okno i CLI
+    mają te same bajty w pamięci)."""
     podglad, sparsowane = _przygotuj(cfg, conn, pliki)
     odmowy = [w for w in podglad.wiersze if w.stan == STAN_ODMOWA]
     if odmowy:
         lista = "; ".join(f"{w.nazwa_pliku}: {w.powod}" for w in odmowy)
         raise NieprawidloweDaneError(
             f"Zatwierdzenie odmówione, pliki nieczytelne: {lista}", kod="import_historii.zly_plik"
+        )
+    if oczekiwane_sha256 is not None and sorted(oczekiwane_sha256) != sorted(podglad.skroty_sha256):
+        raise NieprawidloweDaneError(
+            "Zatwierdzenie odmówione: wskazane pliki nie są tymi, które pokazał podgląd. "
+            "Pokaż podgląd jeszcze raz i zatwierdź dokładnie te same pliki.",
+            kod="import_historii.inna_partia",
         )
     # Konflikt numeru (podgląd pokazuje go jako uwagę przy „nowa"): numer
     # obecny w rejestrze z INNYM NIP-em nabywcy to odmowa CAŁEGO

@@ -302,3 +302,28 @@ def test_bardzo_dlugi_numer_nie_przekracza_nazwy_pliku(srodowisko):
     kopia = Path(wynik.importowane[0].sciezka_xml)
     assert kopia.name == f"{'A' * 80}-{hashlib.sha256(xml).hexdigest()[:8]}.xml"
     assert kopia.is_file()
+
+
+def test_zatwierdzenie_z_innymi_plikami_niz_w_podgladzie_odmawia(srodowisko):
+    cfg, conn = srodowisko
+    podgladany = faktura_xml("FV/2025/1")
+    podglad = podglad_faktur_fa3(cfg, conn, _partia(("a.xml", podgladany)))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie są tymi"):
+        zatwierdz_faktury_fa3(
+            cfg,
+            conn,
+            _partia(("b.xml", faktura_xml("FV/2025/2"))),
+            kontekst=kontekst_testowy(),
+            oczekiwane_sha256=podglad.skroty_sha256,
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 0
+
+    wynik = zatwierdz_faktury_fa3(
+        cfg,
+        conn,
+        _partia(("a.xml", podgladany)),
+        kontekst=kontekst_testowy(),
+        oczekiwane_sha256=podglad.skroty_sha256,
+    )
+    assert [w.numer for w in wynik.importowane] == ["FV/2025/1"]
