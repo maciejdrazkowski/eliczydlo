@@ -196,3 +196,21 @@ def test_zmiana_statusu_nieistniejacego_wpisu_wraca_jako_odmowa_bez_zmian(klient
     assert odp.status_code == 200 and "Nie ma wpisu złożenia o numerze 999" in odp.text
     assert "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+def _token_oob(html: str, id_pola: str) -> str | None:
+    """Token podmieniony w odpowiedzi przez `hx-swap-oob` dla pola o `id_pola`."""
+    trafienie = re.search(rf'id="{re.escape(id_pola)}"[^>]*value="([^"]+)"', html)
+    return trafienie.group(1) if trafienie else None
+
+
+def test_po_odmowie_domeny_odnotowanie_wysyla_sie_nowym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """C245#9 (wysyłki): odmowa domeny zamyka token. Odpowiedź podmienia token formularza, więc poprawione
+    wysłanie (ta sama fraza, poprawna data) odnotowuje złożenie, a nie zwraca starej odmowy. Ręcznie: jeden wiersz."""
+    odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
+    assert "nie jest ani" in odmowa.text
+    nowy = _token_oob(odmowa.text, "tok-odnotuj")
+    assert nowy is not None and nowy != TOKEN
+    poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, token_operacji=nowy))
+    assert "Odnotowano złożenie ZUS DRA" in poprawne.text, poprawne.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]

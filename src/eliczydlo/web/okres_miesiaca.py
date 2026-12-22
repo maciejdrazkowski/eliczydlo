@@ -255,12 +255,21 @@ def okres_formularza(okres: str) -> str:
 
 
 def odpowiedz_wyniku(
-    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, odswiez_widok: bool = False
+    request: Request,
+    tytul: str,
+    wynik: dict[str, Any],
+    stan: str,
+    *,
+    odswiez_widok: bool = False,
+    odnow: dict[str, str] | None = None,
 ) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
-    operacja (`w_toku`) 409. `odswiez_widok` po udanej zmianie przeładowuje
-    widok przez `HX-Refresh`, żeby lista na nim nie czekała na kliknięcie."""
+    operacja (`w_toku`) 409. `odswiez_widok` po udanej zmianie przeladowuje
+    widok przez `HX-Refresh`, żeby lista na nim nie czekała na kliknięcie.
+    `odnow` = {id, token}: ukryte pole tokenu formularza zostaje podmienione przez
+    `hx-swap-oob`, więc kolejne wysłanie idzie nowym tokenem (wynik nie wraca jako
+    powtórka). Wywołujący nie podaje go przy `w_toku`."""
     odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
@@ -269,6 +278,7 @@ def odpowiedz_wyniku(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
+            "odnow": odnow,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

@@ -18,6 +18,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.konta import magazyn
 from eliczydlo.podatki import wplaty
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
@@ -562,6 +563,12 @@ def test_podstawa_mzp_na_rok_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesj
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_mzp_roku") == [("4100.00",)]
 
 
+def _token_oob(html: str, id_pola: str) -> str | None:
+    """Token, który odpowiedź podmienia w formularzu przez `hx-swap-oob` (pole o `id_pola`)."""
+    trafienie = re.search(rf'id="{re.escape(id_pola)}"[^>]*value="([^"]+)"', html)
+    return trafienie.group(1) if trafienie else None
+
+
 def test_podstawa_deklarowana_widac_w_tabeli_okresow(klient, konto, csrf_sesji, ustawienia):
     """C114#4: podstawa deklarowana okresu jest w kolumnie tabeli. Kwota zapisana w bazie kropką (7341.25)
     wraca z przecinkiem. Przed poprawką kolumny nie było, a po zapisie nie widać jej nigdzie na stronie."""
@@ -577,6 +584,42 @@ def test_okres_bez_podstawy_deklarowanej_pokazuje_bez_deklaracji(klient, konto, 
     _osoba(klient, csrf_sesji)
     _okres(klient, csrf_sesji, _id_osoby(ustawienia))
     assert '<td data-label="Podstawa deklarowana">bez deklaracji</td>' in klient.get(URL).text
+
+
+def test_odmowa_daje_nowy_token_i_poprawione_wysylanie_sie_wykonuje(klient, konto, csrf_sesji, ustawienia):
+    """C245#9 i C252#4: brak daty końca to odmowa bez zapisu. Odpowiedź podmienia token formularza, więc
+    poprawione wysłanie (bez końca) zapisuje okres, a nie zwraca starą odmowę. Ręcznie: jeden okres od
+    2026-01-01 bez końca, `obowiazuje_do` IS NULL."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odmowa = _okres(klient, csrf_sesji, osoba, bez_konca="", obowiazuje_do="")
+    assert "Podaj datę końca" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
+    nowy = _token_oob(odmowa.text, "tok-wynik-okres")
+    assert nowy is not None and nowy != TOKEN + "o"
+    poprawka = _okres(klient, csrf_sesji, osoba, token=nowy, bez_konca="1", obowiazuje_do="")
+    assert "Zapisano okres ubezpieczenia" in poprawka.text, poprawka.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [(None,)]
+
+
+def test_po_zapisie_formularz_dostaje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    """C252#4: po udanym zapisie formularz dostaje nowy token, więc drugie wysłanie z innymi danymi zapisuje
+    drugą osobę, a nie zwraca wynik pierwszego (Ewa Druga ma inny PESEL, ten sam formularz)."""
+    odpowiedz = _osoba(klient, csrf_sesji)
+    nowy = _token_oob(odpowiedz.text, "tok-wynik-osoba")
+    assert nowy is not None and nowy != TOKEN
+    druga = _osoba(klient, csrf_sesji, token=nowy, imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    assert "Zapisano profil ubezpieczonego" in druga.text, druga.text
+    assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
+
+
+def test_w_toku_nie_odnawia_tokenu(klient, konto, csrf_sesji, ustawienia, web_db):
+    """Trwająca operacja (`w_toku`) nie dostaje nowego tokenu: wysłanie z nowym tokenem wykonałoby ją drugi raz."""
+    magazyn.zarezerwuj_token(web_db, f"ubezpieczony_dodaj:{TOKEN}w")
+    odpowiedz = _osoba(klient, csrf_sesji, token=TOKEN + "w")
+    assert odpowiedz.status_code == 409, odpowiedz.text
+    assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
+    assert wiersze(ustawienia, "SELECT id FROM ubezpieczony") == []
 
 
 def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesji, ustawienia):

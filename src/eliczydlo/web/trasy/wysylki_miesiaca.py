@@ -214,7 +214,8 @@ def odnotuj_zlozenie(
             return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_odnotuj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
+    odnow = None if stan == "w_toku" else {"id": "tok-odnotuj", "token": operacje.nowy_token()}
+    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odnow=odnow)
 
 
 @router.post("/wysylki/status")
@@ -252,4 +253,5 @@ def zmien_status_zlozenia(
             return {"tekst": f"Zmieniono status złożenia #{numer} na {status}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_zmien_status", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
+    odnow = None if stan == "w_toku" else {"id": "tok-status", "token": operacje.nowy_token()}
+    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odnow=odnow)
