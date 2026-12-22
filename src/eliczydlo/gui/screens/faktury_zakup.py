@@ -1024,7 +1024,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_pomin.setEnabled(
             wolny
             and wiersz is not None
-            and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
+            and (wiersz.pominieta or wiersz.mozna_pominac)
         )
         niezaksiegowana = wiersz is not None and not wiersz.pominieta and wiersz.status_ksiegowania == "niezaksiegowana"
         self._przycisk_reprezentacja.setEnabled(wolny and niezaksiegowana)
@@ -1039,7 +1039,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_pomin.setEnabled(
             wolny
             and wiersz is not None
-            and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
+            and (wiersz.pominieta or wiersz.mozna_pominac)
         )
 
     def _otworz_xml(self) -> None:

@@ -72,6 +72,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
@@ -127,6 +128,35 @@ def _dekoduj(zawartosc: bytes | str) -> str:
 def _data_iso(rrmmdd: str) -> str:
     rr, mm, dd = rrmmdd[0:2], rrmmdd[2:4], rrmmdd[4:6]
     return f"{2000 + int(rr):04d}-{mm}-{dd}"
+
+
+def _data_dnia(rrmmdd: str, nr_linii: int, tresc_linii: str) -> date:
+    """Data waluty z pola :61: (RRMMDD). Dzień, którego nie ma w kalendarzu (30.02), to błąd pliku."""
+    try:
+        return date(2000 + int(rrmmdd[0:2]), int(rrmmdd[2:4]), int(rrmmdd[4:6]))
+    except ValueError as exc:
+        raise NieprawidloweDaneError(
+            f"Nieistniejąca data {rrmmdd!r} w linii {nr_linii}: {tresc_linii!r}",
+            kod="bank.mt940_parsing",
+        ) from exc
+
+
+def _data_ksiegowania(data_waluty: date, mmdd: str, nr_linii: int, tresc_linii: str) -> date:
+    """Data księgowania z pola :61: to MMDD bez roku. Rok bierze się z daty waluty: spośród
+    roku poprzedniego, bieżącego i następnego wybiera ten, przy którym data leży najbliżej
+    waluty. Dzięki temu księgowanie 31.12 przy walucie 02.01 wypada w poprzednim roku."""
+    kandydaci: list[date] = []
+    for rok in (data_waluty.year - 1, data_waluty.year, data_waluty.year + 1):
+        try:
+            kandydaci.append(date(rok, int(mmdd[0:2]), int(mmdd[2:4])))
+        except ValueError:
+            continue
+    if not kandydaci:
+        raise NieprawidloweDaneError(
+            f"Nieistniejąca data księgowania {mmdd!r} w linii {nr_linii}: {tresc_linii!r}",
+            kod="bank.mt940_parsing",
+        )
+    return min(kandydaci, key=lambda dzien: abs(dzien - data_waluty))
 
 
 def _kwota(tekst: str) -> Decimal:
@@ -189,6 +219,7 @@ class _ParserMT940:
         # się cicho do ostatniej pozycji całą pliku).
         self._start_wyciagu = 0
         self._saldo_biezace: Decimal | None = None
+        self._waluta: str | None = None
 
     def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> NieprawidloweDaneError:
         return NieprawidloweDaneError(
@@ -201,6 +232,7 @@ class _ParserMT940:
         self._saldo_biezace = None
         self._numer = None
         self._data_otwarcia = None
+        self._waluta = None
         self._start_wyciagu = len(self._pozycje)
 
     def _zamknij_wyciag(
@@ -236,18 +268,19 @@ class _ParserMT940:
                     data_zamkniecia=data_zamkniecia,
                     pozycje=tuple(self._pozycje[self._start_wyciagu :]),
                     zrodlo_pliku=self._zrodlo_pliku,
+                    waluta=self._waluta,
                 )
             )
         self._resetuj_wyciag()
 
     def _pole_saldo(
         self, tresc: str, nr_linii: int, tresc_linii: str, nazwa_pola: str
-    ) -> tuple[Decimal, str | None]:
+    ) -> tuple[Decimal, str | None, str]:
         m = _RE_SALDO.match(tresc.strip())
         if not m:
             raise self._blad(nr_linii, tresc_linii, f"saldo {nazwa_pola}")
         znak = 1 if m.group("znak") == "C" else -1
-        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data"))
+        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data")), m.group("waluta")
 
     def _przetworz_pole(self, tag: str, tresc: str, nr_linii: int, tresc_linii: str) -> None:
         if tag == "20":
@@ -261,15 +294,22 @@ class _ParserMT940:
             self._rachunek = rachunek
             return
         if tag in ("60F", "60M"):
-            saldo, data = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
+            saldo, data, waluta = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
             self._saldo_otwarcia = saldo
             self._saldo_biezace = saldo
             self._data_otwarcia = data
+            self._waluta = waluta
             return
         if tag in ("62F", "62M"):
-            saldo_zamkniecia, data_zamkniecia = self._pole_saldo(
+            saldo_zamkniecia, data_zamkniecia, waluta_zamkniecia = self._pole_saldo(
                 tresc, nr_linii, tresc_linii, ":62F:/:62M: (saldo zamknięcia)"
             )
+            if self._waluta is not None and waluta_zamkniecia != self._waluta:
+                raise NieprawidloweDaneError(
+                    f"Waluta salda zamknięcia ({waluta_zamkniecia}) w linii {nr_linii} różni się od waluty "
+                    f"salda otwarcia ({self._waluta}). Plik nie został zaimportowany.",
+                    kod="bank.mt940_saldo",
+                )
             self._zamknij_wyciag(saldo_zamkniecia, data_zamkniecia, nr_linii)
             return
         if tag == "61":
@@ -301,18 +341,19 @@ class _ParserMT940:
         kwota = znak * _kwota(m.group("kwota"))
         self._saldo_biezace = self._saldo_biezace + kwota
 
-        rok_miesiac_dzien = m.group("data_waluty")
+        data_waluty = _data_dnia(m.group("data_waluty"), nr_linii, tresc_linii)
         data_ksiegowania = None
         if m.group("data_ksiegowania"):
-            # pole 2 (61:) to MMDD, ten sam rok co data waluty — SWIFT nie
-            # przewiduje osobnego roku dla daty księgowania.
-            data_ksiegowania = _data_iso(rok_miesiac_dzien[0:2] + m.group("data_ksiegowania"))
+            # SWIFT nie przewiduje roku dla daty księgowania (MMDD), więc rok wynika z daty waluty.
+            data_ksiegowania = _data_ksiegowania(
+                data_waluty, m.group("data_ksiegowania"), nr_linii, tresc_linii
+            ).isoformat()
 
         referencja = (m.group("referencja") or "").strip() or None
         self._pozycje.append(
             PozycjaWyciagu(
                 rachunek_wlasny=self._rachunek,
-                data_waluty=_data_iso(rok_miesiac_dzien),
+                data_waluty=data_waluty.isoformat(),
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,
                 saldo_po=self._saldo_biezace,

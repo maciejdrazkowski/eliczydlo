@@ -557,11 +557,23 @@ def sumy_za_okresy_wplaconych_w_roku(
     """Ile z wpłat danego rodzaju, których DZIEŃ WPŁATY mieści się w roku `rok`,
     poszło ZA każdy okres (klucz to `okres`). To jest wejście odliczenia kasowego:
     wpłata za grudzień zrobiona w styczniu wchodzi do roku wpłaty, nie okresu."""
+    return sumy_za_okresy_zaplaconych_do_miesiaca(
+        conn, rodzaj=rodzaj, rok=rok, do_miesiaca=f"{rok:04d}-12"
+    )
+
+
+def sumy_za_okresy_zaplaconych_do_miesiaca(
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str
+) -> dict[str, Decimal]:
+    """Jak `sumy_za_okresy_wplaconych_w_roku`, tylko wpłaty z DNIEM WPŁATY nie późniejszym niż
+    ostatni dzień `do_miesiaca` (ta sama granica co w `suma_zaplacona_do_miesiaca`)."""
     _sprawdz_rodzaj(rodzaj)
+    sprawdz_okres(do_miesiaca)
+    granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
     rows = conn.execute(
         "SELECT okres, kwota FROM wplata "
         "WHERE rodzaj = ? AND data_wplaty >= ? AND data_wplaty <= ? ORDER BY okres",
-        (rodzaj, f"{rok:04d}-01-01", f"{rok:04d}-12-31"),
+        (rodzaj, f"{rok:04d}-01-01", granica_gorna),
     ).fetchall()
     wynik: dict[str, Decimal] = {}
     for okres, kwota in rows:

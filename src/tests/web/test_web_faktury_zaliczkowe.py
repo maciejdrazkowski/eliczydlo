@@ -216,6 +216,23 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
 @JDG
+def test_roz_bez_terminu_u_jdg_zleca_zadanie_bez_pola_termin(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C249#2: termin płatności dotyczy tylko spółki. Pusty termin u JDG nie trafia do zadania. Bez poprawki
+    kolejka odmawia (pole 'termin' ma typ str, a ma ''), wiec zadania nie ma."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki="1", termin=""
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(rodzaj, stan) for rodzaj, stan, _ in zadania] == [("faktura_zaliczkowa", "oczekuje")]
+    assert "termin" not in json.loads(zadania[0][2])
+
+
+@JDG
 def test_wykonanie_zamowienia_oplaconego_w_calosci_daje_przychod_w_dniu_wykonania(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):

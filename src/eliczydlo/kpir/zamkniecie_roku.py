@@ -309,6 +309,18 @@ def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
         )
 
 
+def rok_kompletny(conn: sqlite3.Connection, rok: int) -> bool:
+    """Prawda, gdy `waliduj_kompletnosc_roku` przechodzi. Odmowę kompletności
+    (`kpir.rok_niekompletny`) zamienia na `False`; każdy inny błąd idzie dalej."""
+    try:
+        waliduj_kompletnosc_roku(conn, rok)
+    except KpirError as blad:
+        if blad.kod == "kpir.rok_niekompletny":
+            return False
+        raise
+    return True
+
+
 #: Grosz — wspólna precyzja normalizacji kwot przed zahaszowaniem
 #: (patrz `_norm_kwota`), spójna z `core.kwoty` i `_zaokr` w innych
 #: modułach.

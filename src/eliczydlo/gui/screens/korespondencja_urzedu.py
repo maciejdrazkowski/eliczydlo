@@ -262,6 +262,10 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     # --- odczyt ---
 
+    def odswiez(self) -> None:
+        """Ponowne czytanie list po zapisie w innym ekranie, po pobraniu kopii z serwera i przy wejściu na ekran."""
+        self._pokaz()
+
     def _pokaz(self) -> None:
         for id_polecenia, funkcja in (
             (_POL_PELNOMOCNICTWA, polecenia.lista_pelnomocnictw),

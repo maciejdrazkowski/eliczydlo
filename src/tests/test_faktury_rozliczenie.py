@@ -353,6 +353,36 @@ def test_zaliczka_innego_nabywcy_jest_odmowa(conn, tmp_path):
     assert blad.value.kod == "faktury.zaliczka_innego_nabywcy"
 
 
+def test_zaliczka_innego_nabywcy_bez_nip_i_innej_waluty_jest_odmowa(conn, tmp_path):
+    """Zaliczka 1230,00 zł brutto przy 23 % (VAT 230,00 zł = 1230 × 23/123) wystawiona nabywcy z DE bez numeru.
+    NIP obu stron jest pusty, więc porównanie NIP ich nie rozróżnia. ROZ dla nabywcy z FR bez numeru zjadłaby tę
+    zaliczkę: do zapłaty 0,00 zł i VAT od sprzedaży zaniżony o 230,00 zł. Zaliczka w EUR przy ROZ w PLN też odmawia,
+    bo kwot nie przelicza się między walutami."""
+    zaliczka_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10"
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_nip = '', nabywca_rodzaj_id = 'nr_id', nabywca_kod_kraju = 'DE' "
+        "WHERE id = ?",
+        (zaliczka_id,),
+    )
+    faktury_wystaw.sprawdz_tozsamosc_zaliczek(
+        conn, (zaliczka_id,), rodzaj_id="nr_id", kod_kraju="DE", waluta="PLN"
+    )
+
+    with pytest.raises(FakturyError) as inny_kraj:
+        faktury_wystaw.sprawdz_tozsamosc_zaliczek(
+            conn, (zaliczka_id,), rodzaj_id="nr_id", kod_kraju="FR", waluta="PLN"
+        )
+    assert inny_kraj.value.kod == "faktury.zaliczka_innego_nabywcy"
+
+    with pytest.raises(FakturyError) as inna_waluta:
+        faktury_wystaw.sprawdz_tozsamosc_zaliczek(
+            conn, (zaliczka_id,), rodzaj_id="nr_id", kod_kraju="DE", waluta="EUR"
+        )
+    assert inna_waluta.value.kod == "faktury.zaliczka_inna_waluta"
+
+
 def test_roz_bez_zaliczek_i_zaliczka_w_serii_fv_sa_odmowa(conn):
     with pytest.raises(FakturyError):
         faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (), nabywca_nip="")

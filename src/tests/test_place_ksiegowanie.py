@@ -37,6 +37,7 @@ Dane fikcyjne: PESEL-e z poprawną cyfrą kontrolną, nazwiska wymyślone.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -632,6 +633,47 @@ def test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu(spolka):
         (lista_id,),
     ).fetchone()) == (None, None)
     assert _wpisy_kpir(conn) == []
+
+
+def test_fep_wchodzi_do_dekretu_i_do_skladek_platnika_w_spolce(spolka):
+    """Pracownik 6000,00 ze znacznikiem FEP od 1.11.2026: składka FEP 1,5 % × 6000 = 90,00 zł (art. 36 ust. 1
+    ustawy o emeryturach pomostowych), koszt płatnika i zobowiązanie wobec ZUS. Dekret ma ją w Wn 405 i w Ma 225,
+    netto i brutto zostają, a suma składek płatnika (kol. 15 i nkup) ją zawiera. Przed poprawką FEP nie wchodził
+    do żadnej z tych sum, więc różnica w dekrecie wynosiła 0,00."""
+    cfg, conn = spolka
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst_testowy("fep"), umowa_id=umowa,
+        od_dnia_tekst="2026-11-01", podstawa="praca w szczególnych warunkach",
+    )
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    pozycja = uslugi_place.pozycje_listy_plac(conn, lista_id)[0]
+    assert pozycja.fep == Decimal("90.00")
+
+    bez_fep = replace(pozycja, fep=Decimal("0"))
+
+    def obroty(pozycje):
+        suma: dict[tuple[str, str], Decimal] = {}
+        for d in uslugi_place._pozycje_dekretu(pozycje):
+            suma[(d.konto_numer, d.strona)] = suma.get((d.konto_numer, d.strona), Decimal("0")) + d.kwota
+        return suma
+
+    z_fep = obroty([pozycja])
+    bez = obroty([bez_fep])
+    assert z_fep[("405", "Wn")] - bez[("405", "Wn")] == Decimal("90.00")
+    assert z_fep[("225", "Ma")] - bez[("225", "Ma")] == Decimal("90.00")
+    assert z_fep[("404", "Wn")] == bez[("404", "Wn")]
+    assert z_fep[("230", "Ma")] == bez[("230", "Ma")]
+
+    skladki_bez_fep = (
+        pozycja.emerytalne_platnika + pozycja.rentowe_platnika + pozycja.wypadkowe_platnika
+        + pozycja.fp_fs + pozycja.fgsp
+    )
+    assert uslugi_place._skladki_platnika_listy(conn, [uslugi_place.odczytaj_liste_plac(conn, lista_id)]) == (
+        skladki_bez_fep + Decimal("90.00")
+    )
 
 
 def test_jdg_wplata_ppk_pracodawcy_idzie_do_kol14_razem_z_brutto(jdg):

@@ -105,6 +105,7 @@ from eliczydlo.core.kwoty import (
     parsuj_kwote,
     parsuj_procent,
     parsuj_proporcje_procent,
+    parsuj_proporcje_ulamek,
 )
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
@@ -383,7 +384,7 @@ def zaksieguj_przychod(
     kontekst: Kontekst,
     data_zdarzenia: date,
     nip_kontrahenta: str,
-    nazwa_kontrahenta: str,
+    nazwa_kontrahenta: str = "",
     opis_wpisu: str,
     kwota: str,
     nr_dowodu: str,
@@ -1743,10 +1744,6 @@ def wznow_plan_faktury(
     # Błąd PDF-u albo eksportu po zatwierdzeniu też jest niedokończonym księgowaniem: wznowienie go domyka.
     po_zatwierdzeniu = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id) is not None
     if po_zatwierdzeniu or any(f.faktura_id == faktura_id for f in nieukonczone):
-        try:
-            kody_gtu = rv_model.kody_gtu(plan.gtu or "")
-        except ValueError as blad:
-            raise BladFormularzaFakturyError("GTU", str(blad)) from blad
         if ksiegi_handlowe:
             termin = (
                 uslugi_kartoteka.termin_z_planu(plan, data_wystawienia)
@@ -1769,8 +1766,6 @@ def wznow_plan_faktury(
                     faktura_id,
                     kontekst=kontekst,
                     termin=termin,
-                    gtu=frozenset(kody_gtu),
-                    tp=plan.tp,
                 )
             except KsiegiError as odmowa:
                 # Faktura JEST w KSeF, więc odmowa dekretacji nie cofa planu
@@ -1793,7 +1788,7 @@ def wznow_plan_faktury(
                 )
         else:
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
-                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+                cfg, conn, faktura_id, kontekst=kontekst
             )
             if wynik_domkniecia.odmowa_kpir is not None:
                 # Faktura JEST w KSeF, więc odmowa KPiR nie cofa planu ani nie wysyła drugi raz.
@@ -2569,14 +2564,14 @@ def zadekretuj_fakture_zakupu_z_formularza(
     konto_kosztu: str,
     termin: date,
     odliczenie: str,
-    proporcja: Decimal | None = None,
+    proporcja: str | None = None,
     srodek_trwaly: bool,
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
-    prawo do odliczenia przychodzi napisem z formularza. Kurs NBP dnia operacji idzie przez
+    prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
     sieć, więc strona nie zadekretuje sama: zleca rodzaj `faktura_zakup_zadekretuj`.
-    Proporcja to ułamek z przedziału (0, 1) (`rejestr_vat.model`), `None` gdy odliczenie nie
-    jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
+    Proporcja to napis `0,5` albo `50%` (ułamek z przedziału (0, 1), jak w `rejestr_vat.model`), `None` gdy
+    odliczenie nie jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
     if odliczenie not in ("pelne", "czesciowe", "brak"):
         raise NieprawidloweDaneError(
             f"Prawo do odliczenia „{odliczenie}” nie jest jednym z: pelne, czesciowe, brak.",
@@ -2590,7 +2585,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         konto_kosztu=konto_kosztu,
         termin=termin,
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
-        proporcja=proporcja,
+        proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -3866,6 +3861,16 @@ def pobierz_skladke_zdrowotnej_wspolnika(
     return uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik)
 
 
+def ustaw_chorobowa_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, chorobowa_tekst: str
+) -> int:
+    """Okno i strona: odpowiedź o dobrowolną chorobową wspólnika (`uslugi.podatki.ustaw_chorobowa_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-okres --chorobowa`."""
+    return uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg, conn, kontekst=kontekst, chorobowa_tekst=chorobowa_tekst
+    )
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4164,6 +4169,8 @@ def wpisz_pojazd_vat(
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
     kontekst: Kontekst,
+    konstrukcja_wyklucza_prywatne: bool = False,
+    odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> None:
     """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
     `korekty-vat pojazd`, okno i strona."""
@@ -4175,6 +4182,8 @@ def wpisz_pojazd_vat(
         przewoz_10_osob=przewoz_10_osob,
         srodek_trwaly=srodek_trwaly,
         kontekst=kontekst,
+        konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
+        odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
     )
 
 
@@ -6779,6 +6788,19 @@ def zaplac_podstawe_estonski(
     return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
 
 
+def cofnij_wplate_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    podstawa_id: int,
+    kwota_zl: int,
+) -> uslugi_estonski.Podstawa:
+    """Cofnięcie błędnie wpisanej wpłaty ryczałtu, w pełnych złotych: okno i strona."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
+
+
 def usun_podstawe_estonski(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int
 ) -> uslugi_estonski.Podstawa:
@@ -8664,8 +8686,12 @@ def zaksieguj_dekret(
     typ_dowodu: str = "",
     uzasadnienie_dowodu: str = "",
     wykaz_dowodow: str = "",
+    numer_dowodu: str = "",
+    data_dowodu_tekst: str = "",
 ) -> int:
     """Dekret i jego zatwierdzenie w jednej operacji; ten sam zapis co `ksiegi dekret ksieguj`.
+
+    `numer_dowodu` i `data_dowodu_tekst` tylko dla dekretu bez dokumentu w kartotece: pusty znaczy brak wpisu.
 
     Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
     Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
@@ -8681,6 +8707,8 @@ def zaksieguj_dekret(
         typ_dowodu=_typ_dowodu(typ_dowodu),
         uzasadnienie_dowodu=uzasadnienie_dowodu.strip() or None,
         wykaz_dowodow=wykaz_dowodow.strip() or None,
+        numer_dowodu=numer_dowodu.strip() or None,
+        data_dowodu=None if not data_dowodu_tekst.strip() else _data_z_napisu(data_dowodu_tekst, "data dowodu"),
     )
 
 
@@ -8812,6 +8840,8 @@ class WierszObrotow:
     obroty_ma: str
     saldo_wn: str
     saldo_ma: str
+    obroty_wn_okres: str
+    obroty_ma_okres: str
 
 
 @dataclass(frozen=True)
@@ -8900,6 +8930,8 @@ def pobierz_obroty_i_salda(
             obroty_ma=formatuj_kwote(wiersz.obroty_ma),
             saldo_wn=formatuj_kwote(wiersz.saldo_wn),
             saldo_ma=formatuj_kwote(wiersz.saldo_ma),
+            obroty_wn_okres=formatuj_kwote(wiersz.obroty_wn_okres),
+            obroty_ma_okres=formatuj_kwote(wiersz.obroty_ma_okres),
         )
         for wiersz in zestawienie.wiersze
     )
@@ -8913,6 +8945,8 @@ def pobierz_obroty_i_salda(
             obroty_ma=formatuj_kwote(zestawienie.suma_obrotow_ma),
             saldo_wn=formatuj_kwote(zestawienie.suma_sald_wn),
             saldo_ma=formatuj_kwote(zestawienie.suma_sald_ma),
+            obroty_wn_okres=formatuj_kwote(zestawienie.suma_obrotow_okres_wn),
+            obroty_ma_okres=formatuj_kwote(zestawienie.suma_obrotow_okres_ma),
         )
         if wiersze
         else None
@@ -10584,6 +10618,17 @@ def usun_odliczenie_straty_cit8(
     uslugi_cit8.usun_odliczenie_straty(
         cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania, rok=rok
     )
+
+
+def usun_strate_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+) -> None:
+    """Usunięcie wpisu straty CIT z lat ubiegłych (okno, strona, CLI): ta sama funkcja, co `cit cit8 strata usun`."""
+    uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania)
 
 
 ETYKIETY_ODPOWIEDZI_CIT8 = uslugi_cit8.ETYKIETY_ODPOWIEDZI
