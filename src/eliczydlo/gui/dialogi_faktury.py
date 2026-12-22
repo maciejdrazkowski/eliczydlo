@@ -61,7 +61,7 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         rodzaj: str = "faktury",
         waluta: str = "PLN",
     ) -> None:
-        podatek_panstwa = sumy.vat_panstwa if isinstance(sumy, Sumy) else 0
+        podatek_panstwa = sumy.vat_panstwa if isinstance(sumy, Sumy) else None
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
             f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"

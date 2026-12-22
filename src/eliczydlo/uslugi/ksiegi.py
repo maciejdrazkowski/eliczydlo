@@ -1623,7 +1623,7 @@ def pola_podpisu(conn: sqlite3.Connection, *, okres_id: int) -> dict[str, str]:
         "badanie_firma": wiersz[3] or "",
         "badanie_umowa_dzien": wiersz[4] or "",
         "zarzad": "" if wiersz[5] is None else ("jednoosobowy" if wiersz[5] else "wieloosobowy"),
-        "czlonkowie_tekst": "\n".join(f"{c.nazwisko}: {c.oswiadczenie}" for c in _czlonkowie_zarzadu(conn, okres_id)),
+        "czlonkowie_tekst": "\n".join(f"{c[0]}: {c[1]}" for c in _czlonkowie_zarzadu(conn, okres_id)),
     }
 
 
