@@ -138,6 +138,7 @@ __all__ = [
     "rozliczenia_rozrachunku",
     "rozrachunek",
     "rozrachunki",
+    "zapisy_do_rozliczenia",
     "saldo_konta",
     "sprawozdanie",
     "stornuj_dekret",
@@ -700,6 +701,13 @@ def rozliczenia_rozrachunku(
 ) -> list[Rozliczenie]:
     """Czysty odczyt — bez koperty."""
     return ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)
+
+
+def zapisy_do_rozliczenia(
+    conn: sqlite3.Connection,
+) -> list[ksiegi_rozrachunki.ZapisDoRozliczenia]:
+    """Czysty odczyt — bez koperty."""
+    return ksiegi_rozrachunki.zapisy_do_rozliczenia(conn)
 
 
 def wiekowanie(
@@ -1575,7 +1583,9 @@ def zapisz_podpis_i_badanie(
             "popraw datę, bo trafi do e-Sprawozdania jako data sporządzenia.",
             kod="ksiegi.podpis_przed_bilansem",
         )
-    with operacja(conn, kontekst):
+    # Podpis i członkowie zarządu (UPSERT, DELETE, INSERT) idą w jednej transakcji: awaria między
+    # krokami nie zostawia podpisu nadpisanego przy zgubionych członkach.
+    with operacja(conn, kontekst), transakcja(conn):
         conn.execute(
             "INSERT INTO sprawozdanie_podpis "
             "(okres_id, podpisal, data_podpisu, dzialalnosc_data, badanie_firma, badanie_umowa_data, "

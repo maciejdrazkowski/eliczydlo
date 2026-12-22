@@ -427,6 +427,10 @@ MAPA: dict[str, Wpis] = {
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
+    # Rozrachunki spółki: otwarcie, ręczne rozliczenie i cofnięcie; okno, strona i CLI wołają te same adaptery.
+    "otworz_rozrachunek": Wpis("ksiegi_dziennik", "5"),
+    "rozlicz_rozrachunek": Wpis("ksiegi_dziennik", "5"),
+    "cofnij_rozliczenie": Wpis("ksiegi_dziennik", "5"),
     # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
     "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
     # Plan kont spółki: okno, strona i CLI `ksiegi konto …` wołają te same adaptery.

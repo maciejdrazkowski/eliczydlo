@@ -1472,6 +1472,109 @@ def _polecenie_ksiegi_rozrachunki_domknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki lista`: rozrachunki z rozliczeniami i zapisy do rozliczenia. Te same dane co okno i strona."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozrachunki = klienci_polecenia.lista_rozrachunkow(
+            cfg, conn, kontekst=_kontekst(cfg, "ksiegi rozrachunki lista")
+        )
+        zapisy = klienci_polecenia.lista_zapisow_do_rozliczenia(
+            cfg, conn, kontekst=_kontekst(cfg, "ksiegi rozrachunki lista")
+        )
+    finally:
+        conn.close()
+    if not rozrachunki:
+        print("Brak rozrachunków. Zapis na koncie kontrahenta otwiera się: ksiegi rozrachunki otworz --zapis N --termin RRRR-MM-DD")
+    for r in rozrachunki:
+        print(
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {r.numer_dekretu}, konto {r.konto}, "
+            f"NIP {r.nip}, {r.rodzaj}, termin {r.termin}, kwota {r.kwota}, rozliczono {r.rozliczono}, "
+            f"pozostało {r.pozostalo}"
+        )
+        for z in r.rozliczenia:
+            wyciag = f", pozycja wyciągu {z.wyciag_pozycja_id}" if z.wyciag_pozycja_id else ""
+            print(f"  rozliczenie {z.id}: zapis {z.zapis_id}, kwota {z.kwota}{wyciag}")
+    print("Zapisy do rozliczenia (wpłata, kompensata, gotówka):" if zapisy else "Brak zapisów do rozliczenia.")
+    for z in zapisy:
+        print(
+            f"zapis {z.id}: konto {z.konto}, {z.strona}, {z.data_operacji}, kwota {z.kwota}, "
+            f"zostało {z.wolne}, {z.opis}"
+        )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_otworz(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki otworz`: zapis staje się rozrachunkiem z terminem płatności. Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozrachunek_id = klienci_polecenia.otworz_rozrachunek(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi rozrachunki otworz {args.zapis}"),
+            zapis_id_tekst=str(args.zapis),
+            termin_tekst=args.termin,
+        )
+    except (KsiegiError, NieprawidloweDaneError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapis {args.zapis} jest rozrachunkiem nr {rozrachunek_id}, termin {args.termin}.")
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_rozlicz(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki rozlicz`: ręczne rozliczenie zapisem wpłaty, kompensaty albo gotówki. Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozliczenie_id = klienci_polecenia.rozlicz_rozrachunek(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi rozrachunki rozlicz {args.rozrachunek}"),
+            rozrachunek_id_tekst=str(args.rozrachunek),
+            zapis_id_tekst=str(args.zapis),
+            kwota_tekst=args.kwota or "",
+        )
+    except (KsiegiError, NieprawidloweDaneError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Rozrachunek {args.rozrachunek} rozliczony zapisem {args.zapis}: rozliczenie nr {rozliczenie_id}.")
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_cofnij(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki cofnij`: usuwa powiązanie rozliczenia. Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.cofnij_rozliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi rozrachunki cofnij {args.rozliczenie}"),
+            rozliczenie_id_tekst=str(args.rozliczenie),
+        )
+    except (KsiegiError, NieprawidloweDaneError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Rozliczenie {args.rozliczenie} cofnięte. Zapisy w księgach zostają bez zmian.")
+    return 0
+
+
 def _polecenie_ksiegi_bilans_otwarcia(args: argparse.Namespace) -> int:
     """Bilans otwarcia jako PIERWSZY dekret spółki.
 
@@ -16558,6 +16661,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_rozrachunki_domknij.add_argument(
         "--do", default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
     )
+    ksiegi_rozrachunki_sub.add_parser(
+        "lista", help="rozrachunki z rozliczeniami i zapisy, którymi można je zapłacić"
+    )
+    ksiegi_rozrachunki_otworz = ksiegi_rozrachunki_sub.add_parser(
+        "otworz", help="nazwij zapis na koncie kontrahenta rozrachunkiem z terminem płatności"
+    )
+    ksiegi_rozrachunki_otworz.add_argument(
+        "--zapis", type=int, required=True, help="id zapisu (pokazuje `ksiegi rozrachunki lista`)"
+    )
+    ksiegi_rozrachunki_otworz.add_argument("--termin", required=True, metavar="YYYY-MM-DD")
+    ksiegi_rozrachunki_rozlicz = ksiegi_rozrachunki_sub.add_parser(
+        "rozlicz", help="rozlicz rozrachunek zapisem wpłaty, kompensaty albo gotówki (bez wyciągu)"
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument("--rozrachunek", type=int, required=True)
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--zapis", type=int, required=True, help="id zapisu wpłaty (pokazuje `ksiegi rozrachunki lista`)"
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--kwota", default=None, metavar="KWOTA", help="kwota rozliczenia (domyślnie: ile się da)"
+    )
+    ksiegi_rozrachunki_cofnij = ksiegi_rozrachunki_sub.add_parser(
+        "cofnij", help="usuń powiązanie rozliczenia; zapisy w księgach zostają"
+    )
+    ksiegi_rozrachunki_cofnij.add_argument("--rozliczenie", type=int, required=True)
 
     ksiegi_bilans_otwarcia = ksiegi_sub.add_parser(
         "bilans-otwarcia",
@@ -22640,6 +22767,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "rozrachunki":
             if args.ksiegi_rozrachunki_polecenie == "domknij":
                 return _polecenie_ksiegi_rozrachunki_domknij(args)
+            if args.ksiegi_rozrachunki_polecenie == "lista":
+                return _polecenie_ksiegi_rozrachunki_lista(args)
+            if args.ksiegi_rozrachunki_polecenie == "otworz":
+                return _polecenie_ksiegi_rozrachunki_otworz(args)
+            if args.ksiegi_rozrachunki_polecenie == "rozlicz":
+                return _polecenie_ksiegi_rozrachunki_rozlicz(args)
+            if args.ksiegi_rozrachunki_polecenie == "cofnij":
+                return _polecenie_ksiegi_rozrachunki_cofnij(args)
         if args.ksiegi_polecenie == "bilans-otwarcia":
             return _polecenie_ksiegi_bilans_otwarcia(args)
         if args.ksiegi_polecenie == "amortyzacja":

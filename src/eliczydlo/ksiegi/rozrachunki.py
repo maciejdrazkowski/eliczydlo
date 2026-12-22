@@ -696,6 +696,63 @@ def rozliczenia(conn: sqlite3.Connection, rozrachunek_id: int) -> list[Rozliczen
 
 
 @dataclass(frozen=True)
+class ZapisDoRozliczenia:
+    """Zapis na koncie rozrachunkowym, którym można zdjąć rozrachunek: wpłata, kompensata
+    albo gotówka. `wolne` to kwota, której jeszcze żadne rozliczenie nie zdjęło."""
+
+    id: int
+    konto_numer: str
+    strona: str
+    kwota: Decimal
+    wolne: Decimal
+    data_operacji: date
+    opis: str
+
+
+def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
+    """Zapisy zatwierdzonych dekretów na kontach analitycznych zespołu 2, których nie otwierają
+    rozrachunku i z których coś jeszcze zostało. To jest wybór wpłaty dla `rozlicz`: program
+    nie zgaduje, który zapis zapłacił fakturę, tylko pokazuje kandydatów."""
+    _ustaw_row_factory(conn)
+    kandydaci = conn.execute(
+        f"""
+        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.data_operacji
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE instr(z.konto_numer, '.') > 0
+           AND d.status IN ({_STATUSY_SQL})
+           AND NOT EXISTS (
+                SELECT 1 FROM rozrachunek AS r WHERE r.zapis_id = z.id
+           )
+         ORDER BY d.data_operacji, z.id
+        """,
+        tuple(STATUSY_W_KSIEGACH),
+    ).fetchall()
+    wynik: list[ZapisDoRozliczenia] = []
+    for wiersz in kandydaci:
+        numer = str(wiersz["konto_numer"])
+        konto = plan_kont.konto(conn, numer)
+        if konto is None or konto.zespol != ZESPOL_ROZRACHUNKOW:
+            continue
+        kwota_g = abs(int(wiersz["kwota_grosze"]))
+        wolne_g = kwota_g - _wykorzystano_z_zapisu(conn, int(wiersz["id"]))
+        if wolne_g <= 0:
+            continue
+        wynik.append(
+            ZapisDoRozliczenia(
+                id=int(wiersz["id"]),
+                konto_numer=numer,
+                strona=str(wiersz["strona"]),
+                kwota=z_groszy(kwota_g),
+                wolne=z_groszy(wolne_g),
+                data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
+                opis=str(wiersz["opis"]),
+            )
+        )
+    return wynik
+
+
+@dataclass(frozen=True)
 class PrzedzialWiekowania:
     """Jeden przedział wiekowania. `do_dni=None` znaczy przedział
     otwarty — „powyżej", a nie „nieznany"."""

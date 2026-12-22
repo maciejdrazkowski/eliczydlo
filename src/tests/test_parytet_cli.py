@@ -616,6 +616,11 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        (_MODUL_ADAPTERA, "lista_rozrachunkow"),
+        (_MODUL_ADAPTERA, "lista_zapisow_do_rozliczenia"),
+        (_MODUL_ADAPTERA, "otworz_rozrachunek"),
+        (_MODUL_ADAPTERA, "rozlicz_rozrachunek"),
+        (_MODUL_ADAPTERA, "cofnij_rozliczenie"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),

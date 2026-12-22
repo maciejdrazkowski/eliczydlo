@@ -8829,6 +8829,144 @@ def ustal_stawke_amortyzacji_bilansowej(
 
 
 @dataclass(frozen=True)
+class RozliczenieRozrachunku:
+    id: int
+    zapis_id: int
+    kwota: str
+    #: Pusty napis: rozliczenie bez dowodu z wyciągu (kompensata, gotówka, storno).
+    wyciag_pozycja_id: str
+
+
+@dataclass(frozen=True)
+class WierszRozrachunku:
+    id: int
+    zapis_id: int
+    numer_dekretu: int
+    konto: str
+    nip: str
+    rodzaj: str
+    termin: str
+    kwota: str
+    rozliczono: str
+    pozostalo: str
+    opis: str
+    rozliczenia: tuple[RozliczenieRozrachunku, ...]
+
+
+@dataclass(frozen=True)
+class WierszZapisuDoRozliczenia:
+    id: int
+    konto: str
+    strona: str
+    data_operacji: str
+    kwota: str
+    wolne: str
+    opis: str
+
+
+def lista_rozrachunkow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszRozrachunku, ...]:
+    """Rozrachunki ksiąg handlowych z ich rozliczeniami (okno, strona i CLI `ksiegi rozrachunki lista`).
+    Każde rozliczenie ma identyfikator, którym cofa się je poleceniem `cofnij`. Czysty odczyt."""
+    return tuple(
+        WierszRozrachunku(
+            id=r.id,
+            zapis_id=r.zapis_id,
+            numer_dekretu=r.numer_dekretu,
+            konto=r.konto_numer,
+            nip=r.kontrahent_nip,
+            rodzaj=r.rodzaj,
+            termin=r.termin.isoformat(),
+            kwota=str(r.kwota),
+            rozliczono=str(r.rozliczono),
+            pozostalo=str(r.pozostalo),
+            opis=r.opis,
+            rozliczenia=tuple(
+                RozliczenieRozrachunku(
+                    id=z.id,
+                    zapis_id=z.zapis_id,
+                    kwota=str(z.kwota),
+                    wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
+                )
+                for z in uslugi_ksiegi.rozliczenia_rozrachunku(conn, r.id)
+            ),
+        )
+        for r in uslugi_ksiegi.rozrachunki(conn)
+    )
+
+
+def lista_zapisow_do_rozliczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszZapisuDoRozliczenia, ...]:
+    """Zapisy, którymi zapłaca się rozrachunek: wpłata z wyciągu, kompensata albo gotówka
+    (okno, strona i CLI `ksiegi rozrachunki lista`). Czysty odczyt."""
+    return tuple(
+        WierszZapisuDoRozliczenia(
+            id=z.id,
+            konto=z.konto_numer,
+            strona=z.strona,
+            data_operacji=z.data_operacji.isoformat(),
+            kwota=str(z.kwota),
+            wolne=str(z.wolne),
+            opis=z.opis,
+        )
+        for z in uslugi_ksiegi.zapisy_do_rozliczenia(conn)
+    )
+
+
+def otworz_rozrachunek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zapis_id_tekst: str,
+    termin_tekst: str,
+) -> int:
+    """Nazywa zapis na koncie kontrahenta rozrachunkiem z terminem płatności (okno, strona i CLI
+    `ksiegi rozrachunki otworz`). Nie tworzy zapisu w księgach. Zwraca id rozrachunku."""
+    return uslugi_ksiegi.otworz_rozrachunek(
+        conn,
+        kontekst=kontekst,
+        zapis_id=_liczba_ksiegi(zapis_id_tekst, "zapis"),
+        termin=_data_z_napisu(termin_tekst, "termin płatności"),
+    )
+
+
+def rozlicz_rozrachunek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rozrachunek_id_tekst: str,
+    zapis_id_tekst: str,
+    kwota_tekst: str = "",
+) -> int:
+    """Ręczne rozliczenie rozrachunku zapisem wpłaty, kompensaty albo gotówki (okno, strona i CLI
+    `ksiegi rozrachunki rozlicz`). Pusta kwota znaczy „ile się da”. Bez dowodu z wyciągu.
+    Zwraca id rozliczenia."""
+    return uslugi_ksiegi.rozlicz_rozrachunek(
+        conn,
+        kontekst=kontekst,
+        rozrachunek_id=_liczba_ksiegi(rozrachunek_id_tekst, "rozrachunek"),
+        zapis_id=_liczba_ksiegi(zapis_id_tekst, "zapis"),
+        kwota=None if not kwota_tekst.strip() else parsuj_kwote(kwota_tekst),
+    )
+
+
+def cofnij_rozliczenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rozliczenie_id_tekst: str
+) -> None:
+    """Cofnięcie powiązania rozliczenia (okno, strona i CLI `ksiegi rozrachunki cofnij`). Zapisy
+    w księgach zostają bez zmian; rozrachunek znów jest otwarty."""
+    uslugi_ksiegi.cofnij_rozliczenie(
+        conn,
+        kontekst=kontekst,
+        rozliczenie_id=_liczba_ksiegi(rozliczenie_id_tekst, "rozliczenie"),
+    )
+
+
+@dataclass(frozen=True)
 class WierszDziennika:
     id: int
     numer: str
