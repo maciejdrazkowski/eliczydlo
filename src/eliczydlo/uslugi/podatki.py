@@ -2781,6 +2781,40 @@ def zapisz_ulge_skladkowa(
         return id_nowy
 
 
+def usun_ulge_skladkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ulga_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa błędnie zapisaną ulgę składkową (CLI `podatki ulga-usun`, okno profilu, strona). Ulga
+    pokrywająca rozliczone miesiące przelicza je tylko z `potwierdzam_korekte_dra`; program nie składa
+    korekty DRA. Zwraca komunikat z miesiącami do korekty."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.ulga_o_id(conn, ulga_id)
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_usuniecia(conn, ulga=przed)
+        podatki_ubezpieczenie.usun_ulge(
+            conn, ulga_id=ulga_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ulga_skladkowa_usunieta",
+            encja="ulga_skladkowa",
+            encja_id=ulga_id,
+            dane_przed={
+                "okres_ubezpieczenia_id": przed.okres_ubezpieczenia_id,
+                "rodzaj": przed.rodzaj,
+                "obowiazuje_od": przed.obowiazuje_od.isoformat(),
+                "obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None,
+            },
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Usunięto ulgę składkową nr {ulga_id}.", do_korekty)
+
+
 def zapisz_skladke_reczna(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

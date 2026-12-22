@@ -1541,7 +1541,8 @@ def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, m
         raise PodatkiError(
             f"Wakacje składkowe są zapisane za {', '.join(miesiace)} w roku {rok}. Zwolnienie przysługuje "
             "za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.), a program nie wybiera, "
-            "który wpis jest błędny. Składki tego roku nie są liczone, dopóki kartoteka ma dwa miesiące wakacji.",
+            "który wpis jest błędny. Składki tego roku nie są liczone, dopóki kartoteka ma dwa miesiące wakacji. "
+            "Błędny wpis usuń poleceniem `podatki ulga-usun --ulga ID` (ID na ekranie Profile ubezpieczeniowe).",
             kod="podatki.ulga_wakacje_drugi_miesiac",
         )
 

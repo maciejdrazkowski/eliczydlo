@@ -333,6 +333,7 @@ MAPA: dict[str, Wpis] = {
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),

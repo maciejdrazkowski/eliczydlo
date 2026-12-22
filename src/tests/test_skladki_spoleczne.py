@@ -2123,3 +2123,35 @@ def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
     conn.close()
     assert zbieg.emerytalne == Decimal("0.00")
     assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_usuniecie_blednej_ulgi_wakacji_odblokowuje_miesiac(tmp_path: Path):
+    """C064#9 i C065#9: wpisy wakacji za marzec i listopad 2026 odmawiają obu miesięcy. Usunięcie wpisu
+    listopadowego (`usun_ulge`, bez rozliczonego miesiąca, więc bez potwierdzenia) przywraca liczenie. Marzec
+    idzie na budżet z podstawą 60% prognozy 5 652 zł: E 5 652 x 19,52% = 1 103,27 zł, suma 0,00 zł. Listopad
+    bez wakacji liczy się zwykle: E 1 103,27 zł, z budżetu 0,00 zł. Usunięcie ulgi, której nie ma, to odmowa."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    ids: dict[str, int] = {}
+    for miesiac, (od, do) in (
+        ("marzec", (date(2026, 3, 1), date(2026, 3, 31))),
+        ("listopad", (date(2026, 11, 1), date(2026, 11, 30))),
+    ):
+        kursor = conn.execute(
+            "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+            "podstawa_prawna, byly_pracodawca) VALUES (?, 'wakacje_skladkowe', ?, ?, 'test', NULL)",
+            (okres, od.isoformat(), do.isoformat()),
+        )
+        ids[miesiac] = kursor.lastrowid
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+
+    usunieta = podatki_ubezpieczenie.usun_ulge(conn, ulga_id=ids["listopad"])
+    marzec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    with pytest.raises(NieprawidloweDaneError, match="nie istnieje"):
+        podatki_ubezpieczenie.usun_ulge(conn, ulga_id=ids["listopad"])
+    conn.close()
+    assert usunieta.obowiazuje_od == date(2026, 11, 1)
+    assert (marzec.budzet_emerytalne, marzec.suma) == (Decimal("1103.27"), Decimal("0.00"))
+    assert (listopad.emerytalne, listopad.budzet_emerytalne) == (Decimal("1103.27"), Decimal("0.00"))

@@ -11295,6 +11295,29 @@ def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_ulga_usun(args: argparse.Namespace) -> int:
+    """`podatki ulga-usun` — usunięcie błędnego wpisu ulgi składkowej. Rozliczone miesiące, które wpis
+    pokrywa, zmienia tylko z `--potwierdzam-korekte-dra`; okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.usun_ulge_skladkowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki ulga-usun nr {args.ulga}"),
+            ulga_id=args.ulga,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_mzp_zapisz(args: argparse.Namespace) -> int:
     """`podatki mzp-zapisz` — podstawa Małego ZUS Plus na rok kalendarzowy, zatwierdzona przez
     właściciela (art. 18c ust. 3 u.s.u.s.). Okno i strona wołają tę samą usługę."""
@@ -20768,6 +20791,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam-korekte-dra", action="store_true",
         help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
     )
+    ulga_usun_parser = podatki_sub.add_parser(
+        "ulga-usun", help="usuń błędnie zapisaną ulgę składkową (ID z ekranu Profile ubezpieczeniowe)"
+    )
+    ulga_usun_parser.add_argument("--ulga", type=int, required=True, metavar="ID")
+    ulga_usun_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które usunięcie przelicza; bez flagi taka zmiana odmawia",
+    )
     mzp_zapisz_parser = podatki_sub.add_parser(
         "mzp-zapisz", help="zapisz podstawę Małego ZUS Plus na rok kalendarzowy (art. 18c ust. 3 u.s.u.s.)"
     )
@@ -23165,6 +23196,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_okres_zamknij(args)
         if args.podatki_polecenie == "okres-podstawa":
             return _polecenie_podatki_okres_podstawa(args)
+        if args.podatki_polecenie == "ulga-usun":
+            return _polecenie_podatki_ulga_usun(args)
         if args.podatki_polecenie == "mzp-zapisz":
             return _polecenie_podatki_mzp_zapisz(args)
         if args.podatki_polecenie == "wspolnik-okres":

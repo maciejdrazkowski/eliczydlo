@@ -3742,6 +3742,24 @@ def popraw_podstawe_okresu(
     )
 
 
+def usun_ulge_skladkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ulga_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa błędnie zapisaną ulgę składkową (CLI `podatki ulga-usun`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.usun_ulge_skladkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ulga_id=ulga_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
 def zapisz_podstawe_mzp(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
