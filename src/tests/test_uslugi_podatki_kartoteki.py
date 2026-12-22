@@ -498,3 +498,39 @@ def test_popraw_profil_zapisuje_stan_przed_i_po_w_dzienniku(tmp_path, conn, kont
     ).fetchone()
     assert (json.loads(przed)["forma_opodatkowania"], json.loads(po)["forma_opodatkowania"]) == ("liniowy", "skala")
     assert json.loads(po)["obowiazuje_od"] == json.loads(przed)["obowiazuje_od"] == "2026-01-01"
+
+
+def test_pelna_historia_osoby_ma_okresy_i_ulgi_takze_usunieta(tmp_path, conn, kontekst):
+    """`Pokaż pełną historię` czytał tylko wpisy o osobie, więc okres i ulga zapisane po jej dodaniu
+    były niewidoczne. Ulga usunięta nie ma już wiersza, a jej zapis z `dane_przed` też ma wejść do historii.
+    Kolejność: dodanie osoby, okres, ulga zapisana, ulga usunięta (id zapisów rosną)."""
+    cfg = _cfg(tmp_path)
+    osoba_id = uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112349", rola="wlasciciel",
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+    )
+    okres_id = uslugi_podatki.dane_profili_ubezpieczeniowych(
+        cfg, conn, na_dzien=date(2026, 6, 1)
+    )[0].okresy[0].id
+    ulga_id = uslugi_podatki.zapisz_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="ulga_na_start",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+        podstawa_prawna="art. 18 ust. 1", byly_pracodawca=False,
+    )
+    uslugi_podatki.usun_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, ulga_id=ulga_id, potwierdzam_korekte_dra=True
+    )
+
+    historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba_id)
+
+    assert [w.operacja for w in historia] == [
+        "ubezpieczony_zapisany",
+        "okres_ubezpieczenia_zapisany",
+        "ulga_skladkowa_zapisana",
+        "ulga_skladkowa_usunieta",
+    ]

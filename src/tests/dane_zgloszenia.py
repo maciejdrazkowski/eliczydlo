@@ -42,9 +42,9 @@ SQL_DANE_OSOBY = (
 )
 
 
-def argumenty_cli(pesel: str, *, bez: tuple[str, ...] = ()) -> list[str]:
-    """Argumenty `place osoba dane` z `DANE_OSOBY`. Puste wartości i pola z `bez` nie idą na linię poleceń."""
-    argumenty = ["--pesel", pesel]
+def argumenty_cli(*, bez: tuple[str, ...] = ()) -> list[str]:
+    """Argumenty `place osoba dane` z `DANE_OSOBY`. PESEL idzie na wejście standardowe, nie argumentem. Puste wartości i pola z `bez` nie idą na linię poleceń."""
+    argumenty: list[str] = []
     for klucz, wartosc in DANE_OSOBY.items():
         if wartosc and klucz not in bez:
             argumenty += [f"--{klucz.replace('_', '-')}", wartosc]

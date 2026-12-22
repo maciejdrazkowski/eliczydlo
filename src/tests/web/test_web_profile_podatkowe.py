@@ -350,8 +350,7 @@ def test_odczyt_podstawy_i_kursu_na_stronie(klient, konto, csrf_sesji, ustawieni
     assert podstawa.status_code == 200
     # Ręcznie: wpisane 120000,00 to zeznanie złożone w 2026 (za 2025), a zeznania złożonego w 2025 (za 2024) brak.
     assert (
-        "Podstawa za 2027 r.: dochód z zeznania złożonego w 2026 r. (za 2025 r.): 120000.00 zł; "
-        "z zeznania złożonego w 2025 r. (za 2024 r.): brak wpisu." in podstawa.text
+        "Podstawa za 2027 r.: dochód z zeznania złożonego w 2026 r. (za 2025 r.) 120000.00 zł; dochód z zeznania złożonego w 2025 r. (za 2024 r.) brak wpisu." in podstawa.text
     )
 
     kurs = klient.get("/profile-podatkowe/kurs-odczyt", params={"rok": "2027"})

@@ -283,12 +283,18 @@ def _bilans_mala(p: _Pisarz, bilans: etree._Element, aktywa: tuple[WierszSprawoz
     el_aktywa = p.pozycja(bilans, ns, "Aktywa", _dodaj(a_trwale, b_obrotowe))
     el_a = p.pozycja(el_aktywa, ns, "Aktywa_A", a_trwale)
     p.pozycja(el_a, ns, "Aktywa_A_I", _kwoty(aktywa, "A.I"))
-    p.pozycja(el_a, ns, "Aktywa_A_II", _kwoty(aktywa, "A.II"))
+    el_a_ii = p.pozycja(el_a, ns, "Aktywa_A_II", _kwoty(aktywa, "A.II"))
+    _wtym(p, el_a_ii, aktywa, "A.II.1 w tym", "Aktywa_A_II_1")
+    _wtym(p, el_a_ii, aktywa, "A.II.2 w tym", "Aktywa_A_II_2")
     p.pozycja(el_a, ns, "Aktywa_A_IV", _kwoty(aktywa, "A.IV"))
     el_b = p.pozycja(el_aktywa, ns, "Aktywa_B", b_obrotowe)
     p.pozycja(el_b, ns, "Aktywa_B_I", _kwoty(aktywa, "B.I"))
-    p.pozycja(el_b, ns, "Aktywa_B_II", _kwoty(aktywa, "B.II"))
-    p.pozycja(el_b, ns, "Aktywa_B_III", _kwoty(aktywa, "B.III"))
+    el_b_ii = p.pozycja(el_b, ns, "Aktywa_B_II", _kwoty(aktywa, "B.II"))
+    _wtym(p, el_b_ii, aktywa, "B.II.A w tym", "Aktywa_B_II_A")
+    el_b_iii = p.pozycja(el_b, ns, "Aktywa_B_III", _kwoty(aktywa, "B.III"))
+    if _wiersz(aktywa, "B.III.A w tym") is not None:
+        el_b_iii_a = p.pozycja(el_b_iii, ns, "Aktywa_B_III_A", _kwoty(aktywa, "B.III.A w tym"))
+        _wtym(p, el_b_iii_a, aktywa, "B.III.A.1 w tym", "Aktywa_B_III_A_1")
     p.pozycja(el_b, ns, "Aktywa_B_IV", _kwoty(aktywa, "B.IV"))
 
     el_pasywa = p.pozycja(bilans, ns, "Pasywa", _dodaj(kapital, zobowiazania))
@@ -300,11 +306,21 @@ def _bilans_mala(p: _Pisarz, bilans: etree._Element, aktywa: tuple[WierszSprawoz
     p.pozycja(el_pa, ns, "Pasywa_A_VI", _kwoty(pasywa, "A.VI"))
     el_pb = p.pozycja(el_pasywa, ns, "Pasywa_B", zobowiazania)
     p.pozycja(el_pb, ns, "Pasywa_B_I", _kwoty(pasywa, "B.I"))
-    p.pozycja(el_pb, ns, "Pasywa_B_II", _kwoty(pasywa, "B.II"))
+    el_pb_ii = p.pozycja(el_pb, ns, "Pasywa_B_II", _kwoty(pasywa, "B.II"))
+    _wtym(p, el_pb_ii, pasywa, "B.II w tym", "Pasywa_B_II_1")
     el_b_iii = p.pozycja(el_pb, ns, "Pasywa_B_III", _kwoty(pasywa, "B.III"))
-    if _wiersz(pasywa, "B.III w tym") is not None:
-        p.pozycja(el_b_iii, ns, "Pasywa_B_III_A", _kwoty(pasywa, "B.III w tym"))
+    _wtym(p, el_b_iii, pasywa, "B.III w tym", "Pasywa_B_III_A")
+    _wtym(p, el_b_iii, pasywa, "B.III.B w tym", "Pasywa_B_III_B")
     p.pozycja(el_pb, ns, "Pasywa_B_IV", _kwoty(pasywa, "B.IV"))
+
+
+def _wtym(
+    p: _Pisarz, parent: etree._Element, wiersze: tuple[WierszSprawozdania, ...], oznaczenie: str, nazwa: str
+) -> None:
+    """Podpozycja „w tym” jako dziecko pozycji nadrzędnej. Brak wiersza (zero w obu
+    kolumnach) to brak elementu: schemat ma te elementy jako opcjonalne."""
+    if _wiersz(wiersze, oznaczenie) is not None:
+        p.pozycja(parent, NS_STRUKTURA_MALA, nazwa, _kwoty(wiersze, oznaczenie))
 
 
 def _rzis_mala(p: _Pisarz, rzis_el: etree._Element, rzis: tuple[WierszSprawozdania, ...]) -> None:
