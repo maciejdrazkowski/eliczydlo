@@ -511,6 +511,14 @@ def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, mie
     )
 
 
+def _miesiace_pliku_v7k(okres: str) -> tuple[str, ...]:
+    """Miesiące, których ewidencję niesie JPK_V7K za `okres`. Plik za ostatni miesiąc kwartału (deklaracja) zbiera
+    cały kwartał, a plik za miesiąc 1 albo 2 tylko swój miesiąc (`jpk.dane.zbierz_kwartal`). Wiersz OSS z późniejszego
+    miesiąca tego kwartału nie zmienia więc tego pliku."""
+    miesiace = jpk_dane._miesiace_kwartalu(okres)
+    return miesiace if okres == miesiace[2] else (okres,)
+
+
 #: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
 #: do SQL, więc zbiór jest zamknięty w typie, a nie w ciągu znaków.
 TabelaProby = Literal["proba_wysylki_jpk", "proba_wysylki_jpk_v7k"]
@@ -673,7 +681,7 @@ def _wymagaj_zgodnosci_pliku_v7k(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
-    _wymagaj_przeliczonych_wierszy_oss(conn, okres, jpk_dane._miesiace_kwartalu(okres))
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     _wymagaj_stawek_krajowych(
         jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku, okres, skutek="Nic nie wysłano"
@@ -1539,7 +1547,7 @@ def generuj_v7k(
     da — generator nie miałby czego składać."""
     with operacja(conn, kontekst):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
-        _wymagaj_przeliczonych_wierszy_oss(conn, okres, jpk_dane._miesiace_kwartalu(okres))
+        _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
         korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
         _wymagaj_stawek_krajowych(
