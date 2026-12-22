@@ -64,9 +64,17 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
 - `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
   z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
   `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
-  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
-  `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
-  a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
+  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: korekta wchodzi w miesiąc otrzymania
+  z kosztem zero, a inny podany miesiąc odmawia kodem `kpir.korekta_bledu_pierwotny_zamkniety`, który wskazuje miesiąc
+  otrzymania. Zmiana kosztu trafia do tabeli `poprawa_kosztu_zakupu` (migracja 0473), przypisanej do miesiąca pierwotnego.
+  Ta kwota wchodzi do kosztów miesiąca pierwotnego w zaliczkach narastająco i do dochodu roku pierwotnego, dokładnie raz.
+  Opis wpisu dostaje krótki ogon (miesiąc i kwota do poprawy w PIT), a wynik pełne zdanie; przy złożonym zeznaniu za rok
+  pierwotny mówi, że potrzebna jest korekta zeznania. Korekta zakupu z limitem samochodu (pkt 46, 46a, 47) bierze rodzaj
+  limitu z wpisu faktury pierwotnej (`kpir_wpis.samochod_rodzaj`) i stosuje ten sam ułamek na jej miesiąc. Wpis bez
+  zapisanego rodzaju to odmowa `kpir.samochod_pierwotnej_nie_zapisany`; z wyborem podanym przy korekcie koszt liczy się na
+  miesiąc pierwotny. Przy podstawie pojazd_86a bez rodzaju obowiązuje ta sama odmowa co przy zakupie (zob. „Koszt zakupu
+  i VAT nieodliczony”). Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą,
+  odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
   nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.
 
 ### Oryginał korekty zmniejszającej
@@ -329,7 +337,7 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury. Obie kwoty wpisuje się razem z VAT nieodliczonym (art. 23 ust. 5a): ten VAT wchodzi do wartości samochodu i do części objętej limitem;
 - `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
-- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
+- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Przy podstawie pojazd_86a (odliczenie częściowe z art. 86a) bez wyboru program odmawia, bo bez rodzaju nie zna limitu, a odmowa zapada, gdy koszt wchodzi do KPiR. Środek trwały powyżej progu 10 000 zł ma koszt zero (odpisy z ewidencji), więc rodzaju nie wymaga; podany wprost inny niż `bez_limitu` odmawia (`kpir.samochod_srodek_powyzej_progu`). Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
 Do kosztu w 100% wchodzi też VAT nieodliczony z art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to
 połowa VAT).

@@ -981,6 +981,7 @@ def test_spolka_lista_bez_kwot_do_dekretu_nie_ma_czego_ksiegowac(spolka):
         dni_przepracowane=None,
         podstawa_zaliczki=place_lista.PODSTAWA_REZYDENT,
         stan_zatwierdzonych="",
+        rodzaj_umowy="umowa_o_prace",
         rodzaj_152_154=None,
         ryczalt_zlecenia=False,
     )

@@ -208,10 +208,32 @@ def _sprawdz_rodzaj_stawki(
             )
 
 
+def _sprawdz_roznice_w_kpir_przed_przyjeciem(conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date) -> None:
+    """Zapłata z różnicą kursową z dnia nie późniejszego niż przyjęcie, już wpisana do KPiR, zostaje w KPiR jako koszt
+    albo przychód, a wartość początkowa jej nie zawiera (art. 22g ust. 5 ustawy o PIT). Przyjęcie z taką zapłatą
+    odmawia przed zapisem, bo nie da się go pogodzić z korektą ceny nabycia. Zapłata bez wpisu KPiR (za środek
+    zapłacony przed przyjęciem, po jawnej zgodzie) koryguje cenę nabycia i nie blokuje przyjęcia."""
+    wiersz = conn.execute(
+        "SELECT data_platnosci FROM roznica_kursowa WHERE faktura_zakupu_id = ? AND data_platnosci <= ? "
+        "AND kpir_wpis_id IS NOT NULL ORDER BY id LIMIT 1",
+        (faktura_zakupu_id, data_przyjecia.isoformat()),
+    ).fetchone()
+    if wiersz is not None:
+        raise KpirError(
+            f"Faktura zakupu id={faktura_zakupu_id} ma różnicę kursową z {wiersz[0]} zapisaną w KPiR, a środek "
+            f"przyjmuje się {data_przyjecia.isoformat()}, czyli po tej zapłacie. Różnica naliczona do dnia przyjęcia "
+            "koryguje cenę nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi, więc środka nie "
+            "przyjmuje się. Co zrobić: cofnij przypisanie poleceniem `bank cofnij-przypisanie`, przyjmij środek, "
+            "a potem przypisz zapłatę ponownie.",
+            kod="kpir.srodek_roznica_w_kpir",
+        )
+
+
 def _sprawdz_zgodnosc_z_korekta_vat(
     conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
-) -> None:
-    """Oddanie zapisane w `rejestr_vat_srodek_korekty` musi zgadzać się z datą przyjęcia, którą zapisuje ewidencja.
+) -> bool:
+    """Zwraca `True`, gdy zapisane oddanie trzeba wyrównać do ewidencji (zmiana przeznaczenia wypada przed
+    przyjęciem). Oddanie zapisane w `rejestr_vat_srodek_korekty` musi zgadzać się z datą przyjęcia, którą zapisuje ewidencja.
     Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Przy zmianie przeznaczenia wyrównanie
     to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), a bez zmiany, gdy oddanie pochodzi
     z danych środka, `korekty-vat dane-srodka` (`uslugi.korekty_vat.zapisz_dane_srodka`)."""
@@ -220,10 +242,10 @@ def _sprawdz_zgodnosc_z_korekta_vat(
         (faktura_zakupu_id,),
     ).fetchone()
     if zapisane is None or zapisane[0] is None:
-        return
+        return False
     rok, miesiac = zapisane[0], zapisane[1]
     if rok == data_przyjecia.year and (miesiac is None or miesiac == data_przyjecia.month):
-        return
+        return False
     wczesniejsza = conn.execute(
         "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
@@ -241,14 +263,10 @@ def _sprawdz_zgodnosc_z_korekta_vat(
     if date.fromisoformat(wczesniejsza) < _poczatek_okresu_korekty(
         conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
     ):
-        # Zmiana przed początkiem okresu korekty z przyjęcia: `oddanie-popraw` odmawia tak samo, więc polecenia nie
-        # ma. To ust. 7d, której program nie liczy.
-        raise KpirError(
-            f"Zmiana przeznaczenia z {wczesniejsza} jest przed przyjęciem środka do użytkowania "
-            f"({data_przyjecia.isoformat()}). To korekta z art. 91 ust. 7d ustawy o VAT, której program nie liczy. "
-            "Nic nie zapisano.",
-            kod="kpir.srodek_kolidje_z_korekta_vat",
-        )
+        # Zmiana przed początkiem okresu korekty z przyjęcia: program jej nie liczy i zostaje do ręcznego rozliczenia
+        # w okresie zmiany (`korekty_vat.korekty_zmiany_przeznaczenia` odmawia tego okresu). Przyjęcie z prawdziwa datą
+        # przechodzi, a zapisane oddanie zastępuje data z ewidencji.
+        return True
     raise KpirError(
         f"Faktura #{faktura_zakupu_id} ma korektę zmiany przeznaczenia z oddaniem {rok}"
         f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
@@ -256,6 +274,31 @@ def _sprawdz_zgodnosc_z_korekta_vat(
         f"`korekty-vat oddanie-popraw --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year} "
         f"--miesiac-oddania {data_przyjecia.month}`, potem przyjmij środek.",
         kod="kpir.srodek_kolidje_z_korekta_vat",
+    )
+
+
+def _wyrownaj_oddanie_do_ewidencji(conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date) -> None:
+    """Przyjęcie z datą z ewidencji zastępuje zapisane oddanie korekty, które wyprzedza zmianę przed przyjęciem.
+    Pola zapisane zeruje się, bo ewidencja niesie oddanie (`korekty_vat._dane_srodka`). Stan przed i po idzie do dziennika."""
+    przed = conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    conn.execute(
+        "UPDATE rejestr_vat_srodek_korekty SET rok_oddania = NULL, miesiac_oddania = NULL WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat_srodek_korekty_poprawiony",
+        encja="rejestr_vat_srodek_korekty",
+        encja_id=faktura_zakupu_id,
+        dane_przed={"faktura_zakupu_id": faktura_zakupu_id, "rok_oddania": przed[0], "miesiac_oddania": przed[1]},
+        dane_po={
+            "faktura_zakupu_id": faktura_zakupu_id,
+            "rok_oddania": data_przyjecia.year,
+            "miesiac_oddania": data_przyjecia.month,
+        },
     )
 
 
@@ -499,10 +542,16 @@ def przyjmij_srodek_trwaly(
     elif uzywany:
         _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, stawka)
 
+    wyrownac_oddanie = False
     if faktura_zakupu_id is not None:
-        _sprawdz_zgodnosc_z_korekta_vat(conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa)
+        wyrownac_oddanie = _sprawdz_zgodnosc_z_korekta_vat(
+            conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
+        )
+        _sprawdz_roznice_w_kpir_przed_przyjeciem(conn, faktura_zakupu_id, data_przyjecia)
 
     with transakcja(conn):
+        if wyrownac_oddanie and faktura_zakupu_id is not None:
+            _wyrownaj_oddanie_do_ewidencji(conn, faktura_zakupu_id, data_przyjecia)
         cur = conn.execute(
             """
             INSERT INTO srodek_trwaly (
@@ -734,6 +783,10 @@ def koszt_leasingu_samochodu(
 
 #: Rodzaje zakupu z samochodem osobowym, którego koszt liczy ograniczenie z art. 23 ust. 1 pkt 46, 46a i 47 PIT.
 RODZAJE_SAMOCHODU_ZAKUPU = ("ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem")
+
+#: Zakup, którego limit z art. 23 ust. 1 pkt 46, 46a i 47 nie dotyczy (np. nie jest samochodem osobowym). Wybrany wprost,
+#: więc odróżnia się od braku wyboru, który przy podstawie pojazd_86a program odmawia.
+RODZAJ_BEZ_LIMITU = kpir_model.SAMOCHOD_BEZ_LIMITU
 
 
 @dataclass(frozen=True)

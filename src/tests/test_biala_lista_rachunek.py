@@ -421,6 +421,34 @@ def test_inny_rachunek_porownuje_z_rachunkami_wszystkich_oplaconych_faktur(conn,
     ] == [("inny_rachunek", nowa, _RACHUNEK_B_CYFRY, _RACHUNEK_CYFRY, Decimal("2000.00"))]
 
 
+def test_rachunek_z_xml_zaplaconej_faktury_nie_uczy_gdy_wyciag_pokazuje_inny(conn, tmp_path):
+    """Faktura 1000,00 zł zapłacona z wyciągu na rachunek A, a jej XML podaje rachunek B (podstawiony). Wyciąg mówi,
+    gdzie poszły pieniądze, więc XML tej faktury nie uczy programu rachunku B. Nowa faktura 2000,00 zł na B dostaje
+    ostrzeżenie `inny_rachunek` z rachunkiem A jako jedynym znanym. Przed poprawką B wchodził do zbioru i ostrzeżenia nie było."""
+    zaplacona = _zasiej_fakture_zakupu(conn, "1000.00", "FZ/PODST")
+    _zasiej_platnosc_z_wyciagu(conn, zaplacona, _RACHUNEK_CYFRY, "2026-08-25", "1000.00")
+    xml_zaplacona = tmp_path / "podstawiona.xml"
+    xml_zaplacona.write_text(
+        f"<Faktura><Platnosc><RachunekBankowy><NrRB>{_RACHUNEK_B_CYFRY}</NrRB></RachunekBankowy></Platnosc></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml_zaplacona), zaplacona))
+    nowa = _zasiej_fakture_zakupu(conn, "2000.00", "FZ/NOWA-B")
+    xml_nowa = tmp_path / "nowa-b.xml"
+    xml_nowa.write_text(
+        f"<Faktura><Platnosc><RachunekBankowy><NrRB>{_RACHUNEK_B_CYFRY}</NrRB></RachunekBankowy></Platnosc></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml_nowa), nowa))
+    conn.commit()
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 9, 1))
+
+    assert [
+        (o.rodzaj, o.faktura_zakupu_id, o.rachunek, o.rachunek_poprzedni) for o in ostrzezenia
+    ] == [("inny_rachunek", nowa, _RACHUNEK_B_CYFRY, _RACHUNEK_CYFRY)]
+
+
 def _zasiej_zakup_walutowy(conn, *, nip: str | None, brutto: str, numer: str) -> None:
     # `nr_ksef` jest NOT NULL i UNIQUE (migracja 0002), więc zakup bez KSeF dostaje własny identyfikator importu.
     conn.execute(

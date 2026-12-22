@@ -202,13 +202,15 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
     tmp_path, conn: sqlite3.Connection, ze_strata_w_srodku: bool
 ):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
-    # Działalność od 14.07.2026, pierwszy wpis KPiR w sierpniu: start okna
-    # zaliczki (`dane_zaliczki`: lipiec) i start rocznego (pierwszy miesiąc z
-    # wpisami: sierpień) różnią się, więc różni się też składka zdrowotna
-    # narastająco (lipiec ma minimum 432,54 zł), ale zaliczka jest równa:
-    # lipiec nie ma dochodu.
+    # Działalność od 14.07.2026: remanent i pierwszy wpis KPiR są w lipcu, a roczne rozliczenie dostaje
+    # ten sam start co zaliczki i składka narastająco (`od_dzialalnosci`, jak w usłudze). Składka zdrowotna
+    # za każdy miesiąc od lipca do grudnia to minimum 432,54 zł (9 % × 4 806 zł): 4,9 % dochodu miesiąca
+    # poprzedniego nie przekracza tej kwoty (sierpień 5 000 zł daje 245 zł). Razem 6 × 432,54 = 2 595,24 zł,
+    # także w wariancie ze stratą we wrześniu (podstawy wrześniowa i październikowa są poniżej progu).
     cfg = _cfg(tmp_path, start=date(2026, 7, 14))
-    _remanenty(conn, 2026)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
     _przychod(conn, "2026-08", "5000")
     if ze_strata_w_srodku:
         # sierpień +5000 -> narastająco 950; wrzesień -8000 (dochód narastająco
@@ -223,7 +225,7 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
         conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
     )
 
-    roczne = pit36l_roczny.wylicz(conn, 2026)
+    roczne = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=cfg.data_rozpoczecia)
     miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12").wynik
 
     # Podatek narastająco za grudzień: 950 bez straty, 380 ze stratą. Suma
@@ -232,7 +234,8 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
     assert miesieczne.zaliczka_narastajaco == Decimal("380" if ze_strata_w_srodku else "950")
     assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczki_nalezne_narastajaco
     assert roczne.zaliczki_nalezne_rocznie == Decimal("950")
-    assert roczne.skladka_zdrowotna_roczna != miesieczne.skladka_zdrowotna_narastajaco
+    assert miesieczne.skladka_zdrowotna_narastajaco == Decimal("2595.24")
+    assert roczne.skladka_zdrowotna_roczna == Decimal("2595.24")
 
 
 def test_a2_zaliczka_narastajaco_grudnia_2027_rowna_zaliczkom_naleznym_rocznie(

@@ -423,6 +423,28 @@ def test_pokaz_wskazuje_biezacy_po_zapisie(repo, capsys):
     assert "PIT liniowy" in wyjscie
 
 
+def test_pokaz_podaje_odpowiedz_o_wczesniejszej_dzialalnosci_nie_podano(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "pokaz", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    assert "wcześniejsza działalność: nie podano" in capsys.readouterr().out
+
+
+def test_pokaz_podaje_zapisana_odpowiedz_o_wczesniejszej_dzialalnosci(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY, "--wczesniejsza-dzialalnosc", "nie") == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "pokaz", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "wcześniejsza działalność: nie\n" in wyjscie
+    assert "nie podano" not in wyjscie
+
+
 def test_historia_pokazuje_wpis_po_zapisie(repo, capsys):
     assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
     capsys.readouterr()
@@ -615,6 +637,38 @@ def test_popraw_z_cli_przyjmuje_metode_kasowa_i_czysci_nip_tylko_jawnie(repo, ca
     finally:
         conn.close()
     assert nip is None
+
+
+def _wczesniejsza_profilu_1(repo: Path) -> int | None:
+    _cfg, conn = _polacz(repo)
+    try:
+        wiersz = conn.execute("SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    return wiersz[0]
+
+
+def test_popraw_z_cli_wpisuje_wczesniejsza_dzialalnosc(repo, capsys):
+    """Kwartalny profil zapisany bez odpowiedzi o wcześniejszej działalności ma NULL. `popraw
+    --wczesniejsza-dzialalnosc nie` wpisuje 0 i nie rusza reszty profilu. Przed tą zmianą `popraw` nie znał tej opcji."""
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0
+    assert _wczesniejsza_profilu_1(repo) is None
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "popraw", "--id", "1",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        "--wczesniejsza-dzialalnosc", "nie",
+    )
+
+    assert kod == 0
+    assert _wczesniejsza_profilu_1(repo) == 0
 
 
 def test_ustaw_metode_kasowa_zapisuje_wiersz_profilu_i_dziennik(repo, capsys):

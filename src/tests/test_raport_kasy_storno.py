@@ -191,8 +191,9 @@ def test_po_stornie_w_zamknietym_miesiacu_przechodzi_tylko_poprawny_raport_z_teg
 
 def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku(spolka) -> None:
     """Storno z 2027 r. raportu z 2026 r. wpisuje się w okresie 2026-12, więc zmniejsza sprzedaż konsumentów 2026 r.
-    (próg kas), a nie 2027 r. Ręcznie: 1230,00 zł z 2026-12-10 i 1230,00 zł z 2027-01-03; po stornie 2026 r. to 0,00 zł,
-    a 2027 r. nadal 1230,00 zł."""
+    (próg kas), a nie 2027 r. Ręcznie: 1230,00 zł brutto (1000,00 zł netto) z 2026-12-10 i 1230,00 zł brutto z 2027-01-03;
+    próg liczy się netto (rejestr_vat/README.md, DU/2024/1902 § 3 ust. 3 pkt 2), więc po stornie 2026 r. to 0,00 zł,
+    a 2027 r. nadal 1000,00 zł netto."""
     cfg, conn = spolka
     _zapisz(cfg, conn)
     _zapisz(cfg, conn, data_raportu="2027-01-03")
@@ -202,7 +203,7 @@ def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku
     )
 
     assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("0")
-    assert raport_kasy.sprzedaz_konsumentom(conn, 2027) == Decimal("1230.00")
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2027) == Decimal("1000.00")
 
 
 def test_zapis_raportu_w_zlozonym_okresie_mowi_o_korekcie(spolka) -> None:

@@ -68,13 +68,15 @@ _FORMULARZE_ZAPISU = (
 
 def test_formularze_zapisu_oss_ida_przez_htmx_do_wyniku_na_stronie(klient, konto, zegar):
     """Zwykły POST zwraca sam fragment `_wynik.html` bez menu i stylów. Każdy formularz zapisu idzie przez
-    HTMX do własnego pola wyniku, a token operacji (`tok-<cel>`) jest w formularzu do odnowienia."""
+    HTMX do własnego pola wyniku i niesie token operacji. Token się nie odnawia: inne dane z tym samym tokenem to
+    nowy zapis, a te same to powtórka."""
     zaloguj(klient, zegar)
     tekst = klient.get("/oss").text
     for sciezka, cel in _FORMULARZE_ZAPISU:
         assert f'hx-post="{sciezka}" hx-target="#{cel}"' in tekst, sciezka
         assert f'id="{cel}"' in tekst, cel
-        assert f'id="tok-{cel}"' in tekst, cel
+        formularz = tekst.split(f'hx-post="{sciezka}"', 1)[1].split("</form>", 1)[0]
+        assert re.search(r'name="token_operacji" value="[^"]+"', formularz), sciezka
 
 
 def _rejestracja_w_bazie(baza_ksiegowa, data: str = "2026-12-01") -> None:
@@ -441,7 +443,9 @@ def test_strona_oss_bez_domyslnego_miesiaca_ioss(klient, konto, zegar, ustawieni
     odp = klient.get("/oss")
     assert odp.status_code == 200
     assert re.search(r'<select id="ioss-miesiac" name="ioss_miesiac">\s*<option value="">', odp.text)
-    assert not re.search(r'<option value="1"[^>]*selected', odp.text)
+    # Tylko lista miesiąca: lista kwartału w podglądzie VIU-DO ma własne zaznaczenie.
+    lista_miesiecy = odp.text.split('<select id="ioss-miesiac"', 1)[1].split("</select>", 1)[0]
+    assert " selected" not in lista_miesiecy
 
 
 @pokrywa_mutacje("zloz_ioss")
@@ -703,7 +707,10 @@ def test_zlozenie_po_odmowie_poprawione_dane_z_tym_samym_tokenem_zapisuja_sie(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
     """Odmowa bez roku zwalnia token: poprawiony formularz z tym samym tokenem odnotowuje złożenie."""
+    # Zegar strony po złożeniu (20.04.2027) i rejestracja w OSS: bez nich poprawione dane też są odmową.
+    zegar.teraz = datetime(2027, 4, 25, 10, 0, 0, tzinfo=UTC)
     csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
     token = "token-oss-zloz-po-odmowie-0123"
     dane = {"csrf": csrf, "token_operacji": token, "kwartal": "1", "zlozono": "2027-04-20", "identyfikator": ""}
     odp = klient.post("/oss/zloz", data={**dane, "rok": ""})

@@ -297,7 +297,7 @@ def test_dokonczenie_bez_gtu_z_pustym_polem_kodow_domyka_ksiegi(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     """Faktura bez zapisanych GTU i TP. Przeglądarka wysyła `gtu=""` i `bez_gtu=1`: pusty napis w kodach to
-    „bez GTU”, więc dokończenie zapisuje rejestr VAT i zamyka braki. Przed poprawką FastAPI zamieniał pusty `gtu`
+    „bez GTU”, więc dokończenie zapisuje dekret i rejestr VAT. Przed poprawką FastAPI zamieniał pusty `gtu`
     na brak pola i trasa odmawiała 400 z komunikatem o niekompletnym formularzu, zanim doszła do `bez_gtu`."""
     przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
     baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET gtu = NULL, tp = NULL WHERE id = ?", (przyjeta,))
@@ -319,7 +319,9 @@ def test_dokonczenie_bez_gtu_z_pustym_polem_kodow_domyka_ksiegi(
         for w in polecenia.pobierz_faktury_sprzedazy(ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy())
         if w.id == przyjeta
     ]
-    assert zostaly == [""]
+    # Dekret i rejestr VAT są. Faktura z tej sceny nie ma zapisanego XML, więc zostaje tylko PDF, którego nie ma
+    # z czego odtworzyć.
+    assert zostaly == [uslugi_faktury.BRAK_PDF_LUB_EKSPORT]
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")

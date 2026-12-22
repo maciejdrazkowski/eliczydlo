@@ -763,16 +763,31 @@ def test_kafle_przychodow_kosztow_i_dochodu_maja_wlasne_kwoty(tmp_path, conn):
     assert dane.dochod == "150,00 zł"
 
 
-def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path):
+def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path, conn):
     """R204#2: rok zamyka się po 31.12, ale działalność zakończona 30.06.2026 zamyka go wcześniej (remanent końcowy
     jest na dzień zakończenia). Ręcznie: 01.07.2026 po zakończeniu rok nie trwa; 29.06.2026 przed zakończeniem trwa;
+    30.06.2026, czyli w dniu zakończenia, też trwa (granica jest po dniu, jak w `zamknij_rok_i_eksportuj`);
     bez daty zakończenia 01.07.2026 trwa; 01.01.2027 po końcu roku nie trwa."""
     zakonczona = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
     bez_zakonczenia = _cfg(tmp_path)
-    assert uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 7, 1)) == ""
-    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 6, 29))
-    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK, 7, 1))
-    assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK + 1, 1, 1)) == ""
+    assert uslugi_kpir.powod_trwania_roku(zakonczona, conn, ROK, dzis=date(ROK, 7, 1)) == ""
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, conn, ROK, dzis=date(ROK, 6, 29))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, conn, ROK, dzis=date(ROK, 6, 30))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, conn, ROK, dzis=date(ROK, 7, 1))
+    assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, conn, ROK, dzis=date(ROK + 1, 1, 1)) == ""
+
+
+def test_przeksztalcenie_bez_data_zakonczenia_zamyka_rok_po_jego_dniu(tmp_path, conn):
+    """Przekształcenie JDG 01.07.2026 bez `data_zakonczenia` w configu: koniec działalności to wpis przekształcenia,
+    ten sam, który czyta `dni_spisow_zakonczenia`. Wcześniej powod czytał tylko config, więc rok 2026 odmawiał w grudniu
+    mimo zapisanego spisu. Ręcznie: 30.06 rok trwa; 01.07 (dzień wpisu) też trwa; 02.07 nie trwa; 22.12.2026 nie trwa."""
+    cfg = _cfg(tmp_path)
+    conn.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", ("2026-07-01",))
+    conn.commit()
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 6, 30))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 7, 1))
+    assert uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 7, 2)) == ""
+    assert uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 12, 22)) == ""
 
 
 def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, conn):

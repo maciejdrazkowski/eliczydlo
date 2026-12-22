@@ -513,6 +513,7 @@ def _z_kontami_jednostki(
         if (
             konto.sprawozdanie_jak is None
             and not konto.analityczne
+            and konto.rodzaj != "pozabilansowe"
             and konto.numer in znane
             and not _jest_wzorcowe(konto)
         ):

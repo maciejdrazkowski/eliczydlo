@@ -12,8 +12,8 @@
 {% if sciezka_zapisu %}
   {% if uwagi_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Uwagi o pozycjach: " ~ uwagi_pozycji | join(" ")) }}{% endif %}
   {% if ostrzezenie_pliku %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". OSTRZEŻENIE: " ~ ostrzezenie_pliku) }}{% endif %}
-  {# JPK_V7K ma okres, JPK_ST rok: `/vat-jpk/pobierz` przyjmuje tylko okres, wiec przy ST zostaje sama ścieżka. #}
-  {% if okres %}<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>{% endif %}
+  {# JPK_V7K ma okres, a JPK_ST rok: `/vat-jpk/pobierz` przyjmuje tylko okres, więc ST ma własną trasę po roku. #}
+  {% if okres %}<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>{% elif zapisany_rodzaj == "JPK_ST" and ostrzezenie_pliku %}<p><a class="przycisk" href="/vat-jpk/pobierz-st?rok={{ rok }}">Pobierz zapisany plik JPK_ST</a></p>{% endif %}
 {% endif %}
 
 {% if okres %}
@@ -45,7 +45,7 @@
     {{ komunikat("uwaga", nie_dotyczy_wysylki) }}
     {% elif stan_metody == "nieznana" %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK za {{ okres }} (metoda rozliczenia VAT nieznana)</h2></div>
-    {{ komunikat("uwaga", "Brak profilu podatkowego obejmującego cały wybrany okres — program nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263), więc generacja, podgląd i wysyłka JPK są wyłączone. CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil czynnego podatnika VAT z częstotliwością JPK obejmujący ten okres. Gdy w tym miesiącu zmieniła się częstotliwość JPK, program celowo nie wybiera metody: dni czynne mają wtedy różne częstotliwości, a metoda zmienia się od pierwszego dnia kwartału (art. 99 ust. 3 ustawy o VAT) — popraw wtedy datę obowiązowania profilu w kartoteki (ekran „Profile podatkowe”).") }}
+    {{ komunikat("uwaga", brak_metody) }}
     {% elif kwartalna %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7K za {{ okres }} (metoda kwartalna)</h2></div>
     <p>Profil podatnika rozlicza VAT kwartalnie (art. 99 ust. 2 i 3 ustawy o VAT): plik JPK_V7K za ten miesiąc niesie ewidencję miesiąca{% if ostatni_miesiac_kwartalu %} oraz deklarację za cały kwartał{% else %}, a deklaracja kwartalna pójdzie w pliku za ostatni miesiąc kwartału{% endif %}.</p>
@@ -138,7 +138,7 @@
     {% if stan_metody == "nie_dotyczy" %}
     {{ komunikat("uwaga", nie_dotyczy_wysylki) }}
     {% elif stan_metody == "nieznana" %}
-    {{ komunikat("uwaga", "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki „Profile podatkowe”. Gdy w tym miesiącu zmieniła się częstotliwość JPK, program celowo nie wybiera metody: dni czynne mają wtedy różne częstotliwości, a metoda zmienia się od pierwszego dnia kwartału (art. 99 ust. 3 ustawy o VAT) — popraw wtedy datę obowiązowania profilu w kartoteki (ekran „Profile podatkowe”).") }}
+    {{ komunikat("uwaga", brak_metody) }}
     {% elif kwartalna %}
     {% include "vat_jpk/_wysylka_v7k.html" %}
     {% else %}

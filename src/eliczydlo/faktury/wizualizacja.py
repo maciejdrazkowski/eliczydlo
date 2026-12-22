@@ -53,6 +53,8 @@ from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.faktury.model import (
 
     PODSTAWA_ZWOLNIENIA_SME,
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
     STAWKI_DOPUSZCZONE,
     TEKST_ADNOTACJI_POSREDNIKA,
     TEKST_STWIERDZENIA_POSREDNIKA,
@@ -111,6 +113,12 @@ _KOLUMNY: tuple[tuple[tuple[str, ...], float, str], ...] = (
     (("WARTOŚĆ", "BRUTTO"), 170, "P"),
 )
 _SZEROKOSC_NAZWY = 58 * mm
+
+#: Rola Podmiot3 po polsku dla wydruku (roli 8 i 10 dotyczą tylko JST i grupy VAT, jak w `faktury.model`).
+_OPIS_ROLI_PODMIOT3 = {
+    ROLA_PODMIOT3_JST: "jednostka podrzędna JST",
+    ROLA_PODMIOT3_GV: "członek grupy VAT",
+}
 
 #: `Fa/TypKorekty` słownie — dokumentacja `TTypKorekty` w schemie FA(3).
 _OPIS_TYPU_KOREKTY = {
@@ -462,6 +470,21 @@ class _Uklad:
         dol_n = self._podmiot(_LEWY + 90 * mm, y, "NABYWCA", self.kolory[-1], n.nazwa,
                               (n.adres_l1, n.adres_l2), _identyfikator(n))
         return min(dol_s, dol_n)
+
+    def _podmioty_trzecie(self, y: float) -> float:
+        """Podmioty trzecie z XML (Podmiot3): rola, nazwa i NIP pod stronami faktury, bo bez nich wydruk nie mówi,
+        czyja to sprzedaż, choć XML ją niesie. Zwraca linię bazową pod ostatnim wierszem; reszta układu zaczyna się
+        od niej, więc przesuwa się razem z blokiem."""
+        c = self.c
+        for podmiot in self.dane.podmiot3:
+            self._etykieta(c, _LEWY, y, "PODMIOT TRZECI", kolor=self.akcent)
+            y = self._akapit(
+                c, _LEWY, y - 5 * mm,
+                f"{_OPIS_ROLI_PODMIOT3.get(podmiot.rola, 'podmiot trzeci')}: {podmiot.nazwa}, NIP {podmiot.nip}",
+                _POGRUBIONA, 9, _PRAWY - _LEWY, 4.3 * mm,
+            )
+            y -= 3 * mm
+        return y
 
     def _dane_korekty(self, y: float) -> float:
         """Faktura korygowana (numer, data, numer KSeF) i przyczyna korekty
@@ -909,6 +932,8 @@ class _Uklad:
         y = self._naglowek()
         y = self._tytul(y - 11 * mm)
         y = self._podmioty(y - 14 * mm)
+        if self.dane.podmiot3:
+            y = self._podmioty_trzecie(y - 8 * mm)
         if self.dane.korekta is not None:
             y = self._dane_korekty(y - 10 * mm)
         if self.dane.rozliczone_zaliczki:

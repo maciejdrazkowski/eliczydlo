@@ -227,6 +227,7 @@ class WynikDopasowania:
     dopasowane_automatycznie: tuple[int, ...]  # id dopasowanych pozycji wyciągu
     do_przejrzenia: list[WierszDoPrzejrzenia]
     eksport: list[Path]
+    ostrzezenia: tuple[str, ...] = ()  # wypłaty z rachunku walutowego przypisane automatycznie, patrz `RaportDopasowania`
 
 
 def nierozliczone_pozycje(conn: sqlite3.Connection, okres: str) -> tuple["PozycjaNierozliczona", ...]:
@@ -270,6 +271,7 @@ def dopasuj_i_eksportuj(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
             eksport=eksportuj_wyciagi(cfg, conn),
+            ostrzezenia=raport.ostrzezenia,
         )
 
 
@@ -305,6 +307,8 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     data_zlecenia: date | None = None,
+    zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -337,6 +341,8 @@ def zatwierdz_dopasowanie(
             # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
             bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
             data_zlecenia=data_zlecenia,
+            zgoda_na_nadplate=zgoda_na_nadplate,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
@@ -383,13 +389,14 @@ def rozdziel_wplate(
     *,
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
     i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy)
+        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate)
 
 
 def ustaw_date_zlecenia(
@@ -443,6 +450,27 @@ def zaplaty_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple["ZaplataBezZnac
     return bank_dopasowanie.zaplaty_bez_znacznika_mpp(conn)
 
 
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` pobierze kurs NBP dla tej pary (tylko księgi KPiR, rachunek w walucie faktury).
+    Strona zleca wtedy zadanie workerowi, bo sama nie ma sieci. Czysty odczyt."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return False
+    return bank_dopasowanie.rozstrzygniecie_wymaga_kursu_nbp(conn, pozycja_id, typ=typ, faktura_id=faktura_id)
+
+
+def uzupelnienie_wymaga_kursu_nbp(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` pobierze kurs NBP dla tej pary. Czysty odczyt, jak `rozstrzygniecie_wymaga_kursu_nbp`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return False
+    return bank_dopasowanie.uzupelnienie_wymaga_kursu_nbp(conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -451,6 +479,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
     okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
@@ -463,15 +492,18 @@ def uzupelnij_roznice_kursowa(
             kod="bank.roznica_w_ksiegach",
         )
     with operacja(conn, kontekst):
-        bank_dopasowanie.uzupelnij_roznice_kursowa(
+        ostrzezenia = bank_dopasowanie.uzupelnij_roznice_kursowa(
             conn,
             pozycja_id,
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
             # Ta sama bramka końca działalności co przy ręcznym rozstrzygnięciu.
             bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
         )
-        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
+        return WynikRozstrzygniecia(
+            eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=list(ostrzezenia)
+        )
 
 
 def rozdziel_zaplate_zakupu(
@@ -481,14 +513,18 @@ def rozdziel_zaplate_zakupu(
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
     Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję.
-    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`)."""
+    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`).
+    `zgoda_na_nadplate` pozwala przypisać przydział większy niż reszta faktury; raport rozrachunków pokaże kwotę do zwrotu."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp)
+        bank_dopasowanie.rozdziel_zaplate_zakupu(
+            conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp, zgoda_na_nadplate=zgoda_na_nadplate
+        )
 
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -537,6 +573,7 @@ def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPopraw
 class WynikPoprawyRoznicy:
     zmieniono: bool  # False: kwota i obie wartości były już takie, nic nie zapisano i nie ma pliku do przepisania
     eksport: list[Path]
+    ostrzezenia: tuple[str, ...] = ()  # zapłata za środek przed przyjęciem: kwota do doliczenia do ceny nabycia
 
 
 def popraw_kwote_roznicy(
@@ -546,15 +583,23 @@ def popraw_kwote_roznicy(
     KPiR stornem i nowym wpisem w jednej transakcji, a potem przepisuje `kpir-RRRR.csv` roku płatności.
     Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
+    from eliczydlo.uslugi import kpir as uslugi_kpir
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
-        if not roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty):
+        ostrzezenia = roznice_kursowe.popraw_kwote_waluty(
+            conn,
+            roznica_id=roznica_id,
+            kwota_waluty=kwota_waluty,
+            # Ta sama bramka końca działalności co przy zapisie różnicy (`zatwierdz_dopasowanie`).
+            bramka_daty=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
+        )
+        if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
         rok = int(
             conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
         )
-        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok))
+        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok), ostrzezenia=ostrzezenia)
 
 
 def dodaj_rachunek(
@@ -1166,6 +1211,8 @@ class WplataZatwierdzenia:
     rodzaj: str
     kwota: Decimal
     dowiazana: bool
+    #: Zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8); `None`, gdy wpłaty nie zapisano albo nie ma zdania.
+    zdanie: str | None
 
 
 @dataclass(frozen=True)
@@ -1371,16 +1418,17 @@ def _wplata_z_propozycji(
     istniejaca = _wplata_do_dowiazania(conn, rodzaj=rodzaj, okres=okres, kwota=kwota, daty=daty)
     if istniejaca is not None:
         _powiaz_wplate(conn, istniejaca, pozycja_id)
-        return WplataZatwierdzenia(wplata_id=istniejaca, rodzaj=rodzaj, kwota=kwota, dowiazana=True)
+        return WplataZatwierdzenia(wplata_id=istniejaca, rodzaj=rodzaj, kwota=kwota, dowiazana=True, zdanie=None)
     uwagi = f"propozycja bankowa — pozycja wyciągu #{pozycja_id}: {propozycja.opis}"
     if propozycja.rodzaj == "zus":
         uwagi += f"; przelew {propozycja.kwota} zł, {rodzaj} {kwota} zł"
+    zdanie: str | None = None
     if rodzaj == "skladki_zus_platnika":
         # Składki płatnika zapisuje ta sama usługa co ekran DRA: wpłata z okresem DRA, rejestrem
         # składek i, gdzie zasady tego wymagają, dekretem (spółka) albo kol. 15 (JDG).
         from eliczydlo.uslugi import place as uslugi_place
 
-        wplata_id = uslugi_place.zaplac_skladki_platnika(
+        wynik_wplaty = uslugi_place.zaplac_skladki_platnika(
             cfg,
             conn,
             kontekst=kontekst,
@@ -1388,7 +1436,10 @@ def _wplata_z_propozycji(
             data_tekst=data_tekst,
             kwota_tekst=str(kwota),
             uwagi=uwagi,
-        ).wplata_id
+        )
+        wplata_id = wynik_wplaty.wplata_id
+        # Komunikat wpłaty niesie nkup i korektę CIT-8. Zatwierdzenie oddaje go do CLI, okna i strony.
+        zdanie = wynik_wplaty.komunikat
     else:
         wplata_id = uslugi_podatki.zapisz_wplate(
             cfg,
@@ -1401,7 +1452,7 @@ def _wplata_z_propozycji(
             uwagi=uwagi,
         )
     _powiaz_wplate(conn, wplata_id, pozycja_id)
-    return WplataZatwierdzenia(wplata_id=wplata_id, rodzaj=rodzaj, kwota=kwota, dowiazana=False)
+    return WplataZatwierdzenia(wplata_id=wplata_id, rodzaj=rodzaj, kwota=kwota, dowiazana=False, zdanie=zdanie)
 
 
 def odrzuc_propozycje(

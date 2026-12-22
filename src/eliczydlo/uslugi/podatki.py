@@ -372,11 +372,10 @@ def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, 
     symbol = symbol_zaliczki_pit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     # Sposób zaliczek rozstrzyga ten sam dzień co forma (`dzien_profilu_w_okresie`), więc miesiąc startu
-    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6.
+    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6. Ta sama funkcja
+    # ma bramkę art. 22k ust. 11: kwartalny tytuł bez odpowiedzi o wcześniejszej działalności to odmowa.
     kwartalna = (
-        podatki_zaliczki_sposob.sposob_na_dzien(
-            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
-        )
+        deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
         == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
     )
     return podatki_mikrorachunek.tytul_zaliczki(
@@ -2358,6 +2357,7 @@ class ProfilPodatkowy:
     metoda_kasowa: bool | None
     zaliczki_sposob: str | None
     posrednik_art2pkt25b: bool | None
+    wczesniejsza_dzialalnosc: bool | None
     #: Odpowiedź o wyłączenia z art. 113 ust. 13 z profilu: `()` to zapisane „brak”, `None` to brak odpowiedzi.
     wylaczenia_art113: tuple[str, ...] | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
@@ -2400,6 +2400,7 @@ def dane_profili_podatkowych(
             metoda_kasowa=p.metoda_kasowa,
             zaliczki_sposob=p.zaliczki_sposob,
             posrednik_art2pkt25b=p.posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=p.wczesniejsza_dzialalnosc,
             wylaczenia_art113=p.wylaczenia_art113,
             biezacy=p.obowiazuje(na_dzien),
             wplaty_ryczaltu=p.wplaty_ryczaltu,
@@ -2522,6 +2523,7 @@ def zapisz_profil_podatkowy(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -2554,6 +2556,7 @@ def zapisz_profil_podatkowy(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         )
         dziennik.zapisz(
             conn,
@@ -2616,6 +2619,7 @@ def popraw_profil(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
@@ -2642,6 +2646,7 @@ def popraw_profil(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
             podstawa_przejscia=podstawa_przejscia,
             od_dzialalnosci=cfg.data_rozpoczecia,
         )
@@ -2780,6 +2785,7 @@ def zaplanuj_zmiane_profilu(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
@@ -2817,6 +2823,7 @@ def zaplanuj_zmiane_profilu(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
             podstawa_przejscia=podstawa_przejscia,
             od_dzialalnosci=cfg.data_rozpoczecia,
         )
@@ -4487,14 +4494,14 @@ def _pozycja_remanent_koncowy(
     Zawołanie obu dałoby dwa niezależne odczyty tej samej rzeczy —
     jeden dla istnienia, drugi dla wartości — czyli dokładnie ten
     defekt, który zamknął w `dane_skladki_zdrowotnej`."""
-    opis = _opis_remanentu_koncowego(cfg, rok)
+    opis = _opis_remanentu_koncowego(cfg, conn, rok)
     wartosc = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
     if wartosc is None:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_REMANENT_KONCOWY,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
-            powod=_brak_remanentu_koncowego(cfg, rok),
+            powod=_brak_remanentu_koncowego(cfg, conn, rok),
         )
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_REMANENT_KONCOWY,
@@ -4590,11 +4597,11 @@ def _pozycja_kompletnosc_dokumentow(
     „Wymaga uzupełnienia” — twierdzenie węższe („rejestr nie jest
     czysty”) i prawdziwe, zamiast szerszego i niesprawdzonego."""
     opis = OPISY_POZYCJI[POZYCJA_KOMPLETNOSC_DOKUMENTOW]
-    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
-    # Działalność zakończona tego dnia już się skończyła (tak jak w `uslugi.kpir.powod_trwania_roku`), więc w dniu
-    # zakończenia kompletność jest dostępna. Rok bez zakończenia trwa do 31.12 włącznie.
-    trwa = dzis <= koniec if zakonczenie is None else dzis < koniec
+    koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
+    # Ta sama granica co `uslugi.kpir.powod_trwania_roku`: dostępne dopiero PO dniu końca (rok bez zakończenia
+    # — po 31.12), także w dniu zakończenia działalności kompletność jeszcze się nie liczy.
+    trwa = dzis <= koniec
     if trwa:
         kiedy = (
             f"zakończeniu roku {rok}"
@@ -4659,36 +4666,32 @@ _MIESIACE_PELNE: tuple[str, ...] = (
 )
 
 
-def _koniec_rozliczenia_rocznego(cfg: Konfiguracja, rok: int) -> date:
-    """Dzień, po którym czeka rozliczenie roczne roku `rok`: koniec działalności w tym roku z configu, a w pozostałych
-    latach 31.12. To ten sam warunek co `uslugi.kpir.powod_trwania_roku` i co miesiące, których domknięcia
-    `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` żąda. Tabela nazw miesięcy jest własna, bo
+def _koniec_rozliczenia_rocznego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date:
+    """Dzień, po którym czeka rozliczenie roczne roku `rok`: ten sam dzień co `uslugi.kpir.powod_trwania_roku`
+    (zakończenie działalności z configu albo przekształcenia, a w pozostałych latach 31.12) i miesiąc, którego
+    domknięcia `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` żąda. Tabela nazw miesięcy jest własna, bo
     `uslugi.podsumowanie` ciągnie `uslugi.rozliczenie`, a tego importu tu nie chcemy."""
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
-    return zakonczenie if zakonczenie is not None else date(rok, 12, 31)
+    return uslugi_kpir.koniec_roku_podatkowego(cfg, conn, rok)
 
 
-def _dzien_zakonczenia_w_roku(cfg: Konfiguracja, rok: int) -> date | None:
-    """Dzień zakończenia działalności z configu, gdy wypada w roku `rok`. Wtedy spis z natury na ten dzień zastępuje
+def _dzien_zakonczenia_w_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
+    """Dzień zakończenia działalności, gdy wypada w roku `rok`. Wtedy spis z natury na ten dzień zastępuje
     remanent na 31.12 (`kpir.zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12`), więc brak remanentu wskazuje tę drogę."""
-    koniec = cfg.data_zakonczenia
-    if koniec is not None and koniec.year == rok:
-        return koniec
-    return None
+    return uslugi_kpir.koniec_dzialalnosci_w_roku(cfg, conn, rok)
 
 
-def _brak_remanentu_koncowego(cfg: Konfiguracja, rok: int) -> str:
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+def _brak_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
     if zakonczenie is None:
         return f"Nie dodano remanentu końcowego na 31.12.{rok}."
     return (
         f"Nie dodano spisu z natury na dzień zakończenia działalności {zakonczenie:%d.%m.%Y} "
-        "(`dzialalnosc spis`)."
+        "(`dzialalnosc spis` albo, przy przekształceniu, `przeksztalcenie spis`)."
     )
 
 
-def _opis_remanentu_koncowego(cfg: Konfiguracja, rok: int) -> str:
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+def _opis_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
     if zakonczenie is None:
         return OPISY_POZYCJI[POZYCJA_REMANENT_KONCOWY]
     return (
@@ -4723,10 +4726,10 @@ def _brama_rozliczenia_rocznego(
             "cofającej zamknięcie roku. Poprawka po zamknięciu wymaga storna, "
             "nie ponownego przygotowania rozliczenia."
         )
-    powod = uslugi_kpir.powod_trwania_roku(cfg, rok, dzis)
+    powod = uslugi_kpir.powod_trwania_roku(cfg, conn, rok, dzis)
     if powod:
         return powod
-    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
     if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         return (
             f"Dostępne po zaksięgowaniu wszystkich dokumentów za {_MIESIACE_PELNE[koniec.month - 1]} {koniec.year} "
@@ -4750,17 +4753,17 @@ def _brakujace_elementy(
     właściciel może wykonać SAM, żeby zdjąć blokadę."""
     brakujace: list[BrakujacyElement] = []
     if kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy") is None:
-        zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+        zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
         brakujace.append(
             BrakujacyElement(
                 tytul=POZYCJA_REMANENT_KONCOWY,
-                opis=_brak_remanentu_koncowego(cfg, rok),
+                opis=_brak_remanentu_koncowego(cfg, conn, rok),
                 etykieta_akcji=(
                     "Dodaj spis na dzień zakończenia" if zakonczenie is not None else "Dodaj remanent końcowy"
                 ),
             )
         )
-    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
     nazwa = f"{_MIESIACE_PELNE[koniec.month - 1]} {koniec.year}"
     if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         brakujace.append(

@@ -1117,12 +1117,26 @@ def test_zmiana_podmiotu_czysci_pola_ulgi_art_18f(
 ):
     """Numer rozrachunku, potwierdzenie, koszt i dzień zeznania należą do podmiotu. Po przełączeniu
     na inną firmę nie mogą zostać w formularzu art. 18f."""
+    from PySide6.QtGui import QShowEvent
+
     dwa = dwa_podmioty_jdg_i_spolka
     _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
+        # Pola wpisuje się tylko na pokazanym ekranie. Pokazanie czyta kartotekę (`showEvent`), a to pierwsze
+        # zlecenie wiąże ekran z podmiotem okna, więc zmiana podmiotu ma do niego dotrzeć. Bez tego kroku
+        # test wpisywał pola na ekranie, który nigdy nie został pokazany, czego użytkownik zrobić nie może.
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            cit_modul._POL_PROFIL,
+            cit_modul._POL_OKRESY,
+            cit_modul._POL_ROZNICE,
+            cit_modul._POL_ZLE_DLUGI_LISTA,
+            timeout=10000,
+        ):
+            ekran.showEvent(QShowEvent())
         ekran._pole_zle_dlugi.setText("3")
         ekran._potwierdzenie_zle_dlugi.setChecked(True)
         ekran._pole_koszt_zle_dlugi.setText("1000,00")

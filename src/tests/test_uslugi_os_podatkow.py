@@ -1382,6 +1382,7 @@ def test_skladka_za_okres_na_innej_formie_nie_zuzywa_limitu_liniowca(tmp_path, c
         obowiazuje_od=date(2027, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="zwolniony",
+        wylaczenia_art113=(),
         czestotliwosc_jpk="miesieczna",
         kod_urzedu_skarbowego="2213",
         nazwa_urzedu="Urząd Skarbowy Testowy",

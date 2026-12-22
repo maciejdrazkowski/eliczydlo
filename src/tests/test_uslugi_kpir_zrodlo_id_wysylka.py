@@ -101,9 +101,10 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, tmp
         ]
     ) == 0
     # Wpis ma wskazywać fakturę: bez `zrodlo_id` byłby osierocony (patrz test niżej).
-    assert conn.execute(
+    # Połączenie współdzielone z usługami ma row_factory = sqlite3.Row, a Row nie równa się krotce.
+    assert [tuple(w) for w in conn.execute(
         "SELECT zrodlo_typ, zrodlo_id FROM kpir_wpis WHERE miesiac = ?", (OKRES,)
-    ).fetchall() == [("faktura_sprzedazy", faktura_id)]
+    ).fetchall()] == [("faktura_sprzedazy", faktura_id)]
 
     # --- 3. bramka przepuszcza ---
     rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, OKRES)  # cicho — bez wyjątku

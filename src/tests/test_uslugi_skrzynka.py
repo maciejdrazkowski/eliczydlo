@@ -1181,16 +1181,16 @@ def test_rata_decyzji_w_skrzynce_z_kwota_terminem_i_zniknieciem_po_zaplacie(
 def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ):
-    """Za 2026-12 wpłacono 2000,00 zł VAT, deklaracja po korekcie (złożonej 10.02.2027, po terminie
-    25.01.2027) wynosi 800,00 zł: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się w 2 miesiące
-    od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy 3 miesięcy od
-    deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam wynik co w
-    test_decyzje_organu.py."""
-    for dzien in ("2027-01-25", "2027-02-10"):
+    """Za 2026-12 wpłacono 2000,00 zł VAT, korekta (złożona 10.02.2027, po terminie 25.01.2027) ma
+    P_51 = 800,00 zł odnotowane przy złożeniu: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się
+    w 2 miesiące od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy
+    3 miesięcy od deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam
+    wynik co w test_decyzje_organu.py."""
+    for dzien, kwota in (("2027-01-25", None), ("2027-02-10", "800")):
         conn.execute(
-            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie')",
-            (dzien,),
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie', ?)",
+            (dzien, kwota),
         )
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
@@ -1227,8 +1227,9 @@ def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
         katalog_glowny=tmp_path,
         dane_surowe={**cfg.dane_surowe, "dzialalnosc": {"data_rozpoczecia": date(2026, 12, 1)}},
     )
-    terminy, brak = skrzynka._wplaty_pit_i_ryczaltu(cfg_start, conn, date(2026, 12, 10))
+    terminy, brak, odmowa = skrzynka._wplaty_pit_i_ryczaltu(cfg_start, conn, date(2026, 12, 10))
     assert brak is None
+    assert odmowa is None
     assert [t.data for t in terminy] == [date(2027, 1, 20)]
 
 
@@ -1285,6 +1286,37 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+
+
+def test_wyrejestrowanie_vat_liczy_koniec_z_wpisu_przeksztalcenia_nie_z_configu(tmp_path, conn, monkeypatch):
+    # ZK3 w skrzynce: jeden koniec podmiotu. Config podaje koniec 30.09.2027, a koniec JDG (podmieniony odczyt, jak wpis
+    # przekształcenia) to 30.06.2027. Pozycja wyrejestrowania VAT (od 2027 CEIDG-1) niesie datę końca z identyfikatora,
+    # więc ma być `wyrejestrowanie-vat:CEIDG-1:2027-06-30`. Przed poprawką czytała config i dawała 2027-09-30.
+    from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", lambda _cfg, _conn: date(2027, 6, 30)
+    )
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2026, 7, 14),
+                "data_zakonczenia": date(2027, 9, 30),
+                "status_vat": "czynny",
+            },
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+    skrzynka_wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 1))
+
+    wyrejestrowanie = [p.identyfikator for p in skrzynka_wynik.pozycje if p.identyfikator.startswith("wyrejestrowanie-vat:")]
+    assert wyrejestrowanie == ["wyrejestrowanie-vat:CEIDG-1:2027-06-30"]
 
 
 def test_na_kopii_korekta_89b_zglasza_niepoliczona_zamiast_zniknac(cfg: Konfiguracja, conn):

@@ -323,6 +323,7 @@ MAPA: dict[str, Wpis] = {
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
+    "zapisz_dane_srodka_nabycia_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "popraw_oddanie_korekty_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
@@ -350,6 +351,7 @@ MAPA: dict[str, Wpis] = {
     "wycofaj_nabycie_ue": Wpis("vat_ue", "4"),
     "wycofaj_dowod_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
+    "zapisz_korekte_nabycia_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
     "zapisz_informacje_pit11": Wpis("pit11_danina", "4"),
@@ -368,6 +370,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "cofnij_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
+    "zapisz_przychod_roku_malego_podatnika": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "popraw_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
