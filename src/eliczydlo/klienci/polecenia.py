@@ -11798,11 +11798,15 @@ def zatwierdz_import_faktur(
     pliki: list[tuple[str, bytes]],
     *,
     kontekst: Kontekst,
+    oczekiwane_sha256: tuple[str, ...] | None = None,
 ) -> uslugi_import_historii.WynikZatwierdzenia:
     """Zatwierdzenie podglądu importu FA(3): wstawienie do rejestru
-    `faktura_import` z wpisem w `dziennik_zdarzen`. Okno i strona wołają
-    tę samą usługę co CLI `import-historii fa3 --zatwierdz`."""
-    return uslugi_import_historii.zatwierdz_faktury_fa3(cfg, conn, pliki, kontekst=kontekst)
+    `faktura_import` z wpisem w `dziennik_zdarzen`. Okno i CLI trzymają te
+    same bajty z podglądu. Strona przekazuje skróty SHA-256 z podglądu
+    (`oczekiwane_sha256`), więc zatwierdzenie odmawia, gdy wgrano inne pliki."""
+    return uslugi_import_historii.zatwierdz_faktury_fa3(
+        cfg, conn, pliki, kontekst=kontekst, oczekiwane_sha256=oczekiwane_sha256
+    )
 
 
 def pobierz_import_historii(
