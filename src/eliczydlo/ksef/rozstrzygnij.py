@@ -830,7 +830,8 @@ def zamknij_szkic_nie_do_ponowienia(
 
     dopasowania = _dopasuj(faktury, numer, cfg.firma_nip)
     if dopasowania:
-        numery_ksef = ", ".join(str(m.get("ksefNumber")) for m in dopasowania)
+        # Ten sam numer wraca z kilku okien (próby tej samej faktury leżą blisko siebie), więc każdy numer raz.
+        numery_ksef = ", ".join(dict.fromkeys(str(m.get("ksefNumber")) for m in dopasowania))
         raise KsefError(
             f"KSeF zna fakturę {numer} (numer KSeF {numery_ksef}), więc nie wolno jej zamknąć jako odrzuconej: "
             "mogła dojść. Rozstrzygnij ją `ksef rozstrzygnij`, a nie zamykaj.", kod="ksef.zamknij_szkic")

@@ -35,7 +35,7 @@ _PROBA_ROZPOCZETA = datetime(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)
 @pytest.fixture
 def zapytania(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """Atrapa odpytania KSeF: liczba żądań i wynik, który zwróci (lista faktur albo wyjątek)."""
-    stan: dict[str, object] = {"liczba": 0, "faktury": [], "blad": None}
+    stan: dict[str, object] = {"liczba": 0, "faktury": [], "blad": None, "tylko_wywolanie": None}
     monkeypatch.setattr(
         ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
     )
@@ -44,6 +44,9 @@ def zapytania(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
         stan["liczba"] = int(stan["liczba"]) + 1
         if stan["blad"] is not None:
             raise stan["blad"]  # type: ignore[misc]
+        # Zapytanie o jedną próbę zwraca fakturę tylko wtedy, gdy test wskazał jego numer; reszta dostaje pustą listę.
+        if stan["tylko_wywolanie"] is not None and stan["liczba"] != stan["tylko_wywolanie"]:
+            return []
         return list(stan["faktury"])  # type: ignore[arg-type]
 
     monkeypatch.setattr(ksef_rozstrzygnij, "_zapytaj_o_nasze_faktury", _zapytaj)
@@ -344,8 +347,8 @@ def _liczba_prob(conn, faktura_id: int) -> int:
 
 
 def test_dwie_proby_i_ksef_zna_fakture_z_pierwszej_odmawia(cfg, conn, wysylki, monkeypatch, zapytania):
-    """Dwie próby tej samej faktury: pierwsza „nie doszła”, druga otwarta. KSeF zna fakturę z pierwszej próby, więc
-    odmowa, mimo że ostatnia próba jest czysta. Zapytanie obejmuje okno każdej próby."""
+    """Dwie próby tej samej faktury: pierwsza „nie doszła”, druga otwarta. Program pyta KSeF osobno o każdą próbę,
+    więc są dwa zapytania. Faktura zwracana jest tylko w oknie pierwszej próby, więc odmowa idzie z niego, a nie z obu."""
     faktura_id = _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania)
     conn.execute(
         "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts) "
@@ -354,6 +357,39 @@ def test_dwie_proby_i_ksef_zna_fakture_z_pierwszej_odmawia(cfg, conn, wysylki, m
     )
     conn.commit()
     przed = _stan(conn, faktura_id)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    zapytania["faktury"] = [
+        {"ksefNumber": "1122003017-260825-ABCDEF123456-01", "invoiceNumber": numer, "seller": {"nip": "1122003017"}}
+    ]
+    zapytania["blad"] = None
+    zapytania["tylko_wywolanie"] = 1
+
+    with pytest.raises(KsefError) as odmowa:
+        uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy(),
+            uzasadnienie="sprawdzono",
+            potwierdzono=True,
+            teraz=datetime(2026, 8, 25, 14, 0, 0, tzinfo=timezone.utc),
+        )
+
+    assert odmowa.value.kod == "ksef.zamknij_szkic"
+    assert zapytania["liczba"] == 2, "KSeF pytany osobno o każdą próbę: dwa zapytania"
+    assert _stan(conn, faktura_id) == przed
+    assert str(odmowa.value).count("1122003017-260825-ABCDEF123456-01") == 1
+
+
+def test_ten_sam_numer_ksef_z_dwoch_okien_nie_powtarza_sie_w_odmowie(cfg, conn, wysylki, monkeypatch, zapytania):
+    """Obie próby znajdują tę samą fakturę (okna nachodzą na siebie). Odmowa podaje jej numer KSeF raz."""
+    faktura_id = _zamknieta_niedoszla(cfg, conn, wysylki, monkeypatch, zapytania)
+    conn.execute(
+        "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts) "
+        "VALUES (?, 'test', '2026-08-25T11:00:00.000Z')",
+        (faktura_id,),
+    )
+    conn.commit()
     numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
     zapytania["faktury"] = [
         {"ksefNumber": "1122003017-260825-ABCDEF123456-01", "invoiceNumber": numer, "seller": {"nip": "1122003017"}}
@@ -372,5 +408,5 @@ def test_dwie_proby_i_ksef_zna_fakture_z_pierwszej_odmawia(cfg, conn, wysylki, m
         )
 
     assert odmowa.value.kod == "ksef.zamknij_szkic"
-    assert zapytania["liczba"] == 1
-    assert _stan(conn, faktura_id) == przed
+    assert zapytania["liczba"] == 2
+    assert str(odmowa.value).count("1122003017-260825-ABCDEF123456-01") == 1
