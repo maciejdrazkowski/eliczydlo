@@ -5585,6 +5585,25 @@ def oznacz_bez_dopasowania(
     uslugi_bank.oznacz_bez_dopasowania(conn, pozycja_id, kontekst=kontekst)
 
 
+def rozdziel_wplate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, str]],
+    kontekst: Kontekst,
+) -> None:
+    """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
+    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
+    (sygnatura jednolita z resztą wątku roboczego)."""
+    uslugi_bank.rozdziel_wplate(
+        conn,
+        pozycja_id,
+        przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
+        kontekst=kontekst,
+    )
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

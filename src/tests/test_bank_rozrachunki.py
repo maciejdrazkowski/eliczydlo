@@ -5,6 +5,7 @@ stub XML z (albo bez) elementu `Platnosc/TerminPlatnosci/Termin`."""
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import rozrachunki
+from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _faktura_i_korekta
 
@@ -339,3 +341,73 @@ def test_wplata_czesciowa_za_fakture_z_korekta_nie_liczy_korekty_drugi_raz(conn)
     assert [(f.numer, f.brutto, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
         ("FV/2026/1", Decimal("1230.00"), Decimal("607.00"))
     ]
+
+
+def test_wplata_rozdzielona_zamyka_dwie_faktury_i_nie_zostaje_bez_faktury(conn):
+    """Wpłata 1330,00 zł rozdzielona: 1230,00 zł na FV/2026/1 (brutto 1230,00) i 100,00 zł na FV/2026/2 (brutto
+    100,00). Ręcznie: 1230,00 + 100,00 = 1330,00. Obie faktury zamknięte, wpłata nie trafia do "bez faktury"."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    fv2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-02", pozycje=(("23", "81.30", "18.70"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1330.00"), opis="przelew za dwie faktury")
+
+    dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1230.00")), (fv2, Decimal("100.00"))])
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert raport.nieoplacone_faktury == ()
+    assert raport.wplaty_bez_faktury == ()
+
+
+def test_wplata_rozdzielona_liczy_korekte_w_naleznosci_faktury(conn):
+    """FV/2026/1 brutto 1230,00 z korektą FK -123,00 bez płatności: należność 1107,00. Wpłata 1207,00 rozdzielona:
+    1107,00 na FV/2026/1 i 100,00 na FV/2026/2. Ręcznie: 1107,00 + 100,00 = 1207,00. Raport pusty."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", pozycje=(("23", "-100.00", "-23.00"),), koryguje=fv1
+    )
+    fv2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-02", pozycje=(("23", "81.30", "18.70"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1207.00"), opis="przelew po korekcie")
+
+    dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1107.00")), (fv2, Decimal("100.00"))])
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert raport.nieoplacone_faktury == ()
+    assert raport.wplaty_bez_faktury == ()
+
+
+def test_rozdzial_odmawia_gdy_przydzialy_nie_daja_kwoty_wplaty(conn):
+    """1230,00 + 90,00 = 1320,00, a wpłata to 1330,00: reszty 10,00 zł program nie przypisuje sam. Odmowa i nic
+    nie zapisane."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    fv2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-02", pozycje=(("23", "73.17", "16.83"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1330.00"), opis="przelew za dwie faktury")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1230.00")), (fv2, Decimal("90.00"))])
+
+    assert blad.value.kod == "bank.rozdzial_suma"
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
+
+
+def test_rozdzial_odmawia_faktury_juz_oplaconej(conn):
+    """FV/2026/1 (1230,00 zł) opłacona w całości pozycją 1230,00 zł. Drugi przydział 100,00 zł na tę samą fakturę jest odmową."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    zaplata = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="pelna zaplata FV1")
+    dop.zatwierdz_dopasowanie(conn, zaplata, faktura_id=fv1, typ="sprzedaz")
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("100.00"), opis="druga wplata")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("100.00"))])
+
+    assert blad.value.kod == "bank.faktura_juz_oplacona"
+
+
+def test_baza_odmawia_przydzialu_ponad_kwote_wplaty(conn):
+    """Wpłata 1330,00 zł (133000 gr). Przydział 140000 gr (1400,00 zł) przekracza ją: trigger odmawia już na wstawieniu."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1330.00"), opis="przelew")
+
+    with pytest.raises(sqlite3.DatabaseError, match="przekraczają"):
+        conn.execute(
+            "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, ?)",
+            (wplata, fv1, 140000),
+        )

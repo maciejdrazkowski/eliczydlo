@@ -115,11 +115,20 @@ def _naleznosc_faktury(
         "SELECT brutto FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? "
         "AND status IN ('przyjeta', 'wyslana', 'offline') AND data_wystawienia <= ? "
         "AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja "
-        "WHERE faktura_sprzedazy_id IS NOT NULL AND data_waluty <= ?)",
-        (faktura["id"], granica, granica),
+        "WHERE faktura_sprzedazy_id IS NOT NULL AND data_waluty <= ?) "
+        "AND id NOT IN (SELECT a.faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE p.data_waluty <= ?)",
+        (faktura["id"], granica, granica, granica),
     ).fetchall()
     naleznosc = brutto + sum((_dec(k["brutto"]) for k in korekty), Decimal("0"))
     pokryte = Decimal("0")
+    # Przydziały rozdzielonej wpłaty (`bank.dopasowanie.rozdziel_wplate`) są w złotych jak faktura, więc liczą się wprost.
+    for przydzial in conn.execute(
+        "SELECT a.kwota_grosze FROM wyciag_pozycja_przypisanie a JOIN wyciag_pozycja p ON p.id = a.pozycja_id "
+        "WHERE a.faktura_sprzedazy_id = ? AND p.data_waluty <= ?",
+        (faktura["id"], granica),
+    ):
+        pokryte += Decimal(przydzial[0]).scaleb(-2)
     for w in wplaty:
         waluta_rachunku = waluta_wyciagu(conn, w["rachunek_wlasny"]) or waluta
         if waluta_rachunku == waluta:
@@ -161,8 +170,10 @@ def _korekta_w_naleznosci(
     if korygowana is None or int(korygowana) not in naleznosci:
         return False
     if conn.execute(
-        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? AND data_waluty <= ?",
-        (korekta["id"], dzien.isoformat()),
+        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? AND data_waluty <= ? "
+        "UNION ALL SELECT 1 FROM wyciag_pozycja_przypisanie a JOIN wyciag_pozycja p ON p.id = a.pozycja_id "
+        "WHERE a.faktura_sprzedazy_id = ? AND p.data_waluty <= ?",
+        (korekta["id"], dzien.isoformat(), korekta["id"], dzien.isoformat()),
     ).fetchone() is not None:
         return False
     return naleznosci[int(korygowana)][1]
@@ -224,6 +235,7 @@ def zbuduj_raport(
     wplaty = conn.execute(
         "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id IS NULL AND CAST(kwota AS REAL) > 0 AND data_waluty <= ? "
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
         "ORDER BY data_waluty, id",
         (dzien_kontrolny.isoformat(),),
     ).fetchall()

@@ -296,6 +296,21 @@ def zatwierdz_dopasowanie(
         return eksportuj_wyciagi(cfg, conn)
 
 
+def rozdziel_wplate(
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+    kontekst: Kontekst,
+) -> None:
+    """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
+    i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy)
+
+
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
     """Rozstrzyga JEDNĄ niepewną pozycję jako „żaden kandydat nie
     pasuje" — druga z dwóch czynności rozstrzygnięcia (

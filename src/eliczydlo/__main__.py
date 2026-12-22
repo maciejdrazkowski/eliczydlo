@@ -9479,6 +9479,43 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _przydzial_z_napisu(napis: str) -> tuple[int, str]:
+    """`ID:KWOTA` z `bank rozdziel --faktura`: id faktury sprzedaży i kwota z wpłaty, jako tekst."""
+    from eliczydlo.bledy import BankError
+
+    id_txt, dwukropek, kwota = napis.partition(":")
+    if not dwukropek or not id_txt.strip().isdigit():
+        raise BankError(f"Przydział {napis!r} ma postać ID:KWOTA, np. 12:1230,00.", kod="bank.rozdzial_zapis")
+    return int(id_txt), kwota
+
+
+def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
+    """`bank rozdziel --pozycja N --faktura ID:KWOTA ...`: wpłata z wyciągu na kilka faktur sprzedaży w złotych.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import BankError, NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        przydzialy = [
+            (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
+        ]
+        uslugi_bank.rozdziel_wplate(
+            conn,
+            args.pozycja,
+            przydzialy=przydzialy,
+            kontekst=_kontekst(cfg, f"bank rozdziel --pozycja {args.pozycja}"),
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -20456,6 +20493,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_rozdziel_parser = bank_sub.add_parser(
+        "rozdziel",
+        help="rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie)",
+    )
+    bank_rozdziel_parser.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id wpłaty na wyciągu"
+    )
+    bank_rozdziel_parser.add_argument(
+        "--faktura",
+        dest="faktury",
+        action="append",
+        required=True,
+        metavar="ID:KWOTA",
+        help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
+    )
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -24002,6 +24055,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "rozdziel":
+            return _polecenie_bank_rozdziel(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

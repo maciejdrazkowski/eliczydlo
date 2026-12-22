@@ -110,6 +110,7 @@ _POL_STAN = "bank_stan"
 _POL_NIEROZLICZONE = "bank_nierozliczone"
 _POL_DOPASUJ = "bank_dopasuj"
 _POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
+_POL_ROZDZIEL = "bank_rozdziel"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
 _POL_ZALICZKA = "bank_zaliczka_z_wyciagu"
 _POL_PROPOZYCJE = "bank_propozycje"
@@ -613,6 +614,9 @@ class EkranBank(QWidget):
         self._przycisk_rozstrzygnij = QPushButton("Rozstrzygnij…")
         self._przycisk_rozstrzygnij.setEnabled(False)
         self._przycisk_rozstrzygnij.clicked.connect(self._rozstrzygnij)
+        self._przycisk_rozdziel = QPushButton("Rozdziel wpłatę…")
+        self._przycisk_rozdziel.setEnabled(False)
+        self._przycisk_rozdziel.clicked.connect(self._rozdziel)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -625,6 +629,7 @@ class EkranBank(QWidget):
         karta_do_przejrzenia.dodaj(self._tabela_do_przejrzenia)
         pasek_do_przejrzenia = QHBoxLayout()
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
+        pasek_do_przejrzenia.addWidget(self._przycisk_rozdziel)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -782,6 +787,7 @@ class EkranBank(QWidget):
             _POL_NIEROZLICZONE,
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
+            _POL_ROZDZIEL,
             _POL_DOMKNIJ,
             _POL_ZALICZKA,
             _POL_PROPOZYCJE,
@@ -919,7 +925,7 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_dopasowania(wynik)  # type: ignore[arg-type]
             self._pokaz()
-        elif id_polecenia == _POL_ROZSTRZYGNIJ:
+        elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL):
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu()
         elif id_polecenia == _POL_DOMKNIJ:
@@ -1061,6 +1067,9 @@ class EkranBank(QWidget):
     def _selekcja_do_przejrzenia_zmieniona(self) -> None:
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
         self._przycisk_rozstrzygnij.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
+        )
+        self._przycisk_rozdziel.setEnabled(
             bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
         )
 
@@ -1369,6 +1378,7 @@ class EkranBank(QWidget):
         self._przycisk_dodaj_regule.setEnabled(not zajety)
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
+            self._przycisk_rozdziel.setEnabled(False)
             self._przycisk_rozstrzygnij_salda.setEnabled(False)
             self._przycisk_zatwierdz.setEnabled(False)
             self._przycisk_odrzucz.setEnabled(False)
@@ -1538,6 +1548,40 @@ class EkranBank(QWidget):
         for pominieta in wynik.pominiete:
             tresc += f"\nPozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
         QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
+
+    def _rozdziel(self) -> None:
+        """Rozdział wybranej wpłaty na kilka faktur sprzedaży w złotych. Kwoty wpisuje człowiek jako `ID:KWOTA;...`,
+        jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza usługa, okno tylko zbiera tekst."""
+        indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
+            return
+        wiersz = self._do_przejrzenia[indeksy[0].row()]
+        tekst, ok = QInputDialog.getText(
+            self,
+            "Rozdziel wpłatę",
+            f"Faktury sprzedaży i kwoty z wpłaty #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1230,00; 13:100,00:",
+        )
+        if not ok:
+            return
+        przydzialy: list[tuple[int, str]] = []
+        for para in (czesc.strip() for czesc in tekst.split(";") if czesc.strip()):
+            id_txt, dwukropek, kwota = para.partition(":")
+            if not dwukropek or not id_txt.strip().isdigit():
+                QMessageBox.warning(self, "Rozdziel wpłatę", f"Przydział {para!r} ma postać ID:KWOTA, np. 12:1230,00.")
+                return
+            przydzialy.append((int(id_txt), kwota.strip()))
+        if not przydzialy:
+            return
+        self._pozycja_w_trakcie_rozstrzygania = wiersz.pozycja_id
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZDZIEL,
+            polecenia.rozdziel_wplate,
+            wiersz.pozycja_id,
+            opis=f"Rozdział wpłaty #{wiersz.pozycja_id} na {len(przydzialy)} faktur sprzedaży.",
+            przydzialy=przydzialy,
+        )
 
     def _rozstrzygnij(self) -> None:
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()

@@ -300,6 +300,13 @@ def zaplaty_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> li
     ):
         if Decimal(kwota) > 0:
             zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota)))
+    # Przydziały rozdzielonej wpłaty (`bank.dopasowanie.rozdziel_wplate`) to zapłaty tej faktury z datą wpłaty.
+    for data_waluty, kwota_grosze in conn.execute(
+        "SELECT p.data_waluty, a.kwota_grosze FROM wyciag_pozycja_przypisanie a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE a.faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota_grosze).scaleb(-2)))
     for data_zaplaty, kwota in conn.execute(
         "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?",
         (faktura_sprzedazy_id,),

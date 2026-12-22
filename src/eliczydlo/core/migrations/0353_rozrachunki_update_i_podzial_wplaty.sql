@@ -35,3 +35,27 @@ BEGIN
     SELECT RAISE(ABORT,
         'Zapis rozliczający musi stać na tym samym koncie rozrachunkowym co zapis otwierający i działać w przeciwnym kierunku (wpłata po drugiej stronie albo storno czerwone po tej samej). Zapis z innego konta albo działający w tę samą stronę nie zdejmuje długu, tylko go podwaja.');
 END;
+
+-- Podział wpłaty (C002#5): jedna pozycja wyciągu w złotych rozdzielona na kilka faktur sprzedaży, każda
+-- z własną kwotą. Kwoty w groszach (liczba całkowita), bo pozycja trzyma Decimal jako TEXT. Równość sumy
+-- z kwotą pozycji (brak reszty) pilnuje usługa `bank.dopasowanie.rozdziel_wplate`; trigger pilnuje tylko
+-- tego, czego baza może pilnować: suma przydziałów nie przekracza kwoty pozycji.
+CREATE TABLE IF NOT EXISTS wyciag_pozycja_przypisanie (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pozycja_id INTEGER NOT NULL REFERENCES wyciag_pozycja (id),
+    faktura_sprzedazy_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
+    kwota_grosze INTEGER NOT NULL CHECK (kwota_grosze > 0),
+    UNIQUE (pozycja_id, faktura_sprzedazy_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_wyciag_pozycja_przypisanie_faktura
+    ON wyciag_pozycja_przypisanie (faktura_sprzedazy_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_wyciag_pozycja_przypisanie_suma
+BEFORE INSERT ON wyciag_pozycja_przypisanie
+WHEN (SELECT COALESCE(SUM(kwota_grosze), 0) FROM wyciag_pozycja_przypisanie WHERE pozycja_id = NEW.pozycja_id)
+   + NEW.kwota_grosze
+   > (SELECT CAST(ROUND(ABS(CAST(kwota AS REAL)) * 100) AS INTEGER) FROM wyciag_pozycja WHERE id = NEW.pozycja_id)
+BEGIN
+    SELECT RAISE(ABORT, 'Przydziały wpłaty przekraczają jej kwotę na wyciągu.');
+END;

@@ -342,6 +342,47 @@ def rozstrzygnij(
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
 
 
+@router.post("/bank/rozdziel")
+def rozdziel(
+    request: Request,
+    pozycja_id: str = Form(""),
+    przydzialy: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Rozdział JEDNEJ wpłaty z wyciągu na kilka faktur sprzedaży w złotych (jak CLI `bank rozdziel`). Pole
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Zły kształt to 400 przed zużyciem tokenu."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pary = [czesc.strip() for czesc in przydzialy.split(";") if czesc.strip()]
+    try:
+        podzial = [(int(id_faktury.strip()), kwota.strip()) for id_faktury, _, kwota in (p.partition(":") for p in pary)]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Podaj przydziały jako ID:KWOTA, np. 12:1230,00; 13:100,00.")
+    if not podzial:
+        raise HTTPException(status_code=400, detail="Podaj przynajmniej jeden przydział ID:KWOTA.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.rozdziel_wplate(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                przydzialy=podzial,
+                kontekst=kon.kontekst(f"strona: rozdział wpłaty #{pozycja} na faktury sprzedaży"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_rozdziel:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Rozdział wpłaty", wynik, stan, odswiez_widok=True)
+
+
 @router.post("/bank/domknij-rozrachunki")
 def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Response:
     """Tor ksiąg handlowych: dekrety wpłat i rozliczenia rozrachunków z
