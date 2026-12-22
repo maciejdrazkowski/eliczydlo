@@ -2112,7 +2112,32 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
         pozycje.append(_pozycja_ift2r_nierezydent(zestawienie.ift2r, rok, termin_2r[0].data, dzisiaj))
     if zestawienie.bez_rezydencji and termin_1r:
         pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r[0].data, dzisiaj))
+    if zestawienie.rozbiezne and termin_1r:
+        pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin_1r[0].data, dzisiaj))
     return tuple(pozycje)
+
+
+def _pozycja_ift_rozbiezne(
+    wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
+) -> PozycjaSkrzynki:
+    _kwota, pit = _kwoty_wyplat(wyplaty)
+    return PozycjaSkrzynki(
+        identyfikator=f"placowe:ift1r:{rok}:rozbiezne",
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=f"IFT i PIT za {rok}: podstawa zaliczki z listy a rezydencja osoby",
+        zdanie=(
+            f"W {rok} r. jest {len(wyplaty)} zaliczek z list płac, których podstawa nie zgadza się z rezydencją osoby "
+            f"w kartotece, na łączną kwotę zaliczek {pit} zł. Zatwierdzonej pozycji program nie przelicza i nie przenosi "
+            "kwoty między deklaracjami, więc zaliczka nie wchodzi do IFT ani do ryczałtu. Trzeba sprawdzić rezydencję "
+            "i pozycje listy."
+        ),
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
+        zrodlo="Podatki",
+        cel_nawigacji="Wypłaty wspólników i z umów",
+        naprawa=f"python -m eliczydlo place ift1r zestawienie --rok {rok}",
+    )
 
 
 def _kwoty_wyplat(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...]) -> tuple[Decimal, Decimal]:

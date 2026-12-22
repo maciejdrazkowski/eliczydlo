@@ -475,19 +475,117 @@ def test_rezydencja_zmieniona_na_pl_po_policzeniu_ryczaltu_blokuje_zatwierdzenie
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"
 
 
-def test_zlecenie_nierezydenta_nie_idzie_do_pit11_ani_pit8ar(spolka):
-    """Podatek nierezydenta z listy to ryczałt wykazywany w IFT. PIT-11 i PIT-8AR go nie zawierają;
-    po wpisaniu rezydencji PL ta sama pozycja wraca do PIT-11."""
+def test_zmiana_rezydencji_po_zatwierdzeniu_nie_przenosi_podatku(spolka):
+    """Dzieło 3 000 zł z CZ zatwierdzone z ryczałtem 600 zł (3 000 x 20 %, art. 29 ust. 1 pkt 1 PIT). Wpis PL po
+    zatwierdzeniu nie przenosi tej kwoty do PIT-11 (zaliczka rezydenta) i nie zabiera jej z wiersza 1 PIT-8AR.
+    IFT nie wykazuje jej jako ryczałtu, tylko zgłasza rozbieżność: podstawa z listy to ryczałt, a rezydencja PL."""
     cfg, conn = spolka
     umowa_id = _umowa_dzielo(cfg, conn)
     osoba = _osoba_umowy(conn, umowa_id)
     _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
     _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
     assert place_pit11.pozycje_zatwierdzone_roku(conn, 2026) == []
-    assert place_pit8ar.pozycje_zatwierdzone_roku(conn, 2026) == []
+    assert [p.zaliczka for p in place_pit8ar.pozycje_ryczaltu_nierezydenta_roku(conn, 2026)] == [Decimal("600")]
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [w.pit for w in zestawienie.ift1r] == [Decimal("600")]
 
     _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
-    assert len(place_pit11.pozycje_zatwierdzone_roku(conn, 2026)) == 1
+    assert place_pit11.pozycje_zatwierdzone_roku(conn, 2026) == []
+    assert [p.zaliczka for p in place_pit8ar.pozycje_ryczaltu_nierezydenta_roku(conn, 2026)] == [Decimal("600")]
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.ift1r == ()
+    assert [w.pit for w in zestawienie.rozbiezne] == [Decimal("600")]
+    assert "policzona jako ryczałt 20 % nierezydenta" in "\n".join(uslugi_ift.linie_zestawienia(zestawienie))
+
+
+def test_zaliczka_rezydenta_zostaje_w_pit11_po_wpisie_nierezydenta(spolka):
+    """Dzieło 3 000 zł bez rezydencji, zatwierdzone jak dla rezydenta: zaliczka 288 zł = (3 000 - KUP 20 % = 2 400) x 12 %.
+    Potem wpis CZ. PIT-11 zachowuje 288 zł, wiersz 1 PIT-8AR jej nie dostaje, a IFT nie wpisuje 288 zł jako ryczałtu,
+    tylko zgłasza rozbieżność."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    assert [Decimal(str(p.zaliczka)) for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2026)] == [Decimal("288")]
+
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    assert [Decimal(str(p.zaliczka)) for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2026)] == [Decimal("288")]
+    assert place_pit8ar.pozycje_ryczaltu_nierezydenta_roku(conn, 2026) == []
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert zestawienie.ift1r == ()
+    assert [w.pit for w in zestawienie.rozbiezne] == [Decimal("288")]
+    assert "policzona jak dla rezydenta" in "\n".join(uslugi_ift.linie_zestawienia(zestawienie))
+
+
+def _powolanie(cfg, conn, *, pesel: str) -> int:
+    """Powołanie członka zarządu (art. 13 pkt 7 PIT): wynagradzane, bez innego płatnika."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa", nip=NIP_TESTOWY_SPOLKA),
+        imie="Pawel",
+        nazwisko="Zarzadzajacy",
+        pesel=pesel,
+        rodzaj="powolanie",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="225000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=False,
+        wymiar_etatu=None,
+    )
+
+
+def test_powolanie_nierezydenta_ryczalt_20_i_suma_z_list_rowna_sie_deklaracjom(spolka):
+    """Ręcznie: powołanie członka zarządu z DE, 5 000 zł: ryczałt 20 % = 1 000 zł (art. 29 ust. 1 pkt 1 PIT,
+    art. 13 pkt 7). Dzieło 3 000 zł z CZ: 600 zł. Razem na liście 1 600 zł. PIT-11 nie zawiera żadnej z tych pozycji,
+    wiersz 1 PIT-8AR i zestawienie IFT dają po 1 600 zł, więc suma z list równa się sumie w deklaracjach."""
+    cfg, conn = spolka
+    zarzad = _powolanie(cfg, conn, pesel=PESEL_DRUGI)
+    _ustaw(cfg, conn, odbiorca="Pawel Zarzadzajacy", kraj="DE", ubezpieczony_id=_osoba_umowy(conn, zarzad))
+    dzielo = _umowa_dzielo(cfg, conn)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=_osoba_umowy(conn, dzielo))
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY_SPOLKA),
+        miesiac_tekst="2026-06",
+        data_wyplaty_tekst="2026-06-10",
+        numer_tekst="6/2026",
+    )
+    for umowa_id, brutto in ((zarzad, "5000.00"), (dzielo, "3000.00")):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("pozycja", nip=NIP_TESTOWY_SPOLKA),
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst=brutto,
+        )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zatwierdzenie", nip=NIP_TESTOWY_SPOLKA),
+        lista_id=lista_id,
+        dzisiaj=date(2026, 6, 10),
+    )
+
+    z_list = conn.execute(
+        "SELECT SUM(p.zaliczka) FROM pozycja_listy_plac p JOIN lista_plac l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona'"
+    ).fetchone()[0]
+    assert Decimal(str(z_list)) == Decimal("1600")
+    wiersz_1 = sum((p.zaliczka for p in place_pit8ar.pozycje_ryczaltu_nierezydenta_roku(conn, 2026)), Decimal(0))
+    assert wiersz_1 == Decimal("1600")
+    assert place_pit11.pozycje_zatwierdzone_roku(conn, 2026) == []
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert sorted(w.rodzaj for w in zestawienie.ift1r) == ["dzielo", "powolanie"]
+    assert sum((w.pit for w in zestawienie.ift1r), Decimal(0)) == Decimal("1600")
+    assert zestawienie.rozbiezne == ()
 
 
 #: Drugi fikcyjny PESEL o poprawnej sumie kontrolnej (ta sama reguła co `_pesel_nr` w innych testach).

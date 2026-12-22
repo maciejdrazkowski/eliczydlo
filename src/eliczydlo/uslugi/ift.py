@@ -1,14 +1,16 @@
-"""Zestawienie IFT-1R i IFT-2R za rok: wypłaty nierezydentom do przepisania we wzorze i pytanie o wypłaty
-bez wpisanej rezydencji. Jedna usługa dla CLI, okna i strony; skrzynka czyta ten sam podział.
+"""Zestawienie IFT-1R i IFT-2R za rok: wypłaty nierezydentom do przepisania we wzorze, pytanie o wypłaty
+bez wpisanej rezydencji i rozbieżności zaliczek z list. Jedna usługa dla CLI, okna i strony; skrzynka czyta ten sam podział.
 
-Wypłaty to dywidendy, zaliczki i odsetki wspólników oraz zlecenie i dzieło z zatwierdzonych list płac.
+Wypłaty to dywidendy, zaliczki i odsetki wspólników oraz zlecenie, dzieło i powołanie z zatwierdzonych list płac.
 Podział idzie po rezydencji z kartoteki (`uslugi.rezydencja`): osoba fizyczna nierezydent to IFT-1R
 (art. 42 ust. 2 pkt 2 PIT), osoba prawna nierezydent to IFT-2R (CIT), rezydent Polski nie wchodzi nigdzie.
 Wypłata bez rezydencji nie jest zgadywana, tylko trafia do pytania.
 
-Zlecenie i dzieło wypłacone nierezydentowi idą w IFT tym podatkiem, który lista płac faktycznie potrąciła
-(ryczałt 20 % z art. 29 ust. 1 pkt 1 PIT, liczony w `place.obliczenia`). Zestawienie go nie przelicza. Rezydencję
-osoby z listy czyta się po numerze z kartoteki płacowej, bo nazwa nie jest jednoznaczna."""
+Zaliczka z listy idzie według podstawy zapisanej na pozycji, nie według bieżącej rezydencji: ryczałt 20 %
+(art. 29 ust. 1 pkt 1 PIT) wykazuje IFT, a zaliczka rezydenta nie. Gdy bieżąca rezydencja nie zgadza się z podstawą
+pozycji, wypłata trafia do rozbieżności: program jej nie przelicza i nie przenosi kwoty między deklaracjami.
+Zestawienie go nie przelicza. Rezydencję osoby z listy czyta się po numerze z kartoteki płacowej, bo nazwa nie jest
+jednoznaczna."""
 
 from __future__ import annotations
 
@@ -18,14 +20,20 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.place import lista as lista_plac
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 
 #: Rodzaje wypłat z umów cywilnoprawnych w zestawieniu (kolumna „rodzaj”).
 RODZAJ_ZLECENIE = "zlecenie"
 RODZAJ_DZIELO = "dzielo"
-RODZAJE_CYWILNE = (RODZAJ_ZLECENIE, RODZAJ_DZIELO)
-_RODZAJ_UMOWY = {"umowa_zlecenia": RODZAJ_ZLECENIE, "umowa_o_dzielo": RODZAJ_DZIELO}
+RODZAJ_POWOLANIE = "powolanie"
+RODZAJE_CYWILNE = (RODZAJ_ZLECENIE, RODZAJ_DZIELO, RODZAJ_POWOLANIE)
+_RODZAJ_UMOWY = {
+    "umowa_zlecenia": RODZAJ_ZLECENIE,
+    "umowa_o_dzielo": RODZAJ_DZIELO,
+    "powolanie": RODZAJ_POWOLANIE,
+}
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,8 @@ class ZestawienieIft:
     ift1r: tuple[uslugi_dywidenda.WyplataWspolnika, ...]
     ift2r: tuple[uslugi_dywidenda.WyplataWspolnika, ...]
     bez_rezydencji: tuple[uslugi_dywidenda.WyplataWspolnika, ...]
+    #: Zaliczka z listy, której podstawa nie zgadza się z rezydencją osoby w kartotece. Decyzja należy do człowieka.
+    rozbiezne: tuple[uslugi_dywidenda.WyplataWspolnika, ...]
 
 
 def _zl(kwota: Decimal) -> Decimal:
@@ -44,21 +54,22 @@ def _zl(kwota: Decimal) -> Decimal:
 
 
 def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_dywidenda.WyplataWspolnika, ...]:
-    """Zlecenie i dzieło z zatwierdzonych list roku, po dacie wypłaty. Kwota to brutto pozycji, podatek to
-    zaliczka zapisana na pozycji listy (faktycznie potrącona). Przy braku rezydencji to pytanie."""
+    """Zlecenie, dzieło i powołanie z zatwierdzonych list roku, po dacie wypłaty. Kwota to brutto pozycji, podatek to
+    zaliczka zapisana na pozycji listy (faktycznie potrącona), a podstawa to ta zapisana na pozycji."""
+    rodzaje = ", ".join(f"'{rodzaj}'" for rodzaj in lista_plac.RODZAJE_RYCZALTU_NIEREZYDENTA)
     wiersze = conn.execute(
-        "SELECT u.rodzaj, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto, p.zaliczka "
+        "SELECT u.rodzaj, ub.id, ub.imie, ub.nazwisko, l.data_wyplaty, p.brutto, p.zaliczka, p.podstawa_zaliczki "
         "FROM pozycja_listy_plac p "
         "JOIN lista_plac l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id "
         "JOIN ubezpieczony ub ON ub.id = u.ubezpieczony_id "
-        "WHERE l.status = 'zatwierdzona' AND u.rodzaj IN ('umowa_zlecenia', 'umowa_o_dzielo') "
+        f"WHERE l.status = 'zatwierdzona' AND u.rodzaj IN ({rodzaje}) "
         "AND substr(l.data_wyplaty, 1, 4) = ? "
         "ORDER BY l.data_wyplaty, ub.nazwisko, ub.imie",
         (str(rok),),
     ).fetchall()
     wyplaty: list[uslugi_dywidenda.WyplataWspolnika] = []
-    for rodzaj_umowy, ubezpieczony_id, imie, nazwisko, data_wyplaty, brutto, zaliczka in wiersze:
+    for rodzaj_umowy, ubezpieczony_id, imie, nazwisko, data_wyplaty, brutto, zaliczka, podstawa in wiersze:
         data = date.fromisoformat(str(data_wyplaty))
         kwota = Decimal(str(brutto))
         wyplaty.append(
@@ -70,6 +81,7 @@ def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_
                 pit=_zl(Decimal(str(zaliczka))),
                 rezydencja=uslugi_rezydencja.dla_ubezpieczonego(conn, int(ubezpieczony_id)),
                 ubezpieczony_id=int(ubezpieczony_id),
+                podstawa_zaliczki=None if podstawa is None else str(podstawa),
             )
         )
     return tuple(wyplaty)
@@ -83,17 +95,29 @@ def zestawienie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Zestaw
     ift1r: list[uslugi_dywidenda.WyplataWspolnika] = []
     ift2r: list[uslugi_dywidenda.WyplataWspolnika] = []
     bez: list[uslugi_dywidenda.WyplataWspolnika] = []
+    rozbiezne: list[uslugi_dywidenda.WyplataWspolnika] = []
     for wyplata in wyplaty:
         rezydencja = wyplata.rezydencja
+        ryczalt = wyplata.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA
         if rezydencja is None:
             bez.append(wyplata)
+        elif wyplata.podstawa_zaliczki is not None and ryczalt != rezydencja.nierezydent:
+            # Ryczałt bez nierezydenta w kartotece albo zaliczka rezydenta przy nierezydencie: nie wiadomo, która
+            # deklaracja, więc program nie wpisuje kwoty do IFT.
+            rozbiezne.append(wyplata)
         elif not rezydencja.nierezydent:
             continue
         elif rezydencja.osoba == "fizyczna":
             ift1r.append(wyplata)
         else:
             ift2r.append(wyplata)
-    return ZestawienieIft(rok=rok, ift1r=tuple(ift1r), ift2r=tuple(ift2r), bez_rezydencji=tuple(bez))
+    return ZestawienieIft(
+        rok=rok,
+        ift1r=tuple(ift1r),
+        ift2r=tuple(ift2r),
+        bez_rezydencji=tuple(bez),
+        rozbiezne=tuple(rozbiezne),
+    )
 
 
 def _wiersz_nierezydenta(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
@@ -105,10 +129,25 @@ def _wiersz_nierezydenta(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
     )
 
 
+def _wiersz_rozbiezny(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
+    rezydencja = wyplata.rezydencja
+    assert rezydencja is not None, "rozbieżność bez rezydencji"
+    if wyplata.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
+        podstawa = "policzona jako ryczałt 20 % nierezydenta"
+    else:
+        podstawa = "policzona jak dla rezydenta"
+    return (
+        f"  {wyplata.data_wyplaty.isoformat()}  {wyplata.rodzaj:<9} {wyplata.wspolnik}  kwota {wyplata.kwota} zł  "
+        f"podatek z listy {wyplata.pit} zł ({podstawa}), a rezydencja w kartotece: kraj {rezydencja.kraj}"
+    )
+
+
 def _wiersz_bez_rezydencji(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
     if wyplata.rodzaj in RODZAJE_CYWILNE:
-        # Zaliczka z listy liczona jak dla rezydenta; gdy odbiorca jest nierezydentem, należy się ryczałt 20 %.
-        podatek = f"zaliczka z listy {wyplata.pit} zł (jak dla rezydenta; nierezydentowi ryczałt 20 %)"
+        if wyplata.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
+            podatek = f"ryczałt 20 % z listy {wyplata.pit} zł"
+        else:
+            podatek = f"zaliczka z listy {wyplata.pit} zł (policzona jak dla rezydenta)"
         osoba = f"  osoba nr {wyplata.ubezpieczony_id}"
     else:
         podatek = f"podatek {wyplata.pit} zł"
@@ -120,10 +159,10 @@ def _wiersz_bez_rezydencji(wyplata: uslugi_dywidenda.WyplataWspolnika) -> str:
 
 
 def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
-    """Zestawienie do przepisania we wzorach IFT: wiersze wypłat nierezydentów i pytanie o wypłaty bez
+    """Zestawienie do przepisania we wzorach IFT: wiersze wypłat nierezydentów, rozbieżności i pytanie o wypłaty bez
     rezydencji. Ten sam tekst pokazuje CLI, okno i strona. Kwoty pochodzą z wypłat, bez obliczeń w kliencie."""
     rok = zestawienie.rok
-    if not (zestawienie.ift1r or zestawienie.ift2r or zestawienie.bez_rezydencji):
+    if not (zestawienie.ift1r or zestawienie.ift2r or zestawienie.bez_rezydencji or zestawienie.rozbiezne):
         return (
             f"W {rok} r. nie ma wypłat nierezydentom ani wypłat bez wpisanej rezydencji: IFT nie dotyczą tych wypłat.",
         )
@@ -140,6 +179,13 @@ def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
             "roku następnego; kwoty do przepisania:"
         )
         linie.extend(_wiersz_nierezydenta(w) for w in zestawienie.ift2r)
+    if zestawienie.rozbiezne:
+        linie.append(
+            f"Zaliczki z list płac za {rok} r., których podstawa nie zgadza się z rezydencją osoby w kartotece. "
+            "Program ich nie przelicza, więc nie wchodzą do IFT ani do ryczałtu; sprawdź rezydencję "
+            "(`place rezydencja lista`) i pozycje listy:"
+        )
+        linie.extend(_wiersz_rozbiezny(w) for w in zestawienie.rozbiezne)
     wspolnicy = [w for w in zestawienie.bez_rezydencji if w.rodzaj not in RODZAJE_CYWILNE]
     z_umow = [w for w in zestawienie.bez_rezydencji if w.rodzaj in RODZAJE_CYWILNE]
     if wspolnicy:
@@ -150,8 +196,8 @@ def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
         linie.extend(_wiersz_bez_rezydencji(w) for w in wspolnicy)
     if z_umow:
         linie.append(
-            f"Wypłaty z umów zlecenia albo dzieła bez wpisanej rezydencji w {rok} r. Sama nazwa nie łączy wypłaty "
-            "z umową: wpisz osobę z jej numerem z `place umowa lista` (osoba nr N), np. `place rezydencja ustaw "
+            f"Wypłaty z umów zlecenia, dzieła albo powołania bez wpisanej rezydencji w {rok} r. Sama nazwa nie łączy "
+            "wypłaty z umową: wpisz osobę z jej numerem z `place umowa lista` (osoba nr N), np. `place rezydencja ustaw "
             "--odbiorca NAZWA --osoba fizyczna --kraj KOD --ubezpieczony N`:"
         )
         linie.extend(_wiersz_bez_rezydencji(w) for w in z_umow)

@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.place import obliczenia
-from eliczydlo.place.lista import SQL_BEZ_NIEREZYDENTA_CYWILNEGO
+from eliczydlo.place.lista import SQL_ZALICZKA_REZYDENTA
 from eliczydlo.podatki.pit11 import Adres
 
 
@@ -123,7 +123,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
-        f"WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? AND {SQL_BEZ_NIEREZYDENTA_CYWILNEGO} "
+        f"WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? AND {SQL_ZALICZKA_REZYDENTA} "
         "ORDER BY u.ubezpieczony_id, p.id",
         (str(rok),),
     ).fetchall()

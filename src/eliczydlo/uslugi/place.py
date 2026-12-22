@@ -3533,9 +3533,9 @@ _OPIS_PODSTAWY_ZALICZKI = {
 
 
 def _ryczalt_nierezydenta(conn: sqlite3.Connection, umowa: UmowaPlacowa) -> bool:
-    """Zlecenie albo dzieło osoby z rezydencją innego kraju niż PL idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1
-    PIT), a nie zaliczką jak dla rezydenta. Ten jeden predykat czyta lista, zapis podstawy i zatwierdzenie."""
-    return umowa.rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and (
+    """Zlecenie, dzieło albo powołanie osoby z rezydencją innego kraju niż PL idzie ryczałtem 20 % (art. 29 ust. 1
+    pkt 1 PIT), a nie zaliczką jak dla rezydenta. Ten jeden predykat czyta lista, zapis podstawy i zatwierdzenie."""
+    return umowa.rodzaj in lista_plac.RODZAJE_RYCZALTU_NIEREZYDENTA and (
         uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id)
     )
 
@@ -3550,11 +3550,12 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
 ) -> None:
     """Zaliczka pozycji liczy się w dniu dodania na podstawie, którą pozycja zapisuje. Gdy rezydencja osoby
     zmieniła się potem (PL na nierezydenta albo odwrotnie), zaliczka z dawnej podstawy nie pasuje do wpisu: odmowa.
-    Zlecenie albo dzieło nierezydenta ma też ryczałt 20 % od podstawy."""
+    Dotyczy każdej pozycji: etat dostaje podstawę rezydenta, więc stara pozycja bez podstawy (NULL) nie przejdzie
+    zatwierdzenia i nie zniknie po cichu z żadnej deklaracji. Ryczałt 20 % liczy się od podstawy."""
     stawki = obliczenia.Stawki.z_rejestru(kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0])
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
-        if umowa is None or umowa.rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+        if umowa is None:
             continue
         biezaca = _podstawa_zaliczki(conn, umowa)
         if pozycja.podstawa_zaliczki != biezaca:
@@ -4740,9 +4741,18 @@ def zbuduj_pit4r(
             if umowa.rodzaj == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
-            elif not uslugi_rezydencja.nierezydent_ubezpieczonego(conn, umowa.ubezpieczony_id):
-                # Zaliczka nierezydenta to ryczałt z art. 29, wykazywany w IFT, a nie w PIT-4R (jak zaliczki rezydenta).
+            elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
+                # Ryczałt z art. 29 idzie do IFT i do wiersza 1 PIT-8AR, a nie do PIT-4R. Podstawa jest ta zapisana
+                # na pozycji, więc późniejsza zmiana rezydencji nie przenosi tej kwoty do PIT-4R.
+                continue
+            elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_REZYDENT:
                 zlecenia[miesiac] += pozycja.zaliczka
+            else:
+                raise NieprawidloweDaneError(
+                    f"Pozycja nr {pozycja.id} nie ma zapisanej podstawy zaliczki, więc nie wiadomo, do której "
+                    "deklaracji wchodzi. PIT-4R nie powstaje z niepełnych danych.",
+                    kod="place.pit4r",
+                )
 
     miesiace: list[pit4r.MiesiacPit4R] = []
     for m in range(12):
@@ -5356,6 +5366,12 @@ def wpisz_przychod_pit8ar(
             f"PIT-8AR za {rok} r. nie ma wzoru w programie: wzór 14 stosuje się od dochodów 2024 r.",
             kod="place.pit8ar_rok",
         )
+    if wiersz == podatki_pit8ar.WIERSZ_NIEREZYDENTA:
+        raise NieprawidloweDaneError(
+            "Wiersz 1 PIT-8AR (ryczałt 20 % nierezydenta) wypełnia zatwierdzona lista płac, nie wpis ręczny: "
+            "kwotę daje zaliczka pozycji z podstawą ryczałtu.",
+            kod="place.pit8ar_wiersz",
+        )
     if wiersz not in podatki_pit8ar.WIERSZE:
         raise NieprawidloweDaneError(
             f"Wiersz {wiersz} PIT-8AR program nie wypełnia: ma stawkę w rejestrze reguł tylko dla "
@@ -5384,8 +5400,18 @@ def wpisz_przychod_pit8ar(
         )
 
 
+def _ryczalt_nierezydenta_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
+    """Ryczalt 20 % nierezydentów z zatwierdzonych list za `rok` (wiersz 1), według miesiąca wypłaty. Sumą są
+    zaliczki zapisane na pozycjach, już zaokrąglone do złotych jak na liście, więc PIT-8AR zgadza się z listą co do złotego."""
+    sumy: dict[int, Decimal] = {}
+    for poz in place_pit8ar.pozycje_ryczaltu_nierezydenta_roku(conn, rok):
+        miesiac = poz.data_wyplaty.month
+        sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.zaliczka
+    return sumy
+
+
 def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
-    """Plik PIT-8AR za `rok`: wiersz 6 z zatwierdzonych list, wiersze 14-17 z wpisanych przychodów.
+    """Plik PIT-8AR za `rok`: wiersze 1 i 6 z zatwierdzonych list, wiersze 14-17 z wpisanych przychodów.
 
     Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze przychód z zatwierdzonych list z ryczałtem,
     pozostałe wiersze z wpisów. Podatek wiersza liczy się z stawki z rejestru reguł obowiązującej
@@ -5401,7 +5427,8 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         )
     przychody = place_pit8ar.przychody_roku(conn, rok)
     ryczalt = _ryczalt_zlecen_miesiecy(conn, rok)
-    if not przychody and not ryczalt:
+    nierezydenci = _ryczalt_nierezydenta_miesiecy(conn, rok)
+    if not przychody and not ryczalt and not nierezydenci:
         raise NieprawidloweDaneError(
             f"Nie wpisano przychodów PIT-8AR za {rok} r.: nie ma czego wykazać.", kod="place.pit8ar"
         )
@@ -5426,6 +5453,8 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = int(
             podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
         )
+    for miesiac, zaliczka in nierezydenci.items():
+        podatki[podatki_pit8ar.WIERSZ_NIEREZYDENTA][miesiac - 1] = int(zaliczka)
     wynagrodzenia = [
         _wynagrodzenie_platnika(
             sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE),

@@ -1,5 +1,5 @@
 """Przychody płatnika za wiersze PIT-8AR: zapis i odczyt kwot z tabeli `pit8ar_przychod`, oraz
-odczyt pozycji zatwierdzonych list płac, z których idzie wiersz 6 (ryczałt zlecenia).
+odczyt pozycji zatwierdzonych list płac, z których idą wiersze 6 (ryczałt zlecenia) i 1 (ryczałt nierezydenta).
 
 Moduł tylko czyta i zapisuje kwoty. Nie liczy podatku (`podatki.pit8ar`) i nie decyduje,
 które wiersze są obsługiwane (`podatki.pit8ar.WIERSZE`) ani czy pozycja idzie ryczałtem
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.place.lista import SQL_BEZ_NIEREZYDENTA_CYWILNEGO
+from eliczydlo.place.lista import SQL_RYCZALT_NIEREZYDENTA, SQL_ZALICZKA_REZYDENTA
 
 
 def zapisz_przychod(
@@ -47,17 +47,17 @@ class PozycjaWyplaty:
     data_wyplaty: date
     rodzaj: str
     brutto: Decimal
+    #: Zaliczka zapisana na pozycji (już potrącona z wypłaty, zaokrąglona do złotych).
+    zaliczka: Decimal
 
 
-def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
-    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok`. Przychód powstaje w dniu wypłaty, więc
-    wybór roku idzie po dacie wypłaty, a nie po miesiącu należności."""
+def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWyplaty]:
     wiersze = conn.execute(
-        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto "
+        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        f"WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? AND {SQL_BEZ_NIEREZYDENTA_CYWILNEGO} "
+        f"WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? AND {warunek} "
         "ORDER BY p.id",
         (str(rok),),
     ).fetchall()
@@ -67,9 +67,27 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             data_wyplaty=date.fromisoformat(w[1]),
             rodzaj=w[2],
             brutto=Decimal(w[3]),
+            zaliczka=Decimal(w[4]),
         )
         for w in wiersze
     ]
 
 
-__all__ = ["PozycjaWyplaty", "pozycje_zatwierdzone_roku", "przychody_roku", "zapisz_przychod"]
+def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
+    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` z zaliczką rezydenta (wiersz 6). Przychód powstaje w dniu
+    wypłaty, więc wybór roku idzie po dacie wypłaty, a nie po miesiącu należności."""
+    return _pozycje(conn, rok, SQL_ZALICZKA_REZYDENTA)
+
+
+def pozycje_ryczaltu_nierezydenta_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
+    """Pozycje ZATWIERDZONYCH list z wypłatą w `rok`, których zaliczka to ryczałt 20 % nierezydenta (wiersz 1)."""
+    return _pozycje(conn, rok, SQL_RYCZALT_NIEREZYDENTA)
+
+
+__all__ = [
+    "PozycjaWyplaty",
+    "pozycje_ryczaltu_nierezydenta_roku",
+    "pozycje_zatwierdzone_roku",
+    "przychody_roku",
+    "zapisz_przychod",
+]

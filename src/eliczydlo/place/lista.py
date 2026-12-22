@@ -75,12 +75,20 @@ _KOLUMNY_POZYCJI = (
     "data_rachunku",
 )
 
-#: Warunek SQL na `umowa_placowa u`: pozycja zlecenia albo dzieła nierezydenta nie idzie do PIT-11, PIT-8AR
-#: ani do PIT-4R, bo jego podatek to ryczałt w IFT (art. 29 ust. 1 pkt 1 PIT). Etat zostaje w każdym wypadku.
-SQL_BEZ_NIEREZYDENTA_CYWILNEGO = (
-    "(u.rodzaj = 'umowa_o_prace' OR NOT EXISTS ("
-    "SELECT 1 FROM rezydencja_odbiorcy AS r WHERE r.ubezpieczony_id = u.ubezpieczony_id AND r.kraj <> 'PL'))"
-)
+#: Podstawa zaliczki zapisana na pozycji w chwili policzenia (migracja 0241). Od niej zależy, do której
+#: deklaracji pozycja wchodzi: zaliczka rezydenta i etat do PIT-4R, PIT-11 i PIT-8AR, ryczałt nierezydenta
+#: (art. 29 ust. 1 pkt 1 PIT) do IFT i do wiersza 1 PIT-8AR. Bieżąca rezydencja osoby tu nie wchodzi: zmiana wpisu po
+#: zatwierdzeniu nie przenosi pobranego podatku między deklaracjami.
+PODSTAWA_REZYDENT = "rezydent"
+PODSTAWA_RYCZALT_NIEREZYDENTA = "ryczalt_20"
+#: Rodzaje umowy, których wynagrodzenie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1 PIT obejmuje
+#: art. 13 pkt 2 i 6-9, w tym członków zarządu z pkt 7). Jeden zbiór dla listy, zapisu podstawy, zatwierdzenia,
+#: deklaracji i zestawienia IFT.
+RODZAJE_RYCZALTU_NIEREZYDENTA: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
+#: Warunek SQL na `pozycja_listy_plac p`: zaliczka rezydenta (etat i umowa cywilna), idzie do PIT-4R, PIT-11 i PIT-8AR.
+SQL_ZALICZKA_REZYDENTA = f"p.podstawa_zaliczki = '{PODSTAWA_REZYDENT}'"
+#: Warunek SQL na `pozycja_listy_plac p`: ryczałt nierezydenta, idzie do IFT i do wiersza 1 PIT-8AR.
+SQL_RYCZALT_NIEREZYDENTA = f"p.podstawa_zaliczki = '{PODSTAWA_RYCZALT_NIEREZYDENTA}'"
 
 
 @dataclass(frozen=True)

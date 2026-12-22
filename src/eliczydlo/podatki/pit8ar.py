@@ -42,11 +42,14 @@ PRZESTRZEN_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/De
 #: Wzór 14 (wyróżnik CRD 13525) stosuje się do dochodów od 1 stycznia 2024 r.; schemat nie przyjmie starszego roku.
 ROK_PIERWSZY = 2024
 MIESIECY = 12
+#: Wiersz 1 wzoru: należności osób bez miejsca zamieszkania w RP z art. 29 ustawy (ryczałt 20 %, pola P_10–P_21,
+#: sekcja 1 XSD). Kwotę daje zatwierdzona lista płac z zaliczką ryczałtu, a nie ręczny wpis.
+WIERSZ_NIEREZYDENTA = 1
 #: Wiersz ryczałtu 12 % od należności z umów zlecenia i o dzieło (art. 30 ust. 1 pkt 5a ustawy o PIT).
 #: Jego kwota idzie z zatwierdzonych list płac, a nie z ręcznego wpisu.
 WIERSZ_ZLECEN = 6
-#: Obsługiwane wiersze wzoru: 6 (art. 30 ust. 1 pkt 5a) i 14–17 (art. 30a ust. 1 pkt 1–4 ustawy o PIT).
-WIERSZE = (6, 14, 15, 16, 17)
+#: Obsługiwane wiersze wzoru: 1 (art. 29), 6 (art. 30 ust. 1 pkt 5a) i 14–17 (art. 30a ust. 1 pkt 1–4 ustawy o PIT).
+WIERSZE = (1, 6, 14, 15, 16, 17)
 WIERSZ_SUMY = 36
 WIERSZ_WYNAGRODZENIA = 37
 WIERSZ_DO_PRZEKAZANIA = 38
@@ -265,6 +268,7 @@ def wydruk_kontrolny(rok: int, podatki: Mapping[int, Sequence[int]], wynagrodzen
 
 __all__ = [
     "PLIK_XSD",
+    "WIERSZ_NIEREZYDENTA",
     "WIERSZ_ZLECEN",
     "WIERSZE",
     "WierszPit8ar",
