@@ -809,6 +809,25 @@ def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
 
 
+def test_jpk_kr_pd_pierwszy_okres_dluzszy_niz_12_miesiecy_konczy_sie_z_koncem_nastepnego_roku(tmp_path):
+    """Pierwszy okres od 1.07.2026 (druga połowa roku, bez wcześniejszych okresów) może trwać ponad 12 miesięcy tylko do
+    31.12.2027. Ręcznie: 1.07.2026–31.07.2027 to 13 miesięcy, a 1.07.2026–15.12.2027 to 17 miesięcy i 15 dni, obie odmawiają.
+    Sprawdzenie długości idzie przed dekretami, więc wystarczy pusta baza."""
+    conn = db.polacz(tmp_path / "kr_pd.db")
+    db.migruj(conn)
+    try:
+        okres = ksiegi_model.OkresObrotowy(
+            id=1, nazwa="18 miesięcy", data_od=date(2026, 7, 1), data_do=date(2027, 12, 31), status="zamkniety",
+        )
+        kr_pd._sprawdz_okres(conn, okres)
+        for koniec in (date(2027, 7, 31), date(2027, 12, 15)):
+            with pytest.raises(KsiegiError) as blad:
+                kr_pd._sprawdz_okres(conn, replace(okres, data_do=koniec))
+            assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
+    finally:
+        conn.close()
+
+
 def _dokument_z_nip(conn, nip: str) -> int:
     """Dokument sprzedaży z NIP-em kontrahenta, wstawiony wprost (jak w `test_ksiegi_dekretacja`)."""
     cur = conn.execute(

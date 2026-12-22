@@ -204,7 +204,7 @@ def otworz_okres_obrotowy(
     Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres dłuższy niż
     12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”). Bez zmiany roku
     obrotowego wolno go tylko jako pierwszy okres spółki, który zaczyna się w drugiej połowie roku obrotowego i
-    kończy najpóźniej z końcem roku następnego (art. 3 ust. 1 pkt 9 UoR). Pozostałych warunków tego przepisu
+    kończy się dokładnie z końcem roku następnego (art. 3 ust. 1 pkt 9 UoR). Pozostałych warunków tego przepisu
     program nie sprawdza, więc podstawa idzie do dziennika zdarzeń jako deklaracja człowieka."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
     _wymagaj_dlugosc_okresu(
@@ -280,18 +280,18 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
     poczatek_roku_obrotowego: date | None,
 ) -> None:
     """Okres ponad 12 miesięcy bez zmiany roku obrotowego wolno tylko jako PIERWSZY okres spółki, który zaczyna się
-    w drugiej połowie przyjętego roku obrotowego i kończy najpóźniej z końcem roku następnego: taki pierwszy rok
+    w drugiej połowie przyjętego roku obrotowego i kończy się dokładnie z końcem roku następnego: taki pierwszy rok
     łączy się z następnym (art. 3 ust. 1 pkt 9 UoR). Każdy późniejszy okres ma najwyżej 12 miesięcy."""
     rok_start = _start_roku_obrotowego(data_od, poczatek_roku_obrotowego)
     druga_polowa = ksiegi_model.dodaj_miesiace(rok_start, 6)
     najpozniej = ksiegi_model.koniec_okresu_miesiecy(rok_start, 24)
     wczesniejsze = [o for o in ksiegi_model.okresy(conn) if o.id != okres_id and o.data_od < data_od]
-    if not wczesniejsze and druga_polowa <= data_od and data_do <= najpozniej:
+    if not wczesniejsze and druga_polowa <= data_od and data_do == najpozniej:
         return
     raise NieprawidloweDaneError(
         f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) trwa ponad 12 miesięcy bez zmiany roku "
         "obrotowego. Program przyjmuje taki okres tylko jako pierwszy okres spółki, który zaczyna się w drugiej "
-        f"połowie roku obrotowego (od {druga_polowa.isoformat()}) i kończy najpóźniej {najpozniej.isoformat()} "
+        f"połowie roku obrotowego (od {druga_polowa.isoformat()}) i kończy się dokładnie {najpozniej.isoformat()} "
         "(art. 3 ust. 1 pkt 9 UoR). Późniejszy okres ma najwyżej 12 miesięcy.",
         kod="ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku",
     )

@@ -158,20 +158,35 @@ def test_okres_ponad_12_miesiecy_bez_podstawy_odmawia_bez_zapisu(conn: sqlite3.C
     assert model.okresy(conn) == []
 
 
-def test_okres_13_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Connection):
-    """1.07.2026–31.07.2027: 13 miesięcy, pierwszy okres spółki z początkiem w drugiej połowie roku, przechodzi
-    z podstawą (bez spacji na brzegach), która zostaje w dzienniku otwarcia okresu jako deklaracja człowieka."""
+def test_okres_18_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Connection):
+    """1.07.2026–31.12.2027: 18 miesięcy (6 w 2026 i 12 w 2027), pierwszy okres spółki z początkiem w drugiej połowie
+    roku, kończy się z końcem roku następnego, więc przechodzi z podstawą (bez spacji na brzegach), która zostaje w dzienniku
+    otwarcia okresu jako deklaracja człowieka."""
     oznacz_podmiot(conn)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst_testowy("okres"), nazwa="13 miesięcy",
-        data_od=date(2026, 7, 1), data_do=date(2027, 7, 31), podstawa="  pierwszy okres spolki od 1.07.2026  ",
+        conn, kontekst=kontekst_testowy("okres"), nazwa="18 miesięcy",
+        data_od=date(2026, 7, 1), data_do=date(2027, 12, 31), podstawa="  pierwszy okres spolki od 1.07.2026  ",
     )
-    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 7, 31)
+    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 12, 31)
     (wpis,) = [
         w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_id)
         if w["operacja"] == "otwarcie_okresu_obrotowego"
     ]
     assert '"podstawa_dluzszego_okresu": "pierwszy okres spolki od 1.07.2026"' in wpis["dane_po"]
+
+
+def test_pierwszy_okres_dluzszy_niz_12_miesiecy_musi_konczyc_sie_z_koncem_nastepnego_roku(conn: sqlite3.Connection):
+    """1.07.2026–31.07.2027: 13 pełnych miesięcy. 1.07.2026–15.12.2027: 17 pełnych miesięcy i 15 dni. Oba okresy trwają
+    ponad 12 miesięcy i kończą się przed 31.12.2027, więc nie łączą się z rokiem następnym: odmowa przed zapisem, mimo podstawy."""
+    oznacz_podmiot(conn)
+    for koniec in (date(2027, 7, 31), date(2027, 12, 15)):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_ksiegi.otworz_okres_obrotowy(
+                conn, kontekst=kontekst_testowy("okres"), nazwa="za krótki",
+                data_od=date(2026, 7, 1), data_do=koniec, podstawa="pierwszy okres spolki od 1.07.2026",
+            )
+        assert blad.value.kod == "ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku"
+    assert model.okresy(conn) == []
 
 
 def test_pierwszy_okres_dluzszy_niz_rok_przed_druga_polowa_roku_odmawia_bez_zapisu(conn: sqlite3.Connection):
