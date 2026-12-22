@@ -12,8 +12,9 @@ Załącznik roczny: `QFileDialog` zastąpiony wgrywaniem pliku. Limit
 formularza; Caddy ma osobny `handle` z 12 MiB), rozszerzenia z
 `polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH`; bajty i nazwę oddajemy
 adapterowi `zarejestruj_zalacznik_roczny_z_bajtow`, który decyduje, gdzie
-plik ląduje i czy zawartość zgadza się z rozszerzeniem. Dokument dostaje
-podaną w formularzu datę z wybranego roku, więc pojawia się na liście „Załączniki roczne” tego roku.
+plik ląduje i czy zawartość zgadza się z rozszerzeniem. Formularz pyta o datę
+dokumentu (RRRR-MM-DD, w roku panelu): lista roku przypisuje dokumenty po tej dacie,
+więc bez niej załącznik nie wracałby na listę.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from eliczydlo.web.ekrany import (
 )
 from eliczydlo.web.formaty import tekst
 from eliczydlo.web.wgrywanie import wczytaj_plik
+from eliczydlo.web.wynik_operacji import data_iso
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -203,6 +205,7 @@ async def dodaj_zalacznik(
     rok: str = Form(""),
     data_dokumentu: str = Form(""),
 ) -> Response:
+    data = data_iso(data_dokumentu, "data dokumentu")
     nazwa, bajty = await wczytaj_plik(
         plik, limit=LIMIT_ZALACZNIK_ROCZNY, rozszerzenia=set(polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
     )
@@ -220,11 +223,11 @@ async def dodaj_zalacznik(
                     rok_i,
                     nazwa,
                     bajty,
-                    data_dokumentu,
+                    data,
                     kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
                 )
                 return {
-                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data_dokumentu.strip()}. "
+                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data}. "
                     f"Pojawi się na liście „Załączniki roczne” roku {rok_i}."
                 }
 

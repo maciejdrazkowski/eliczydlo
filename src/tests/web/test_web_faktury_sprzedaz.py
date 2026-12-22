@@ -109,6 +109,77 @@ def test_lista_pokazuje_brutto_faktury_walutowej_w_jej_walucie(klient, csrf_sesj
     assert "1\u202f000,00 zł" in tekst
 
 
+@pytest.mark.parametrize(
+    ("towar_zal15", "rodzaj"),
+    [(None, "nie podano"), (1, "towar"), (0, "usługa")],
+)
+def test_sekcja_rodzaju_zal15_listuje_pozycje_wystawionej_faktury(
+    klient, csrf_sesji, baza_ksiegowa, towar_zal15, rodzaj
+):
+    """N6: karta wystawionej faktury z pozycją z załącznikiem nr 15 pokazuje sekcję rodzaju z tą pozycją i jej obecnym
+    rodzajem. Listy nie filtruje szablon: przychodzi z trasy, a bez oznaczenia pisze „nie podano”."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    przyjeta = baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy WHERE status = 'przyjeta'").fetchone()[0]
+    baza_ksiegowa.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET towar_zal15 = ? WHERE faktura_id = ?", (towar_zal15, przyjeta)
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/faktury-sprzedaz/{przyjeta}?rok=2026")
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Rodzaj pozycji z załącznika nr 15" in tekst
+    assert f"Pozycja 1: Laptop, obecny rodzaj: {rodzaj}" in tekst
+    assert f'action="/faktury-sprzedaz/{przyjeta}/rodzaj-zal15"' in odp.text
+
+
+def test_sekcji_rodzaju_zal15_nie_ma_na_szkicu_i_na_fakturze_bez_zalacznika_15(klient, csrf_sesji, baza_ksiegowa):
+    """Szkic nie wchodzi do obrotu, więc rodzaju do oznaczenia nie ma (mimo pozycji z zał. 15). Wystawiona faktura
+    bez takiej pozycji też nie dostaje sekcji."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    szkic, przyjeta = (
+        baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy WHERE status = 'robocza'").fetchone()[0],
+        baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy WHERE status = 'przyjeta'").fetchone()[0],
+    )
+    baza_ksiegowa.execute("UPDATE pozycja_faktury_sprzedazy SET zalacznik_15 = 0 WHERE faktura_id = ?", (przyjeta,))
+    baza_ksiegowa.commit()
+
+    for faktura_id in (szkic, przyjeta):
+        odp = klient.get(f"/faktury-sprzedaz/{faktura_id}?rok=2026")
+        assert odp.status_code == 200, odp.text
+        assert "Rodzaj pozycji z załącznika nr 15" not in tekst_widoczny(odp.text)
+        assert "rodzaj-zal15" not in odp.text
+
+
+@pokrywa_mutacje("ustaw_rodzaj_zal15_faktury")
+def test_rodzaj_zal15_ze_strony_zapisuje_pozycje_i_dziennik_a_odmowa_nic_nie_zmienia(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """Formularz karty faktury zapisuje rodzaj przy pozycji 1 i jeden wpis dziennika, a pozycja spoza faktury to
+    odmowa bez zapisu."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    przyjeta = baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy WHERE status = 'przyjeta'").fetchone()[0]
+    baza_ksiegowa.execute("UPDATE pozycja_faktury_sprzedazy SET towar_zal15 = NULL WHERE faktura_id = ?", (przyjeta,))
+    baza_ksiegowa.commit()
+    rodzaj = "SELECT towar_zal15 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND lp = 1"
+    wpisy = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_rodzaj_zal15'"
+    adres = f"/faktury-sprzedaz/{przyjeta}/rodzaj-zal15"
+
+    odp = klient.post(adres, data={**_podstawa(csrf_sesji), "lp": "1", "rodzaj": "towar"})
+
+    assert odp.status_code == 200, odp.text
+    assert "pozycja 1 oznaczona jako towar z załącznika nr 15" in tekst_widoczny(odp.text)
+    assert baza_ksiegowa.execute(rodzaj, (przyjeta,)).fetchone()[0] == 1
+    assert baza_ksiegowa.execute(wpisy).fetchone()[0] == 1
+
+    odmowa = klient.post(adres, data={**_podstawa(csrf_sesji, TOKEN + "b"), "lp": "7", "rodzaj": "usluga"})
+
+    assert "oznaczona jako" not in tekst_widoczny(odmowa.text)
+    assert baza_ksiegowa.execute(rodzaj, (przyjeta,)).fetchone()[0] == 1
+    assert baza_ksiegowa.execute(wpisy).fetchone()[0] == 1
+
+
 def test_nieznana_faktura_sprzedazy_to_404(klient, csrf_sesji):
     assert klient.get("/faktury-sprzedaz/999?rok=2026").status_code == 404
 

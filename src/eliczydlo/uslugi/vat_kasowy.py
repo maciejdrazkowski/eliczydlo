@@ -45,6 +45,7 @@ def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date
         "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
         "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania) "
         "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup) "
         "AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
         (data_zaplaty.isoformat(),),
     ).fetchall():

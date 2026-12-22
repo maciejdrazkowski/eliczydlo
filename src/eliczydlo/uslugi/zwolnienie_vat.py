@@ -363,7 +363,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT r.id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        "f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci, "
+        "f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci, f.nabywca_rodzaj_id, "
         f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
@@ -379,6 +379,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
             usluga_budowlana=podatki_momenty.znacznik_budowlany_wiaze(
                 usluga_budowlana=bool(wiersz["usluga_budowlana"]), tryb_vat=wiersz["tryb_vat"]
             ),
+            nabywca_rodzaj_id=wiersz["nabywca_rodzaj_id"],
             usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
             termin_platnosci=(
                 date.fromisoformat(wiersz["termin_platnosci"]) if wiersz["termin_platnosci"] else None
@@ -791,6 +792,7 @@ def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
         usluga_budowlana=podatki_momenty.znacznik_budowlany_wiaze(
             usluga_budowlana=dane.usluga_budowlana, tryb_vat=dane.tryb_vat
         ),
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
         usluga_art19a_5pkt4=dane.usluga_art19a_5pkt4,
         termin_platnosci=dane.termin_platnosci,
     )
@@ -1391,7 +1393,7 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
         korekty[korygowana_id] = korekty.get(korygowana_id, _ZERO) + Decimal(str(netto_korekty))
     wiersze = conn.execute(
         "SELECT r.id, r.faktura_sprzedazy_id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        "r.k_10, f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci "
+        "r.k_10, f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci, f.nabywca_rodzaj_id "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.okres LIKE ? AND r.k_10 IS NOT NULL AND f.tryb_vat = 'zwolniony_113' "
@@ -1401,7 +1403,7 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
     wynik: list[ZwPoUtracie] = []
     for (
         wiersz_id, faktura_id, dowod, wystawienie, sprzedaz, netto, usluga_budowlana, tryb_vat,
-        usluga_art19a_5pkt4, termin_platnosci,
+        usluga_art19a_5pkt4, termin_platnosci, rodzaj_id,
     ) in wiersze:
         wykonanie = date.fromisoformat(sprzedaz or wystawienie)
         dzien = podatki_momenty.data_obowiazku_vat(
@@ -1410,6 +1412,7 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
             usluga_budowlana=podatki_momenty.znacznik_budowlany_wiaze(
                 usluga_budowlana=bool(usluga_budowlana), tryb_vat=tryb_vat
             ),
+            nabywca_rodzaj_id=rodzaj_id,
             usluga_art19a_5pkt4=bool(usluga_art19a_5pkt4),
             termin_platnosci=date.fromisoformat(termin_platnosci) if termin_platnosci else None,
         )

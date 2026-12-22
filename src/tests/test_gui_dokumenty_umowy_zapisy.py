@@ -324,6 +324,44 @@ def test_skan_umowy_trafia_do_rejestru_dokumentow(qtbot, przygotuj, monkeypatch,
     assert encja_id == _zapytanie(sciezka_bazy, "SELECT id FROM umowa")[0][0]
 
 
+def test_zamkniecie_zaznaczonej_umowy_zmienia_tylko_te_umowe(qtbot, przygotuj, monkeypatch):
+    """Dwie umowy, zaznaczona jest druga (wiersz 1). Zamknięcie ma zmienić tylko ją. Gdyby `_zaznaczona_umowa`
+    zwracała zawsze wiersz 0, zamknięta byłaby POL-1, a testy z jedną umową tego nie wykryją."""
+    cfg, watek, sciezka_bazy = przygotuj(z_umowa=True)
+    conn = db.polacz(sciezka_bazy)
+    uslugi_umowy.dodaj_umowe(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("druga umowa"),
+        rodzaj="umowa",
+        nazwa="OC drugiej firmy",
+        data_wygasniecia_tekst="2027-09-30",
+        bezterminowa=False,
+        kontrahent="Inny ubezpieczyciel",
+        numer="POL-2",
+    )
+    conn.close()
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran, 2)
+
+    ekran._tabela_umow.selectRow(1)
+    assert ekran._przycisk_umowa_zamknij.isEnabled()
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox,
+        "question",
+        lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.Yes,
+    )
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+    ekran._zamknij_umowe()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    zamkniecia = _zapytanie(sciezka_bazy, "SELECT numer, zamknieta_dnia FROM umowa ORDER BY id")
+    assert [numer for numer, _ in zamkniecia] == ["POL-1", "POL-2"]
+    assert zamkniecia[0][1] is None
+    assert zamkniecia[1][1] is not None
+
+
 def test_zamkniecie_umowy_zapisuje_dzien_i_wpis_dziennika(qtbot, przygotuj, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_umowa=True)
     ekran = EkranDokumenty(cfg, watek)

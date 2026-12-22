@@ -459,7 +459,7 @@ def test_storno_ogolne_domyka_rozrachunek_i_pozwala_zadekretowac_ponownie(
     po_stornie = rozrachunki.rozrachunek(conn, wynik.rozrachunek_id)
     assert po_stornie.rozliczony
     assert po_stornie.rozliczono == Decimal("1230.00")
-    rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 4, 30)).sprawdz()
+    rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 4, 30), konto_syntetyczne="200").sprawdz()
 
     _zadekretuj_sprzedaz(conn, dokument_id=dokument_id, opis="Faktura FV/2027/1 (korekta)")
     wiekowanie = rozrachunki.wiekowanie(conn, na_dzien=date(2027, 4, 30), rodzaj="naleznosc")

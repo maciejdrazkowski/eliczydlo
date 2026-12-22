@@ -89,7 +89,10 @@ class WierszPozycji:
     """Jeden wiersz pozycji faktury tak, jak go wpisano. `zalacznik_15`:
     `bool` (pole wyboru w oknie i na stronie) albo napis `1/tak/true`,
     `0/nie/false` (wiersz poleceń); `None` = nie zaznaczono (domyślnie
-    nie — to decyzja podatnika, program jej nie podpowiada)."""
+    nie — to decyzja podatnika, program jej nie podpowiada).
+
+    `towar_zal15`: `"towar"` albo `"usluga"` (wiersz poleceń: 7. człon `--pozycja`; okno, strona:
+    wybór), puste albo `None` = nie podano. Program nie zgaduje rodzaju."""
 
     nazwa: str
     ilosc: str
@@ -102,6 +105,7 @@ class WierszPozycji:
     oss_rodzaj: str | None = None
     oss_stawka_panstwa: str | None = None
     oss_zrodlo_stawki: str | None = None
+    towar_zal15: str | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +135,13 @@ class PolaFaktury:
     usluga_art19a_5pkt4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód na koniec okresu.
     usluga_okresowa: bool = False
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami: człowiek wskazuje ją jawnie. Wymaga okresu od i do.
+    usluga_art19a_ust3_4: bool = False
+    #: Potwierdzenie wywozu poza UE dla eksportu 0 EX do nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT).
+    potwierdzenie_wywozu: bool = False
+    #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (`OkresFa`): jawny początek i koniec. Puste to brak okresu.
+    okres_od: str | date | None = None
+    okres_do: str | date | None = None
     termin_platnosci: str | date | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
     waluta: str = "PLN"
@@ -242,6 +253,15 @@ def _tekst(pole: str, wartosc: str, *, maks: int | None = None, pozycja: int | N
     return wynik
 
 
+def _data_opcjonalna(pole: str, wartosc: str | date | None) -> date | None:
+    """Data, której brak to `None`, a nie domyślna wartość: program nie zgaduje okresu."""
+    if wartosc is None:
+        return None
+    if isinstance(wartosc, str) and not wartosc.strip():
+        return None
+    return _data(pole, wartosc)
+
+
 def _data(pole: str, wartosc: str | date) -> date:
     if isinstance(wartosc, date):
         return wartosc
@@ -294,6 +314,30 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
         f"znacznik załącznika nr 15 (ZALACZNIK_15) musi być jedną z "
         f"{sorted(_ZALACZNIK_15_TAK | _ZALACZNIK_15_NIE)}, otrzymano {wartosc!r}.",
         pozycja=pozycja,)
+
+
+_TOWAR_ZAL15 = {"towar": True, "usluga": False, "usługa": False}
+
+
+def _towar_zal15(wartosc: str | None, *, zalacznik: bool, pozycja: int) -> bool | None:
+    """Rodzaj pozycji z załącznika nr 15: `True` towar, `False` usługa, `None` nie podano.
+    Rodzaj bez załącznika to odmowa: pozycja spoza załącznika nie ma czego rozstrzygać."""
+    if wartosc is None or not wartosc.strip():
+        return None
+    znormalizowany = wartosc.strip().lower()
+    if znormalizowany not in _TOWAR_ZAL15:
+        raise BladFormularzaFakturyError(
+            "towar/usługa",
+            f"rodzaj pozycji z załącznika nr 15 musi być „towar” albo „usługa”, otrzymano {wartosc!r}.",
+            pozycja=pozycja,
+        )
+    if not zalacznik:
+        raise BladFormularzaFakturyError(
+            "towar/usługa",
+            "rodzaj towar/usługa podaje się tylko dla pozycji z załącznikiem nr 15.",
+            pozycja=pozycja,
+        )
+    return _TOWAR_ZAL15[znormalizowany]
 
 
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
@@ -358,6 +402,7 @@ def pozycje_z_wierszy(
         ilosc = _liczba("ilość", wiersz.ilosc, pozycja=numer)
         cena = _liczba("cena netto", wiersz.cena_netto, pozycja=numer)
         zalacznik = _zalacznik_15(wiersz.zalacznik_15, pozycja=numer)
+        towar = _towar_zal15(wiersz.towar_zal15, zalacznik=zalacznik, pozycja=numer)
         oss = _oss_pozycji(wiersz, pozycja=numer)
         try:
             pozycje.append(
@@ -368,6 +413,7 @@ def pozycje_z_wierszy(
                     cena_netto=cena,
                     stawka_vat=wiersz.stawka_vat,
                     zalacznik_15=zalacznik,
+                    towar_zal15=towar,
                     oss=oss,
                 )
             )
@@ -461,6 +507,8 @@ def przygotuj_dane_faktury(
             termin = _data("termin płatności", pola.termin_platnosci)
     elif pola.termin_platnosci is not None:
         termin = _data("termin płatności", pola.termin_platnosci)
+    okres_od = _data_opcjonalna("początek okresu", pola.okres_od)
+    okres_do = _data_opcjonalna("koniec okresu", pola.okres_do)
 
     miejsce = _tekst("miejsce wystawienia", pola.miejsce_wystawienia, maks=_MAKS_256)
     kod_kraju_nabywcy = _tekst("kod kraju nabywcy", pola.nabywca_kod_kraju, maks=2)
@@ -569,6 +617,10 @@ def przygotuj_dane_faktury(
             usluga_budowlana=bool(pola.usluga_budowlana),
             usluga_art19a_5pkt4=bool(pola.usluga_art19a_5pkt4),
             usluga_okresowa=bool(pola.usluga_okresowa),
+            usluga_art19a_ust3_4=bool(pola.usluga_art19a_ust3_4),
+            okres_od=okres_od,
+            okres_do=okres_do,
+            potwierdzenie_wywozu=bool(pola.potwierdzenie_wywozu),
             pozycje=pozycje,
             termin_platnosci=termin,
             waluta=pola.waluta,

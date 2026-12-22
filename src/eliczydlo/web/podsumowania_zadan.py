@@ -414,6 +414,8 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
             )
         elif d.get("status") == "odrzucona":
             linie.append(f"Faktura {numer}: odrzucona przez KSeF: {tekst(d.get('powod_odrzucenia'))}")
+            if d.get("storno_nieudane"):
+                linie.append(f"Faktura {numer}: NIE UDAŁO SIĘ zdjąć ujęcia: {tekst(d.get('storno_nieudane'))}")
         else:
             linie.append(
                 f"Faktura {numer}: status {tekst(d.get('status'))}, "

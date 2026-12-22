@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -43,6 +44,7 @@ from tests.conftest import (
     zasiej_pit11_bez_wyplat,
     zasiej_zbieg_tytulow,
 )
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 from tests.test_uslugi_ryczalt import _dodaj
 
 ROK = 2026
@@ -73,7 +75,7 @@ def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1), data_zakonczenia
             "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": dzialalnosc,
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": {},
@@ -246,6 +248,45 @@ def test_zalaczniki_roku_filtruje_po_roku_daty_dokumentu(tmp_path, conn):
     znalezione = uslugi_dokumenty.zalaczniki_roku(conn, ROK)
 
     assert [d.id for d in znalezione] == [w_roku]
+
+
+def test_zalacznik_z_panelu_z_data_w_roku_wraca_na_liste_roku(tmp_path, conn):
+    """Załącznik dodany z panelu (`klienci.polecenia.zarejestruj_zalacznik_roczny`) z datą w roku panelu
+    jest na liście tego roku. Przed poprawką adapter nie przyjmował daty, więc plik wypadał z listy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    plik = _plik(tmp_path, "remanent.pdf", b"%PDF-R")
+
+    wynik = polecenia.zarejestruj_zalacznik_roczny(
+        _cfg(tmp_path),
+        conn,
+        str(plik),
+        rok=ROK,
+        data_dokumentu="2026-07-31",
+        kontekst=kontekst_testowy("załącznik roczny"),
+    )
+
+    assert [d.id for d in uslugi_dokumenty.zalaczniki_roku(conn, ROK)] == [wynik.dokument_id]
+
+
+@pytest.mark.parametrize("data", ["2025-12-31", "2026-13-01", "2026/07/31"])
+def test_zalacznik_z_panelu_zla_albo_obca_data_to_odmowa_bez_wpisu(tmp_path, conn, data):
+    """Data spoza roku panelu, zapis inny niż RRRR-MM-DD i data nieistniejąca to odmowa, a nie wpis, który
+    wypadłby z listy roku: rejestr i lista roku zostają puste."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    plik = _plik(tmp_path, "remanent-zla.pdf", b"Z")
+
+    with pytest.raises(NieprawidloweDaneError):
+        polecenia.zarejestruj_zalacznik_roczny(
+            _cfg(tmp_path),
+            conn,
+            str(plik),
+            rok=ROK,
+            data_dokumentu=data,
+            kontekst=kontekst_testowy("załącznik roczny"),
+        )
+
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+    assert uslugi_dokumenty.zalaczniki_roku(conn, ROK) == []
 
 
 def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
@@ -611,6 +652,36 @@ def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
     zaplacono = {p.rodzaj: p.zaplacono for p in platnosci.pozycje}
     assert zaplacono[wplaty.RODZAJ_SKLADKA_ZDROWOTNA] == Decimal("100")
     assert zaplacono[wplaty.RODZAJ_ZALICZKA_PIT] == Decimal("100")
+
+
+def test_kompletnosc_roku_nie_liczy_kopii_rozstrzygnietej_jako_duplikat(tmp_path, conn):
+    """Ta sama reguła co krok 1: kopia, której para z zaksięgowaną fakturą ma werdykt `duplikat`, nie jest
+    dokumentem leżącym bez zaksięgowania. Przed poprawką pozycja „Kompletność dokumentów” liczyła ją jako jeden
+    leżący dokument i zostawała „Do uzupełnienia” bez sposobu, żeby ją zdjąć."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+        "sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-zaksiegowana', "
+        "'zaksiegowana.xml', 'recznie', 'faktura_zakupu', ?)",
+        (zaksiegowana_faktura_zakupu(conn, nr_ksef="9999999999-20260731-ABCDEF123456-R1", data="2026-07-31"),),
+    )
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+        "sciezka, zrodlo) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-kopia', "
+        "'kopia.pdf', 'recznie')"
+    )
+    conn.commit()
+    zaksiegowana, kopia = [w[0] for w in conn.execute("SELECT id FROM dokument ORDER BY id").fetchall()]
+    uslugi_dokumenty.oznacz_duplikat(conn, zaksiegowana, kopia, kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    kompletnosc = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert "dokumenty leżące bez zaksięgowania" not in kompletnosc.powod
 
 
 def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):

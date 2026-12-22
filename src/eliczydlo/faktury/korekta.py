@@ -48,11 +48,6 @@ def _cena_zwykla(cena: Decimal) -> Decimal:
 
 
 def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tuple[PozycjaFaktury, ...]:
-    if any(p.zalacznik_15 for p in korygowana.pozycje):
-        raise FakturyError(
-            f"Faktura {korygowana.numer} ma pozycje z załącznika nr 15 (MPP). Korekty "
-            "takiej faktury program jeszcze nie wystawia — próg MPP dla korekty "
-            "(P_18A) wymaga osobnej decyzji.", kod="faktury.korekta_niedozwolona")
     if not nowe_netto:
         raise FakturyError("Podaj co najmniej jedną pozycję do korekty (LP:NETTO).", kod="faktury.korekta_niedozwolona")
     pozycje: list[PozycjaFaktury] = []
@@ -133,7 +128,12 @@ def _sprawdz_rozliczenie_po_korekcie(korygowana: DaneFaktury, nowe_netto: Mappin
         for lp, pozycja in enumerate(korygowana.pozycje, start=1)
     )
     try:
-        podsumuj_rozliczenie(po_pelne, korygowana.rozliczone_zaliczki, korygowana.data_sprzedazy)
+        podsumuj_rozliczenie(
+            po_pelne,
+            korygowana.rozliczone_zaliczki,
+            korygowana.data_sprzedazy,
+            nabywca_podatnik=korygowana.nabywca.czy_podatnik,
+        )
     except ValueError as blad:
         raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
     return korygowana.brutto
@@ -148,6 +148,7 @@ def _dane_korekty(
     rodzaj: RodzajKorygowanej,
     zaliczka_przed: DaneZaliczki | None,
     kwota_przed: Decimal | None = None,
+    zalacznik_15_zamowienia: bool = False,
 ) -> DaneKorekty:
     try:
         return DaneKorekty(
@@ -159,6 +160,7 @@ def _dane_korekty(
             rodzaj_korygowanej=rodzaj,
             zaliczka_przed=zaliczka_przed,
             kwota_przed=kwota_przed,
+            zalacznik_15_zamowienia=zalacznik_15_zamowienia,
         )
     except ValueError as blad:
         raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
@@ -238,7 +240,7 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
 
 
 def _sprawdz_zbuduj(zbuduj_dane: Callable[[str], DaneFaktury]) -> Callable[[str], DaneFaktury]:
-    """Próbna budowa treści PRZED rezerwacją numeru: odmowa `DaneFaktury` (np. ROZ z załącznikiem nr 15)
+    """Próbna budowa treści PRZED rezerwacją numeru: odmowa `DaneFaktury`
     wraca jako `FakturyError`, a nie jako wyjątek z wnętrza `wystaw`. Korekta dziedziczy flagę FP z
     korygowanej, więc reguły stawek FP (`sprawdz_fakture_do_paragonu`) tu nie ma."""
     try:
@@ -327,7 +329,14 @@ def przygotuj_korekte_zaliczki(
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
+            usluga_art19a_ust3_4=korygowana.usluga_art19a_ust3_4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Okres z art. 19a ust. 5 pkt 4 idzie z korygowanej: korekta dotyczy tej samej usługi i tego samego okresu.
+            okres_od=korygowana.okres_od,
+            okres_do=korygowana.okres_do,
+            # Eksport 0 EX do nabywcy z UE wymaga potwierdzenia wywozu (art. 2 pkt 8 lit. a ustawy o VAT); bez
+            # przeniesienia korekta tej samej sprzedaży pada na odmowie, choć pierwotna została wystawiona.
+            potwierdzenie_wywozu=korygowana.potwierdzenie_wywozu,
             # Korekta faktury do paragonu też jest FP: pierwotna nie zwiększyła sprzedaży ani podatku
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,
@@ -409,6 +418,8 @@ def przygotuj_korekte(
         rodzaj=rodzaj,
         zaliczka_przed=None,
         kwota_przed=kwota_przed,
+        # KOR_ROZ niesie tylko zmienione wiersze, a o MPP decyduje całe zamówienie.
+        zalacznik_15_zamowienia=rodzaj == "ROZ" and any(p.zalacznik_15 for p in korygowana.pozycje),
     )
 
     def zbuduj_dane(numer: str) -> DaneFaktury:
@@ -424,7 +435,14 @@ def przygotuj_korekte(
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
+            usluga_art19a_ust3_4=korygowana.usluga_art19a_ust3_4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Okres z art. 19a ust. 5 pkt 4 idzie z korygowanej: korekta dotyczy tej samej usługi i tego samego okresu.
+            okres_od=korygowana.okres_od,
+            okres_do=korygowana.okres_do,
+            # Eksport 0 EX do nabywcy z UE wymaga potwierdzenia wywozu (art. 2 pkt 8 lit. a ustawy o VAT); bez
+            # przeniesienia korekta tej samej sprzedaży pada na odmowie, choć pierwotna została wystawiona.
+            potwierdzenie_wywozu=korygowana.potwierdzenie_wywozu,
             # Korekta faktury do paragonu też jest FP: pierwotna nie zwiększyła sprzedaży ani podatku
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,

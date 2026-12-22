@@ -792,7 +792,7 @@ def test_kwartalnik_spolki_w_sierpniu_bez_wiersza_vat_tylko_informacja(spolka_kw
     assert len(platnosci.informacje) == 2
     assert "26.10.2026" in platnosci.informacje[0]
     assert "JPK-V7K 26K03" in platnosci.informacje[0]
-    assert platnosci.informacje[1].startswith("UWAGA: wiersz profilu czynnego")
+    assert platnosci.informacje[1].startswith("UWAGA: wiersz kartoteki czynnego podatnika")
 
 
 def test_kwartalnik_spolki_we_wrzesniu_wplata_za_kwartal_z_kwota_terminem_i_tytulem(
@@ -822,7 +822,7 @@ def test_kwartalnik_spolki_we_wrzesniu_wplata_za_kwartal_z_kwota_terminem_i_tytu
     assert vat.termin == "2026-10-26"
     assert vat.tytul_przelewu == f"JPK-V7K 26K03 / NIP {spolka_kwartalna.cfg.firma_nip}"
     assert len(platnosci.informacje) == 1
-    assert platnosci.informacje[0].startswith("UWAGA: wiersz profilu czynnego")
+    assert platnosci.informacje[0].startswith("UWAGA: wiersz kartoteki czynnego podatnika")
 
 
 def test_status_kroku_4_nie_klamie_wobec_karty_zaliczki(spolka) -> None:

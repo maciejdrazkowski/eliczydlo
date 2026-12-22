@@ -408,6 +408,40 @@ def test_kolejka_odmawia_wysylki_z_kwota_w_parametrach_przed_zapisem(baza_ksiego
         )
 
 
+def _nowy_token_z_odpowiedzi(tekst: str, pole: str) -> str:
+    """Token z fragmentu `hx-swap-oob`, który odnawia ukryte pole `token_operacji` formularza."""
+    znacznik = f'id="{pole}" name="token_operacji" value="'
+    assert znacznik in tekst, tekst[-300:]
+    return tekst.split(znacznik)[1].split('"')[0]
+
+
+def test_zakonczony_status_odnawia_token_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch):
+    """Po zakończonym sprawdzeniu drugie sprawdzenie z tym samym tokenem dostaje nowy token w odpowiedzi.
+    Bez niego kolejka oddaje stary, zakończony wynik zadania (ten sam token, rodzaj i parametry)."""
+    _status(klient, csrf_sesji)
+    _tylko_status(monkeypatch, _odpowiedz_upo(301, "w trakcie", None))
+    petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+
+    odp = _status(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert _nowy_token_z_odpowiedzi(odp.text, "tok-edeklaracje-status") != TOKEN
+
+
+def test_zakonczona_wysylka_odnawia_token_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch):
+    """Po zakończonej wysyłce formularz dostaje nowy token, więc kolejne wysłanie (inny plik) nie trafia
+    w konflikt tokenu z poprzednim zadaniem."""
+    _kwota_w_configu(ustawienia)
+    _podstaw_bramke(monkeypatch, Atrapa((301, "w trakcie"), [(200, "pobierz UPO", _UPO)]))
+    _wyslij(klient, csrf_sesji)
+    petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+
+    odp = _wyslij(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert _nowy_token_z_odpowiedzi(odp.text, "tok-wysylka") != TOKEN
+
+
 @pytest.mark.parametrize(
     ("pola", "fragment"),
     [

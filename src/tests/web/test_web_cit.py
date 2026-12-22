@@ -551,7 +551,7 @@ def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
 
 
 @SPOLKA
-def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
+def test_odpowiedz_art38ae_powtorka_nie_zapisuje_a_inna_odpowiedz_tym_samym_tokenem_to_nowy_zapis(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
     """Sukces odsyła HX-Refresh, a formularz zostaje przy tym samym tokenie. Skrót danych wiąże wynik z danymi
@@ -565,10 +565,10 @@ def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
     powtorka = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "tak"})
     assert powtorka.status_code == 200
     assert "wcześniejszego zapisu tych samych danych" in powtorka.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_art38ae_odpowiedz'") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpowiedz_art38ae'") == 1
     zmiana = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "nie"})
     assert zmiana.status_code == 200
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_art38ae_odpowiedz'") == 2
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpowiedz_art38ae'") == 2
 
 
 @SPOLKA

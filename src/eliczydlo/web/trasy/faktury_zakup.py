@@ -1392,8 +1392,10 @@ def _data_formularza(napis: str, pole: str) -> date:
 
 
 def _opis_zaksiegowania(wynik: Any) -> str:
-    if wynik.wpis_id is None:
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
         return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
+    if wynik.wpis_id is None:
+        return f"Zaksięgowano korektę tylko w VAT: rejestr VAT id={wynik.rejestr_vat_id}, bez wpisu KPiR. {wynik.opis_kosztu}"
     zdanie = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
     if wynik.rejestr_vat_id is not None:
         zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
@@ -1429,6 +1431,7 @@ def zaksieguj(
     proporcja: str = Form(""),
     podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
+    oryginal_spoza_programu: str = Form(""),
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
     leasing_czesc_objeta_limitem: str = Form(""),
@@ -1446,6 +1449,9 @@ def zaksieguj(
     ulamek = _proporcja(prawo, proporcja)
     zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    spoza = oryginal_spoza_programu.strip()
+    if spoza not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Pole „oryginał spoza programu”: wybierz tak albo nie.")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
     samochod = _samochod_zakupu(samochod_rodzaj, samochod_wartosc_ubezpieczenia)
     przyczyna = przyczyna_korekty.strip() or None
@@ -1466,6 +1472,7 @@ def zaksieguj(
                 proporcja=ulamek,
                 podstawa_czesciowego=zrodlo,  # type: ignore[arg-type]
                 srodek_trwaly=trwaly,
+                oryginal_spoza_programu=spoza == "tak",
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
                 leasing_czesc_objeta_limitem=leasing[2],

@@ -134,6 +134,29 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
     )
 
 
+@dataclass(frozen=True)
+class PozycjaZal15:
+    """Pozycja faktury z załącznikiem nr 15 i jej rodzaj: `True` towar, `False` usługa, `None` nie podano."""
+
+    lp: int
+    nazwa: str
+    towar_zal15: bool | None
+
+
+def pozycje_zal15(conn: sqlite3.Connection, faktura_id: int) -> tuple[PozycjaZal15, ...]:
+    """Pozycje faktury z załącznikiem nr 15 po numerze pozycji. Karta faktury pokazuje z nich sekcję rodzaju;
+    faktura bez takiej pozycji ma pusty wynik."""
+    wiersze = conn.execute(
+        "SELECT lp, nazwa, towar_zal15 FROM pozycja_faktury_sprzedazy "
+        "WHERE faktura_id = ? AND zalacznik_15 = 1 ORDER BY lp",
+        (faktura_id,),
+    ).fetchall()
+    return tuple(
+        PozycjaZal15(lp=lp, nazwa=nazwa, towar_zal15=None if towar is None else bool(towar))
+        for lp, nazwa, towar in wiersze
+    )
+
+
 def _oss_z_wiersza(rodzaj: str | None, stawka: str | None, zrodlo: str | None) -> OssPozycja | None:
     """Oznaczenie OSS odtworzone z kolumn zapisu; brak rodzaju to pozycja poza OSS, bez zgadywania."""
     if rodzaj is None:
@@ -156,6 +179,8 @@ class PozycjaSzkicu:
     zalacznik_15: bool
     #: Oznaczenie OSS z zapisu (rodzaj i stawka państwa z zapisem wprost); None to pozycja poza OSS.
     oss: OssPozycja | None
+    #: Rodzaj z załącznika nr 15 (towar `True`, usługa `False`), `None` gdy nie podano.
+    towar_zal15: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +212,11 @@ class SzkicDoWznowienia:
     usluga_budowlana: bool
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
+    potwierdzenie_wywozu: bool
+    #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (ISO); `None`, gdy szkic go nie niesie.
+    okres_od: str | None
+    okres_do: str | None
+    usluga_art19a_ust3_4: bool
     vat_ue_posrednik: bool
     faktura_do_paragonu: bool
     #: Pola niżej to `None` także dla szkicu sprzed migracji 0336, który ich nie zapisywał.
@@ -216,7 +246,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
     naglowek = conn.execute(
         "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, data_wystawienia, data_sprzedazy, waluta, "
         "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, "
-        "vat_ue_posrednik, faktura_do_paragonu, "
+        "potwierdzenie_wywozu, okres_od, okres_do, usluga_art19a_ust3_4, vat_ue_posrednik, faktura_do_paragonu, "
         "miejsce_wystawienia, termin_platnosci, nabywca_rozlicza_podatek, vat_ue_ostatni, "
         "zwolnienie_sme_kraj, tryb_wystawienia "
         "FROM faktura_sprzedazy WHERE id = ?",
@@ -230,7 +260,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         adres_l2 = czesci[1] if len(czesci) > 1 else ""
 
     wiersze_pozycji = conn.execute(
-        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, "
+        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, towar_zal15, "
         "oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki "
         "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
         (szkic.id,),
@@ -244,6 +274,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
             cena_netto=Decimal(p["cena_netto"]),
             stawka_vat=p["stawka_vat"],
             zalacznik_15=bool(p["zalacznik_15"]),
+            towar_zal15=None if p["towar_zal15"] is None else bool(p["towar_zal15"]),
             oss=_oss_z_wiersza(p["oss_rodzaj"], p["oss_stawka_panstwa"], p["oss_zrodlo_stawki"]),
         )
         for p in wiersze_pozycji
@@ -273,6 +304,10 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(naglowek["usluga_okresowa"]),
+        potwierdzenie_wywozu=bool(naglowek["potwierdzenie_wywozu"]),
+        okres_od=naglowek["okres_od"],
+        okres_do=naglowek["okres_do"],
+        usluga_art19a_ust3_4=bool(naglowek["usluga_art19a_ust3_4"]),
         vat_ue_posrednik=bool(naglowek["vat_ue_posrednik"]),
         faktura_do_paragonu=bool(naglowek["faktura_do_paragonu"]),
         miejsce_wystawienia=naglowek["miejsce_wystawienia"],

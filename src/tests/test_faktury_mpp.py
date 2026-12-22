@@ -21,6 +21,7 @@ from eliczydlo.faktury.model import (
     DaneFaktury,
     Podmiot,
     PozycjaFaktury,
+    podsumuj_pozycje,
 )
 from eliczydlo.faktury.wizualizacja import generuj_pdf
 from eliczydlo.podatki import rejestr_regul
@@ -176,3 +177,17 @@ def test_konsument_bez_nip_zalacznik_15_powyzej_progu_p18a_nie(walidator):
     assert walidator.waliduj(xml).ok is True
     assert b"<BrakID>1</BrakID>" in xml
     assert b"<P_18A>2</P_18A>" in xml
+
+
+def test_podglad_sum_konsumenta_bez_obowiazkowego_mpp():
+    # Podgląd przed wysyłką ma ten sam wynik P_18A co XML: dla tej samej pozycji zależy tylko od nabywcy.
+    pozycja = PozycjaFaktury(
+        nazwa="Laptop",
+        ilosc=Decimal("1"),
+        jm="szt",
+        cena_netto=Decimal("20000.00"),
+        stawka_vat="23",
+        zalacznik_15=True,
+    )
+    assert podsumuj_pozycje((pozycja,), date(2026, 8, 25), nabywca_podatnik=True).mpp_obowiazkowy is True
+    assert podsumuj_pozycje((pozycja,), date(2026, 8, 25), nabywca_podatnik=False).mpp_obowiazkowy is False

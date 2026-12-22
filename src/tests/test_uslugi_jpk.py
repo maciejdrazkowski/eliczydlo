@@ -420,6 +420,217 @@ def test_v7m_generacja_odmawia_bez_metody_z_okresu(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
+def _wstaw_fakture(
+    conn: sqlite3.Connection,
+    *,
+    numer: str,
+    nr_w_roku: int,
+    status: str,
+    tryb: str,
+    offline_przypadek: str | None = None,
+    data_sprzedazy: str = "2026-08-20",
+    data_wystawienia: str = "2026-08-20",
+    usluga_budowlana: int = 0,
+    zastepuje: int | None = None,
+) -> int:
+    """Faktura sprzedaży FV bez numeru KSeF, z podanym statusem i trybem wystawienia (`online` albo `offline`)."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef, seria,
+            tryb_wystawienia, offline_przypadek, usluga_budowlana, zastepuje_fakture_id
+        ) VALUES (
+            ?, 2026, ?, ?, ?,
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', ?, NULL, 'FV',
+            ?, ?, ?, ?
+        )
+        """,
+        (
+            numer, nr_w_roku, data_wystawienia, data_sprzedazy,
+            status, tryb, offline_przypadek, usluga_budowlana, zastepuje,
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _faktura_odrzucona(
+    conn: sqlite3.Connection, *, numer: str, nr_w_roku: int, tryb: str, offline_przypadek: str | None
+) -> int:
+    """Faktura sprzedaży sierpnia 2026 odrzucona przez KSeF, bez numeru KSeF. `tryb` to `online` albo `offline`."""
+    return _wstaw_fakture(
+        conn, numer=numer, nr_w_roku=nr_w_roku, status="odrzucona", tryb=tryb, offline_przypadek=offline_przypadek
+    )
+
+
+def test_v7m_przechodzi_przy_odrzuconej_online_bez_zastapienia(tmp_path, conn, kontekst):
+    """Online odrzucona faktura sierpnia nie weszła do obrotu: nie ma wiersza rejestru VAT i nie ma czego zdjąć,
+    więc JPK za sierpień powstaje bez zastąpienia. Przed poprawką bramka odmawiała i każała wystawiać zastępstwo
+    faktury, której sprzedaż nigdy nie była w księgach."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    _faktura_odrzucona(conn, numer="FV/2026/21", nr_w_roku=21, tryb="online", offline_przypadek=None)
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_v7m_odmawia_gdy_zastepcza_tez_odrzucona_w_innym_miesiacu(tmp_path, conn, kontekst):
+    """Offline odrzucona FV/2026/31 z sierpnia ma zastępczą FV/2026/32 odrzuconą we wrześniu. Zastępcza nie
+    zastępuje, więc sierpniowy JPK odmawia. Przed poprawką sama obecność zastępczej zdejmowała FV/2026/31 z bramki."""
+    cfg = _cfg(tmp_path)
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/31", nr_w_roku=31, tryb="offline", offline_przypadek="awaria")
+    _wstaw_fakture(
+        conn, numer="FV/2026/32", nr_w_roku=32, status="odrzucona", tryb="online",
+        data_sprzedazy="2026-09-02", data_wystawienia="2026-09-02", zastepuje=odrzucona,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/31" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_v7m_odmawia_gdy_lancuch_dwoch_odrzuconych_bez_przyjetej(tmp_path, conn, kontekst):
+    """Offline odrzucona FV/2026/31 i jej zastępcza FV/2026/32, też odrzucona (online), w tym samym miesiącu.
+    Koniec łańcucha nie jest przyjęty, więc sprzedaż nie ma zastąpienia i bramka odmawia z numerem FV/2026/31.
+    Zastępcza odrzucona online nie wchodzi do obrotu, więc nie jest na liście do zastąpienia."""
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/31", nr_w_roku=31, tryb="offline", offline_przypadek="awaria")
+    _wstaw_fakture(
+        conn, numer="FV/2026/32", nr_w_roku=32, status="odrzucona", tryb="online", zastepuje=odrzucona,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_zastapienia_odrzuconych(conn, "2026-08", "2026-08")
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/31" in str(info.value)
+    assert "FV/2026/32" not in str(info.value)
+
+
+def test_v7m_przechodzi_gdy_lancuch_konczy_sie_przyjeta(tmp_path, conn, kontekst):
+    """Offline FV/2026/31 odrzucona, FV/2026/32 odrzucona zastępuje ją, FV/2026/33 przyjęta zastępuje FV/2026/32.
+    Koniec łańcucha przyjęty zastępuje oba ogniwa, więc bramka nie odmawia i JPK za sierpień powstaje."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/31", nr_w_roku=31, tryb="offline", offline_przypadek="awaria")
+    posrednia = _wstaw_fakture(
+        conn, numer="FV/2026/32", nr_w_roku=32, status="odrzucona", tryb="online", zastepuje=odrzucona,
+    )
+    _wstaw_fakture(
+        conn, numer="FV/2026/33", nr_w_roku=33, status="przyjeta", tryb="online", zastepuje=posrednia,
+    )
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_v7m_odmawia_gdy_zastepstwo_tylko_wyslane_nie_przyjete(tmp_path, conn, kontekst):
+    """Offline odrzucona FV/2026/31 ma zastępczą FV/2026/32 wysłaną do KSeF, bez odpowiedzi. Zastępstwo
+    zalicza się dopiero po przyjęciu, więc bramka odmawia z numerem FV/2026/31. Przed poprawką każdy status
+    spoza odrzuconej i roboczej (także `wyslana`) zdejmował ją z bramki."""
+    cfg = _cfg(tmp_path)
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/31", nr_w_roku=31, tryb="offline", offline_przypadek="awaria")
+    _wstaw_fakture(
+        conn, numer="FV/2026/32", nr_w_roku=32, status="wyslana", tryb="online", zastepuje=odrzucona,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/31" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_v7m_okres_bramki_z_obowiazku_vat_a_nie_z_daty_sprzedazy(tmp_path, conn, kontekst):
+    """Budowlana offline odrzucona FV/2026/41: sprzedaż 31.07, wystawienie 3.08. Okres VAT to sierpień
+    (art. 19a ust. 5 pkt 3 lit. a z wystawienia, reguła jak w `zasilanie_sprzedaz`), więc lipcowy JPK nie jest
+    blokowany, a sierpniowy odmawia. Przed poprawką bramka liczyła okres z 31.07 i blokowała lipiec."""
+    cfg = _cfg(tmp_path)
+    _wstaw_fakture(
+        conn, numer="FV/2026/41", nr_w_roku=41, status="odrzucona", tryb="offline", offline_przypadek="awaria",
+        data_sprzedazy="2026-07-31", data_wystawienia="2026-08-03", usluga_budowlana=1,
+    )
+
+    uslugi_jpk._wymagaj_zastapienia_odrzuconych(conn, "2026-07", "2026-07")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/41" in str(info.value)
+
+
+def test_v7k_odmawia_gdy_odrzucona_w_pierwszym_miesiacu_kwartalu(tmp_path, conn, kontekst):
+    """Offline odrzucona FV/2026/42 z lipca (pierwszy miesiąc III kwartału) blokuje JPK_V7K za wrzesień: kwartalny
+    plik obejmuje lipiec, sierpień i wrzesień. Przed poprawką brama sprawdzała tylko wrzesień i przepuszczała plik."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _wstaw_fakture(
+        conn, numer="FV/2026/42", nr_w_roku=42, status="odrzucona", tryb="offline", offline_przypadek="awaria",
+        data_sprzedazy="2026-07-10", data_wystawienia="2026-07-10",
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-09", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/42" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+
+
+def test_v7m_odmawia_przy_odrzuconej_offline_w_obiegu_i_nazywa_ja(tmp_path, conn, kontekst):
+    """Faktura offline (`awaria`) była w obiegu: w KPiR i rejestrze VAT od wystawienia, a dosyłka ją odrzuciła.
+    Zdjęcie ujęcia wymaga zastąpienia, więc odmowa nazywa ją osobno jako "w obiegu". Bez tego rozróżnienia
+    komunikat nie mówił, że ujęcie już jest w księgach."""
+    cfg = _cfg(tmp_path)
+    _faktura_odrzucona(conn, numer="FV/2026/22", nr_w_roku=22, tryb="offline", offline_przypadek="awaria")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/22" in str(info.value)
+    assert "offline, odrzucone przy dosyłce" in str(info.value)
+
+
+def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):
+    """Faktura zastępcza wskazuje odrzuconą przez `zastepuje_fakture_id`. Ta odrzucona nie blokuje JPK, bo jej
+    sprzedaż przeszła do zastępczej. Bez poprawki zastępcza nie była brana pod uwagę przy bramce."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/23", nr_w_roku=23, tryb="online", offline_przypadek=None)
+    conn.execute(
+        """INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef, seria, zastepuje_fakture_id
+        ) VALUES (
+            'FV/2026/24', 2026, 24, '2026-08-21', '2026-08-20',
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', 'przyjeta', 'KSEF-ZASTEPCZA', 'FV', ?
+        )""",
+        (odrzucona,),
+    )
+    conn.commit()
+    _ksieguj_sprzedaz(conn, odrzucona, data=date(2026, 8, 20), netto="1000.00")
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
 def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
     tmp_path, conn, kontekst
 ):
@@ -2209,6 +2420,215 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
 
     uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()
+
+
+# Kwartał III 2026: okno progu to od 2025-07 (III kwartał 2026 minus 12 miesięcy) do 2026-08, czyli 2. miesiąc kwartału.
+_OKRES_ZAL15 = "2026-09"
+
+
+def _faktura_zal15(conn, *, numer: str, data: str, netto: str, towar: int | None) -> None:
+    """Faktura z jedną pozycją z załącznika nr 15: `towar` 1 to towar, 0 to usługa, None to nie podano.
+    Pozycja netto `netto`, VAT 23%, kwota VAT liczona ręcznie w wywołaniach."""
+    vat = str(Decimal(netto) * Decimal("0.23"))
+    fid = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("23", netto, vat),))
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET zalacznik_15 = 1, towar_zal15 = ? WHERE faktura_id = ?",
+        (towar, fid),
+    )
+    conn.commit()
+
+
+def test_v7k_odmawia_gdy_towary_zal15_przekrocza_50000_w_miesiacu(tmp_path, conn):
+    """Art. 99 ust. 3a pkt 2: towary z zał. 15 za 60 000,00 zł netto w sierpniu 2026 przekraczają 50 000 zł
+    w jednym miesiącu, więc kwartalna metoda nie przysługuje. Bramka odmawia, zanim powstanie plik."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+
+
+def test_v7k_przepuszcza_towary_zal15_rowno_50000(tmp_path, conn):
+    """Próg jest „nie przekroczyła”: 50 000,00 zł netto towarów w miesiącu zostaje w kwartalnej metodzie."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="50000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_nie_sumuje_miesiecy_tylko_liczy_w_kazdym_osobno(tmp_path, conn):
+    """„w żadnym miesiącu”: 30 000,00 zł w lipcu i 30 000,00 zł w sierpniu to 60 000,00 zł w kwartale,
+    ale żaden miesiąc nie przekracza 50 000 zł, więc metoda kwartalna zostaje."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/7", data="2026-07-10", netto="30000.00", towar=1)
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="30000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_nie_liczy_uslug_z_zal15(tmp_path, conn):
+    """Załącznik nr 15 obejmuje też usługi, a próg art. 99 ust. 3a pkt 2 dotyczy tylko towarów:
+    60 000,00 zł netto usług oznaczonych jako usługi nie odbiera kwartalnej metody."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=0)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_odmawia_gdy_rodzaj_nieznany_a_suma_moze_przekroczyc_prog(tmp_path, conn):
+    """Pozycja z zał. 15 bez oznaczenia rodzaju (sprzed oznaczania) za 60 000,00 zł netto: program nie
+    zgaduje, czy to towar, więc odmawia z kodem o nieznanym rodzaju."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=None)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_nieznany_rodzaj"
+    # Komunikat wymienia fakturę z pozycją bez rodzaju i podaje polecenie, którym ją oznaczyć.
+    assert "FV/2026/8, pozycja 1:" in str(info.value)
+    assert "faktury rodzaj-zal15 --faktura " in str(info.value)
+    assert "--lp 1 --rodzaj <towar|usluga>" in str(info.value)
+
+
+def test_v7k_trzeci_miesiac_kwartalu_nie_blokuje_jego_deklaracji(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 2: 60 000,00 zł netto towarów z zał. 15 we wrześniu 2026 (3. miesiąc III kwartału)
+    nie blokuje kwartalnej deklaracji za III kwartał 2026, którą bramka sprawdza za `_OKRES_ZAL15`."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/9", data="2026-09-10", netto="60000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_trzeci_miesiac_zamyka_metode_od_nastepnego_kwartalu(tmp_path, conn):
+    """Ten sam wrzesień 2026 zamyka kwartalną metodę od IV kwartału 2026: za grudzień 2026 odmowa,
+    a komunikat podaje, od którego kwartału zaczynają się rozliczenia miesięczne."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/9", data="2026-09-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-12")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 4. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_przekroczenie_w_sierpniu_odmawia_za_sierpien(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 1: 60 000,00 zł netto towarów z zał. 15 w sierpniu 2026 (2. miesiąc III kwartału) zamyka
+    kwartalne rozliczenia od III kwartału. Plik za sierpień nie może więc przejść jako kwartalny; wcześniej
+    okno pomijało miesiąc równy `okres` i przepuszczało go."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-08")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 3. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_przekroczenie_w_sierpniu_odmawia_za_lipiec(tmp_path, conn):
+    """Sierpień 2026 (2. miesiąc III kwartału) z 60 000,00 zł netto towarów zamyka kwartalną metodę także dla pliku
+    za lipiec: okno kończy się na 2. miesiącu kwartału, a nie na miesiącu pliku. Plik za lipiec to ten sam kwartał,
+    więc odmowa ma ten sam komunikat co za sierpień."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-07")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 3. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_przekroczenie_we_wrzesniu_nie_blokuje_lipca(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 2: 60 000,00 zł netto towarów z zał. 15 we wrześniu 2026 (3. miesiąc III kwartału) nie
+    blokuje kwartalnej metody za lipiec tego kwartału. Wrzesień zamyka metodę dopiero od IV kwartału."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/9", data="2026-09-10", netto="60000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-07")
+
+
+def test_v7k_drugi_miesiac_zamyka_metode_od_swojego_kwartalu(tmp_path, conn):
+    """Przekroczenie w 2. miesiącu I kwartału 2026 (luty, 60 000,00 zł netto) zamyka kwartalną metodę od tego
+    kwartału, więc odmawia też za III kwartał 2026; komunikat wskazuje „od 1. kwartału 2026 r.”."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/2", data="2026-02-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 1. kwartału 2026 r." in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("miesiac", "od"),
+    [("2026-01", "2026-01"), ("2026-02", "2026-01"), ("2026-03", "2026-04"), ("2026-12", "2027-01")],
+)
+def test_pierwszy_miesiac_rozliczen_miesiecznych_wedlug_ust_3c(miesiac, od):
+    """Art. 99 ust. 3c: 1. i 2. miesiąc kwartału zaczyna rozliczenia miesięczne od swojego kwartału,
+    3. miesiąc od następnego, także przez przełom roku."""
+    from eliczydlo.jpk import v7k as jpk_v7k
+
+    assert jpk_v7k.pierwszy_miesiac_rozliczen_miesiecznych(miesiac) == od
+
+
+def _ustaw_walute(conn, numer: str, waluta: str, kurs: str | None) -> None:
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET waluta = ?, kurs_nbp = ? WHERE numer = ?",
+        (waluta, kurs, numer),
+    )
+    conn.commit()
+
+
+def test_v7k_prog_zal15_liczy_towary_w_zlotych_po_kursie_faktury(tmp_path, conn):
+    """Próg 50 000 zł jest w złotych: 12 000,00 EUR towarów z zał. 15 po kursie VAT 4,2500 to 51 000,00 zł i odmawia;
+    11 000,00 EUR to 46 750,00 zł i przechodzi. Kwota netto na fakturze w EUR nie może porównać się z progiem wprost."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="12000.00", towar=1)
+    _ustaw_walute(conn, "FV/2026/8", "EUR", "4.2500")
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+
+
+def test_v7k_prog_zal15_w_zlotych_przepuszcza_ponizej_progu(tmp_path, conn):
+    """11 000,00 EUR towarów z zał. 15 po kursie 4,2500 to 46 750,00 zł, poniżej 50 000 zł: metoda kwartalna zostaje."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="11000.00", towar=1)
+    _ustaw_walute(conn, "FV/2026/8", "EUR", "4.2500")
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_faktura_w_walucie_bez_kursu_jest_odmowa(tmp_path, conn):
+    """Faktura w EUR bez kursu VAT nie ma z czego policzyć złotych, więc program odmawia zamiast zgadywać kurs."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="11000.00", towar=1)
+    _ustaw_walute(conn, "FV/2026/8", "EUR", None)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_brak_kursu"
+
+
+@pytest.mark.parametrize(
+    ("data", "kod"),
+    [
+        ("2025-06-15", None),  # przed oknem: III 2025 jest poza czterema kwartałami przed III 2026
+        ("2025-07-15", "jpk.v7k_zal15_towary"),  # pierwszy miesiąc okna: lipiec 2025
+    ],
+)
+def test_v7k_okno_progu_to_piec_kwartalow_z_biezacym(tmp_path, conn, data, kod):
+    """Okno to bieżący kwartał i 4 poprzedzające, czyli 15 miesięcy od lipca 2025 do września 2026."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2025/7", data=data, netto="60000.00", towar=1)
+    if kod is None:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    else:
+        with pytest.raises(VatJpkError) as info:
+            uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+        assert info.value.kod == kod
 
 
 def _podglad_upo_bez_parsowania(monkeypatch):
