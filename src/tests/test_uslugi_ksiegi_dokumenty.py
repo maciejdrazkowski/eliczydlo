@@ -2770,7 +2770,7 @@ def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
     )
     zapis_zaplaty = conn.execute(
         "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
-        (zaplata.dekret_id, f"200.{_NIP_ODBIORCY}"),
+        (zaplata.dekret_id, f"210.{_NIP_ODBIORCY}"),
     ).fetchone()[0]
     ksiegi_rozrachunki.rozlicz(
         conn, rozrachunek_id=wynik.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None
