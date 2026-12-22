@@ -520,6 +520,15 @@ def test_regula_2_domena_nie_importuje_klientow():
 KODEK_ZDALNY = "klienci/zdalne_kodek.py"
 
 
+#: Moduł `podatki.stawki` oddaje stawki roku. Okno i strona mogą z niego wziąć wyłącznie
+#: `czy_dostepne` (czy rok ma stawki); każdy inny import to dostęp do stawek poza domeną.
+_STAWKI_GUI_DOZWOLONE = frozenset({"czy_dostepne"})
+
+
+def _jest_modulem_stawek(nazwa: str) -> bool:
+    return nazwa == "eliczydlo.podatki.stawki" or nazwa.startswith("eliczydlo.podatki.stawki.")
+
+
 def _naruszenia_3(korzen: Path) -> list[str]:
     naruszenia = []
     for sciezka in [*_wszystkie_pliki_py(korzen / "gui"), *_wszystkie_pliki_py(korzen / "klienci")]:
@@ -530,7 +539,7 @@ def _naruszenia_3(korzen: Path) -> list[str]:
                 for alias in node.names:
                     if not kodek and (alias.name == "decimal" or alias.name.startswith("decimal.")):
                         naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: import decimal")
-                    if alias.name.startswith("eliczydlo.podatki.stawki_"):
+                    if _jest_modulem_stawek(alias.name) or alias.name.startswith("eliczydlo.podatki.stawki_"):
                         naruszenia.append(
                             f"{sciezka.relative_to(korzen.parent)}: import {alias.name}"
                         )
@@ -540,9 +549,15 @@ def _naruszenia_3(korzen: Path) -> list[str]:
                     naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: from decimal import ...")
                 if modul.startswith("eliczydlo.podatki.stawki_"):
                     naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: from {modul} import ...")
+                if _jest_modulem_stawek(modul):
+                    for alias in node.names:
+                        if alias.name not in _STAWKI_GUI_DOZWOLONE:
+                            naruszenia.append(
+                                f"{sciezka.relative_to(korzen.parent)}: from {modul} import {alias.name}"
+                            )
                 if modul == "eliczydlo.podatki":
                     for alias in node.names:
-                        if alias.name.startswith("stawki_"):
+                        if alias.name.startswith("stawki_") or alias.name == "stawki":
                             naruszenia.append(
                                 f"{sciezka.relative_to(korzen.parent)}: from eliczydlo.podatki import {alias.name}"
                             )
@@ -551,7 +566,7 @@ def _naruszenia_3(korzen: Path) -> list[str]:
 
 def test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych():
     """Reguła 3: `gui/**` nie importuje `decimal` ani
-    `eliczydlo.podatki.stawki_*` — każdy `Decimal` i każda stawka
+    `eliczydlo.podatki.stawki_*` ani `eliczydlo.podatki.stawki` (poza `czy_dostepne`) — każdy `Decimal` i każda stawka
     podatkowa mają pochodzić z domeny (GUI podaje/odbiera
     napisy albo gotowe struktury, nigdy nie liczy samo). Katalog `gui/`
     jeszcze nie istnieje (+) — pętla po pustym zbiorze plików
@@ -684,6 +699,86 @@ def test_regula_3_skan_rachunku_w_kodeku_widzi_dzialania(zrodlo):
 def test_regula_3_skan_rachunku_w_kodeku_pomija_adnotacje():
     zrodlo = "def f(a: str | None) -> int | None:\n    x: int | None = None\n    return str(a)\n"
     assert _dzialania_na_kwotach(zrodlo) == []
+
+
+#: Wbudowane `sum(...)` w `gui/**` i `klienci/**` liczą kwoty tylko w domenie (`kpir.model.wartosc_spisu`).
+#: Tu wpisane są te, które liczą WIERSZE (osoby, ekrany, kafelki), nie kwoty: plik -> ile wywołań.
+#: Zmiana liczby wymaga zmiany tej listy, więc nie rośnie po cichu.
+_SUMY_LICZACE_WIERSZE: dict[str, int] = {
+    "gui/okno_glowne.py": 1,
+    "gui/screens/deklaracje_place.py": 2,
+    "gui/screens/kartoteka_placowa.py": 1,
+    "gui/screens/lista_plac.py": 2,
+    "gui/screens/profile_podatkowe.py": 1,
+    "gui/screens/profile_ubezpieczeniowe.py": 3,
+    "gui/screens/rachunki_bankowe.py": 1,
+}
+
+
+def _naruszenia_sumy(korzen: Path) -> list[str]:
+    naruszenia = []
+    for sciezka in [*_wszystkie_pliki_py(korzen / "gui"), *_wszystkie_pliki_py(korzen / "klienci")]:
+        wzgledna = sciezka.relative_to(korzen).as_posix()
+        linie = [
+            node.lineno
+            for node in ast.walk(_parsuj(sciezka))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sum"
+        ]
+        oczekiwane = _SUMY_LICZACE_WIERSZE.get(wzgledna, 0)
+        if len(linie) != oczekiwane:
+            naruszenia.append(
+                f"{wzgledna}: {len(linie)} wywołań sum() (dozwolone {oczekiwane}), linie {linie}"
+            )
+    return naruszenia
+
+
+def test_regula_3_suma_kwot_jest_tylko_w_domenie():
+    """Reguła 3, sumy: `gui/**` i `klienci/**` nie sumują kwot same. Wartość spisu
+    z natury bierze okno z `klienci.formularze_remanentu.zbierz_spis`, a ta z
+    `kpir.model.wartosc_spisu`. Lista `_SUMY_LICZACE_WIERSZE` musi wskazywać istniejące pliki."""
+    naruszenia = _naruszenia_sumy(PACKAGE_ROOT)
+    assert not naruszenia, "suma poza domeną albo zmieniona liczba sum liczących wiersze:\n  " + "\n  ".join(
+        naruszenia
+    )
+    martwe = [k for k in _SUMY_LICZACE_WIERSZE if not (PACKAGE_ROOT / k).is_file()]
+    assert not martwe, f"martwe wpisy w _SUMY_LICZACE_WIERSZE: {martwe}"
+
+
+@pytest.mark.parametrize(
+    "plik, tresc",
+    [
+        ("gui/screens/x.py", "def f(pozycje):\n    return sum(p.wartosc for p in pozycje)\n"),
+        ("klienci/y.py", "def f(p):\n    return sum((x.wartosc for x in p), 0)\n"),
+    ],
+)
+def test_regula_3_suma_kwot_poza_domena_czerwieni(tmp_path, plik, tresc):
+    """MUTACJA-DOWOD: `sum` kwot w oknie albo adapterze wskazuje plik."""
+    naruszenia = _naruszenia_sumy(_drzewo_tymczasowe(tmp_path, {plik: tresc}))
+    assert len(naruszenia) == 1, naruszenia
+
+
+@pytest.mark.parametrize(
+    "tresc",
+    [
+        "from eliczydlo.podatki.stawki import pobierz_modul_stawek\n",
+        "from eliczydlo.podatki import stawki\n",
+        "import eliczydlo.podatki.stawki\n",
+        "import eliczydlo.podatki.stawki as s\n",
+        "from eliczydlo.podatki.stawki import czy_dostepne, pobierz_modul_stawek\n",
+    ],
+)
+def test_regula_3_gui_nie_czyta_stawek_poza_czy_dostepne(tmp_path, tresc):
+    """MUTACJA-DOWOD: `stawki.pobierz_modul_stawek(rok)` w `gui/` albo `klienci/` (także bez
+    przedrostka `stawki_`) wskazuje import."""
+    naruszenia = _naruszenia_3(_drzewo_tymczasowe(tmp_path, {"gui/screens/x.py": tresc}))
+    assert len(naruszenia) == 1, naruszenia
+
+
+def test_regula_3_czy_dostepne_z_stawek_jest_dozwolone(tmp_path):
+    korzen = _drzewo_tymczasowe(
+        tmp_path, {"gui/screens/x.py": "from eliczydlo.podatki.stawki import czy_dostepne\n"}
+    )
+    assert _naruszenia_3(korzen) == []
 
 
 def test_regula_4_jpk_i_rejestr_vat_nie_pisza_do_kpir():
@@ -1145,10 +1240,22 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         kontekst=kontekst_testowy("reguła 8"),
         tytul_skladek_tekst="wspolnik",
     ),
+    "ustaw_chorobowa_wspolnika": lambda cfg, conn: uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        chorobowa_tekst="tak",
+    ),
     "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
         cfg, conn, miesiac="2027-03"
     ),
 }
+
+#: Funkcje z listy A, które spółce cywilnej NIE odmawiają kodem PIT. `dane_platnosci` zostawia jej VAT
+#: (commit 29052afc3, skutek w `test_spolka_cywilna_platnosci.py`): spółka cywilna przechodzi tam bramę
+#: księgi, a nie bramę PIT, więc odmowa kodem PIT byłaby błędem.
+_R8_CYWILNA_PRZEPUSZCZA = frozenset({"dane_platnosci"})
+
 
 def _osoba_r8(conn: sqlite3.Connection) -> int:
     """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
@@ -1419,7 +1526,7 @@ def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
     )
 
 
-@pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
+@pytest.mark.parametrize("nazwa", sorted(set(_R8_POD_BRAMA) - _R8_CYWILNA_PRZEPUSZCZA))
 def test_regula_8_funkcje_pit_odmawiaja_spolce_cywilnej(nazwa, spolka_cywilna_r8):
     """Reguła 8, lista A na spółce cywilnej. `wymagaj_kpir` odmawia jej z kodem
     `forma_prawna_bez_pit_spolki` (art. 8 ust. 1 ustawy o PIT), a funkcja pod bramą
@@ -1510,7 +1617,7 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 41 and len(_R8_JAWNIE_WSPOLNE) == 17, (
+    assert len(_R8_POD_BRAMA) == 42 and len(_R8_JAWNIE_WSPOLNE) == 17, (
         "Zestawienie wylicza 41 funkcji pod bramą i 17 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
@@ -1525,6 +1632,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
         "wybór tytułu składek wspólnika (`ustaw_tytul_skladek_wspolnika`) jest pod bramą, bo zapisuje "
         "decyzję o składkach właściciela JDG, którego zbieg z wspólnictwem dotyczy; "
+        "odpowiedź o dobrowolną chorobową tego właściciela (`ustaw_chorobowa_wspolnika`) jest pod bramą z tego samego "
+        "powodu; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "

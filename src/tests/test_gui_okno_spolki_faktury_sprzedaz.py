@@ -73,7 +73,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 ROK = 2027
 _START = date(ROK, 1, 1)
@@ -102,6 +102,9 @@ def spolka(tmp_path: Path, _rejestr_podmiotow_pod_tmp) -> Path:
         forma_prawna="sp_zoo",
     )
     plik = wynik.plik_config
+    # Podmiot ze szablonu ma puste pola do uzupełnienia (m.in. status VAT); okno odmawia ich odczytu, więc
+    # test zaczyna od podmiotu gotowego do pracy, jak pozostałe testy okien.
+    uzupelnij_braki_konfiguracji(plik, koniec_roku_obrotowego=_KONIEC.isoformat())
     assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
                  "--nazwa", str(ROK), "--od", _START.isoformat(),
                  "--do", _KONIEC.isoformat()]) == 0
@@ -136,9 +139,10 @@ def _wstaw_fakture(plik: Path, nr_w_roku: int) -> int:
             INSERT INTO faktura_sprzedazy (
                 numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
                 sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
-                netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+                netto, vat, brutto, status, tryb_wystawienia, sciezka_xml,
+                gtu, tp
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'vat', '1000.00', '230.00',
-                      '1230.00', 'przyjeta', 'online', ?)
+                      '1230.00', 'przyjeta', 'online', ?, '', 0)
             """,
             (
                 numer,
@@ -303,7 +307,7 @@ def _zaznacz(ekran: EkranFakturySprzedazy, faktura_id: int) -> None:
 
 
 class _AtrapaDialoguTerminu:
-    """Atrapa `TerminDokonczeniaDekretacjiDialog` — dialog jest modalny
+    """Atrapa `DokonczenieKsiegowaniaDialog` — dialog jest modalny
     (`exec`), więc w biegu bezekranowym nikt nie ma jak w niego
     kliknąć. Atrapa ZAPAMIĘTUJE, że okno o termin zapytało: to jest
     połowa dowodu, że program terminu nie zgaduje."""
@@ -313,7 +317,7 @@ class _AtrapaDialoguTerminu:
     otwarto: list[str] = []
     odpowiedz = DialogCode.Accepted
 
-    def __init__(self, numer_faktury: str, parent=None) -> None:
+    def __init__(self, numer_faktury: str, parent=None, *, termin: bool = True, oznaczenia: bool = False) -> None:
         type(self).otwarto.append(numer_faktury)
 
     def exec(self):
@@ -322,13 +326,19 @@ class _AtrapaDialoguTerminu:
     def termin(self) -> date:
         return _TERMIN
 
+    def gtu(self) -> frozenset[str]:
+        return frozenset()
+
+    def tp(self) -> bool:
+        return False
+
 
 @pytest.fixture
 def atrapa_dialogu_terminu(monkeypatch):
     _AtrapaDialoguTerminu.otwarto = []
     _AtrapaDialoguTerminu.odpowiedz = _AtrapaDialoguTerminu.DialogCode.Accepted
     monkeypatch.setattr(
-        ekran_faktur, "TerminDokonczeniaDekretacjiDialog", _AtrapaDialoguTerminu
+        ekran_faktur, "DokonczenieKsiegowaniaDialog", _AtrapaDialoguTerminu
     )
     return _AtrapaDialoguTerminu
 
@@ -392,6 +402,8 @@ def test_dokonczenie_ksiegowania_w_oknie_spolki_daje_dekret_a_nie_wpis_kpir(
         ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._model.rowCount() == 2, timeout=10000)
         _zaznacz(ekran, z_brakami)
+        # `odswiez` czeka jeszcze na próby KSeF i wyłącza przycisk do ich powrotu.
+        qtbot.waitUntil(ekran._przycisk_dokoncz.isEnabled, timeout=10000)
 
         ekran._przycisk_dokoncz.click()
         qtbot.waitUntil(
@@ -434,6 +446,8 @@ def test_anulowanie_dialogu_terminu_nie_zleca_niczego(
         ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._model.rowCount() == 2, timeout=10000)
         _zaznacz(ekran, z_brakami)
+        # `odswiez` czeka jeszcze na próby KSeF i wyłącza przycisk do ich powrotu.
+        qtbot.waitUntil(ekran._przycisk_dokoncz.isEnabled, timeout=10000)
 
         ekran._przycisk_dokoncz.click()
         qtbot.wait(200)

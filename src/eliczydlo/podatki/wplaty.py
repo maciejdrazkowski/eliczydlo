@@ -499,20 +499,23 @@ def suma_zaplacona_do_miesiaca(
 
 
 def ostatni_miesiac_wplat(
-    conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str, forma: str | None = None
 ) -> int:
     """Numer ostatniego miesiąca roku, w którym wpłata tego rodzaju ma DZIEŃ WPŁATY nie
-    późniejszy niż `do_miesiaca` (0, gdy takiej wpłaty nie ma). Ta sama granica co w
-    `suma_zaplacona_do_miesiaca`: ten miesiąc liczy się do zużycia jako wpisany."""
+    późniejszy niż `do_miesiaca` (0, gdy takiej wpłaty nie ma). Ta sama granica i ten sam
+    filtr `forma` co w `suma_zaplacona_do_miesiaca`: ten miesiąc liczy się do zużycia jako wpisany."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(do_miesiaca)
     granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
-    dzien = conn.execute(
-        "SELECT MAX(data_wplaty) FROM wplata "
+    rows = conn.execute(
+        "SELECT okres, data_wplaty FROM wplata "
         "WHERE rodzaj = ? AND data_wplaty >= ? AND data_wplaty <= ?",
         (rodzaj, f"{rok:04d}-01-01", granica_gorna),
-    ).fetchone()[0]
-    return int(dzien[5:7]) if dzien else 0
+    ).fetchall()
+    if forma is not None:
+        rows = [r for r in rows if _forma_okresu(conn, r[0]) == forma]
+    dni = [r[1] for r in rows]
+    return int(max(dni)[5:7]) if dni else 0
 
 
 def sumy_po_okresach(

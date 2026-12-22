@@ -6,6 +6,7 @@ odmawia JDG przed otwarciem bazy (kod 1, zdanie o drodze, bez zapisu).
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -104,6 +105,10 @@ def test_cli_liczy_zaliczke_wspolnikow_z_kpir_spolki(tmp_path: Path, capsys) -> 
         main(["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", nazwa,
               "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"])
     capsys.readouterr()
+    for wspolnik_id in ("1", "2"):
+        assert main(["--config", str(config), "spolka", "skladki", "zapisz", "--id", wspolnik_id,
+                     "--miesiac", "2027-01", "--spoleczne", "0", "--zdrowotna", "0"]) == 0
+    capsys.readouterr()
 
     kod = main(["--config", str(config), "spolka", "zaliczki", "policz", "--miesiac", "2027-01"])
 
@@ -113,6 +118,59 @@ def test_cli_liczy_zaliczke_wspolnikow_z_kpir_spolki(tmp_path: Path, capsys) -> 
     kod = main(["--config", str(config), "spolka", "zaliczki", "lista", "--miesiac", "2027-01"])
     assert kod == 0
     assert capsys.readouterr().out.count("zaliczka 1900,00 zł") == 2
+
+
+def test_cli_skladki_wspolnika_odmawiaja_bez_wpisu_i_odliczaja_od_zaliczki(tmp_path: Path, capsys) -> None:
+    """Dwóch wspólników po 1/2 z dochodem 20 000,00 zł. Bez składek zaliczka nie liczy się i CLI pokazuje powód.
+    Wspólnik nr 1 wpisał za styczeń społeczne 1 000,00 zł i zdrowotną 400,00 zł: podstawa 8 600,00 zł, zaliczka
+    19 % = 1 634,00 zł. Nr 2 wpisał zero: 1 900,00 zł."""
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    conn = db.polacz(sciezka)
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+        )
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2027,
+            miesiac="2027-01",
+            data_zdarzenia=date(2027, 1, 15),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Kontrahent Testowy",
+            opis="Usługa",
+            kwota_netto=Decimal("20000.00"),
+            nip_pracodawcow=[],
+        )
+    finally:
+        conn.close()
+    for nazwa in ("Wspólnik A", "Wspólnik B"):
+        main(["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", nazwa,
+              "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"])
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "zaliczki", "policz", "--miesiac", "2027-01"])
+    assert kod == 1
+    assert "Brak wpisanych składek wspólnika" in capsys.readouterr().out
+
+    kod = main(["--config", str(config), "spolka", "skladki", "zapisz", "--id", "1", "--miesiac", "2027-01",
+                "--spoleczne", "1000,00", "--zdrowotna", "400,00"])
+    assert kod == 0
+    assert "Zapisano składki wspólnika id=1 za 2027-01" in capsys.readouterr().out
+    assert main(["--config", str(config), "spolka", "skladki", "zapisz", "--id", "2", "--miesiac", "2027-01",
+                 "--spoleczne", "0", "--zdrowotna", "0"]) == 0
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "zaliczki", "policz", "--miesiac", "2027-01"])
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "zaliczka 1634,00 zł" in wyjscie
+    assert "zaliczka 1900,00 zł" in wyjscie
+    assert "Od dochodu odliczono składki wspólnika: społeczne 1000,00 zł" in wyjscie
+
+    kod = main(["--config", str(config), "spolka", "skladki", "lista", "--id", "1", "--rok", "2027"])
+    assert kod == 0
+    assert "2027-01  społeczne 1000,00 zł  zdrowotna 400,00 zł" in capsys.readouterr().out
 
 
 def test_cli_kod_qr_pit_wspolnikow_odmawia_bez_bramy_pit(tmp_path: Path, capsys) -> None:
@@ -194,3 +252,25 @@ def test_cli_zakoncz_bez_daty_odmawia_i_nic_nie_zmienia(tmp_path: Path, capsys) 
     finally:
         conn.close()
     assert do is None
+
+
+def test_cli_usuwa_pomylkowego_wspolnika_i_zostawia_slad(tmp_path: Path, capsys) -> None:
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    main(
+        ["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", "Anna Testowa",
+         "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"]
+    )
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "wspolnik", "usun", "--id", "1"])
+
+    assert kod == 0
+    assert "Usunięto wspólnika id=1 Anna Testowa" in capsys.readouterr().out
+    polaczenie = sqlite3.connect(sciezka)
+    try:
+        assert polaczenie.execute("SELECT COUNT(*) FROM wspolnik_spolki").fetchone()[0] == 0
+        assert polaczenie.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'spolka.wspolnik.usun'"
+        ).fetchone()[0] == 1
+    finally:
+        polaczenie.close()

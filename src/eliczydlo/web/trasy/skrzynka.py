@@ -77,6 +77,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
@@ -87,6 +88,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 #: Nadpisania dla ksiąg handlowych (lustro `_CELE_SKRZYNKI_KSIEGI_HANDLOWE`);
@@ -289,6 +291,11 @@ def skrzynka(request: Request) -> Response:
                     "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
                 }
             )
+        # Zdarzenia czyta się przy otwartym połączeniu: `strona_ekranu` poniżej działa już po zamknięciu `with`.
+        zdarzenia_do_wycofania = [
+            {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+        ]
     return strona_ekranu(
         request,
         kon,
@@ -314,10 +321,7 @@ def skrzynka(request: Request) -> Response:
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
             "token_wycofanie": operacje.nowy_token(),
-            "zdarzenia_do_wycofania": [
-                {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
-                for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
-            ],
+            "zdarzenia_do_wycofania": zdarzenia_do_wycofania,
             "token_likwidacja": operacje.nowy_token(),
             "token_zawieszenie": operacje.nowy_token(),
             "token_ogloszenie": operacje.nowy_token(),

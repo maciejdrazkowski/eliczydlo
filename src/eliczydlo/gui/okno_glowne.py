@@ -452,7 +452,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
     "Rozliczenie miesiąca": "zamkniecie_krok7",
@@ -462,6 +464,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 
@@ -1109,14 +1112,17 @@ class OknoGlowne(QMainWindow):
     # --- pobieranie danych (wątek roboczy) ---
 
     def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
-        # Zwolnienie SME i korespondencja czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME)
-        # zmienia ich obrót i listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna.
+        # Zwolnienie SME, korespondencja i kartoteka płacowa czytają dane wprost z bazy. Zapis w innym ekranie
+        # (np. faktura SME) albo w innym kliencie (kopia z serwera) zmienia ich listy, więc przy wejściu czytają
+        # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
         self._stos_ekranow.setCurrentIndex(indeks)
         ekran = self._stos_ekranow.widget(indeks)
         if ekran is self._ekran_sme:
             self._ekran_sme.odswiez()
         elif ekran is self._ekran_korespondencja_urzedu:
             self._ekran_korespondencja_urzedu.odswiez()
+        elif ekran is self._ekran_kartoteka_placowa:
+            self._ekran_kartoteka_placowa.odswiez()
 
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy

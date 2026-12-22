@@ -421,8 +421,39 @@ def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto,
     assert _zadania(baza_ksiegowa) == []  # nic nie zlecono, nic nie wyszło
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_czynna_nie_dostaje_formularza_wysylki_z_danymi_osoby_fizycznej(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
+):
+    """Spółka czynna w VAT dostaje zdanie o podpisie kwalifikowanym zamiast formularza z danymi autoryzującymi
+    osoby fizycznej: takie zlecenie zawsze padłoby w kolejce z KonfiguracjaError (C256#9)."""
+    csrf = zaloguj(klient, zegar)
+    kartoteka = klient.post(
+        "/vat-jpk/spolka/ustal",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": "2026-01-01",
+            "status_vat": "czynny",
+            "podstawa": "VAT-R przyjęty 20.02.2027",
+        },
+    )
+    assert kartoteka.status_code == 200, kartoteka.text[:300]
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert 'action="/vat-jpk/wyslij"' not in strona.text
+    assert 'id="wysylka-bez-danych-autoryzujacych"' in strona.text
+
+
 @pokrywa_mutacje("wyslij_jpk_v7m")
-def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_sesji(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
+def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_jpk(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Bramka zlecenia to `[jpk] srodowisko_domyslne`, a nie `[ksef]`. Test ustawia je na różne wartości:
+    gdyby trasa wzięła środowisko KSeF, zlecenie dostałoby `ksef`, a asercja na `jpk` padnie."""
+    ksef = srodowisko_domyslne(ustawienia.cfg)
+    jpk = "prod" if ksef == "test" else "test"
+    monkeypatch.setitem(ustawienia.cfg.dane_surowe["jpk"], "srodowisko_domyslne", jpk)
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert f"WYSLIJ JPK {OKRES}" in strona.text and "/vat-jpk/wyslij" in strona.text
@@ -433,7 +464,7 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_sesji(klient, ko
     assert wiersz[0] == "jpk_wyslij_v7m"
     parametry = json.loads(wiersz[1])
     assert parametry["okres"] == OKRES and parametry["tryb_autoryzacji"] == "dane_autoryzujace"
-    assert parametry["srodowisko"] == srodowisko_domyslne(ustawienia.cfg)
+    assert parametry["srodowisko"] == jpk != ksef
     #: ten sam token = to samo zadanie, bez drugiego wiersza.
     klient.post("/vat-jpk/wyslij", data=dane)
     assert len(_zadania(baza_ksiegowa)) == 1
@@ -444,7 +475,10 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_sesji(klient, ko
 
 
 @pokrywa_mutacje("wyslij_jpk_v7k")
-def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    ksef = srodowisko_domyslne(ustawienia.cfg)
+    jpk = "prod" if ksef == "test" else "test"
+    monkeypatch.setitem(ustawienia.cfg.dane_surowe["jpk"], "srodowisko_domyslne", jpk)
     csrf = zaloguj(klient, zegar)
     # Kwartalnik czynny — V7K wysyła tylko podatnik na metodzie kwartalnej
     # (art. 99 ust. 3 ustawy o VAT), więc kolejka dostaje realny przypadek.
@@ -465,7 +499,7 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
     assert wiersz[0] == "jpk_wyslij_v7k"
     parametry = json.loads(wiersz[1])
     assert parametry["okres"] == OKRES and parametry["tryb_autoryzacji"] == "dane_autoryzujace"
-    assert parametry["srodowisko"] == srodowisko_domyslne(ustawienia.cfg)
+    assert parametry["srodowisko"] == jpk != ksef
     #: ten sam token = to samo zadanie, bez drugiego wiersza.
     klient.post("/vat-jpk/wyslij-v7k", data=dane)
     assert len(_zadania(baza_ksiegowa)) == 1
@@ -739,6 +773,46 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert "Pozycje poza JPK" in odp.text
     assert "JPK_V7M_2026-09.xml" in odp.text
     assert "Content-Disposition" not in odp.headers
+
+
+def test_v7m_odmowa_pozycji_pokazuje_sciezke_i_podglad_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Po zapisie z wykluczoną pozycją strona pokazuje ścieżkę pliku i podgląd tego pliku naraz.
+    Ścieżka (napis) i podgląd (`PodgladJPK`) to dwa różne obiekty w dwóch kluczach widoku:
+    podgląd nie może przykryć ścieżki w komunikacie o zapisie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    csrf = zaloguj(klient, zegar)
+    odmowa = (
+        "Faktura FV/2026/2 (WDT) idzie do JPK za 2026-09 ze stawką krajową, a program nie ma "
+        "stawki dla tego towaru."
+    )
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7m",
+        lambda *a, **k: SimpleNamespace(
+            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,))
+        ),
+    )
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "podglad_jpk_wygenerowanego",
+        lambda *a, **k: SimpleNamespace(
+            naglowek=(("Data wytworzenia JPK", "2026-10-02T10:00:00"),),
+            deklaracja=(SimpleNamespace(kod="P_51", wartosc="115.00"),),
+        ),
+    )
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200
+    assert "Plik JPK zapisano: /tmp/JPK_V7M_2026-09.xml" in odp.text
+    assert 'id="zapisany-plik-v7m"' in odp.text
+    assert "2026-10-02T10:00:00" in odp.text
+    assert "P_51: <strong>115.00 zł</strong>" in odp.text
 
 
 def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
