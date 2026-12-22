@@ -3746,6 +3746,7 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 od_tekst=args.od,
                 do_tekst=args.do,
                 podstawa=args.podstawa,
+                urlopy_tekst=args.urlopy,
             )
             print(
                 f"Zapisano zawieszenie nr {id_nowy} od {args.od} do "
@@ -3756,6 +3757,15 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id
             )
             print(f"Usunięto zawieszenie nr {args.id}.")
+        elif args.zawieszenie_polecenie == "wznow":
+            uslugi_zawieszenie.wznow(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie wznow nr {args.id}"),
+                args.id,
+                data_wznowienia_tekst=args.data_wznowienia,
+            )
+            print(f"Wznowiono działalność w zawieszeniu nr {args.id} od {args.data_wznowienia}.")
         elif args.zawieszenie_polecenie == "ustaw-kasowe":
             uslugi_zawieszenie.ustaw_przychody_kasowe(
                 cfg,
@@ -9979,6 +9989,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) 
     cfg, conn = _otworz_baze(args)
     try:
         komunikat = uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
             dowod=args.dowod,
@@ -10001,6 +10012,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny"),
             rodzaj=args.rodzaj,
@@ -19738,9 +19750,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
     )
+    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22, WARUNEK_ART_22
+
+    zawieszenie_dodaj.add_argument(
+        "--urlopy",
+        default="",
+        metavar="UMOWA=RODZAJ[,...]",
+        help=(
+            WARUNEK_ART_22 + " Podaj każdego pracownika w okresie, np. 3=wychowawczy; rodzaje: "
+            + ", ".join(URLOPY_ART_22)
+        ),
+    )
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
     zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")
     zawieszenie_usun.add_argument("--id", required=True, type=int)
+    zawieszenie_wznow = zawieszenie_sub.add_parser(
+        "wznow", help="wznów działalność w zawieszeniu; okres kończy się dzień przed wznowieniem"
+    )
+    zawieszenie_wznow.add_argument("--id", required=True, type=int)
+    zawieszenie_wznow.add_argument(
+        "--data-wznowienia", required=True, metavar="RRRR-MM-DD", help="pierwszy dzień wykonywania działalności"
+    )
     zawieszenie_kasowe = zawieszenie_sub.add_parser(
         "ustaw-kasowe",
         help="odpowiedz, czy przychody i koszty okresu są z metody kasowej (art. 14c PIT)",
@@ -23597,11 +23627,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+        help="zlecenie, dzieło i powołanie: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
     )
     place_umowa_dodaj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",
-        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+        help="zlecenie, dzieło i powołanie: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -23700,12 +23730,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
+        help="zlecenie, dzieło i powołanie: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
         "bez tej flagi zostaje zapisana kwota",
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",
-        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+        help="zlecenie, dzieło i powołanie: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -25329,6 +25359,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.zawieszenie_polecenie == "dodaj":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "usun":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "wznow":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "lista":
                 return _polecenie_podatki_zawieszenie(args)

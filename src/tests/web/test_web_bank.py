@@ -744,7 +744,6 @@ def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
 
 
-@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Odmowa domeny przed zapisem zwalnia token: ten sam formularz wysłany drugi raz wykonuje się,
     a nie wraca stara odmowa z „powtórki”. Pierwsze wywołanie odmawia, drugie daje pusty wynik."""
@@ -772,7 +771,6 @@ def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, usta
     assert "nie została wykonana drugi raz" not in druga.text
 
 
-@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Odmowa domknięcia przed zapisem zwalnia token: ponowione wysłanie tym samym tokenem wykonuje domknięcie."""

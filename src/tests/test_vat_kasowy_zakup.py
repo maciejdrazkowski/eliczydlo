@@ -98,6 +98,29 @@ def test_reczna_zaplata_zakupu_odmawia_gdy_niedopasowany_przelew_tego_dnia_ma_ta
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
 
 
+def test_reczna_zaplata_zakupu_przechodzi_gdy_pozycja_wyciagu_ma_rozstrzygnieta_propozycje(conn, cfg):
+    """Przelew -2000,00 zł z 10.05.2027 ma odrzucona propozycje wpisu z regul bankowych. Taka pozycja nie da sie
+    juz dopasowac do faktury, wiec odmowa "dopasuj pozycje" nie ma sensu: zapis reczny przechodzi. Przed poprawka
+    blokada ja liczyla i odmawiala bez wyjscia."""
+    faktura_id = _zakup_kasowy(conn)
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji) "
+        "VALUES ('PL0', '2027-05-10', '-2000.00', 'przelew', 'wyciag.csv', 'csv', 'h-zakup-wyciag-2')"
+    )
+    conn.execute(
+        "INSERT INTO bank_propozycja_decyzja (pozycja_id, decyzja) VALUES (?, 'odrzucona')",
+        (kursor.lastrowid,),
+    )
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="2000,00",
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
+
+
 def test_reczna_zaplata_zakupu_w_innym_dniu_niz_przelew_z_wyciagu_przechodzi(conn, cfg):
     """Ta sama rata 2000,00 zł, ale zapłacona 11.05.2027, a przelew z 10.05.2027 to inna wpłata: zapis przechodzi."""
     faktura_id = _zakup_kasowy(conn)

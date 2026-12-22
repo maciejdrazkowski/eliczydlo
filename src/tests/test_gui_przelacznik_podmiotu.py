@@ -623,7 +623,8 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
         qtbot.addWidget(ekran)
         assert ekran._przycisk_dodaj.isEnabled()
 
-        ekran.pokaz_procedure_dodania()
+        # Klik, a nie wywołanie slotu: bez podłączenia `clicked` przycisk byłby czynny i nic by nie robił.
+        ekran._przycisk_dodaj.click()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -705,6 +706,99 @@ def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacz
     zwolnij.set()
     qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=5000)
     assert przelacznik.watek is stary_watek
+
+
+
+# --- ostrzeżenia i awarie widoczne w oknie, nie tylko zwracane z funkcji ---
+
+
+def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
+    qtbot, tmp_path, dwa_podmioty, pomost_zadan
+):
+    """Okno, które wstaje z uszkodzonym rejestrem, ma to powiedzieć w pasku statusu nagłówka.
+    Sam zwrot z `pozycje_podmiotow` nie wystarcza: bez wpisu na pasku właściciel widzi jedną
+    firmę bez słowa wyjaśnienia."""
+    from eliczydlo.gui.powloka import STAN_BLAD, STAN_ZAKONCZONO
+
+    a, _b, _rejestr = dwa_podmioty
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+    zepsuty = tmp_path / "zepsuty-okno.toml"
+    zepsuty.write_text("[[podmiot]\nto nie jest TOML", encoding="utf-8")
+    _pozycje, ostrzezenie = przelaczanie.pozycje_podmiotow(cfg, rejestr=zepsuty)
+    assert "rejestr" in ostrzezenie.lower()
+
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    przelacznik = PrzelacznikPodmiotu(cfg, watek, rejestr=zepsuty)
+    try:
+        przelacznik.zbuduj_okno()
+        okno = przelacznik.okno
+        assert okno is not None
+        # Pulpit wraca z wątku asynchronicznie i kończy się „Gotowe” (`status.gotowe`), a potem stopka przechodzi
+        # w „dane na dzień”. Czekamy na stopkę, żeby sprawdzić pasek PO odpowiedzi, a nie przed nią.
+        qtbot.waitUntil(lambda: okno._stopka.stan() == STAN_ZAKONCZONO, timeout=5000)
+        # `text()` zwraca napis przycięty do szerokości paska, a `pelny_tekst()` to ostrzeżenie w całości.
+        assert okno._naglowek.status.pelny_tekst() == ostrzezenie
+        assert okno._naglowek.status.stan() == STAN_BLAD
+    finally:
+        if przelacznik.okno is not None:
+            przelacznik.okno.close()
+            przelacznik.okno.deleteLater()
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
+
+
+def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
+    qtbot, dwa_podmioty, pomost_zadan, monkeypatch
+):
+    """Przejście na firmę B z plikiem bazy, którego nie da się otworzyć (nie jest SQLite).
+    Okno A jest już zamknięte, więc `_na_nieudane_przelaczenie` w `aplikacja` ma pokazać ekran
+    awaryjny, a `quitOnLastWindowClosed` ma wrócić do True. Bez tego program zostaje bez okna i bez
+    komunikatu."""
+    from PySide6.QtWidgets import QApplication
+
+    from eliczydlo.gui import aplikacja
+    from eliczydlo.gui.watek_zdalny import utworz_watek as oryginalny_utworz_watek
+
+    a, b, _rejestr = dwa_podmioty
+    cfg_b = core_config.wczytaj(sciezka_config=b.plik_config)
+    cfg_b.sciezka("baza_danych").write_bytes(b"to nie jest baza SQLite\n" * 64)
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+
+    def z_podgladem_zadan(cfg_, entity_id=None):
+        watek = oryginalny_utworz_watek(cfg_, entity_id)
+        pomost_zadan.sledz(watek)
+        return watek
+
+    monkeypatch.setattr(aplikacja, "utworz_watek", z_podgladem_zadan)
+    monkeypatch.setattr(przelaczanie, "utworz_watek", z_podgladem_zadan)
+    okna: list[object] = []
+    awaryjne: list[BaseException] = []
+    monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
+    monkeypatch.setattr(
+        aplikacja,
+        "_pokaz_ekran_awaryjny",
+        lambda wyjatek, _sciezka_log, _uchwyty: awaryjne.append(wyjatek),
+    )
+    uchwyty: dict[str, object] = {}
+    aplikacja._wystartuj(cfg, None, uchwyty)
+    qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+    przelacznik = uchwyty["przelacznik"]
+    assert isinstance(przelacznik, PrzelacznikPodmiotu)
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
+    try:
+        with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=10000):
+            przelacznik.przelacz(NIP_B)
+        qtbot.waitUntil(lambda: len(awaryjne) == 1, timeout=10000)
+        assert not isinstance(awaryjne[0], OknoError)
+        assert przelacznik.okno is None
+        assert QApplication.quitOnLastWindowClosed() is True
+    finally:
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
 
 
 def test_wybor_firmy_z_listy_naglowka_przelacza_podmiot(qtbot, dwa_podmioty, przelacznik_na_a, pomost_zadan):
