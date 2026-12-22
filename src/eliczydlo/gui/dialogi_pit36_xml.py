@@ -12,8 +12,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from decimal import Decimal
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -45,6 +43,8 @@ from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
+    from decimal import Decimal
+
     from eliczydlo.podatki.pit36_ulgi import UlgiZeznania
     from eliczydlo.uslugi.podatki import ZeznaniePit36Xml
 
