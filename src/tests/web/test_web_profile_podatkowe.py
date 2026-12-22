@@ -733,7 +733,9 @@ def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient
     )
     assert "Poprawiono profil nr" in odp.text
     assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
-    assert "wcześniejsza działalność: nie" in klient.get("/profile-podatkowe").text
+    strona = klient.get("/profile-podatkowe").text
+    assert "wcześniejsza działalność: nie" in strona
+    assert "wcześniejsza działalność: nie podano" not in strona
 
     odp = _post(
         klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
@@ -741,6 +743,8 @@ def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient
     )
     assert "Poprawiono profil nr" in odp.text
     assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+    strona = klient.get("/profile-podatkowe").text
+    assert "wcześniejsza działalność: nie podano" not in strona
 
 
 def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto):
