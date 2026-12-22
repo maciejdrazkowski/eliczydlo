@@ -3,7 +3,7 @@ odczyt pozycji zatwierdzonych list płac, z których idą wiersze 6 (ryczałt zl
 
 Moduł tylko czyta i zapisuje kwoty. Nie liczy podatku (`podatki.pit8ar`) i nie decyduje,
 które wiersze są obsługiwane (`podatki.pit8ar.WIERSZE`) ani czy pozycja idzie ryczałtem
-(`place.kartoteka.pozycja_idzie_ryczaltem`); to robi usługa `uslugi.place`.
+(zapis `ryczalt_12` na pozycji); to robi usługa `uslugi.place`.
 Kwota trzymana jest jako tekst z dwoma miejscami po przecinku, więc odczyt daje ten sam
 `Decimal`, który zapisano."""
 
@@ -55,15 +55,17 @@ class PozycjaWyplaty:
     rodzaj: str
     brutto: Decimal
     ubezpieczony_id: int
-    #: Umowa pozycji: od jej kwoty należności zależy, czy pozycja idzie ryczałtem 12 %.
+    #: Umowa pozycji.
     umowa_id: int
     #: Zaliczka zapisana na pozycji (już potrącona z wypłaty, zaokrąglona do złotych).
     zaliczka: Decimal
+    #: Pozycja poszła ryczałtem 12 % (zapis na pozycji, nie predykat liczony od nowa).
+    ryczalt_12: bool
 
 
 def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWyplaty]:
     wiersze = conn.execute(
-        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, u.ubezpieczony_id, p.zaliczka, u.id "
+        "SELECT l.miesiac_naleznosci, l.data_wyplaty, u.rodzaj, p.brutto, u.ubezpieczony_id, p.zaliczka, u.id, p.ryczalt_12 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
@@ -80,6 +82,7 @@ def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWy
             ubezpieczony_id=int(w[4]),
             zaliczka=Decimal(w[5]),
             umowa_id=int(w[6]),
+            ryczalt_12=bool(w[7]),
         )
         for w in wiersze
     ]

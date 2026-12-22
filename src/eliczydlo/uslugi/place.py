@@ -643,9 +643,13 @@ def _slownik_umowy(
     }
 
 
+# Kwota należności i odpowiedź „nieokreślona” nie wchodzą do DRA (ani do tytułu), więc ich zmiana nie blokuje okresu rozliczonego.
+_POLA_SPOZA_DRA = ("obowiazuje_od", "obowiazuje_do", "naleznosc_umowy", "naleznosc_nieokreslona")
+
+
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
-    """Stan umowy bez dat obowiązywania: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
-    return {k: v for k, v in dane.items() if k not in ("obowiazuje_od", "obowiazuje_do")}
+    """Stan umowy bez dat obowiązywania i bez należności: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
+    return {k: v for k, v in dane.items() if k not in _POLA_SPOZA_DRA}
 
 
 def _uzupelnia_wymiar_1_1(
@@ -931,6 +935,11 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    if naleznosc_umowy_tekst is None and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
+        # Brak wartości w korekcie zostawia zapisaną należność (CLI, okno i strona tak samo). Wyczyścić ją można
+        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie albo dzieło kasuje ją bez pytania.
+        naleznosc_umowy_tekst = None if stara.naleznosc_umowy is None else str(stara.naleznosc_umowy)
+        naleznosc_nieokreslona = stara.naleznosc_nieokreslona
     naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
@@ -2786,6 +2795,7 @@ def dodaj_pozycje_listy_plac(
                 stan_zatwierdzonych=stan,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
+                ryczalt_12=wynik.ryczalt_12,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -4623,6 +4633,37 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
             )
 
 
+def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Zapis ryczałtu 12 % na pozycji powstał przy dodaniu z kwotą z umowy. Gdy umowa potem zmieniła kwotę albo
+    rodzaj, zapis i bieżący predykat mogą się rozjechać: wtedy odmowa, bo pozycja przeniosłaby się między PIT-8AR
+    a PIT-4. Pozycja bez kwoty w umowie (sprzed 0333, bez odpowiedzi „nieokreślona”) nie ma czego porównać:
+    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy."""
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        if pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
+            oczekiwany: bool | None = False
+        else:
+            oczekiwany = kartoteka.ryczalt_wedlug_umowy(
+                conn,
+                umowa_id=umowa.id,
+                miesiac_naleznosci=lista.miesiac_naleznosci,
+                przychod=pozycja.brutto,
+            )
+        if oczekiwany is None or oczekiwany == pozycja.ryczalt_12:
+            continue
+        zapisane = "ryczałtem 12 %" if pozycja.ryczalt_12 else "skalą"
+        teraz = "skalą" if pozycja.ryczalt_12 else "ryczałtem 12 %"
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zapisane, że idzie {zapisane}, a umowa daje "
+            f"teraz: {teraz}. Usuń pozycję (`place lista pozycja-usun`) i dodaj ją ponownie.",
+            kod="place.ryczalt",
+        )
+
+
 def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
 ) -> None:
@@ -4832,6 +4873,7 @@ def zatwierdz_liste_plac(
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.
@@ -6057,12 +6099,7 @@ def zbuduj_pit4r(
                 # na pozycji, więc późniejsza zmiana rezydencji nie przenosi tej kwoty do PIT-4R.
                 continue
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_REZYDENT:
-                if kartoteka.pozycja_idzie_ryczaltem(
-                    conn,
-                    umowa_id=umowa.id,
-                    miesiac_naleznosci=lista.miesiac_naleznosci,
-                    przychod=pozycja.brutto,
-                ):
+                if pozycja.ryczalt_12:
                     # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
                     continue
                 zlecenia[miesiac] += pozycja.zaliczka
@@ -6756,16 +6793,10 @@ def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str
 
 def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
     """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`,
-    według miesiąca wypłaty. Pozycja idzie ryczałtem według tej samej reguły co przy liczeniu listy,
-    a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
+    według miesiąca wypłaty. Pozycja idzie ryczałtem według zapisu na pozycji z jej dodania."""
     sumy: dict[int, Decimal] = {}
     for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
-        if kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            umowa_id=poz.umowa_id,
-            miesiac_naleznosci=poz.miesiac_naleznosci,
-            przychod=poz.brutto,
-        ):
+        if poz.ryczalt_12:
             miesiac = poz.data_wyplaty.month
             sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
     return sumy

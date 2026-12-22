@@ -502,17 +502,19 @@ def _kwota_umowy_do_bazy(kwota: Decimal | None) -> str | None:
     return None if kwota is None else str(kwota.quantize(Decimal("0.01")))
 
 
-def pozycja_idzie_ryczaltem(
+def ryczalt_wedlug_umowy(
     conn: sqlite3.Connection,
     *,
     umowa_id: int,
     miesiac_naleznosci: str,
     przychod: Decimal,
-) -> bool:
-    """Jedna reguła ryczałtu dla listy, PIT-8AR i PIT-11: próg z rejestru na dzień miesiąca należności
-    i kwota należności z UMOWY, nie z pozycji (pozycja może być jedną z rat). Osobą pracownika płatnika jest ta,
-    która ma umowę o pracę w tym miesiącu. Zlecenie albo dzieło bez odpowiedzi o kwotę odmawia: program nie
-    wybiera stawki za użytkownika."""
+) -> bool | None:
+    """Predykat ryczałtu 12 % (art. 30 ust. 1 pkt 5a) z kwotą należności z UMOWY, nie z pozycji (pozycja może być
+    jedną z rat). Osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu.
+
+    `None` to brak rozstrzygnięcia: zlecenie albo dzieło z przychodem dodatnim, bez kwoty i bez odpowiedzi
+    „nieokreślona”. Program nie wybiera wtedy stawki za użytkownika; wołający decyduje, czy odmówić (dodanie
+    pozycji) czy uznać zapis pozycji sprzed migracji (zatwierdzenie)."""
     wiersz = conn.execute(
         "SELECT rodzaj, ubezpieczony_id, naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa WHERE id = ?",
         (umowa_id,),
@@ -531,6 +533,25 @@ def pozycja_idzie_ryczaltem(
         and naleznosc is None
         and not int(nieokreslona)
     ):
+        return None
+    return obliczenia.czy_ryczalt_zlecenia(
+        rodzaj, przychod, naleznosc, prog, pracownik_platnika=pracownik
+    )
+
+
+def pozycja_idzie_ryczaltem(
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    przychod: Decimal,
+) -> bool:
+    """Predykat ryczałtu przy DODANIU pozycji. Zlecenie albo dzieło bez kwoty i bez odpowiedzi „nieokreślona”
+    odmawia z komunikatem: program nie wybiera stawki za użytkownika."""
+    wynik = ryczalt_wedlug_umowy(
+        conn, umowa_id=umowa_id, miesiac_naleznosci=miesiac_naleznosci, przychod=przychod
+    )
+    if wynik is None:
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} nie ma kwoty należności ani odpowiedzi, że nie jest określona. Od tej kwoty "
             "zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), więc program nie wybiera stawki. "
@@ -538,9 +559,7 @@ def pozycja_idzie_ryczaltem(
             "albo --naleznosc-nieokreslona.",
             kod="place.naleznosc",
         )
-    return obliczenia.czy_ryczalt_zlecenia(
-        rodzaj, przychod, naleznosc, prog, pracownik_platnika=pracownik
-    )
+    return wynik
 
 
 def pobierz_umowe(conn: sqlite3.Connection, umowa_id: int) -> UmowaPlacowa | None:

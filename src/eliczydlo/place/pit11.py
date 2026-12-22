@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
-from eliczydlo.place import kartoteka, obliczenia
+from eliczydlo.place import obliczenia
 from eliczydlo.place.lista import SQL_ZALICZKA_REZYDENTA
 from eliczydlo.podatki.pit11 import Adres
 
@@ -135,7 +135,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
         "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, "
-        "p.rodzaj_152_154 AS rodzaj_152_154, l.miesiac_naleznosci AS miesiac_naleznosci "
+        "p.rodzaj_152_154 AS rodzaj_152_154, p.ryczalt_12 AS ryczalt_12 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
@@ -145,16 +145,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     ).fetchall()
     # Zlecenie i dzieło idą ryczałtem 12 % do PIT-8AR (art. 30 ust. 1 pkt 5a i ust. 8 ustawy o PIT): tych
     # przychodów nie łączy się z dochodami z art. 27, więc PIT-11 ich nie wykazuje.
-    wiersze = [
-        w
-        for w in wiersze
-        if not kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            umowa_id=int(w["umowa_id"]),
-            miesiac_naleznosci=w["miesiac_naleznosci"],
-            przychod=Decimal(w["brutto"]),
-        )
-    ]
+    wiersze = [w for w in wiersze if not w["ryczalt_12"]]
     zasilki = _zasilki_pozycji(conn, rok)
     return [
         PozycjaRoku(
