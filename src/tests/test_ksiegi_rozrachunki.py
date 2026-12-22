@@ -32,6 +32,8 @@ from eliczydlo.bank import model as bank_model
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik, model, plan_kont, rozrachunki as rozr, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 _START = date(2027, 1, 1)
@@ -923,3 +925,78 @@ def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):
     for zakazane in ("INSERT INTO wyciag_pozycja", "UPDATE wyciag_pozycja",
                      "DELETE FROM wyciag_pozycja"):
         assert zakazane not in tresc, zakazane
+
+
+# =====================================================================
+# 7. Storno z klientów: domknięcie rozrachunków i cofnięcie rozliczeń
+# =====================================================================
+
+
+def _dekret_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
+    return int(conn.execute("SELECT dekret_id FROM zapis WHERE id = ?", (zapis_id,)).fetchone()[0])
+
+
+def _storno_z_klienta(conn: sqlite3.Connection, dekret_id: int) -> int:
+    """Ta sama usługa, którą wołają CLI, okno i strona (`polecenia.stornuj_dekret`)."""
+    return uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno dekretu"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 3, 25),
+        opis="Storno",
+    )
+
+
+def test_storno_faktury_z_klienta_domyka_rozrachunek(conn: sqlite3.Connection):
+    """Faktura 1230, wpłata 600 zdjęła część. Ręcznie: 1230 - 600 = 630 otwarte przed
+    storno. Storno domyka rozrachunek zapisem storna na 1230 (nie na 630), więc nic nie
+    zostaje otwarte. Wpłata 600 wraca do nierozliczonych."""
+    zapis_faktury = _sprzedaz(conn)
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
+    zapis_wplaty = _wplata(conn, kwota="600.00")
+    rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty)
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("630.00")
+
+    _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_faktury))
+
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
+    assert rozr.rozrachunki(conn, tylko_otwarte=True) == []
+    assert zapis_wplaty not in [r.zapis_id for r in rozr.rozliczenia(conn, rid)]
+
+
+def test_po_stornie_faktury_jedna_naleznosc_i_wplata_do_ponownego_rozliczenia(
+    conn: sqlite3.Connection,
+):
+    """Stara faktura 1230 zamknięta stornem nie zostaje na liście otwartych obok nowej
+    faktury 1230 (przed poprawką byłyby 630 + 1230). Wpłata 600 da się rozliczyć na nową
+    fakturę: 1230 - 600 = 630 otwarte."""
+    zapis_stary = _sprzedaz(conn)
+    rid_stary = rozr.otworz_rozrachunek(conn, zapis_id=zapis_stary, termin=_TERMIN)
+    zapis_wplaty = _wplata(conn, kwota="600.00")
+    rozr.rozlicz(conn, rozrachunek_id=rid_stary, zapis_id=zapis_wplaty)
+    _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_stary))
+
+    zapis_nowy = _sprzedaz(conn, data=date(2027, 3, 26))
+    rid_nowy = rozr.otworz_rozrachunek(conn, zapis_id=zapis_nowy, termin=_TERMIN)
+    assert [(r.id, r.pozostalo) for r in rozr.rozrachunki(conn, tylko_otwarte=True)] == [
+        (rid_nowy, Decimal("1230.00"))
+    ]
+
+    rozr.rozlicz(conn, rozrachunek_id=rid_nowy, zapis_id=zapis_wplaty)
+    assert rozr.rozrachunek(conn, rid_nowy).pozostalo == Decimal("630.00")
+
+
+def test_storno_wplaty_z_klienta_cofa_rozliczenie_faktury(conn: sqlite3.Connection):
+    """Wpłata 1230 zdjęła fakturę 1230 w całości: ręcznie 1230 - 1230 = 0. Storno
+    dekretu wpłaty cofa rozliczenie, więc faktura wraca na listę na pełne 1230 - 0 = 1230,
+    a wpłata przestaje zajmować fakturę."""
+    zapis_faktury = _sprzedaz(conn)
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
+    zapis_wplaty = _wplata(conn, kwota="1230.00")
+    rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty)
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
+
+    _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_wplaty))
+
+    assert rozr.rozliczenia(conn, rid) == []
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("1230.00")

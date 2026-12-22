@@ -717,6 +717,52 @@ def test_spolka_ponowne_zaksieguj_to_odmowa_bez_duplikatu(spolka):
     assert _liczba_dekretow(conn) == liczba
 
 
+def test_spolka_storno_dekretu_listy_odpina_liste_i_pozwala_zaksiegowac_ponownie(spolka):
+    """Storno dekretu listy z klienta (`uslugi.ksiegi.stornuj_dekret`) zdejmuje koszt z ksiąg i
+    odpina dekret od listy. Obroty storna to ręcznie odwrócone obroty dekretu z
+    `test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu`: 404 Wn 9000,00 daje −9000,00, a 405 Wn
+    1769,70 daje −1769,70 i tak dalej. Lista wraca do niezaksięgowanej, więc da się ją zaksięgować
+    ponownie. Przed poprawką dekret zostawał na liście i ponowne księgowanie było odmową."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10",
+    )
+    _zaksieguj(cfg, conn, lista_id)
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0]
+
+    storno_id = uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno listy"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 15),
+        opis="Storno listy płac",
+    )
+
+    assert _obroty_dekretu(conn, storno_id) == {
+        ("404", "Wn"): -900000,
+        ("405", "Wn"): -176970,
+        ("230", "Ma"): -658703,
+        ("225", "Ma"): -363567,
+        ("224", "Ma"): -54700,
+    }
+    assert conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is None
+
+    _zaksieguj(cfg, conn, lista_id)
+    assert conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is not None
+
+
 def test_spolka_zamkniety_okres_to_odmowa_bez_dekretu(spolka):
     cfg, conn = spolka
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",

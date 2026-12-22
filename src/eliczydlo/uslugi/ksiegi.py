@@ -37,6 +37,7 @@ from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
@@ -338,9 +339,11 @@ def stornuj_dekret(
 
     Nazwa funkcji nie mówi „czerwonym", bo nie ma z czym tego mylić:
     storna czarnego nie ma jako ścieżki ani tutaj, ani w
-    `ksiegi.dziennik`."""
+    `ksiegi.dziennik`. Ta sama droga obejmuje to, co wisi na dekrecie:
+    domknięcie rozrachunków, cofnięcie rozliczeń i odpięcie listy płac
+    (`ksiegi.dekretacja.stornuj_dekret`)."""
     with operacja(conn, kontekst):
-        return ksiegi_dziennik.stornuj_czerwonym(
+        return ksiegi_dekretacja.stornuj_dekret(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,

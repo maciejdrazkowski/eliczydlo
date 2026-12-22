@@ -425,6 +425,28 @@ def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _odepnij_liste_plac(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu listy płac odpina ten dekret od listy, w tej samej transakcji.
+
+    Lista wiąże się z dekretem przez `lista_plac.dekret_id` i to wiązanie jest jedynym, co ją
+    uznaje za zaksięgowaną (`place.czy_zaksiegowana`). Po stornie koszt wypada z ksiąg, więc
+    zostawione wiązanie odmawiałoby ponownego zaksięgowania listy. Lista wraca do stanu
+    zatwierdzonej, a ślad zostaje w dzienniku zdarzeń.
+    """
+    for wiersz in conn.execute(
+        "SELECT id FROM lista_plac WHERE dekret_id = ?", (dekret_id,)
+    ).fetchall():
+        lista_id = int(wiersz[0])
+        conn.execute("UPDATE lista_plac SET dekret_id = NULL WHERE id = ?", (lista_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="odpiecie_dekretu_listy",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={"dekret_id": dekret_id},
+        )
+
+
 def stornuj_czerwonym(
     conn: sqlite3.Connection,
     *,
@@ -501,6 +523,7 @@ def stornuj_czerwonym(
         )
         _zwolnij_miesiac_odpisu(conn, dekret_id)
         _zwolnij_nkup_z_limitu(conn, dekret_id)
+        _odepnij_liste_plac(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",
