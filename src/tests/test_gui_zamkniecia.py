@@ -874,7 +874,8 @@ def test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zam
         def _exec_spis_pusty(self):
             self._pole_spis_pusty.setChecked(True)
             self._sprobuj_zatwierdzic()
-            return QDialog.DialogCode.Accepted
+            # Wynik dialogu, nie stała: odmowa walidacji nie może się tu zamienić w przyjęcie.
+            return self.result()
 
         monkeypatch.setattr(
             ekran_modul._RemanentKoncowyDialog, "exec", _exec_spis_pusty
@@ -1410,3 +1411,75 @@ def test_wynik_remanentu_poczatkowego_pokazuje_niezgodnosc_ciaglosci(
     assert "(4000.00 zł)" in komunikaty[0]
     assert "(40000.00 zł)" in komunikaty[0]
     assert "różnica -36000.00 zł" in komunikaty[0]
+
+
+def _oproznij_kolejke(qtbot, watek) -> None:
+    """Znacznik na końcu kolejki `WatekBazy` (FIFO): jego wynik przychodzi po wszystkich zleceniach
+    wrzuconych wcześniej, więc po nim stan bazy jest już ostateczny. Ekran nie ma gałęzi dla obcego
+    identyfikatora, więc odpowiedź znacznika nic nie pokazuje."""
+
+    def _nic(cfg, conn, *, kontekst):
+        return None
+
+    with qtbot.waitSignal(
+        watek.wynik_gotowy,
+        check_params_cb=lambda id_, _wynik: id_ == "znacznik_kolejki",
+        timeout=5000,
+    ):
+        watek.wykonaj("znacznik_kolejki", _nic)
+
+
+def test_pusty_formularz_bez_deklaracji_nie_otwiera_potwierdzenia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C305#4: formularz remanentu końcowego bez pozycji i bez zaznaczonego „spis pusty” odmawia
+    („Brak pozycji”), więc potwierdzenie się nie otwiera i nic nie idzie do zapisu. Ręcznie: 0 pozycji,
+    0,00 zł; zerowy remanent zapisany jako jawnie pusty spis to nieodwracalna pomyłka.
+
+    MUTACJA: usunięcie `if not pozycje: raise` w `klienci.formularze_remanentu.zbierz_spis` — ten test
+    czerwienieje (potwierdzenie się pokazuje)."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000)
+
+        def _exec_bez_wpisu(self):
+            self._sprobuj_zatwierdzic()
+            return self.result()
+
+        ostrzezenia: list[tuple] = []
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(ekran_modul._RemanentKoncowyDialog, "exec", _exec_bez_wpisu)
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
+        )
+        monkeypatch.setattr(
+            ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a)
+        )
+
+        ekran._przycisk_remanent_koncowy.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert [a[1] for a in ostrzezenia] == ["Brak pozycji"]
+        assert pokazane == []
+        assert (
+            _z_dysku(
+                sciezka_bazy,
+                lambda c: kpir_zamkniecie_roku.wartosc_remanentu(c, ROK, "koncowy"),
+            )
+            is None
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
