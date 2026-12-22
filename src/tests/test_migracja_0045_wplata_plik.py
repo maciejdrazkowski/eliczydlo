@@ -21,12 +21,10 @@ _NIP = "1122003017"
 
 
 def _katalog_do(numer: str, tmp_path):
-    # `numer` to czterocyfrowy numer migracji: katalog ma wszystkie migracje o mniejszym numerze. Porównanie
-    # całych nazw wpuszczałoby `0044_...` do katalogu „do 0044”, a tego nie chcemy.
     katalog = tmp_path / f"migracje_do_{numer[:4]}"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem[:4] < numer:
+        if plik.stem <= numer:
             shutil.copy(plik, katalog / plik.name)
     return katalog
 
