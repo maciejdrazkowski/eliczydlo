@@ -10011,6 +10011,7 @@ class WierszPolityki:
     rachunek_przeplywow: str
     prog_rmk: str
     konto_emerytalne: str
+    metoda_wyceny: str
     uproszczenia: tuple[str, ...]
 
 
@@ -10062,6 +10063,7 @@ def _wiersz_polityki(p: uslugi_ksiegi.PolitykaRachunkowosci) -> WierszPolityki:
         rachunek_przeplywow=etykieta("rachunek_przeplywow", p.rachunek_przeplywow),
         prog_rmk=f"{formatuj_kwote(p.prog_istotnosci_rmk)} zł",
         konto_emerytalne=p.konto_emerytalne or "—",
+        metoda_wyceny=p.metoda_wyceny or "—",
         uproszczenia=p.uproszczenia,
     )
 
