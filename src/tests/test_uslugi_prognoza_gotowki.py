@@ -618,10 +618,12 @@ def _zaloz_spolke(tmp_path):
     return cfg, conn
 
 
-def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
-    """Faktura sprzedaży spółki: 1000,00 zł netto, 230,00 zł VAT, z dowodem
-    (`dokument`) w kartotece. Stan, w jakim `faktury.wystaw` zostawia bazę;
-    wstawiona wprost, jak w testach rozliczenia spółki."""
+def _faktura_sprzedazy_spolki(
+    conn, *, numer: str, data: str, netto: str = "1000.00", vat: str = "230.00", brutto: str = "1230.00"
+) -> int:
+    """Faktura sprzedaży spółki, z dowodem (`dokument`) w kartotece. Domyślnie 1000,00 zł netto i
+    230,00 zł VAT. Stan, w jakim `faktury.wystaw` zostawia bazę; wstawiona wprost, jak w testach
+    rozliczenia spółki."""
     kursor = conn.execute(
         """
         INSERT INTO faktura_sprzedazy (
@@ -629,7 +631,7 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
             netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
         ) VALUES (?, 2026, ?, ?, ?, ?, ?, 'Gmina Testowa', 'vat',
-                  '1000.00', '230.00', '1230.00', 'przyjeta', 'online', ?)
+                  ?, ?, ?, 'przyjeta', 'online', ?)
         """,
         (
             numer,
@@ -638,6 +640,9 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
             data,
             NIP_TESTOWY,
             "1111111111",
+            netto,
+            vat,
+            brutto,
             f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
         ),
     )
@@ -647,23 +652,24 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
         INSERT INTO pozycja_faktury_sprzedazy (
             faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
             stawka_vat, kwota_vat, wartosc_brutto
-        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000.00', '1000.00',
-                  '23', '230.00', '1230.00')
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', ?, ?,
+                  '23', ?, ?)
         """,
-        (faktura_id,),
+        (faktura_id, netto, netto, vat, brutto),
     )
     conn.execute(
         """
         INSERT INTO dokument (
             rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
             kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
-        ) VALUES ('faktura_sprzedazy', ?, ?, ?, '1230.00', ?, 'wystawienie',
+        ) VALUES ('faktura_sprzedazy', ?, ?, ?, ?, ?, 'wystawienie',
                   'faktura_sprzedazy', ?)
         """,
         (
             numer,
             "1111111111",
             data,
+            brutto,
             f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
             faktura_id,
         ),
@@ -714,6 +720,49 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
         ("VAT", "30", Decimal("230.00")),
     ]
     assert dane.okno_30.wydatki == Decimal("230.00")
+
+def test_szacunek_cit_bierze_naleznosc_za_miesiac_nie_reszte_po_wplacie(tmp_path):
+    """Spółka: przychód listopada 20 000,00 zł netto, dochód narastająco do listopada 20 000,00 zł,
+    do października 0 zł. Podatek 9 %: 1 800,00 zł narastająco do listopada, 0,00 zł do października,
+    więc zaliczka należna za listopad to 1 800,00 zł. Zaliczka zapłacona w całości 2026-12-05 zeruje
+    `do_zaplaty` listopada, ale szacunek grudnia ma brać kwotę należną za listopad: 1 800,00 zł,
+    oznaczoną jako szacunek z listopada. Przed poprawką szacunek brał 0,00 zł (reszta po wpłacie)."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    oznacz_profil_vat(conn)
+    try:
+        faktura_id = _faktura_sprzedazy_spolki(
+            conn, numer="FV/2026/11", data="2026-11-10", netto="20000.00", vat="4600.00", brutto="24600.00"
+        )
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy("dekretacja listopada"),
+            termin=date(2026, 12, 10),
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-11", kontekst=kontekst_testowy("domknięcie listopada")
+        )
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2026, 12, 5),
+            okres="2026-11",
+            kwota=Decimal("1800.00"),
+        )
+        _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    cit_grudnia = [
+        (w.okres, w.kwota, w.szacunek, w.okres_zrodla)
+        for w in dane.wplaty
+        if w.nazwa == "Zaliczka CIT" and w.okres == "2026-12"
+    ]
+    assert cit_grudnia == [("2026-12", Decimal("1800.00"), True, "2026-11")]
+
 
 # --- zakupy i pozycje bez kwoty ------------------------------------------------
 

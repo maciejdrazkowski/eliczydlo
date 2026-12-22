@@ -2461,6 +2461,9 @@ class ZobowiazanieDoZaplaty:
     #: ekran WWW formatuje je sam, a `*_tekst` zostają dla okna i CLI.
     kwota: Decimal | None = None
     zaplacono: Decimal | None = None
+    #: Kwota należna za sam miesiąc, bez odjęcia wpłat, tam gdzie `kwota` jest resztą po wpłatach (zaliczka CIT,
+    #: którą `do_zaplaty` po zapłaceniu zeruje). `None` znaczy, że `kwota` już jest należna za miesiąc.
+    kwota_za_miesiac: Decimal | None = None
     #: Dlaczego kwoty nie ma (`""`, gdy kwota jest znana). Ten sam powód, który stoi w
     #: `nazwa` pozycji, bez prefiksu nazwy, żeby komunikat kodu QR mógł go zacytować
     #: bez powtórzenia nazwy zobowiązania.
@@ -2652,6 +2655,7 @@ def _zobowiazanie_cit(
         status=_status_zobowiazania(zaliczka_cit.do_zaplaty, wplacono),
         kwota=zaliczka_cit.do_zaplaty,
         zaplacono=wplacono,
+        kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
     )
 
 
