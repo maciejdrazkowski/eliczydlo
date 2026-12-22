@@ -921,6 +921,42 @@ def test_np_ii_z_prawem_nie_jest_liczona_dwa_razy_i_daje_50_procent(conn):
     assert wynik.proporcja == Decimal("0.50")
 
 
+def test_obrot_oss_wchodzi_do_proporcji_bez_podwojnego_liczenia(conn):
+    # 2026: zwolniona 100 000 zł (K_10, bez prawa) i faktura mieszana: 50 000 zł 23 % (K_19) oraz 150 000 zł
+    # WSTO w procedurze OSS z dnia w rejestracji. OSS nie ma K_xx, więc jest tylko w pozycji faktury.
+    # Obrót z prawem 50 000 + 150 000 = 200 000, ogółem 200 000 + 100 000 = 300 000, proporcja 2/3 zaokrąglona
+    # w górę do 67 %. Gdyby OSS liczyć też z K_xx, wyszłoby więcej niż 200 000.
+    from eliczydlo.uslugi import oss as uslugi_oss
+
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst_testowy(reason="test proporcji"), data_rejestracji=date(2026, 1, 1))
+    faktura_zw = _dodaj_fakture_sprzedazy(conn, pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10")
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+    faktura_mieszana = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        pozycje=(("23", "50000.00", "11500.00"), ("np I", "150000.00", "0.00")),
+        data="2026-08-10",
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto', oss_stawka_panstwa = '19', "
+        "oss_zrodlo_stawki = 'test: DE 19 %' WHERE faktura_id = ? AND lp = 2",
+        (faktura_mieszana,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_mieszana)
+
+    k_19, k_11 = conn.execute(
+        "SELECT k_19, k_11 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_mieszana,)
+    ).fetchone()
+    assert (Decimal(k_19), k_11) == (Decimal("50000.00"), None)
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.obrot_z_prawem == Decimal("200000.00")
+    assert wynik.obrot_calkowity == Decimal("300000.00")
+    assert wynik.proporcja == Decimal("0.67")
+
+
 def test_np_i_przy_zwolnieniach_w_roku_odmawia_proporcji(conn):
     # np I (K_11 bez K_12) obok zwolnionej sprzedaży: czy w kraju dałaby prawo, zależy od tego,
     # czy w kraju byłaby zwolniona (art. 86 ust. 8 pkt 1). Program tego nie wie i nie zgaduje.

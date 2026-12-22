@@ -17,11 +17,13 @@ from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla adaptera okna)
 
 _NR_KSEF_A = "9999999999-20260905-ABCDEF123456-A1"
 _NR_KSEF_B = "9999999999-20260905-ABCDEF123456-B2"
@@ -770,3 +772,33 @@ def test_np_bez_wskazania_pojazd_z_szacunkiem_zapisuje_zrodlo_szacunek(conn):
     assert Decimal(proporcja) == Decimal("0.8")
     assert Decimal(k_43) == Decimal("184.00")
     assert podstawa == "szacunek_ust8"
+
+
+# --- adapter okna: napis z formularza to numer z faktury albo numer w programie ---
+
+
+def test_okno_zrodlo_numer_z_faktury_z_odstepami_trafia_do_wlasciwego_zakupu(cfg, conn):
+    # Zakup z numerem „F/1” (domyślny numer testowej faktury). Okno podaje napis z odstępami; `wskaz_fakture`
+    # go przycina i szuka po numerze faktury. Źródło ma trafić na ten zakup, a napis nie może trafić do SQL jako id.
+    faktura = _zakup_bez_zrodla(conn)
+    polecenia.uzupelnij_zrodlo_proporcji_vat(
+        cfg, conn, faktura_zakupu_id=" F/1 ", podstawa="art90", kontekst=kontekst_testowy()
+    )
+    assert _podstawa(conn, faktura) == "art90"
+
+
+def test_okno_zrodlo_cyfry_pasujace_do_id_i_do_numeru_odmawiaja_bez_zapisu(cfg, conn):
+    # Napis z samych cyfr (id pierwszej faktury) jest jednocześnie jej numerem w programie i numerem faktury drugiej.
+    # Program ma odmówić i nie zapisać źródła żadnej z nich. Samo id nie rozstrzyga, bo wtedy źródło trafiłoby do
+    # pierwszej faktury bez pytania.
+    pierwsza = _zakup_bez_zrodla(conn)
+    druga = _zakup_bez_zrodla(conn, nr_ksef=_NR_KSEF_B, netto="500.00", vat="115.00", data="2026-07-02")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = ? WHERE id = ?", (str(pierwsza), druga))
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        polecenia.uzupelnij_zrodlo_proporcji_vat(
+            cfg, conn, faktura_zakupu_id=str(pierwsza), podstawa="art90", kontekst=kontekst_testowy()
+        )
+    assert blad.value.kod == "korekty.faktura_niejednoznaczna"
+    assert _podstawa(conn, pierwsza) is None
+    assert _podstawa(conn, druga) is None
