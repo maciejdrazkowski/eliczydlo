@@ -561,3 +561,21 @@ def test_podstawa_zaokragla_sie_do_zlotych_przed_podatkiem_przy_udzialach_trzeci
     assert [z.dochod_udzialu for z in wynik] == [Decimal("3371.40"), Decimal("6742.80")]
     assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("3371"), Decimal("6743")]
     assert [z.zaliczka for z in wynik] == [Decimal("640"), Decimal("1281")]
+
+
+def test_koszty_z_kpir_obnizaja_dochod_i_zaliczke_kazdego_wspolnika(conn, cfg):
+    """Przychód 20 000,00 zł, koszty 8 000,00 zł: towary 3 000,00 zł (kol. 12), koszty uboczne 1 000,00 zł
+    (kol. 13), pozostałe wydatki 4 000,00 zł (kol. 15, a w kol. 16). Dochód 12 000,00 zł, udział po 1/2 to 6 000,00 zł,
+    zaliczka 19 % = 1 140,00 zł każdemu. Bez kosztów byłoby 1 900,00 zł. Pominięcie którejkolwiek kolumny daje inną kwotę:
+    bez kol. 12 1 425,00 zł, bez kol. 13 1 235,00 zł, bez kol. 16 1 520,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    _koszt_zakupu(conn, nr="K-towar", netto=3000.0, kolumna="12", miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-uboczne", netto=1000.0, kolumna="13", miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-pozostale", netto=4000.0, kolumna="15", miesiac="2027-01")
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("6000.00"), Decimal("6000.00")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("6000"), Decimal("6000")]
+    assert [z.zaliczka for z in wynik] == [Decimal("1140"), Decimal("1140")]
