@@ -4337,8 +4337,9 @@ def dodaj_wspolnika_spolki(
     nazwa: str,
     udzial: str,
     forma_opodatkowania: str,
+    obowiazuje_od: str,
 ) -> uslugi_spolka.Wspolnik:
-    """Dodaje wspólnika z udziałem jako napisem `L/M`: ta sama usługa co `spolka wspolnik dodaj`."""
+    """Dodaje wspólnika z udziałem `L/M` i datą początku okresu: ta sama usługa co `spolka wspolnik dodaj`."""
     return uslugi_spolka.dodaj_wspolnika_z_napisu(
         cfg,
         conn,
@@ -4346,6 +4347,47 @@ def dodaj_wspolnika_spolki(
         nazwa=nazwa,
         udzial=udzial,
         forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
+    )
+
+
+def popraw_wspolnika_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    udzial: str,
+    forma_opodatkowania: str,
+    obowiazuje_od: str,
+) -> uslugi_spolka.Wspolnik:
+    """Poprawka wspólnika (udział, forma, początek okresu): ta sama usługa co `spolka wspolnik popraw`."""
+    return uslugi_spolka.popraw_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wspolnik_id=wspolnik_id,
+        udzial=udzial,
+        forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
+    )
+
+
+def zakoncz_wspolnika_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    obowiazuje_do: str,
+) -> uslugi_spolka.Wspolnik:
+    """Zakończenie udziału wspólnika: ta sama usługa co `spolka wspolnik zakoncz`."""
+    return uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wspolnik_id=wspolnik_id,
+        obowiazuje_do=obowiazuje_do,
     )
 
 
@@ -10479,6 +10521,25 @@ def ustaw_znacznik_fep(
         umowa_id=umowa_id,
         od_dnia_tekst=od_dnia_tekst,
         podstawa=podstawa,
+    )
+
+
+def zakoncz_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    do_dnia_tekst: str,
+) -> None:
+    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona
+    przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu."""
+    uslugi_place.zakoncz_znacznik_fep(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        do_dnia_tekst=do_dnia_tekst,
     )
 
 

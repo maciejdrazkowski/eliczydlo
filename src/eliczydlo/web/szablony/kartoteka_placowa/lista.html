@@ -173,11 +173,15 @@
   </details>
   <details class="sekcja">
     <summary>Znacznik FEP: praca w szczególnych warunkach</summary>
-    <p class="przytlumiony">Składka na Fundusz Emerytur Pomostowych (1,5 % podstawy emerytalnej i rentowej, koszt płatnika) liczy się w pozycjach listy od miesiąca, w którym wpisany dzień przypada. Podstawa to tekst z uzasadnieniem, program jej nie sprawdza.</p>
+    <p class="przytlumiony">Składka na Fundusz Emerytur Pomostowych (1,5 % podstawy emerytalnej i rentowej, koszt płatnika) liczy się w pozycjach listy za miesiące objęte znacznikiem w całości, od wpisanego dnia do dnia zakończenia. Miesiąc objęty tylko w części program odmawia, bo przepis nie mówi, jaką część podstawy przypisać do dni. Podstawa to tekst z uzasadnieniem, program jej nie sprawdza.</p>
     {% call formularz("/kartoteka-placowa/fep", "wynik-fep", token_fep, "Zapisz znacznik FEP") %}
       {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="fep-") }}
       {{ pole("od_dnia", "Od dnia", podpowiedz="RRRR-MM-DD", prefiks="fep-") }}
       {{ pole("podstawa", "Podstawa (tekst z uzasadnieniem)", prefiks="fep-") }}
+    {% endcall %}
+    {% call formularz("/kartoteka-placowa/fep-zakoncz", "wynik-fep-zakoncz", token_fep_zakoncz, "Zakończ znacznik FEP") %}
+      {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="fepz-") }}
+      {{ pole("do_dnia", "Ostatni dzień pracy w szczególnych warunkach", podpowiedz="RRRR-MM-DD", prefiks="fepz-") }}
     {% endcall %}
   </details>
   <details class="sekcja">

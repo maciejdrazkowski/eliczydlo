@@ -83,6 +83,7 @@ def _dwoch_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
             nazwa=nazwa,
             udzial=Fraction(1, 2),
             forma_opodatkowania="liniowy",
+            obowiazuje_od=date(2027, 1, 1),
         )
 
 
@@ -139,11 +140,11 @@ def test_wspolnik_na_skali_odmawia_i_nie_zapisuje_zaliczek(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     uslugi_spolka.dodaj_wspolnika(
         cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Skala", udzial=Fraction(1, 2),
-        forma_opodatkowania="skala",
+        forma_opodatkowania="skala", obowiazuje_od=date(2027, 1, 1),
     )
     uslugi_spolka.dodaj_wspolnika(
         cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Liniowy", udzial=Fraction(1, 2),
-        forma_opodatkowania="liniowy",
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -157,7 +158,7 @@ def test_udzialy_ktore_nie_daja_jednosci_odmawiaja_liczenia(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     uslugi_spolka.dodaj_wspolnika(
         cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Jeden", udzial=Fraction(1, 3),
-        forma_opodatkowania="liniowy",
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -169,13 +170,13 @@ def test_udzialy_ktore_nie_daja_jednosci_odmawiaja_liczenia(conn, cfg):
 def test_wspolnik_przekraczajacy_calosc_jest_odrzucany_bez_zapisu(conn, cfg):
     uslugi_spolka.dodaj_wspolnika(
         cfg, conn, kontekst=kontekst_testowy("t"), nazwa="A", udzial=Fraction(2, 3),
-        forma_opodatkowania="liniowy",
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_spolka.dodaj_wspolnika(
             cfg, conn, kontekst=kontekst_testowy("t"), nazwa="B", udzial=Fraction(1, 2),
-            forma_opodatkowania="liniowy",
+            forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
         )
 
     assert blad.value.kod == "spolka.udzialy_przekraczaja_calosc"
@@ -186,7 +187,7 @@ def test_udzial_zero_lub_powyzej_calosci_odrzucany(conn, cfg):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_spolka.dodaj_wspolnika(
             cfg, conn, kontekst=kontekst_testowy("t"), nazwa="A", udzial=Fraction(0),
-            forma_opodatkowania="liniowy",
+            forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
         )
     assert blad.value.kod == "spolka.udzial_poza_zakresem"
 

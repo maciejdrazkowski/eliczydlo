@@ -1,7 +1,7 @@
-"""Ekran „Wspólnicy spółki cywilnej”: wspólnicy z udziałem L/M i formą opodatkowania, dopisanie
-wspólnika oraz zaliczki PIT wspólników za miesiąc.
+"""Ekran „Wspólnicy spółki cywilnej”: wspólnicy z udziałem L/M, formą opodatkowania i okresem obowiązywania,
+dopisanie wspólnika, poprawka i zakończenie udziału oraz zaliczki PIT wspólników za miesiąc.
 
-Ekran widzi tylko spółka cywilna (nawigacja w `gui/okno_glowne.py`, pozycja z `formy=TYLKO_SPOLKA_CYWILNA`).
+Ekran widzi tylko spółka cywilna (nawigacja w `gui/okno_glowne.py`, pozycja z `formy=TYLKO_SPOLKA_CYWILNEJ`).
 Niczego nie liczy: wpis, odmowy i zaliczki idą z adapterów `gui.polecenia`, ten sam co strona i CLI.
 """
 
@@ -27,12 +27,20 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 
 _POL_WSPOLNICY = "wspolnicy_spolki.lista"
 _POL_DODAJ = "wspolnicy_spolki.dodaj"
+_POL_POPRAW = "wspolnicy_spolki.popraw"
+_POL_ZAKONCZ = "wspolnicy_spolki.zakoncz"
 _POL_ZALICZKI = "wspolnicy_spolki.zaliczki"
 _POL_POLICZ = "wspolnicy_spolki.policz"
 
 
 def _udzial(wspolnik: uslugi_spolka.Wspolnik) -> str:
     return f"{wspolnik.udzial.numerator}/{wspolnik.udzial.denominator}"
+
+
+def _okres(wspolnik: uslugi_spolka.Wspolnik) -> str:
+    od = "brak (popraw wpis)" if wspolnik.obowiazuje_od is None else wspolnik.obowiazuje_od.isoformat()
+    do = "bez końca" if wspolnik.obowiazuje_do is None else wspolnik.obowiazuje_do.isoformat()
+    return f"od {od}, do {do}"
 
 
 class EkranWspolnicySpolki(QWidget):
@@ -46,23 +54,45 @@ class EkranWspolnicySpolki(QWidget):
         self._naglowek = naglowek_ekranu("Wspólnicy spółki cywilnej")
         self._etykieta = QLabel(
             "Dochód spółki dzielą wspólnicy według udziałów. Udział wpisujesz jako ułamek L/M, "
-            "a udziały wszystkich wspólników muszą sumować się do 1. Zaliczki liczy się tylko przy "
-            "udziałach sumujących się do 1 i tylko dla wspólników na liniowym."
+            "z datą, od kiedy obowiązuje. Udziały wspólników obowiązujących w tym samym czasie muszą sumować się do 1. "
+            "Zaliczki liczy się tylko, gdy zestaw wspólników nie zmienia się w roku, i tylko dla wspólników na liniowym."
         )
         self._etykieta.setWordWrap(True)
 
         self._lista = QPlainTextEdit()
         self._lista.setReadOnly(True)
+        self._wspolnicy_po_id: dict[int, uslugi_spolka.Wspolnik] = {}
 
         self._nazwa = QLineEdit()
         self._nazwa.setPlaceholderText("Imię i nazwisko albo nazwa wspólnika")
         self._udzial = QLineEdit()
         self._udzial.setPlaceholderText("np. 1/2")
         self._forma = QComboBox()
+        self._forma.addItem("wybierz formę", userData="")
         for forma in uslugi_spolka.FORMY_OPODATKOWANIA:
             self._forma.addItem(forma, userData=forma)
+        self._od = QLineEdit()
+        self._od.setObjectName("wspolnik_od")
+        self._od.setPlaceholderText("od, RRRR-MM-DD")
         self._przycisk_dodaj = QPushButton("Dopisz wspólnika")
         self._przycisk_dodaj.setProperty("rola", "glowny")
+
+        self._wybor = QComboBox()
+        self._wybor.setObjectName("wspolnik_wybor")
+        self._popraw_udzial = QLineEdit()
+        self._popraw_udzial.setPlaceholderText("np. 1/3")
+        self._popraw_forma = QComboBox()
+        self._popraw_forma.addItem("wybierz formę", userData="")
+        for forma in uslugi_spolka.FORMY_OPODATKOWANIA:
+            self._popraw_forma.addItem(forma, userData=forma)
+        self._popraw_od = QLineEdit()
+        self._popraw_od.setObjectName("wspolnik_popraw_od")
+        self._popraw_od.setPlaceholderText("od, RRRR-MM-DD")
+        self._do = QLineEdit()
+        self._do.setObjectName("wspolnik_do")
+        self._do.setPlaceholderText("do, RRRR-MM-DD (puste przy zakończeniu odmawia)")
+        self._przycisk_popraw = QPushButton("Popraw wybranego")
+        self._przycisk_zakoncz = QPushButton("Zakończ wybranego")
 
         self._miesiac = QLineEdit()
         self._miesiac.setPlaceholderText("RRRR-MM, np. 2027-01")
@@ -79,7 +109,23 @@ class EkranWspolnicySpolki(QWidget):
         wpis.addWidget(self._udzial)
         wpis.addWidget(QLabel("Forma:"))
         wpis.addWidget(self._forma)
+        wpis.addWidget(QLabel("Od:"))
+        wpis.addWidget(self._od)
         wpis.addWidget(self._przycisk_dodaj)
+
+        poprawka = QHBoxLayout()
+        poprawka.addWidget(QLabel("Wspólnik:"))
+        poprawka.addWidget(self._wybor)
+        poprawka.addWidget(QLabel("Udział:"))
+        poprawka.addWidget(self._popraw_udzial)
+        poprawka.addWidget(QLabel("Forma:"))
+        poprawka.addWidget(self._popraw_forma)
+        poprawka.addWidget(QLabel("Od:"))
+        poprawka.addWidget(self._popraw_od)
+        poprawka.addWidget(QLabel("Do:"))
+        poprawka.addWidget(self._do)
+        poprawka.addWidget(self._przycisk_popraw)
+        poprawka.addWidget(self._przycisk_zakoncz)
 
         miesiac = QHBoxLayout()
         miesiac.addWidget(QLabel("Miesiąc:"))
@@ -93,17 +139,21 @@ class EkranWspolnicySpolki(QWidget):
         uklad.addWidget(QLabel("Wspólnicy:"))
         uklad.addWidget(self._lista)
         uklad.addLayout(wpis)
+        uklad.addLayout(poprawka)
         uklad.addLayout(miesiac)
         uklad.addWidget(QLabel("Zaliczki wspólników za wybrany miesiąc:"))
         uklad.addWidget(self._zaliczki)
 
         self._przycisk_dodaj.clicked.connect(self._dodaj)
+        self._przycisk_popraw.clicked.connect(self._popraw)
+        self._przycisk_zakoncz.clicked.connect(self._zakoncz)
+        self._wybor.currentIndexChanged.connect(self._wybrano_wspolnika)
         self._przycisk_pokaz.clicked.connect(self.odswiez_zaliczki)
         self._przycisk_policz.clicked.connect(self._policz)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for pole in (_POL_WSPOLNICY, _POL_DODAJ, _POL_ZALICZKI, _POL_POLICZ):
+        for pole in (_POL_WSPOLNICY, _POL_DODAJ, _POL_POPRAW, _POL_ZAKONCZ, _POL_ZALICZKI, _POL_POLICZ):
             router.zarejestruj(pole, self._blad)
 
     # --- zlecenia ---
@@ -129,7 +179,38 @@ class EkranWspolnicySpolki(QWidget):
             nazwa=self._nazwa.text().strip(),
             udzial=self._udzial.text().strip(),
             forma_opodatkowania=self._forma.currentData(),
+            obowiazuje_od=self._od.text().strip(),
             opis="Dopisanie wspólnika spółki cywilnej",
+        )
+
+    def _popraw(self) -> None:
+        wspolnik_id = self._wybor.currentData()
+        if wspolnik_id is None:
+            return
+        self._zaslona.pokaz("Poprawianie wspólnika…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW,
+            polecenia.popraw_wspolnika_spolki,
+            wspolnik_id=wspolnik_id,
+            udzial=self._popraw_udzial.text().strip(),
+            forma_opodatkowania=self._popraw_forma.currentData(),
+            obowiazuje_od=self._popraw_od.text().strip(),
+            opis="Poprawka wpisu wspólnika spółki cywilnej",
+        )
+
+    def _zakoncz(self) -> None:
+        wspolnik_id = self._wybor.currentData()
+        if wspolnik_id is None:
+            return
+        self._zaslona.pokaz("Kończenie udziału wspólnika…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAKONCZ,
+            polecenia.zakoncz_wspolnika_spolki,
+            wspolnik_id=wspolnik_id,
+            obowiazuje_do=self._do.text().strip(),
+            opis="Zakończenie udziału wspólnika spółki cywilnej",
         )
 
     def _policz(self) -> None:
@@ -153,18 +234,38 @@ class EkranWspolnicySpolki(QWidget):
         elif id_polecenia == _POL_DODAJ:
             self._nazwa.clear()
             self._udzial.clear()
+            self._od.clear()
+            self.odswiez_liste()
+        elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ):
+            self._do.clear()
             self.odswiez_liste()
         elif id_polecenia == _POL_ZALICZKI:
             self._pokaz_zaliczki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_POLICZ:
             self.odswiez_zaliczki()
 
+    def _wybrano_wspolnika(self, _indeks: int) -> None:
+        """Poprawka pokazuje dane wybranego wspólnika, żeby forma i daty nie wróciły po cichu do wartości domyślnych."""
+        w = self._wspolnicy_po_id.get(self._wybor.currentData())
+        if w is None:
+            self._popraw_udzial.clear()
+            self._popraw_forma.setCurrentIndex(0)
+            self._popraw_od.clear()
+            return
+        self._popraw_udzial.setText(_udzial(w))
+        self._popraw_forma.setCurrentIndex(self._popraw_forma.findData(w.forma_opodatkowania))
+        self._popraw_od.setText("" if w.obowiazuje_od is None else w.obowiazuje_od.isoformat())
+
     def _pokaz_wspolnikow(self, wspolnicy: tuple[uslugi_spolka.Wspolnik, ...]) -> None:
+        self._wspolnicy_po_id = {w.id: w for w in wspolnicy}
+        self._wybor.clear()
+        for w in wspolnicy:
+            self._wybor.addItem(f"{w.nazwa}, nr {w.id}, {_okres(w)}", userData=w.id)
         if not wspolnicy:
             self._lista.setPlainText("Spółka nie ma jeszcze wspólników. Dopisz ich poniżej.")
             return
         self._lista.setPlainText(
-            "\n".join(f"{w.nazwa}: udział {_udzial(w)}, {w.forma_opodatkowania}" for w in wspolnicy)
+            "\n".join(f"{w.nazwa}: udział {_udzial(w)}, {w.forma_opodatkowania}, {_okres(w)}" for w in wspolnicy)
         )
 
     def _pokaz_zaliczki(self, zaliczki: tuple[uslugi_spolka.ZaliczkaWspolnika, ...]) -> None:
@@ -189,6 +290,11 @@ class EkranWspolnicySpolki(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._nazwa.clear()
         self._udzial.clear()
+        self._od.clear()
+        self._do.clear()
+        self._wybor.clear()
+        self._popraw_udzial.clear()
+        self._popraw_od.clear()
         self._lista.setPlainText("")
         self._zaliczki.setPlainText("")
         self._zaslona.ukryj()

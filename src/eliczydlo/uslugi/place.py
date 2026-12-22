@@ -2161,8 +2161,10 @@ def _licz_pozycje(
         )
         limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
 
-    # Znacznik FEP z kartoteki osoby (art. 36 ust. 1 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
-    fep_aktywny = place_fep.aktywny_w_miesiacu(place_fep.odczytaj(conn, umowa.ubezpieczony_id), ostatni)
+    # Znacznik FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
+    fep_aktywny = _fep_za_miesiac(
+        place_fep.odczytaj(conn, umowa.ubezpieczony_id), umowa, pierwszy, ostatni, przychod
+    )
 
     # Kolejna pozycja tej samej osoby w tym samym miesiącu wypłaty dostaje sumy pozycji z list zatwierdzonych
     # i tej listy: stały KUP tego samego tytułu, pomniejszenie z art. 31b, podstawę i składkę FP. Pozycja sprzed
@@ -3157,9 +3159,10 @@ def ustaw_znacznik_fep(
     podstawa: str,
 ) -> None:
     """Znacznik pracownika w szczególnych warunkach albo o szczególnym charakterze w kartotece osoby z umowy `umowa_id`
-    (art. 36 ust. 1 ustawy o emeryturach pomostowych). Od `od_dnia_tekst` składka na FEP liczy się w pozycjach listy
-    za cały miesiąc, w którym dzień przypada. Bez podstawy (tekstu z uzasadnieniem) i bez umowy o pracy to odmowa:
-    program nie przyjmuje znacznika, którego nie umie uzasadnić."""
+    (art. 36 ust. 1 ustawy o emeryturach pomostowych). Od `od_dnia_tekst` obowiązek składki na FEP trwa do
+    zakończenia (`zakoncz_znacznik_fep`). Ponowny wpis zastępuje znacznik i zeruje dzień końca. Bez podstawy
+    (tekstu z uzasadnieniem) i bez umowy o pracy to odmowa: program nie przyjmuje znacznika, którego nie umie
+    uzasadnić."""
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
         raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
@@ -3195,6 +3198,90 @@ def ustaw_znacznik_fep(
                 "podstawa": podstawa.strip(),
             },
         )
+
+
+def zakoncz_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    do_dnia_tekst: str,
+) -> None:
+    """Ostatni dzień obowiązku FEP (art. 35 ust. 2 ustawy o emeryturach pomostowych: ustaje z dniem zaprzestania
+    pracy w szczególnych warunkach). Ta sama funkcja w CLI, oknie i na stronie. Odmawia bez zapisu, gdy osoba
+    nie ma znacznika, gdy umowa nie jest umową o pracę albo gdy dzień końca wypada przed dniem początku."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Znacznik FEP dotyczy pracownika z umową o pracę. Zleceniobiorca i członek zarządu nie mają tej składki.",
+            kod="place.fep",
+        )
+    znacznik = place_fep.odczytaj(conn, umowa.ubezpieczony_id)
+    if znacznik is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} nie ma znacznika FEP, więc nie ma czego zakończyć.",
+            kod="place.fep",
+        )
+    do_dnia = _data(do_dnia_tekst, "Do dnia (zakończenie FEP)")
+    if do_dnia < znacznik.od_dnia:
+        raise NieprawidloweDaneError(
+            f"Do dnia {do_dnia.isoformat()} wypada przed dniem początku znacznika ({znacznik.od_dnia.isoformat()}).",
+            kod="place.fep",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_fep.zakoncz(conn, ubezpieczony_id=umowa.ubezpieczony_id, do_dnia=do_dnia)
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_fep_zakonczony",
+            encja="ubezpieczony_fep",
+            encja_id=umowa.ubezpieczony_id,
+            dane_przed={
+                "od_dnia": znacznik.od_dnia.isoformat(),
+                "do_dnia": None if znacznik.do_dnia is None else znacznik.do_dnia.isoformat(),
+            },
+            dane_po={
+                "umowa_placowa_id": umowa_id,
+                "od_dnia": znacznik.od_dnia.isoformat(),
+                "do_dnia": do_dnia.isoformat(),
+            },
+        )
+
+
+def _fep_za_miesiac(
+    znacznik: place_fep.ZnacznikFep | None,
+    umowa: UmowaPlacowa,
+    pierwszy: date,
+    ostatni: date,
+    podstawa: Decimal,
+) -> bool:
+    """Czy składka FEP wchodzi do pozycji za miesiąc. Obowiązek bywa dzienny (art. 35 ust. 2), a podstawa i składka
+    są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Podstawę pozycji tworzą dni umowy w miesiącu, więc gdy
+    znacznik obejmuje wszystkie te dni (zatrudnienie i FEP od 15. dnia), składka wchodzi w całości. Gdy obejmuje tylko
+    ich część, przepisy nie mówią, jaką część podstawy przypisać do dni objętych FEP, więc program odmawia,
+    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić."""
+    if znacznik is None:
+        return False
+    poczatek = max(pierwszy, umowa.obowiazuje_od)
+    koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
+    if not place_fep.obejmuje_dni(znacznik, poczatek, koniec):
+        return False
+    if place_fep.obejmuje_wszystkie_dni(znacznik, poczatek, koniec):
+        return True
+    if podstawa == 0:
+        return False
+    fep_od = max(poczatek, znacznik.od_dnia)
+    fep_do = koniec if znacznik.do_dnia is None else min(koniec, znacznik.do_dnia)
+    raise NieprawidloweDaneError(
+        f"Znacznik FEP obejmuje tylko część dni umowy w miesiącu {pierwszy:%m.%Y}: umowa obowiązuje "
+        f"od {poczatek.isoformat()} do {koniec.isoformat()}, FEP od {fep_od.isoformat()} do {fep_do.isoformat()}. "
+        "Art. 35 ust. 2 ustawy o emeryturach pomostowych liczy obowiązek od dnia do dnia, ale art. 36 ust. 2 "
+        "i art. 37 ust. 1 podają podstawę i składkę za miesiąc i nie mówią, jaką część podstawy przypisać do dni. "
+        "Program nie dzieli podstawy i nie liczy tej pozycji.",
+        kod="place.fep_czesc_miesiaca",
+    )
 
 
 def _sprawdz_przypadek_art_31(kod_swiadczenia: str, przypadek: str | None) -> None:

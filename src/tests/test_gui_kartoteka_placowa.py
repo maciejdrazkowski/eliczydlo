@@ -457,6 +457,39 @@ def test_znacznik_fep_z_okna_zapisuje_dzien_i_podstawe(qtbot, watek_z_umowa, mon
     assert zapisane() == [("2026-11-15", "praca pod ziemią, wpis kadrowy")]
 
 
+def test_zakonczenie_fep_z_okna_zapisuje_ostatni_dzien(qtbot, watek_z_umowa, monkeypatch):
+    """Zakończenie FEP z okna: ostatni dzień obowiązku idzie do tej samej usługi co CLI `place fep zakoncz`."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    def wypelnij_znacznik(self):
+        self._od_dnia.setText("2026-10-01")
+        self._podstawa.setText("praca pod ziemią, wpis kadrowy")
+        return QDialog.DialogCode.Accepted
+
+    def wypelnij_koniec(self):
+        self._do_dnia.setText("2026-11-30")
+        return QDialog.DialogCode.Accepted
+
+    def zapisane_do() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute("SELECT do_dnia FROM ubezpieczony_fep").fetchall()
+        finally:
+            baza.close()
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikFepDialog, "exec", wypelnij_znacznik)
+    ekran._znacznik_fep()
+    qtbot.waitUntil(lambda: zapisane_do() == [(None,)], timeout=5000)
+
+    monkeypatch.setattr(modul_ekranu._ZakonczenieFepDialog, "exec", wypelnij_koniec)
+    ekran._zakoncz_fep()
+    qtbot.waitUntil(lambda: zapisane_do() == [("2026-11-30",)], timeout=5000)
+
+
 def test_zwolnienie_pkt_154_z_okna_zapisuje_oswiadczenie(qtbot, watek_z_umowa, monkeypatch):
     """Pkt 154 z okna: rodzaj i data oświadczenia idą do usługi i zostają w tabeli zwolnień."""
     cfg, watek, sciezka_bazy = watek_z_umowa

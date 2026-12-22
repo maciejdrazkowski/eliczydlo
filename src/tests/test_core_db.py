@@ -266,6 +266,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0277_srodowisko_offline",
         "0278_faktura_import_nabywca_bez_nip",
         "0280_roznica_kursowa_zaplaty_czesciowe",
+        "0281_okresy_fep_wspolnik",
         "0282_czynnosc_pozyczka_wspolnika",
         "0284_wplata_zaliczka_pit8ar",
         "0285_stawka_krajowa_pozycji",

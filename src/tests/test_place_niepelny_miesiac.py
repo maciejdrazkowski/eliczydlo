@@ -196,3 +196,52 @@ def test_zatwierdzenie_listy_z_pozycja_od_polowy_miesiaca(tmp_path, conn, kontek
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     status = conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
     assert status == "zatwierdzona"
+
+
+def _fep_pozycji(conn, pozycja_id: int) -> str:
+    return conn.execute("SELECT fep FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()[0]
+
+
+def test_fep_od_polowy_miesiaca_razem_z_zatrudnieniem_wchodzi_w_calosci(tmp_path, conn, kontekst):
+    # Umowa i znacznik FEP od 15 listopada: podstawa to dni umowy, a FEP obejmuje je wszystkie.
+    # 2600 zł × 1,5 % = 39,00 zł; program nie dzieli podstawy, więc nie odmawia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-15")
+    _stopa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-11-15", podstawa="praca pod ziemiaą"
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "2600,00", dni_przepracowane_tekst="16")
+    assert _fep_pozycji(conn, pozycja_id) == "39.00"
+
+
+def test_fep_do_polowy_miesiaca_razem_z_rozwiazaniem_wchodzi_w_calosci(tmp_path, conn, kontekst):
+    # Umowa od 1 do 15 listopada, FEP od 1 października do 15 listopada: obejmuje wszystkie 15 dni umowy.
+    # 2600 zł × 1,5 % = 39,00 zł.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-01", do="2026-11-15")
+    _stopa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-10-01", podstawa="pod ziemią"
+    )
+    uslugi_place.zakoncz_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, do_dnia_tekst="2026-11-15"
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "2600,00", dni_przepracowane_tekst="15")
+    assert _fep_pozycji(conn, pozycja_id) == "39.00"
+
+
+def test_fep_obejmujacy_tylko_czesc_dni_umowy_nadal_odmawia(tmp_path, conn, kontekst):
+    # Umowa od 15 listopada, FEP od 20 listopada: część dni umowy bez FEP, a podstawy nie da się podzielić.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-15")
+    _stopa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-11-20", podstawa="pod ziemią"
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="tylko część dni umowy") as blad:
+        _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "2600,00", dni_przepracowane_tekst="16")
+    assert blad.value.kod == "place.fep_czesc_miesiaca"

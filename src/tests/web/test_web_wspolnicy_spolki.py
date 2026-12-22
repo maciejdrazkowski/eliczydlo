@@ -19,7 +19,16 @@ def _liczba(ustawienia, sql: str) -> int:
     return int(wiersze(ustawienia, sql)[0][0])
 
 
-def _dodaj(klient, csrf: str, *, nazwa: str, udzial: str, forma: str = "liniowy", token: str = TOKEN_DODAJ):
+def _dodaj(
+    klient,
+    csrf: str,
+    *,
+    nazwa: str,
+    udzial: str,
+    forma: str = "liniowy",
+    token: str = TOKEN_DODAJ,
+    obowiazuje_od: str = "2027-01-01",
+):
     return klient.post(
         "/wspolnicy-spolki/dodaj",
         data={
@@ -28,8 +37,49 @@ def _dodaj(klient, csrf: str, *, nazwa: str, udzial: str, forma: str = "liniowy"
             "nazwa": nazwa,
             "udzial": udzial,
             "forma": forma,
+            "obowiazuje_od": obowiazuje_od,
         },
     )
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("popraw_wspolnika_spolki")
+def test_post_popraw_zmienia_udzial_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    odp = klient.post(
+        "/wspolnicy-spolki/popraw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-popraw-0123456789abcdef",
+            "wspolnik_id": "1",
+            "udzial": "1/3",
+            "forma": "liniowy",
+            "obowiazuje_od": "2027-01-01",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Poprawiono wspólnika Anna Testowa: udział 1/3, liniowy." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki WHERE udzial_licznik = 1 AND udzial_mianownik = 3") == 1
+    assert liczba_dziennika(ustawienia, "spolka.wspolnik.popraw") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("zakoncz_wspolnika_spolki")
+def test_post_zakoncz_ustawia_koniec_udzialu_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    odp = klient.post(
+        "/wspolnicy-spolki/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-zakoncz-0123456789abcdef",
+            "wspolnik_id": "1",
+            "obowiazuje_do": "2027-06-30",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zakończono udział wspólnika Anna Testowa z dniem 2027-06-30." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki WHERE id = 1 AND obowiazuje_do = '2027-06-30'") == 1
+    assert liczba_dziennika(ustawienia, "spolka.wspolnik.zakoncz") == 1
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
@@ -103,3 +153,18 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
     assert pokaz.status_code == 200
     assert "Zaliczka za miesiąc" in pokaz.text
     assert "Anna Testowa" in pokaz.text and "Jan Testowy" in pokaz.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawienia):
+    # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę zamiast domyślnej wartości.
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="skala").status_code == 200
+
+    odp = klient.get("/wspolnicy-spolki?wybrany=1")
+
+    assert odp.status_code == 200
+    assert 'value="1/2"' in odp.text
+    assert 'value="2027-01-01"' in odp.text
+    assert '<option value="skala" selected>skala</option>' in odp.text
+    assert '<option value="" selected>wybierz formę</option>' in odp.text
+    assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text
