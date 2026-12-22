@@ -14,7 +14,7 @@
 <section aria-labelledby="naglowek-warunki">
   <div class="karta-naglowek"><h2 id="naglowek-warunki">1. Warunki wejścia w ryczałt</h2></div>
   {% call formularz("/estonski/oswiadczenia", "wynik-estonski-oswiadczenia", tokeny.oswiadczenia, "Zapisz odpowiedzi") %}
-    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", podpowiedz="2027-01-01") }}
+    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", podpowiedz="2027-01-01", prefiks="oswiadczenia-") }}
     <p>Zaznacz warunki spełnione. Niezaznaczony warunek to odpowiedź „nie” i blokuje zawiadomienie.</p>
     {% for kod, tekst, podstawa in warunki %}
     <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"> {{ tekst }} <small>({{ podstawa }})</small></label></p>
@@ -28,7 +28,7 @@
   {% endfor %}
   <p>Stawka za {{ rok }} rok: {{ stawka_roku }}.</p>
   {% call formularz("/estonski/status", "wynik-estonski-status", tokeny.status, "Zapisz status stawki") %}
-    {{ pole("rok", "Rok, za który potwierdzasz stawkę", rok, typ="number") }}
+    {{ pole("rok", "Rok, za który potwierdzasz stawkę", rok, typ="number", prefiks="status-") }}
     <p class="pole"><label for="status-stawka">Status stawki za ten rok</label>
     <select id="status-stawka" name="stawka" required>
       <option value="" selected disabled>— wybierz status —</option>
@@ -38,8 +38,8 @@
     </select></p>
   {% endcall %}
   {% call formularz("/estonski/zawiadomienie", "wynik-estonski-zawiadomienie", tokeny.zawiadomienie, "Złóż zawiadomienie") %}
-    {{ pole("od", "Początek roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01") }}
-    {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku") }}
+    {{ pole("od", "Początek roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", prefiks="zawiadomienie-") }}
+    {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku", prefiks="zawiadomienie-") }}
     <p class="pole"><label for="stawka">Status stawki</label>
     <select id="stawka" name="stawka" required>
       <option value="" selected disabled>— wybierz stawkę —</option>
@@ -75,21 +75,21 @@
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}
     </select></p>
-    {{ pole("data", "Data uchwały, wypłaty albo wydatku (RRRR-MM-DD)", "") }}
-    {{ pole("kwota", "Kwota w zł", "", podpowiedz="np. 100000,00") }}
-    {{ pole("rok_zysku", "Rok zysku (tylko podział i pokrycie straty)", "", wymagane=False) }}
-    {{ pole("opis", "Opis: uchwała, dokument wypłaty albo wydatku", "") }}
+    {{ pole("data", "Data uchwały, wypłaty albo wydatku (RRRR-MM-DD)", "", prefiks="podstawa-") }}
+    {{ pole("kwota", "Kwota w zł", "", podpowiedz="np. 100000,00", prefiks="podstawa-") }}
+    {{ pole("rok_zysku", "Rok zysku (tylko podział i pokrycie straty)", "", wymagane=False, prefiks="podstawa-") }}
+    {{ pole("opis", "Opis: uchwała, dokument wypłaty albo wydatku", "", prefiks="podstawa-") }}
   {% endcall %}
   {% call formularz("/estonski/zaplata", "wynik-estonski-zaplata", tokeny.zaplata, "Zapisz wpłatę") %}
-    {{ pole("podstawa_id", "Nr pozycji", "", typ="number") }}
-    {{ pole("kwota", "Wpłata w pełnych zł", "", typ="number") }}
+    {{ pole("podstawa_id", "Nr pozycji", "", typ="number", prefiks="zaplata-") }}
+    {{ pole("kwota", "Wpłata w pełnych zł", "", typ="number", prefiks="zaplata-") }}
   {% endcall %}
   {% call formularz("/estonski/wplata/cofnij", "wynik-estonski-wplata-cofnij", tokeny.wplata_cofnij, "Cofnij wpłatę") %}
-    {{ pole("podstawa_id", "Nr pozycji, od której cofa się wpłatę", "", typ="number") }}
-    {{ pole("kwota", "Cofana kwota w pełnych zł", "", typ="number") }}
+    {{ pole("podstawa_id", "Nr pozycji, od której cofa się wpłatę", "", typ="number", prefiks="wplata-cofnij-") }}
+    {{ pole("kwota", "Cofana kwota w pełnych zł", "", typ="number", prefiks="wplata-cofnij-") }}
   {% endcall %}
   {% call formularz("/estonski/podstawa/usun", "wynik-estonski-podstawa-usun", tokeny.podstawa_usun, "Usuń pozycję") %}
-    {{ pole("podstawa_id", "Nr pozycji do usunięcia (bez wpłaty i bez dywidendy)", "", typ="number") }}
+    {{ pole("podstawa_id", "Nr pozycji do usunięcia (bez wpłaty i bez dywidendy)", "", typ="number", prefiks="podstawa-usun-") }}
   {% endcall %}
 </section>
 <section aria-labelledby="naglowek-cit8e">
@@ -97,10 +97,10 @@
   <form method="post" action="/estonski/cit8e">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ tokeny.cit8e }}">
-    {{ pole("rok", "Rok podatkowy (od 2027)", rok, typ="number") }}
-    {{ pole("imie", "Imię osoby do kontaktu (P_224)", "") }}
-    {{ pole("nazwisko", "Nazwisko osoby do kontaktu (P_225)", "") }}
-    {{ pole("data_wypelnienia", "Data wypełnienia deklaracji (RRRR-MM-DD, po końcu roku)", "") }}
+    {{ pole("rok", "Rok podatkowy (od 2027)", rok, typ="number", prefiks="cit8e-") }}
+    {{ pole("imie", "Imię osoby do kontaktu (P_224)", "", prefiks="cit8e-") }}
+    {{ pole("nazwisko", "Nazwisko osoby do kontaktu (P_225)", "", prefiks="cit8e-") }}
+    {{ pole("data_wypelnienia", "Data wypełnienia deklaracji (RRRR-MM-DD, po końcu roku)", "", prefiks="cit8e-") }}
     <p><label><input type="checkbox" name="nadpisz" value="1"> Nadpisz plik CIT-8E za ten rok, jeśli już istnieje</label></p>
     <button type="submit">Pobierz XML CIT-8E</button>
   </form>

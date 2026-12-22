@@ -6410,6 +6410,11 @@ def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
     elif args.srodowisko == "test":
         print("  DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów (zapis tylko z --srodowisko prod).")
+    elif wynik.zakonczona_dnia:
+        print(
+            f"  OSTRZEŻENIE: działalność zakończona {wynik.zakonczona_dnia}; "
+            "nic nie zapisano do cache kontrahentów."
+        )
     elif wynik.znaleziony and wynik.adres:
         print("  zapisano do cache kontrahentów (kontrahenci_cache).")
     return 0
@@ -7651,8 +7656,8 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         return 1
     if system == harmonogram.SYSTEM_SYSTEMD:
-        print("Zapisz te pliki jako root pod podanymi ścieżkami w /etc/systemd/system/")
-        print("i włącz timery poleceniem z komentarza na końcu każdego bloku:")
+        print("Na serwerze jednostki tworzy deploy/instaluj.sh. Zamienników nie zapisuj;")
+        print("włącz timery poleceniem z każdego bloku poniżej:")
     else:
         print("Wklej to do PowerShella uruchomionego JAKO TEN SAM UŻYTKOWNIK,")
         print("który pracuje w programie — zadanie dziedziczy jego dostęp do plików:")
@@ -7679,7 +7684,7 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
     print()
     print("Potem uruchom OBA zadania raz ręcznie i sprawdź `harmonogram sprawdz`.")
     print("Samo zarejestrowanie zadania niczego nie dowodzi.")
-    if not args.backup_bez_wysylki:
+    if system != harmonogram.SYSTEM_SYSTEMD and not args.backup_bez_wysylki:
         print()
         print(
             "Zadanie backupu ma `--wyslij`. Zanim je zarejestrujesz, sprawdź, "
@@ -7721,6 +7726,7 @@ def _polecenie_harmonogram_sprawdz(args: argparse.Namespace) -> int:
             nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(cfg),
             nazwa_zadania_backupu_podmiotu=harmonogram.nazwa_zadania_backupu(cfg),
             zapytaj_szczegoly=lambda nazwa: harmonogram.zapytaj_szczegoly_zadania(cfg, nazwa),
+            wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
@@ -24642,7 +24648,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument(
         "--podstawa-miesieczna", required=True, metavar="KWOTA",
         help=(
-            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa, "
+            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąca ustania umowy), "
             "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16) i średnia miesięczna składników "
             "za okresy dłuższe z 12 poprzednich miesięcy (§ 17); nie suma wypłat z kilku miesięcy; bez nagród "
             "i wynagrodzeń jednorazowych z § 6 (wyłącza je płatnik, § 14); np. 6000,00"

@@ -1445,6 +1445,33 @@ def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
     ) in linie
 
 
+def test_podsumowanie_zakupu_w_walucie_pokazuje_kurs_i_zasilony_rejestr():
+    """Faktura w EUR zadekretowana ze strony: podsumowanie podaje kurs z tabelą i dniem, jak CLI, a rejestr VAT
+    zakupu jest zasilony. Ręcznie: kurs 4,3100 z tabeli A z dnia operacji 10.03.2026; dekret 41, rejestr id 7."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "dekret_id": 41,
+        "rejestr_vat_id": 7,
+        "kurs": {
+            "waluta": "EUR",
+            "kurs": "4.3100",
+            "tabela": "051/A/NBP/2026",
+            "data_kursu": "2026-03-10",
+            "zrodlo": "nbp",
+        },
+    }
+
+    linie = podsumuj("faktura_zakup_zadekretuj", wynik)
+
+    assert "Zadekretowano: dekret 41." in linie
+    assert (
+        "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji)." in linie
+    )
+    assert "Zasilono rejestr VAT (zakup): id=7." in linie
+    assert not any("NIE zasilony" in linia for linia in linie)
+
+
 @pokrywa_mutacje("pobierz_kurs_nbp")
 def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
@@ -1677,6 +1704,35 @@ def test_podpowiedz_reguly_na_szczegolach_trafia_mimo_innej_pisowni_nip(
     assert "Reguła zakupu dla NIP 1112223344 podpowiada wartości poniżej" in html
 
 
+@pytest.mark.parametrize(
+    ("srodek_trwaly", "zaznaczone", "nie_zaznaczone"),
+    [(False, "nie", "tak"), (True, "tak", "nie")],
+)
+@JDG
+def test_regula_zaznacza_srodek_trwaly_zgodnie_z_decyzja(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, srodek_trwaly, zaznaczone, nie_zaznaczone
+):
+    """Trasa podaje w formularzu napis „tak” albo „nie”, a napis „nie” jest w Pythonie prawdziwy. Szablon
+    przekazuje napis wprost, więc reguła bez środka trwałego zaznacza „Nie”, a z nim „Tak”. Dawniej
+    każda reguła zaznaczała „Tak”, co przy zwykłym zakupie zmieniało VAT na K_40/K_41."""
+    polecenia.dodaj_regule_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("reguła zakupu: środek trwały na szczegółach"),
+        sprzedawca_nip="1112223344",
+        kolumna_kosztu="13",
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        srodek_trwaly=srodek_trwaly,
+    )
+    wstaw_fakture_zakupu(baza_ksiegowa)
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert f'name="srodek_trwaly" value="{zaznaczone}" checked' in html
+    assert f'name="srodek_trwaly" value="{nie_zaznaczone}" checked' not in html
+
+
 @JDG
 def test_reprezentacja_na_szczegolach_jest_w_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Oznaczenie reprezentacji idzie przez `wymagaj_ksiege_podatkowej`, więc na księgach handlowych
@@ -1808,6 +1864,19 @@ def test_szczegoly_nie_zaznaczaja_prawa_do_odliczenia(
     assert wiersz(
         ustawienia, "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"
     ) == ("brak",)
+
+
+@JDG
+def test_formularz_zagraniczny_mowi_gdzie_wpisac_adres_przy_art17(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Usługa odmawia adresu dostawcy przy dostawie towaru z art. 17, więc etykieta pola mówi, że przy takiej dostawie
+    pole zostaje puste i gdzie adres wpisać. Bez tego zdania użytkownik trafiał na odmowę bez wyjaśnienia."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    tekst = klient.get("/faktury-zakup?rok=2026").text
+
+    assert "Przy dostawie towaru art. 17 zostaw puste: adres wpisz niżej, po zapisie faktury." in tekst
 
 
 @JDG

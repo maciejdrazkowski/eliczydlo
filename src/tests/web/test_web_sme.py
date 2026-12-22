@@ -9,6 +9,7 @@ o VAT, wartość z rejestru reguł dla roku 2026.
 from __future__ import annotations
 
 import json
+import re
 
 from eliczydlo.klienci import polecenia
 from tests.conftest import kontekst_testowy
@@ -251,6 +252,17 @@ def test_formularz_kwartalu_nie_zaznacza_zadnego_kwartalu(klient, konto, csrf_se
     assert 'value="1" required checked' not in strona.text
     assert 'value="1" selected' not in strona.text
     assert strona.text.count('<option value="" selected>— wybierz —</option>') == 2
+
+
+def test_formularze_sme_maja_wlasne_identyfikatory_pol(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Każdy formularz SME ma własny prefiks pól. Dawniej trzy formularze kursów dzieliły id `kurs`, więc etykieta
+    korekty kursu wskazywała pole kursu z innego formularza. Teraz etykieta wskazuje swoje pole i żadne id się nie powtarza."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES).text
+    assert '<label for="pop-kurs">Poprawny kurs EBC waluty za 1 euro</label>' in strona
+    assert 'id="pop-kurs"' in strona
+    ids = re.findall(r' id="([^"]+)"', strona)
+    assert sorted({i for i in ids if ids.count(i) > 1}) == []
 
 
 @pokrywa_mutacje("rezygnuj_zwolnienie_sme")

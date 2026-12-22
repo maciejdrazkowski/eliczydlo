@@ -676,6 +676,35 @@ def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesj
     assert historia.count("podstawa_mzp_zapisana") == 1
 
 
+def test_sekcja_usuwania_ulgi_pojawia_sie_dopiero_gdy_ulga_istnieje(klient, konto, csrf_sesji, ustawienia):
+    """Bez ulg formularz „Usuń ulgę” nie ma czego wybrać, więc sekcji nie ma w ogóle (wybór z samą pustą
+    opcją przy kliknięciu wysyłał formularz bez `ulga_id` i kończył się błędem 422). Po dodaniu ulgi sekcja jest."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    strona_bez_ulg = klient.get(URL)
+    assert strona_bez_ulg.status_code == 200
+    assert "Usuń błędnie zapisaną ulgę" not in strona_bez_ulg.text
+    assert 'name="ulga_id"' not in strona_bez_ulg.text
+    dodanie = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            "byly_pracodawca": "nie",
+        },
+    )
+    assert "Zapisano ulgę składkową" in dodanie.text, dodanie.text
+    strona_z_ulga = klient.get(URL).text
+    assert "Usuń błędnie zapisaną ulgę" in strona_z_ulga
+    assert 'name="ulga_id"' in strona_z_ulga
+
+
 def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustawienia):
     """Strona z ulgą w tabeli: lista „Usuń ulgę" niesie numer każdej ulgi (`UlgaSkladkowa.id`).
     Bez numeru w widoku GET profili rzuca AttributeError, więc strona się nie wyświetla i ulga
