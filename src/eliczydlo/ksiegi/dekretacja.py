@@ -58,7 +58,7 @@ odpowiedzią.
 Storno czerwone zeruje saldo konta rozrachunkowego, ale samo z siebie
 nie zamyka rozrachunku otwartego przez dekret pierwotny — a wtedy
 `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę: rozrachunek otwarty
-na kwotę, której na koncie już nie ma. Dlatego `stornuj_dokument`
+na kwotę, której na koncie już nie ma. Dlatego `stornuj_dekret`
 domyka rozrachunki zapisem storna. Jest to rozliczenie w pełni
 prawidłowe: kwota ujemna po tej samej stronie ma przeciwny wkład, czego
 pilnuje `trg_rozliczenie_konto_i_kierunek` (migracja 0034).
@@ -710,8 +710,41 @@ def stornuj_dokument(
                 "stornować. Dokument, którego dekret już stornowano, wolno "
                 "zadekretować od nowa.", kod="ksiegi.dokument_bez_dekretu"
             )
-        dekret_id = int(pierwotny["id"])
+        return stornuj_dekret(
+            conn,
+            dekret_id=int(pierwotny["id"]),
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+        )
+
+
+def stornuj_dekret(
+    conn: sqlite3.Connection,
+    *,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno czerwone dekretu razem z jego skutkami w rozrachunkach.
+
+    Jedna droga dla polecenia `ksiegi dekret storno` (CLI, okno, strona) i dla
+    `stornuj_dokument`, więc klienty nie rozjeżdżają się w tym, co zostaje w
+    rozrachunkach. Dwa skutki są częścią storna:
+
+    * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
+      zostają otwarte na kwotę, której na koncie już nie ma, a
+      `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę;
+    * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
+      się — wpłata przestaje istnieć, więc faktura wraca do otwartych.
+
+    Rozrachunku już rozliczonego w całości `rozlicz` odmawia i cała operacja
+    się cofa, zamiast zostawić po cichu nadpłatę.
+
+    Zwraca identyfikator dekretu storna.
+    """
+    with transakcja(conn):
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
+        rozliczenia = _rozliczenia_zapisow_dekretu(conn, dekret_id)
 
         storno_id = dziennik.stornuj_czerwonym(
             conn,
@@ -720,6 +753,8 @@ def stornuj_dokument(
             opis=opis,
         )
 
+        for rozliczenie_id in rozliczenia:
+            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
             if zapis_storna is None:
@@ -728,6 +763,27 @@ def stornuj_dokument(
                 conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_storna, kwota=None
             )
     return storno_id
+
+
+def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[int]:
+    """Identyfikatory rozliczeń, których zapisem jest zapis tego dekretu.
+
+    Wpłata zdejmuje rozrachunek swoim zapisem; po stornie wpłaty to powiązanie
+    nie ma już podstawy i zostaje usunięte w tej samej transakcji."""
+    conn.row_factory = sqlite3.Row
+    return [
+        int(w["id"])
+        for w in conn.execute(
+            """
+            SELECT rr.id
+              FROM rozliczenie_rozrachunku AS rr
+              JOIN zapis AS z ON z.id = rr.zapis_id
+             WHERE z.dekret_id = ?
+             ORDER BY rr.id
+            """,
+            (dekret_id,),
+        ).fetchall()
+    ]
 
 
 def _rozrachunki_dekretu(
