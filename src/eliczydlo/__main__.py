@@ -866,6 +866,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             towar_art17=args.towar_art17,
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
+            potwierdzam_art_28b=args.potwierdzam_art_28b,
         )
     except (
         ValueError,
@@ -15968,6 +15969,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument(
         "--usluga-zwolniona", default=None, choices=["tak", "nie"],
         help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
+    )
+    zagraniczny_parser.add_argument(
+        "--potwierdzam-art-28b",
+        action="store_true",
+        help="potwierdzam, że usługa ma miejsce świadczenia w Polsce (art. 28b); bez tej flagi import to odmowa",
     )
     zagraniczny_parser.add_argument(
         "--vat-do-kosztow",

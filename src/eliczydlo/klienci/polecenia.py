@@ -2357,6 +2357,7 @@ def dodaj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    potwierdzam_art_28b: bool = False,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
@@ -2392,6 +2393,7 @@ def dodaj_zakup_zagraniczny(
         towar_art17=towar_art17,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
+        potwierdzam_art_28b=potwierdzam_art_28b,
     )
 
 

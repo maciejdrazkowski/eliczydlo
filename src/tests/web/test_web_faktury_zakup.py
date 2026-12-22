@@ -319,6 +319,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "kurs_vat": "4,3100",
         "tabela_vat": "173/A/NBP/2026",
         "usluga_zwolniona": "",
+        "potwierdzam_art_28b": "tak",
         "vat_do_kosztow": "",
         "kolumna_kosztu": "15",
         "odliczenie": "pelne",
