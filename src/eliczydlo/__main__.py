@@ -15198,6 +15198,11 @@ def _polecenie_place_zfss_zestawienie(args: argparse.Namespace) -> int:
         return 0
     print(f"Podstawa (art. 5 ust. 2): {odpis.podstawa} zł miesięcznie")
     print(f"Odpis razem: {odpis.kwota} zł")
+    if wynik.planowana:
+        print(
+            "Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś; "
+            "po końcu roku skoryguj do faktycznej przeciętnej"
+        )
     print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
     print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
     return 0

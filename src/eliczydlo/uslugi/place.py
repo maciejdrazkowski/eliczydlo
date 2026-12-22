@@ -6972,31 +6972,40 @@ class ZestawienieZfss:
     #: `None`, gdy żaden miesiąc roku jeszcze się nie zaczął: przeciętnej nie ma z czego policzyć.
     etaty_przecietne: Decimal | None
     odpis: place_zfss.Odpis
+    #: Rok jeszcze trwa: miesiące od bieżącego liczą się z planu (stan etatów na dzień obliczeń), a kwotę trzeba
+    #: skorygować do faktycznej przeciętnej w końcu roku (§ 1 i § 3 ust. 1 rozporządzenia MPiPS z 9.03.2009).
+    planowana: bool = False
 
 
 def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> ZestawienieZfss:
-    """Odpis na ZFŚS za `rok`: obowiązek z etatów na 1 stycznia, przeciętna liczba etatów z miesięcy,
-    które już się zaczęły (średnia z etatów na pierwszy dzień każdego miesiąca), kwoty rat.
-    Brak obwieszczenia GUS dla roku poprzedniego to wyjątek z rejestru, nie zero."""
+    """Odpis na ZFŚS za `rok`: obowiązek z etatów na 1 stycznia, przeciętna liczba etatów i kwoty rat.
+
+    Przeciętna to suma przeciętnych liczb etatów z 12 miesięcy podzielona przez 12 (§ 3 ust. 1 rozporządzenia
+    MPiPS z 9.03.2009, Dz.U. 2009 nr 43 poz. 349). Miesiąc zakończony wchodzi z faktycznym stanem dni tego miesiąca,
+    bieżący i przyszłe z planu: stanu etatów na dzień obliczeń. Brak obwieszczenia GUS dla roku poprzedniego to
+    wyjątek z rejestru, nie zero."""
     styczen = date(rok, 1, 1)
     etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
     obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
     dobrowolny = kartoteka.zfss_dobrowolny(conn)
-    miesiace = [date(rok, m, 1) for m in range(1, 13) if date(rok, m, 1) <= dzisiaj]
-    przecietne: Decimal | None = None
-    if miesiace:
-        suma = sum(
-            (kartoteka.etaty_w_okresie(conn, d, d) for d in miesiace), Decimal("0")
-        )
-        przecietne = suma / len(miesiace)
-    if przecietne is None:
+    if styczen > dzisiaj:
         odpis = place_zfss.bez_odpisu(
             rok,
             Decimal("0"),
             f"rok {rok} jeszcze się nie zaczął, przeciętna liczba etatów nie ma z czego powstać",
         )
         return ZestawienieZfss(rok, etaty_1, None, odpis)
+    plan = kartoteka.etaty_w_okresie(conn, dzisiaj, dzisiaj)
+    suma = Decimal("0")
+    for miesiac in range(1, 13):
+        pierwszy, ostatni = kartoteka.granice_miesiaca(f"{rok:04d}-{miesiac:02d}")
+        if ostatni < dzisiaj:
+            suma += kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
+        else:
+            suma += plan
+    przecietne = suma / 12
+    planowana = date(rok, 12, 31) >= dzisiaj
     odpis = place_zfss.odpis(
         rok=rok, etaty_przecietne=przecietne, obowiazkowy=obowiazkowy, dobrowolny=dobrowolny
     )
-    return ZestawienieZfss(rok, etaty_1, przecietne, odpis)
+    return ZestawienieZfss(rok, etaty_1, przecietne, odpis, planowana=planowana)

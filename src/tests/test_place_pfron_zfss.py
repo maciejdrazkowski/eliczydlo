@@ -296,7 +296,7 @@ def test_pfron_osob_z_orzeczeniem_nie_wiecej_niz_wylaczonych_ani_niepelnosprawny
 
 
 def test_zestawienie_zfss_50_etatow_2026(tmp_path, conn, kontekst):
-    """50 etatów od 1.01.2026; odpis za 2026 r. liczony z miesięcy, które już się zaczęły (1.01 do 1.03: trzy)."""
+    """50 etatów od 1.01.2026 bez zmian: każdy miesiąc ma 50, więc suma 12 miesięcy / 12 to 50."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 50)
 
@@ -306,6 +306,24 @@ def test_zestawienie_zfss_50_etatow_2026(tmp_path, conn, kontekst):
     assert wynik.etaty_przecietne == Decimal("50")
     assert wynik.odpis.kwota == Decimal("147161.25")
     assert wynik.odpis.pierwsza_rata == Decimal("110370.94")
+
+
+def test_zestawienie_zfss_srednia_z_12_miesiecy_po_zmianie_zalogi(tmp_path, conn, kontekst):
+    """50 etatów od 1.01.2026 i 20 od 2.07.2026; 22.12.2026. Miesiące do listopada są zakończone, grudzień idzie
+    ze stanu dziś (70). Lipiec: 50 + 20 × 30/31 = 69,35. Suma: 6 × 50 + 69,35 + 5 × 70 = 719,35, przeciętna
+    719,35 / 12 = 59,95 (dokładnie 5575/93). Odpis: 7848,60 × 37,5 % × 5575/93 = 176435,26 zł. Przeciętna z pierwszych
+    dni miesięcy (50 do lipca, potem 70) dałaby 700 / 12 = 58,33 i zaniżony odpis."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    for nr in range(51, 71):
+        _pracownik(cfg, conn, kontekst, nr, od="2026-07-02")
+
+    wynik = uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 12, 22))
+
+    assert wynik.etaty_na_1_stycznia == Decimal("50")
+    assert wynik.etaty_przecietne.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == Decimal("59.95")
+    assert wynik.odpis.kwota == Decimal("176435.26")
+    assert wynik.planowana is True
 
 
 def test_zestawienie_zfss_2027_odmawia_bez_obwieszczenia(tmp_path, conn, kontekst):
@@ -429,6 +447,18 @@ def test_skrzynka_brak_pozycji_pfron_przy_24_etatach(tmp_path, conn, kontekst):
         _pracownik(cfg, conn, kontekst, nr)
     pozycje = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2026, 12, 10))
     assert not [p for p in pozycje if p.identyfikator.startswith("placowe:pfron:")]
+
+
+def test_skrzynka_zfss_po_30_wrzesnia_pokazuje_korekte_planowanej_kwoty(tmp_path, conn, kontekst):
+    """Po 30.09 obie raty minęły, ale kwota z planu wymaga korekty w końcu roku: jedna pozycja z terminem 31.12."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    pozycje = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2026, 12, 10))
+    korekty = [p for p in pozycje if p.identyfikator == "placowe:zfss:2026:korekta"]
+    assert [p.termin for p in korekty] == [date(2026, 12, 31)]
+    assert [p.kategoria for p in korekty] == ["Terminy"]
+    assert "147161.25" in korekty[0].tytul
+    assert not [p for p in pozycje if p.identyfikator.startswith("placowe:zfss:2026:20")]
 
 
 def test_skrzynka_zfss_2027_pokazuje_odmowe_zamiast_kwoty(tmp_path, conn, kontekst):

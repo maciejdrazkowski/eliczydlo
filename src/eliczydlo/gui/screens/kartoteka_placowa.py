@@ -678,9 +678,16 @@ def _opis_zfss(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}"
+    planowana = (
+        "\nKwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+        "Po końcu roku skoryguj do faktycznej przeciętnej."
+        if zestawienie.planowana
+        else ""
+    )
     return (
         f"Odpis za {zestawienie.rok}: {odpis.kwota} zł\n"
         f"Do 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
+        f"{planowana}"
     )
 
 
