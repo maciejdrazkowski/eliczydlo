@@ -11,7 +11,6 @@ import functools
 from datetime import date
 
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -20,7 +19,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -31,6 +29,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
 from eliczydlo.podatki import estonski as podatki_estonski
 
 _POL_STAN = "estonski.stan"
@@ -85,9 +84,9 @@ class EkranEstonski(QWidget):
         # 1. Warunki wejścia
         self._od_warunki = QLineEdit(f"{self._rok.value()}-01-01")
         self._od_warunki.setPlaceholderText("RRRR-MM-DD")
-        self._warunki: dict[str, QCheckBox] = {}
+        self._warunki: dict[str, PoleWyboruZawijane] = {}
         for o in podatki_estonski.OSWIADCZENIA:
-            pole = QCheckBox(f"{o.tekst} ({o.podstawa})")
+            pole = PoleWyboruZawijane(f"{o.tekst} ({o.podstawa})")
             self._warunki[o.kod] = pole
         self._przycisk_warunki = QPushButton("Zapisz odpowiedzi")
 
@@ -95,18 +94,25 @@ class EkranEstonski(QWidget):
         self._od_zaw = QLineEdit(f"{self._rok.value()}-01-01")
         self._data_zlozenia = QLineEdit()
         self._data_zlozenia.setPlaceholderText("RRRR-MM-DD, do końca pierwszego miesiąca")
+        # Pozycje z pełnymi nazwami: minimum combo to 20 znaków, a nie najdłuższa pozycja.
         self._stawka = QComboBox()
+        self._stawka.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._stawka.setMinimumContentsLength(20)
         self._stawka.addItem("— wybierz stawkę —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._stawka.addItem(nazwa, userData=kod)
         # Tylko spółka zaczynająca działalność bez kartoteki CIT przed ryczałtem podaje zaliczki; pusta pozycja to brak.
         self._zaliczki = QComboBox()
+        self._zaliczki.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._zaliczki.setMinimumContentsLength(20)
         self._zaliczki.addItem("— bez wyboru (tylko start działalności) —", userData="")
         for kod, nazwa in (("miesieczna", "zaliczki miesięczne"), ("kwartalna", "zaliczki kwartalne")):
             self._zaliczki.addItem(nazwa, userData=kod)
         self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
         # Bez domyślnego wyboru: pusta pozycja to brak stawki, a usługa odmawia z nazwą pola.
         self._status_roku = QComboBox()
+        self._status_roku.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._status_roku.setMinimumContentsLength(20)
         self._status_roku.addItem("— wybierz status —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._status_roku.addItem(nazwa, userData=kod)
@@ -115,6 +121,8 @@ class EkranEstonski(QWidget):
         # 3. Podstawa ryczałtu i wpłaty
         # Bez domyślnego wyboru, jak stawka: pozycja podstawy z pierwszym rodzajem zapisałaby się cicho.
         self._rodzaj = QComboBox()
+        self._rodzaj.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._rodzaj.setMinimumContentsLength(20)
         self._rodzaj.addItem("— wybierz rodzaj —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_RODZAJU.items():
             self._rodzaj.addItem(nazwa, userData=kod)
@@ -156,17 +164,17 @@ class EkranEstonski(QWidget):
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._etykieta)
         uklad.addLayout(pasek)
-        uklad.addWidget(QLabel("1. Warunki wejścia (zaznacz spełnione; niezaznaczony to „nie”)"))
+        uklad.addWidget(napis_zawijany("1. Warunki wejścia (zaznacz spełnione; niezaznaczony to „nie”)"))
         uklad.addWidget(QLabel("Początek pierwszego roku w ryczałcie (RRRR-MM-DD):"))
         uklad.addWidget(self._od_warunki)
         for pole in self._warunki.values():
             uklad.addWidget(pole)
         uklad.addWidget(self._przycisk_warunki)
-        uklad.addWidget(QLabel("Status stawki za rok z pola „Rok” u góry (ten sam zapis co `estonski status`)"))
+        uklad.addWidget(napis_zawijany("Status stawki za rok z pola „Rok” u góry (ten sam zapis co `estonski status`)"))
         uklad.addWidget(self._status_roku)
         uklad.addWidget(self._przycisk_status)
         uklad.addWidget(QLabel("2. Zawiadomienie ZAW-RD"))
