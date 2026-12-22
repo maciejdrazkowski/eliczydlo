@@ -478,6 +478,27 @@ def test_ryczalt_w_kartotece_daje_znacznik_est_w_pliku(spolka_jpk):
     assert wynik.xml_bytes.count(b"<Znacznik_EST>1</Znacznik_EST>") == 1
 
 
+def test_cit_na_zasadach_ogolnych_nie_daje_znacznika_est(spolka_jpk):
+    """Spółka z profilem CIT innym niż ryczałt (`pozostaly`): plik bez `Znacznik_EST`, a nie każda obecność profilu."""
+    cfg, conn, okres_id = spolka_jpk
+    podatki_cit.ustal_profil(
+        conn, obowiazuje_od=date(_ROK, 1, 1), status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna", podstawa="Dane testowe: CIT na zasadach ogólnych",
+    )
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    uslugi_jpk_kr_pd.potwierdz_zakres(
+        cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    assert b"Znacznik_EST" not in wynik.xml_bytes
+
+
 def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
@@ -778,6 +799,79 @@ def test_nip_kontrahenta_spoza_wzorca_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
     _potwierdz_wszystkie_zera(cfg, conn, okres_id)
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nip_kontrahenta_zly")
+
+
+KONTRAHENT_NIP = "5260250274"
+NR_KSEF = "5260250274-20260305-AB12CD-34EF56-7F"
+
+
+def _dokument_faktury(conn, nr_ksef: str | None) -> int:
+    """Faktura z NIP-em kontrahenta; data dokumentu 5.03.2026 inna niż data operacji 10.03.2026."""
+    cur = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, nr_ksef, sciezka, zrodlo, data_dokumentu) "
+        "VALUES ('faktura_sprzedazy', 'FS/2026/7', ?, ?, '20_BIEZACE/FS_2026_7.xml', 'wystawienie', '2026-03-05')",
+        (KONTRAHENT_NIP, nr_ksef),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def _dekret_z_faktury(conn, dokument_id: int) -> None:
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("123.00")),
+        ],
+        dokument_id=dokument_id,
+    )
+
+
+def test_dekret_z_faktury_niesie_nip_numer_ksef_i_daty_do_pliku(spolka_jpk):
+    # Policzone RĘCZNIE z faktury i dekretu: D_3 i T_1 = NIP kontrahenta 5260250274, D_4 = FS/2026/7,
+    # D_5 = Faktura, D_6 (data operacji) = 2026-03-10, D_7 (data dokumentu) = 2026-03-05, D_11 = 123,00 zł,
+    # D_12 = numer KSeF z faktury. Daty różne, więc zamiana D_6 z D_7 wychodzi na jaw.
+    cfg, conn, okres_id = spolka_jpk
+    _dekret_z_faktury(conn, _dokument_faktury(conn, NR_KSEF))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    korzen = etree.fromstring(wynik.xml_bytes)
+    dziennik = korzen.find(f"{{{kr_pd.TNS}}}Dziennik")
+    pola = {etree.QName(el).localname: el.text for el in dziennik if etree.QName(el).localname.startswith("D_")}
+    assert pola["D_3"] == KONTRAHENT_NIP
+    assert pola["D_4"] == "FS/2026/7"
+    assert pola["D_5"] == "Faktura"
+    assert pola["D_6"] == "2026-03-10"
+    assert pola["D_7"] == "2026-03-05"
+    assert pola["D_11"] == "123.00"
+    assert pola["D_12"] == NR_KSEF
+    assert korzen.find(f"{{{kr_pd.TNS}}}Kontrahent").findtext(f"{{{kr_pd.TNS}}}T_1") == KONTRAHENT_NIP
+
+
+def test_faktura_bez_numeru_ksef_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dekret_z_faktury(conn, _dokument_faktury(conn, None))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_brak_nr_ksef")
+
+
+def test_zly_numer_ksef_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dekret_z_faktury(conn, _dokument_faktury(conn, "NIE-JEST-NUMEREM-KSEF"))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nr_ksef_zly")
 
 
 def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):
