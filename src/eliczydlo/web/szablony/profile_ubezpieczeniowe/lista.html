@@ -37,7 +37,7 @@
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia osoby</h2></div>
   <form hx-get="/profile-ubezpieczeniowe/historia" hx-target="#historia-osoby" method="get" action="/profile-ubezpieczeniowe/historia">
-    {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru) }}
+    {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, pusta="wybierz", domyslna=False) }}
     <button type="submit" class="drugorzedny">Pokaż pełną historię</button>
   </form>
   <div id="historia-osoby" aria-live="polite"></div>
@@ -53,7 +53,7 @@
       {{ pole("imie", "Imię") }}
       {{ pole("nazwisko", "Nazwisko") }}
       {{ pole("pesel", "PESEL", podpowiedz="11 cyfr") }}
-      {{ wybor("rola", "Rola", role) }}
+      {{ wybor("rola", "Rola", role, pusta="wybierz", domyslna=False) }}
     {% endcall %}
   </details>
   {% if osoby_do_wyboru %}
@@ -61,11 +61,11 @@
     <summary>Dodaj okres ubezpieczenia</summary>
     <p class="przytlumiony">Zakłada okres dla istniejącej osoby; nie tworzy osoby przy okazji.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres", "wynik-okres", token_okres, "Dodaj okres ubezpieczenia") %}
-      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-") }}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-", pusta="wybierz", domyslna=False) }}
       {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 70 00") }}
       {{ pole("podstawa_deklarowana", "Podstawa deklarowana (składek społecznych)", podpowiedz="np. 4 806,00; puste = brak deklaracji") }}
       {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
-      {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy) }}
+      {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy, pusta="wybierz", domyslna=False) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}
       {{ bez_konca("okres-") }}
     {% endcall %}
@@ -76,7 +76,7 @@
     <summary>Dodaj podstawę z etatu</summary>
     <p class="przytlumiony">Podstawa emerytalna i rentowa z etatu za miesiące (zbieg tytułów). Zmiana od miesiąca zamyka poprzednie otwarte okno miesiąc wcześniej. Okna jednej osoby nie mogą się nakładać.</p>
     {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu", "wynik-podstawa-etatu", token_podstawa_etatu, "Zapisz podstawę z etatu") %}
-      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="podstawa-") }}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="podstawa-", pusta="wybierz", domyslna=False) }}
       {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01") }}
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1" checked> Okno trwa (bez końca)</label></p>
@@ -89,7 +89,7 @@
     <summary>Zamknij okres ubezpieczenia</summary>
     <p class="przytlumiony">Okres, który trwa, dostaje ostatni dzień. Ustanie obowiązku liczy się od dnia po nim, np. przed zawieszeniem działalności.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres-zamknij", "wynik-okres-zamknij", token_zamknij, "Zamknij okres") %}
-      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="zamknij-") }}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="zamknij-", pusta="wybierz", domyslna=False) }}
       {{ pole("obowiazuje_do", "Ostatni dzień okresu", typ="date", prefiks="zamknij-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza (bez zaznaczenia zmiana takich miesięcy odmawia)</label></p>
     {% endcall %}
@@ -98,7 +98,7 @@
     <summary>Popraw podstawę okresu</summary>
     <p class="przytlumiony">Zadeklarowana podstawa składek społecznych tego okresu. Puste pole to brak deklaracji. Podstawę Małego ZUS Plus poprawia się na rok, w sekcji niżej.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres-podstawa", "wynik-okres-podstawa", token_okres_podstawa, "Popraw podstawę") %}
-      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="podstawa-okresu-") }}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="podstawa-okresu-", pusta="wybierz", domyslna=False) }}
       {{ pole("podstawa_deklarowana", "Podstawa deklarowana (zł)", wymagane=False, podpowiedz="np. 5652,00; puste = brak deklaracji") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące tego okresu, które zmiana przelicza (bez zaznaczenia zmiana odmawia)</label></p>
     {% endcall %}
@@ -109,7 +109,7 @@
     <summary>Podstawa Małego ZUS Plus na rok</summary>
     <p class="przytlumiony">Podstawę ustala się na rok kalendarzowy z dochodu roku poprzedniego (art. 18c ust. 3 u.s.u.s.). Bez wpisu na dany rok program odmawia zaliczki i DRA za jego miesiące. Wyliczenie: `podatki mzp-podstawa`.</p>
     {% call formularz("/profile-ubezpieczeniowe/mzp", "wynik-mzp", token_mzp, "Zapisz podstawę na rok") %}
-      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="mzp-") }}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="mzp-", pusta="wybierz", domyslna=False) }}
       {{ pole("rok", "Rok", podpowiedz="RRRR, np. 2027", prefiks="mzp-") }}
       {{ pole("kwota", "Podstawa na rok (zł)", podpowiedz="np. 4000,00") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące roku, które zmiana przelicza (bez zaznaczenia zmiana odmawia)</label></p>
@@ -121,9 +121,9 @@
     <summary>Dodaj ulgę</summary>
     <p class="przytlumiony">Ulga dotyczy istniejącego okresu ubezpieczenia.</p>
     {% call formularz("/profile-ubezpieczeniowe/ulga", "wynik-ulga", token_ulga, "Dodaj ulgę") %}
-      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg) }}
-      {{ wybor("rodzaj", "Rodzaj", rodzaje_ulg) }}
-      {{ wybor("byly_pracodawca", "Na rzecz byłego pracodawcy (ulga na start i preferencyjne składki)", odpowiedzi_pracodawca, wymagane=False) }}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, pusta="wybierz", domyslna=False) }}
+      {{ wybor("rodzaj", "Rodzaj", rodzaje_ulg, pusta="wybierz", domyslna=False) }}
+      {{ wybor("byly_pracodawca", "Na rzecz byłego pracodawcy (ulga na start i preferencyjne składki)", odpowiedzi_pracodawca, wymagane=False, pusta="wybierz", domyslna=False) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="ulga-") }}
       {{ bez_konca("ulga-") }}
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}

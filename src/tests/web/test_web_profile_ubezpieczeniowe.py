@@ -10,6 +10,7 @@ usunięcie odmowy dla pustej daty końca (zwrot `None` zamiast ValueError)
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -350,6 +351,14 @@ def test_pracownik_ma_etykiete_osoby_zglaszanej_przez_platnika(klient, konto, cs
     assert "440514••••• · Osoba zgłaszana przez płatnika · aktywny" in odp.text
     assert "<span>Osoba zgłaszana przez płatnika</span>" in odp.text
     assert "<span>Pracownik</span>" not in odp.text
+
+
+def test_rola_osoby_bez_wyboru_nie_jest_zaznaczona_z_gory(klient, konto, csrf_sesji):
+    """C252#2: przełącznik roli nie zaznacza pierwszej opcji sam. Zaznaczona „Właściciel” przy dodawaniu
+    zleceniobiorcy zakłada drugiego właściciela i psuje DRA, więc wybór musi być świadomy."""
+    radia = re.findall(r'<input type="radio" name="rola"[^>]*>', klient.get(URL).text)
+    assert len(radia) >= 2
+    assert not any(" checked" in radio for radio in radia)
 
 
 @pokrywa_mutacje("zamknij_okres_ubezpieczenia")
