@@ -49,7 +49,7 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -231,6 +231,7 @@ def wyslij(
     rok_skladania: int | None = None,
     proby_pollingu: int = _PROBY_POLLINGU,
     odstep_pollingu_s: float = _ODSTEP_POLLINGU_S,
+    na_numer_referencyjny: Callable[[str], None] | None = None,
 ) -> WynikWysylkiJPK:
     """Wysyła wygenerowany plik JPK na bramkę e-Dokumenty MF.
 
@@ -243,7 +244,8 @@ def wyslij(
     jest gotowy.
 
     `rok_skladania` domyślnie rok bieżący; decyduje, z którego zeznania
-    brana jest kwota autoryzująca (N-2). Parametry pollingu są tu dla
+    brana jest kwota autoryzująca (N-2). `na_numer_referencyjny` dostaje numer
+    sesji zaraz po InitUpload, zanim cokolwiek pójdzie na magazyn. Parametry pollingu są tu dla
     testów; program biegnie na domyślnych."""
     paczka, init_upload = _przygotuj(
         xml_bytes,
@@ -258,6 +260,10 @@ def wyslij(
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
         numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
+        if na_numer_referencyjny is not None:
+            # Numer zapisuje się zaraz po otwarciu sesji: wysyłka przerwana później
+            # zostaje z numerem, po którym da się dopytać bramkę.
+            na_numer_referencyjny(numer_referencyjny)
         _wyslij_czesci(http, paczka, instrukcje)
         _zakoncz(http, base_url, numer_referencyjny, instrukcje)
 

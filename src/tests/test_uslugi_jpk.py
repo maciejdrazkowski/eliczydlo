@@ -1332,6 +1332,46 @@ def test_brak_kwoty_przychodu_odmawia_przed_wierszem_proby(tmp_path, conn, konte
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_numer_referencyjny_zostaje_w_probie_gdy_wysylka_przerwie_sie(tmp_path, conn, kontekst, rodzaj):
+    """C205#7: bramka przyjmuje otwarcie sesji (InitUpload z numerem), a magazyn odrzuca część
+    (Put Blob 500). Próba zostaje otwarta, a numer referencyjny jest w jej wierszu, nie tylko w
+    treści błędu: po nim da się dopytać bramkę. Odpowiedź 500 to `jpk.bramka`, nie odrzucenie."""
+    cfg = _cfg(tmp_path)
+    if rodzaj == "v7m":
+        _wstaw_deklaracje(conn, tmp_path, "2026-08")
+        tabela = "proba_wysylki_jpk"
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+    else:
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+        tabela = "proba_wysylki_jpk_v7k"
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    def _magazyn_pada(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/Storage/InitUploadSigned":
+            return _odpowiedz_init()
+        if request.url.path.endswith(".zip"):
+            return httpx.Response(500, text="magazyn niedostępny")
+        raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_magazyn_pada)) as client:
+        with pytest.raises(VatJpkError) as info:
+            wyslij(client)
+
+    assert info.value.kod == jpk_bramka.KOD_BRAMKA
+    wiersz = conn.execute(f"SELECT numer_referencyjny, zakonczono_ts FROM {tabela}").fetchone()
+    assert (wiersz[0], wiersz[1]) == (_REF, None)
+
+
 @pytest.mark.parametrize(
     ("kod", "zamknieta", "wiersz_odrzucenia"),
     [
