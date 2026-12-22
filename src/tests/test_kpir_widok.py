@@ -78,6 +78,29 @@ def test_wiersze_roku_zamkniety_miesiac_oznaczony(conn):
     assert wiersze[0].zamkniety is True
 
 
+def test_wiersze_roku_koszty_odejmuja_wynagrodzenie_w_naturze(conn):
+    # Lista płac 4826,00 wchodzi do kol. 16 (kol. 14 + kol. 15 = 4826,00). Natura 1000,00 jest
+    # już w innej kolumnie kosztu, więc koszty narastająco = 0,00 + 0,00 + 4826,00 - 1000,00 = 3826,00.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    wpis = kpir_model.zaksieguj_wynagrodzenia_listy(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 31),
+        numer_dowodu="Lista płac nr 1",
+        opis="Lista płac nr 1 za 08.2026",
+        kol14=Decimal("4826.00"),
+        zrodlo_id=1,
+    )
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wpis, Decimal("1000.00"))
+
+    wiersze = kpir_widok.wiersze_roku(conn, 2026)
+    assert wiersze[-1].koszty_narastajaco == Decimal("3826.00")
+    assert wiersze[-1].wynagrodzenie_natura == Decimal("1000.00")
+
+
 def test_miesiace_dostepne(conn):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")

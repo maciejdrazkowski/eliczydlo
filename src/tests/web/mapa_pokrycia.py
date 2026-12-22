@@ -130,6 +130,8 @@ MAPA: dict[str, Wpis] = {
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
     # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
     "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
+    # Cofnięcie błędnej zapłaty kasowej (sprzedaż i zakup): lista na ekranie sprzedaży w oknie i na stronie, CLI `cofnij`.
+    "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
@@ -409,6 +411,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_strate_cit8": Wpis("cit", "4"),
     "odlicz_strate_cit8": Wpis("cit", "4"),
     "usun_odliczenie_straty_cit8": Wpis("cit", "4"),
+    "usun_strate_cit8": Wpis("cit", "4"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
@@ -467,6 +470,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
     "zaplac_podstawe_estonski": Wpis("estonski", "5e"),
     "usun_podstawe_estonski": Wpis("estonski", "5e"),
+    "cofnij_wplate_estonski": Wpis("estonski", "5e"),
     "cit8e_estonski": Wpis("estonski", "5e"),
     # Wspólnicy spółki cywilnej: dopisanie wspólnika i policzenie zaliczek za miesiąc (okno, strona, CLI).
     "dodaj_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
@@ -478,6 +482,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
     "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
+    "ustaw_chorobowa_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),
     # Zwolnienie SME (art. 113b VAT): numer EX, kurs EBC i informacja kwartalna; okno, strona i CLI wołają te same funkcje.
     "zapisz_zwolnienie_sme": Wpis("sme", "5"),

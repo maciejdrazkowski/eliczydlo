@@ -12,7 +12,7 @@ Przemieszczenie nie ma faktury, więc jego dowodem jest dokument WEW (numer
   VAT-UE grupy 2. Obowiązek jak przy WDT (art. 20 ust. 5).
 - `wylaczenie`: przemieszczenie, które nie jest WDT (art. 13 ust. 4 pkt 6–8), np. czasowe
   wysłanie towaru do naprawy i powrót. Nie ma kwot ani VAT-UE, jest tylko ewidencja z art.
-  109 ust. 9, 9a, 10 i 10a z datą powrotu.
+  109 ust. 9, 9a, 10 i 10a z datą powrotu. Pkt 8 obejmuje użycie najwyżej przez 24 miesiące.
 
 Magazyn call-off wysłany z Polski (art. 13h–13l): wysyłka jest ewidencjonowana (art.
 109 ust. 11c). Zdarzenia wysyłki przed terminem:
@@ -143,6 +143,12 @@ def termin_przejecia(data_wprowadzenia: date) -> date:
     return _dodaj_miesiace(data_wprowadzenia, 12)
 
 
+def _dzisiaj() -> date:
+    """Dzień, na który program sprawdza, czy zdarzenie już nastąpiło. Testy podmieniają go, bo ich
+    daty leżą w przyszłości względem zegara maszyny."""
+    return date.today()
+
+
 def konwersja_call_off(termin: date) -> date:
     """Dzień WDT z art. 13 ust. 3 po nieprzejęciu towaru (art. 13l ust. 1): dzień
     następny po upływie terminu."""
@@ -213,6 +219,12 @@ def przygotuj(
             )
         if nr_vat_ue is not None or stawka is not None or prawo_do_odliczenia is not None:
             raise _odmowa("Wyłączenie z art. 13 ust. 4 nie ma numeru VAT UE, stawki ani prawa do odliczenia.")
+        if punkt == "8" and data_powrotu is not None and data_powrotu > _dodaj_miesiace(data, 24):
+            raise _odmowa(
+                "Pkt 8 obejmuje czasowe użycie najwyżej przez 24 miesiące (art. 13 ust. 4 pkt 8 ustawy o VAT). "
+                f"Powrót {data_powrotu.isoformat()} jest później niż {_dodaj_miesiace(data, 24).isoformat()}, "
+                "więc to nie jest wyłączenie: towar wykazuje się jako WDT (art. 13 ust. 3)."
+            )
         return DokumentPrzemieszczenia(
             rodzaj=rodzaj,
             podstawa=PUNKTY_WYLACZEN[punkt],
@@ -586,6 +598,11 @@ def rozlicz(conn: sqlite3.Connection, *, call_off_id: int, na_dzien: date) -> tu
             f"Termin przejęcia trwa do {wysylka.termin.isoformat()}. WDT z art. 13 ust. 3 powstaje dnia "
             f"{wysylka.konwersja.isoformat()}, jeśli nabywca nie przejmie towaru do tego dnia. "
             "Rozlicz wysyłkę po terminie albo wpisz przejęcie."
+        )
+    if na_dzien > _dzisiaj():
+        raise _odmowa(
+            f"Dzień rozliczenia {na_dzien.isoformat()} jest w przyszłości. WDT z art. 13 ust. 3 wpisuje się "
+            "po nastąpieniu zdarzenia, nie z wyprzedzeniem: rozlicz wysyłkę w dniu, w którym termin już minął."
         )
     dokument = DokumentPrzemieszczenia(
         rodzaj="wdt",

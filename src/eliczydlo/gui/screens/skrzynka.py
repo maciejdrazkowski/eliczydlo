@@ -300,6 +300,8 @@ class EkranSkrzynka(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._skrzynka: Skrzynka | None = None
+        # Etykiety celów, które okno umie otworzyć dla tego podmiotu (`okno_glowne.cele_skrzynki`).
+        self._cele_otwieralne: frozenset[str] = frozenset()
         self._zawieszenia: tuple[Zawieszenie, ...] = ()
         #: Pozycje POKAZANE w tabeli, w kolejności wierszy — po zawężeniu
         #: zakładką. Wiersz tabeli nie może szukać swojej pozycji po
@@ -869,6 +871,12 @@ class EkranSkrzynka(QWidget):
                 return
         self._ustaw_szczegoly(None)
 
+    def ustaw_cele_otwieralne(self, cele: frozenset[str]) -> None:
+        """Przycisk „Przejdź do ekranu” działa tylko dla celu z tego zbioru. Cel spoza niego
+        zostaje wyłączony, bo kliknięcie nie miałoby dokąd prowadzić."""
+        self._cele_otwieralne = cele
+        self._ustaw_szczegoly(self._zaznaczona)
+
     def zaznaczona_pozycja(self) -> PozycjaSkrzynki | None:
         """Pozycja pokazana w panelu szczegółów albo `None`."""
         return self._zaznaczona
@@ -910,10 +918,19 @@ class EkranSkrzynka(QWidget):
         )
 
         cel = pozycja.cel_nawigacji
-        if cel:
+        if cel and cel in self._cele_otwieralne:
             self._przycisk_przejdz.setText(f"Przejdź do ekranu: {cel}")
             self._przycisk_przejdz.setEnabled(True)
             self._przycisk_przejdz.setToolTip("")
+        elif cel:
+            # Usługa nadała etykietę, której okno nie zna dla tej formy prawnej. Przycisk zostaje
+            # widoczny i wyłączony z powodem, tak samo jak przy pustym celu.
+            self._przycisk_przejdz.setText("Przejdź do ekranu")
+            self._przycisk_przejdz.setEnabled(False)
+            self._przycisk_przejdz.setToolTip(
+                f"Okno nie ma ekranu „{cel}” dla tego podmiotu — zdejmij ją poleceniem "
+                "opisanym wyżej."
+            )
         else:
             # Pusty `cel_nawigacji` znaczy „tej pozycji nie da się
             # UCZCIWIE przypiąć do ekranu" (docstring `PozycjaSkrzynki`).
@@ -952,11 +969,15 @@ class EkranSkrzynka(QWidget):
         """Wpis daty zdarzenia podmiotu (KRS, umowa, uchwała). Terminy liczy skrzynka."""
         grupa = QGroupBox("Zdarzenia podmiotu")
         formularz = QFormLayout(grupa)
+        # Ani rodzaj, ani data nie są zgadywane: start z pustą pozycją, a zapis bez obu odmawia.
         self._zdarzenie_rodzaj = QComboBox()
+        self._zdarzenie_rodzaj.addItem("— wybierz rodzaj —", "")
         for kod, opis in uslugi_zdarzenia.RODZAJE.items():
             self._zdarzenie_rodzaj.addItem(opis, kod)
-        self._zdarzenie_data = QDateEdit(QDate.currentDate())
+        self._zdarzenie_data = QDateEdit()
         self._zdarzenie_data.setCalendarPopup(True)
+        self._zdarzenie_data.setSpecialValueText("— wpisz datę —")
+        self._zdarzenie_data.setDate(self._zdarzenie_data.minimumDate())
         self._zdarzenie_forma = QComboBox()
         self._zdarzenie_forma.addItem("nie dotyczy", "")
         for forma in uslugi_zdarzenia.FORMY_UMOWY:
@@ -990,13 +1011,33 @@ class EkranSkrzynka(QWidget):
     def _zapisz_zdarzenie(self) -> None:
         if self._zajety:
             return
+        rodzaj = self._zdarzenie_rodzaj.currentData()
+        qdata = self._zdarzenie_data.date()
+        if not rodzaj or qdata == self._zdarzenie_data.minimumDate():
+            QMessageBox.warning(
+                self,
+                "Zdarzenie podmiotu",
+                "Wybierz rodzaj zdarzenia i wpisz jego datę. Program nie zakłada ani rodzaju, ani daty.",
+            )
+            return
+        data = date(qdata.year(), qdata.month(), qdata.day())
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapis zdarzenia podmiotu",
+            f"Zapisać zdarzenie „{self._zdarzenie_rodzaj.currentText()}” z datą {data.isoformat()}? "
+            "Z tego okna nie da się go cofnąć.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZDARZENIE,
             polecenia.zapisz_zdarzenie_podmiotu,
-            rodzaj=self._zdarzenie_rodzaj.currentData(),
-            data=self._zdarzenie_data.date().toPython(),
+            rodzaj=rodzaj,
+            data=data,
             forma=self._zdarzenie_forma.currentData(),
             kapital=self._zdarzenie_kapital.text(),
             udzial=self._zdarzenie_udzial.text(),

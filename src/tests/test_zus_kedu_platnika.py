@@ -243,6 +243,51 @@ def test_trzy_osoby_sumy_dra_i_rca_jak_policzone_recznie(tmp_path, conn, konteks
     # Wymiar czasu pracy 1/1 tylko przy umowie o pracę (kod 01 10 00).
     assert sum(1 for b in bloki if b.xpath("k:B/k:p3", namespaces=NS)) == 1
 
+    # Każdy blok RCA pole po polu, z kwotami liczonymi ręcznie. Stawki: E 9,76 % (ubezpieczony i płatnik),
+    # R 1,5 % ubezpieczony i 6,5 % płatnik, chorobowe 2,45 %, wypadkowe 1,67 %, zdrowotna 9 %.
+    pracownik = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(pracownik, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(pracownik, "k:B/k:p3/k:p1") == "001"  # wymiar 1/1
+    assert _pole(pracownik, "k:B/k:p3/k:p2") == "001"
+    assert _pole(pracownik, "k:B/k:p4") == "6000.00"  # podstawa E i R: brutto
+    assert _pole(pracownik, "k:B/k:p5") == "6000.00"  # podstawa chorobowego: brutto
+    assert _pole(pracownik, "k:B/k:p6") == "6000.00"  # podstawa wypadkowego: brutto
+    assert _pole(pracownik, "k:B/k:p7") == "585.60"  # 6000 x 9,76 %
+    assert _pole(pracownik, "k:B/k:p8") == "90.00"  # 6000 x 1,5 %
+    assert _pole(pracownik, "k:B/k:p9") == "147.00"  # 6000 x 2,45 %
+    assert pracownik.xpath("k:B/k:p10", namespaces=NS) == []  # wypadkową finansuje płatnik
+    assert _pole(pracownik, "k:B/k:p11") == "585.60"  # płatnik: 6000 x 9,76 %
+    assert _pole(pracownik, "k:B/k:p12") == "390.00"  # płatnik: 6000 x 6,5 %
+    assert _pole(pracownik, "k:B/k:p14") == "100.20"  # płatnik: 6000 x 1,67 %
+    assert _pole(pracownik, "k:B/k:p29") == "1898.40"  # 585,60 + 90,00 + 147,00 + 585,60 + 390,00 + 100,20
+    assert _pole(pracownik, "k:C/k:p1") == "5177.40"  # 6000 - 585,60 - 90,00 - 147,00
+    assert _pole(pracownik, "k:C/k:p4") == "465.97"  # 5177,40 x 9 %
+
+    zleceniobiorca = _blok_rca(xml, PESEL_ZLECENIUSZ)
+    assert _pole(zleceniobiorca, "k:B/k:p1/k:p1") == "0411"
+    assert zleceniobiorca.xpath("k:B/k:p3", namespaces=NS) == []  # zlecenie bez wymiaru etatu
+    assert zleceniobiorca.xpath("k:B/k:p5", namespaces=NS) == []  # bez chorobowego
+    assert _pole(zleceniobiorca, "k:B/k:p4") == "3000.00"
+    assert _pole(zleceniobiorca, "k:B/k:p6") == "3000.00"
+    assert _pole(zleceniobiorca, "k:B/k:p7") == "292.80"  # 3000 x 9,76 %
+    assert _pole(zleceniobiorca, "k:B/k:p8") == "45.00"  # 3000 x 1,5 %
+    assert zleceniobiorca.xpath("k:B/k:p9", namespaces=NS) == []
+    assert zleceniobiorca.xpath("k:B/k:p10", namespaces=NS) == []
+    assert _pole(zleceniobiorca, "k:B/k:p11") == "292.80"  # płatnik: 3000 x 9,76 %
+    assert _pole(zleceniobiorca, "k:B/k:p12") == "195.00"  # płatnik: 3000 x 6,5 %
+    assert _pole(zleceniobiorca, "k:B/k:p14") == "50.10"  # płatnik: 3000 x 1,67 %
+    assert _pole(zleceniobiorca, "k:B/k:p29") == "875.70"
+    assert _pole(zleceniobiorca, "k:C/k:p1") == "2662.20"  # 3000 - 292,80 - 45,00
+    assert _pole(zleceniobiorca, "k:C/k:p4") == "239.60"  # 2662,20 x 9 % = 239,598
+
+    # Powołanie z wynagrodzeniem podlega tylko zdrowotnemu: w bloku są kod, p29 i sekcja C.
+    zarzad = _blok_rca(xml, PESEL_ZARZAD)
+    assert _pole(zarzad, "k:B/k:p1/k:p1") == "2250"
+    assert zarzad.xpath("k:B/*[not(self::k:p1 or self::k:p29)]", namespaces=NS) == []
+    assert _pole(zarzad, "k:B/k:p29") == "0.00"
+    assert _pole(zarzad, "k:C/k:p1") == "2000.00"  # nic nie potrącone, bo brak składek społecznych
+    assert _pole(zarzad, "k:C/k:p4") == "180.00"  # 2000 x 9 %
+
     # Plik na dysku to dokładnie te bajty, a skrót idzie z nich.
     assert wynik.sciezka.name == "2026-12-dra-platnika-kedu.xml"
     assert wynik.sciezka.read_bytes() == wynik.xml
@@ -796,6 +841,46 @@ def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
     _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
 
     assert uslugi_zus.wymog_dra_rca(conn, "2026-12").wymagana is True
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_jdg_pierwszy_miesiac_bez_wyplaty_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
+    # Anna zatrudniona od 1.12.2026, płaca za grudzień przychodzi w styczniu: za grudzień nie ma listy, a w listopadzie
+    # (miesiąc należności) nie było żadnej umowy. Właściciel JDG płaci składki za siebie także wtedy, więc DRA za
+    # grudzień idzie z jego blokiem, a nie odmową `zus.dra_rca_brak_listy`.
+    # Ręcznie (podstawa 5652,00, stopa 1,67 %, zdrowotna 9 % z minimum 4806,00 zł): składki społeczne
+    # 5652 × 31,64 % = 1788,29 zł; zdrowotna 4806 × 9 % = 432,54 zł; FP i FS 5652 × 2,45 % = 138,47 zł.
+    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30 zł; do wpłaty z DRA bez składki zdrowotnej właściciela 1926,76 zł.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is True
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("1926.76")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1788.29")
+    assert wynik.zdrowotna == Decimal("432.54")
+    assert wynik.fp_fs_fgsp == Decimal("138.47")
+    assert wynik.ix02 == Decimal("2359.30")
+    assert wynik.do_zaplaty == Decimal("1926.76")
+    assert uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_spolka_bez_wyplaty_i_bez_umowy_za_naleznosci_dalej_odmawia(tmp_path, conn, kontekst):
+    # Ta sama kartoteka co wyżej, ale spółka: bez listy i bez umowy za listopad program nie składa DRA bez
+    # blokiem właściciela, bo spółka nie płaci składek za siebie. Odmowa przed zapisem pliku, jak dotąd.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is False
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_brak_listy"
@@ -1928,11 +2013,30 @@ def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path,
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_roczne_rozliczenie_poza_kodem_0510_odmawia(tmp_path, conn):
-    # Poradnik wiąże blok III.F z kodem 05 10 00; inny kod właściciela to odmowa, zanim cokolwiek zostanie policzone.
+@pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
+def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_path, conn, kontekst, kod):
+    # Ulga na start (05 40), preferencyjne (05 70) i Mały ZUS Plus (05 90) płacą zdrowotną z działalności, więc kod
+    # tytułu nie jest powodem odmowy. Kwoty czyta księga 2025 z kartoteki zbiegu tego testu, a nie kod, więc wynik jest ten
+    # sam co w `test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy`. Test pilnuje odmowy, nie kwot DRA dla tych kodów.
+    # Ręcznie: dochód 60 000,00 zł; minimum 12 × 3 499,50 = 41 994,00 zł; składka roczna = max(4,9 % × 60 000,00 = 2 940,00;
+    # 9 % × 41 994,00 = 3 779,46) = 3 779,46 zł.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_zbieg_od_2025(conn)
+    zasiej_ksiege_2025_z_nadplata(conn)
+    _stopa(cfg, conn, kontekst)
+
+    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, kod)
+
+    assert wynik.rok == 2025
+    assert wynik.dochod == Decimal("60000.00")
+    assert wynik.skladka_roczna == Decimal("3779.46")
+
+
+def test_roczne_rozliczenie_wspolnika_odmawia(tmp_path, conn):
+    # Wspólnik jednoosobowej spółki płaci zdrowotną z kodu 05 43, nie z działalności: jego rocznego rozliczenia program nie liczy.
     cfg = _cfg(tmp_path, forma="jdg")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054000")
+        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054300")
     assert blad.value.kod == "zus.dra_rca_roczne_kod"
 
 

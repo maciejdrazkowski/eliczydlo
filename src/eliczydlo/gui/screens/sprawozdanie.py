@@ -512,7 +512,8 @@ class EkranSprawozdanie(QWidget):
             )
         elif id_polecenia in (_POL_POLA_PODPISU, _POL_POLA_TEKSTOW):
             self._zaslona.ukryj()
-            podpis, teksty = wynik  # type: ignore[misc]
+            assert isinstance(wynik, tuple)
+            podpis, teksty = wynik
             if id_polecenia == _POL_POLA_PODPISU:
                 self._pokaz_formularz_podpisu(podpis)
             else:

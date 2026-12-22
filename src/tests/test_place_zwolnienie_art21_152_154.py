@@ -285,13 +285,48 @@ def test_odmowa_bez_daty_oswiadczenia_i_nieznanego_rodzaju(jdg, rejestr_2027):
         _oswiadczenie(cfg, conn, umowa, rodzaj="ulga_gdzies")
 
 
+def test_odmowa_kasowania_bez_flagi_skasuj_nie_rusza_zwolnienia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    with pytest.raises(NieprawidloweDaneError, match="--skasuj"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None
+        )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
+    ).fetchone()[0] == 1
+
+
+def test_kasowanie_z_danymi_odmawia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    with pytest.raises(NieprawidloweDaneError, match="nie przyjmuje daty"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None,
+            data_tekst="2027-01-05", skasuj=True,
+        )
+
+
+def test_kasowanie_bez_zwolnienia_odmawia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego kasować"):
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None, skasuj=True,
+        )
+
+
 def test_kasowanie_zwolnienia_przywraca_brak_zwolnienia(jdg, rejestr_2027):
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
     _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
     uslugi_place.ustaw_zwolnienie_art21(
-        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None, skasuj=True,
     )
     pozycje = _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 4), "9000")
 

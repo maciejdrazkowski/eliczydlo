@@ -635,8 +635,10 @@ def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None
         data_zaplaty=dzien,
         waluta="EUR",
         kwota_netto="1000.00",
+        stawka_vat="23",
         kurs_nbp="4,3000",
         tabela_nbp="233/A/NBP/2026",
+        potwierdzam_art_28b=True,
         kurs_vat="4,2000",
         tabela_vat="232/A/NBP/2026",
     )
@@ -910,3 +912,30 @@ def test_cli_kontrahent_powiazany_potwierdza_zapis_i_odrzuca_zly_identyfikator(t
     assert main([*konfiguracja, "podatki", "zawieszenie", "kontrahent-powiazany",
                  "--identyfikator", "1234567890", "--podmiot-powiazany", "nie"]) == 1
     assert "BŁĄD: „1234567890” nie jest identyfikatorem kontrahenta" in capsys.readouterr().out
+
+
+def test_import_towarow_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_5(miesieczny):
+    """Import towarów w zawieszonym miesiącu (art. 33a, czynność z art. 5 ust. 1 pkt 3) to obowiązek
+    rozliczenia czynności opodatkowanej, więc JPK_V7M za ten miesiąc się składa (art. 99 ust. 7b pkt 5).
+    Podatek z importu liczony ręcznie: 1000 zł x 23% = 230,00 zł (kwota z dokumentu celnego, bez kursu).
+    Wrzesień bez importu zostaje bez JPK. Przed poprawką rejestr importu towarów nie był brany pod uwagę,
+    więc sierpień dawał False."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    nabycie.zapisz_import(
+        conn,
+        dowod="IMP-ZAW-1",
+        nazwa_dostawcy="Port Gdynia, zgłaszający testowy",
+        data_dopuszczenia=date(2026, 8, 10),
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+    )
+
+    wiersze = conn.execute("SELECT rodzaj, okres, podatek_pln FROM rejestr_vat_nabycie_towarow").fetchall()
+    assert [(w[0], w[1], Decimal(w[2])) for w in wiersze] == [("IMP", "2026-08", Decimal("230.00"))]
+    assert dotyczy("2026-08") is True
+    assert dotyczy("2026-09") is False

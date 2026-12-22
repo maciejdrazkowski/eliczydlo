@@ -195,6 +195,18 @@ def chorobowe_umowy(conn: sqlite3.Connection, umowa_id: int) -> tuple[ZasilekZus
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
+def liczba_w_okresie_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, od: date, do: date) -> int:
+    """Zasiłki ZUS tej osoby na dowolnej umowie, których okres nachodzi na [od, do]."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) FROM nieobecnosc_zus_rsa AS z "
+            "JOIN umowa_placowa AS u ON u.id = z.umowa_placowa_id "
+            "WHERE u.ubezpieczony_id = ? AND z.okres_od <= ? AND z.okres_do >= ?",
+            (ubezpieczony_id, do.isoformat(), od.isoformat()),
+        ).fetchone()[0]
+    )
+
+
 def odczytaj(conn: sqlite3.Connection, zasilek_id: int) -> ZasilekZus | None:
     w = conn.execute(f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE id = ?", (zasilek_id,)).fetchone()
     return None if w is None else _z_wiersza(w)

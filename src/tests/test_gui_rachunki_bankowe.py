@@ -139,7 +139,7 @@ def _dodaj_rachunek_wprost(
         cfg,
         conn,
         kontekst=kontekst_testowy(),
-        wlasciciel_typ="wlasny",
+        waluta="PLN", wlasciciel_typ="wlasny",
         wlasciciel_nazwa=wlasciciel_nazwa,
         iban=iban,
         domyslny=domyslny,
@@ -149,6 +149,15 @@ def _indeks_wiersza(ekran: EkranRachunkiBankowe, rachunek_id: int) -> int:
     return next(i for i, w in enumerate(ekran._wiersze) if w.rachunek_id == rachunek_id)
 
 # --- adaptery `polecenia.py` (mutacja + odczyt wprost, bez ekranu) ---
+
+def test_formularz_dodaj_rachunek_nie_podstawia_pln(qtbot):
+    """Pole waluty jest puste, a dialog zwraca pusty tekst: PLN nie jest wpisany ani w polu, ani w odczycie.
+    Pusta waluta trafia do usługi, która odmawia z komunikatem (`bank.waluta`)."""
+    dialog = _DodajRachunekDialog("Firma")
+    qtbot.addWidget(dialog)
+    assert dialog._waluta.text() == ""
+    assert dialog.waluta() == ""
+
 
 def test_adapter_dodaj_rachunek_mutuje_i_domyslnie_wlasny(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -267,7 +276,7 @@ def test_ekran_z_rachunkiem_kontrahenta_ale_bez_wlasnego_domyslnego_dalej_ostrze
         cfg,
         conn,
         kontekst=kontekst_testowy(),
-        wlasciciel_typ="kontrahent",
+        waluta="PLN", wlasciciel_typ="kontrahent",
         wlasciciel_nazwa="Gmina Testowa",
         wlasciciel_nip="1111111111",
         iban=IBAN_DRUGI,

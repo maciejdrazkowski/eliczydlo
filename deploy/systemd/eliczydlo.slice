@@ -1,0 +1,10 @@
+[Unit]
+Description=Księgowość - rodzic wywołań okna przez ssh (eliczydlo.slice)
+
+# Wagi CPU i IO działają tylko między rodzeństwem. `eliczydlo-zdalne.slice` jest dzieckiem
+# `eliczydlo.slice` (systemd.slice(5): nazwa z myślnikiem). Bez tego pliku systemd tworzy
+# rodzica sam z wagą 100, więc gałąź zdalna dzieli procesor z `system.slice` (strona, worker,
+# timery) po połowie. Waga 20 tego rodzica obniża całą gałąź wobec `system.slice`.
+[Slice]
+CPUWeight=20
+IOWeight=20
