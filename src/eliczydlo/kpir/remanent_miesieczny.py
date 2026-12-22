@@ -209,7 +209,7 @@ def zapisz_remanent_miesieczny(conn: sqlite3.Connection, *, miesiac: str, wartos
         )
     if wartosc < 0:
         raise KpirError("Wartość remanentu nie może być ujemna.", kod="kpir.remanent_ujemny")
-    if wartosc.as_tuple().exponent < -2:
+    if wartosc != wartosc.quantize(Decimal("0.01")):
         raise KpirError(
             f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku. Kwota idzie do pliku do urzędu "
             "w groszach, więc program odmawia.",

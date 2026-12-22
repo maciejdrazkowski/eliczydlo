@@ -563,3 +563,16 @@ def test_zapis_kwoty_z_wiecej_niz_dwoma_miejscami_po_przecinku_odmawia(conn: sql
 
     remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000.50"))
     assert remanent_miesieczny.zapisane_miesiace(conn, 2026) == [("2026-06", "50000.50")]
+
+
+def test_remanent_roczny_z_wiecej_niz_dwoma_miejscami_po_przecinku_odmawia(conn: sqlite3.Connection):
+    """Remanent początkowy i końcowy idą do P_1 i P_2 w JPK_PKPiR, więc 100,005 zł odmawia przed zapisem wiersza."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    przed = conn.execute("SELECT COUNT(*) FROM remanent").fetchone()[0]
+    with pytest.raises(ValueError, match="dwa miejsca po przecinku"):
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=2027, data_spisu=date(2026, 12, 31), wartosc=Decimal("100.005")
+        )
+    with pytest.raises(ValueError, match="dwa miejsca po przecinku"):
+        kpir_zamkniecie_roku.zapisz_remanent_koncowy(conn, 2026, date(2026, 12, 31), Decimal("100.005"))
+    assert conn.execute("SELECT COUNT(*) FROM remanent").fetchone()[0] == przed

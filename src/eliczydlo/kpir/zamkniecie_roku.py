@@ -196,6 +196,9 @@ def zapisz_remanent_koncowy(
             raise ValueError(f"Remanent końcowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Kwota idzie do JPK_PKPiR, którego schemat dopuszcza tylko pełne grosze.
+        if wartosc != wartosc.quantize(Decimal("0.01")):
+            raise ValueError(f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku.")
 
         # Stan miesięczny późniejszy niż ten remanent byłby w łańcuchu stanów roku ponad remanentem końcowym:
         # odmowa przed zapisem, zamiast wiersza, którego każde wyliczenie roku potem odrzuca. Ten sam miesiąc zastępuje stan.
