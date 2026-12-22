@@ -1112,6 +1112,25 @@ def _cyfry(nazwa: str, wartosc: str, ile: int) -> str:
     return tekst
 
 
+#: Kody oddziałów wojewódzkich NFZ wpisywane w ZUA VII p2 i ZZA VI p2 (01R–16R). Kod spoza listy to odmowa;
+#: to samo ograniczenie ma CHECK kolumny `ubezpieczony.kod_oddzialu_nfz` (migracja 0369).
+KODY_ODDZIALOW_NFZ: tuple[str, ...] = tuple(f"{numer:02d}R" for numer in range(1, 17))
+
+
+def _kod_oddzialu_nfz(wartosc: str) -> str:
+    tekst = wartosc.strip()
+    if not tekst:
+        raise NieprawidloweDaneError(
+            "Brak: Kod oddziału NFZ. Uzupełnij poleceniem `place osoba dane`.", kod="place.dane_osoby"
+        )
+    if tekst not in KODY_ODDZIALOW_NFZ:
+        raise NieprawidloweDaneError(
+            f"Kod oddziału NFZ {tekst!r} nie jest kodem oddziału: podaj jeden z 01R–16R, np. 07R dla mazowieckiego.",
+            kod="place.dane_osoby",
+        )
+    return tekst
+
+
 def _pole_adresu(etykieta: str, klucz: str, wartosc: str) -> str:
     """Jedno niepuste pole adresu: format i długość. Kod pocztowy 00-001 zapisuje się jako 00001, bo tak
     wymaga schemat (`\\d{5}`)."""
@@ -1198,7 +1217,7 @@ def zapisz_dane_zgloszenia_osoby(
         "nazwisko_rodowe": nazwisko_rodowe,
         "obywatelstwo": obywatelstwo,
         "kod_zawodu": _cyfry("Kod wykonywanego zawodu", kod_zawodu, 6),
-        "kod_oddzialu_nfz": _cyfry("Kod oddziału NFZ", kod_oddzialu_nfz, 3),
+        "kod_oddzialu_nfz": _kod_oddzialu_nfz(kod_oddzialu_nfz),
     }
     kolumny |= _adres_do_kolumn(
         "adres zameldowania", "zameldowanie",

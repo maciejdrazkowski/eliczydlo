@@ -201,7 +201,7 @@
       {{ pole("nazwisko_rodowe", "Nazwisko rodowe", prefiks="dane-") }}
       {{ pole("obywatelstwo", "Obywatelstwo", podpowiedz="np. POLSKIE, do 22 znaków", prefiks="dane-") }}
       {{ pole("kod_zawodu", "Kod wykonywanego zawodu", podpowiedz="6 cyfr", tryb="numeric", wzorzec="[0-9]{6}", prefiks="dane-") }}
-      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="3 cyfry", tryb="numeric", wzorzec="[0-9]{3}", prefiks="dane-") }}
+      {{ pole("kod_oddzialu_nfz", "Kod oddziału NFZ", podpowiedz="np. 07R; kody 01R–16R", wzorzec="0[1-9]R|1[0-6]R", prefiks="dane-") }}
       <h3>Adres zameldowania</h3>
       {{ pole("zameldowanie_kod", "Kod pocztowy", podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
       {{ pole("zameldowanie_miejscowosc", "Miejscowość", podpowiedz="do 26 znaków", prefiks="dane-") }}
