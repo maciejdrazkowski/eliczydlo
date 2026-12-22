@@ -984,3 +984,22 @@ def test_druga_korekta_liczy_roznice_od_pierwszej(cfg, conn):
     _zaplac(cfg, conn, wynik.id)
     assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "1400.00", "98.00", 1, "RR/2027/0001")]
     assert _kpir_koszt(conn, "2027-04") == Decimal("1400.00")
+
+
+def test_korekta_po_zaplacie_z_odliczeniem_jpk_nie_dubluje_ani_nie_pomija_wierszy_zakupu(cfg, conn):
+    # Ręcznie: wystawienie 7000 zł netto, zwrot 490 zł, zapłata 20.04.2027 z tytułem i odliczeniem.
+    # Korekta 5.05.2027 do 700 zł: netto −6300 zł, zwrot −441 zł, przepływ 12.05.2027 (zwrot od rolnika).
+    # JPK kwietnia: jeden wiersz VAT_RR, K_42 7000,00 i K_43 490,00. JPK maja: jeden wiersz korekty, K_42 −6300,00 i K_43 −441,00.
+    # Suma K_42 = 700,00 i K_43 = 49,00, czyli stan po korekcie, bez drugiego wiersza faktury pierwotnej w maju.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
+              oczywista_omylka=False, data_przeplywu=date(2027, 5, 12))
+
+    kwiecien = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
+    maj = _wiersze_rr(_jpk(conn, cfg, "2027-05"))
+    assert [(w["K_42"], w["K_43"]) for w in kwiecien] == [("7000.00", "490.00")]
+    assert [(w["K_42"], w["K_43"]) for w in maj] == [("-6300.00", "-441.00")]
+    assert Decimal(kwiecien[0]["K_42"]) + Decimal(maj[0]["K_42"]) == Decimal("700.00")
+    assert Decimal(kwiecien[0]["K_43"]) + Decimal(maj[0]["K_43"]) == Decimal("49.00")
