@@ -1162,7 +1162,11 @@ def test_zlecenie_z_kup_tworcy_wystawia_pit11_bez_p_34(tmp_path, conn, kontekst)
     # nich. Przychód 8000,00 idzie do P_58, a KUP (w tym KUP twórcy) do P_59. Odmowa była błędem (uwaga 17).
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    # Należność 8000,00 z umowy: powyżej progu ryczałtu, więc pozycja idzie skalą (art. 30 ust. 1 pkt 5a).
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
@@ -1321,7 +1325,9 @@ def test_dzielo_z_prawami_autorskimi_odmawia_pit11_tej_osoby_z_wzorem_wiersza_9(
     # po cichu wpisu do wiersza 6 (dawniej wpisywał tam przychód z praw autorskich bez P_34).
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca", naleznosc_nieokreslona=True,
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
@@ -1428,7 +1434,10 @@ def test_pozycja_bez_rodzaju_w_partii_pomija_tylko_te_osobe_z_poleceniem(tmp_pat
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     _pracownik = _umowa(cfg, conn, kontekst)
-    zlecenie = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    zlecenie = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=_pracownik, brutto_tekst="6000,00"
@@ -1463,6 +1472,7 @@ def test_druga_partia_pomija_wydana_i_wystawia_druga_osobie(tmp_path, conn, kont
     pracownik = _umowa(cfg, conn, kontekst)
     zleceniobiorca = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", imie="Jan", nazwisko="Przykladowy",
+        naleznosc_umowy_tekst="3000,00",
     )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -1797,7 +1807,9 @@ def test_brutto_z_praw_autorskich_wieksze_od_brutta_odmawia_i_zostawia_slad(tmp_
 def test_dzielo_z_kup_autorskim_bez_brutta_odmawia_pit11_i_nie_przyjmuje_kwoty(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    dzielo = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca", naleznosc_nieokreslona=True,
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, dzielo, lista)
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
