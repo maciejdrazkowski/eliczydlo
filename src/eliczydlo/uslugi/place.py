@@ -2254,6 +2254,10 @@ def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
     return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+#: Nazwa rodzaju umowy w komunikatach o należności: powołanie to nie zlecenie, więc komunikat je nazywa.
+_NAZWA_RODZAJU_NALEZNOSCI = {"umowa_zlecenia": "Zlecenie", "umowa_o_dzielo": "Dzieło", "powolanie": "Powołanie"}
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2423,20 +2427,21 @@ def _licz_pozycje(
         przychod=przychod,
         gotowka=brutto,
     )
+    nazwa = _NAZWA_RODZAJU_NALEZNOSCI.get(umowa.rodzaj, "Umowa")
     if not (ryczalt or nierezydent):
         # Limit KUP członka zarządu (art. 22 ust. 2 pkt 2) dotyczy pozycji na skali. Ryczałt 12 % i 20 % nierezydenta
         # nie ma KUP, więc przychód u innego płatnika go nie rusza.
         _sprawdz_zarzad_u_innego_platnika(umowa)
     if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej "
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem, a w tej samej "
             f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
             "z ryczałtem: program nie rozdzieli tej pozycji.",
             kod="place.ryczalt",
         )
     if (ryczalt or nierezydent) and autorskie:
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, bez KUP. Udział z praw "
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem, bez KUP. Udział z praw "
             "autorskich nie łączy się z ryczałtem w tej samej pozycji.",
             kod="place.ryczalt",
         )
@@ -2460,7 +2465,7 @@ def _licz_pozycje(
         # Ryczałt nie łączy się z przychodem PPK w tej samej pozycji. Bez tej odmowy `wylicz` rzuciłoby
         # ValueError, którego lista nie łapie.
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
             f"{przychod_ppk} zł. Ryczałt nie łączy się z PPK: program nie rozdzieli tej pozycji.",
             kod="place.ryczalt",
         )

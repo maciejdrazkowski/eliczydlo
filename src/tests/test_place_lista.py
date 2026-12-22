@@ -414,6 +414,23 @@ def test_zarzad_u_innego_platnika_nadal_odmawia_powolania_powyzej_progu(tmp_path
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
 
 
+def test_wynagrodzenie_ponad_naleznosc_z_umowy_odmawia_z_droga_wyjscia(tmp_path, conn, kontekst):
+    # K5: gotówka 250 zł przy należności z umowy 200 zł (w progu, więc ryczałt) to odmowa. Komunikat podaje obie drogi:
+    # poprawkę umowy i usunięcie błędnej pozycji (`place lista pozycja-usun`). Pozycji w bazie nie ma.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=False,
+        naleznosc_umowy_tekst="200,00",
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="place lista pozycja-usun") as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="250",
+        )
+    assert "przekracza kwotę należności z umowy" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
 def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     # Zlecenie studentki do 26 lat (art. 6 ust. 4 u.s.u.s., t.j. Dz.U. 2026 poz. 1474) nie podlega ubezpieczeniom,
     # więc nie ma kodu tytułu, zdrowotnej (zakres pusty) ani podstawy E/R: FGŚP = 0,00 mimo dodatniego brutto. Podstawa FGŚP są wypłaty

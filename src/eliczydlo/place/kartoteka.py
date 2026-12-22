@@ -545,7 +545,8 @@ def ryczalt_wedlug_umowy(
             f"a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a ustawy "
             "o PIT). Kwota z umowy jest nieaktualna, więc program nie wybiera stawki. Popraw ją: place umowa "
             f"skoryguj --id {umowa_id} --naleznosc KWOTA. Potem dodaj pozycję albo, gdy już jest na liście, "
-            "zatwierdź listę ponownie.",
+            "zatwierdź listę ponownie. Albo błędna jest pozycja: `place lista pozycja-usun --id NUMER` "
+            "(numer z `place lista pozycje`), a potem dodaj ją ponownie.",
             kod="place.naleznosc",
         )
     return obliczenia.czy_ryczalt_zlecenia(
