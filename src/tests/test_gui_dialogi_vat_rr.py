@@ -3,13 +3,17 @@ faktury są podpowiedzią do przepisania z wyciągu (art. 116 ust. 6 pkt 3 ustaw
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from eliczydlo.gui.dialogi_vat_rr import ZaplataRRDialog
-from eliczydlo.uslugi.vat_rr import WierszRR
+from PySide6.QtCore import QDate
+
+from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog
+from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
 
 
 def _faktura(podpowiedz: str | None) -> WierszRR:
@@ -71,3 +75,41 @@ def test_zaplata_rr_bez_podpowiedzi_zostawia_tytul_pusty(qtbot):
     qtbot.addWidget(okno)
 
     assert okno.parametry()["tytul_przelewu"] is None
+
+
+def test_zaplata_rr_bez_dnia_zaplaty_nie_pozwala_zatwierdzic(qtbot):
+    # Bez dnia zapłaty usługa dostałaby None i zgubiła się na `data_zaplaty.isoformat()` (C108#2).
+    okno = ZaplataRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+
+    assert not okno._ok.isEnabled()
+    okno._data_zaplaty.setDate(QDate(2027, 4, 20))
+
+    assert okno._ok.isEnabled()
+    assert okno.parametry()["data_zaplaty"] == date(2027, 4, 20)
+
+
+def test_rolnik_rr_bez_daty_oswiadczenia_nie_pozwala_zatwierdzic(qtbot):
+    okno = RolnikRRDialog()
+    qtbot.addWidget(okno)
+
+    assert not okno._ok.isEnabled()
+    okno._data_oswiadczenia.setDate(QDate(2026, 1, 2))
+
+    assert okno._ok.isEnabled()
+    assert okno.parametry()["data_oswiadczenia"] == date(2026, 1, 2)
+
+
+def test_wystaw_rr_wymaga_rolnika_i_obu_dat(qtbot):
+    okno = WystawRRDialog([WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True)])
+    qtbot.addWidget(okno)
+
+    okno._rolnik.setCurrentIndex(0)
+    assert not okno._ok.isEnabled()
+    okno._data_nabycia.setDate(QDate(2026, 4, 15))
+    assert not okno._ok.isEnabled()
+    okno._data_wystawienia.setDate(QDate(2026, 4, 16))
+
+    assert okno._ok.isEnabled()
+    assert okno.parametry()["data_nabycia"] == date(2026, 4, 15)
+    assert okno.parametry()["data_wystawienia"] == date(2026, 4, 16)

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.bledy import DuplikatDokumentuError
+from eliczydlo.bledy import DokumentyError, DuplikatDokumentuError
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
@@ -336,3 +336,23 @@ def test_dwie_faktury_o_tym_samym_hashu_nie_wywracaja_zasiewu(conn):
     ]
     assert skroty == [None, None]
     assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 2
+
+
+def test_reczny_nr_ksef_w_zlym_wzorcu_odmawia_bez_wpisu(conn, tmp_path):
+    """Ręczny `--nr-ksef 123` trafiłby do rejestru, a z niego do KPiR i JPK (R004#5).
+    Odmowa przed zapisem: w rejestrze nie ma żadnego dokumentu."""
+    plik = _plik(tmp_path, "reczny.pdf", b"%PDF-1.4 reczny")
+
+    with pytest.raises(DokumentyError) as blad:
+        _zarejestruj(conn, plik, nr_ksef="123")
+
+    assert blad.value.kod == "dokumenty.nr_ksef"
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+
+
+def test_reczny_poprawny_nr_ksef_trafia_do_rejestru(conn, tmp_path):
+    wynik = _zarejestruj(
+        conn, _plik(tmp_path, "z-ksef.xml"), nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-01"
+    )
+
+    assert model.po_id(conn, wynik.dokument_id).nr_ksef == "1111111111-20260701-0A1B2C-3D4E5F-01"

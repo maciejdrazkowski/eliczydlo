@@ -181,7 +181,7 @@ def test_dosylka_bez_faktur_offline_nie_uwierzytelnia(conn, cfg, monkeypatch):
 
     assert ksef_dosylka.dosylka(cfg, conn, srodowisko="test") == []
 
-def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
+def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg, monkeypatch):
     # Wystawienie w trybie offline nie dotyka KSeF — ale `bialalista.sprawdz`
     # jest krokiem 3 orkiestracji NIEZALEŻNIE od trybu (patrz docstring
     # modułu `faktury/wystaw.py`), więc wciąż trzeba podstawić `http`,
@@ -200,6 +200,17 @@ def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
     assert wynik.nr_ksef is None
     xml_przed_dosylka = wynik.sciezka_xml.read_bytes()
 
+    # Atrapa zapamiętuje bajty, które dosyłka faktycznie oddaje do wysyłki, i przekazuje
+    # wywołanie do prawdziwej `wyslij_fakture`, więc przepływ HTTP zostaje ten sam.
+    wyslane: list[bytes] = []
+    prawdziwa_wysylka = ksef_dosylka.ksef_wyslij.wyslij_fakture
+
+    def _zapamietaj_wysylke(base_url, sesja, xml, client=None, conn=None):
+        wyslane.append(xml)
+        return prawdziwa_wysylka(base_url, sesja, xml, client=client, conn=conn)
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _zapamietaj_wysylke)
+
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
 
@@ -211,6 +222,9 @@ def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
     # XML wysłany w dosyłce to DOKŁADNIE ten sam plik co przy wystawieniu
     # — dosyłka nie buduje faktury od nowa.
     assert wynik.sciezka_xml.read_bytes() == xml_przed_dosylka
+    # Dowód od strony KSeF: do wysyłki poszły DOKŁADNIE te bajty, które dostał nabywca.
+    # Sam porównanie pliku na dysku nie łapie przebudowy XML w pamięci przed wysyłką.
+    assert wyslane == [xml_przed_dosylka]
 
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)).fetchone()
@@ -292,10 +306,13 @@ def test_dosylka_pomina_fakture_z_przypadku_komunikat(conn, cfg, monkeypatch):
     assert wiersz["nr_ksef"] is None
     assert wiersz["offline_przypadek"] == "komunikat"
 
-def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg):
+@pytest.mark.parametrize("przypadek", ["awaria", "niedostepnosc"])
+def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg, przypadek):
     """Przypadki 'awaria' i 'niedostepnosc' MAJĄ dosyłkę (art. 106nf
     ust. 4, art. 106nh ust. 2 ustawy o VAT), więc idą na listę dosyłki
-    tak samo jak offline24 — wyłączenie dotyczy wyłącznie 'komunikat'."""
+    tak samo jak offline24 — wyłączenie dotyczy wyłącznie 'komunikat'.
+    Każdy przypadek ma własną parametryzację, bo filtr listy czyta `offline_przypadek`
+    i pomyłka w warunku dotyka tylko jednego z nich."""
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
         wynik = faktury_wystaw.wystaw(
             cfg,
@@ -304,7 +321,7 @@ def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg):
             rok=2026,
             nabywca_nip="1111111111",
             tryb="offline",
-            offline_przypadek="niedostepnosc",
+            offline_przypadek=przypadek,
             http=klient_wystawienia,
         )
 
@@ -313,6 +330,7 @@ def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg):
 
     assert [pozycja.faktura_id for pozycja in wyniki] == [wynik.faktura_id]
     assert wyniki[0].nr_ksef == _KSEF_NUMBER
+    assert wyniki[0].status == "przyjeta"
 
 def _wygeneruj_p12(haslo: bytes | None) -> bytes:
     """Duplikat `test_core_sekrety.py::_wygeneruj_p12`/`test_ksef_auth.py
@@ -415,7 +433,7 @@ def test_dosylka_bez_wczesniejszego_numeru_dziala_jak_dotad(conn, cfg):
     assert len(wyniki) == 1
     assert wyniki[0].nr_ksef == _KSEF_NUMBER
 
-def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
+def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg, monkeypatch):
     # Zmierzony błąd: faktura ze statusem 'offline', która JUŻ ma zapisany
     # numer KSeF (np. z wcześniejszej wysyłki do innego środowiska, po
     # której status w bazie nie został zaktualizowany) — dosyłka NIE może
@@ -433,6 +451,25 @@ def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
             http=klient_wystawienia,
         )
     assert wynik.nr_ksef is None
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        zdrowa = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+    assert zdrowa.nr_ksef is None
+
+    # Odmowa ma zapać przed uwierzytelnieniem i przed pierwszą wysyłką całej partii:
+    # każde wywołanie atrapy przerywa test, zanim odmowa zostanie sprawdzona.
+    def _nie_wolno(*args, **kwargs):
+        raise AssertionError("odmowa partii przyszła za późno: dosyłka już uwierzytelnia albo wysyła")
+
+    monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", _nie_wolno)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _nie_wolno)
 
     stary_numer = "TEST-KSEF-STARY-0001"
     conn.execute(
@@ -451,6 +488,14 @@ def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
     ).fetchone()
     assert wiersz["nr_ksef"] == stary_numer
     assert wiersz["status"] == "offline"
+
+    # Zdrowa faktura tej samej partii też nie idzie do KSeF: nie ma próby, nie ma numeru.
+    wiersz_zdrowej = conn.execute(
+        "SELECT nr_ksef, status FROM faktura_sprzedazy WHERE id = ?", (zdrowa.faktura_id,)
+    ).fetchone()
+    assert wiersz_zdrowej["nr_ksef"] is None
+    assert wiersz_zdrowej["status"] == "offline"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
 
 class _WynikOdrzuconyDosylka:
     """Stub `WynikWysylki` — trzeci koniec wysyłki (patrz `WynikWysylki

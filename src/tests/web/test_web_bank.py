@@ -663,6 +663,16 @@ def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_s
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
 
 
+@pokrywa_mutacje("dodaj_regule_bankowa")
+def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
+    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
+    pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
+    assert pierwsza.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
+
+
 @pokrywa_mutacje("usun_regule_bankowa")
 def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Nieznane id reguły odmawia bez zapisu. Gdy reguła o tym id powstanie, ten sam token ją usuwa."""
