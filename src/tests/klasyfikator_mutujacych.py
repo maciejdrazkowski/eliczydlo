@@ -41,12 +41,12 @@ def _funkcje_modulu(modul: str) -> dict[str, ast.FunctionDef | ast.AsyncFunction
 
 
 def _otwiera_do_zapisu(funkcja: ast.AST) -> bool:
-    """`<cokolwiek>.open("w"|"wb"|"a"…)` — zapis pliku przez `Path.open`
-    (np. eksporty CSV `csv.writer`)."""
+    """`<cokolwiek>.open("w"|"wb"|"a"|"x"|"xb"…)` — zapis pliku przez `Path.open`
+    (np. eksporty CSV `csv.writer`). `"x"` to wyłączne tworzenie: też zapis."""
     for node in ast.walk(funkcja):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "open":
             for arg in [*node.args, *(k.value for k in node.keywords)]:
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value[:1] in ("w", "a"):
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value[:1] in ("w", "a", "x"):
                     return True
     return False
 
@@ -93,6 +93,44 @@ def _mutuje(
     return False
 
 
+def _mutuje_przez_pomocnika(
+    wezel: ast.FunctionDef, drzewo: ast.Module, mapa: dict[str, str], domenowe: set[tuple[str, str]]
+) -> bool:
+    """Publiczny adapter woła prywatny pomocnik tego samego modułu, który pisze plik, otwiera transakcję
+    albo woła funkcję domenową (do dwóch poziomów w głąb, jak `_mutuje`). Pomocnik nie trafia do wyniku,
+    bo nie jest publiczny; liczy się przez adapter, który go woła."""
+    pomocnicze = {n.name: n for n in drzewo.body if isinstance(n, ast.FunctionDef) and n.name.startswith("_")}
+
+    def mutuje(funkcja: ast.FunctionDef, glebokosc: int) -> bool:
+        if (
+            _zapisuje_plik(funkcja)
+            or _otwiera_do_zapisu(funkcja)
+            or _otwiera_transakcje(funkcja)
+            or _z_operacja_lub_transakcja(funkcja)
+        ):
+            return True
+        for _, cel in _cele_wywolan(funkcja, mapa):
+            modul, _, nazwa = cel.rpartition(".")
+            if modul.startswith("eliczydlo.") and _mutuje(modul, nazwa, domenowe):
+                return True
+        if glebokosc >= 2:
+            return False
+        return any(
+            mutuje(pomocnicze[n.func.id], glebokosc + 1)
+            for n in ast.walk(funkcja)
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id in pomocnicze
+            and pomocnicze[n.func.id] is not funkcja
+        )
+
+    return any(
+        mutuje(pomocnicze[n.func.id], 0)
+        for n in ast.walk(wezel)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in pomocnicze
+    )
+
+
 def funkcje_mutujace_adaptera() -> set[str]:
     """Publiczne funkcje `klienci/polecenia.py` o skutku trwałym (baza albo
     plik)."""
@@ -103,7 +141,7 @@ def funkcje_mutujace_adaptera() -> set[str]:
     for wezel in drzewo.body:
         if not isinstance(wezel, ast.FunctionDef) or wezel.name.startswith("_"):
             continue
-        if _zapisuje_plik(wezel) or _otwiera_do_zapisu(wezel):
+        if _zapisuje_plik(wezel) or _otwiera_do_zapisu(wezel) or _mutuje_przez_pomocnika(wezel, drzewo, mapa, domenowe):
             wynik.add(wezel.name)
             continue
         for _, cel in _cele_wywolan(wezel, mapa):

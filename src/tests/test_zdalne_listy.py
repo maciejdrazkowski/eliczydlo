@@ -36,7 +36,8 @@ from eliczydlo.klienci.zdalne import (
     ZASTEPOWANE_ZDALNIE,
     rodzaj_wywolania,
 )
-from tests.klasyfikator_mutujacych import POLECENIA, funkcje_mutujace_adaptera
+from tests import klasyfikator_mutujacych
+from tests.klasyfikator_mutujacych import POLECENIA, _otwiera_do_zapisu, funkcje_mutujace_adaptera
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
@@ -481,3 +482,37 @@ def test_modul_zdalne_nie_importuje_programu():
     ] + [a.name for n in ast.walk(drzewo) if isinstance(n, ast.Import) for a in n.names]
     # wyjątkiem tylko liść `eliczydlo.bledy` (odmowa `okno.adapter_poza_listami`)
     assert not [i for i in importy if i.startswith("eliczydlo") and i != "eliczydlo.bledy"]
+
+
+# --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------
+
+
+@pytest.mark.parametrize("tryb", ["x", "xb"])
+def test_klasyfikator_widzi_zapis_w_trybie_wylacznego_tworzenia(tryb):
+    """`open("xb")` tworzy plik i nigdy go nie nadpisuje, ale to nadal zapis (`polecenia.py`, `_zapisz_kopie_wyciagu`)."""
+    funkcja = ast.parse(f'def zapisz(p, t):\n    with p.open("{tryb}") as plik:\n        plik.write(t)\n').body[0]
+    assert _otwiera_do_zapisu(funkcja)
+
+
+def test_adapter_mutuje_przez_prywatny_pomocnik_piszacy_plik(tmp_path, monkeypatch):
+    """Adapter sam nie pisze, tylko woła prywatny pomocnik `_zapisz`, który otwiera plik do zapisu.
+    Klasyfikator liczy taki adapter jako mutujący; odczyt bez zapisu w pomocniku zostaje poza zbiorem."""
+    polecenia = tmp_path / "polecenia.py"
+    polecenia.write_text(
+        "def _zapisz(sciezka, tresc):\n"
+        "    with sciezka.open('wb') as plik:\n"
+        "        plik.write(tresc)\n"
+        "\n\n"
+        "def zapisz_wyciag(sciezka, tresc):\n"
+        "    _zapisz(sciezka, tresc)\n"
+        "\n\n"
+        "def czytaj_wyciag(sciezka):\n"
+        "    return sciezka.read_bytes()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(klasyfikator_mutujacych, "POLECENIA", polecenia)
+
+    wynik = funkcje_mutujace_adaptera()
+
+    assert "zapisz_wyciag" in wynik
+    assert "czytaj_wyciag" not in wynik
