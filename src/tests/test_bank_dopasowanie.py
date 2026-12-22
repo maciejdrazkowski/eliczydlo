@@ -453,7 +453,7 @@ def test_faktura_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_wplaty(conn):
     assert "już przypisana" in drugi_kandydat.powod
 
 
-def test_faktura_zakupu_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_platnosci(conn):
+def test_faktura_zakupu_juz_dopasowana_jest_zgloszona_jako_podwojna_platnosc(conn):
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
     conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/1/2026' WHERE id = ?", (faktura_id,))
     conn.commit()
@@ -465,8 +465,13 @@ def test_faktura_zakupu_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_platnosci
     conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (pierwszy_kandydat.faktura_id, pierwsza_id))
     conn.commit()
 
+    # Ta sama faktura zakupu nie jest zaklaimowana po cichu, ale druga płatność idzie do przejrzenia
+    # z ostrzeżeniem o możliwej podwójnej zapłacie (tak jak przy sprzedaży).
     drugi_kandydat = dop.dopasuj_pozycje(conn, druga_id)
-    assert drugi_kandydat is None
+    assert drugi_kandydat is not None
+    assert drugi_kandydat.pewnosc == "niepewne"
+    assert drugi_kandydat.faktura_id == faktura_id
+    assert "możliwa podwójna zapłata" in drugi_kandydat.powod
 
 
 # --- dopasuj_wszystkie (zbiorczo, z zapisem) ---
@@ -999,3 +1004,63 @@ def test_nadplata_za_fakture_w_zlotych_odmowa_bez_zapisu(conn):
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (nadplata,)).fetchone()
     assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_dwie_identyczne_wplaty_w_jednym_przebiegu_przypisuja_fakture_tylko_raz(conn):
+    # Dwie wpłaty 1230,00 zł z tym samym tytułem w jednym imporcie: automat wiąże fakturę z pierwszą,
+    # a druga, po zapisie pierwszej w tej samej transakcji, trafia do przejrzenia jako już przypisana.
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pierwsza_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-09-01")
+    druga_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-09-02")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == (pierwsza_id,)
+    zgloszone = [w for w in raport.do_przejrzenia if w.pozycja_id == druga_id]
+    assert len(zgloszone) == 1
+    assert zgloszone[0].kandydat is not None
+    assert zgloszone[0].kandydat.pewnosc == "niepewne"
+    assert "już przypisana" in zgloszone[0].kandydat.powod
+    conn.row_factory = sqlite3.Row
+    wiersze = {w["id"]: w for w in conn.execute("SELECT id, faktura_sprzedazy_id FROM wyciag_pozycja").fetchall()}
+    assert wiersze[pierwsza_id]["faktura_sprzedazy_id"] == faktura_id
+    assert wiersze[druga_id]["faktura_sprzedazy_id"] is None
+
+
+def test_zatwierdz_zakup_przyjmuje_wyplate_a_odmawia_wplywu(conn):
+    zakup_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    wplyw_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zwrot od dostawcy")
+    wyplata_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Przelew za FAKT/1", data_waluty="2026-09-06")
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, wplyw_id, faktura_id=zakup_id, typ="zakup")
+    assert exc.value.kod == "bank.kierunek_platnosci"
+
+    dop.zatwierdz_dopasowanie(conn, wyplata_id, faktura_id=zakup_id, typ="zakup")
+    conn.row_factory = sqlite3.Row
+    wiersze = {
+        w["id"]: w
+        for w in conn.execute("SELECT id, faktura_zakupu_id FROM wyciag_pozycja").fetchall()
+    }
+    assert wiersze[wplyw_id]["faktura_zakupu_id"] is None
+    assert wiersze[wyplata_id]["faktura_zakupu_id"] == zakup_id
+
+
+def test_zatwierdz_korekta_in_minus_przyjmuje_zwrot_a_odmawia_wplywu(conn):
+    # FV 738,00 zł brutto, korekta FK in minus -369,00 zł brutto: zwrot do nabywcy to wypływ.
+    _, korekta_id = _faktura_i_korekta(conn, roznica=("-300.00", "-69.00"))
+    zwrot_id = _dodaj_pozycje(conn, kwota=Decimal("-369.00"), opis="Zwrot za FK/2026/1")
+    wplyw_id = _dodaj_pozycje(conn, kwota=Decimal("369.00"), opis="Wplata za FK/2026/1", data_waluty="2026-09-06")
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, wplyw_id, faktura_id=korekta_id, typ="sprzedaz")
+    assert exc.value.kod == "bank.kierunek_platnosci"
+
+    dop.zatwierdz_dopasowanie(conn, zwrot_id, faktura_id=korekta_id, typ="sprzedaz")
+    conn.row_factory = sqlite3.Row
+    wiersze = {
+        w["id"]: w
+        for w in conn.execute("SELECT id, faktura_sprzedazy_id FROM wyciag_pozycja").fetchall()
+    }
+    assert wiersze[zwrot_id]["faktura_sprzedazy_id"] == korekta_id
+    assert wiersze[wplyw_id]["faktura_sprzedazy_id"] is None

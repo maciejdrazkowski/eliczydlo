@@ -531,6 +531,36 @@ def _caly_numer(numer: str, opis: str) -> bool:
     )
 
 
+def _zakup_z_przypisanym_numerem(conn: sqlite3.Connection, opis: str, waluta: str) -> Kandydat | None:
+    """Numer faktury zakupu stoi w opisie, ale faktura jest już przypisana do innej pozycji wyciągu:
+    druga zapłata za ten sam dokument. Tak jak w sprzedaży (`_podpowiedz_z_numeru`) program nie
+    proponuje jej jako kandydata do zapisu, tylko zgłasza ją do przejrzenia z ostrzeżeniem."""
+    opis_fold = opis.casefold()
+    przypisane = conn.execute(
+        "SELECT id, numer_faktury, "
+        "(SELECT p.id FROM wyciag_pozycja p WHERE p.faktura_zakupu_id = faktura_zakupu.id LIMIT 1) AS pozycja_id "
+        "FROM faktura_zakupu WHERE numer_faktury IS NOT NULL AND waluta = ? "
+        "AND id IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
+        "ORDER BY id",
+        (waluta,),
+    ).fetchall()
+    for w in przypisane:
+        numer = w["numer_faktury"].casefold().strip()
+        # Ten sam próg co przy `numer_ok` w `_dopasuj_zakup`: krótki numer trafia w datę albo inny numer.
+        if len(numer) > 3 and _caly_numer(numer, opis_fold):
+            return Kandydat(
+                faktura_id=w["id"],
+                typ="zakup",
+                numer=w["numer_faktury"],
+                pewnosc="niepewne",
+                powod=(
+                    f"numer {w['numer_faktury']} znaleziony w opisie, ale ta faktura zakupu jest już przypisana "
+                    f"do innej pozycji wyciągu (id={w['pozycja_id']}) — możliwa podwójna zapłata"
+                ),
+            )
+    return None
+
+
 def _dopasuj_zakup(
     conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
 ) -> Kandydat | None:
@@ -556,7 +586,7 @@ def _dopasuj_zakup(
     ).fetchall()
     kandydaci = [w for w in surowi if _zaokr(_dec(w["brutto"])) == _zaokr(kwota_abs)]
     if not kandydaci:
-        return None
+        return _zakup_z_przypisanym_numerem(conn, opis, waluta)
 
     opis_fold = opis.casefold()
     silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
@@ -619,6 +649,10 @@ def _dopasuj_zakup(
                 + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )
+
+    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta)
+    if przypisana is not None:
+        return przypisana
 
     if len(kandydaci) == 1:
         w = kandydaci[0]
