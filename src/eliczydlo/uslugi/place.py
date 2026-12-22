@@ -4281,14 +4281,24 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     wszystkie = lista_plac.lista_list(conn)
     if lista.ppk_od_nastepnego and sum((p.ppk_pracodawcy for p in pozycje), Decimal(0)) > 0:
         okres_przychodu = lista_plac.miesiac_przychodu_ppk(lista)
+        umowy_ppk = {p.umowa_id for p in pozycje if p.ppk_pracodawcy > 0}
+        # Odmowa tylko, gdy inna lista z wypłatą w tym miesiącu ma już pozycję tej umowy policzoną bez przychodu
+        # PPK. Pusta albo robocza lista bez tej umowy nie blokuje: jej pozycje liczą się potem z przychodem.
         obce = [
-            l for l in wszystkie if l.id != lista.id and _okres_wyplaty(l.data_wyplaty) == okres_przychodu
+            l for l in wszystkie
+            if l.id != lista.id and _okres_wyplaty(l.data_wyplaty) == okres_przychodu
+            and any(p.umowa_id in umowy_ppk for p in lista_plac.pozycje_listy(conn, l.id))
         ]
         if obce:
+            inna = obce[0]
+            if inna.status == STATUS_ZATWIERDZONA:
+                koniec = "Zatwierdzonej listy program nie zmienia: wpłaty PPK tej listy trzeba przekazać w innym miesiącu."
+            else:
+                koniec = "Roboczą listę usuń (`place lista usun`), zatwierdź tę listę, a potem utwórz tamtą ponownie."
             raise NieprawidloweDaneError(
                 f"Wpłaty PPK tej listy przychodzą w {okres_przychodu} (miesiąc przekazania albo termin "
-                f"z ustawy o PPK), a lista nr {obce[0].id} z wypłatą w tym miesiącu już jest i nie ma "
-                "tego przychodu. Zatwierdź tę listę przed utworzeniem listy następnego miesiąca.",
+                f"z ustawy o PPK), a lista nr {inna.id} z wypłatą w tym miesiącu ma już pozycję tej umowy "
+                f"policzoną bez tego przychodu. {koniec}",
                 kod="place.ppk",
             )
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
