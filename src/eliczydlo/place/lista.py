@@ -303,8 +303,8 @@ def wstaw_pozycje(
     `godziny` to wejście pozycji, zapisane z dwoma miejscami po przecinku.
     Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
     kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”.
-    `rodzaj_umowy` i `rodzaj_152_154` to rodzaj umowy i punkt zwolnienia z chwili naliczenia (migracja 0343):
-    PIT-11 i PIT-8AR czytają je z pozycji, a nie z bieżącej karty."""
+    `rodzaj_umowy` (migracja 0343) i `rodzaj_152_154` (migracja 0302) to rodzaj umowy i punkt zwolnienia z chwili
+    naliczenia: deklaracje czytają je z pozycji, a nie z bieżącej karty."""
     nazwy = (*KWOTY_POZYCJI, *KWOTY_MIESIECZNE)
     kolumny = ", ".join(nazwy)
     placeholdery = ", ".join("?" for _ in nazwy)
