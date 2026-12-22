@@ -151,6 +151,8 @@ def spolka(tmp_path: Path):
 def spolka_bez_okresu(tmp_path: Path):
     """Spółka BEZ okresu obrotowego — stan bazy tuż po `podmiot zaloz`."""
     podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-bez-okresu", NIP_TESTOWY_SPOLKA)
+    # Program nie zgaduje statusu VAT (config startu zostawia go pusty), więc profil mówi wprost: niezarejestrowana.
+    _profil_vat_spolki(podmiot, "miesieczna", status_vat="niezarejestrowany")
     yield podmiot
     podmiot.conn.close()
 
@@ -164,6 +166,9 @@ def _spolka_po_pierwszym_roku(tmp_path: Path, nazwa: str, status_podatnika: str)
     liczyły się wyłącznie z okresu OTWARTEGO zawierającego dziś, więc
     znikały z ekranu dokładnie wtedy, gdy stawały się prawdziwe."""
     podmiot = _zaloz(tmp_path, "sp_zoo", nazwa, NIP_TESTOWY_SPOLKA)
+    _profil_vat_spolki(
+        podmiot, "miesieczna", status_vat="niezarejestrowany", obowiazuje_od=date(2025, 1, 1)
+    )
     kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
@@ -394,7 +399,7 @@ def test_skrzynka_spolki_ma_termin_sprawozdania_bez_pozycji_jpk_kr_bez_daty(
     spolka_po_pierwszym_roku: Podmiot,
 ) -> None:
     """Sprawozdanie ma termin i zdanie, że program go nie wytwarza. JPK_KR_PD
-    nie wisi już jako pozycja bez daty: spolka bez profilu VAT (config: niezarejestrowana)
+    nie wisi już jako pozycja bez daty: spółka z profilem VAT niezarejestrowana
     nie ma obowiązku za 2026, a termin liczy `_terminy_jpk_kr_pd`."""
     pozycje = _skrzynka_w_dniu(spolka_po_pierwszym_roku, date(2026, 2, 10)).pozycje
     sprawozdanie = [p for p in pozycje if "Sprawozdanie finansowe" in p.tytul]
@@ -515,12 +520,14 @@ def test_zadna_naprawa_spolki_nie_wola_kpir_zamknij(spolka: Podmiot) -> None:
     assert winne == [], winne
 
 
-def _profil_vat_spolki(podmiot: Podmiot, czestotliwosc: str) -> None:
+def _profil_vat_spolki(
+    podmiot: Podmiot, czestotliwosc: str, *, status_vat: str = "czynny", obowiazuje_od: date = _START
+) -> None:
     podatki_profil.zapisz(
         podmiot.conn,
-        obowiazuje_od=_START,
+        obowiazuje_od=obowiazuje_od,
         forma_opodatkowania="liniowy",
-        status_vat="czynny",
+        status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc,
         metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
@@ -724,7 +731,7 @@ def test_bez_okresu_obrotowego_jedna_pozycja_ostrzegawcza(
     assert [p for p in pozycje if p.termin is not None and "CIT-8" in p.tytul] == []
     # Żadnej DATY zaliczki CIT — ani jednej pozycji z terminem.
     assert [p for p in pozycje if "Zaliczka CIT" in p.tytul and p.termin is not None] == []
-    # Żadnego terminu JPK_V7: config startu mówi „niezarejestrowany", więc
+    # Żadnego terminu JPK_V7: profil VAT od startu mówi „niezarejestrowany”, więc
     # VAT nie dotyczy i reguły z kalendarza nie ma (`_reguly_jpk`).
     assert not any("JPK_V7" in p.tytul for p in pozycje), [p.tytul for p in pozycje]
 
@@ -1060,10 +1067,15 @@ def test_spolka_dostaje_vat_r_i_zawiadomienie_kwartalne(spolka: Podmiot) -> None
     żadnego z nich, bo oba terminy były tylko w gałęzi JDG.
 
     MUTACJA-DOWOD: usunięcie `_terminy_vat_r` albo `_terminy_zawiadomienia_kwartalnego` z gałęzi spółki gubi tę datę."""
-    for od, status, czestotliwosc in ((date(2026, 6, 1), "zwolniony", "miesieczna"), (date(2027, 1, 1), "czynny", "kwartalna")):
+    # Pierwszy profil domyka się 31.12.2026: profil bez końca nachodziłby na drugi i baza by go odrzuciła.
+    for od, do, status, czestotliwosc in (
+        (date(2026, 6, 1), date(2026, 12, 31), "zwolniony", "miesieczna"),
+        (date(2027, 1, 1), None, "czynny", "kwartalna"),
+    ):
         podatki_profil.zapisz(
             spolka.conn,
             obowiazuje_od=od,
+            obowiazuje_do=do,
             forma_opodatkowania="liniowy",
             status_vat=status,
             czestotliwosc_jpk=czestotliwosc,

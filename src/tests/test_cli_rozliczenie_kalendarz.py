@@ -20,8 +20,9 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_profil_vat
 
 _OKRES = ["--od", "2026-09-01", "--do", "2026-12-31"]
 _NAZWA_PLIKU = "2026/kalendarz/terminy-2026-09-01_2026-12-31.ics"
@@ -55,9 +56,17 @@ def jdg(tmp_path: Path) -> Path:
 @pytest.fixture
 def spolka(tmp_path: Path) -> Path:
     """Spółka bez okresu obrotowego i kartoteki CIT (jak fixture
-    `spolka_bez_okresu` w `test_uslugi_skrzynka_spolka.py`): jedyny
-    termin okresu 2026-09-01..2026-12-31 to koniec wyjątku faktur poza KSeF."""
-    return _podmiot(tmp_path / "spolka", "sp_zoo", NIP_TESTOWY_SPOLKA)
+    `spolka_bez_okresu` w `test_uslugi_skrzynka_spolka.py`) i z profilem VAT „niezarejestrowany”: start
+    zostawia status pusty, a pusty status nie wyłącza JPK. Jedyny termin okresu 2026-09-01..2026-12-31
+    to koniec wyjątku faktur poza KSeF."""
+    plik = _podmiot(tmp_path / "spolka", "sp_zoo", NIP_TESTOWY_SPOLKA)
+    sciezka_bazy = core_config.wczytaj(sciezka_config=plik).sciezka("baza_danych")
+    conn = db.polacz(sciezka_bazy)
+    try:
+        oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    finally:
+        conn.close()
+    return plik
 
 
 def _plik(plik_config: Path) -> Path:

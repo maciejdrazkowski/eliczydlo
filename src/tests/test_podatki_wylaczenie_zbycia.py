@@ -61,7 +61,7 @@ def _srodek_ze_zbyciem(conn: sqlite3.Connection) -> srodki_trwale.WynikZbycia:
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -193,7 +193,7 @@ def test_zbycie_odmawia_gdy_brakuje_odpisow_do_miesiaca_zbycia(
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -238,7 +238,7 @@ def _wiertarka(conn: sqlite3.Connection) -> int:
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -296,7 +296,7 @@ def test_przychod_z_faktury_musi_byc_z_tego_samego_miesiaca(conn: sqlite3.Connec
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -331,7 +331,7 @@ def test_przychod_z_faktury_nie_jest_ksiegowany_drugi_raz(conn: sqlite3.Connecti
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -382,7 +382,7 @@ def _skladnik(conn: sqlite3.Connection, nazwa: str) -> int:
     return srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa=nazwa,
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -563,7 +563,7 @@ def _srodek_z_odpisami(conn: sqlite3.Connection) -> int:
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Maszyna",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -988,7 +988,7 @@ def test_zbycie_z_faktury_wybranej_z_listy_wylacza_przychod_i_koszt_z_podstawy(c
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1018,7 +1018,7 @@ def test_odplatne_zbycie_bez_kwoty_i_bez_faktury_odmawia(conn: sqlite3.Connectio
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1061,7 +1061,7 @@ def test_lista_wpisow_zbycia_pomija_wylaczone_i_pokazuje_przychody_reczne(conn: 
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 1),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1102,7 +1102,7 @@ def test_korekta_z_tego_miesiaca_pomniejsza_dostepny_i_straz_zbycia(conn: sqlite
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1165,7 +1165,7 @@ def test_korekta_w_gore_z_tego_miesiaca_nie_podwaja_przychodu(conn: sqlite3.Conn
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),

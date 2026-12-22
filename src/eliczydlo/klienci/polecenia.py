@@ -33,6 +33,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 10. `pobierz_zrodla_wyliczen` — źródła kroku 4 Wyliczeń (okno i strona): spółka z księgami
    handlowymi dostaje pustą krotkę, JDG wpisy KPiR. Wyliczenie kwot się udało, więc ekran nie
    może tu dostać odmowy KPiR, której spółka i tak nie ma; odmowa zostaje w `pobierz_wiersze_ksiegi`.
+11. `lista_interpretacji` — rejestr interpretacji: czysty odczyt. Tor idzie do `podatki.ordynacja`
+   jako argument, bo ta warstwa nie widzi `cfg`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
+12. `zapisz_zmiane_interpretacji` — od daty zmiany liczy się ochrona z art. 14k-14m Ordynacji. Tor idzie
+   do `uslugi.ordynacja` jako `ksiegi_handlowe`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -40,7 +44,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dziesięcioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dwunastoma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -59,6 +63,7 @@ from typing import Any
 
 import hashlib
 import re
+import shutil
 import sqlite3
 from decimal import Decimal
 import tempfile
@@ -1255,6 +1260,7 @@ def podsumuj_zaliczkowa_z_formularza(
         vat=sumy.vat,
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
+        ostrzezenie_9a=_ostrzezenie_9a(cfg, nabywca_nip),
     )
 
 
@@ -4326,7 +4332,7 @@ def pobierz_dane_okresu_jpk(
     return jpk_zbierz(
         conn,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+        cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
         zwrot_termin=uslugi_jpk.zwrot_zapisany_v7m(conn, okres),
     )
 
@@ -4344,7 +4350,7 @@ def pobierz_dane_kwartalu_v7k(
     return jpk_zbierz_kwartal(
         conn,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
         zwrot_termin=uslugi_jpk.zwrot_zapisany_v7k(conn, okres),
     )
 
@@ -6153,7 +6159,9 @@ def zapisz_znacznik_niepelnosprawnosci(
     )
 
 
-def lista_znacznikow_niepelnosprawnosci(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst):
+def lista_znacznikow_niepelnosprawnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_place.ZnacznikNiepelnosprawnosci]:
     """Znaczniki wszystkich osób z numerem, którym zamyka się albo usuwa znacznik."""
     return uslugi_place.lista_znacznikow_niepelnosprawnosci(conn)
 
@@ -6940,6 +6948,23 @@ def plik_pit11(
 ) -> Path:
     """Ostatni wystawiony plik PIT-11 osoby, do pobrania. Skrót pliku zgadza się z rejestrem, inaczej odmowa."""
     return uslugi_place.plik_pit11(conn, rok=rok, ubezpieczony_id=ubezpieczony_id, katalog=_katalog_pit11(cfg, rok))
+
+
+def zapisz_plik_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    ubezpieczony_id: int,
+    cel: Path,
+) -> Path:
+    """Kopia wystawionego PIT-11 osoby za `rok` do `cel`: bajty pliku z rejestru, bez ponownego liczenia. Ta sama
+    funkcja co CLI `place pit11-pobierz`. Odmowa (skrót niezgodny z rejestrem) idzie wyjątkiem, zanim cokolwiek
+    zostanie skopiowane."""
+    zrodlo = plik_pit11(cfg, conn, kontekst=kontekst, rok=rok, ubezpieczony_id=ubezpieczony_id)
+    shutil.copyfile(zrodlo, cel)
+    return cel
 
 
 def zapisz_wniosek_pit11(
@@ -9277,6 +9302,8 @@ class ObrotyISalda:
     #: widoku: zestawienie, które się nie domyka, jest właśnie tym, po co
     #: się je robi (patrz `uslugi.ksiegi.obroty_i_salda`).
     zgadza_sie: bool
+    #: Okres, którego dotyczy zestawienie; `None`, gdy okresu nie ma.
+    okres_id: int | None
 
 
 def zapisz_zestawienie_obrotow_csv(
@@ -9338,7 +9365,7 @@ def pobierz_obroty_i_salda(
     """Zestawienie obrotów i sald okresu wskazanego na ekranie (bez wskazania ostatniego)."""
     okres = _okres_wybrany(conn, okres_id)
     if okres is None:
-        return ObrotyISalda("", "", (), None, True)
+        return ObrotyISalda("", "", (), None, True, None)
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id)
     wiersze = tuple(
         WierszObrotow(
@@ -9377,6 +9404,7 @@ def pobierz_obroty_i_salda(
         wiersze=wiersze,
         sumy=sumy,
         zgadza_sie=zestawienie.zgadza_sie,
+        okres_id=okres.id,
     )
 
 
@@ -10956,6 +10984,11 @@ def zapisz_dane_pit36(
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
     malzonek_skladki_spoleczne: str = "",
+    malzonek_sposob_zaliczek: str = "",
+    stan_cywilny: str = "",
+    malzonek_osobno_dochod: str = "",
+    malzonek_osobno_skladki_spoleczne: str = "",
+    usun_malzonka_osobno: str = "",
 ) -> None:
     """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
@@ -10979,6 +11012,11 @@ def zapisz_dane_pit36(
         malzonek_koszty=malzonek_koszty,
         malzonek_zaliczka=malzonek_zaliczka,
         malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
+        malzonek_sposob_zaliczek=malzonek_sposob_zaliczek,
+        stan_cywilny=stan_cywilny,
+        malzonek_osobno_dochod=malzonek_osobno_dochod,
+        malzonek_osobno_skladki_spoleczne=malzonek_osobno_skladki_spoleczne,
+        usun_malzonka_osobno=usun_malzonka_osobno,
     )
 
 

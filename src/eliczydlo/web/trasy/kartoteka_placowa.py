@@ -30,6 +30,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     ZestawienieZfss,
+    ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
@@ -224,7 +225,7 @@ KOLUMNY_ZNACZNIKOW = (
 )
 
 
-def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
+def _wiersze_znacznikow(znaczniki: list[ZnacznikNiepelnosprawnosci]) -> list[dict[str, str]]:
     """Znaczniki do tabeli z numerem, którym zamyka się albo usuwa wpis. PESEL na stronie nie występuje."""
     return [
         {
@@ -294,6 +295,11 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             )
         ]
         zgloszenia_zus = _formularz_zgloszen(kon)
+        wiersze_znacznikow = _wiersze_znacznikow(
+            polecenia.lista_znacznikow_niepelnosprawnosci(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
+            )
+        )
         otwarte = [
             (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — od {u.obowiazuje_od.isoformat()}")
             for u in umowy
@@ -375,11 +381,7 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_znacznik_zamknij": operacje.nowy_token(),
             "token_znacznik_usun": operacje.nowy_token(),
             "kolumny_znacznikow": KOLUMNY_ZNACZNIKOW,
-            "wiersze_znacznikow": _wiersze_znacznikow(
-                polecenia.lista_znacznikow_niepelnosprawnosci(
-                    kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
-                )
-            ),
+            "wiersze_znacznikow": wiersze_znacznikow,
             "token_zfss": operacje.nowy_token(),
             "token_zestawienie_pfron": operacje.nowy_token(),
             "token_zestawienie_zfss": operacje.nowy_token(),

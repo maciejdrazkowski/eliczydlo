@@ -26,11 +26,13 @@ from typing import Literal
 from lxml import etree
 
 from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
@@ -592,7 +594,28 @@ def zapisz_nadwyzke_otwarcia(conn: sqlite3.Connection, okres: str, kwota: Decima
     )
 
 
-def _p39_okresu(conn: sqlite3.Connection, okres: str, poprzedni: str) -> Decimal:
+def _przed_czynnym_statusem(cfg: Konfiguracja | None, conn: sqlite3.Connection, poprzedni: str) -> bool:
+    """Czy cały `poprzedni` leży przed rozpoczęciem działalności albo przed statusem czynnym podatnika VAT.
+
+    Wtedy poprzedniej deklaracji być nie mogło, więc P_39 wynosi zero bez wpisu. Warunek to brak dnia czynnego
+    od początku działalności (`config.toml` [dzialalnosc] data_rozpoczecia) do końca `poprzedni`: rozstrzyga
+    `podatki.profil.czynny_w_okresie`, czyli profil, a dla dni bez profilu status z configu. Odpowiedź `None`
+    (mieszany okres, status do uzupełnienia) to niewiadoma, więc `False`. Brak `cfg` albo daty startu też
+    to niewiadoma: program nie zgaduje, od kiedy podatnik istnieje."""
+    if cfg is None:
+        return False
+    try:
+        od = cfg.data_rozpoczecia
+    except KonfiguracjaError:
+        return False
+    pierwszy, ostatni = podatki_profil.dni_okresu(poprzedni, od)
+    wynik = podatki_profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=pierwszy, ostatni_dzien=ostatni, od_dzialalnosci=od
+    )
+    return wynik is False
+
+
+def _p39_okresu(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, poprzedni: str) -> Decimal:
     """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
     (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
     może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
@@ -600,7 +623,9 @@ def _p39_okresu(conn: sqlite3.Connection, okres: str, poprzedni: str) -> Decimal
 
     Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
     nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
-    (`zapisz_nadwyzke_otwarcia`, także zero). Bez wpisu odmowa z komunikatem."""
+    (`zapisz_nadwyzke_otwarcia`, także zero). Gdy cały `poprzedni` leży przed startem działalności albo przed
+    statusem czynnym (`_przed_czynnym_statusem`), poprzedniej deklaracji nie było i P_39 to zero bez wpisu.
+    Bez wpisu i bez takiej pewności odmowa z komunikatem."""
     wiersz = conn.execute(
         "SELECT p_62 FROM ("
         "SELECT p_62_do_przeniesienia AS p_62, 0 AS zrodlo FROM jpk_v7k_deklaracja "
@@ -613,14 +638,16 @@ def _p39_okresu(conn: sqlite3.Connection, okres: str, poprzedni: str) -> Decimal
     if wiersz is not None:
         return _dec(wiersz[0])
     wpisana = nadwyzka_otwarcia(conn, okres)
-    if wpisana is None:
-        raise NieprawidloweDaneError(
-            f"W programie nie ma deklaracji za {poprzedni}, więc nadwyżka do przeniesienia (P_39) za {okres} "
-            "nie jest znana. Wpisz ją z deklaracji złożonej poza programem: "
-            f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki).",
-            kod="jpk.brak_nadwyzki_otwarcia",
-        )
-    return wpisana
+    if wpisana is not None:
+        return wpisana
+    if _przed_czynnym_statusem(cfg, conn, poprzedni):
+        return _ZERO
+    raise NieprawidloweDaneError(
+        f"W programie nie ma deklaracji za {poprzedni}, więc nadwyżka do przeniesienia (P_39) za {okres} "
+        "nie jest znana. Wpisz ją z deklaracji złożonej poza programem: "
+        f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki).",
+        kod="jpk.brak_nadwyzki_otwarcia",
+    )
 
 
 def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
@@ -710,6 +737,7 @@ def zbierz(
     *,
     korekty: KorektyZakupu = BRAK_KOREKT,
     zwrot_termin: str | None = None,
+    cfg: Konfiguracja | None = None,
     z_nadwyzka: bool = True,
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
@@ -1127,7 +1155,7 @@ def zbierz(
             )
         )
 
-    p_39 = _p39_okresu(conn, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
+    p_39 = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
@@ -1351,6 +1379,7 @@ def zbierz_kwartal(
     *,
     korekty: Mapping[str, KorektyZakupu] | None = None,
     zwrot_termin: str | None = None,
+    cfg: Konfiguracja | None = None,
 ) -> DaneKwartaluV7K:
     """Zbiera dane pliku JPK_V7K za miesiąc `okres` ('YYYY-MM').
 
@@ -1382,7 +1411,9 @@ def zbierz_kwartal(
 
     # Deklaracja kwartalna niesie P_39 z poprzedniego kwartału (art. 99 ust. 3 i 4): z V7K z_deklaracja = 1,
     # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu odmowa.
-    p_39 = _p39_okresu(conn, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres)) if z_deklaracja else _ZERO
+    p_39 = (
+        _p39_okresu(conn, cfg, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres)) if z_deklaracja else _ZERO
+    )
 
     # Korekta (CelZlozenia 2) dotyczy PLIKU za okres — także pliku
     # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie

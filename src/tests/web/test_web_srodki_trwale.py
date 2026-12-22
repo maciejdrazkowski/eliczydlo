@@ -475,16 +475,29 @@ def _znacznik_przed(strona: str, znacznik: str) -> str:
     return strona[strona.rindex("<", 0, poczatek): strona.index(">", poczatek) + 1]
 
 
-def test_formularze_samochodu_i_wyposazenia_nie_sa_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def _formularz_nie_jest_htmx(strona: str, akcja: str) -> None:
+    formularz = _znacznik_przed(strona, f'action="{akcja}"')
+    assert formularz.startswith("<form"), formularz
+    assert "hx-" not in formularz, formularz
+
+
+def test_formularz_wyposazenia_nie_jest_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Te formularze idą pełnym POST-em jak reszta ekranu: odmowa (400, 409) i sukces dają nową stronę
     # z nowymi tokenami. Z hx-post odmowa nie była widoczna, a sukces wklejał całą stronę do małego diva.
+    # Ewidencja wyposażenia jest tylko na księgach JDG (KPiR), więc test idzie na JDG.
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
-    for akcja in ("/srodki-trwale/samochod", "/srodki-trwale/wyposazenie"):
-        formularz = _znacznik_przed(strona, f'action="{akcja}"')
-        assert formularz.startswith("<form"), formularz
-        assert "hx-" not in formularz, formularz
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/wyposazenie")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_samochodu_nie_jest_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Formularz samochodu osobowego (KŚT 741) pokazuje się tylko na księgach handlowych spółki.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód osobowy", kst="741")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
 
 
 def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -535,13 +548,14 @@ def test_zbycie_bez_wpisu_kpir_pokazuje_ostrzezenie_o_koszcie(klient, konto, zeg
     # Kradzież (przyczyna K) bez przychodu: kosztu nie ma, więc nie ma nowego wpisu KPiR. Wartość
     # niezamortyzowana 6000,00 zł (bez zaksięgowanych odpisów) zostaje w ewidencji i nie idzie do księgi.
     # Strona ma to powiedzieć, a nie pokazywać `id=None` jak przed poprawką.
+    # Zbycie w stycznia: pierwszy odpis przypada na luty, więc przed zbyciem nie ma rat do zaksięgowania.
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
     _remanent_poczatkowy(baza_ksiegowa)
     csrf = zaloguj(klient, zegar)
     dane = _dane(
         csrf,
         id=str(srodek),
-        data_zbycia=f"{ROK}-02-28",
+        data_zbycia=f"{ROK}-01-31",
         przyczyna="K",
         dokument="Zgłoszenie kradzieży",
         przychod="0,00",

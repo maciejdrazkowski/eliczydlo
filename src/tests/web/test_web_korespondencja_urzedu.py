@@ -663,6 +663,7 @@ def test_awizo_bez_odebrania_doreczenie_po_14_dniach_i_termin_od_niego(klient, k
         },
     )
     assert odp.status_code == 200 and "Zapisano pismo od organu nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT sposob, data_zdarzenia FROM pismo_organu") == [("awizo", "2027-02-01")]
     strona = klient.get(EKRAN).text
     assert '<td data-label="Doręczenie">2027-02-15</td>' in strona
     assert '<td data-label="Termin">2027-02-22</td>' in strona

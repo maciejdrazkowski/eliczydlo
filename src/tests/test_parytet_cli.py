@@ -80,6 +80,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
     ),
+    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
+        "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
+        "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
+    ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
@@ -244,7 +248,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.ksef.widok", "faktury_zakupu_roku"): (
         "tabela faktur zakupu w oknie; CLI daje `rejestr-vat eksportuj-zakup`"
     ),
-    ("eliczydlo.ksiegi.model", "okres_dla_daty"): _POMOCNIK,
     ("eliczydlo.uslugi.backup", "stan_kopii"): (
         "kafle ekranu Backup; stan kopii sprawdza `backup sprawdz`, a "
         "gotowość crypt `backup zrzut --wyslij`"
@@ -664,8 +667,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),
-        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca; okno ma ten sam przycisk.
-        (_MODUL_ADAPTERA, "plik_pit11"),
+        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca (zapis w adapterze, nie w CLI).
+        (_MODUL_ADAPTERA, "zapisz_plik_pit11"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),

@@ -690,9 +690,11 @@ def _srodowisko_faktury(conn: sqlite3.Connection, faktura_id: int) -> str | None
         (faktura_id,),
     ).fetchone()
     if proba is not None:
-        return proba[0]
+        return str(proba[0])
     wiersz = conn.execute("SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-    return wiersz[0] if wiersz is not None else None
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return str(wiersz[0])
 
 
 def odswiez_wizualizacje(

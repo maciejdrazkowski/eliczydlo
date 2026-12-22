@@ -206,6 +206,13 @@ def test_jpk_ewp_bez_wpisow_odmawia_bez_pliku(repo, capsys):
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="zmienna TZ działa tylko na systemach uniksowych")
 def test_jpk_ewp_z_cli_niesie_czas_utc_przy_strefie_warszawskiej(repo, monkeypatch):
     assert _dodaj_przychod(repo, "1", "FV/1") == 0
+    # Od 1.01.2026 kolumny 5-7 wpisu są wymagane, a program nie zgaduje kontrahenta.
+    assert (
+        _uruchom(
+            repo, "ryczalt", "przychod", "kontrahent", "--id", "1", "--kraj", "PL", "--identyfikator", NIP_TESTOWY
+        )
+        == 0
+    )
     monkeypatch.setenv("TZ", "Europe/Warsaw")
     time.tzset()
     try:

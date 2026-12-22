@@ -8416,6 +8416,11 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             malzonek_koszty=args.malzonek_koszty or "",
             malzonek_zaliczka=args.malzonek_zaliczka or "",
             malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
+            malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
+            stan_cywilny=args.stan_cywilny or "",
+            malzonek_osobno_dochod=args.malzonek_osobno_dochod or "",
+            malzonek_osobno_skladki_spoleczne=args.malzonek_osobno_skladki_spoleczne or "",
+            usun_malzonka_osobno="tak" if args.usun_malzonka_osobno else "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -9981,7 +9986,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
+            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -10008,7 +10013,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
+            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -14736,8 +14741,6 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
-    import shutil
-
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.place import kartoteka as place_kartoteka
 
@@ -14746,10 +14749,14 @@ def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
         osoba = place_kartoteka.znajdz_osobe(conn, _pesel_z_wejscia())
         if osoba is None:
             raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
-        plik = klienci_polecenia.plik_pit11(
-            cfg, conn, kontekst=_kontekst(cfg, "place pit11-pobierz"), rok=args.rok, ubezpieczony_id=osoba[0]
+        klienci_polecenia.zapisz_plik_pit11(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit11-pobierz"),
+            rok=args.rok,
+            ubezpieczony_id=osoba[0],
+            cel=Path(args.do),
         )
-        shutil.copyfile(plik, args.do)
     except (NieprawidloweDaneError, OSError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -19089,6 +19096,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument(
         "--malzonek-skladki-spoleczne", default=None,
         help="składki na ubezpieczenia społeczne małżonka za rok, zł z groszami (poz. 209)",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-sposob-zaliczek", choices=["miesieczne", "kwartalne", "uproszczone"], default=None,
+        help="sposób wpłacania zaliczek małżonka: kwartalne idzie do P_53, uproszczone do P_55, miesieczne nie "
+        "ma pozycji; bez flagi zostaje wartość zapisana wcześniej, a brak wartości to odmowa zeznania",
+    )
+    pit36_dane_parser.add_argument(
+        "--stan-cywilny", choices=["malzenstwo_caly_rok", "inny"], default=None,
+        help="stan cywilny za rok: malzenstwo_caly_rok (w małżeństwie przez cały rok) albo inny; bez flagi "
+        "zostaje wartość zapisana wcześniej, a ulga na dzieci bez stanu odmawia",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-osobno-dochod", default=None,
+        help="dochód przed składkami małżonka rozliczającego się osobno, zł z groszami (wymaga stanu "
+        "malzenstwo_caly_rok i bez wspólnego małżonka)",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-osobno-skladki-spoleczne", default=None,
+        help="składki na ubezpieczenia społeczne małżonka rozliczającego się osobno, zł z groszami; "
+        "podaje się razem z --malzonek-osobno-dochod",
+    )
+    pit36_dane_parser.add_argument(
+        "--usun-malzonka-osobno", action="store_true",
+        help="usuwa zapisany dochód małżonka rozliczającego się osobno",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
