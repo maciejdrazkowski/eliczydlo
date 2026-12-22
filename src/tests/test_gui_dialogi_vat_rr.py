@@ -3,6 +3,7 @@ faktury są podpowiedzią do przepisania z wyciągu (art. 116 ust. 6 pkt 3 ustaw
 
 from __future__ import annotations
 
+import inspect
 from datetime import date
 
 import pytest
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.gui
 from PySide6.QtCore import QDate
 
 from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
 
 
@@ -138,3 +140,15 @@ def test_wystaw_rr_dostawa_ciagla_bez_wyboru_nie_jest_zgadywana(qtbot):
     assert okno.parametry()["dostawa_ciagla"] is None
     okno._dostawa_ciagla.setCurrentIndex(0)
     assert okno.parametry()["dostawa_ciagla"] is True
+
+
+def test_zaplata_rr_klucze_parametrow_sa_argumentami_uslugi(qtbot):
+    # `**dialog.parametry()` idzie wprost do adaptera. Klucz o innej nazwie wywala się dopiero przy zapłacie,
+    # więc porównujemy z podpisem `polecenia.zaplac_fakture_rr` bez kontekstu sterowanego przez adapter.
+    okno = ZaplataRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+    okno._data_zaplaty.setDate(QDate(2027, 4, 20))
+
+    podpis = set(inspect.signature(polecenia.zaplac_fakture_rr).parameters) - {"cfg", "conn", "kontekst"}
+    assert set(okno.parametry()) == podpis
+    assert okno.parametry()["data_zaplaty"] == date(2027, 4, 20)

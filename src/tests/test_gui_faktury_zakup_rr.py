@@ -315,3 +315,32 @@ def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
     assert ekran._tabela_rr.item(0, 0).text() == "RR/2026/0001"
     assert zapadka_okien_bledu == []
     assert [w.tytul for w in zapadka_okien_bledu.statyczne] == ["Faktura VAT RR wystawiona"]
+
+
+def test_udana_zaplata_rr_prawdziwym_dialogiem_zapisuje_dzien_zaplaty(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # Dzień zapłaty idzie z prawdziwego dialogu przez adapter do faktury. Mock `parametry` tego nie sprawdza,
+    # a zły dzień przesunąłby zwrot VAT RR do innego okresu rozliczeniowego (art. 116 ust. 6).
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+
+    def _wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._data_zaplaty.setDate(QDate(2026, 4, 20))
+        self._forma.setCurrentIndex(0)
+        self._rachunek.setText(RACHUNEK_ROLNIKA)
+        self._tytul.setText("Zapłata faktury VAT RR/2026/0001 z 15.04.2026")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ZaplataRRDialog, "exec", _wypelnij_i_zatwierdz)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_ZAPLAC, timeout=10000):
+        ekran._przycisk_rr_zaplac.click()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zaplaty = conn.execute("SELECT data_zaplaty, forma_zaplaty FROM faktura_rr").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(z) for z in zaplaty] == [("2026-04-20", "przelew")]
