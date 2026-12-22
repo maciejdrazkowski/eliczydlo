@@ -130,37 +130,27 @@ def zaksieguj_przychod_z_faktury(
 
 def _instrukcja_storna(
     *,
-    faktura_id: int,
     numer: str,
     nr_ksef: str | None,
-    data_wystawienia: date,
-    nabywca_nip: str,
-    nabywca_nazwa: str,
-    netto: Decimal,
+    miesiac: str,
+    dzien_przychodu: date,
     slad_dziennika: str,
 ) -> str:
-    """Komunikat, który ma zamienić ślepy zaułek w wykonalny krok.
+    """Komunikat dla właściciela, gdy przychód po wysyłce trafia do zamkniętego miesiąca KPiR.
 
-    Wysyłki do KSeF nie da się cofnąć, więc jedyne wyjście prowadzi
-    przez księgę i właściciel musi dostać gotową komendę, a nie
-    informację, że coś jest zamknięte. Komenda podaje `--faktura-id`, bo bez
-    niego wpis nie wiąże się z fakturą i jej brak w księgach nie znika."""
-    miesiac = data_wystawienia.strftime("%Y-%m")
+    Przychód należy do miesiąca dnia przychodu (art. 14 ust. 1c PIT), a nie do miesiąca wystawienia.
+    Program nie otwiera zamkniętego miesiąca i nie przenosi przychodu do otwartego, więc komunikat nie
+    podaje komendy, która by to zrobiła. Mówi, co zostaje do rozstrzygnięcia poza programem."""
     return (
         f"Faktura {numer} jest już w KSeF"
         + (f" (numer {nr_ksef})" if nr_ksef else "")
-        + f", ale miesiąc {miesiac} jest zamknięty i nie przyjmie nowego wpisu.\n"
+        + f", ale miesiąc {miesiac} (dzień przychodu {dzien_przychodu.isoformat()}) jest zamknięty "
+        "i nie przyjmie nowego wpisu.\n"
         "SKUTEK: przychód NIE został zaksięgowany w KPiR. Rejestr VAT jest zasilony, "
         "faktura jest w rejestrze krajowym i nie ma odpowiednika w księdze — trzeba to domknąć ręcznie.\n"
-        "CO ZROBIĆ: zaksięguj ten przychód w bieżącym OTWARTYM miesiącu, "
-        "z opisem wskazującym pierwotną datę:\n"
-        f"    python -m eliczydlo kpir zaksieguj przychod --rok {data_wystawienia.year} \\\n"
-        "        --miesiac RRRR-MM --data DZIEN-KSIEGOWANIA \\\n"
-        f'        --nip {nabywca_nip} --nazwa "{nabywca_nazwa}" \\\n'
-        f'        --opis "Faktura {numer} z {data_wystawienia.isoformat()}" \\\n'
-        f"        --kwota {netto} --faktura-id {faktura_id}"
-        + (f" --nr-ksef {nr_ksef}" if nr_ksef else "")
-        + "\n"
+        f"CO ZROBIĆ: przychód należy do miesiąca {miesiac}. Nie wpisuj go do późniejszego miesiąca, "
+        "bo przesunąłby przychód na inny okres podatkowy. Sposób ujęcia w zamkniętym miesiącu rozstrzyga "
+        "biuro albo właściciel, a program nie otwiera zamkniętego miesiąca KPiR.\n"
         "DLACZEGO NIE do zamkniętego miesiąca: zamknięcie zapisuje sumę "
         "kontrolną wpisów, a jeżeli za ten miesiąc poszedł już JPK_V7M, "
         "dopisanie rozjechałoby księgę ze złożoną deklaracją.\n"
@@ -175,10 +165,8 @@ def _odmowa_kpir_po_wysylce(
     faktura_id: int,
     numer: str,
     nr_ksef: str | None,
-    data_wystawienia: date,
-    nabywca_nip: str,
-    nabywca_nazwa: str,
-    netto: Decimal,
+    miesiac: str,
+    dzien_przychodu: date,
     slad_dziennika: str,
 ) -> str:
     """Zdanie dla właściciela, gdy faktura już jest w KSeF, a wpisu KPiR nie ma.
@@ -188,13 +176,10 @@ def _odmowa_kpir_po_wysylce(
     gotową komendą; każda inna przyczyna idzie dosłownie z jej własnym tekstem."""
     if isinstance(blad, KpirError) and blad.kod == "kpir.miesiac_zamkniety":
         return _instrukcja_storna(
-            faktura_id=faktura_id,
             numer=numer,
             nr_ksef=nr_ksef,
-            data_wystawienia=data_wystawienia,
-            nabywca_nip=nabywca_nip,
-            nabywca_nazwa=nabywca_nazwa,
-            netto=netto,
+            miesiac=miesiac,
+            dzien_przychodu=dzien_przychodu,
             slad_dziennika=slad_dziennika,
         )
     return (
@@ -612,10 +597,8 @@ def dokoncz_ksiegowanie(
                         faktura_id=faktura.faktura_id,
                         numer=faktura.numer,
                         nr_ksef=faktura.nr_ksef,
-                        data_wystawienia=data_wystawienia,
-                        nabywca_nip=faktura.nabywca_nip,
-                        nabywca_nazwa=faktura.nabywca_nazwa,
-                        netto=faktura.netto,
+                        miesiac=miesiac,
+                        dzien_przychodu=dzien_przychodu,
                         slad_dziennika="faktura_dokonczenie_ksiegowania",
                     )
                     _zapisz_odmowe_kpir(conn, "faktura_dokonczenie_ksiegowania", faktura.faktura_id, odmowa_kpir)
@@ -1217,15 +1200,14 @@ def wystaw_i_zaksieguj(
                     except (KpirError, FakturyError) as blad:
                         # Faktura jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
                         # KPiR w złotych: dla faktury w walucie to przychód po kursie art. 11a ustawy o PIT.
+                        dzien_przychodu = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
                         odmowa_kpir = _odmowa_kpir_po_wysylce(
                             blad,
                             faktura_id=wynik.faktura_id,
                             numer=wynik.numer,
                             nr_ksef=wynik.nr_ksef,
-                            data_wystawienia=dane.data_wystawienia,
-                            nabywca_nip=dane.nabywca.nip,
-                            nabywca_nazwa=dane.nabywca.nazwa,
-                            netto=dane.netto_pln_kpir,
+                            miesiac=okres_miesieczny(dzien_przychodu),
+                            dzien_przychodu=dzien_przychodu,
                             slad_dziennika="faktura_zaksiegowanie",
                         )
                         _zapisz_odmowe_kpir(conn, "faktura_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
@@ -1760,15 +1742,21 @@ def koryguj_i_zaksieguj(
                         kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
                 except (KpirError, FakturyError) as blad:
                     # Korekta jest już w KSeF: odmowa wraca wynikiem, rejestr VAT i PDF zostają.
+                    # Miesiąc wpisu korekty to miesiąc korygowanej dla TypKorekty=1, a nie miesiąc wystawienia.
+                    _, miesiac_wpisu, dzien_wpisu = _okres_kpir_korekty(
+                        conn,
+                        korygowana_id=plan.korygowana_id,
+                        numer_korygowanej=numer_korygowanej,
+                        typ_korekty=plan.typ_korekty,
+                        data_wystawienia=dane.data_wystawienia,
+                    )
                     odmowa_kpir = _odmowa_kpir_po_wysylce(
                         blad,
                         faktura_id=wynik.faktura_id,
                         numer=wynik.numer,
                         nr_ksef=wynik.nr_ksef,
-                        data_wystawienia=dane.data_wystawienia,
-                        nabywca_nip=dane.nabywca.nip,
-                        nabywca_nazwa=dane.nabywca.nazwa,
-                        netto=dane.netto,
+                        miesiac=miesiac_wpisu,
+                        dzien_przychodu=dzien_wpisu,
                         slad_dziennika="faktura_korygujaca_zaksiegowanie",
                     )
                     _zapisz_odmowe_kpir(conn, "faktura_korygujaca_zaksiegowanie", wynik.faktura_id, odmowa_kpir)
