@@ -164,14 +164,34 @@ def test_wdt_20000_zl_idzie_do_k21_w_jpk_i_do_vat_ue_grupa1(cfg_i_baza):
 def test_wdt_jest_w_xml_vat_ue_i_przechodzi_xsd(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
-
-    # WDT z 15.03.2027 ma obowiązek 15.04.2027 (art. 20 ust. 1), więc trafia do VAT-UE za kwiecień.
+    # WDT z 15.03.2027 ma obowiązek 15.04.2027 (art. 20 ust. 1), więc trafia do VAT-UE za kwiecień, ale tylko z dowodem
+    # wywozu w terminie (25.05.2027): bez dowodu informacja go pomija (ta sama reguła co dla WDT z faktury).
+    _dowod(conn, "WEW/2027/0001", "2027-05-10")
     wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
 
     xml = wynik.sciezka_xml.read_bytes()
     assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
     assert b"<P_Dc>20000</P_Dc>" in xml
     assert b"<P_Db>123456789</P_Db>" in xml
+
+
+def test_wdt_z_przemieszczenia_bez_dowodu_wypada_z_vat_ue_i_wraca_z_dowodem(cfg_i_baza):
+    """Informacja VAT-UE liczy WDT z przemieszczenia tak jak WDT z faktury: bez dowodu wywozu w terminie pozycja
+    wypada i jest w wykluczeniach z podaniem, co wpisać; dowód w terminie ją przywraca z kwotą 20 000 zł."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+
+    stan = vat_dane.zbierz(conn, "2027-04")
+    assert stan.pozycje == {}
+    assert len(stan.wykluczone) == 1
+    assert "WEW/2027/0001" in stan.wykluczone[0]
+    assert "rejestr-vat przemieszczenie-dowod" in stan.wykluczone[0]
+    assert stan.ostrzezenia == stan.wykluczone
+
+    _dowod(conn, "WEW/2027/0001", "2027-05-10")
+    stan = vat_dane.zbierz(conn, "2027-04")
+    assert stan.pozycje == {("WDT", "DE", "123456789", 1): 20000}
+    assert stan.wykluczone == ()
 
 
 def test_wdt_wlicza_sie_do_limitu_zwolnienia_od_2027_nie_za_2026(cfg_i_baza):
@@ -1593,12 +1613,16 @@ def test_brak_dowodu_przed_terminem_to_pozycja_skrzynki_z_numerem_wew(cfg_i_baza
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn, wartosc="10000,00")
 
+    # Tak jak przy fakturze: brak dowodu przed terminem to pozycja z terminem, a stawka krajowa za okres 2027-06
+    # (wykazanie bez dowodu) to osobna pozycja z terminem tego okresu.
     pozycje = rv_nabycie.brakujace_wywozu_przemieszczen(conn, date(2027, 5, 10))
     assert [(p.rodzaj_pozycji, p.termin, p.numer_przemieszczenia) for p in pozycje] == [
-        ("brak_dowodu", date(2027, 5, 25), "WEW/2027/0001")
+        ("brak_dowodu", date(2027, 5, 25), "WEW/2027/0001"),
+        ("brak_stawki", rv_nabycie.termin_deklaracji("2027-06"), "WEW/2027/0001"),
     ]
     assert "daje stawkę 0 %" in pozycje[0].komunikat
     assert "rejestr-vat przemieszczenie-dowod --numer WEW/2027/0001" in pozycje[0].naprawa
+    assert "rejestr-vat przemieszczenie-stawka --numer WEW/2027/0001 --stawka 23|8|5" in pozycje[1].naprawa
 
 
 def test_cli_dowod_i_stawka_przemieszczenia(repo, capsys):

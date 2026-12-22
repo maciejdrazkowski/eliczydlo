@@ -1176,8 +1176,10 @@ _KOMENDA_STAWKI_PRZEMIESZCZENIA = "rejestr-vat przemieszczenie-stawka --numer {n
 
 
 def _wywozy_przemieszczen(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
-    conn.row_factory = sqlite3.Row
-    return conn.execute(_SQL_WYWOZY_PRZEMIESZCZEN, (od, do)).fetchall()
+    # Kursor z własną fabryką wierszy: połączenie wołającego zostaje bez zmiany.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(_SQL_WYWOZY_PRZEMIESZCZEN, (od, do)).fetchall()
 
 
 def _dowod_przemieszczenia(w: sqlite3.Row) -> date | None:
@@ -1314,6 +1316,21 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
                     )
                 )
     return tuple(pozycje)
+
+
+def wdt_przemieszczen_bez_wykazania(
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+) -> tuple[tuple[str, Decimal], ...]:
+    """WDT z przemieszczenia, którego obowiązek przypada w `okres`, a w tym okresie nie wykazuje się ze stawką 0 %
+    (dowód nie przyszedł przed terminem, także gdy dostawę przeniesiono ze stawką krajową). Takie wiersze nie wchodzą
+    do informacji VAT-UE za ten okres, tak jak WDT z faktury bez dowodu. Zwraca numer WEW i kwotę podstawy."""
+    return tuple(
+        (w["dowod_sprzedazy"], Decimal(w["k_21"]))
+        for w in _wywozy_przemieszczen(conn, okres, okres)
+        if not any(
+            wyk.zerowa and wyk.okres == okres for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny)
+        )
+    )
 
 
 def zapisz_stawke_krajowa(
