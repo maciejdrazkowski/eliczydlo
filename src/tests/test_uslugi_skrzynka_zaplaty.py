@@ -21,6 +21,7 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 
 RACHUNEK_NOWY = "61109010140000071219812874"
 RACHUNEK_STARY = "24114010820000321005123456"
+RACHUNEK_INNY = "02102010260000000000000000"
 
 _SZABLON_XML = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -187,7 +188,7 @@ def test_odmowne_sprawdzenie_wykazu_daje_karte_spoza_wykazu(conn, cfg, tmp_path)
         conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
     )
 
-    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn)
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
     assert len(ostrzezenia) == 1
     assert ostrzezenia[0].rodzaj == "spoza_wykazu"
     assert ostrzezenia[0].rachunek == RACHUNEK_NOWY
@@ -217,7 +218,7 @@ def test_inny_rachunek_niz_poprzednia_platnosc_daje_karte(conn, cfg, tmp_path):
         conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
-    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn)
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
 
     assert [(o.rodzaj, o.rachunek, o.rachunek_poprzedni) for o in ostrzezenia] == [
         ("inny_rachunek", RACHUNEK_NOWY, RACHUNEK_STARY)
@@ -242,7 +243,7 @@ def test_ten_sam_rachunek_i_dodatnie_sprawdzenie_nie_daja_karty(conn, cfg, tmp_p
         conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
-    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
     wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
     assert not [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:zaplata-")]
 
@@ -258,7 +259,7 @@ def test_faktura_oplacona_nie_daje_karty_nawet_ze_zmiana_rachunku(conn, cfg, tmp
         conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
     )
 
-    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
 
 
 def test_bez_sprawdzenia_i_bez_poprzedniej_platnosci_nie_ma_karty(conn, cfg, tmp_path):
@@ -269,7 +270,7 @@ def test_bez_sprawdzenia_i_bez_poprzedniej_platnosci_nie_ma_karty(conn, cfg, tmp
         conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
-    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
 
 
 def test_granica_okna_to_dwanascie_miesiecy_kalendarzowo():
@@ -410,8 +411,9 @@ def test_okno_z_dnia_przestepnego_obcina_do_konca_lutego(conn, cfg, tmp_path):
 def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
     """Dokument dostawcy czytany bezpiecznym parserem.
     Encja zewnętrzna nie może wstrzyknąć treści do odczytanego rachunku."""
-    # Encja wskazuje na plik z cyframi rachunku: domyślny parser rozwinąłby ją
-    # do rachunku, bezpieczny zostawia węzeł pusty.
+    # Encja wskazuje na plik z cyframi rachunku. Domyślny parser lxml od 5.0 też nie czyta
+    # encji zewnętrznych, więc ten przypadek sam nie odróżnia parsera od domyślnego; pilnuje
+    # tego test encji wewnętrznej na końcu pliku.
     ext = tmp_path / "encja.txt"
     ext.write_text("61109010140000071219812874", encoding="utf-8")
     plik = tmp_path / "ZLO.xml"
@@ -445,4 +447,102 @@ def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
     # treści pliku. Cyfry z `&ext;` są pustym wynikiem, nie wartością.
     rachunki = uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator)
     assert rachunki == ()
+
+
+def test_xml_z_encja_wewnetrzna_nie_jest_rozwijany(conn, tmp_path):
+    """Encja wewnętrzna zadeklarowana w DOCTYPE to przypadek, w którym domyślny parser lxml
+    (`resolve_entities='internal'`) rozwija treść i zwraca rachunek. Bezpieczny parser zostawia
+    węzeł pusty, więc wynik to (). Bez tego testu usunięcie argumentów parsera przechodzi
+    poprzedni test, bo encja zewnętrzna nie jest czytana także przez domyślny parser."""
+    kontrola = tmp_path / "WPROST.xml"
+    kontrola.write_text(_SZABLON_XML.format(rachunek=RACHUNEK_NOWY), encoding="utf-8")
+    plik = tmp_path / "WEWNETRZNA.xml"
+    plik.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<!DOCTYPE Fa [<!ENTITY nr "{RACHUNEK_NOWY}">]>\n'
+        '<Fa xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">'
+        "<Platnosc><RachunekBankowy><NrRB>&nr;</NrRB></RachunekBankowy></Platnosc>"
+        "</Fa>\n",
+        encoding="utf-8",
+    )
+    identyfikator = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/WEW", nip="7250001018", rachunek=None
+    )
+
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(kontrola), identyfikator))
+    conn.commit()
+    # Kontrola dodatnia: ten sam rachunek zapisany wprost w NrRB czyta się, więc dokument jest wczytywany.
+    assert uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator) == (RACHUNEK_NOWY,)
+
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(plik), identyfikator))
+    conn.commit()
+    assert uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator) == ()
+
+
+def test_najswiezsze_sprawdzenie_to_odmowa_z_pozniejsza_data_nawet_gdy_wstawiona_pierwsza(
+    conn, tmp_path
+):
+    """Dwa sprawdzenia tego samego rachunku: 1.12.2026 odmowne, 1.11.2026 dodatnie. Odmowne wstawione
+    pierwsze, więc sortowanie po id malejąco wskazałoby dodatnie. Najświeższe jest odmowne: karta."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=0, data_sprawdzenia="2026-12-01",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=1, data_sprawdzenia="2026-11-01",
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
+
+    assert [(o.rodzaj, o.faktura_zakupu_id) for o in ostrzezenia] == [("spoza_wykazu", faktura)]
+
+
+def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsza(
+    conn, tmp_path
+):
+    """Odmiana: 1.11.2026 odmowne, 1.12.2026 dodatnie. Najświeższe jest dodatnie, więc karty nie ma.
+    Sortowanie rosnąco po dacie (albo po id malejąco, gdy wstawiono odmowną pierwszą) dałoby kartę."""
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=0, data_sprawdzenia="2026-11-01",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=1, data_sprawdzenia="2026-12-01",
+    )
+
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
+
+
+def test_poprzednia_platnosc_to_najpozniejsza_data_waluty_nie_kolejnosc_wstawiania(
+    conn, tmp_path
+):
+    """Dwie opłacone faktury tego sprzedawcy. Pierwsza wstawiona ma późniejszą datę waluty (5.11.2026)
+    i rachunek STARY; druga wstawiona ma wcześniejszą (5.10.2026) i rachunek INNY. Ostatnią płatnością
+    jest pierwsza, więc porównanie idzie z RACHUNEK_STARY. Sortowanie po dacie rosnąco albo po id
+    malejąco wskazałoby INNY."""
+    pozniejsza = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    )
+    _dopasuj_do_wyciagu(conn, pozniejsza, "2026-11-05")
+    wczesniejsza = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_INNY
+    )
+    _dopasuj_do_wyciagu(conn, wczesniejsza, "2026-10-05")
+    nowa = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/3", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
+
+    assert [(o.rodzaj, o.faktura_zakupu_id, o.rachunek_poprzedni) for o in ostrzezenia] == [
+        ("inny_rachunek", nowa, RACHUNEK_STARY)
+    ]
 
