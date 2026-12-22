@@ -305,6 +305,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
 
 Pełna lista zmian tego wydania: https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/ZMIANY-0.2.0.md
+- Okno „DRA i RCA płatnika”: wniosek o wyrównanie do 100 % ma własny miesiąc należności, pole zasiłku mówi o miesiącu choroby, a po dopisaniu albo usunięciu zasiłku przy złożonej DRA okno pisze, co sprawdzić lub skorygować w ePłatniku.
 
 ## 0.1.0
 

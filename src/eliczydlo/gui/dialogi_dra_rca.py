@@ -61,6 +61,7 @@ _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
 _POL_UMOWY = "dra_rca_umowy"
 _POL_ZASILEK = "dra_rca_zasilek"
+_POL_KOREKTA_ZASILKU = "dra_rca_korekta_zasilku"
 _POL_WNIOSEK = "dra_rca_wniosek_wyrownania"
 _POL_NIEOBECNOSCI = "dra_rca_nieobecnosci"
 _POL_USUN_NIEOBECNOSC = "dra_rca_usun_nieobecnosc"
@@ -75,6 +76,7 @@ _POLECENIA = (
     _POL_QR,
     _POL_UMOWY,
     _POL_ZASILEK,
+    _POL_KOREKTA_ZASILKU,
     _POL_WNIOSEK,
     _POL_NIEOBECNOSCI,
     _POL_USUN_NIEOBECNOSC,
@@ -235,12 +237,15 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_wplaty.addWidget(self._przycisk_wplaty)
         uklad_wplaty.addStretch()
 
-        # --- zasiłek ZUS do ZUSRSA: pracownik, kod, miesiąc należności, okres, pola art. 30a/32/34 ---
+        # --- zasiłek ZUS do ZUSRSA: pracownik, kod, miesiąc choroby, okres, pola art. 30a/32/34 ---
         self._zasilek_umowa = QComboBox()
         self._zasilek_umowa.setObjectName("dra_rca_zasilek_umowa")
         self._zasilek_miesiac = QLineEdit(polecenia.miesiac_naleznosci_dla_dra(self._pole_okres.text()))
         self._zasilek_miesiac.setObjectName("dra_rca_zasilek_miesiac")
-        self._zasilek_miesiac.setToolTip("Miesiąc należności (RRRR-MM), za który ZUS wypłacał zasiłek.")
+        self._zasilek_miesiac.setToolTip(
+            "Miesiąc choroby (RRRR-MM): zasiłek z ZUS idzie do RSA za ten miesiąc. Przy zasiłku płatnika wpisz miesiąc "
+            "należności listy."
+        )
         self._zasilek_od = QLineEdit()
         self._zasilek_od.setObjectName("dra_rca_zasilek_od")
         self._zasilek_od.setPlaceholderText("od (RRRR-MM-DD)")
@@ -330,6 +335,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_zasilku.setObjectName("dra_rca_wynik_zasilku")
         self._wynik_zasilku.setWordWrap(True)
         # --- wniosek o wyrównanie do 100 % bez nowego zasiłku 311: ta sama usługa co CLI `place zasilek-zus wniosek-wyrownania` ---
+        self._wniosek_miesiac = QLineEdit(polecenia.miesiac_listy_dla_dra(self._pole_okres.text()))
+        self._wniosek_miesiac.setObjectName("dra_rca_wniosek_miesiac")
+        self._wniosek_miesiac.setToolTip("Miesiąc należności listy (RRRR-MM), na którą wchodzi wyrównanie.")
         self._wniosek_porod = QLineEdit()
         self._wniosek_porod.setObjectName("dra_rca_wniosek_porod")
         self._wniosek_porod.setPlaceholderText("data porodu (RRRR-MM-DD)")
@@ -342,6 +350,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         # --- nieobecności, które DRA za miesiąc niesie: wpis listy (331) albo zasiłek (313) ---
         self._nieobecnosci: tuple[WpisNieobecnosci, ...] = ()
         self._usuwany: WpisNieobecnosci | None = None
+        #: Miesiąc choroby zasiłku, który właśnie się dopisuje: pole mogło się zmienić, zanim przyszedł wynik.
+        self._miesiac_dopisywanego = ""
+        self._dopisany_zasilek: int | None = None
         self._tabela_nieobecnosci = QTableWidget(0, len(_KOLUMNY_NIEOBECNOSCI))
         self._tabela_nieobecnosci.setObjectName("dra_rca_nieobecnosci_tabela")
         self._tabela_nieobecnosci.setHorizontalHeaderLabels(_KOLUMNY_NIEOBECNOSCI)
@@ -376,7 +387,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku = RzadZawijany()
         uklad_zasilku.addWidget(QLabel("Pracownik:"))
         uklad_zasilku.addWidget(self._zasilek_umowa)
-        uklad_zasilku.addWidget(QLabel("Należności (RRRR-MM):"))
+        uklad_zasilku.addWidget(QLabel("Miesiąc choroby (RRRR-MM):"))
         uklad_zasilku.addWidget(self._zasilek_miesiac)
         uklad_zasilku.addWidget(QLabel("Od:"))
         uklad_zasilku.addWidget(self._zasilek_od)
@@ -436,7 +447,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addLayout(uklad_zasilku)
         uklad.addWidget(self._wynik_zasilku)
         uklad_wniosku = RzadZawijany()
-        uklad_wniosku.addWidget(napis_zawijany("Wniosek o wyrównanie (pracownik i miesiąc z pól zasiłku, bez nowego zasiłku 311):"))
+        uklad_wniosku.addWidget(napis_zawijany("Wniosek o wyrównanie (pracownik z pola zasiłku, bez nowego zasiłku 311):"))
+        uklad_wniosku.addWidget(QLabel("Miesiąc należności (RRRR-MM):"))
+        uklad_wniosku.addWidget(self._wniosek_miesiac)
         uklad_wniosku.addWidget(self._wniosek_porod)
         uklad_wniosku.addWidget(self._przycisk_wniosku)
         uklad_wniosku.addStretch()
@@ -487,6 +500,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._tabela_nieobecnosci.setRowCount(0)
         self._nieobecnosci = ()
         self._usuwany = None
+        self._dopisany_zasilek = None
         self._przycisk_usun_nieobecnosc.setEnabled(False)
         self._wynik_nkupu.clear()
         self._wynik_qr.clear()
@@ -544,8 +558,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         okres = self._okres()
         try:
             self._zasilek_miesiac.setText(polecenia.miesiac_naleznosci_dla_dra(okres))
+            self._wniosek_miesiac.setText(polecenia.miesiac_listy_dla_dra(okres))
         except NieprawidloweDaneError:
-            pass  # zły okres pokaże odmowę wymogu niżej; miesiąc zasiłku zostaje taki, jaki był
+            pass  # zły okres pokaże odmowę wymogu niżej; miesiące zasiłku i wniosku zostają takie, jakie były
         self._przycisk_wymogu.setEnabled(False)
         self._kontekst.wyslij(
             self._watek, self._id(_POL_WYMOG), polecenia.wymog_dra_rca_platnika, okres, opis=f"Wymóg DRA i RCA za {okres}"
@@ -698,6 +713,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._wynik_zasilku.setText("Wybierz pracownika z listy.")
             return
         miesiac = self._zasilek_miesiac.text().strip()
+        self._miesiac_dopisywanego = miesiac
+        self._dopisany_zasilek = None
         self._przycisk_zasilku.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
@@ -732,7 +749,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         if umowa_id is None:
             self._wynik_wniosku.setText("Wybierz pracownika z listy.")
             return
-        miesiac = self._zasilek_miesiac.text().strip()
+        miesiac = self._wniosek_miesiac.text().strip()
         self._przycisk_wniosku.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
@@ -819,7 +836,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             usuniety, self._usuwany = self._usuwany, None
             if usuniety is not None:
                 zdanie = "Cofnięto wniosek" if usuniety.zrodlo == "wniosek" else "Usunięto nieobecność"
-                self._wynik_nieobecnosci.setText(f"{zdanie}: {usuniety.osoba}, {usuniety.opis}.")
+                sprawdzenie = f" {usuniety.po_usunieciu}" if usuniety.po_usunieciu else ""
+                self._wynik_nieobecnosci.setText(f"{zdanie}: {usuniety.osoba}, {usuniety.opis}.{sprawdzenie}")
             self._odswiez_nieobecnosci()
         elif pole == _POL_UMOWY:
             assert isinstance(wynik, list)
@@ -839,6 +857,21 @@ class PanelDraRcaPlatnika(QGroupBox):
             # Podstawa przejęta obowiązuje tylko dopisaną niezdolność; kolejna kontynuacja podaje ją od nowa.
             self._zasilek_podstawa_przejeta.clear()
             self._odswiez_nieobecnosci()
+            # DRA za miesiąc choroby może być już złożona: wtedy wpis mówi, co skorygować. Ten miesiąc bywa inny niż
+            # miesiąc deklaracji panelu, więc idzie osobny odczyt.
+            self._dopisany_zasilek = wynik
+            self._kontekst.wyslij(
+                self._watek,
+                self._id(_POL_KOREKTA_ZASILKU),
+                polecenia.nieobecnosci_miesiaca_dra,
+                self._miesiac_dopisywanego,
+                opis=f"Korekta DRA za {self._miesiac_dopisywanego}",
+            )
+        elif pole == _POL_KOREKTA_ZASILKU:
+            assert isinstance(wynik, tuple)
+            for wpis in wynik:
+                if wpis.zrodlo == "zus" and wpis.id == self._dopisany_zasilek and wpis.korekta:
+                    self._wynik_zasilku.setText(f"{self._wynik_zasilku.text()} KOREKTA: {wpis.korekta}")
         else:
             assert isinstance(wynik, KodPrzelewu)
             self._przycisk_qr.setEnabled(True)
@@ -874,6 +907,10 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup nie ujęty. {tekst}")
+        elif pole == _POL_KOREKTA_ZASILKU:
+            self._wynik_zasilku.setText(
+                f"{self._wynik_zasilku.text()} Nie sprawdzono, czy złożona DRA wymaga korekty. {tekst}"
+            )
         elif pole == _POL_NIEOBECNOSCI:
             self._pokaz_nieobecnosci(())
             self._wynik_nieobecnosci.setText(f"Nieobecności nie wczytane. {tekst}")
