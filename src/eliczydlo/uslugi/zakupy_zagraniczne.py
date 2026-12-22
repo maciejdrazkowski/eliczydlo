@@ -44,7 +44,6 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import import_uslug
-from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import towar_art17
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi import prawo_odliczenia
@@ -180,8 +179,8 @@ def _prawo_importu(
     dzien: date,
     usluga_zwolniona: bool | None,
     nieczynny: bool,
-) -> tuple[rv.PrawoDoOdliczenia | None, Decimal | None, rv.PodstawaCzesciowego | None]:
-    """Prawo i proporcja importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
+) -> prawo_odliczenia.Wybor:
+    """Prawo, proporcja, źródło proporcji i udział importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
     zbędny i jest odmową; przy VAT wybór jest wymagany, a proporcja z art. 90 liczy się z roku
     obowiązku podatkowego. Podatnik nieczynny nie odlicza VAT wcale."""
     if usluga_zwolniona is True:
@@ -190,10 +189,10 @@ def _prawo_importu(
                 "Usługa zwolniona u usługodawcy nie ma importu VAT, więc prawo do odliczenia jest zbędne. Usuń je.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        return None, None, None
+        return prawo_odliczenia.Wybor(None, None, None, None)
     if nieczynny:
         _odrzuc_odliczenie_nieczynnego(odliczenie)
-        return "brak", None, None
+        return prawo_odliczenia.Wybor("brak", None, None, None)
     return prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, dzien.year)
 
 
@@ -336,6 +335,11 @@ def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodza
         )
 
 
+def _proporcja_inna(zapisana: str | None, nowa: Decimal | None) -> bool:
+    """Czy zapisana w bazie proporcja (tekst) różni się od nowej. Brak proporcji to `None` po obu stronach."""
+    return (None if zapisana is None else Decimal(zapisana)) != nowa
+
+
 def _korekta_kosztu_po_zmianie(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -447,12 +451,16 @@ def ustaw_odliczenie(
                 f"Brak faktury zakupu id={faktura_zakupu_id} z obowiązkiem podatkowym VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        prawo, proporcja, podstawa_czesciowego = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
-        zapisane = conn.execute(
-            "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-        ).fetchone()[0]
+        prawo, proporcja, podstawa_czesciowego, udzial = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+        zapisane_prawo, zapisana_proporcja = conn.execute(
+            "SELECT prawo_do_odliczenia_importu, proporcja_odliczenia_importu FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
         biezacy = okres_miesieczny(date.today())
-        if zapisane is not None and zapisane != prawo and okres_importu != biezacy:
+        # Ta sama kategoria przy innej proporcji (pojazd-50 z 50 % na 40 %) też zmienia K_43 w zamkniętym okresie,
+        # więc pilnuje ją ten sam warunek co zmiana prawa.
+        zmiana = zapisane_prawo != prawo or _proporcja_inna(zapisana_proporcja, proporcja)
+        if zapisane_prawo is not None and zmiana and okres_importu != biezacy:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
         _korekta_kosztu_po_zmianie(
             conn,
@@ -468,6 +476,7 @@ def ustaw_odliczenie(
             prawo_do_odliczenia=prawo,
             proporcja=proporcja,
             podstawa_czesciowego=podstawa_czesciowego,
+            udzial_pojazdu=udzial,
         )
 
 
@@ -561,7 +570,7 @@ def _dodaj_towar_art17(
             "więc pole zostaw puste.",
             kod=_KOD_ART17,
         )
-    prawo, proporcja, podstawa_czesciowego = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
+    prawo, proporcja, podstawa_czesciowego, udzial = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
     zakup = towar_art17.przygotuj(
         numer_faktury=numer_faktury,
         nazwa_dostawcy=nazwa_dostawcy,
@@ -604,7 +613,11 @@ def _dodaj_towar_art17(
                     "nie danych."
                 )
             sprzedaz_id, zakup_id = towar_art17.zasilanie(
-                conn, faktura_id, srodek_trwaly=srodek_trwaly, podstawa_czesciowego=podstawa_czesciowego
+                conn,
+                faktura_id,
+                srodek_trwaly=srodek_trwaly,
+                podstawa_czesciowego=podstawa_czesciowego,
+                udzial_pojazdu=udzial,
             )
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})
         eksport = [sciezka for rok_eksportu in lata for sciezka in eksportuj_po_zmianie(cfg, conn, rok_eksportu)]
@@ -768,7 +781,9 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     kurs_v = _opcjonalna_kwota(kurs_vat)
     dzien = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
     nieczynny = usluga_zwolniona is not True and _nieczynny_na(conn, dzien)
-    prawo, proporcja, podstawa_czesciowego = _prawo_importu(conn, odliczenie, dzien, usluga_zwolniona, nieczynny)
+    prawo, proporcja, podstawa_czesciowego, udzial = _prawo_importu(
+        conn, odliczenie, dzien, usluga_zwolniona, nieczynny
+    )
 
     zakup = import_uslug.przygotuj(
         numer_faktury=numer_faktury,
@@ -822,6 +837,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                     faktura_id,
                     srodek_trwaly=srodek_trwaly,
                     podstawa_czesciowego=podstawa_czesciowego,
+                    udzial_pojazdu=udzial,
                 )
         # Eksport obejmuje rok wystawienia (KPiR) i rok obowiązku (VAT), gdy różnią się.
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})

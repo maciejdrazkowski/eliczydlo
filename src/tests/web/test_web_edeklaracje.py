@@ -408,6 +408,31 @@ def test_kolejka_odmawia_wysylki_z_kwota_w_parametrach_przed_zapisem(baza_ksiego
         )
 
 
+@pytest.mark.parametrize(
+    ("pola", "fragment"),
+    [
+        ({"blad_zadania": True, "status": 101, "status_opis": "Błąd serwera"}, "to nie jest odrzucenie dokumentu"),
+        ({"upo_niedostepne": True, "status": 200, "status_opis": "bez UPO"}, "UPO jeszcze niedostępne"),
+        ({"status": 300, "status_opis": "Wielokrotne wybory"}, "którego program nie obsługuje"),
+        ({"przyjete": True, "status": 200, "blad_zapisu_upo": "brak miejsca"}, "pliku UPO nie zapisano: brak miejsca"),
+    ],
+)
+def test_strona_opisuje_stan_bramki_tak_jak_okno_a_nie_dokument_w_toku(pola, fragment):
+    from eliczydlo.uslugi.edeklaracje import WynikWyslania
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    baza = {
+        "srodowisko": "test", "ref_id": _REF, "status": 0, "status_opis": "", "przyjete": False,
+        "odrzucone": False, "sciezka_upo": None, "odnotowano_zlozenie": False, **pola,
+    }
+    wynik = petla._do_json(WynikWyslania(**baza))
+    linie = podsumuj("edeklaracje_status_test", {"wynik": wynik})
+
+    assert any(fragment in linia for linia in linie)
+    assert not any("jeszcze przetwarzany" in linia for linia in linie)
+    assert linie[-1] == NIE_JEST_ZLOZENIEM
+
+
 def test_po_zakonczonej_wysylce_formularz_dostaje_nowy_token(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
 ):

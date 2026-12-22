@@ -248,6 +248,24 @@ def test_kurs_nbp_przyciski_odswiezaja_token_po_odpowiedzi(klient, csrf_sesji, f
     assert 'hasAttribute("data-nowy-token-kurs")' in ui_js
 
 
+def test_zmiana_nip_w_kreatorze_wymienia_nazwe_dopisana_przez_skrypt():
+    """C253#7: nazwa dopisana przez ui.js po wyborze NIP-u jest zapamiętana w `data-wpisana-przez-skrypt` i idzie za
+    zmianą NIP-u. Stary warunek `!docelowe.value` zostawiał nazwę poprzedniego kontrahenta. Ręcznie: wybór A daje
+    nazwę „Alfa”, wybór B bez nazwy na liście czyści ją, ręcznie wpisanej nazwy skrypt nie rusza. Uruchomienia JS
+    w testach nie ma, więc test sprawdza źródło skryptu i pole, do którego się odwołuje."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'setAttribute("data-wpisana-przez-skrypt", nazwa)' in ui_js
+    assert "!docelowe.value &&" not in ui_js
+    kreator = (Path(pakiet_web.__file__).parent / "szablony" / "faktury" / "kreator.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'name="nabywca_nip"' in kreator and 'data-wypelnij="nabywca_nazwa"' in kreator
+
+
 def test_kwota_w_walucie_faktury_pokazuje_kod_a_nie_zlote():
     """Faktura w EUR na 1000,00: napis przy kwocie to „EUR”, nie „zł”. Ręcznie: 1000 → 1 000,00 (separator
     U+202F); w złotych zostaje „zł”."""

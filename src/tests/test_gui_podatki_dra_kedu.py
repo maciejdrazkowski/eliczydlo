@@ -140,6 +140,7 @@ def test_odnotowanie_pliku_zmienionego_po_wydruku_to_odmowa(
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
     panel.ostatni_plik.sciezka.write_bytes(b"inny plik")
 
+    panel._pole_zlozono.setText("2026-10-15")
     panel._przycisk_odnotuj.click()
     qtbot.waitUntil(lambda: "Wpis nie powstał" in panel._wynik_odnotowania.text(), timeout=10000)
 
@@ -197,6 +198,7 @@ def test_korekta_zaznaczona_bez_zmian_danych_odmawia_i_nie_zapisuje_numeru_02(
     panel._pole_okres.setText(OKRES)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+    panel._pole_zlozono.setText("2026-10-15")
     panel._przycisk_odnotuj.click()
     qtbot.waitUntil(lambda: "Odnotowano" in panel._wynik_odnotowania.text(), timeout=10000)
 

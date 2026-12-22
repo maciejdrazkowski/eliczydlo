@@ -312,6 +312,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0352_raport_kasy_storno",
         "0354_waluta_wyciagu_skladki_wspolnika",
         "0356_korekty_strat_i_wpisow_vat",
+        "0357_ulga_liczona_od",
         "0360_wspolnik_tytul_od_miesiaca_i_wynagrodzenie_reczne",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
@@ -332,6 +333,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
         "0439_naleznosc_od_uczestnika_ppk",
+        "0452_udzial_pojazdu_nabycia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1096,9 +1098,9 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     assert "status_stawki" not in kolumny
 
 
-def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(conn: sqlite3.Connection):
-    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a nadwyżkę z 0321
-    znacznik podmiotu (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
+def test_remanent_miesieczny_i_nadwyzka_otwarcia_maja_znacznik_podmiotu(conn: sqlite3.Connection):
+    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a znacznik podmiotu
+    nadwyżki z 0321 dokłada 0402 (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
     sama tabela w bazie bez tej migracji nie istnieje (`no such table`)."""
     db.migruj(conn)
     conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
@@ -1112,16 +1114,16 @@ def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(con
     assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
 
 
-def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
-    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0421 nie ma znacznika, a wyzwalacz działa tylko przy
+def test_migracja_0402_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
+    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0402 nie ma znacznika, a wyzwalacz działa tylko przy
     wstawieniu. Ta migracja dokleja go jednorazowo z podmiotu, więc po migracji wiersz ma NIP podmiotu, a nie pusty tekst.
-    Ta sama trójka co w teście 0254: katalog bez 0421, wiersz, dokończenie migracji."""
-    katalog = tmp_path / "przed0421"
+    Ta sama trójka co w teście 0254: katalog bez 0402, wiersz, dokończenie migracji."""
+    katalog = tmp_path / "przed0402"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0421_remanent_miesieczny":
+        if plik.stem != "0402_znacznik_podmiotu_nadwyzka_chorobowa":
             shutil.copy(plik, katalog / plik.name)
-    conn = db.polacz(tmp_path / "przed0421.db")
+    conn = db.polacz(tmp_path / "przed0402.db")
     db.migruj(conn, katalog=katalog)
     conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
     conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
@@ -1160,6 +1162,29 @@ def test_migracja_0356_zachowuje_srodek_trwaly_z_0321(tmp_path):
 
     assert conn.execute("SELECT okres, srodek_trwaly FROM rejestr_vat_nabycie_towarow").fetchall() == [
         ("2026-03", 1)
+    ]
+
+
+def test_udzial_pojazdu_nabycia_zostaje_po_przebudowie_tabeli_w_0356(tmp_path):
+    """0356 przebudowuje `rejestr_vat_nabycie_towarow` ze stałą listą kolumn, więc `udzial_pojazdu` musi powstać po niej.
+    Stary wiersz z częściowym prawem dostaje 'nieznany', wiersz z pełnym prawem zostaje bez udziału."""
+    conn = _baza_przed_0356(tmp_path)
+    for dowod, prawo, proporcja in (("IMP/1", "czesciowe", "0.5"), ("IMP/2", "pelne", None)):
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+            "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+            "prawo_do_odliczenia, proporcja_odliczenia) "
+            "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', ?, '2026-03-02', '2026-03-02', 'PLN', "
+            "'1000.00', '1000.00', '23', '230.00', ?, ?)",
+            (dowod, prawo, proporcja),
+        )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT dowod, udzial_pojazdu FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+        ("IMP/1", "nieznany"),
+        ("IMP/2", None),
     ]
 
 

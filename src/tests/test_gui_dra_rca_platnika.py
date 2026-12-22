@@ -476,10 +476,19 @@ def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomos
 
 
 def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
-    # 331 wpisuje ekran listy płac (inna usługa, inny widok). Po ponownym pokazaniu panelu DRA lista
-    # czyta się od nowa: wpis jest bez klikania „Sprawdź wymóg”.
+    # 331 wpisuje ekran listy płac (inna usługa, inny widok). Test pokazuje panel z pustą listą i czeka
+    # na jej wczytanie z wątku bazy, dopiero potem ukrywa panel i dopisuje 331. Po ponownym pokazaniu panelu
+    # DRA lista czyta się od nowa: wpis jest bez klikania „Sprawdź wymóg”. Gdyby odczyt przy pokazaniu
+    # został jednorazowy, wiersz by nie pojawił się i test by padł.
     cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan, z_osobami=False)
     zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+    with pomost_zadan.czekaj_na(qtbot, panel._id("dra_rca_nieobecnosci"), timeout=10000):
+        ekran.show()
+    assert panel._tabela_nieobecnosci.rowCount() == 0
+    panel.hide()
+
     kontekst = kontekst_testowy("DRA: 331 na liście, okno")
     conn = db.polacz(sciezka_bazy)
     try:
@@ -488,10 +497,6 @@ def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomos
         conn.commit()
     finally:
         conn.close()
-    panel = ekran.panel_dra_rca
-    panel._pole_okres.setText(OKRES)
-    ekran.show()
-    panel.hide()
 
     panel.show()
 
@@ -613,3 +618,42 @@ def test_zasilek_30a_i_miesiace_podstawy_w_panelu_z_rejestru(
     indeks_30a = panel._zasilek_wariant.findData("art_30a")
     assert panel._zasilek_wariant.itemText(indeks_30a) == "wniosek art. 30a: 80 %"
     assert panel._zasilek_czas_pracy.placeholderText().startswith("6 miesięcy:")
+
+
+def test_data_wplaty_zaczyna_pusta_a_nie_dzisiejsza(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Przed poprawką pole daty wpłaty wpisywało `date.today()` przy budowie okna. Przelew z 20.01 wpisany
+    bez poprawienia daty dawałby spóźnienie i zły miesiąc kol. 15, więc pole zaczyna puste."""
+    _cfg_, watek, ekran, _sciezka = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    assert ekran.panel_dra_rca._pole_data_wplaty.text() == ""
+
+
+def test_po_udanej_wplacie_kwota_znika_i_drugi_klik_jest_odmowa(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, bez_okien
+):
+    """Wpłata 4876,67 zł zapisana raz. Kwota znika z pola, więc drugi klik bez wpisanej kwoty to odmowa
+    (`parsuj_kwote` odrzuca puste pole). Ręcznie: jeden wiersz wpłaty o kwocie 4876,67, zero drugiego."""
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+    panel._pole_data_wplaty.setText("2027-01-20")
+    panel._pole_kwota_wplaty.setText("4876,67")
+
+    panel._przycisk_wplaty.click()
+    qtbot.waitUntil(lambda: panel._wynik_wplaty.text() != "", timeout=10000)
+    assert "nie zapisana" not in panel._wynik_wplaty.text()
+    assert panel._pole_kwota_wplaty.text() == ""
+
+    panel._przycisk_wplaty.click()
+    qtbot.waitUntil(lambda: "nie zapisana" in panel._wynik_wplaty.text(), timeout=10000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        kwoty = conn.execute(
+            "SELECT kwota FROM wplata WHERE rodzaj = ?",
+            (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [Decimal(k[0]) for k in kwoty] == [Decimal("4876.67")]

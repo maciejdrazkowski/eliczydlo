@@ -2299,7 +2299,7 @@ class WynikZapisuProfilu:
 
 
 def _ostrzezenia_urzedu_profilu(
-    kod_urzedu_skarbowego: str, nazwa_urzedu: str, na_dzien: date
+    cfg: Konfiguracja, kod_urzedu_skarbowego: str, nazwa_urzedu: str
 ) -> tuple[str, ...]:
     """: profil pozwala wpisać nazwę/adres urzędu wolnym tekstem
      — i to ZOSTAJE źródłem NADRZĘDNYM, bo
@@ -2322,8 +2322,11 @@ def _ostrzezenia_urzedu_profilu(
     jest realną niezgodnością) -> brak ostrzeżenia; kod SPOZA wykazu
     (`WynikUrzedu.znaleziono=False`) -> brak ostrzeżenia, bo nie ma z
     czym porównać — to jest „nie było czego sprawdzić", nie „sprawdzone
-    i zgodne", i tych dwóch stanów nie wolno pomylić."""
-    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego, na_dzien)
+    i zgodne", i tych dwóch stanów nie wolno pomylić.
+
+    Wpis szuka się w wykazie z konfiguracji, bez filtra po dacie profilu: data pobrania pliku z kodami
+    nie jest początkiem istnienia urzędu, więc profil od 1.01.2026 też dostaje ostrzeżenie."""
+    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego, wykaz=podatki_urzedy.wykaz_dla(cfg))
     if not wynik.znaleziono or wynik.nazwa is None:
         return ()
     if wynik.nazwa.strip().casefold() == nazwa_urzedu.strip().casefold():
@@ -2412,7 +2415,7 @@ def zapisz_profil_podatkowy(
                 "czestotliwosc_jpk": czestotliwosc_jpk,
             },
         )
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
@@ -2594,7 +2597,7 @@ def zaplanuj_zmiane_profilu(
                 "czestotliwosc_jpk": czestotliwosc_jpk,
             },
         )
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
@@ -3230,6 +3233,7 @@ def zapisz_ulge_skladkowa(
             obowiazuje_do=obowiazuje_do,
             podstawa_prawna=podstawa_prawna,
             byly_pracodawca=byly_pracodawca,
+            data_rozpoczecia=cfg.data_rozpoczecia,
         )
         dziennik.zapisz(
             conn,

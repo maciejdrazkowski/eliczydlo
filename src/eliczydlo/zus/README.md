@@ -142,7 +142,7 @@ W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzen
 
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
-- CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`,
+- CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID] [--okres ID]`,
   `zus zgloszenie-platnika --data-wpisu --organ --data-skladek` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
 - okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy”, w sekcji pod kartą stopy wypadkowej
   (`gui/dialogi_zgloszenia_zus.py`), z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; na ekranie Podatki
@@ -174,8 +174,10 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
   z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Bierze
   najnowszy zakończony tytuł: okres przedłużony następnym okresem tego samego tytułu (ten sam kod i zakres od dnia
-  następnego) nie jest wyrejestrowywany, a gdy ZWUA najnowszego zakończonego tytułu jest odnotowane, polecenie odmawia
-  (`zus.zgloszenie_zlozone`) i nie schodzi do starszych okresów. Gdy okres
+  następnego) nie jest wyrejestrowywany. Gdy ZWUA najnowszego zakończonego tytułu jest odnotowane, polecenie odmawia
+  (`zus.zgloszenie_zlozone`) i wymienia starsze zakończone tytuły bez ZWUA (kod, ostatni dzień, numer okresu). Wskazanie
+  `--okres ID` (w oknie i na stronie pole „Numer okresu”) bierze wybrany okres właściciela: musi mieć datę końca, nie być
+  przedłużony i nie mieć odnotowanego ZWUA. Gdy okres
   właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu w rejestrze
   złożeń: plikiem `ZWUA-wlasciciel-RRRR-MM-DD-KOD.xml` z identyfikatorem `wlasciciel-RRRR-MM-DD-KOD` (z `--plik-zlozony`) albo
   samym identyfikatorem, gdy złożono poza programem. Identyfikator dotyczy jednego końca tytułu: ZWUA za okres
