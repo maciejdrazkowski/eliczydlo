@@ -356,14 +356,52 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
-    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
-    należność jest większa od zera i nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
-    Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem.
-    Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
-    wyłącza wprost, więc jej zlecenie idzie skalą. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
-    zapisanych kwot, więc zmiana progu i warunku działa w obu miejscach tak samo."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < przychod <= prog and not pracownik_platnika
+#: Rodzaje umów z art. 13 pkt 2 i 5–9 ustawy o PIT, które wchodzą w ryczałt 12 % (art. 30 ust. 1 pkt 5a).
+#: `powolanie` to art. 13 pkt 7 (członkowie zarządów, rad nadzorczych i innych organów).
+RODZAJE_RYCZALTU: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
+
+
+def czy_ryczalt_zlecenia(
+    rodzaj: str, przychod: Decimal, naleznosc: Decimal | None, prog: Decimal, *, pracownik_platnika: bool
+) -> bool:
+    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): gdy „kwota należności określona w umowie”
+    nie przekracza progu z rejestru, a osoba NIE jest pracownikiem płatnika. Próg bierze się z należności umowy,
+    nie z kwoty pozycji: umowa 1200 zł płacona w ratach po 150 zł idzie skalą przy każdej racie.
+    Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK), a nie pozycja ryczałtowa.
+    Brak należności (`None`) to False; kartoteka odmawia wcześniej, gdy pozycja mieściłaby się w progu, bo wtedy
+    nie wiadomo, którą stawkę zastosować."""
+    return (
+        rodzaj in RODZAJE_RYCZALTU
+        and ZERO < przychod
+        and naleznosc is not None
+        and naleznosc <= prog
+        and not pracownik_platnika
+    )
+
+
+#: Zwolnienia z FP i FGŚP według przyczyny (art. 263 ustawy o rynku pracy i art. 9a ustawy o ochronie roszczeń
+#: pracowniczych; art. 262 ust. 1 i art. 9b ust. 1; art. 262 ust. 2 i art. 9c). Dotyczą umowy o pracę.
+ZWOLNIENIA_FP: tuple[str, ...] = ("powrot_z_urlopu", "bezrobotny_50", "bezrobotny_do_30")
+
+
+def zwolnienie_fp_w_miesiacu(rodzaj: str, zdarzenie: date, urodzenie: date, pierwszy_dzien: date) -> bool:
+    """Czy umowa o pracę jest zwolniona z FP i FGŚP w miesiącu `pierwszy_dzien`.
+
+    `zdarzenie` to powrót z urlopu (36 miesięcy) albo zawarcie umowy o pracę osoby z PUP (12 miesięcy).
+    Okres zaczyna się od pierwszego miesiąca po zdarzeniu. Wiek sprawdza się na dzień zdarzenia: 50 lat
+    dla `bezrobotny_50`, poniżej 30 lat dla `bezrobotny_do_30`. Niezgodny wiek to ValueError, a nie brak zwolnienia."""
+    if rodzaj not in ZWOLNIENIA_FP:
+        raise ValueError(f"Nieznane zwolnienie z FP i FGŚP: {rodzaj!r}.")
+    wiek = wiek_na_dzien(urodzenie, zdarzenie)
+    if rodzaj == "bezrobotny_50" and wiek < 50:
+        raise ValueError("Zwolnienie „bezrobotny 50+” wymaga ukończonych 50 lat w dniu zdarzenia.")
+    if rodzaj == "bezrobotny_do_30" and wiek >= 30:
+        raise ValueError("Zwolnienie „bezrobotny do 30 lat” wymaga, by w dniu zdarzenia nie było 30 lat.")
+    miesiace = 36 if rodzaj == "powrot_z_urlopu" else 12
+    start = date(zdarzenie.year + zdarzenie.month // 12, zdarzenie.month % 12 + 1, 1)
+    liczba = start.month - 1 + miesiace
+    koniec = date(start.year + liczba // 12, liczba % 12 + 1, 1)
+    return start <= pierwszy_dzien < koniec
 
 
 def natura_samochodu(
@@ -508,6 +546,8 @@ def wylicz(
     obnizenie_art_83: bool = False,
     pit2_art_83: bool | None = None,
     miesiac_przed: PrzedMiesiacem | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: date | None = None,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -563,6 +603,9 @@ def wylicz(
     to stały KUP już wykorzystany w miesiącu przez pozycje tego samego tytułu (umowa o pracę osobno, powołanie osobno), `pomniejszenie_przed` to pomniejszenie z art. 31b już zapisane przy
     tych pozycjach, a `fp_podstawa_przed` i `fp_przed` to podstawa FP i składka FP tych pozycji. Pozycja liczy
     przyrost: KUP i pomniejszenie z reszty miesięcznej kwoty, FP od sumy miesiąca minus składka już naliczona.
+
+    `zwolnienie_fp` i `zwolnienie_fp_data` to zwolnienie umowy z FP i FGŚP (kartoteka: kolumny umowy). Bez rodzaju
+    zwolnienia nie ma; rodzaj bez daty to ValueError, a nie domyślna data.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -808,6 +851,16 @@ def wylicz(
     zwolnienie_wiekowe = (
         wiek_na_dzien(urodzenie, pierwszy_dzien) >= PROG_WIEKOWY[plec]
     )
+    if zwolnienie_fp is None:
+        if zwolnienie_fp_data is not None:
+            raise ValueError("Data zwolnienia z FP i FGŚP bez jego rodzaju.")
+        zwolniony_czasowo = False
+    else:
+        if zwolnienie_fp_data is None:
+            raise ValueError("Zwolnienie z FP i FGŚP bez daty zdarzenia.")
+        zwolniony_czasowo = zwolnienie_fp_w_miesiacu(zwolnienie_fp, zwolnienie_fp_data, urodzenie, pierwszy_dzien)
+    # Zwolnienie wiekowe i czasowe wyłączają FP, FS i FGŚP w tym samym miesiącu.
+    zwolniony_fp_fgsp = zwolnienie_wiekowe or zwolniony_czasowo
 
     # FP i FS: od podstawy E/R nie niższej niż minimalne wynagrodzenie
     # (art. 259 ust. 2 ustawy o rynku pracy i służbach zatrudnienia,
@@ -819,7 +872,7 @@ def wylicz(
     # Próg i podstawę liczy się od sumy miesiąca osoby. Składka pozycji to przyrost składki od tej sumy, więc suma
     # składek pozycji tej osoby w miesiącu równa się składce od całej podstawy miesiąca (jak przy jednej liście).
     podstawa_miesiaca = fp_podstawa_przed + podstawa
-    if podstawa_miesiaca >= prog_fp and not zwolnienie_wiekowe:
+    if podstawa_miesiaca >= prog_fp and not zwolniony_fp_fgsp:
         stawka_fp_fs = _wymagana_stawka_budzetowa(
             stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
         )
@@ -835,7 +888,7 @@ def wylicz(
     # w art. 19 ust. 1 ustawy ... o systemie ubezpieczeń społecznych”);
     # stawka z ustawy budżetowej (art. 29 ust. 2). Zero przy braku E/R
     # (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
-    if podstawa > ZERO and not zwolnienie_wiekowe:
+    if podstawa > ZERO and not zwolniony_fp_fgsp:
         stawka_fgsp = _wymagana_stawka_budzetowa(
             stawki.stawka_fgsp, (rejestr_regul.FGSP_STAWKA,), pierwszy_dzien
         )

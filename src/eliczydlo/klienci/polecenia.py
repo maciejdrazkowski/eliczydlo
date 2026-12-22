@@ -5851,6 +5851,9 @@ def zapisz_umowe_placowa(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    kwota_naleznosci: str | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> int:
     """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -5879,6 +5882,9 @@ def zapisz_umowe_placowa(
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        kwota_naleznosci=kwota_naleznosci,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data=zwolnienie_fp_data,
     )
 
 
@@ -5905,6 +5911,9 @@ def skoryguj_umowe_placowa(
     pit2_platnikow: int,
     wniosek_31c: bool,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    kwota_naleznosci: str | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -5930,6 +5939,9 @@ def skoryguj_umowe_placowa(
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        kwota_naleznosci=kwota_naleznosci,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data=zwolnienie_fp_data,
     )
 
 

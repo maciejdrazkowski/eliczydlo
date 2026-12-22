@@ -4,6 +4,20 @@ Liczy listę płac (wynagrodzenie, składki, zaliczkę PIT), PIT-11 i PIT-4R z z
 
 PIT-8AR w większości nie wynika z listy płac: `pit8ar.py` zapisuje i czyta wpisane przychody wierszy 14–17 w tabeli `pit8ar_przychod` (migracja 0210) i czyta zatwierdzone pozycje list, z których idą wiersz 1 (ryczałt 20 % nierezydenta, pozycje z podstawą `ryczalt_20`) i wiersz 6 (ryczałt zlecenia). Wiersz 1 nie przyjmuje wpisu ręcznego. Predykat ryczałtu jest w `obliczenia.czy_ryczalt_zlecenia`, a `kartoteka.pozycja_idzie_ryczaltem` podaje go z progiem i z warunkiem „nie pracownik płatnika”. Ten sam wynik daje liczenie listy, wiersz 6 PIT-8AR i PIT-11, które pomija pozycje ryczałtowe. Podatek wiersza 6 to suma zaliczek pobranych na zatwierdzonych listach (`lista.podatek_ryczaltu_po_miesiacu_wyplaty`), nie 12 % od sumy przychodu. Podatek wierszy 14–17 liczy `podatki/pit8ar.py`, a usługa `uslugi/place.py` łączy jedno z drugim.
 
+## Ryczałt 12 % i zwolnienia z FP i FGŚP
+
+Ryczałt idzie z kwoty należności określonej w umowie (`kwota_naleznosci`, migracja 0341), nie z kwoty pozycji: umowa 1200 zł płacona w ratach po 150 zł idzie skalą przy każdej racie (art. 30 ust. 1 pkt 5a ustawy o PIT). Dotyczy zlecenia, dzieła i powołania (art. 13 pkt 2 i 5–9; powołanie to pkt 7). Gdy pozycja mieściłaby się w 200 zł, a umowa nie ma kwoty, liczenie odmawia z poleceniem `place umowa skoryguj --naleznosc`. Program nie zgaduje.
+
+Zwolnienie z FP i FGŚP jest przy umowie o pracę (`zwolnienie_fp`, `zwolnienie_fp_data`, jedno na umowę):
+
+- `powrot_z_urlopu`: art. 263 ustawy o rynku pracy i art. 9a ustawy o ochronie roszczeń pracowniczych, 36 miesięcy od pierwszego miesiąca po powrocie;
+- `bezrobotny_50`: art. 262 ust. 1 i art. 9b ust. 1, 12 miesięcy od pierwszego miesiąca po zawarciu umowy, wiek 50 lat w tym dniu;
+- `bezrobotny_do_30`: art. 262 ust. 2 i art. 9c, 12 miesięcy, wiek poniżej 30 lat w tym dniu.
+
+Datę zdarzenia wpisuje płatnik. Program nie sprawdza ewidencji PUP, bo ta okoliczność nie jest w programie. Po upływie okresu składka wraca sama. Zwolnienie z art. 261 i art. 9b ust. 2 (55/60 lat) liczy się z wieku jak dotąd.
+
+Nieobsługiwane: art. 264 ustawy o rynku pracy (FP za pracowników o znacznym lub umiarkowanym stopniu niepełnosprawności u PZG, Związku Niewidomych, Związku Ociemniałych i ZAZ). Program nie zna statusu płatnika, więc tej składki nie zwalnia.
+
 ## Pracownicze plany kapitałowe (PPK)
 
 - Rodzaj wpłaty w umowie: `kartoteka.PPK_ZNANE` to `nie_uczestniczy` i `uczestniczy`. Wpłaty liczy program tylko dla umowy o pracę; przy innym rodzaju `uczestniczy` jest odmową.

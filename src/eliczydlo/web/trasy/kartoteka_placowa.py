@@ -154,6 +154,13 @@ def _wybor_wymagany(wartosc: str, nazwa: str) -> str:
     return wartosc.strip()
 
 
+_ZWOLNIENIE_FP: tuple[tuple[str, str], ...] = (
+    ("powrot_z_urlopu", "Powrót z urlopu macierzyńskiego, rodzicielskiego lub wychowawczego (36 mies.)"),
+    ("bezrobotny_50", "Bezrobotny 50+ z ewidencji PUP (12 mies.)"),
+    ("bezrobotny_do_30", "Skierowany bezrobotny do 30 lat z PUP (12 mies.)"),
+)
+
+
 def _tak_nie_z_formularza(wartosc: str) -> bool | None:
     """Pole tak/nie formularza: brak wyboru to `None`. Usługa decyduje, czy go brak jest odmową."""
     return {"tak": True, "nie": False}.get(wartosc)
@@ -197,6 +204,9 @@ def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
         "ppk": u.ppk,
         "ppk_rezygnacja": u.ppk_rezygnacja.isoformat() if u.ppk_rezygnacja else "",
         "wymiar_etatu": u.wymiar_etatu or "",
+        "kwota_naleznosci": "" if u.kwota_naleznosci is None else str(u.kwota_naleznosci),
+        "zwolnienie_fp": u.zwolnienie_fp or "",
+        "zwolnienie_fp_data": u.zwolnienie_fp_data.isoformat() if u.zwolnienie_fp_data else "",
         "chorobowe": "tak" if "chorobowe" in u.zakres and u.rodzaj == "umowa_zlecenia" else "",
         "oswiadczenie": u.oswiadczenie or "",
         "oswiadczenie_data": u.oswiadczenie_data.isoformat() if u.oswiadczenie_data else "",
@@ -354,6 +364,7 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "rodzina_dzieci": rejestr_regul.liczba_tekst(rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI, kon.teraz.date()),
             "opcje_zarzadu_inny": _TAK_NIE,
             "opcje_dzielo_na_rzecz": _TAK_NIE,
+            "opcje_zwolnienie_fp": _ZWOLNIENIE_FP,
             "opcje_pit2": _PIT2,
             "opcje_prawo_emerytury_renty": _PRAWO_EMERYTURY_RENTY,
             "opcje_zwolnienia_art21": _ZWOLNIENIE_ART21,
@@ -412,6 +423,9 @@ def dodaj_umowe(
     wniosek_31c: str = Form(""),
     zarzad_inny_platnik: str = Form(""),
     dzielo_na_rzecz_pracodawcy: str = Form(""),
+    kwota_naleznosci: str = Form(""),
+    zwolnienie_fp: str = Form(""),
+    zwolnienie_fp_data: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
@@ -456,6 +470,9 @@ def dodaj_umowe(
             wniosek_31c=_wybor_wymagany(wniosek_31c, "wniosek o niepobieranie zaliczek (art. 31c)") == "tak",
             zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
             dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
+            kwota_naleznosci=kwota_naleznosci.strip() or None,
+            zwolnienie_fp=zwolnienie_fp.strip() or None,
+            zwolnienie_fp_data=zwolnienie_fp_data.strip() or None,
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
@@ -491,6 +508,9 @@ def skoryguj_umowe(
     wniosek_31c: str = Form(""),
     zarzad_inny_platnik: str = Form(""),
     dzielo_na_rzecz_pracodawcy: str = Form(""),
+    kwota_naleznosci: str = Form(""),
+    zwolnienie_fp: str = Form(""),
+    zwolnienie_fp_data: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
@@ -530,6 +550,9 @@ def skoryguj_umowe(
             wniosek_31c=wniosek_31c == "tak",
             zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
             dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
+            kwota_naleznosci=kwota_naleznosci.strip() or None,
+            zwolnienie_fp=zwolnienie_fp.strip() or None,
+            zwolnienie_fp_data=zwolnienie_fp_data.strip() or None,
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,

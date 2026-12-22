@@ -146,6 +146,11 @@ _PIT2_PLATNIKOW: tuple[tuple[str, str], ...] = (
 _WNIOSEK_31C: tuple[tuple[str, str], ...] = (("nie", "Nie"), ("tak", "Tak"))
 _ZARZAD_INNY: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _DZIELO_NA_RZECZ: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
+_ZWOLNIENIE_FP: tuple[tuple[str, str], ...] = (
+    ("powrot_z_urlopu", "Powrót z urlopu macierzyńskiego, rodzicielskiego lub wychowawczego (36 mies.)"),
+    ("bezrobotny_50", "Bezrobotny 50+ z ewidencji PUP (12 mies.)"),
+    ("bezrobotny_do_30", "Skierowany bezrobotny do 30 lat z PUP (12 mies.)"),
+)
 _PPK: tuple[tuple[str, str], ...] = (
     ("nie_uczestniczy", "Nie uczestniczy"),
     ("uczestniczy", "Uczestniczy"),
@@ -219,6 +224,11 @@ class _DodajUmoweDialog(QDialog):
         self._ppk_rezygnacja.setPlaceholderText("RRRR-MM-DD, tylko przy „nie uczestniczy”")
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
+        self._naleznosc = QLineEdit()
+        self._naleznosc.setPlaceholderText("kwota w zł, tylko zlecenie, dzieło i powołanie")
+        self._zwolnienie_fp = _combo(_ZWOLNIENIE_FP)
+        self._zwolnienie_fp_data = QLineEdit()
+        self._zwolnienie_fp_data.setPlaceholderText("RRRR-MM-DD: powrót albo zawarcie umowy, tylko z rodzajem")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Imię:", self._imie)
@@ -231,6 +241,9 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
+        uklad_formularza.addRow("Należność określona w umowie (zł):", self._naleznosc)
+        uklad_formularza.addRow("Zwolnienie z FP i FGŚP:", self._zwolnienie_fp)
+        uklad_formularza.addRow("Data zdarzenia zwolnienia:", self._zwolnienie_fp_data)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("Dzieło na rzecz własnego pracodawcy:", self._dzielo_na_rzecz)
         uklad_formularza.addRow("PIT-2:", self._pit2)
@@ -323,6 +336,9 @@ class _DodajUmoweDialog(QDialog):
             "oswiadczenie": _wybrane(self._oswiadczenie),
             "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
             "wymiar_etatu": self._wymiar.text().strip() or None,
+            "kwota_naleznosci": self._naleznosc.text().strip() or None,
+            "zwolnienie_fp": _wybrane(self._zwolnienie_fp),
+            "zwolnienie_fp_data": self._zwolnienie_fp_data.text().strip() or None,
         }
 
 
@@ -359,6 +375,9 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(self._ppk, umowa.ppk)
         self._ppk_rezygnacja.setText(umowa.ppk_rezygnacja.isoformat() if umowa.ppk_rezygnacja else "")
         self._wymiar.setText(umowa.wymiar_etatu or "")
+        self._naleznosc.setText("" if umowa.kwota_naleznosci is None else str(umowa.kwota_naleznosci))
+        self._ustaw_combo(self._zwolnienie_fp, umowa.zwolnienie_fp or "")
+        self._zwolnienie_fp_data.setText(umowa.zwolnienie_fp_data.isoformat() if umowa.zwolnienie_fp_data else "")
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
         self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")
         self._oswiadczenie_data.setText(

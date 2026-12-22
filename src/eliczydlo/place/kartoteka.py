@@ -69,7 +69,8 @@ _SQL_UMOWY = (
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
     "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
-    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy "
+    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy, "
+    "u.kwota_naleznosci, u.zwolnienie_fp, u.zwolnienie_fp_data "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
     "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
@@ -117,6 +118,13 @@ class UmowaPlacowa:
     #: Dzieło wykonywane na rzecz własnego pracodawcy (art. 8 ust. 2a); `None` przy innym rodzaju
     #: i przy dziele bez odpowiedzi sprzed migracji 0219.
     dzielo_na_rzecz_pracodawcy: bool | None = None
+    #: Należność określona w umowie (art. 30 ust. 1 pkt 5a ustawy o PIT); próg ryczałtu bierze się z niej.
+    #: `None` to brak kwoty: przy pozycji mieszczącej się w progu liczenie odmawia.
+    kwota_naleznosci: Decimal | None = None
+    #: Zwolnienie umowy o pracę z FP i FGŚP (`ZWOLNIENIA_FP` w `obliczenia`); `None`, gdy go nie ma.
+    zwolnienie_fp: str | None = None
+    #: Zdarzenie, od którego liczy się okres zwolnienia: powrót z urlopu albo zawarcie umowy o pracę.
+    zwolnienie_fp_data: date | None = None
 
 
 @dataclass(frozen=True)
@@ -339,6 +347,9 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         zwolnienie_rok_od=None if w[22] is None else int(w[22]),
         zwolnienie_dzieci=None if w[23] is None else int(w[23]),
         dzielo_na_rzecz_pracodawcy=None if w[24] is None else bool(w[24]),
+        kwota_naleznosci=None if w[25] is None else Decimal(w[25]),
+        zwolnienie_fp=w[26],
+        zwolnienie_fp_data=None if w[27] is None else date.fromisoformat(w[27]),
     )
 
 
@@ -501,11 +512,31 @@ def pozycja_idzie_ryczaltem(
     a osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu."""
     pierwszy, ostatni = granice_miesiaca(miesiac_naleznosci)
     prog = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_PROG, pierwszy)
+    pracownik = ma_umowe_o_prace_w_miesiacu(conn, ubezpieczony_id, pierwszy, ostatni)
+    naleznosc: Decimal | None = None
+    if rodzaj in obliczenia.RODZAJE_RYCZALTU and not pracownik and Decimal("0") < przychod <= prog:
+        # Wypłata mieści się w progu, więc to kwota należności z umowy decyduje o stawce (art. 30 ust. 1 pkt 5a).
+        # Bez niej program nie zgaduje: odmowa, a nie skala ani ryczałt z kwoty pozycji.
+        wartosci = conn.execute(
+            "SELECT kwota_naleznosci FROM umowa_placowa WHERE ubezpieczony_id = ? AND rodzaj = ? "
+            "AND obowiazuje_od <= ? AND (obowiazuje_do IS NULL OR obowiazuje_do >= ?)",
+            (ubezpieczony_id, rodzaj, ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchall()
+        if len(wartosci) != 1 or wartosci[0][0] is None:
+            raise NieprawidloweDaneError(
+                f"Nie wiadomo, czy wypłata {przychod} zł idzie ryczałtem 12 %: w miesiącu "
+                f"{miesiac_naleznosci} brak jednej umowy tego rodzaju z kwotą należności określoną w umowie "
+                "(art. 30 ust. 1 pkt 5a ustawy o PIT). Wpisz kwotę przy umowie: "
+                "place umowa skoryguj --naleznosc KWOTA. Program nie zgaduje.",
+                kod="place.naleznosc",
+            )
+        naleznosc = Decimal(wartosci[0][0])
     return obliczenia.czy_ryczalt_zlecenia(
         rodzaj,
         przychod,
+        naleznosc,
         prog,
-        pracownik_platnika=ma_umowe_o_prace_w_miesiacu(conn, ubezpieczony_id, pierwszy, ostatni),
+        pracownik_platnika=pracownik,
     )
 
 
@@ -622,6 +653,9 @@ def wstaw_umowe(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None,
+    kwota_naleznosci: Decimal | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: date | None = None,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
@@ -629,8 +663,9 @@ def wstaw_umowe(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
-        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy, "
+        "kwota_naleznosci, zwolnienie_fp, zwolnienie_fp_data) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -649,6 +684,9 @@ def wstaw_umowe(
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
+            None if kwota_naleznosci is None else str(kwota_naleznosci),
+            zwolnienie_fp,
+            None if zwolnienie_fp_data is None else zwolnienie_fp_data.isoformat(),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -680,6 +718,9 @@ def aktualizuj_umowe(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None,
+    kwota_naleznosci: Decimal | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: date | None = None,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -688,7 +729,8 @@ def aktualizuj_umowe(
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
         "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ?, "
-        "dzielo_na_rzecz_pracodawcy = ? WHERE id = ?",
+        "dzielo_na_rzecz_pracodawcy = ?, kwota_naleznosci = ?, zwolnienie_fp = ?, zwolnienie_fp_data = ? "
+        "WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -706,6 +748,9 @@ def aktualizuj_umowe(
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
+            None if kwota_naleznosci is None else str(kwota_naleznosci),
+            zwolnienie_fp,
+            None if zwolnienie_fp_data is None else zwolnienie_fp_data.isoformat(),
             umowa_id,
         ),
     )

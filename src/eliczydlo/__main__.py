@@ -14419,6 +14419,9 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             if args.dzielo_na_rzecz_pracodawcy is None
             else args.dzielo_na_rzecz_pracodawcy == "tak",
             wymiar_etatu=args.wymiar_etatu,
+            kwota_naleznosci=args.naleznosc,
+            zwolnienie_fp=args.zwolnienie_fp,
+            zwolnienie_fp_data=args.zwolnienie_fp_data,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
@@ -15118,6 +15121,14 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
                 args.dzielo_na_rzecz_pracodawcy, umowa.dzielo_na_rzecz_pracodawcy if ten_sam else None
             ),
             wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
+            kwota_naleznosci=args.naleznosc or (str(umowa.kwota_naleznosci) if ten_sam and umowa.kwota_naleznosci is not None else None),
+            zwolnienie_fp=None
+            if args.zwolnienie_fp == "brak"
+            else args.zwolnienie_fp or (umowa.zwolnienie_fp if ten_sam else None),
+            zwolnienie_fp_data=None
+            if args.zwolnienie_fp == "brak"
+            else args.zwolnienie_fp_data
+            or (umowa.zwolnienie_fp_data.isoformat() if ten_sam and umowa.zwolnienie_fp_data else None),
             dobrowolne_chorobowe=bool(
                 tak_nie(
                     args.chorobowe, ten_sam and rodzaj == "umowa_zlecenia" and "chorobowe" in umowa.zakres
@@ -22300,6 +22311,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
     )
     place_umowa_dodaj.add_argument(
+        "--naleznosc", default=None,
+        help="tylko zlecenie, dzieło i powołanie: należność określona w umowie w zł (art. 30 ust. 1 pkt 5a); bez niej wypłata w progu 200 zł jest odmawiana",
+    )
+    place_umowa_dodaj.add_argument(
+        "--zwolnienie-fp", default=None, choices=["powrot_z_urlopu", "bezrobotny_50", "bezrobotny_do_30"],
+        help="tylko umowa o pracę: zwolnienie z FP i FGŚP (art. 263 ustawy o rynku pracy, art. 9a, 9b, 9c ustawy o ochronie roszczeń)",
+    )
+    place_umowa_dodaj.add_argument(
+        "--zwolnienie-fp-data", default=None,
+        help="RRRR-MM-DD: dzień powrotu z urlopu albo zawarcia umowy o pracę; okres liczy się od pierwszego miesiąca po nim",
+    )
+    place_umowa_dodaj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
         help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
     )
@@ -22393,6 +22416,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--naleznosc", default=None,
+        help="tylko zlecenie, dzieło i powołanie: należność określona w umowie w zł (art. 30 ust. 1 pkt 5a)",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--zwolnienie-fp", default=None, choices=["powrot_z_urlopu", "bezrobotny_50", "bezrobotny_do_30", "brak"],
+        help="tylko umowa o pracę: zwolnienie z FP i FGŚP; „brak” je kasuje, a brak opcji zostawia stare",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--zwolnienie-fp-data", default=None,
+        help="RRRR-MM-DD: dzień zdarzenia zwolnienia z FP i FGŚP",
     )
     place_umowa_skoryguj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],

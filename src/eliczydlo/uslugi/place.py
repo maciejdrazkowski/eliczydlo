@@ -112,6 +112,9 @@ class _Pola:
     dzielo_na_rzecz_pracodawcy: bool | None
     wymiar_etatu: str | None
     ppk_rezygnacja: date | None
+    kwota_naleznosci: Decimal | None
+    zwolnienie_fp: str | None
+    zwolnienie_fp_data: date | None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -258,6 +261,9 @@ def _sprawdz_pola_umowy(
     dzielo_na_rzecz_pracodawcy: bool | None,
     wymiar_etatu_tekst: str | None,
     ppk_rezygnacja_tekst: str | None,
+    kwota_naleznosci_tekst: str | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data_tekst: str | None = None,
 ) -> _Pola:
     """Wszystkie odmowy dotyczące samej umowy, bez dostępu do bazy. Zwraca pola
     gotowe do zapisu. Wspólne dla zapisu i korekty."""
@@ -355,6 +361,38 @@ def _sprawdz_pola_umowy(
             )
         ppk_rezygnacja = _data(ppk_rezygnacja_tekst, "Data rezygnacji z PPK")
 
+    kwota_naleznosci: Decimal | None = None
+    if kwota_naleznosci_tekst is not None and kwota_naleznosci_tekst.strip():
+        if rodzaj not in obliczenia.RODZAJE_RYCZALTU:
+            raise NieprawidloweDaneError(
+                "Kwota należności określona w umowie dotyczy zlecenia, dzieła i powołania (art. 30 ust. 1 pkt 5a "
+                "ustawy o PIT). Przy umowie o pracę pola nie wpisuje się.",
+                kod="place.naleznosc",
+            )
+        kwota_naleznosci = parsuj_kwote(kwota_naleznosci_tekst)
+        if kwota_naleznosci <= Decimal("0"):
+            raise NieprawidloweDaneError("Kwota należności musi być większa od zera.", kod="place.naleznosc")
+    zwolnienie_fp_data: date | None = None
+    data_zwolnienia = (zwolnienie_fp_data_tekst or "").strip()
+    if zwolnienie_fp is not None or data_zwolnienia:
+        if rodzaj != "umowa_o_prace":
+            raise NieprawidloweDaneError(
+                "Zwolnienie z FP i FGŚP dotyczy wyłącznie umowy o pracę (art. 263 ustawy o rynku pracy, "
+                "art. 9a ustawy o ochronie roszczeń pracowniczych).",
+                kod="place.zwolnienie_fp",
+            )
+        if zwolnienie_fp not in obliczenia.ZWOLNIENIA_FP:
+            raise NieprawidloweDaneError(
+                "Rodzaj zwolnienia z FP i FGŚP: " + ", ".join(obliczenia.ZWOLNIENIA_FP) + ".",
+                kod="place.zwolnienie_fp",
+            )
+        if not data_zwolnienia:
+            raise NieprawidloweDaneError(
+                "Zwolnienie z FP i FGŚP wymaga daty zdarzenia: powrotu z urlopu albo zawarcia umowy o pracę.",
+                kod="place.zwolnienie_fp",
+            )
+        zwolnienie_fp_data = _data(data_zwolnienia, "Data zdarzenia zwolnienia z FP i FGŚP")
+
     if dobrowolne_chorobowe and rodzaj != "umowa_zlecenia":
         raise NieprawidloweDaneError(
             "Dobrowolne chorobowe dotyczy wyłącznie umowy zlecenia.", kod="place.zakres"
@@ -421,6 +459,9 @@ def _sprawdz_pola_umowy(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu=wymiar_etatu,
         ppk_rezygnacja=ppk_rezygnacja,
+        kwota_naleznosci=kwota_naleznosci,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data=zwolnienie_fp_data,
     )
 
 
@@ -718,6 +759,9 @@ def zapisz_umowe_placowa(
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    kwota_naleznosci: str | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -743,6 +787,9 @@ def zapisz_umowe_placowa(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
+        kwota_naleznosci_tekst=kwota_naleznosci,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data_tekst=zwolnienie_fp_data,
     )
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
@@ -769,6 +816,9 @@ def zapisz_umowe_placowa(
             id_nowy = kartoteka.wstaw_umowe(
                 conn,
                 dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+                kwota_naleznosci=pola.kwota_naleznosci,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
                 ubezpieczony_id=ubezpieczony_id,
                 rodzaj=rodzaj,
                 od=pola.od,
@@ -797,6 +847,9 @@ def zapisz_umowe_placowa(
             dane_po=_slownik_umowy(
                 ubezpieczony_id=ubezpieczony_id,
                 dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+                kwota_naleznosci=pola.kwota_naleznosci,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
                 rodzaj=rodzaj,
                 od=pola.od,
                 do=pola.do,
@@ -841,6 +894,9 @@ def skoryguj_umowe_placowa(
     wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    kwota_naleznosci: str | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -865,6 +921,9 @@ def skoryguj_umowe_placowa(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
+        kwota_naleznosci_tekst=kwota_naleznosci,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data_tekst=zwolnienie_fp_data,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
@@ -892,6 +951,9 @@ def skoryguj_umowe_placowa(
     dane_po = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
         dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+                kwota_naleznosci=pola.kwota_naleznosci,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
         rodzaj=rodzaj,
         od=pola.od,
         do=pola.do,
@@ -933,6 +995,9 @@ def skoryguj_umowe_placowa(
                 conn,
                 umowa_id,
                 dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+                kwota_naleznosci=pola.kwota_naleznosci,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
                 rodzaj=rodzaj,
                 od=pola.od,
                 do=pola.do,
@@ -2434,6 +2499,8 @@ def _licz_pozycje(
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
             brutto=przychod,
+            zwolnienie_fp=umowa.zwolnienie_fp,
+            zwolnienie_fp_data=umowa.zwolnienie_fp_data,
             wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
             zasilek_platnika=zasilek_platnika,
             zakres=umowa.zakres,

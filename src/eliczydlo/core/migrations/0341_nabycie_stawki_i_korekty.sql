@@ -71,4 +71,20 @@ ALTER TABLE stawka_krajowa_pozycji ADD COLUMN cena_brutto INTEGER NOT NULL DEFAU
 
 UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1;
 
+-- Należność określona w umowie (art. 30 ust. 1 pkt 5a ustawy o PIT): od niej zależy, czy pozycja idzie
+-- ryczałtem 12 %, a nie od kwoty pozycji. Dotyczy zlecenia, dzieła i powołania (art. 13 pkt 2 i 5–9).
+ALTER TABLE umowa_placowa ADD COLUMN kwota_naleznosci TEXT
+    CHECK (kwota_naleznosci IS NULL
+           OR rodzaj IN ('umowa_zlecenia', 'umowa_o_dzielo', 'powolanie'));
+
+-- Zwolnienie z FP i FGŚP (art. 263 ustawy o rynku pracy i art. 9a ustawy o ochronie roszczeń pracowniczych,
+-- art. 262 ust. 1 i art. 9b ust. 1, art. 262 ust. 2 i art. 9c): tylko umowa o pracę. Rodzaj i data idą razem;
+-- tę parę pilnuje kartoteka (ALTER nie może sprawdzać kolumny dopisywanej w następnym kroku).
+ALTER TABLE umowa_placowa ADD COLUMN zwolnienie_fp TEXT
+    CHECK (zwolnienie_fp IS NULL
+           OR (rodzaj = 'umowa_o_prace'
+               AND zwolnienie_fp IN ('powrot_z_urlopu', 'bezrobotny_50', 'bezrobotny_do_30')));
+ALTER TABLE umowa_placowa ADD COLUMN zwolnienie_fp_data TEXT
+    CHECK (zwolnienie_fp_data IS NULL OR date(zwolnienie_fp_data) IS zwolnienie_fp_data);
+
 COMMIT;
