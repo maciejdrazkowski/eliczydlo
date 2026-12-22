@@ -50,6 +50,8 @@ from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_KOPIA_NIEAKTUALNA,
     OdmowaWykonawcyError,
     _wewnatrz_korzeni,
+    _zakoncz,
+    _zarezerwuj,
     _zwiaz_argumenty,
     znacznik_swiezosci,
 )
@@ -228,7 +230,18 @@ class UdawaneLacze:
                     for parametr in opis_zapisu.dokladane_na_serwerze if opis_zapisu is not None else ():
                         if parametr in sygnatura.parameters:
                             wywolanie[parametr] = self.klient_http
-                    wynik = adapter(*wiazanie.args, **wywolanie)
+                    # Wykonawca rezerwuje command_id przed adapterem i zamyka po nim, też po błędzie
+                    # (`klienci/wykonawca_zdalny.py`), więc dziennik serwera rośnie nawet przy odmowie.
+                    if rodzaj == "zapis":
+                        _zarezerwuj(conn, kontekst, nazwa)
+                    try:
+                        wynik = adapter(*wiazanie.args, **wywolanie)
+                    except BaseException as blad_adaptera:
+                        if rodzaj == "zapis":
+                            _zakoncz(conn, kontekst, nazwa, blad_adaptera)
+                        raise
+                    if rodzaj == "zapis":
+                        _zakoncz(conn, kontekst, nazwa, None)
             except OdmowaSerweraError:
                 raise
             except Exception as blad:

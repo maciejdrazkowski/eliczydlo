@@ -163,12 +163,28 @@ def _z_wiersza(wiersz: sqlite3.Row) -> OkresObrotowy:
     )
 
 
+def _dane_otwarcia_okresu(
+    nazwa: str, data_od: date, data_do: date, podstawa: str | None
+) -> dict[str, object]:
+    """Dziennik otwarcia okresu. Podstawa okresu dłuższego niż 12 miesięcy zostaje w nim jako deklaracja człowieka."""
+    dane: dict[str, object] = {
+        "nazwa": nazwa,
+        "data_od": data_od.isoformat(),
+        "data_do": data_do.isoformat(),
+        "dni": (data_do - data_od).days + 1,
+    }
+    if podstawa is not None:
+        dane["podstawa_dluzszego_okresu"] = podstawa
+    return dane
+
+
 def otworz_okres(
     conn: sqlite3.Connection,
     *,
     nazwa: str,
     data_od: date,
     data_do: date,
+    podstawa: str | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako PARĘ DAT.
 
@@ -184,6 +200,7 @@ def otworz_okres(
             f"początkiem ({data_od})."
         )
     with transakcja(conn):
+        _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         cur = conn.execute(
             """
             INSERT INTO okres_obrotowy (nazwa, data_od, data_do, status)
@@ -197,14 +214,51 @@ def otworz_okres(
             operacja="otwarcie_okresu_obrotowego",
             encja="okres_obrotowy",
             encja_id=okres_id,
-            dane_po={
-                "nazwa": nazwa,
-                "data_od": data_od.isoformat(),
-                "data_do": data_do.isoformat(),
-                "dni": (data_do - data_od).days + 1,
-            },
+            dane_po=_dane_otwarcia_okresu(nazwa, data_od, data_do, podstawa),
         )
     return okres_id
+
+
+def _wymagaj_przed_okresami_zamknietymi_i_bo(
+    conn: sqlite3.Connection, *, nazwa: str, data_od: date
+) -> None:
+    """Nowy okres nie leży przed okresem zamkniętym (jego saldo jest już zapieczętowane)
+    ani przed okresem z czynnym bilansem otwarcia (jego BO już niesie salda startu).
+    Okres wcześniejszy zaczyna się przed tymi granicami, więc `data_od` wypada przed nimi."""
+    zamkniety = conn.execute(
+        "SELECT nazwa FROM okres_obrotowy WHERE status = 'zamkniety' AND data_od > ? "
+        "ORDER BY data_od LIMIT 1",
+        (data_od.isoformat(),),
+    ).fetchone()
+    if zamkniety is not None:
+        raise KsiegiError(
+            f"Okres „{nazwa}” zaczynałby się przed zamkniętym okresem „{zamkniety[0]}”. "
+            "Dekret wpisany w okresie wcześniejszym zmieniłby salda, które zamknięcie "
+            "już zapieczętowało.", kod="ksiegi.okres_przed_zamknietym"
+        )
+    # Ten sam warunek „czynnego” dekretu co `bilans_otwarcia.dekret_otwarcia` (nie importuję go:
+    # ten moduł importuje ten).
+    z_bilansem = conn.execute(
+        """
+        SELECT o.nazwa FROM okres_obrotowy AS o
+         WHERE o.data_od > ?
+           AND EXISTS (
+                SELECT 1 FROM dekret AS d
+                 WHERE d.okres_id = o.id
+                   AND d.rodzaj = 'bilans_otwarcia'
+                   AND d.storno_do_dekretu_id IS NULL
+                   AND d.status IN ('roboczy', 'zatwierdzony'))
+         ORDER BY o.data_od LIMIT 1
+        """,
+        (data_od.isoformat(),),
+    ).fetchone()
+    if z_bilansem is not None:
+        raise KsiegiError(
+            f"Okres „{nazwa}” zaczynałby się przed okresem „{z_bilansem[0]}”, który ma już "
+            "bilans otwarcia. Bilans otwarcia niesie salda początku swojego okresu, więc okres "
+            "wcześniejszy dałby je podwójnie. Najpierw cofnij bilans otwarcia tamtego okresu "
+            "(storno), albo załóż ten okres wcześniej.", kod="ksiegi.okres_przed_bilansem_otwarcia"
+        )
 
 
 def okresy(conn: sqlite3.Connection) -> list[OkresObrotowy]:
@@ -267,6 +321,18 @@ def okresy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> list[OkresObrotow
         for w in conn.execute(
             "SELECT * FROM okres_obrotowy WHERE data_od <= ? AND data_do >= ? ORDER BY data_od",
             (ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchall()
+    ]
+
+
+def okresy_nachodzace(conn: sqlite3.Connection, od: date, do: date) -> list[OkresObrotowy]:
+    """Okresy, które mają choć jeden dzień w przedziale od–do (włącznie), od najstarszego."""
+    _ustaw_row_factory(conn)
+    return [
+        _z_wiersza(w)
+        for w in conn.execute(
+            "SELECT * FROM okres_obrotowy WHERE data_od <= ? AND data_do >= ? ORDER BY data_od",
+            (do.isoformat(), od.isoformat()),
         ).fetchall()
     ]
 

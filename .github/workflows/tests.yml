@@ -62,6 +62,15 @@ on:
       # ma ruszyć.
       - .gitignore
       - .gitattributes
+      # Dokumenty i workflow czytane przez testy: instrukcje instalacji i serwer.yml
+      # (`test_deploy`), README i AGENTS (`test_pakiet_linux`), CHANGELOG (`test_notka_wydania`).
+      - docs/INSTALACJA-SERWERA.md
+      - docs/INSTALACJA-WINDOWS.md
+      - docs/INSTALACJA-LINUX.md
+      - .github/workflows/serwer.yml
+      - README.md
+      - AGENTS.md
+      - CHANGELOG.md
   workflow_dispatch:
 
 permissions:

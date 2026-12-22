@@ -491,25 +491,92 @@ def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
     assert [k.nazwa for k in stan.kroki] == list(uslugi_rozliczenie.NAZWY_KROKOW)
     assert stan.okres == _OKRES
 
-def test_krok_6_spolki_pyta_o_tor_cit_a_nie_o_skladke(spolka) -> None:
-    """Krok 6 domyka się po wpłatach TORU CIT (`wplaty.RODZAJE_TORU_CIT`).
+def test_braki_spolki_to_tylko_e_mail_spolki(spolka) -> None:
+    """Wysyłkę JPK spółki blokuje tylko to, czego spółka potrzebuje: e-mail spółki, bo szablon
+    zostawia `[spolka] email` pusty. Spółka nie ma `[podatnik]`, pracodawców ani kwoty przychodu z PIT, a kod
+    urzędu bierze się z profilu w bazie (0202 w fixture), nie z pustego `[jpk]`. Dawniej jedna lista dla obu
+    form dawała cztery fałszywe braki i okno nigdy nie wysyłało JPK spółki. Mutacja: wspólna lista pól
+    osoby fizycznej dla spółki czerwieni ten test."""
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
 
-    Do pytanie szło `wplaty.RODZAJE` — kompletem czterech
-    rodzajów — więc krok 6 nie mógł się domknąć NIGDY: ani spółce (za
-    składkę zdrowotną przedsiębiorcy), ani jednoosobowej działalności (za
-    zaliczkę CIT). Mutacja: podmiana `RODZAJE_TORU_CIT` z powrotem na
-    `RODZAJE` czerwieni dokładnie ten przypadek."""
-    for rodzaj in wplaty.RODZAJE_TORU_CIT:
-        wplaty.zapisz(
-            spolka.conn,
-            rodzaj=rodzaj,
-            okres=_OKRES,
-            kwota=Decimal("100.00"),
-            data_wplaty=date(2026, 9, 20),
-        )
+    assert stan.braki_konfiguracji == (
+        "E-mail spółki (wymagany w JPK_V7M) — nieuzupełniony w config.toml [spolka] email",
+    )
+
+
+def _zaplac_naleznosci(conn, platnosci, *, data_wplaty: date) -> None:
+    """Wpłaca każdą należną kwotę okresu co do grosza. Pozycja z kwotą zero nie ma czego wpłacać."""
+    for pozycja in platnosci.pozycje:
+        assert pozycja.kwota is not None
+        if pozycja.kwota > 0:
+            wplaty.zapisz(
+                conn,
+                rodzaj=pozycja.rodzaj,
+                okres=platnosci.okres,
+                kwota=pozycja.kwota,
+                data_wplaty=data_wplaty,
+            )
+
+
+def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
+    """Krok 6 domyka się po zapłaceniu należnych kwot toru CIT i VAT, a nie po samym rodzaju.
+
+    Dawniej wystarczało, że za okres była jakakolwiek wpłata każdego rodzaju z toru, więc 100,00 zł
+    przy należnej kwocie większej niż 100,00 zł już zamykało krok. Pozycje czyta ten sam kod co ekran Płatności."""
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
+    )
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (
+        wplaty.RODZAJ_ZALICZKA_CIT,
+        wplaty.RODZAJ_VAT,
+    )
+    _zaplac_naleznosci(spolka.conn, platnosci, data_wplaty=date(2026, 9, 20))
 
     stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
     assert stan.kroki[5].status == "Zakończone"
+
+
+def test_wplata_z_nastepnego_roku_zamyka_krok_6_za_poprzedni_okres(spolka_kwartalna) -> None:
+    """Wrzesień kwartalnika: VAT 230,00 zł (1000,00 netto + 23%, ta sama faktura co w teście wyżej).
+    Wpłata za wrzesień zrobiona 20.01.2027 ma zamknąć krok 6 za wrzesień 2026. Dawniej `lista(rok=...)`
+    filtrowała po ROKU WPŁATY, więc wpłata z 2027 nie liczyła się do 2026 i krok został na „Oczekuje”."""
+    conn = spolka_kwartalna.conn
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    assert platnosci.pozycje[1].kwota == Decimal("230.00")
+
+    _zaplac_naleznosci(conn, platnosci, data_wplaty=date(2027, 1, 20))
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka_kwartalna.cfg, conn, "2026-09")
+    assert stan.kroki[5].status == "Zakończone"
+
+
+def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwartalna) -> None:
+    """Ta sama faktura, VAT za wrzesień należny 230,00 zł. Wpłata 229,00 zł (o złotówkę za mało) nie
+    zamyka kroku 6: zostaje „Oczekuje”. Dawniej sama obecność wpłaty rodzaju VAT dawała „Zakończone”."""
+    conn = spolka_kwartalna.conn
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    vat = platnosci.pozycje[1]
+    assert vat.kwota == Decimal("230.00")
+    cit = platnosci.pozycje[0]
+    assert cit.kwota is not None and cit.kwota > 0
+    # Zaliczka CIT zapłacona co do grosza, więc jedyną przyczyną „Oczekuje” jest niedobór VAT: 230,00 − 229,00 = 1,00 zł.
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, okres="2026-09", kwota=cit.kwota, data_wplaty=date(2026, 10, 5)
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, okres="2026-09", kwota=Decimal("229.00"), data_wplaty=date(2026, 10, 5)
+    )
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka_kwartalna.cfg, conn, "2026-09")
+    assert stan.kroki[5].status == "Oczekuje"
 
 def test_platnosci_spolki_to_cit_i_vat(spolka) -> None:
     """Krok 6, model widoku: dwa zobowiązania toru CIT zamiast trzech
@@ -830,6 +897,28 @@ def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
             kontekst=kontekst_testowy("próba na JDG"),
         )
     assert "kpir zamknij" in str(blad.value)
+
+
+def test_miesiac_w_toku_nie_da_sie_zamknac_ani_mimo_ostrzezen(jdg, monkeypatch) -> None:
+    """Miesiąc, który jeszcze trwa, nie zamyka się ani przyciskiem, ani CLI, ani furtką `--mimo-ostrzezen`.
+
+    Zamknięcie KPiR pieczętuje księgę na stałe, więc odmowa musi zapaść przed pieczęcią. Dziś
+    15.08.2026, więc 2026-08 trwa. Po 31.08.2026 ta sama odmowa znika.
+    """
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(2026, 8, 15))
+
+    stan = uslugi_rozliczenie.stan_miesiaca(jdg.cfg, jdg.conn, "2026-08")
+    assert stan.mozna_zamknac is False
+    assert "jeszcze trwa" in stan.powod_odmowy_zamkniecia
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
+            jdg.cfg, jdg.conn, "2026-08", mimo_ostrzezen=True, uzasadnienie="sprawdziłem"
+        )
+    assert blad.value.kod == "rozliczenie.miesiac_trwa"
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(2026, 9, 1))
+    po_koncu = uslugi_rozliczenie.stan_miesiaca(jdg.cfg, jdg.conn, "2026-08")
+    assert "jeszcze trwa" not in po_koncu.powod_odmowy_zamkniecia
 
 # ---------------------------------------------------------------------
 # 7. Dekret roboczy blokuje wysyłkę JPK_V7M

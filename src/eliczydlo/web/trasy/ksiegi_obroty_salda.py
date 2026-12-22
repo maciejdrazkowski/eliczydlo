@@ -30,6 +30,8 @@ KOLUMNY = (
     Kolumna("obroty_ma", "Obroty Ma", liczba=True),
     Kolumna("saldo_wn", "Saldo Wn", liczba=True),
     Kolumna("saldo_ma", "Saldo Ma", liczba=True),
+    Kolumna("obroty_wn_okres", "Obroty mies. Wn", liczba=True),
+    Kolumna("obroty_ma_okres", "Obroty mies. Ma", liczba=True),
 )
 
 
@@ -43,6 +45,8 @@ def _wiersz(w: object) -> dict[str, str]:
         "obroty_ma": w.obroty_ma,  # type: ignore[attr-defined]
         "saldo_wn": w.saldo_wn,  # type: ignore[attr-defined]
         "saldo_ma": w.saldo_ma,  # type: ignore[attr-defined]
+        "obroty_wn_okres": w.obroty_wn_okres,  # type: ignore[attr-defined]
+        "obroty_ma_okres": w.obroty_ma_okres,  # type: ignore[attr-defined]
     }
 
 

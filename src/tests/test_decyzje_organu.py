@@ -2,7 +2,8 @@
 
 Wartości policzone ręcznie z przepisów:
 - 20.03.2027 to sobota, więc termin raty przesuwa się na poniedziałek 22.03.2027 (art. 12 § 5 OP).
-- Art. 49 § 2 OP: niezapłacona rata wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
+- Art. 49 § 2 i art. 47 § 3 OP: niezapłacona rata podatku samoobliczanego wraca do ustawowego terminu za okres
+  decyzji, niezależnie od doręczenia. VAT za 2026-12 ma termin 25.01.2027 (poniedziałek).
 - Art. 70 § 1 OP: podatek przedawnia się z końcem 5. roku po roku terminu płatności.
   PIT-36L za 2026 ma termin 30.04.2027 (piątek), więc przedawnienie to 31.12.2032.
 - Art. 24 ust. 4 SUS: składka przedawnia się po 5 latach od dnia wymagalności.
@@ -53,13 +54,13 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _dodaj_pit(conn, kontekst: Kontekst, *, doreczono: str | None = None) -> int:
+def _dodaj_vat(conn, kontekst: Kontekst, *, doreczono: str | None = None) -> int:
     return decyzje_organu.dodaj(
         _CFG,
         conn,
         kontekst=kontekst,
-        zobowiazanie="doplata-zeznania",
-        okres="2026",
+        zobowiazanie="vat",
+        okres="2026-12",
         rodzaj="podatek",
         data_decyzji="2027-03-01",
         doreczono=doreczono,
@@ -86,23 +87,23 @@ def test_raty_z_dokumentu_musza_dac_kwote_decyzji(conn, kontekst):
 
 
 def test_zaleglosc_pokazuje_rate_a_nie_cala_kwote(conn, kontekst):
-    _dodaj_pit(conn, kontekst)
+    _dodaj_vat(conn, kontekst)
     pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))
     assert len(pozycje) == 1
     rata = pozycje[0]
     assert rata.brakuje == Decimal("2000")
-    assert rata.termin == date(2027, 3, 22)
+    assert rata.termin == date(2027, 1, 25)
     assert rata.termin_ustawowy == date(2027, 3, 20)
     assert "12 000" not in rata.zdanie
 
 
 def test_rata_w_dniu_terminu_nie_jest_jeszcze_zaleglosc(conn, kontekst):
-    _dodaj_pit(conn, kontekst)
+    _dodaj_vat(conn, kontekst)
     assert uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 22)) == []
 
 
 def test_zaplacona_rata_schodzi_z_zaleglosci(conn, kontekst):
-    decyzja_id = _dodaj_pit(conn, kontekst)
+    decyzja_id = _dodaj_vat(conn, kontekst)
     decyzje_organu.zaplac(
         _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2000"
     )
@@ -110,7 +111,7 @@ def test_zaplacona_rata_schodzi_z_zaleglosci(conn, kontekst):
 
 
 def test_wplata_ponad_rate_jest_odmowa(conn, kontekst):
-    decyzja_id = _dodaj_pit(conn, kontekst)
+    decyzja_id = _dodaj_vat(conn, kontekst)
     with pytest.raises(NieprawidloweDaneError, match="przekracza"):
         decyzje_organu.zaplac(
             _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2001"
@@ -153,25 +154,85 @@ def test_zastepuje_pozycje_wplaty_tego_zobowiazania(conn, kontekst):
         naprawa="",
     )
     pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [z_vat, zlozenie], date(2027, 3, 5))
-    # Rata 1 wpłaty VAT jest zaległością (termin 1.03), a złożenie JPK zostaje, bo decyzja go nie obejmuje.
+    # Rata 1 wpłaty VAT jest zaległością (termin ustawowy 25.01, art. 47 § 3 OP), a złożenie JPK zostaje, bo decyzja go nie obejmuje.
     assert [p.czego_brak for p in pozycje] == ["złożenie", "wpłata raty 1 decyzji 1"]
 
 
-def test_niezaplacona_rata_wraca_do_terminu_z_art_47(conn, kontekst):
-    _dodaj_pit(conn, kontekst, doreczono="2027-03-01")
+def test_niezaplacona_rata_wraca_do_terminu_z_art_47_par_3(conn, kontekst):
+    _dodaj_vat(conn, kontekst, doreczono="2027-03-01")
     pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))
-    # Doręczenie 1.03.2027 + 14 dni (art. 47 § 1 OP) = 15.03.2027, poniedziałek.
+    # VAT za 2026-12: termin ustawowy 25.01.2027. Od 25.01 do 23.03.2027 to 57 dni (31 + 26).
     assert len(pozycje) == 1
-    assert pozycje[0].termin == date(2027, 3, 15)
+    assert pozycje[0].termin == date(2027, 1, 25)
+    assert pozycje[0].dni_po_terminie == 57
     assert "wygasła" in pozycje[0].zdanie
+    assert "art. 47 § 3 OP" in pozycje[0].zdanie
 
 
-def test_bez_daty_doreczenia_termin_z_art_47_nieznany_i_brak_odsetek(conn, kontekst):
-    _dodaj_pit(conn, kontekst)
+def test_bez_daty_doreczenia_termin_z_art_47_par_3_i_odsetki(conn, kontekst):
+    # Termin z art. 47 § 3 OP nie zależy od doręczenia, więc odsetki są liczone, nie odmawiane.
+    _dodaj_vat(conn, kontekst)
     pozycja = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))[0]
-    assert pozycja.odsetki is None
-    assert pozycja.odsetki_odmowa is not None
-    assert "art. 47 § 1" in pozycja.zdanie
+    assert pozycja.termin == date(2027, 1, 25)
+    assert pozycja.odsetki_odmowa is None
+    # 2000 zł × 10,5 % × 57 dni / 365 = 32,79 zł, zaokrąglone do 33 zł (stawka 10,5 % bez końca od 10.03.2026).
+    assert pozycja.odsetki == Decimal("33")
+
+
+def test_vat_po_decyzji_liczy_od_terminu_ustawowego_a_nie_od_raty(conn, kontekst):
+    # Przykład z uwagi: VAT 2026-12, termin 25.01.2027. Decyzja doręczona 01.06.2027, rata 20.06.2027
+    # (niedziela, przesunięta na 21.06) niezapłacona. Zaległość wraca do 25.01.2027, nie do 15.06.2027.
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="vat",
+        okres="2026-12",
+        rodzaj="podatek",
+        data_decyzji="2027-06-01",
+        doreczono="2027-06-01",
+        kwota="1000",
+        raty=[("2027-06-20", "1000")],
+    )
+    (pozycja,) = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 6, 22))
+    assert pozycja.termin == date(2027, 1, 25)
+    assert pozycja.termin_ustawowy == date(2027, 6, 20)
+    # 25.01.2027 do 22.06.2027: 148 dni. 1000 zł × 10,5 % × 148 / 365 = 42,58 zł, zaokrąglone do 43 zł.
+    assert pozycja.dni_po_terminie == 148
+    assert pozycja.odsetki == Decimal("43")
+
+
+def test_decyzja_zaliczki_pit_nie_zdejmuje_zaliczki_pit4_platnika(conn, kontekst):
+    # Zaliczka PIT za 2027-03 (termin 20.04.2027, art. 44 ust. 6 ustawy o PIT) i PIT-4 płatnika za ten sam
+    # miesiąc to dwa zobowiązania. Decyzja na zaliczkę zdejmuje tylko pozycję „Zaliczka PIT”.
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-pit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono="2027-04-21",
+        kwota="500",
+        raty=[("2027-05-20", "500")],
+    )
+    pit4 = Zaleglosc(
+        obowiazek="Zaliczka PIT-4",
+        czego_brak="wpłata",
+        okres="2027-03",
+        termin=date(2027, 4, 20),
+        termin_ustawowy=date(2027, 4, 20),
+        dni_po_terminie=0,
+        brakuje=Decimal("300"),
+        zdanie="PIT-4 za 2027-03.",
+        naprawa="",
+    )
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [pit4], date(2027, 5, 21))
+    assert [(p.obowiazek, p.czego_brak) for p in pozycje] == [
+        ("Zaliczka PIT-4", "wpłata"),
+        ("Zaliczka PIT", "wpłata raty 1 decyzji 1"),
+    ]
 
 
 def test_skladka_niezaplacona_rata_czyni_reszte_wymagalna(conn, kontekst):
@@ -360,3 +421,92 @@ def test_rozbij_rate_odmawia_wpisu_bez_czesci(wpis):
     """Brak dwukropka albo pustej części to odmowa: program nie zgaduje, którą część wpisano."""
     with pytest.raises(NieprawidloweDaneError, match="TERMIN:KWOTA"):
         decyzje_organu.rozbij_rate([wpis])
+
+
+def test_decyzja_na_czesc_kwoty_zostawia_reszte_z_terminem_ustawowym(conn, kontekst):
+    # VAT za 2026-12 niezapłacony 10 000 zł (termin 25.01.2027). Decyzja obejmuje 4 000 zł, jedna rata
+    # 4 000 zł z terminem 20.03.2027 (sobota, przesunięta na 22.03), niezapłacona w dniu 23.03.2027.
+    # Reszta 6 000 zł nie jest objęta decyzją, więc zostaje z terminem 25.01.2027: 57 dni (31 + 26).
+    # Odsetki: rata 4 000 × 10,5 % × 57 / 365 = 65,59 zł, zaokr. 66 zł; reszta 6 000 × 10,5 % × 57 / 365
+    # = 98,38 zł, zaokr. 98 zł.
+    decyzja_id = decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="vat",
+        okres="2026-12",
+        rodzaj="podatek",
+        data_decyzji="2027-03-01",
+        doreczono=None,
+        kwota="4000",
+        raty=[("2027-03-20", "4000")],
+    )
+    z_vat = Zaleglosc(
+        obowiazek="VAT",
+        czego_brak="wpłata",
+        okres="2026-12",
+        termin=date(2027, 1, 25),
+        termin_ustawowy=date(2027, 1, 25),
+        dni_po_terminie=0,
+        brakuje=Decimal("10000"),
+        zdanie="VAT za 2026-12.",
+        naprawa="",
+    )
+    pozycje = {
+        p.czego_brak: p
+        for p in uslugi_zaleglosci._przez_decyzje_organu(conn, [z_vat], date(2027, 3, 23))
+    }
+    assert set(pozycje) == {"wpłata", f"wpłata raty 1 decyzji {decyzja_id}"}
+    reszta = pozycje["wpłata"]
+    assert reszta.brakuje == Decimal("6000")
+    assert reszta.termin == date(2027, 1, 25)
+    assert reszta.dni_po_terminie == 57
+    assert reszta.odsetki == Decimal("98")
+    rata = pozycje[f"wpłata raty 1 decyzji {decyzja_id}"]
+    assert rata.brakuje == Decimal("4000")
+    assert rata.odsetki == Decimal("66")
+
+
+def test_zaliczka_pit_decyzja_za_miesiac_obejmuje_czesc_rocznej_pozycji(conn, kontekst):
+    # Zaliczka PIT za 2027 jest narastająco jedną pozycją na rok: okres 2027-01, 20 000 zł, termin 22.02.2027
+    # (20.02 to sobota). Decyzja za 2027-03 obejmuje 5 000 zł, jedna rata 5 000 zł z terminem 20.05.2027,
+    # niezapłacona w dniu 01.06.2027. Pozycja roczna nie znika i nie liczy się dwa razy.
+    # Reszta 15 000 zł: 99 dni od 22.02.2027 (6 + 31 + 30 + 31 + 1), 15 000 × 10,5 % × 99 / 365 = 427,19 zł,
+    # zaokr. 427 zł. Rata: termin zaległości 20.04.2027, 42 dni, 5 000 × 10,5 % × 42 / 365 = 60,41 zł, zaokr. 60 zł.
+    decyzja_id = decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-pit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    roczna = Zaleglosc(
+        obowiazek="Zaliczka PIT-36L",
+        czego_brak="wpłata",
+        okres="2027-01",
+        termin=date(2027, 2, 22),
+        termin_ustawowy=date(2027, 2, 20),
+        dni_po_terminie=0,
+        brakuje=Decimal("20000"),
+        zdanie="Zaliczka PIT-36L za 2027-01.",
+        naprawa="",
+    )
+    pozycje = {
+        p.czego_brak: p
+        for p in uslugi_zaleglosci._przez_decyzje_organu(conn, [roczna], date(2027, 6, 1))
+    }
+    assert set(pozycje) == {"wpłata", f"wpłata raty 1 decyzji {decyzja_id}"}
+    reszta = pozycje["wpłata"]
+    assert reszta.brakuje == Decimal("15000")
+    assert reszta.termin == date(2027, 2, 22)
+    assert reszta.dni_po_terminie == 99
+    assert reszta.odsetki == Decimal("427")
+    rata = pozycje[f"wpłata raty 1 decyzji {decyzja_id}"]
+    assert rata.brakuje == Decimal("5000")
+    assert rata.termin == date(2027, 4, 20)
+    assert rata.odsetki == Decimal("60")

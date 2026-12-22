@@ -52,7 +52,6 @@ from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy, _Zadanie
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.klienci.polecenia import PodmiotRejestru
-from eliczydlo.klienci.wykonawca_zdalny import KOD_KOPIA_NIEAKTUALNA
 from eliczydlo.klienci.zdalny_klient import KlientZdalny, OdmowaSerweraError
 from eliczydlo.klienci.zdalne_kodek import OdmowaZdalnaError
 
@@ -552,9 +551,13 @@ class WatekZdalny(WatekBazy):
         znacznik = kopia.metadane.znacznik_swiezosci
         try:
             wynik = self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=str(znacznik))
-        except OdmowaSerweraError as odmowa:
-            if odmowa.kod == KOD_KOPIA_NIEAKTUALNA:
-                self._odswiez_po_odmowie()
+        except OknoError:
+            # Serwer nie odpowiedział (stan kopii ustawia `_wykonaj_na_serwerze`), więc jego dziennik się nie zmienił.
+            raise
+        except Exception:
+            # Serwer odpowiedział odmową albo wyjątkiem adaptera. Wykonawca dopisał do dziennika rezerwację i
+            # zakończenie, więc jego kopia jest już nieaktualna: odświeżamy ją przed oddaniem błędu ekranowi.
+            self._odswiez_po_odmowie()
             raise
         self._odswiez_po_zapisie()
         return wynik

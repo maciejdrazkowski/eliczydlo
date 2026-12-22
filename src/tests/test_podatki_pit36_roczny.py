@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, pit37, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 
@@ -378,6 +378,43 @@ def _faktura_kosztowa(conn: sqlite3.Connection, miesiac: str, netto: str, nr: in
     kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=miesiac, kolumna_kosztu="15")
 
 
+def _wynagrodzenie_w_naturze_wpis(conn: sqlite3.Connection, rok: int, miesiac: str, kwota: str) -> int:
+    """Wpis KPiR z wynagrodzeniem (kol. 14 i kol. 16) i wynagrodzeniem w naturze `kwota` w tym wpisie."""
+    lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()[0]
+    cur = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol9_wartosc_sprzedanych_towarow, "
+        "kol10_pozostale_przychody, kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
+        "kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ) "
+        "VALUES (?, ?, ?, ?, ?, '0', '0', '0', '0', '0', ?, '0', ?, '0', 'dowod_wewnetrzny')",
+        (rok, lp, miesiac, f"{miesiac}-10", "Wynagrodzenie", kwota, kwota),
+    )
+    conn.commit()
+    wpis_id = db.wymagany_lastrowid(cur)
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, Decimal(kwota))
+    return wpis_id
+
+
+def test_wynagrodzenie_w_naturze_zdejmuje_koszt_w_zeznaniu(conn: sqlite3.Connection):
+    """Przychód 50 000 zł. Wynagrodzenie 4 826 zł w kol. 14 i kol. 16, z tego 4 826 zł w naturze
+    (objaśnienie 22 pkt 2 lit. b DU/2025/1299). Koszty do dochodu: 0 + 0 + 4 826 − 4 826 = 0, więc dochód
+    50 000 zł i podatek 12% × 50 000 − 3 600 = 2 400 zł. Przed poprawką koszty miesiąca liczyły naturę
+    (4 826 zł), a roczne sumy nie, i asercja zgodności kosztów przerywała zeznanie."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _wynagrodzenie_w_naturze_wpis(conn, rok, f"{rok}-01", "4826.00")
+    _zamknij_rok(conn, rok)
+
+    dane = pit36_roczny.wylicz(conn, rok)
+
+    assert dane.koszty_roczne == Decimal("0")
+    assert dane.dochod_roczny == Decimal("50000.00")
+    assert dane.podatek_nalezny_roczny == Decimal("2400")
+
+
 def test_strata_z_dzialalnosci_nie_kompensuje_dochodu_z_pracy(conn: sqlite3.Connection):
     """Działalność na stracie (−10 000 zł: faktura kosztowa, przychodu brak,
     rok kompletny remanentami zero) i umowa o pracę 50 000 zł (PIT-11, zaliczka
@@ -543,3 +580,22 @@ def test_podstawa_opodatkowania_polowa_zlotego_z_parzystej_podstawy_rozroznia_tr
     assert dane.dochod_roczny == Decimal("50000.50")
     assert dane.podstawa_opodatkowania == Decimal("50001")
 
+
+
+def test_wynagrodzenie_w_naturze_nie_wywraca_pit36l_liniowego(conn: sqlite3.Connection):
+    """PIT-36L (liniowy) z wpisem w naturze (C063#2). Koszty roku i suma kosztów miesiąca odejmują naturę tak
+    samo, więc `pit36l_roczny.wylicz` nie kończy się asercją „Rozjazd kosztów”. Przychód 50 000 zł, natura
+    4 826 zł (kol. 14 i 16): koszty do dochodu 0 zł, dochód 50 000 zł, podatek liniowy 19 % × 50 000 = 9 500 zł.
+    Przed poprawką koszty miesiąca liczyły naturę dwa razy, a roczne sumy nie, więc asercja padała."""
+    rok = 2026
+    _profil_skala(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _wynagrodzenie_w_naturze_wpis(conn, rok, f"{rok}-01", "4826.00")
+    _zamknij_rok(conn, rok)
+
+    dane = pit36l_roczny.wylicz(conn, rok)
+
+    assert dane.koszty_roczne == Decimal("0")
+    assert dane.dochod_roczny == Decimal("50000.00")
+    assert dane.podatek_nalezny_roczny == Decimal("9500")

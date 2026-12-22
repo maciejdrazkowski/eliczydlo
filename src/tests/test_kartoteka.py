@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
@@ -258,6 +258,16 @@ def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
     szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
     assert szablon is not None
     assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
+
+
+@pytest.mark.parametrize("stawka", ["np I", "0 WDT"])
+def test_szablon_odmawia_stawki_z_pytaniem_ktorego_szablon_nie_niesie(conn, stawka):
+    """np I pyta, czy nabywca rozlicza podatek, a 0 WDT, czy wystawiający jest pośrednikiem. Szablon nie
+    ma na to pól, więc plan z niego odmówiłby przy każdym terminie. Odmowa przy zapisie szablonu, bez zapisu.
+    Bez poprawki szablon z tą stawką przechodzi i zapisuje się."""
+    with pytest.raises(ValueError, match="Pozycja 2 szablonu: stawka"):
+        _szablon(conn, pozycje=(_wiersz(), _wiersz(nazwa="Eksport", stawka=stawka)))
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("ilosc", ["0", "-1", "-0,5"])
@@ -738,6 +748,24 @@ def _plan_spolki(conn: sqlite3.Connection, *, data: date) -> int:
         tp=False,
         usluga_budowlana=False,
     )
+
+
+def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, conn):
+    """Plan na KPiR z datą sprzedaży i wystawienia 1.10.2027 po zakończeniu działalności (30.09.2027)
+    odmawia PRZED numerem kodem `kpir.po_zakonczeniu`. Przychód to wcześniejsza z obu dat (1.10.2027),
+    więc bramka ma odmówić. Bez tej bramki predykat zatrzymałby się wcześniej na braku remanentu
+    roku 2027, a faktura z planu po wysyłce do KSeF dostałaby odmowę księgowania."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(
+        tmp_path,
+        dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
+    )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1)
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
 
 
 def test_plan_na_ksiegach_handlowych_odmawia_w_zamknietym_okresie(spolka):
@@ -1316,7 +1344,7 @@ def _konfiguracja_ksef(repo: Path) -> None:
     """Adres środowiska testowego, którego wymaga zapytanie o metadane przy
     rozstrzyganiu. Sieci nie ma: `_mock_metadanych` ją zaślepia."""
     with (repo / "config.toml").open("a", encoding="utf-8") as plik:
-        plik.write('[sekrety]\nzrodlo = "dpapi"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
+        plik.write('[sekrety]\nzrodlo = "dpapi"\nkatalog = "sekrety"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
 
 
 def _postarz_otwarta_probe(repo: Path) -> None:
@@ -1570,7 +1598,10 @@ def test_wznow_odmowa_ksiegowania_po_ksef_wraca_wynikiem_bez_wysylki(repo, capsy
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
     assert wyslano == []
-    assert "miesiąc 2026-07 jest zamknięty" in capsys.readouterr().out
+    # Odmowa niesie dzień przychodu w nawiasie, więc sprawdzam część stałą zdania, a nie cały ciąg.
+    wynik = capsys.readouterr().out
+    assert "miesiąc 2026-07 (dzień przychodu " in wynik
+    assert "jest zamknięty i nie przyjmie nowego wpisu" in wynik
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "przyjeta" and faktura["nr_ksef"] == _KSEF_NUMBER
@@ -1616,11 +1647,17 @@ def test_wznow_wyslana_bez_numeru_w_sesji_zostawia_plan_i_nie_wysyla(repo, capsy
         polaczenie.commit()
     finally:
         polaczenie.close()
-    monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: None)
+    zapytano_sesje: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: zapytano_sesje.append(a) or None)
+    # Plan świeży (karencja) odmówiłby wcześniej, zanim dojdzie do pytania sesji; postarzamy go jak w
+    # sąsiednich testach, żeby sprawdzana gałąź `nr_ksef is None` faktycznie się wykonała.
+    _postarz_plan(repo)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 1
+    assert zapytano_sesje, "wznowienie nie zapytało sesji KSeF o numer"
     assert wyslano == []
+    assert "KSeF nie podał numeru" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "wyslana" and faktura["nr_ksef"] is None
@@ -1888,7 +1925,7 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
         miejsce_wystawienia="Warszawa",
         sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
         nabywca=Podmiot(
-            nip="DE136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
+            nip="136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
             rodzaj_id="vat_ue",
         )
         if stawka != "23"
@@ -1908,3 +1945,97 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
 
     assert pola["nabywca_rozlicza_podatek"] is rozlicza
     assert pola["vat_ue_posrednik"] is posrednik
+
+
+def test_plan_spolki_bez_okresu_odmawia_przed_numerem(spolka):
+    """Data sprzedaży poza każdym okresem obrotowym (księgi mają tylko 2027) odmawia PRZED numerem.
+    Bez tej odmowy dekretacja odmówiłaby `ksiegi.okres_nieznany` dopiero po wysyłce do KSeF. Plan zostaje
+    `czeka`, a faktura nie powstaje."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    data = date(2028, 3, 10)
+    plan_id = _plan_spolki(conn, data=data)
+
+    with pytest.raises(KsiegiError) as blad:
+        polecenia.wystaw_fakture_z_planu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("plan spółki bez okresu"),
+            plan_id=plan_id,
+            tryb="offline",
+            data_wystawienia_nadpisana=data,
+        )
+    assert blad.value.kod == "ksiegi.okres_nieznany"
+    assert conn.execute(
+        "SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()[0] == "czeka"
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_inny_plan_nie_przejmuje_szkicu_planu_w_wystawianiu(spolka):
+    """Szkic związany z planem w `wystawiana` (FV/2027/1) należy do tego planu. Drugi plan nie podejmuje go
+    z nową treścią: odmowa `faktury.szkic_planu` przed zapisem, plan drugi wraca do `czeka`, a szkic zostaje
+    `robocza`. Bez poprawki wystawienie offline zmieniłoby szkic na `offline` pod numerem pierwszego planu."""
+    from eliczydlo.faktury import numeracja
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    data = date(2027, 3, 10)
+    plan_a = _plan_spolki(conn, data=data)
+    plan_b = _plan_spolki(conn, data=data)
+    szkic = numeracja.zarezerwuj_numer(conn, 2027, "FV")
+    uslugi_kartoteka.oznacz_wystawiana(conn, plan_a, kontekst=kontekst_testowy("plan A w wystawianiu"))
+    uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_a, szkic.numer)
+
+    with pytest.raises(FakturyError) as blad:
+        polecenia.wystaw_fakture_z_planu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("plan B przejmuje szkic"),
+            plan_id=plan_b,
+            tryb="offline",
+            data_wystawienia_nadpisana=data,
+        )
+    assert blad.value.kod == "faktury.szkic_planu"
+    statusy = dict(conn.execute("SELECT id, status FROM plan_faktury").fetchall())
+    assert statusy == {plan_a: "wystawiana", plan_b: "czeka"}
+    assert conn.execute(
+        "SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+    ).fetchone()[0] == "robocza"
+
+
+def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolka):
+    """Dekretacja faktury offline z zamkniętego okresu odmawia (`ksiegi.okres_zamkniety`), a wynik wznowienia
+    niesie treść tej odmowy. Nie radzi `dokoncz-ksiegowanie --termin`: to polecenie dekretuje za datę
+    sprzedaży, więc odmówi w tym samym okresie. Bez poprawki wynik miał radę z `--termin` i bez treści odmowy."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    faktura_id = _faktura_spolki_bez_ksiegowania(conn, data=data)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "numer = 'FV/2027/1', zaktualizowano_ts = '2026-12-08T07:00:00Z' "
+        "WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
+    conn.commit()
+
+    wynik = polecenia.wznow_plan_faktury(
+        cfg, conn, plan_id, kontekst=kontekst_testowy("wznowienie planu spółki w zamkniętym okresie")
+    )
+
+    assert wynik.stan == "wystawiana"
+    assert "jest zamknięty" in wynik.opis
+    assert "--termin" not in wynik.opis
+    assert "jest wystawiona offline" in wynik.opis
+    assert conn.execute(
+        "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0

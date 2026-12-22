@@ -266,6 +266,8 @@ class _DodajUmoweDialog(QDialog):
             ("kod tytułu", self._kod),
             ("KUP", self._kup),
             ("PIT-2", self._pit2),
+            ("PIT-2: liczba płatników", self._pit2_platnikow),
+            ("wniosek o niepobieranie zaliczek (art. 31c)", self._wniosek_31c),
             ("PPK", self._ppk),
         ):
             if _wybrane(combo) is None:
@@ -288,6 +290,10 @@ class _DodajUmoweDialog(QDialog):
             self._kup.addItem(etykiety[kup], userData=kup)
 
     def dane(self) -> dict[str, object]:
+        platnikow = _wybrane(self._pit2_platnikow)
+        wniosek = _wybrane(self._wniosek_31c)
+        # OK odrzuca puste wybory (`_sprobuj_zaakceptowac`), więc tu oba wybory są wpisane.
+        assert platnikow is not None and wniosek is not None, "pusty wybór ma być odrzucony przy OK"
         return {
             "imie": self._imie.text().strip(),
             "nazwisko": self._nazwisko.text().strip(),
@@ -301,8 +307,8 @@ class _DodajUmoweDialog(QDialog):
             "kod_tytulu": _wybrane(self._kod),
             "kup": _wybrane(self._kup),
             "pit2": _wybrane(self._pit2) == "tak",
-            "pit2_platnikow": int(_wybrane(self._pit2_platnikow) or "1"),
-            "wniosek_31c": _wybrane(self._wniosek_31c) == "tak",
+            "pit2_platnikow": int(platnikow),
+            "wniosek_31c": wniosek == "tak",
             "zarzad_inny_platnik": None
             if _wybrane(self._zarzad_inny) is None
             else _wybrane(self._zarzad_inny) == "tak",
@@ -742,7 +748,7 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         self._kod_zawodu = QLineEdit()
         self._kod_zawodu.setPlaceholderText("6 cyfr")
         self._kod_oddzialu_nfz = QLineEdit()
-        self._kod_oddzialu_nfz.setPlaceholderText("3 cyfry")
+        self._kod_oddzialu_nfz.setPlaceholderText("np. 07R; kody 01R–16R")
         self._pola_adresu: dict[str, QLineEdit] = {}
 
         uklad_formularza = QFormLayout()
@@ -817,7 +823,9 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         return wynik
 
 
+#: Pierwsza pozycja to brak wyboru (klucz ""), a kasowanie zwolnienia (klucz None) trzeba wybrać jawnie.
 _RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
+    ("— wybierz —", ""),
     ("— brak (kasuje zwolnienie) —", None),
     ("pkt 152: powrót z zagranicy", "powrot_152"),
     ("pkt 153: rodzina 4+", "rodzina_153"),
@@ -890,6 +898,15 @@ class _ZwolnienieArt21Dialog(QDialog):
         self._rok_od.setPlaceholderText("tylko pkt 152: pierwszy z czterech lat, np. 2027")
         self._dzieci = QLineEdit()
         self._dzieci.setPlaceholderText("tylko pkt 153: liczba dzieci, co najmniej 4")
+        # Okno pokazuje zapisany stan umowy, żeby „Ok” z samą datą nie kasowało zwolnienia.
+        if umowa.zwolnienie_art21 is not None:
+            self._rodzaj.setCurrentIndex(self._rodzaj.findData(umowa.zwolnienie_art21))
+        if umowa.zwolnienie_data is not None:
+            self._data.setText(umowa.zwolnienie_data.isoformat())
+        if umowa.zwolnienie_rok_od is not None:
+            self._rok_od.setText(str(umowa.zwolnienie_rok_od))
+        if umowa.zwolnienie_dzieci is not None:
+            self._dzieci.setText(str(umowa.zwolnienie_dzieci))
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Osoba:", QLabel(f"{umowa.imie} {umowa.nazwisko}"))
@@ -906,6 +923,16 @@ class _ZwolnienieArt21Dialog(QDialog):
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
+
+    def accept(self) -> None:
+        if self._rodzaj.currentData() == "":
+            QMessageBox.warning(
+                self,
+                "Brak wyboru",
+                "Wybierz rodzaj zwolnienia albo „— brak (kasuje zwolnienie) —”, jeśli zwolnienie ma zniknąć.",
+            )
+            return
+        super().accept()
 
     def dane(self) -> dict[str, object]:
         return {

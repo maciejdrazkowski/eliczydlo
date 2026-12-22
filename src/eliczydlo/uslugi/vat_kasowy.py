@@ -48,6 +48,23 @@ def _zaplacone(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
     return suma
 
 
+def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date, kwota: Decimal, *, sprzedaz: bool) -> None:
+    """Zapłata ręczna o tej samej kwocie i dniu co niedopasowana pozycja wyciągu policzyłaby się dwa razy, gdy ta
+    pozycja potem trafi do faktury. Odmowa wskazuje pozycję: dopasować ją do faktury zamiast wpisywać ręcznie."""
+    for pozycja_id, kwota_wyciagu in conn.execute(
+        "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
+        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
+        (data_zaplaty.isoformat(),),
+    ).fetchall():
+        if Decimal(kwota_wyciagu) == (kwota if sprzedaz else -kwota):
+            raise NieprawidloweDaneError(
+                f"Na wyciągu jest niedopasowana pozycja nr {pozycja_id} o kwocie {kwota} zł z dnia "
+                f"{data_zaplaty.isoformat()}. To prawdopodobnie ta sama wpłata: dopasuj pozycję do faktury "
+                "zamiast wpisywać zapłatę ręcznie, bo JPK liczyłby ją dwa razy.",
+                kod="podatki.vat_kasowy_wplata_na_wyciagu",
+            )
+
+
 def zaplac_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -96,6 +113,7 @@ def zaplac_fakture(
             "przekroczy wartość faktury, a nadpłata nie daje obowiązku podatkowego.",
             kod="podatki.vat_kasowy_nadplata",
         )
+    _sprawdz_brak_wplaty_na_wyciagu(conn, data_zaplaty, kwota_zl, sprzedaz=True)
     with operacja(conn, kontekst), transakcja(conn):
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
@@ -145,6 +163,7 @@ def zaplac_zakup(
             "przekroczy wartość faktury, a nadpłata nie daje odliczenia.",
             kod="podatki.vat_kasowy_zakup_nadplata",
         )
+    _sprawdz_brak_wplaty_na_wyciagu(conn, data_zaplaty, kwota_zl, sprzedaz=False)
     with operacja(conn, kontekst), transakcja(conn):
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "

@@ -955,6 +955,8 @@ class OdliczenieMiesiaca:
     kod_tytulu: str
     odliczenie_pit: Decimal
     reczna: bool
+    #: Wakacje składkowe (art. 17a) za miesiąc: składki finansuje budżet, więc odliczenie z działalności to zero.
+    wakacje: bool = False
 
 
 def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMiesiaca:
@@ -971,7 +973,13 @@ def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMie
         if kwota is None:
             raise
         return OdliczenieMiesiaca(miesiac, odmowa.kod_tytulu, kwota, reczna=True)
-    return OdliczenieMiesiaca(miesiac, tryb.kod_tytulu, tryb.odliczenie_pit, reczna=False)
+    return OdliczenieMiesiaca(
+        miesiac,
+        tryb.kod_tytulu,
+        tryb.odliczenie_pit,
+        reczna=False,
+        wakacje=tryb.budzet_suma != 0,
+    )
 
 
 #: Kod odmowy, gdy składka należna za miesiąc nie jest zapłacona w całości.
@@ -1040,6 +1048,24 @@ def odliczenie_zaplacone_w_roku(
     for okres, zaplacone in wplacone_w_roku.items():
         naleznosc = odliczenie_miesiaca(conn, okres).odliczenie_pit
         odliczenie += min(zaplacone, naleznosc)
+    return odliczenie
+
+
+def odliczenie_zaplacone_do_miesiaca(conn: sqlite3.Connection, *, rok: int, do_miesiaca: str) -> Decimal:
+    """Składki społeczne odliczone kasowo do końca `do_miesiaca`: ta sama reguła co
+    `odliczenie_zaplacone_w_roku` (najwyżej należna składka za każdy okres), ale tylko wpłaty z dniem
+    wpłaty nie późniejszym niż ostatni dzień `do_miesiaca`. Zaliczka miesiąca odlicza przyrost tej kwoty,
+    więc suma zaliczek roku daje to, co odlicza zeznanie roczne.
+
+    Nie odmawia za niepełną wpłatę: odlicza tylko to, co zapłacone. Odmowę za zaległą składkę daje
+    zeznanie roczne (`sprawdz_zaplacone_za_miesiace`)."""
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    odliczenie = Decimal("0")
+    zaplacone_za_okres = wplaty.sumy_za_okresy_zaplaconych_do_miesiaca(
+        conn, rodzaj=rodzaj, rok=rok, do_miesiaca=do_miesiaca
+    )
+    for okres, zaplacone in zaplacone_za_okres.items():
+        odliczenie += min(zaplacone, odliczenie_miesiaca(conn, okres).odliczenie_pit)
     return odliczenie
 
 

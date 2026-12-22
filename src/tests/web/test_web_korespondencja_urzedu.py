@@ -339,6 +339,14 @@ def test_zamkniecie_bez_rozpatrzenia_pokazuje_sie_w_tabeli_zamiast_milczenia(kli
     assert "nie ustalono" not in po and "2027-04-16" not in po
 
 
+def test_wniosek_pokazuje_termin_oplaty_40_zl_w_tabeli(klient, konto, csrf_sesji, ustawienia):
+    # Wniosek z 15.01.2027: opłata 40 zł w 7 dni od złożenia (art. 14f § 1 OP), czyli do 22.01.2027.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    strona = klient.get(EKRAN).text
+    assert "Opłata 40 zł do" in strona
+    assert "2027-01-22" in strona
+
+
 def test_daty_w_formularzach_nie_sa_wpisane_z_gory(klient, konto, csrf_sesji, ustawienia):
     # Program nie zgaduje daty: pola dat w formularzach zaczynają się puste, a przeglądarka wymaga ich wpisania.
     _wniosek_15_01_2027(klient, csrf_sesji)

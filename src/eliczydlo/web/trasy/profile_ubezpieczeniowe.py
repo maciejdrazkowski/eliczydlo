@@ -78,8 +78,12 @@ KOLUMNY_PODSTAW = (
 
 def _koniec(obowiazuje_do: str, bez_konca: str) -> str | None:
     """Data końca albo świadome „bez daty końca”; puste pole bez zaznaczenia
-    to odmowa, nie okres bezterminowy."""
+    to odmowa, nie okres bezterminowy. Data wpisana przy zaznaczonym „bez daty końca” to też odmowa."""
     if bez_konca:
+        if obowiazuje_do.strip():
+            raise ValueError(
+                "Wpisano datę końca, a zaznaczono „Bez daty końca (okres otwarty)”. Odznacz jedno z dwóch."
+            )
         return None
     if not obowiazuje_do.strip():
         raise ValueError("Podaj datę końca albo zaznacz „Bez daty końca (okres otwarty)”.")

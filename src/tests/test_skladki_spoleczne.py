@@ -921,6 +921,18 @@ def test_wakacje_pelny_zus_podstawa_60_procent_z_budzetu(tmp_path: Path):
     assert wynik.fp_fs == Decimal("0.00")
 
 
+def test_odliczenie_miesiaca_z_wakacjami_ma_flage_i_zero(tmp_path: Path):
+    """Ten sam miesiąc 12.2026 co wyżej: składki idą do budżetu, więc odliczenie z działalności
+    to 0,00 zł. Flaga `wakacje` mówi wołającym, że zero ma powód inny niż zbieg czy ulga na start."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-12")
+    conn.close()
+    assert odliczenie.wakacje is True
+    assert odliczenie.odliczenie_pit == Decimal("0")
+
+
 def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
     """Wakacje 12.2026 przy Małym ZUS Plus: podstawa z art. 18c z kartoteki 4 000,00 zł
     (w widełkach 1 441,80–5 652,00). Emerytalna 4 000 × 19,52% = 780,80 zł idzie
