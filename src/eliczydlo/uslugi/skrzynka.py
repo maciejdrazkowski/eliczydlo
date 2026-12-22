@@ -161,6 +161,7 @@ from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import ift as uslugi_ift
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.place import zfss as place_zfss
@@ -1059,24 +1060,6 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
 )
 
 
-#: Spółka na ryczałcie od dochodów spółek nie podlega CIT na zasadach art. 19 (art. 28h ust. 1 ustawy o CIT),
-#: więc jej zaliczek CIT i CIT-8 program nie liczy. To powód, nie termin: pozycja nie wpisuje żadnej daty.
-_BRAK_RYCZALT_CIT = _BrakTerminu(
-    identyfikator="termin:cit-ryczalt-poza-programem",
-    tytul="Ryczałt od dochodów spółek: zaliczki CIT i CIT-8 poza programem",
-    zdanie=(
-        "Spółka jest na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT), więc nie podlega "
-        "opodatkowaniu na zasadach art. 19. Program nie liczy jej zaliczek CIT ani CIT-8: rozlicza je poza programem."
-    ),
-    cel_nawigacji="Podatek CIT",
-    naprawa=(
-        "Nic do zrobienia w programie. Jeśli status w kartotece jest zły, popraw go: "
-        "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
-        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> --zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
-    ),
-)
-
-
 def _spolka_ryczalt(conn: sqlite3.Connection, dzien: date) -> bool:
     """Kartoteka CIT obowiązująca w `dzien` to ryczałt od dochodów spółek. Bez kartoteki odpowiedź brzmi nie;
     brak kartoteki zgłasza zaliczka (`_BRAK_KARTOTEKI_CIT`). Termin rozlicza się według statusu z ostatniego dnia
@@ -1169,8 +1152,10 @@ def _termin_zaliczki_cit(
             if not ksiegi_model.okresy(conn)
             else _brak_okresu_na_dzis(dzisiaj)
         )
+    # Spółka na ryczałcie nie płaci zaliczek CIT (art. 28h ust. 1 ustawy o CIT). To fakt, który program zna,
+    # więc nie jest brakiem wiedzy i nie trafia do braków skrzynki.
     if _spolka_ryczalt(conn, okres.data_do):
-        return None, _BRAK_RYCZALT_CIT
+        return None, None
     return _termin_zaliczki_okresu(cfg, conn, okres, dzisiaj, koniec)
 
 
@@ -1519,7 +1504,7 @@ def _terminy_spolki(
         if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
     ]:
         # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
-        # CIT-8 spółki na ryczałcie jest poza programem (`_BRAK_RYCZALT_CIT`), więc termin się nie wpisuje.
+        # CIT-8 spółki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
         rok = str(zamkniety.data_od.year)
         if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
             przesuwane.append(
@@ -1539,6 +1524,27 @@ def _terminy_spolki(
                     _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
                 )
             )
+
+    # Spółka na ryczałcie składa CIT-8E za każdy zamknięty rok, który kończy się 31.12 w ryczałcie
+    # (art. 28r ust. 1 ustawy o CIT). Program wytwarza ten plik (`estonski cit8e`), więc zdanie podaje polecenie.
+    lata_ryczaltu = sorted(
+        {
+            o.data_do.year
+            for o in okresy
+            if o.data_do < dzisiaj
+            and o.data_do == date(o.data_do.year, 12, 31)
+            and _spolka_ryczalt(conn, o.data_do)
+        }
+    )
+    for rok in lata_ryczaltu:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok)):
+            continue
+        termin, opis = terminarz_model.cit8e_roczny([rok])[0]
+        polecenie = (
+            f"python -m eliczydlo estonski cit8e --rok {rok} --imie <imię> --nazwisko <nazwisko> "
+            "--data-wypelnienia RRRR-MM-DD"
+        )
+        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok))))
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -2467,11 +2473,44 @@ def _pozycje_terminow(
             if t.opis not in pominiete
         )
         + _pozycje_towarzyszace(cfg, conn, dzisiaj)
+        + _pozycje_ryczaltu_niezaplaconego(conn, dzisiaj)
         + _pozycja_konca_poza_ksef(dzisiaj)
         + _pozycje_wyrejestrowania_vat(cfg, conn)
         + _pozycje_wplat_placowych(conn, dzisiaj)
         + _pozycje_ift1r(cfg, conn, dzisiaj)
     )
+
+
+def _pozycje_ryczaltu_niezaplaconego(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Ryczałt od podziału zysku i ukrytych zysków, od którego wpłacono mniej niż należny (art. 28t ust. 1 ustawy
+    o CIT). Termin to `termin_wplaty` pozycji. Po terminie pozycja ma etykietę „Po terminie” i znika dopiero po
+    wpłacie, bo program widzi wpłaty, a nie upływ terminu."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for podstawa in uslugi_estonski.niezaplacone(conn):
+        do_wplaty = Decimal(podstawa.ryczalt_grosze - podstawa.zaplacono_grosze) / 100
+        po_terminie = podstawa.termin_wplaty < dzisiaj
+        pilny = (podstawa.termin_wplaty - dzisiaj).days <= DNI_TERMIN_PILNY
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"ryczalt:niezaplacony:{podstawa.id}",
+                kategoria="Terminy",
+                waga="Wysoki" if po_terminie or pilny else "Średni",
+                tytul=("Po terminie: " if po_terminie else "")
+                + f"ryczałt od dochodów spółek do wpłaty {formatuj_kwote(do_wplaty)} zł",
+                zdanie=(
+                    f"Ryczałt od pozycji z {podstawa.data.strftime('%d.%m.%Y')}: należny "
+                    f"{formatuj_kwote(Decimal(podstawa.ryczalt_grosze) / 100)} zł, wpłacono "
+                    f"{formatuj_kwote(Decimal(podstawa.zaplacono_grosze) / 100)} zł. Termin wpłaty "
+                    f"{podstawa.termin_wplaty.strftime('%d.%m.%Y')} (art. 28t ust. 1 ustawy o CIT)."
+                ),
+                termin=podstawa.termin_wplaty,
+                termin_tekst=_termin_tekst(podstawa.termin_wplaty, dzisiaj),
+                zrodlo="Podatki",
+                cel_nawigacji="Podatki i deklaracje",
+                naprawa=f"python -m eliczydlo estonski podstawa zaplac --id {podstawa.id} --kwota <zł>",
+            )
+        )
+    return tuple(pozycje)
 
 
 def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:

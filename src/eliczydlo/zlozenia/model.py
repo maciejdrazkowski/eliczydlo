@@ -71,6 +71,7 @@ _RODZAJE_ROCZNE: dict[str, str] = {
     "PIT36": "PIT-36",
     "PIT28": "PIT-28",
     "CIT8": "CIT-8",
+    "CIT8E": "CIT-8E",
     "PIT11": "PIT-11",
     "PIT4R": "PIT-4R",
 }
@@ -379,6 +380,8 @@ WARUNEK_PIT36 = f"{_KLUCZ_RODZAJU} = 'PIT36'"
 WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 #: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
+#: Deklaracja CIT-8E za rok w ryczałcie od dochodów spółek (art. 28r ust. 1 ustawy o CIT), okres roczny.
+WARUNEK_CIT8E = f"{_KLUCZ_RODZAJU} = 'CIT8E'"
 #: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
 WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
 #: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.

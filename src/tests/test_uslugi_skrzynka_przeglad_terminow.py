@@ -198,6 +198,48 @@ def test_cit8_za_rok_ryczaltowy_nie_wraca_po_wyjsciu_z_ryczaltu(spolka_ryczalt_o
     assert not [p for p in pozycje if p.termin == date(2027, 1, 20)]
 
 
+def test_cit8e_za_rok_w_ryczalcie_zdejmuje_sie_po_zlozeniu(spolka_ryczalt_od_2025):
+    """CIT-8E za 2025 (ryczałt, art. 28r ust. 1 ustawy o CIT) ma termin 31.03.2026. Złożenie odnotowane poleceniem
+    `zlozenia dodaj --rodzaj CIT-8E --okres 2025` zdejmuje pozycję."""
+    zlozenia_model.zapisz(
+        spolka_ryczalt_od_2025.conn, kanal="inny", rodzaj="CIT-8E", zlozono="2026-03-20", okres="2025"
+    )
+
+    pozycje = _skrzynka_w_dniu(spolka_ryczalt_od_2025, date(2026, 2, 10)).pozycje
+
+    assert not [p for p in pozycje if p.tytul.startswith("CIT-8E za 2025 r.")]
+
+
+def test_ryczalt_niezaplacony_ma_termin_z_podstawy_i_znika_po_wplacie(spolka_ryczalt_od_2025):
+    """Podział zysku 2025 na 100 000 zł daje ryczałt 10 % = 10 000 zł. Płaci się go do 31.03.2027 (art. 28t ust. 1 pkt 1
+    ustawy o CIT). Dopóki wpłaty nie ma, pozycja jest w Skrzynce z tym terminem; po wpłacie 10 000 zł znika."""
+    conn = spolka_ryczalt_od_2025.conn
+    conn.execute(
+        "INSERT INTO estonski_podstawa (rodzaj, data, rok_zysku, kwota_grosze, ryczalt_grosze, termin_wplaty, opis) "
+        "VALUES ('podzielony_zysk', '2026-03-10', 2025, 10000000, 1000000, '2027-03-31', 'Podział zysku 2025')"
+    )
+    conn.commit()
+
+    niezaplacone = [
+        p
+        for p in _skrzynka_w_dniu(spolka_ryczalt_od_2025, date(2027, 1, 10)).pozycje
+        if p.identyfikator.startswith("ryczalt:niezaplacony:")
+    ]
+    assert len(niezaplacone) == 1
+    assert niezaplacone[0].termin == date(2027, 3, 31)
+    assert niezaplacone[0].kategoria == "Terminy"
+
+    conn.execute("UPDATE estonski_podstawa SET zaplacono_grosze = 1000000")
+    conn.commit()
+
+    po_wplacie = [
+        p
+        for p in _skrzynka_w_dniu(spolka_ryczalt_od_2025, date(2027, 1, 10)).pozycje
+        if p.identyfikator.startswith("ryczalt:niezaplacony:")
+    ]
+    assert po_wplacie == []
+
+
 def test_cit8_okresu_do_30_06_2027_eksportuje_rok_konca_okresu(spolka_rok_obrotowy):
     """Rok obrotowy 1.07.2026-30.06.2027: `cit cit8 eksport` wybiera okres po roku jego końca, więc polecenie
     to `--rok 2027`. Klucz rejestru złożeń zostaje rokiem początku (2026), więc odnotowanie idzie z `--okres 2026`.
