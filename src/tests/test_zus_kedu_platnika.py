@@ -1928,11 +1928,30 @@ def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path,
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_roczne_rozliczenie_poza_kodem_0510_odmawia(tmp_path, conn):
-    # Poradnik wiąże blok III.F z kodem 05 10 00; inny kod właściciela to odmowa, zanim cokolwiek zostanie policzone.
+@pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
+def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_path, conn, kontekst, kod):
+    # Ulga na start (05 40), preferencyjne (05 70) i Mały ZUS Plus (05 90) płacą zdrowotną z działalności, więc kod
+    # tytułu nie jest powodem odmowy. Kwoty czyta księga 2025 z kartoteki zbiegu tego testu, a nie kod, więc wynik jest ten
+    # sam co w `test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy`. Test pilnuje odmowy, nie kwot DRA dla tych kodów.
+    # Ręcznie: dochód 60 000,00 zł; minimum 12 × 3 499,50 = 41 994,00 zł; składka roczna = max(4,9 % × 60 000,00 = 2 940,00;
+    # 9 % × 41 994,00 = 3 779,46) = 3 779,46 zł.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_zbieg_od_2025(conn)
+    zasiej_ksiege_2025_z_nadplata(conn)
+    _stopa(cfg, conn, kontekst)
+
+    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, kod)
+
+    assert wynik.rok == 2025
+    assert wynik.dochod == Decimal("60000.00")
+    assert wynik.skladka_roczna == Decimal("3779.46")
+
+
+def test_roczne_rozliczenie_wspolnika_odmawia(tmp_path, conn):
+    # Wspólnik jednoosobowej spółki płaci zdrowotną z kodu 05 43, nie z działalności: jego rocznego rozliczenia program nie liczy.
     cfg = _cfg(tmp_path, forma="jdg")
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054000")
+        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054300")
     assert blad.value.kod == "zus.dra_rca_roczne_kod"
 
 
