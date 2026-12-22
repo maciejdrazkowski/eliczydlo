@@ -259,7 +259,7 @@ def _ustal_nazwe_kontrahenta(
     return rekord.nazwa
 
 
-def _kontrahent_zagraniczny(
+def _kontrahent_z_faktury(
     conn: sqlite3.Connection,
     *,
     lp: int,
@@ -267,8 +267,8 @@ def _kontrahent_zagraniczny(
     zrodlo_typ: str | None,
     zrodlo_id: int | None,
 ) -> tuple[str, str]:
-    """K_5A (nazwa) i K_5B (adres) kontrahenta spoza Polski, czyli wiersza, którego kol.5
-    niesie kod kraju inny niż PL.
+    """K_5A (nazwa) i K_5B (adres) kontrahenta, którego kol.5 niesie kod kraju bez numeru
+    (nabywca BrakID, także krajowy) albo numer spoza Polski.
 
     Cache `kontrahenci` zna wyłącznie NIP, więc dla numeru zagranicznego nie ma w nim
     adresu. Adres i nazwę bierze się z faktury, z której wiersz powstał
@@ -277,7 +277,7 @@ def _kontrahent_zagraniczny(
     zamiast wstawić cokolwiek zastępczego."""
     if zrodlo_typ != "faktura_sprzedazy" or zrodlo_id is None:
         raise VatJpkError(
-            f"Wiersz lp={lp} (rok {rok}): kontrahent zagraniczny bez faktury sprzedaży jako "
+            f"Wiersz lp={lp} (rok {rok}): kontrahent bez numeru identyfikacyjnego albo zagraniczny bez faktury sprzedaży jako "
             "źródła. Adres kontrahenta (K_5B) bierze się tylko z faktury, a program nie "
             "zgaduje adresu. Generowanie JPK_PKPiR PRZERWANE.",
             kod="jpk.brak_adresu_kontrahenta",
@@ -319,12 +319,13 @@ def _rolnik_rr(
 
 def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -> WierszPKPIR:
     """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie)."""
-    kraj, _ = _rozbij_identyfikator(w["kol5_id_podatkowy_kraj"])
+    kraj, nr = _rozbij_identyfikator(w["kol5_id_podatkowy_kraj"])
     rolnik = _rolnik_rr(conn, zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"])
     if rolnik is not None:
         kol6_nazwa, kol7_adres = rolnik
-    elif kraj is not None and kraj != "PL":
-        kol6_nazwa, kol7_adres = _kontrahent_zagraniczny(
+    elif kraj is not None and (kraj != "PL" or not nr):
+        # Kol. 5 z samym kodem kraju to nabywca bez identyfikatora (BrakID), także krajowy: nazwę i adres bierze się z faktury.
+        kol6_nazwa, kol7_adres = _kontrahent_z_faktury(
             conn,
             lp=w["lp"],
             rok=w["rok"],
@@ -546,7 +547,8 @@ def _wiersz(parent: etree._Element, w: WierszPKPIR) -> None:
     if w.kol3_nr_ksef:
         _el(el, "K_3B", w.kol3_nr_ksef)
     kod_kraju, nr_id = _rozbij_identyfikator(w.kol5_id_podatkowy_kraj)
-    if kod_kraju:
+    # Kol. 5 z samym kodem kraju nie ma numeru identyfikacyjnego: K_4A i K_4B wtedy się nie wypisują, bo pusty element K_4B nie jest wartością tego pola.
+    if kod_kraju and nr_id:
         _el(el, "K_4A", kod_kraju)
         _el(el, "K_4B", nr_id)
     _el(el, "K_5A", _kontrahent_nazwa(w))

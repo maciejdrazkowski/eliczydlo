@@ -1363,7 +1363,7 @@ class WynikRemanentuKoncowego:
     ciaglosc: kpir_model.CiaglaoscRemanentow
 
 
-def _dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
+def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
     """Dni, na które spis z natury idzie drogą spisu zakończenia: koniec działalności z configu
     i wpis przekształcenia. Na te dni remanent roczny odmawia przed zapisem."""
     dni: set[date] = set()
@@ -1410,7 +1410,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
-            dni_spisu_zakonczenia=_dni_spisow_zakonczenia(cfg, conn),
+            dni_spisu_zakonczenia=dni_spisow_zakonczenia(cfg, conn),
             ze_spisu_zakonczenia=ze_spisu_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli

@@ -102,6 +102,8 @@ from eliczydlo.faktury.wystaw import (
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
@@ -268,6 +270,23 @@ def wymagaj_terminu_platnosci(termin: date | None) -> date:
     )
 
 
+def _wymagaj_termin_nie_przed_sprzedaza(termin: date | None, data_sprzedazy: date) -> None:
+    """Termin płatności nie może być wcześniejszy niż data sprzedaży, która jest datą operacji rozrachunku.
+
+    `rozrachunki.otworz_rozrachunek` odmawia tego dopiero przy dekrecie, czyli PO wysyłce do KSeF
+    (reguła 8). Program nie przesuwa terminu ani daty za właściciela: zapłatę przed dostawą księguje
+    się jako zaliczkę (ZAL), a faktura podaje termin nie wcześniejszy niż sprzedaż."""
+    if termin is None or termin >= data_sprzedazy:
+        return
+    raise KsiegiError(
+        f"Termin płatności ({termin.isoformat()}) jest wcześniejszy niż data sprzedaży "
+        f"({data_sprzedazy.isoformat()}). Dług byłby wymagalny, zanim powstał. "
+        "CO ZROBIĆ: podaj termin nie wcześniejszy niż data sprzedaży. Jeśli zapłata przyszła przed "
+        "dostawą, wystaw zaliczkę (ZAL). Nic nie zostało wysłane ani zapisane.",
+        kod="ksiegi.termin_przed_sprzedaza",
+    )
+
+
 def _dowod_faktury(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -> int:
     """Identyfikator dowodu (`dokument`) tej faktury — albo odmowa.
 
@@ -378,6 +397,7 @@ def zadekretuj_fakture_sprzedazy(
         )
         data_sprzedazy = _data(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         data_wystawienia = _data(faktura["data_wystawienia"] or faktura["data_sprzedazy"])
+        _wymagaj_termin_nie_przed_sprzedaza(termin, data_sprzedazy)
         # Zastępcza zdejmuje ujęcie odrzuconej i całego łańcucha w tej samej transakcji co swój dekret,
         # tak jak przy wystawieniu. Bez tego dokończenie i ręczne „Zadekretuj” liczyły sprzedaż dwa razy.
         with transakcja(conn):
@@ -1040,47 +1060,74 @@ def _sprawdz_dekret_przed_numerem(
     dane: DaneFaktury,
     termin: date | None,
     konta: Mapping[str, str] | None,
+    data_zdarzenia: date | None = None,
 ) -> None:
     """Dekret faktury spółki sprawdzony PRZED rezerwacją numeru i wysyłką (reguła 8).
 
-    Lustro `_zadekretuj_fakture`: te same schematy, kwoty, daty operacji i NIP-y, ale bez zapisu. Zamknięty
-    okres odmawia tym samym predykatem co `dziennik.zaksieguj` (`wymagaj_okres_otwarty`), a brak konta albo NIP-u
-    przy analityce odmawia `zbuduj_pozycje` (czysta). Konto spoza planu kont sprawdza dopiero zapis."""
+    Lustro `_zadekretuj_fakture`: te same schematy, kwoty, daty i NIP-y, ale bez zapisu. Odmowy, które
+    dziennik zgłosi przy zapisie, pojawiają się tu wcześniej: okres (`wymagaj_okres_otwarty`), osoba
+    odpowiedzialna na dzień zaksięgowania, konta schematu czynne w dniu operacji, termin rozrachunku
+    nie wcześniejszy niż sprzedaż. Brak konta albo NIP-u odmawia `zbuduj_pozycje` (czysta).
+
+    `data_zdarzenia` to dzień wystawienia korekty: wtedy dekret datuje się nim, jak w `_zadekretuj_fakture`."""
     netto_zaliczek = sum((z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00"))
     kwoty_dokumentu = KwotyDokumentu(
         netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
     )
-    # (schemat, kwoty, data operacji, NIP przekazywany do dekretu)
-    kroki: list[tuple[str, KwotyDokumentu, date, str | None]]
+    data_sprzedazy = dane.data_sprzedazy if data_zdarzenia is None else data_zdarzenia
+    data_zaksiegowania = (
+        max(dane.data_sprzedazy, dane.data_wystawienia) if data_zdarzenia is None else data_zdarzenia
+    )
+    if seria in ("FV", "ROZ"):
+        _wymagaj_termin_nie_przed_sprzedaza(termin, data_sprzedazy)
+    # (schemat, kwoty, data operacji, data zaksięgowania, NIP przekazywany do dekretu)
+    kroki: list[tuple[str, KwotyDokumentu, date, date, str | None]]
     if seria == "FV":
-        kroki = [("sprzedaz_krajowa", kwoty_dokumentu, dane.data_sprzedazy, dane.nabywca.nip)]
-    elif seria == "ZAL" and dane.zaliczka is not None:
-        data_zaplaty = dane.zaliczka.data_otrzymania
         kroki = [
-            ("zaliczka_wplata", kwoty_dokumentu, data_zaplaty, None),
-            ("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, None),
+            ("sprzedaz_krajowa", kwoty_dokumentu, data_sprzedazy, data_zaksiegowania, dane.nabywca.nip)
+        ]
+    elif seria == "ZAL" and dane.zaliczka is not None:
+        data_zaplaty = dane.zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
+        data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
+        kroki = [
+            ("zaliczka_wplata", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None),
+            ("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None),
         ]
     elif seria == "ROZ" and termin is not None:
         kroki = [
             (
                 "sprzedaz_krajowa",
                 KwotyDokumentu(netto=dane.netto + netto_zaliczek, vat=dane.vat, brutto=dane.brutto + netto_zaliczek),
-                dane.data_sprzedazy,
+                data_sprzedazy,
+                data_zaksiegowania,
                 dane.nabywca.nip,
             ),
             (
                 "rozliczenie_zaliczki",
                 KwotyDokumentu(netto=netto_zaliczek, vat=Decimal("0.00"), brutto=netto_zaliczek),
-                dane.data_sprzedazy,
+                data_sprzedazy,
+                data_zaksiegowania,
                 dane.nabywca.nip,
             ),
         ]
     else:
         # Brak zaliczki albo terminu ROZ to odmowy `_zadekretuj_fakture`, które padną w tej samej kolejności.
         return
-    for schemat, kwoty, data_operacji, nip in kroki:
+    for schemat, kwoty, data_operacji, data_zaksiegowania_kroku, nip in kroki:
         ksiegi_model.wymagaj_okres_otwarty(conn, data_operacji)
-        ksiegi_dekretacja.zbuduj_pozycje(ksiegi_dekretacja.schemat(schemat), kwoty, konta=konta, nip=nip)
+        ksiegi_osoba.wymagaj_obowiazujacej(conn, data_zaksiegowania_kroku)
+        for pozycja in ksiegi_dekretacja.zbuduj_pozycje(
+            ksiegi_dekretacja.schemat(schemat), kwoty, konta=konta, nip=nip
+        ):
+            _wymagaj_konto_schematu(conn, pozycja.konto_numer, data_operacji)
+
+
+def _wymagaj_konto_schematu(conn: sqlite3.Connection, numer: str, dzien: date) -> None:
+    """Konto, na które wejdzie zapis, czynne w dniu operacji.
+
+    Konto analityczne (`200.<NIP>`) zakłada dekretacja dopiero przy zapisie, pod syntetycznym kontem,
+    więc przed numerem sprawdza się konto syntetyczne, z którego powstaje."""
+    ksiegi_plan_kont.wymagaj_konto_czynne(conn, numer.split(".", 1)[0], dzien)
 
 
 def sprawdz_walute_ksiegowa(waluta: str) -> None:
@@ -1707,6 +1754,29 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             dekret_pomocniczy_id=pomocniczy_id,
         )
 
+    # Storno zachowuje datę operacji dekretu stornowanego, a dziennik odmawia zamkniętego okresu dopiero
+    # po wysyłce. Okresy storna i nowego dekretu sprawdza się więc PRZED numerem (reguła 8).
+    daty_do_storna = [date.fromisoformat(str(glowny["data_operacji"]))]
+    if pomocniczy_id is not None:
+        wiersz_pomocniczego = conn.execute(
+            "SELECT data_operacji FROM dekret WHERE id = ?", (pomocniczy_id,)
+        ).fetchone()
+        daty_do_storna.append(date.fromisoformat(str(wiersz_pomocniczego[0])))
+    for dzien_storna in daty_do_storna:
+        ksiegi_model.wymagaj_okres_otwarty(conn, dzien_storna)
+    lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
+    stan_probe = faktury_korekta.stan_po_korekcie(
+        plan.korygowana, plan.zbuduj_dane("PROBA"), lp_zmienione
+    )
+    _sprawdz_dekret_przed_numerem(
+        conn,
+        seria=plan.seria,
+        dane=stan_probe,
+        termin=termin_platnosci,
+        konta=konta,
+        data_zdarzenia=data_wystawienia,
+    )
+
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
         wynik = faktury_wystaw.wystaw(
@@ -1730,7 +1800,6 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             rachunek_bank=wynik.rachunek_bank,
             metoda_kasowa=wynik.metoda_kasowa,
         )
-        lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
         stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)
         srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
         sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
@@ -2033,6 +2102,20 @@ def domknij_rozrachunki_z_wyciagu(
 
             kwota = abs(pozycja.kwota)
             rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            # Rozrachunek rozliczony już ręcznie nie ma czego zdjąć. Bez tej odmowy `rozlicz` rzuca
+            # wyjątek przy kwocie `None`, a dekret wpłaty zdjąłby drugi raz tę samą należność.
+            if rozrachunek.pozostalo <= 0:
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Faktura {encja_typ} #{faktura_id} ma już rozliczony rozrachunek "
+                            "(pozostało 0,00 zł). Wpłata z wyciągu nie ma czego zdjąć; sprawdź, "
+                            "czy to nie druga zapłata tej samej należności."
+                        ),
+                    )
+                )
+                continue
             # Zobowiązanie w walucie obcej: dekret zapłaty zdejmuje kwotę z dnia powstania
             # (złote z dekretu zakupu), a różnica kursowa idzie osobnym dekretem na 755 albo
             # 750. Dekret zapłaty ma wtedy tyle złotych, ile zdjęło zobowiązanie, więc
@@ -2069,54 +2152,60 @@ def domknij_rozrachunki_z_wyciagu(
             # Blok obejmuje JEDNĄ pozycję, nie całą pętlę: pozycje
             # wyciągu są od siebie niezależne i awaria na dziesiątej nie
             # ma powodu wycofywać dziewięciu domkniętych wcześniej.
-            with transakcja(conn):
-                wplata = ksiegi_dekretacja.zadekretuj(
-                    conn,
-                    wzor=wzor,
-                    kwoty=KwotyDokumentu(
-                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu
-                    ),
-                    data_operacji=pozycja.data_waluty,
-                    data_zaksiegowania=pozycja.data_waluty,
-                    opis=f"Wyciąg: {pozycja.opis}".strip(),
-                    nip=nip,
-                    dokument_id=None,
-                    konta=konta,
-                )
-                if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
-                    # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza
-                    # rozrachunkowego zostawiłby sam dekret, czyli
-                    # dokładnie połowę operacji, której ten blok pilnuje.
-                    raise RuntimeError(
-                        f"Schemat {wzor.nazwa!r} nie dał zapisu "
-                        "rozrachunkowego, więc nie ma czym rozliczyć "
-                        f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
-                        f"pozycji wyciągu {pozycja.pozycja_id} został "
-                        "wycofany."
-                    )
-                if roznica_kursowa != 0:
-                    ksiegi_dekretacja.zadekretuj(
+            try:
+                with transakcja(conn):
+                    wplata = ksiegi_dekretacja.zadekretuj(
                         conn,
-                        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
+                        wzor=wzor,
                         kwoty=KwotyDokumentu(
-                            netto=Decimal("0"),
-                            vat=Decimal("0"),
-                            brutto=abs(roznica_kursowa),
+                            netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu
                         ),
                         data_operacji=pozycja.data_waluty,
                         data_zaksiegowania=pozycja.data_waluty,
-                        opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
+                        opis=f"Wyciąg: {pozycja.opis}".strip(),
                         nip=nip,
                         dokument_id=None,
                         konta=konta,
                     )
-                rozliczenie_id = ksiegi_rozrachunki.rozlicz(
-                    conn,
-                    rozrachunek_id=rozrachunek_id,
-                    zapis_id=wplata.zapis_rozrachunkowy_id,
-                    kwota=None,
-                    wyciag_pozycja_id=pozycja.pozycja_id,
-                )
+                    if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
+                        # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza
+                        # rozrachunkowego zostawiłby sam dekret, czyli
+                        # dokładnie połowę operacji, której ten blok pilnuje.
+                        raise RuntimeError(
+                            f"Schemat {wzor.nazwa!r} nie dał zapisu "
+                            "rozrachunkowego, więc nie ma czym rozliczyć "
+                            f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
+                            f"pozycji wyciągu {pozycja.pozycja_id} został "
+                            "wycofany."
+                        )
+                    if roznica_kursowa != 0:
+                        ksiegi_dekretacja.zadekretuj(
+                            conn,
+                            wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
+                            kwoty=KwotyDokumentu(
+                                netto=Decimal("0"),
+                                vat=Decimal("0"),
+                                brutto=abs(roznica_kursowa),
+                            ),
+                            data_operacji=pozycja.data_waluty,
+                            data_zaksiegowania=pozycja.data_waluty,
+                            opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
+                            nip=nip,
+                            dokument_id=None,
+                            konta=konta,
+                        )
+                    rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                        conn,
+                        rozrachunek_id=rozrachunek_id,
+                        zapis_id=wplata.zapis_rozrachunkowy_id,
+                        kwota=None,
+                        wyciag_pozycja_id=pozycja.pozycja_id,
+                    )
+            except KsiegiError as odmowa:
+                # Odmowa domenowa jednej pozycji (zamknięty okres, brak NIP-u, rozliczenie) nie
+                # przerywa pozostałych: pozycja idzie do pominiętych z powodem, a nie do wyjątku.
+                pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
+                continue
             domkniete.append(
                 DomkniecieRozrachunku(
                     pozycja_id=pozycja.pozycja_id,

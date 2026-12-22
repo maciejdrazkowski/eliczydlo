@@ -156,6 +156,8 @@ class WynikMiesiaca:
     #: Kwota za miesiąc wpisana ręcznie (pierwszy niepełny miesiąc, zob.
     #: `skladki_spoleczne.odliczenie_miesiaca`), a nie wyliczona z kartoteki.
     skladki_reczne: bool = False
+    #: Wakacje składkowe za `miesiac` (art. 17a): składki z budżetu, odliczenie z działalności to zero.
+    skladki_wakacje: bool = False
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -212,13 +214,19 @@ def _suma_przychodu_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
 
 
 def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    # Wynagrodzenie w naturze (tabela `wynagrodzenie_natura`) jest już w kol. 12, 13 albo 16, więc
+    # koszt do dochodu odejmuje się tu, jak w `kpir.kolumny.koszty_do_dochodu` (objaśnienie 22 pkt 2
+    # lit. b). Ten moduł czyta tabele SQL wprost, więc nie importuje `kpir`.
     rows = conn.execute(
-        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-        "FROM kpir_wpis WHERE miesiac = ?",
+        "SELECT k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, k.kol16_razem_wydatki, "
+        "COALESCE(n.kwota, '0') "
+        "FROM kpir_wpis k LEFT JOIN wynagrodzenie_natura n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
     return sum(
-        (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) for r in rows), Decimal("0")
+        (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) - Decimal(r[3]) for r in rows),
+        Decimal("0"),
     )
 
 
@@ -922,6 +930,7 @@ def wylicz_narastajaco(
                 skladki_spoleczne_miesiac=tryb_miesiaca.odliczenie_pit,
                 kod_tytulu_skladek=tryb_miesiaca.kod_tytulu,
                 skladki_reczne=tryb_miesiaca.reczna,
+                skladki_wakacje=tryb_miesiaca.wakacje,
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca

@@ -194,6 +194,7 @@ kontroluje zgodność dwoma niezależnymi drogami: pola złożone P_37/P_38/P_48
 test pilnuje, że nie ma ich na liście kontrolowanych) oraz sumy kontrolne
 ewidencji (LiczbaWierszySprzedazy, PodatekNalezny = suma K_16..K_34 minus
 K_35, K_36, K_360 bez wierszy FP; PodatekNaliczony = suma K_41..K_47).
+W pliku JPK_V7K z deklaracją (za ostatni miesiąc kwartału) pola P_xx nie są porównywane z K_xx tego miesiąca, bo deklaracja obejmuje cały kwartał; kontrola zostaje przy P_37, P_38, P_48 i sumach kontrolnych.
 Rozbieżności wypisane po polsku, per pole. `przejrz_upo` wyciąga z UPO
 numer referencyjny, datę wpływu i skrót dokumentu — bez nich UPO nie
 da się pokazać (kod `jpk.podglad_nie_upo`).

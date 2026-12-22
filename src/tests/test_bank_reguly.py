@@ -56,7 +56,7 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa", "forma_prawna": "jdg"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {"biezace": "biezace", "eksport": "eksport"},
             "zus": {"rachunek_skladkowy": NRS_TESTOWY},
@@ -1482,6 +1482,22 @@ def test_cofniecie_odrzucenia_wraca_pozycje_do_nierozliczonych_z_dziennikiem(cfg
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'bank_propozycja_cofnieta'"
     ).fetchone()[0]
     assert wpisy == 1
+
+
+def test_druga_pozycja_tego_samego_przelewu_nie_tworzy_drugiej_wplaty(cfg, conn):
+    """Ten sam przelew zaimportowany dwa razy (MT940 i CSV, inny opis, więc inny hash) daje dwie pozycje.
+    Pierwsze zatwierdzenie tworzy wpłatę i ją dowiązuje. Drugie ma być odmową: zaliczka 1073,00 zł nie może
+    liczyć się dwa razy. Odmowa nie zostawia decyzji ani drugiej wpłaty."""
+    pierwsza = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    uslugi_bank.zatwierdz_propozycje(cfg, conn, pierwsza, kontekst=_kontekst("pierwsze zatwierdzenie"))
+    druga = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017 (CSV)", rachunek=MIKRO)
+
+    with pytest.raises(BankError, match="powiązana z inną pozycją") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, druga, kontekst=_kontekst("drugie zatwierdzenie"))
+
+    assert wyjatek.value.kod == "bank.wplata_juz_powiazana"
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+    assert bank_reguly.decyzja_pozycji(conn, druga) is None
 
 
 def test_cofniecie_bez_decyzji_odmawia(cfg, conn):

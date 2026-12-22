@@ -473,6 +473,8 @@ class EkranListaPlac(QWidget):
         #: Odczyty, na które ekran jeszcze czeka. Zasłona znika dopiero, gdy przyjdą
         #: wszystkie (lista, umowy, a przy wybranej liście pozycje i wydruk).
         self._oczekiwane: set[str] = set()
+        #: Id listy właśnie utworzonej: po przeładowaniu zaznaczenie ma wrócić na nią, a nie na poprzednią listę.
+        self._zaznacz_po_utworzeniu: int | None = None
         self._zajety = False
 
         self._naglowek = naglowek_ekranu("Płace — Lista płac")
@@ -693,6 +695,8 @@ class EkranListaPlac(QWidget):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
+            if id_polecenia == _POL_UTWORZ and isinstance(wynik, int):
+                self._zaznacz_po_utworzeniu = wynik
             self._pokaz()
             return
         if not self._oczekiwane:
@@ -700,6 +704,10 @@ class EkranListaPlac(QWidget):
 
     def _pokaz_listy(self, listy: tuple[ListaPlac, ...]) -> None:
         poprzednia = self._zaznaczona_lista()
+        zaznacz_id = self._zaznacz_po_utworzeniu if self._zaznacz_po_utworzeniu is not None else (
+            None if poprzednia is None else poprzednia.id
+        )
+        self._zaznacz_po_utworzeniu = None
         model = self._tabela_list.selectionModel()
         model.blockSignals(True)
         self._listy = listy
@@ -718,7 +726,7 @@ class EkranListaPlac(QWidget):
         # Zaznaczenie wraca na tę samą listę, jeśli nadal istnieje; inaczej pierwsza od góry
         # (lista jest sortowana od najnowszej).
         self._tabela_list.clearSelection()
-        wiersz = next((i for i, l in enumerate(listy) if poprzednia is not None and l.id == poprzednia.id), 0)
+        wiersz = next((i for i, l in enumerate(listy) if l.id == zaznacz_id), 0)
         if listy:
             self._tabela_list.selectRow(wiersz)
         model.blockSignals(False)

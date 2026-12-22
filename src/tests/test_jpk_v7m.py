@@ -863,6 +863,24 @@ def test_ulga_w_okresie_ulgi_ma_korekte_w_ewidencji_i_p68_p69_i_przechodzi_xsd(
     assert b"<P_68>-1000</P_68><P_69>-230</P_69>" in wynik.xml_bytes
 
 
+def test_np_ii_z_faktury_idzie_do_k11_i_k12_a_p12_tylko_z_np_ii(conn, cfg, walidator):
+    # Ręcznie, netto zł: np I 500,00 (tylko K_11) i np II 1000,00 (K_11 i K_12, art. 100 ust. 1 pkt 4).
+    # Deklaracja: P_11 = 500 + 1000 = 1500, P_12 = 1000 (tylko np II), P_37 = 1500 (suma K_11).
+    np_i = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("np I", "500.00", "0.00"),))
+    np_ii = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("np II", "1000.00", "0.00"),))
+    rv.zasilanie_sprzedaz(conn, np_i)
+    rv.zasilanie_sprzedaz(conn, np_ii)
+
+    wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    assert wynik.xml_bytes.count(b"<K_12>1000.00</K_12>") == 1
+    assert wynik.xml_bytes.count(b"<K_11>1000.00</K_11>") == 1
+    assert b"<P_11>1500</P_11>" in wynik.xml_bytes
+    assert b"<P_12>1000</P_12>" in wynik.xml_bytes
+    assert b"<P_37>1500</P_37>" in wynik.xml_bytes
+
+
 def test_zwrot_z_zaplaty_po_zlozeniu_ma_data_zaplaty_i_bez_p68_przechodzi_xsd(
     conn, cfg, walidator, monkeypatch
 ):

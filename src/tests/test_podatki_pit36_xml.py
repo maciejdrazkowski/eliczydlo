@@ -882,6 +882,9 @@ def test_skladki_malzonka_w_poz_209_211_i_291_podstawa_po_skladkach(conn: sqlite
 
     xml = _xml(conn, _malzonek(przychod="80000.00", koszty="3000.00", skladki="10968.00"))
 
+    # Przychód małżonka 80 000 zł w poz. 139 i 197 (ręcznie: 80000), koszty 3 000 zł w poz. 140 i 198.
+    assert Decimal(_pozycja(xml, "P_139")) == Decimal("80000")
+    assert Decimal(_pozycja(xml, "P_197")) == Decimal("80000")
     assert _pozycja(xml, "P_199") == "77000.00"
     assert _pozycja(xml, "P_209") == "10968.00"
     assert _pozycja(xml, "P_211") == "66032.00"

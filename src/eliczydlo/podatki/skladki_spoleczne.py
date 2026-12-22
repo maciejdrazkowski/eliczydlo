@@ -8,10 +8,10 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
 ## Tryby (cztery pierwsze cyfry kodu, wykaz kodów tytułu ZUS)
 
 Wakacje składkowe (zapis ulgi `wakacje_skladkowe` na cały miesiąc, art. 17a
-u.s.u.s.) zmieniają tylko kwoty tych trybów: 05 10/05 12 i 05 90/05 92 (art. 18d).
-Podstawą jest wtedy najniższa obowiązująca podstawa (60% prognozy dla pełnego ZUS,
-albo podstawa Małego ZUS Plus), a składki za miesiąc idą do kolumny budżetu
-(art. 16 ust. 4a), nie do ubezpieczonego.
+u.s.u.s.) zmieniają kwoty trybów 05 10/05 12, 05 70/05 72 i 05 90/05 92 (art. 18d).
+Podstawą jest wtedy najniższa obowiązująca podstawa tego trybu (60% prognozy dla
+pełnego ZUS, 30% minimalnego dla składek preferencyjnych, podstawa Małego ZUS Plus),
+a składki za miesiąc idą do kolumny budżetu (art. 16 ust. 4a), nie do ubezpieczonego.
 
 * `05 10` / `05 12` — działalność ze składkami standardowymi
   (podstawa zadeklarowana, nie niższa niż 60% prognozowanego przeciętnego
@@ -89,7 +89,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from typing import NamedTuple
 
-from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -297,7 +296,8 @@ def _okresy_w_miesiacu(
 
 
 class OdmowaPierwszegoMiesiaca(PodatkiError):
-    """Odmowa za Mały ZUS Plus w miesiącu, w którym okres zaczyna się w trakcie.
+    """Odmowa za pierwszy niepełny miesiąc okresu, którego program nie wylicza: Mały ZUS Plus,
+    a także pełny ZUS i składki preferencyjne z podstawą wyższą niż najniższa (art. 18 ust. 9 u.s.u.s.).
 
     Jedyna odmowa, którą może zastąpić kwota składek wpisana ręcznie za
     ten miesiąc (`odliczenie_miesiaca`). Niesie miesiąc i kod tytułu, żeby
@@ -349,6 +349,7 @@ def _podstawa_za_miesiac_startu(
     zadeklarowana: Decimal,
     najnizsza: Decimal,
     miesiac: str,
+    kod_tytulu: str,
 ) -> Decimal:
     """Podstawa za miesiąc, w którym okres zaczyna się w trakcie (art. 18 ust. 9 u.s.u.s.):
     najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
@@ -360,14 +361,17 @@ def _podstawa_za_miesiac_startu(
     if dni_podlegania == dni_miesiaca:
         return zadeklarowana
     if zadeklarowana != najnizsza:
-        raise PodatkiError(
+        raise OdmowaPierwszegoMiesiaca(
             f"W miesiącu {miesiac} składki liczą się za {dni_podlegania} z {dni_miesiaca} dni "
             f"(start okresu albo zawieszenie w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
             f"wyższą niż najniższa "
             f"{najnizsza} zł. Program nie ma reguły dla pierwszego miesiąca z taką podstawą "
             "(art. 18 ust. 8a i 9 u.s.u.s.), więc składkę za ten miesiąc rozlicz w e-Płatniku "
-            "albo w PUE ZUS.",
+            "albo w PUE ZUS. Kwotę składek za ten miesiąc można wpisać ręcznie (CLI `podatki skladka-reczna`, "
+            "okno, strona): odblokuje ona zaliczkę PIT i kartę składki zdrowotnej.",
             kod="podatki.zakres_skladek_nieobslugiwany",
+            miesiac=miesiac,
+            kod_tytulu=kod_tytulu,
         )
     return _grosz(najnizsza * Decimal(dni_podlegania) / Decimal(dni_miesiaca))
 
@@ -851,14 +855,20 @@ def dni_dzialalnosci_wlasciciela(
     """Dni działalności właściciela w roku kalendarzowym z kartoteki
     okresów ubezpieczenia (część roku przy okresach brzegowych; okresy
     rozłączne) — ta sama miara służy warunkowi 60 dni (ust. 11 pkt 3)
-    i mianownikowi wzoru art. 18c ust. 4."""
+    i mianownikowi wzoru art. 18c ust. 4. Dni zawieszenia działalności
+    nie są dniami jej prowadzenia, więc odejmuje się je od każdego okresu,
+    który zawieszenie nachodzi (zawieszenie poza okresem nic nie odejmuje)."""
     dni = 0
     for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel):
         start = max(o.obowiazuje_od, date(rok, 1, 1))
         stop = min(o.obowiazuje_do or date(rok, 12, 31), date(rok, 12, 31))
         if stop < start:
             continue
-        dni += (stop - start).days + 1
+        zawieszone = sum(
+            (min(do, stop) - max(od, start)).days + 1
+            for od, do in _zawieszenia_nachodzace(conn, start, stop)
+        )
+        dni += (stop - start).days + 1 - zawieszone
     return dni
 
 
@@ -939,6 +949,8 @@ class OdliczenieMiesiaca:
     kod_tytulu: str
     odliczenie_pit: Decimal
     reczna: bool
+    #: Wakacje składkowe (art. 17a) za miesiąc: składki finansuje budżet, więc odliczenie z działalności to zero.
+    wakacje: bool = False
 
 
 def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMiesiaca:
@@ -955,7 +967,13 @@ def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMie
         if kwota is None:
             raise
         return OdliczenieMiesiaca(miesiac, odmowa.kod_tytulu, kwota, reczna=True)
-    return OdliczenieMiesiaca(miesiac, tryb.kod_tytulu, tryb.odliczenie_pit, reczna=False)
+    return OdliczenieMiesiaca(
+        miesiac,
+        tryb.kod_tytulu,
+        tryb.odliczenie_pit,
+        reczna=False,
+        wakacje=tryb.budzet_suma != 0,
+    )
 
 
 #: Kod odmowy, gdy składka należna za miesiąc nie jest zapłacona w całości.
@@ -1190,11 +1208,10 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     "--podstawa-deklarowana`) albo zawęź zakres do "
                     "zdrowotnej, jeśli społeczne idą z innego tytułu.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
-            # Miesiąc zamknięty w KPiR zostaje taki, jaki był: jego składki już
-            # wyszły, a wynik nie zmienia się po fakcie. W miesiącu otwartym
-            # zbieg wymaga podstawy z etatu.
-            if not kpir_model.czy_miesiac_zamkniety(conn, miesiac):
-                _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
+            # Zbieg wymaga podstawy z etatu także w miesiącu zamkniętym w KPiR:
+            # zamknięcie nie potwierdza zbiegu, więc odmowa za ten miesiąc jest
+            # ta sama przed zamknięciem i po nim.
+            _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
         if okres.podstawa_deklarowana is None:
             raise PodatkiError(
@@ -1241,6 +1258,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             zadeklarowana=podstawa_zadeklarowana,
             najnizsza=dolna_granica,
             miesiac=miesiac,
+            kod_tytulu=okres.kod_tytulu,
         )
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
         wynik = _kwoty_od_zadeklarowanej(
@@ -1522,6 +1540,7 @@ def _kwoty_preferencyjne(
         zadeklarowana=podstawa,
         najnizsza=dolna_granica,
         miesiac=miesiac,
+        kod_tytulu=okres.kod_tytulu,
     )
     chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
     return _kwoty_od_zadeklarowanej(

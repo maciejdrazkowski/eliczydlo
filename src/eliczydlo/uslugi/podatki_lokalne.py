@@ -96,10 +96,12 @@ def zapisz_decyzje(
     raty_tekst: str,
     *,
     kontekst: Kontekst,
+    korekta: bool = False,
 ) -> Decyzja:
     """Wpisuje decyzję albo deklarację podatku za rok. Odmowa, gdy brakuje czegokolwiek
     z tego, co program musi znać: podatku z listy, rodzaju dokumentu, każdej kwoty raty
-    i terminu w tym roku."""
+    i terminu w tym roku. Wpis za ten rok i podatek, który już jest, program zastępuje tylko
+    przy `korekta=True`; bez tego odmawia i zostawia raty bez zmian."""
     _wymagaj_kpir(cfg)
     if not _ROK_OD <= rok <= _ROK_DO:
         raise NieprawidloweDaneError(
@@ -134,8 +136,16 @@ def zapisz_decyzje(
             kod="podatek_lokalny.powtorzony_termin",
         )
 
+    przed = _decyzja_roku(conn, rok, podatek)
+    if przed is not None and not korekta:
+        raise NieprawidloweDaneError(
+            f"Za {rok} r. i ten podatek jest już wpis: {DOKUMENTY[przed.dokument]}, rat: {len(przed.raty)}. "
+            "Program nie zastępuje go sam. Zaznacz korektę, jeśli ma zastąpić wszystkie raty tego "
+            "podatku za ten rok, także te z innej gminy: drugiej decyzji za ten sam podatek i rok "
+            "program nie prowadzi obok pierwszej.",
+            kod="podatek_lokalny.decyzja_istnieje",
+        )
     with transakcja(conn):
-        przed = _decyzja_roku(conn, rok, podatek)
         if przed is not None:
             conn.execute("DELETE FROM podatek_lokalny_rata WHERE decyzja_id = ?", (przed.id,))
             conn.execute("DELETE FROM podatek_lokalny_decyzja WHERE id = ?", (przed.id,))

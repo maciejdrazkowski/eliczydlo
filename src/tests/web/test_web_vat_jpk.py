@@ -709,3 +709,50 @@ def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar,
     assert odp.status_code == 409
     assert "nierozstrzygniętej próby" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk") == 0
+
+
+@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Nierozstrzygnięta próba JPK_V7K ma na stronie własny formularz zamknięcia. Jego POST zamyka
+    wiersz w `proba_wysylki_jpk_v7k` (tabela V7K), a nie w V7M. Bez formularza nie ma drogi wyjścia."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', ?, 'dane_autoryzujace', 'ConnectError')",
+        (srodowisko_wysylki_jpk(ustawienia.cfg),),
+    )
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get("/vat-jpk?okres=2026-09")
+    assert 'action="/vat-jpk/zamknij-probe"' in strona.text
+
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-09",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
+    ).fetchone()
+    assert tuple(wiersz) == ("odrzucone", 1)

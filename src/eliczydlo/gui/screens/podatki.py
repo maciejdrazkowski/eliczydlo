@@ -94,7 +94,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
-from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
@@ -545,7 +545,7 @@ class EkranPodatki(QWidget):
         # --- PIT-36L roczny ---
 
         self._selektor_rok_pit36l = QSpinBox()
-        self._selektor_rok_pit36l.setRange(2020, 2100)
+        self._selektor_rok_pit36l.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
         self._selektor_rok_pit36l.setValue(stan.rok_podatkowy)
         self._przycisk_pit36l = QPushButton("Policz PIT-36L roczny")
         self._przycisk_zapisz_pit36l = QPushButton("Zapisz wydruk (.md)")

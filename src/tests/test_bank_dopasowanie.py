@@ -821,3 +821,44 @@ def test_dwie_takie_same_operacje_bez_salda_wchodza_obie_a_ponowny_import_nic_ni
     assert len(bank_model.importuj(conn, [pozycja, pozycja]).zaimportowane) == 2
     ponowny = bank_model.importuj(conn, [pozycja, pozycja])
     assert (ponowny.zaimportowane, ponowny.pominiete_duplikaty) == ((), 2)
+
+
+# --- ręczne zatwierdzenie: waluta rachunku i druga zapłata za fakturę w złotych ---
+
+
+def test_zatwierdz_zakup_w_zlotych_z_rachunku_eur_odmowa_bez_zapisu(conn):
+    # Faktura zakupu 1000,00 + 230,00 = 1230,00 zł i wypłata 1230,00 z rachunku w euro. Kwoty zgadzają się
+    # co do liczby, ale waluta nie, a automat takiej pary nie łączy. Ręcznie też nie wolno.
+    _rachunek_wlasny(conn, "DE89370400440532013000", "EUR")
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny="DE89370400440532013000",
+        kwota=Decimal("-1230.00"),
+        opis="przelew wychodzacy",
+    )
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert exc.value.kod == "bank.waluta_nie_zgadza"
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_druga_zaplata_w_zlotych_za_ta_sama_fakture_odmowa_bez_zapisu(conn):
+    # Faktura zakupu 1230,00 zł (1000,00 + 230,00). Pierwszy przelew zostaje przypisany, drugi ta sama kwota
+    # za tę samą fakturę jest odmową: program nie modeluje wielu płatności za fakturę w złotych.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew nr 1")
+    druga = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew nr 2", data_waluty="2026-09-06")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup")
+
+    with pytest.raises(BankError) as exc:
+        dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup")
+
+    assert exc.value.kod == "bank.faktura_juz_oplacona"
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (druga,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] is None
