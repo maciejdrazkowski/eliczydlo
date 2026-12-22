@@ -1269,6 +1269,8 @@ def _zbierz_osoby(
             "limit 250 % dobrowolnego chorobowego w miesiącu wypłaty, więc program nie wie, od czego policzono składkę: "
             + "; ".join(bez_podstawy) + ". Zatwierdzonej listy program nie przelicza. Wpisz podstawę, którą policzył płatnik, "
             f"poleceniem {polecenia} (KWOTA w złotych; program sprawdzi ją ze składką zapisaną przy pozycji). "
+            "Ten sam wpis jest w oknie Lista płac (przycisk „Podstawa chorobowa pozycji…”) i na stronie Lista płac "
+            "przy zatwierdzonej liście. "
             "Do tego czasu DRA i RCA za ten miesiąc się nie przygotują.",
             kod="zus.dra_rca_podstawa_chorobowa",
         )

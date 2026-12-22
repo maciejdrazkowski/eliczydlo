@@ -186,6 +186,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_pozycja_usun": operacje.nowy_token(),
             "token_pozycja_rodzaj": operacje.nowy_token(),
             "token_pozycja_autorskie": operacje.nowy_token(),
+            "token_pozycja_podstawa_chorobowa": operacje.nowy_token(),
             "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "samochod_do_60kw": rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, kon.teraz.date()),
@@ -594,6 +595,38 @@ def ustaw_autorskie_pozycji(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         skrot_danych=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozycja-podstawa-chorobowa")
+def ustaw_podstawe_chorobowej_pozycji(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        pid = _id(pozycja_id, "pozycja listy płac")
+        uzupelnij({"podstawa chorobowa": podstawa})
+        polecenia.ustaw_podstawe_chorobowej_pozycji(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: podstawa chorobowa pozycji listy płac nr {pid}"),
+            pozycja_id=pid,
+            podstawa_tekst=podstawa,
+        )
+        return f"Wpisano podstawę chorobową pozycji listy płac nr {pid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_pozycja_podstawa_chorobowa",
+        tytul="Podstawa chorobowa pozycji listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 

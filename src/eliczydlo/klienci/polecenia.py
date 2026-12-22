@@ -7932,6 +7932,20 @@ def ustaw_autorskie_pozycji_listy_plac(
     )
 
 
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Podstawa chorobowa pozycji sprzed migracji 0476: ta sama funkcja co CLI `place lista podstawa-chorobowa`, okno i strona."""
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, podstawa_tekst=podstawa_tekst
+    )
+
+
 def usun_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
