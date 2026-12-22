@@ -355,6 +355,13 @@ def ustaw_internet(conn: sqlite3.Connection, rok: int, *, wydatki: Decimal, rok_
             f"późniejszy niż rok zeznania {rok}.",
             kod="podatki.pit36_ulgi_dane",
         )
+    if not _internet_dozwolony(rok_pierwszego_odliczenia, rok):
+        raise PodatkiError(
+            f"Ulgi internetowej nie ma w zeznaniu za {rok} r.: uchylono ją od 1.01.2027 (art. 4 ust. 1 ustawy "
+            "z 22.10.2026, Dz.U. 2026 poz. 1541). Zostaje tylko w zeznaniu za 2027 r. dla podatnika, który po "
+            "raz pierwszy skorzystał w zeznaniu za 2026 r. (art. 5 ust. 1).",
+            kod="podatki.pit36_ulgi_dane",
+        )
     conn.execute(
         "INSERT INTO zeznanie_pit36_internet (rok, rok_pierwszego_odliczenia, wydatki_grosze) VALUES (?, ?, ?) "
         "ON CONFLICT (rok) DO UPDATE SET rok_pierwszego_odliczenia = excluded.rok_pierwszego_odliczenia, "
@@ -613,13 +620,23 @@ def ulga_na_dzieci(
     )
 
 
+def _internet_dozwolony(rok_pierwszego_odliczenia: int, rok: int) -> bool:
+    """Ulga internetowa jest uchylona od 1.01.2027 (art. 4 ust. 1 ustawy z 22.10.2026, Dz.U. 2026
+    poz. 1541). Zeznanie za 2027 r. zachowuje ją tylko temu, kto po raz pierwszy skorzystał w zeznaniu
+    za 2026 r. (art. 5 ust. 1); za 2028 r. nie ma jej wcale."""
+    if rok <= 2026:
+        return True
+    return rok == 2027 and rok_pierwszego_odliczenia == 2026
+
+
 def ulga_internetowa(ulgi: UlgiZeznania, rok: int) -> Decimal:
     """Odliczenie za wydatki na internet w `rok` (art. 26 ust. 1 pkt 6a i ust. 6h): do
-    limitu z rejestru, tylko w roku pierwszego odliczenia i w następnym roku."""
+    limitu z rejestru, tylko w roku pierwszego odliczenia i w następnym roku, a od 2027 r.
+    tylko w zakresie `_internet_dozwolony`."""
     if ulgi.internet is None or ulgi.internet.wydatki == _ZERO:
         return _ZERO
     pierwszy = ulgi.internet.rok_pierwszego_odliczenia
-    if rok not in (pierwszy, pierwszy + 1):
+    if rok not in (pierwszy, pierwszy + 1) or not _internet_dozwolony(pierwszy, rok):
         return _ZERO
     limit = rejestr_regul.wartosc(rejestr_regul.PIT_INTERNET_LIMIT, date(rok, 12, 1))
     return min(ulgi.internet.wydatki, limit)

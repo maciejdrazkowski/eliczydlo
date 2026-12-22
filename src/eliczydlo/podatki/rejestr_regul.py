@@ -2159,13 +2159,15 @@ REGULY: tuple[Regula, ...] = (
         klucz=PIT_INTERNET_LIMIT,
         wartosc=Decimal("760"),
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2027, 12, 31),
         zrodlo=(
             "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "wydatki na internet do 760 zł w roku, w dwóch kolejno po sobie "
             "następujących latach. Ustawa z 2026 r. (Dz.U. 2026 poz. 1541) uchyla "
-            "pkt 6a od 1.01.2027, ale art. 5 ust. 1 zachowuje prawo w zeznaniu za 2027 "
-            "dla podatnika, który po raz pierwszy skorzystał w zeznaniu za 2026. "
+            "pkt 6a od 1.01.2027 (art. 1 pkt 1 lit. a, art. 4 ust. 1), ale art. 5 ust. 1 zachowuje "
+            "prawo w zeznaniu za 2027 dla podatnika, który po raz pierwszy skorzystał w zeznaniu "
+            "za 2026. Okno zamknięte na 31.12.2027: na 2028 "
+            "program odmawia, nie liczy z 2027."
         ),
         zakres=ZAKRES_ROCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 1 pkt 6a"),),

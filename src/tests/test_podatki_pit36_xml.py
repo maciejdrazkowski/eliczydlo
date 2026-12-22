@@ -1044,6 +1044,33 @@ def test_internet_tylko_w_roku_pierwszym_i_kolejnym_do_760_zl():
     assert pit36_ulgi.ulga_internetowa(ulgi(2024), ROK) == Decimal("0")
 
 
+def test_internet_2027_tylko_gdy_pierwsze_odliczenie_w_2026():
+    # Ulga uchylona od 1.01.2027 (art. 4 ust. 1 ustawy z 22.10.2026, Dz.U. 2026 poz. 1541). Art. 5 ust. 1 zostawia
+    # ją w zeznaniu za 2027 tylko temu, kto po raz pierwszy skorzystał w zeznaniu za 2026. Wydatki 1000,00 zł:
+    # za 2027 przy pierwszym odliczeniu w 2026 r. to limit 760,00 zł, przy pierwszym w 2027 r. zero, a za 2028 r. zero.
+    def ulgi(pierwszy: int) -> pit36_ulgi.UlgiZeznania:
+        return pit36_ulgi.UlgiZeznania(
+            dzieci=(),
+            ikze=(),
+            darowizny=(),
+            internet=pit36_ulgi.UlgaInternet(wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=pierwszy),
+        )
+
+    assert pit36_ulgi.ulga_internetowa(ulgi(2026), 2027) == Decimal("760")
+    assert pit36_ulgi.ulga_internetowa(ulgi(2027), 2027) == Decimal("0")
+    assert pit36_ulgi.ulga_internetowa(ulgi(2026), 2028) == Decimal("0")
+
+
+def test_internet_2027_z_pierwszym_odliczeniem_w_2027_odmawia_zapisu(conn):
+    # Zapis za 2027 r. z rokiem pierwszego odliczenia 2027 jest odmową, nie zerem: program nie zgaduje.
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ustaw_internet(conn, 2027, wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=2027)
+    assert blad.value.kod == "podatki.pit36_ulgi_dane"
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_internet").fetchone()[0] == 0
+    pit36_ulgi.ustaw_internet(conn, 2027, wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=2026)
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_internet").fetchone()[0] == 1
+
+
 def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
     # Limit 2026 z obwieszczenia MRPiPS (M.P. 2025 poz. 1156, pkt 2): 16 956 zł.
     ulgi = _ulgi(

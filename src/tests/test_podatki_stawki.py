@@ -164,6 +164,16 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
             rejestr_regul.MINIMALNE_WYNAGRODZENIE,
             tuple(range(1, 13)),
         ),
+        # Okna z końcem 31.12.2027 (IKZE z obwieszczenia MRPiPS, ulga internetowa uchylona od 2027 r.):
+        # na 2028 program odmawia, więc oba klucze są brakami całego roku.
+        (
+            rejestr_regul.PIT_IKZE_LIMIT_JDG,
+            tuple(range(1, 13)),
+        ),
+        (
+            rejestr_regul.PIT_INTERNET_LIMIT,
+            tuple(range(1, 13)),
+        ),
         (
             rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
             tuple(range(2, 13)),
@@ -192,6 +202,8 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     # więc brak idzie od lutego; limit wygasł 31 grudnia, więc od stycznia.
     assert "minimalne_wynagrodzenie" in opis
     assert "limit_zwolnienia_vat_art113" in opis
+    assert "pit_ikze_limit_jdg" in opis
+    assert "pit_internet_limit" in opis
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
     assert "skladka_zdrowotna_minimum" in opis
