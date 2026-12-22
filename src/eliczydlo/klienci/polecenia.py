@@ -4675,6 +4675,42 @@ def zakoncz_wspolnika_spolki(
     )
 
 
+def zapisz_skladki_wspolnika_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    miesiac: str,
+    spoleczne: str,
+    zdrowotna: str,
+) -> uslugi_spolka.SkladkiWspolnika:
+    """Składki wspólnika za miesiąc (społeczne i zdrowotna zapłacone): ta sama usługa co `spolka skladki zapisz`."""
+    return uslugi_spolka.zapisz_skladki_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wspolnik_id=wspolnik_id,
+        miesiac=miesiac,
+        spoleczne=spoleczne,
+        zdrowotna=zdrowotna,
+    )
+
+
+def skladki_wspolnika_spolki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wspolnik_id: int, rok: str
+) -> tuple[uslugi_spolka.SkladkiWspolnika, ...]:
+    """Wpisane składki wspólnika za rok: ta sama usługa co `spolka skladki lista`."""
+    return uslugi_spolka.skladki_wspolnika(cfg, conn, wspolnik_id=wspolnik_id, rok=rok)
+
+
+def usun_wspolnika_spolki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wspolnik_id: int
+) -> uslugi_spolka.Wspolnik:
+    """Usunięcie wpisu wspólnika dopisanego przez pomyłkę: ta sama usługa co `spolka wspolnik usun`."""
+    return uslugi_spolka.usun_wspolnika(cfg, conn, kontekst=kontekst, wspolnik_id=wspolnik_id)
+
+
 def policz_zaliczki_wspolnikow(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, miesiac: str
 ) -> tuple[ZaliczkaWspolnika, ...]:

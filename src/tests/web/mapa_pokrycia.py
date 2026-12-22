@@ -486,6 +486,8 @@ MAPA: dict[str, Wpis] = {
     "cofnij_zaliczki_wspolnikow": Wpis("wspolnicy_spolki", "5"),
     "popraw_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     "zakoncz_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "usun_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "zapisz_skladki_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),

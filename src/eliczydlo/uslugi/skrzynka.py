@@ -6109,17 +6109,25 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
             identyfikator=f"saldo:{r.wyciag_id}",
             kategoria="Do decyzji",
             waga="Wysoki",
-            tytul="Rozjazd sald wyciągu bankowego",
+            tytul=(
+                "Rozjazd sald wyciągu bankowego"
+                if r.roznica is not None
+                else "Nie da się sprawdzić sald wyciągu bankowego"
+            ),
             zdanie=r.opis,
             termin=None,
             termin_tekst="",
             zrodlo="Bank",
             cel_nawigacji="Bank",
             naprawa=(
-                f"Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
-                "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: "
-                f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} "
-                "--uzasadnienie \"...\"`."
+                (
+                    "Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
+                    if r.roznica is not None
+                    else "Zaimportuj pełny plik poprzedniego wyciągu (`python -m eliczydlo bank import-mt940`). "
+                )
+                + "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: "
+                + f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} "
+                + "--uzasadnienie \"...\"`."
             ),
         )
         for r in rozjazdy
