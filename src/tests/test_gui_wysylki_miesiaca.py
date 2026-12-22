@@ -41,6 +41,7 @@ from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
@@ -799,6 +800,10 @@ def _przygotuj_kwartal_ze_zwrotem(tmp_path):
             conn,
             _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-12-10"),
             prawo_do_odliczenia="pelne",
+        )
+        # Limit małego podatnika w 2026 liczy się potwierdzonym kursem euro (reguła 5: program nie zgaduje).
+        podatki_maly.zapisz_kurs(
+            conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
         )
         _zapisz_nadwyzke_otwarcia_testu(conn, OKRES_KWARTALU, Decimal("0"))
         uslugi_jpk.generuj_v7k(
