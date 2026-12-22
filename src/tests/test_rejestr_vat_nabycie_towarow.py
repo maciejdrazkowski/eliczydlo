@@ -2026,6 +2026,45 @@ def test_jedna_nota_korygujaca_dwa_nabycia_z_ta_sama_stawka(cfg_i_baza):
     assert (nota[0].netto_pln, nota[0].podatek_pln) == (Decimal("-1720.00"), Decimal("-395.60"))
 
 
+def test_proporcja_korekty_liczy_sie_z_roku_nabycia_pierwotnego(cfg_i_baza, monkeypatch):
+    # WNT z 10.09.2026 i jego korekta z przyczyną w styczniu 2027. Proporcję art. 90 dostaje cała rodzina nabycia, a prawo
+    # dotyczy towaru z nabycia pierwotnego, więc rok to 2026, nie rok noty. Test podmienia licznik proporcji roku, żeby
+    # zobaczyć rok, z którym program ją pyta.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2027/1",
+        data_wystawienia=date(2027, 1, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+        dzisiaj=date(2027, 1, 10),
+    )
+    assert nabycie.rok_obowiazku(conn, korekta.id) == 2026
+
+    lata: list[int] = []
+
+    def proporcja_roku(_conn, rok, _szacunek, _kod):
+        lata.append(rok)
+        return Decimal("0.5"), "szacunek_ust8"
+
+    monkeypatch.setattr(korekty_vat, "proporcja_roku_albo_szacunek", proporcja_roku)
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn,
+        kontekst=kontekst_testowy(),
+        nabycie_id=korekta.id,
+        odliczenie="proporcja-art90",
+        proporcja_szacunkowa="0.5",
+        srodek_trwaly="nie",
+    )
+    assert lata == [2026]
+    proporcja = conn.execute(
+        "SELECT proporcja_odliczenia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (pierwotne.id,)
+    ).fetchone()[0]
+    assert proporcja == "0.5"
+
+
 def test_korekta_z_przyczyna_pozniej_idzie_do_okresu_przyczyny(cfg_i_baza):
     # Nabycie 1000 EUR z września (4 300,00 zł). Nota z 5 października, przyczyna powstała 3 października:
     # korekta 200 EUR x 4,30 = -860,00 zł idzie do października, a wrześniowa podstawa zostaje 4 300,00 zł.

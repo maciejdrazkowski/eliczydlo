@@ -516,9 +516,12 @@ def zapisz_import(
 
 
 def rok_obowiazku(conn: sqlite3.Connection, nabycie_id: int) -> int:
-    """Rok obowiązku podatkowego nabycia: rok, za który liczy się proporcja z art. 90."""
+    """Rok obowiązku podatkowego nabycia pierwotnego: rok, za który liczy się proporcja z art. 90. Korekta nie ma
+    własnej proporcji, bo prawo do odliczenia dotyczy towaru z nabycia pierwotnego, więc rok bierze się z niego."""
     wiersz = conn.execute(
-        "SELECT data_obowiazku FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+        "SELECT p.data_obowiazku FROM rejestr_vat_nabycie_towarow n "
+        "JOIN rejestr_vat_nabycie_towarow p ON p.id = COALESCE(n.koryguje_id, n.id) WHERE n.id = ?",
+        (nabycie_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
