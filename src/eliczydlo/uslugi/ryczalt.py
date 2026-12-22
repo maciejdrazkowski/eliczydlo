@@ -34,7 +34,9 @@ from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_na_zlote
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_dane
@@ -203,6 +205,20 @@ def _sprawdz_daty(*, data_uzyskania: date, data_wpisu: date, dzisiaj: date) -> N
         )
 
 
+def _wymaga_przed_koncem_ksiegi(cfg: Konfiguracja, conn: sqlite3.Connection, data_uzyskania: date) -> None:
+    """Przychód nie wchodzi po końcu księgi JDG: po zakończeniu działalności albo po dniu przed wpisem do KRS,
+    czyli wcześniejszej z tych dat (`podatki_cit.koniec_kpir`). Ta sama granica co dla wpisu KPiR, więc przychód
+    z późniejszej daty nie trafia do zaliczek i PIT-28 po tym, jak działalność przestała istnieć."""
+    koniec = podatki_cit.koniec_kpir(cfg, conn)
+    if koniec is not None and data_uzyskania > koniec:
+        raise NieprawidloweDaneError(
+            f"Data uzyskania {data_uzyskania.isoformat()} jest po końcu ewidencji JDG ({koniec.isoformat()}): "
+            "zakończenie działalności albo dzień przed wpisem przekształcenia w spółkę, wcześniejszy z nich. "
+            "Po tym dniu nie dopisuje się przychodów; zostaje zeznanie za rok zakończenia.",
+            kod="ryczalt.po_koncu_ksiegi",
+        )
+
+
 def _wymaga_formy_ryczalt(conn: sqlite3.Connection, na_dzien: date) -> None:
     """Ewidencja i JPK_EWP są dla podatnika na ryczałcie. Brak profilu na dzień
     odmawia `podatki.brak_profilu` z `profil.obowiazujacy`, inna forma odmawia tutaj.
@@ -343,6 +359,7 @@ def _stawka_wpisu_z_bazy(
 
 
 def dodaj_przychod(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -358,11 +375,12 @@ def dodaj_przychod(
     """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
     wersją (8), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
     data uzyskania jest po dacie wpisu, flaga podmiotu powiązanego nie pasuje do punktu,
-    wpis punktu 4 przekracza próg albo profil nie ma formy ryczałtu."""
+    wpis punktu 4 przekracza próg, data uzyskania jest po końcu księgi JDG albo profil nie ma formy ryczałtu."""
     punkt_znormalny = punkt.strip().lower()
     _sprawdz_cechy_najmu(punkt_znormalny, najem_prywatny)
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
+    _wymaga_przed_koncem_ksiegi(cfg, conn, data_uzyskania)
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Stawka czytana w tej samej transakcji co zapis: suma punktu 4 odczytana przed
@@ -488,6 +506,7 @@ def _podzial_korekty_pkt_4(
 
 
 def skoryguj_przychod(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -503,10 +522,11 @@ def skoryguj_przychod(
     z której zeszła kwota. Korekta może mieć datę uzyskania
     w dowolnym roku (wiersz trafia do pliku roku swojej daty uzyskania), ale nie wcześniejszą niż
     wpis korygowany. Odmawia przed zapisem, gdy: wpisu nie ma albo jest korektą, data uzyskania
-    jest przed datą wpisu, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
+    jest przed datą wpisu albo po końcu księgi JDG, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
     korektach, albo profil nie ma formy ryczałtu."""
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "korekty")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
+    _wymaga_przed_koncem_ksiegi(cfg, conn, data_uzyskania)
 
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -1300,17 +1320,23 @@ def _podstawa_wplat_kwartalnych(
 ) -> str:
     """Prawo do wpłat kwartalnych (art. 21 ust. 1b): rozpoczęcie działalności w roku (art. 7) albo
     przychód roku poprzedniego do 200 000 euro. Drugi warunek wymaga kursu NBP z pierwszego dnia roboczego
-    października roku poprzedniego (art. 4 ust. 2 ustawy), który podaje człowiek: program nie pobiera go sam
-    i nie zgaduje. Przychodu roku poprzedniego nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
+    października roku poprzedniego (art. 4 ust. 2 ustawy). Kurs podaje człowiek: `kurs_euro` z `--kurs-euro`
+    albo kurs potwierdzony na rok (`maly-podatnik kurs zapisz`), ten sam dzień kursu co w
+    `podatki.maly_podatnik.dzien_kursu`. Program nie pobiera kursu sam i nie zgaduje go. Przychodu roku poprzedniego
+    nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
     if cfg.data_rozpoczecia.year == rok:
         return f"rozpoczęcie działalności w {rok} r. (art. 21 ust. 1b w zw. z art. 7)"
     if kurs_euro is None:
-        raise NieprawidloweDaneError(
-            f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
-            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
-            f"października {rok - 1} r. (`--kurs-euro`).",
-            kod="ryczalt.kurs_wymagany",
-        )
+        potwierdzony = podatki_maly.kurs_potwierdzony(conn, rok)
+        if potwierdzony is None:
+            raise NieprawidloweDaneError(
+                f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
+                f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
+                f"października {rok - 1} r. (`--kurs-euro`) albo potwierdź go poleceniem "
+                f"`maly-podatnik kurs zapisz --rok {rok}`.",
+                kod="ryczalt.kurs_wymagany",
+            )
+        kurs_euro = potwierdzony.kurs
     if not _przychod_roku_znany(conn, rok - 1):
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "

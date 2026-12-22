@@ -9,6 +9,8 @@ rodzinnych). Wartości oczekiwane policzono ręcznie w komentarzach, nie odczyta
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 from lxml import etree
 
@@ -374,22 +376,17 @@ def _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst) -> int:
     return umowa_id
 
 
-def test_korekta_bez_wymiaru_gdy_zlozona_dra_nie_niesie_p3_osoby_odmawia(tmp_path, conn, kontekst):
-    # Złożona DRA za 2026-12 jest w rejestrze i leży na dysku, ale nie ma w niej bloku III.B p3 dla osoby nr 1
-    # Osoba bez bloku ZUSRCA w pliku nie ma w nim wymiaru do odczytania, więc nie ma podstawy do uzupełnienia 1/1.
-    # Brak bloku to brak wykazanego wymiaru, więc NULL -> 1/1 odmawia z kodem place.dra_wymiar. Wiersz umowy
-    # zostaje dokładnie taki jak był, a dziennik nie notuje korekty.
+def test_korekta_bez_wymiaru_gdy_osoby_nie_ma_w_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    # Złożona DRA za 2026-12 niesie tylko osobę nr 2: osoba nr 1 nie ma w niej ani listy, ani bloku ZUSRCA, więc
+    # wymiar 1/1 niczego w tej deklaracji nie zmienia. Odmowa zostawiłaby umowę bez wymiaru na stałe, bo bez
+    # wymiaru nie powstanie DRA z pierwszą listą tej osoby.
     cfg = _cfg(tmp_path)
     umowa_id = _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst)
-    przed = conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()
-    with pytest.raises(NieprawidloweDaneError, match="ePłatnik") as blad:
-        _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-12-01")
-    assert blad.value.kod == "place.dra_wymiar"
-    assert "nie wykazuje wymiaru" in str(blad.value)
-    assert conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone() == przed
+    _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-12-01")
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone() == ("1/1",)
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_placowa_skorygowana'"
-    ).fetchone() == (0,)
+    ).fetchone() == (1,)
 
 
 def test_korekta_bez_wymiaru_na_pelny_etat_bez_pliku_dra_odmawia(tmp_path, conn, kontekst):
@@ -465,3 +462,106 @@ def test_korekta_wymiaru_1_2_bez_blokady_gdy_okres_nie_jest_rozliczony(tmp_path,
     umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01", wymiar_etatu="1/1")
     _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01", wymiar_etatu="1/2")
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == ("1/2",)
+
+
+def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:
+    """Zlecenie od 1.01.2026 (KUP 20 %) i złożona DRA za listopad 2026. Umowa nie ma wpisanego wymiaru."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg,
+        conn,
+        kontekst,
+        1,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-11", zlozono="2026-11-20"
+    )
+    return umowa_id
+
+
+def test_uzupelnienie_kwoty_zlecenia_przy_zlozonej_dra_przechodzi_i_pozycja_w_progu_sie_liczy(
+    tmp_path, conn, kontekst
+):
+    """Zlecenie bez odpowiedzi o kwotę należności i złożona DRA za listopad 2026. Uzupełnienie kwoty 200,00 nie zmienia
+    żadnej zapisanej pozycji (bez odpowiedzi nie ma ryczałtu), więc nie jest zmianą dla DRA i przechodzi. Potem pozycja
+    150 zł na liście za grudzień liczy ryczałt 12 % z progu: 150 × 12 % = 18 zł, KUP 0 (art. 30 ust. 1 pkt 5a PIT).
+    Przed poprawką uzupełnienie odmawiało jak zmiana pól, bo kwota szła pod regułę DRA."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, naleznosc_umowy_tekst=None)
+    _skoryguj(
+        cfg,
+        conn,
+        kontekst,
+        umowa_id,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        wymiar_etatu=None,
+        obowiazuje_od_tekst="2026-01-01",
+        naleznosc_umowy_tekst="200,00",
+    )
+    assert Decimal(str(conn.execute("SELECT naleznosc_umowy FROM umowa_placowa").fetchone()[0])) == Decimal("200")
+
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-12",
+        data_wyplaty_tekst="2027-01-10",
+        numer_tekst="12/2026",
+    )
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="150", godziny_tekst="4"
+    ).id
+    ryczalt, zaliczka = conn.execute(
+        "SELECT ryczalt_zlecenia, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert ryczalt == 1
+    assert Decimal(str(zaliczka)) == Decimal("18")
+
+
+def test_zmiana_podanej_kwoty_zlecenia_przy_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    """Aneks podnosi kwotę należności z 200,00 na 250,00, a DRA za listopad 2026 z tą umową jest złożona. Kwota decyduje
+    o ryczałcie PIT, nie o składkach, więc korekta przechodzi. Bez tego odmowa „kwota nieaktualna” odsyłała do polecenia,
+    które samo odmawiało z powodu DRA."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, naleznosc_umowy_tekst="200,00")
+    _skoryguj(
+        cfg,
+        conn,
+        kontekst,
+        umowa_id,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        wymiar_etatu=None,
+        obowiazuje_od_tekst="2026-01-01",
+        naleznosc_umowy_tekst="250,00",
+    )
+    assert Decimal(str(conn.execute("SELECT naleznosc_umowy FROM umowa_placowa").fetchone()[0])) == Decimal("250")
+
+
+def test_zmiana_kup_zlecenia_przy_zlozonej_dra_nadal_odmawia(tmp_path, conn, kontekst):
+    """Kwota 200,00 jest już w umowie, więc zmiana KUP to zmiana pól, a nie uzupełnienie odpowiedzi o kwotę.
+    Złożona DRA za listopad 2026 obejmuje tę umowę, więc korekta jest odmową, a KUP zostaje bez zmian."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, naleznosc_umowy_tekst="200,00")
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
+        _skoryguj(
+            cfg,
+            conn,
+            kontekst,
+            umowa_id,
+            rodzaj="umowa_zlecenia",
+            kod_tytulu="041100",
+            kup="brak",
+            wymiar_etatu=None,
+            obowiazuje_od_tekst="2026-01-01",
+            naleznosc_umowy_tekst="200,00",
+        )
+    assert blad.value.kod == "place.dra"
+    assert conn.execute("SELECT kup FROM umowa_placowa").fetchone() == ("procent20",)

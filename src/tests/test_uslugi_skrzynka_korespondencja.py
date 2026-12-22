@@ -226,6 +226,31 @@ def test_pelnomocnictwo_bezterminowe_nie_ma_pozycji(cfg, conn):
     assert not [k for k in _pozycje(cfg, conn, dzisiaj=DZISIAJ) if "pelnomocnictwo" in k]
 
 
+def test_mdr_poinformowany_bez_daty_otrzymania_prosi_o_date_nie_zgaduje_terminu(cfg, conn):
+    # Wiersz sprzed migracji 0428: korzystający poinformowany o obowiązku, bez daty otrzymania. Termin 14 dni
+    # (art. 86c § 5) nie jest znany, więc pozycja nie ma terminu i prosi o datę, zamiast go wyliczać.
+    conn.execute(
+        "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia) "
+        "VALUES ('schemat', 'korzystajacy', 'poinformowany_o_obowiazku', '2026-10-01')"
+    )
+    pozycja = _pozycje(cfg, conn, dzisiaj=date(2027, 5, 20))["korespondencja:mdr:1"]
+    assert pozycja.termin is None
+    assert pozycja.kategoria == "Do decyzji"
+    assert "otrzymania" in pozycja.tytul
+
+
+def test_mdr_poinformowany_z_data_otrzymania_liczy_14_dni_po_informacji(cfg, conn):
+    # Zdarzenie 1.10.2026 (termin z § 1 to 2.11.2026). Informacja otrzymana 10.05.2027: termin z § 5 to 24.05.2027,
+    # późniejszy od terminu z § 1, więc wchodzi. Dziś 20.05.2027: jeszcze w terminie.
+    uslugi_ordynacja.zapisz_mdr_schemat(
+        conn, kontekst_testowy(), rola="korzystajacy", data_zdarzenia="2026-10-01",
+        podstawa="poinformowany_o_obowiazku", data_otrzymania="2027-05-10",
+    )
+    pozycja = _pozycje(cfg, conn, dzisiaj=date(2027, 5, 20))["korespondencja:mdr:1"]
+    assert pozycja.termin == date(2027, 5, 24)
+    assert pozycja.kategoria == "Terminy"
+
+
 def test_mdr_schemat_po_terminie_jest_do_decyzji(cfg, conn):
     # Zdarzenie 1.10.2026 -> termin 2.11.2026 (30 dni z przesunięciem, art. 12 § 5). Dzisiaj 3.11: po terminie.
     uslugi_ordynacja.zapisz_mdr_schemat(conn, kontekst_testowy(), rola="promotor", data_zdarzenia="2026-10-01")

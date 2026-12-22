@@ -127,6 +127,8 @@ MAPA: dict[str, Wpis] = {
     "zamknij_wylaczenie": Wpis("faktury_zakup", "2"),
     "ustanie_wylaczenia": Wpis("faktury_zakup", "2"),
     "anuluj_przemieszczenie": Wpis("faktury_zakup", "2"),
+    "zapisz_dowod_przemieszczenia": Wpis("faktury_zakup", "2"),
+    "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -138,6 +140,7 @@ MAPA: dict[str, Wpis] = {
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
     # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
     "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
+    "podziel_korekte_zakupu_kasowo": Wpis("faktury_zakup", "2"),
     # Cofnięcie błędnej zapłaty kasowej (sprzedaż i zakup): lista na ekranie sprzedaży w oknie i na stronie, CLI `cofnij`.
     "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
@@ -228,7 +231,10 @@ MAPA: dict[str, Wpis] = {
     "importuj_csv_wyciagu": Wpis("bank", "3"),
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
+    # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
+    "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "ustaw_date_zlecenia": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
@@ -282,6 +288,7 @@ MAPA: dict[str, Wpis] = {
     "ustal_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
+    "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
@@ -303,6 +310,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
     "usun_nabycie_ue": Wpis("vat_ue", "4"),
+    "wycofaj_nabycie_ue": Wpis("vat_ue", "4"),
+    "wycofaj_dowod_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
@@ -327,10 +336,12 @@ MAPA: dict[str, Wpis] = {
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
+    "wznow_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
-    "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
-    "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
-    "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
+    "zapisz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "zakoncz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "anuluj_zakonczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
+    "zapisz_doreczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
     "odwolaj_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
@@ -346,14 +357,20 @@ MAPA: dict[str, Wpis] = {
     "zapisz_pismo_organu": Wpis("korespondencja_urzedu", "5"),
     "zapisz_odbior_pisma": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_schemat": Wpis("korespondencja_urzedu", "5"),
+    "zapisz_mdr_otrzymano": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_stosowanie": Wpis("korespondencja_urzedu", "5"),
     "zapisz_przekazanie_mdr": Wpis("korespondencja_urzedu", "5"),
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    # Kartoteka płacowa (`/kartoteka-placowa/podstawa-etatu-zamknij`) woła tę samą funkcję; jej test HTTP też ma
+    # `@pokrywa_mutacje`, a mapa trzyma jeden ekran na funkcję.
+    "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "przywroc_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
@@ -363,7 +380,6 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_dane_zgloszenia_osoby": Wpis("kartoteka_placowa", "5"),
-    "dane_zgloszenia_osoby_stan": Wpis("kartoteka_placowa", "5"),
     "zapisz_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "zamknij_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "usun_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
@@ -401,8 +417,12 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),
+    # Usunięcie błędnego wpisu wspólnika (ślad w dzienniku): ten sam ekran płatnika. Lista wpisów
+    # (`wpisy_wspolnikow`) jest odczytem, więc nie należy do mapy mutacji.
+    "usun_wpis_wspolnika": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
+    "usun_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
     "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
@@ -412,6 +432,8 @@ MAPA: dict[str, Wpis] = {
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    # Wynagrodzenie płatnika bez ujęcia w księgach oznaczone ręcznie: ten sam ekran co odnotowanie DRA.
+    "oznacz_wynagrodzenie_ujete_recznie": Wpis("dra_rca_platnika", "5c"),
     # Lista nieobecności DRA: usunięcie wpisu z roboczej listy i zasiłku ZUS przed złożeniem DRA.
     "usun_nieobecnosc_listy_plac": Wpis("dra_rca_platnika", "5c"),
     "usun_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
@@ -421,6 +443,10 @@ MAPA: dict[str, Wpis] = {
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
+    # Wniosek o wyrównanie do 100 % za miesiąc bez nowego zasiłku: ten sam ekran, ta sama usługa co CLI i okno.
+    "zloz_wniosek_wyrownania_macierzynskiego": Wpis("dra_rca_platnika", "5c"),
+    # Cofnięcie wniosku bez wpisu 311 z listy nieobecności DRA: ten sam ekran i ta sama usługa co `place zasilek-zus wniosek-wyrownania-usun`.
+    "usun_wniosek_wyrownania": Wpis("dra_rca_platnika", "5c"),
     "dodaj_roznice_cit": Wpis("cit", "5c"),
     "ustal_profil_cit": Wpis("cit", "5c"),
     "usun_roznice_cit": Wpis("cit", "5c"),
@@ -452,6 +478,7 @@ MAPA: dict[str, Wpis] = {
     # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "uzupelnij_dowod_dekretu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
     # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
     "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
@@ -511,6 +538,8 @@ MAPA: dict[str, Wpis] = {
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
+    "popraw_okres_wspolnika": Wpis("podatki", "w3"),
+    "usun_okres_wspolnika": Wpis("podatki", "w3"),
     "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
     "ustaw_chorobowa_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),

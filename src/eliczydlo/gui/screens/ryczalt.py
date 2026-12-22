@@ -263,7 +263,7 @@ class _KwartalnaDialog(QDialog):
         formularz.addRow("Rok", self._rok)
         formularz.addRow("Kwartał", self._kwartal)
         formularz.addRow(
-            "Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (puste, gdy działalność zaczęła się w tym roku)",
+            "Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (puste, gdy działalność zaczęła się w tym roku albo kurs jest potwierdzony na rok)",
             self._kurs,
         )
 

@@ -33,7 +33,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.faktury_sprzedaz import fraza_wysylki
-from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.formaty import kwota, oznaczenie_waluty, tekst
 from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
@@ -108,7 +108,7 @@ def kontrahenci(request: Request) -> Response:
                 "faktura": p.faktura.numer_faktury,
                 "dostawca": p.faktura.sprzedawca_nazwa,
                 "nip": p.faktura.sprzedawca_nip,
-                "brutto": kwota(p.faktura.brutto),
+                "brutto": kwota(p.faktura.brutto, oznaczenie_waluty(p.faktura.waluta)),
                 "wystawiona": p.faktura.data_wystawienia,
                 "tytul": p.tytul_przelewu
                 or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
@@ -411,7 +411,7 @@ def zapisz_zaplate_bez_rachunku(
         wynik, stan = operacje.jednorazowo(
             kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
+    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odnow_token="tok-zaplata-bez-rachunku")
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

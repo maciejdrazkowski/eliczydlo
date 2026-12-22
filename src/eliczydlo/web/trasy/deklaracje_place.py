@@ -82,6 +82,14 @@ def _data_wymagana(tekst: str, nazwa: str) -> date:
     return data
 
 
+def _tak_albo_pusto(tekst: str, nazwa: str) -> bool:
+    """Pole tak/nie: „tak” potwierdza, „nie” albo pusto to nie. Inny napis to odmowa, nie zgadywanie."""
+    wartosc = tekst.strip().lower()
+    if wartosc not in ("", "tak", "nie"):
+        raise ValueError(f"Pole „{nazwa}”: wpisz tak albo zostaw puste.")
+    return wartosc == "tak"
+
+
 def _liczba_albo_brak(tekst: str, nazwa: str) -> int | None:
     """Liczba całkowita albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
     if not tekst.strip():
@@ -121,11 +129,21 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             polecenia.zestawienie_ift1r(
                 kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
             )
-            if rok_ok and spolka
+            if rok_ok
             else ()
         )
         rezydencje_linie = polecenia.lista_rezydencji_odbiorcow(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista rezydencji")
+        )
+        pozyczki_linie = (
+            [
+                f"nr {w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, {w.kwota:.2f} zł"
+                for w in polecenia.lista_pozyczek_wspolnika(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista pożyczek z wspólnikiem")
+                )
+            ]
+            if spolka
+            else []
         )
         wiersze_pit11 = [
             {
@@ -142,6 +160,19 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             [
                 f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
                 for p in polecenia.podzialy_zysku_ryczaltu(kon.cfg, kon.conn, rok=int(rok))
+            ]
+            if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
+            else []
+        )
+        # Lista wypłat wspólnikom za rok strony: numer wpisu wpisuje się w formularzu usunięcia.
+        opisy_wplat_wspolnikow = (
+            [
+                f"{w.tabela} nr {w.id}: wypłata {w.data_wyplaty.isoformat()}, {w.rodzaj}, {w.wspolnik}, "
+                f"kwota {formatuj_kwote(w.kwota)} zł, podatek {formatuj_kwote(w.pit)} zł, "
+                f"wpłata do {w.termin_wplaty.isoformat()}"
+                for w in polecenia.wpisy_wspolnikow(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("deklaracje: wypłaty wspólników"), rok=int(rok)
+                )
             ]
             if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
             else []
@@ -188,12 +219,16 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
+            "token_usun_wyplate": operacje.nowy_token(),
             "token_rezydencja": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
+            "token_pozyczka_usun": operacje.nowy_token(),
+            "pozyczki_linie": pozyczki_linie,
             "spolka": spolka,
             "ift_linie": ift_linie,
             "rezydencje_linie": rezydencje_linie,
             "opisy_podzialow": opisy_podzialow,
+            "opisy_wplat_wspolnikow": opisy_wplat_wspolnikow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )
@@ -218,10 +253,12 @@ def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Fo
         request,
         EKRAN,
         operacja="deklaracje_pit4r_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="PIT-4R",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit4r-zapisz",
     )
 
 
@@ -271,10 +308,12 @@ def wpisz_pit8ar(
         request,
         EKRAN,
         operacja="deklaracje_pit8ar_wpisz",
+        odmowa_zwalnia_token=True,
         tytul="PIT-8AR",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -310,6 +349,7 @@ def usun_pit8ar(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -336,6 +376,7 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit8ar-zapisz",
     )
 
 
@@ -390,10 +431,12 @@ async def odnotuj_pit4r(
         request,
         EKRAN,
         operacja="deklaracje_pit4r_odnotuj",
+        odmowa_zwalnia_token=True,
         tytul="Odnotowanie PIT-4R",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -442,10 +485,12 @@ def ustaw_adres_pit11(
         request,
         EKRAN,
         operacja="deklaracje_pit11_adres",
+        odmowa_zwalnia_token=True,
         tytul="Adres do PIT-11",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -481,10 +526,12 @@ def zapisz_wniosek_pit11(
         request,
         EKRAN,
         operacja="deklaracje_pit11_wniosek",
+        odmowa_zwalnia_token=True,
         tytul="Wniosek o PIT-11",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit11-wniosek",
     )
 
 
@@ -525,6 +572,7 @@ def wystaw_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pit11-wystaw",
     )
 
 
@@ -568,6 +616,7 @@ def zapisz_dywidende(
     podstawa_zaliczki: str = Form(""),
     podzial: str = Form(""),
     udzial: str = Form(""),
+    zysk_spoza_ryczaltu: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -594,6 +643,7 @@ def zapisz_dywidende(
             podstawa_zaliczki=None if not podstawa_zaliczki.strip() else parsuj_kwote(podstawa_zaliczki),
             podzial_id=_liczba_albo_brak(podzial, "podział zysku z ryczałtu"),
             udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
+            zysk_spoza_ryczaltu=_tak_albo_pusto(zysk_spoza_ryczaltu, "Zysk spoza ryczałtu"),
         )
         # Stawka na dzień wypłaty; bez daty wypłaty to dzisiaj.
         stawka = rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
@@ -601,6 +651,7 @@ def zapisz_dywidende(
             f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek {stawka} % {wynik.pit} zł, "
             f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            + (f" {wynik.okres_opis}" if wynik.okres_opis else "")
             + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         )
 
@@ -608,10 +659,57 @@ def zapisz_dywidende(
         request,
         EKRAN,
         operacja="deklaracje_dywidenda_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="Dywidenda",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-dywidenda",
+    )
+
+
+def _tak_nie(tekst: str) -> bool | None:
+    """Odpowiedź „oprocentowana” z formularza: pusta to brak odpowiedzi (program odmówi przy spółce
+    pożyczającej wspólnikowi), tak albo nie; cudzy napis to odmowa."""
+    odpowiedz = tekst.strip().lower()
+    if not odpowiedz:
+        return None
+    if odpowiedz not in ("tak", "nie"):
+        raise ValueError("Pole „oprocentowana”: odpowiedz tak albo nie.")
+    return odpowiedz == "tak"
+
+
+@router.post(f"{EKRAN.sciezka}/wyplata/usun")
+def usun_wyplate_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    tabela: str = Form(""),
+    wpis: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"rejestr": tabela, "numer wpisu": wpis})
+        usuniety = polecenia.usun_wpis_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie wypłaty wspólnika {tabela.strip()} nr {wpis.strip()}"),
+            tabela=tabela.strip(),
+            wpis_id=_liczba(wpis, "numer wpisu"),
+        )
+        return (
+            f"Usunięto wpis {usuniety.id} ({usuniety.tabela}): {usuniety.wspolnik}, wypłata "
+            f"{usuniety.data_wyplaty.strftime('%d.%m.%Y')}. Ślad usunięcia jest w dzienniku."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_wyplata_usun",
+        tytul="Wypłata wspólnikowi",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -623,6 +721,7 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str = Form(""),
     data: str = Form(""),
     kwota: str = Form(""),
+    oprocentowana: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
@@ -634,6 +733,7 @@ def zapisz_pozyczke_wspolnika(
             wspolnik=wspolnik,
             data=_data_wymagana(data, "data umowy"),
             kwota=parsuj_kwote(kwota),
+            oprocentowana=_tak_nie(oprocentowana),
         )
         return (
             f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota:.2f} zł. "
@@ -644,10 +744,42 @@ def zapisz_pozyczke_wspolnika(
         request,
         EKRAN,
         operacja="deklaracje_pozyczka_wspolnika",
+        odmowa_zwalnia_token=True,
         tytul="Pożyczka z wspólnikiem",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-pozyczka",
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozyczka/usun")
+def usun_pozyczke_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"numer pożyczki": wpis_id})
+        numer = _liczba(wpis_id, "numer pożyczki")
+        polecenia.usun_pozyczke_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie pożyczki nr {numer}"),
+            wpis_id=numer,
+        )
+        return f"Usunięto pożyczkę nr {numer}. Stan sprzed usunięcia zostaje w dzienniku zdarzeń."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pozyczka_usun",
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie pożyczki z wspólnikiem",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -683,10 +815,12 @@ def zapisz_rezydencje_odbiorcy(
         request,
         EKRAN,
         operacja="deklaracje_rezydencja_odbiorcy",
+        odmowa_zwalnia_token=True,
         tytul="Rezydencja odbiorcy",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-rezydencja",
     )
 
 
@@ -697,6 +831,7 @@ def zapisz_odsetki_wspolnika(
     wspolnik: str = Form(""),
     kwota: str = Form(""),
     wyplata: str = Form(""),
+    druga_wyplata: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"wspólnik": wspolnik, "kwota": kwota})
@@ -707,6 +842,7 @@ def zapisz_odsetki_wspolnika(
             wspolnik=wspolnik,
             kwota=parsuj_kwote(kwota),
             data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
+            druga_wyplata=_tak_albo_pusto(druga_wyplata, "Druga wypłata tego samego dnia i kwoty"),
         )
         stawka = rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
@@ -719,8 +855,10 @@ def zapisz_odsetki_wspolnika(
         request,
         EKRAN,
         operacja="deklaracje_odsetki_wspolnika",
+        odmowa_zwalnia_token=True,
         tytul="Odsetki od pożyczki wspólnika",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odnow_token="tok-wynik-odsetki",
     )

@@ -79,15 +79,16 @@
     <button type="submit">Zapisz zakończenie</button>
   </form>
   {% if zakonczenie.data %}
-  <form method="post" action="/remanenty/zakonczenie/spis" class="zakonczenie-spis">
+  <form method="post" action="/remanenty/zakonczenie/spis" class="zakonczenie-spis nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ zakonczenie.token_spisu }}">
+    <p class="przytlumiony"><strong>Zapis spisu jest NIEODWRACALNY.</strong> Program nie ma funkcji cofającej zapisany spis. Wartość i VAT z niego wchodzą do remanentu KPiR i do rozliczeń roku, więc sprawdź pozycje przed zapisem.</p>
     <p class="pole"><label for="pozycje-spisu-zakonczenia">Pozycje spisu, jedna w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR (stawka 23, 8, 5, 0, zw albo - bez VAT; zbiór remanent, spis_vat albo oba)</label>
-    <textarea id="pozycje-spisu-zakonczenia" name="pozycje" rows="8" spellcheck="false"></textarea></p>
-    <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"> Spis wykonany, nic nie było do wymienienia</label></p>
+    <textarea id="pozycje-spisu-zakonczenia" name="pozycje" rows="8" spellcheck="false">{{ spisy.zakonczenie.pozycje }}</textarea></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"{% if spisy.zakonczenie.spis_pusty %} checked{% endif %}> Spis wykonany, nic nie było do wymienienia</label></p>
     <p class="pole"><label for="potwierdzenie-spisu-zakonczenia">Aby potwierdzić, wpisz: <code>{{ zakonczenie.fraza_spisu }}</code></label>
     <input type="text" id="potwierdzenie-spisu-zakonczenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
-    <button type="submit">Zapisz spis z natury na dzień zakończenia</button>
+    <button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień zakończenia</button>
   </form>
   {% endif %}
 </section>
@@ -104,25 +105,27 @@
   {% else %}
   <p class="przytlumiony">Brak wpisu przekształcenia. Zapis daty wpisuje ją do dziennika zdarzeń tej bazy. Skutki zależą od rodzaju ksiąg: JDG (KPiR) albo spółka (księgi handlowe).</p>
   {% endif %}
-  <form method="post" action="/remanenty/przeksztalcenie/data" class="przeksztalcenie-data">
+  <form method="post" action="/remanenty/przeksztalcenie/data" class="przeksztalcenie-data nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_przeksztalcenia }}">
+    <p class="przytlumiony"><strong>Wpisu daty do KRS nie da się usunąć.</strong> Błędną datę poprawia osobna korekta, a błędny wpis zostaje w dzienniku zdarzeń.</p>
     <p class="pole"><label for="data-wpisu-przeksztalcenia">Dzień wpisu spółki do KRS</label>
     <input type="date" id="data-wpisu-przeksztalcenia" name="data" required></p>
     <p class="pole"><label for="potwierdzenie-przeksztalcenia">Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_przeksztalcenia }}</code></label>
     <input type="text" id="potwierdzenie-przeksztalcenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
-    <button type="submit">Zapisz wpis przekształcenia</button>
+    <button type="submit" class="nieodwracalny">Zapisz wpis przekształcenia</button>
   </form>
   {% if przeksztalcenie.data and przeksztalcenie.jdg %}
-  <form method="post" action="/remanenty/przeksztalcenie/spis" class="przeksztalcenie-spis">
+  <form method="post" action="/remanenty/przeksztalcenie/spis" class="przeksztalcenie-spis nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_spisu }}">
+    <p class="przytlumiony"><strong>Zapis spisu jest NIEODWRACALNY.</strong> Program nie ma funkcji cofającej zapisany spis. Wartość i VAT z niego wchodzą do remanentu KPiR i do rozliczeń roku, więc sprawdź pozycje przed zapisem.</p>
     <p class="pole"><label for="pozycje-spisu-przeksztalcenia">Pozycje spisu, jedna w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR (stawka 23, 8, 5, 0, zw albo - bez VAT; zbiór remanent, spis_vat albo oba)</label>
-    <textarea id="pozycje-spisu-przeksztalcenia" name="pozycje" rows="8" spellcheck="false"></textarea></p>
-    <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"> Spis wykonany, nic nie było do wymienienia</label></p>
+    <textarea id="pozycje-spisu-przeksztalcenia" name="pozycje" rows="8" spellcheck="false">{{ spisy.przeksztalcenie.pozycje }}</textarea></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"{% if spisy.przeksztalcenie.spis_pusty %} checked{% endif %}> Spis wykonany, nic nie było do wymienienia</label></p>
     <p class="pole"><label for="potwierdzenie-spisu-przeksztalcenia">Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_spisu }}</code></label>
     <input type="text" id="potwierdzenie-spisu-przeksztalcenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
-    <button type="submit">Zapisz spis z natury na dzień wpisu</button>
+    <button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień wpisu</button>
   </form>
   {% endif %}
   {% if przeksztalcenie.data %}

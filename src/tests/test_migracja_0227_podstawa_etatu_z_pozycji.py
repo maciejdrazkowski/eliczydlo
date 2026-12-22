@@ -65,6 +65,7 @@ def _umowa(cfg, conn, kontekst, nr: int) -> int:
         rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
         wynagradzany=True, kod_tytulu="041100", kup="procent20", zarzad_inny_platnik=None,
         pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False, wymiar_etatu=None,
+        naleznosc_umowy_tekst="3000,00",
     )
 
 

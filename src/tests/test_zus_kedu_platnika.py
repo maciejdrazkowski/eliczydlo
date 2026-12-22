@@ -195,7 +195,7 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
             _umowa(
                 cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie",
                 pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                kod_tytulu="041100", kup="procent20",
+                kod_tytulu="041100", kup="procent20", naleznosc_umowy_tekst="3000,00",
             ),
             "3000.00",
         ),
@@ -339,6 +339,7 @@ def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
     dzielo = _umowa(
         cfg, conn, kontekst, imie="Ewa", nazwisko="Dzielo", pesel=PESEL_DZIELO,
         rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20", dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
     )
     lista_id = _lista(cfg, conn, kontekst)
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -746,7 +747,7 @@ def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path,
     _profil_ryczalt(conn)
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     xml = etree.fromstring(wynik.xml)
@@ -813,6 +814,20 @@ def _reczny_wpis_zus_dra() -> dict:
         sciezka_potwierdzenia=None,
         uwagi=None,
     )
+
+
+def test_odnotowanie_dra_kedu_bez_daty_zlozenia_odmawia_bez_wpisu(tmp_path, conn, kontekst):
+    """Data złożenia jest wymagana (AGENTS.md, reguła 5): pusty tekst z okna to odmowa z kodem
+    `ksiegi.zla_data`, a nie data domyślna. Odmowa przychodzi przed sprawdzeniem pliku i zostawia zero
+    wierszy w rejestrze złożeń."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        polecenia.odnotuj_zlozenie_dra_kedu(
+            cfg, conn, "2026-12", kontekst=kontekst, zlozono="",
+            identyfikator=None, oczekiwany_sha256="0" * 64,
+        )
+    assert blad.value.kod == "ksiegi.zla_data"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
 
 
 def test_jdg_z_pracownikiem_dra_wlasciciela_odmawia_obiema_drogami(tmp_path, conn, kontekst):
@@ -914,6 +929,7 @@ def test_dwa_miesiace_naleznosci_z_roznymi_wyplatami_nie_odmawiaja_dra(tmp_path,
     jan = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-11-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     _lista_z_pozycjami(
         cfg, conn, kontekst, miesiac="2026-10", wyplata="2026-11-10", numer="10/2026",
@@ -2470,6 +2486,49 @@ def test_chorobowy_w_ciazy_limit_270_dni_odmawia_przy_275(tmp_path, conn, kontek
     assert _liczba_zasilkow(conn) == 8
 
 
+def test_chorobowy_liczy_okres_zasilkowy_po_osobie_a_nie_po_umowie(tmp_path, conn, kontekst):
+    # Art. 9 ust. 1 ustawy zasiłkowej: wlicza się wszystkie okresy niezdolności, bez względu na umowę tej samej osoby.
+    # Ręcznie: umowa A 1.01–30.06.2026 to 31 + 28 + 31 + 30 + 31 + 30 = 181 dni zasiłku. Na umowie B od 1.07.2026
+    # zasiłek 1–31.07 (31 dni) daje 181 + 31 = 212 > 182: odmowa. Dzień 1.07 sam daje 181 + 1 = 182, czyli dokładnie
+    # limit: wolno. Przed poprawką licznik na umowie B startował od zera i zasiłek 1–31.07 przechodził.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+    )
+    umowa_b = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-07-01",
+    )
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg,
+        conn,
+        kontekst,
+        umowa_a,
+        [
+            ("2026-01", "2026-01-01", "2026-01-31"),
+            ("2026-02", "2026-02-01", "2026-02-28"),
+            ("2026-03", "2026-03-01", "2026-03-31"),
+            ("2026-04", "2026-04-01", "2026-04-30"),
+            ("2026-05", "2026-05-01", "2026-05-31"),
+            ("2026-06", "2026-06-01", "2026-06-30"),
+        ],
+    )
+    assert _liczba_zasilkow(conn) == 6
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, umowa_b, [("2026-07", "2026-07-01", "2026-07-31")]
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 6
+
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg, conn, kontekst, umowa_b, [("2026-07", "2026-07-01", "2026-07-01")]
+    )
+    assert _liczba_zasilkow(conn) == 7
+
+
 def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path, conn, kontekst):
     # Płace za listopad wypłacone 10.12.2026 (Anna, 6000 zł, umowa do 30.11) i zlecenie za grudzień wypłacone
     # 29.12.2026 (Jan, 3000 zł, umowa od 1.12): jedna DRA za grudzień. Każda umowa ma pozycję na swojej liście.
@@ -2482,6 +2541,7 @@ def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path
     zlecenie = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-12-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "6000.00")])
     lista_id = uslugi_place.utworz_liste_plac(
@@ -2511,6 +2571,7 @@ def test_jdg_zawieszona_w_calym_miesiacu_z_osoba_na_zleceniu_dra_bez_bloku_wlasc
     zlecenie = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-07-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     conn.execute(
         "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-08-01', '2026-08-31', 'wniosek testowy')"
@@ -2579,3 +2640,27 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
 
     assert ponowny.sha256 == wynik.sha256
     assert ponowny.sciezka.read_bytes() == wynik.xml
+
+
+def test_jdg_wakacje_skladkowe_odmawia_dra_rca_bez_pliku(tmp_path, conn, kontekst):
+    """Wakacje składkowe właściciela JDG (art. 16 ust. 4a) mają składki z budżetu, a blok właściciela w RCA
+    nie ma kolumny budżetu, więc program odmawia przed zapisem pliku, a nie zgaduje zestawienia."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 12, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wakacje składkowe") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_kedu"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()

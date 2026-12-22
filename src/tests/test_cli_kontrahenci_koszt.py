@@ -92,7 +92,7 @@ def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, ca
     """Gotówka 20 000 zł za fakturę z 20.08.2026 zapisana 1.03.2027: koszt
     wyłączony w 03.2027 (art. 22p ust. 1 pkt 1 PIT, płatność bez rachunku
     wyklucza koszt niezależnie od daty faktury)."""
-    id_faktury = _zasiej_fakture_zakupu(repo)
+    id_faktury = _zasiej_fakture_zakupu(repo, brutto="20000.00")
 
     kod = _uruchom(
         repo,

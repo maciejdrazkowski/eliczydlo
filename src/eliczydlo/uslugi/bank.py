@@ -3,9 +3,8 @@
 Dlaczego osobno od `uslugi.eksport.eksportuj_po_zmianie`: tamta funkcja
 składa eksporty **księgi** (KPIR, rejestry VAT, dziennik zdarzeń) i jest
 wołana po każdej mutacji księgi. Wyciąg bankowy nie jest dowodem
-księgowym i `bank` nigdy nie pisze do KPIR — import wyciągu nie jest
-mutacją księgi i nie ma powodu, żeby
-przepisywał `kpir-2026.csv`.
+księgowym i `bank` nie pisze do KPIR poza różnicą kursową (art. 24c, `kpir/roznice_kursowe.py`). Import wyciągu
+nie jest mutacją księgi i nie przepisuje `kpir-2026.csv`; zapis różnicy kursowej tak (patrz `zatwierdz_dopasowanie`).
 
 Zasada zostaje jednak ta sama: `wyciagi-{rok}.csv` jest w liście
 eksportów audytowych, więc **żadna mutacja tabeli
@@ -41,19 +40,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
-from eliczydlo.bledy import BankError, NieprawidloweDaneError
+from eliczydlo.bledy import BankError, BladProgramuError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy as WierszDoPoprawy
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
     # Import tylko dla adnotacji. W czasie działania `bank.dopasowanie`
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
-    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
     from eliczydlo.bank.model import WyciagBankowy
 
 
@@ -240,6 +240,14 @@ def nierozliczone_pozycje(conn: sqlite3.Connection, okres: str) -> tuple["Pozycj
     return bank_dopasowanie.pozycje_nierozliczone(conn, okres=okres)
 
 
+def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple["ZaplataBezDatyZlecenia", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank bez-daty-zlecenia`: zapłaty za faktury zakupu bez daty zlecenia
+    przelewu. Nic nie zapisuje, więc nie przyjmuje `Kontekst`. Datę ustawia `ustaw_date_zlecenia`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    return bank_dopasowanie.zaplaty_bez_daty_zlecenia(conn)
+
+
 def dopasuj_i_eksportuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> WynikDopasowania:
@@ -260,7 +268,7 @@ def dopasuj_i_eksportuj(
 
 @dataclass(frozen=True)
 class WynikRozstrzygniecia:
-    eksport: list[Path]  # pliki wyciągów po regeneracji eksportu
+    eksport: list[Path]  # pliki wyciągów po regeneracji; przy różnicy kursowej też `kpir-RRRR.csv`
     uwagi: str  # dopiski kontroli zakupu (art. 108g, 105a) dla wskazanej faktury; "" gdy nie ma czego pokazać
 
 
@@ -275,6 +283,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
+    data_zlecenia: date | None = None,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -288,6 +297,7 @@ def zatwierdz_dopasowanie(
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
     są w eksporcie)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         bank_dopasowanie.zatwierdz_dopasowanie(
@@ -298,6 +308,7 @@ def zatwierdz_dopasowanie(
             kurs_platnosci=kurs_platnosci,
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
+            data_zlecenia=data_zlecenia,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
         uwagi = (
@@ -305,7 +316,29 @@ def zatwierdz_dopasowanie(
             if typ == "zakup"
             else ""
         )
-        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi=uwagi)
+        eksport = eksportuj_wyciagi(cfg, conn)
+        # Różnica kursowa zapisana w tej transakcji dopisuje wpis do KPiR (art. 24c): rok tego wpisu przepisujemy
+        # jak każdą mutację księgi, żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie.
+        lata = {
+            int(r[0][:4])
+            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+        }
+        for rok in sorted(lata):
+            eksport += eksportuj_po_zmianie(cfg, conn, rok)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi=uwagi)
+
+
+def ustaw_date_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu, np. wpisanej
+    automatem bez tej daty. Ta sama funkcja w CLI (`bank zlecenie`), oknie i na stronie. Zmienia `wyciag_pozycja`,
+    więc jak każda mutacja tej tabeli kończy się regeneracją `wyciagi-{rok}.csv`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -322,6 +355,38 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, konteks
 
     with operacja(conn, kontekst):
         bank_dopasowanie.oznacz_bez_dopasowania(conn, pozycja_id)
+
+
+def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPoprawy", ...]:
+    """Czysty ODCZYT: zapłaty z rachunku w złotych, w których kwotę w walucie faktury można poprawić
+    (okno, strona i `bank roznica-kursowa lista` czytają tę samą listę)."""
+    from eliczydlo.kpir import roznice_kursowe
+
+    return roznice_kursowe.wiersze_do_poprawy(conn)
+
+
+@dataclass(frozen=True)
+class WynikPoprawyRoznicy:
+    zmieniono: bool  # False: kwota i obie wartości były już takie, nic nie zapisano i nie ma pliku do przepisania
+    eksport: list[Path]
+
+
+def popraw_kwote_roznicy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst
+) -> WynikPoprawyRoznicy:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (migracja 0280 wpisała brutto) i przelicza
+    KPiR stornem i nowym wpisem w jednej transakcji, a potem przepisuje `kpir-RRRR.csv` roku płatności.
+    Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
+    from eliczydlo.kpir import roznice_kursowe
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+
+    with operacja(conn, kontekst):
+        if not roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty):
+            return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
+        rok = int(
+            conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
+        )
+        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok))
 
 
 def dodaj_rachunek(
@@ -739,6 +804,12 @@ def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Ro
             f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję.",
             kod="bank.propozycja_rozstrzygnieta",
         )
+    powod = bank_reguly.powod_braku_pln(conn, wiersz["rachunek_wlasny"])
+    if powod:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} nie dostaje propozycji wpisu: {powod}.",
+            kod="bank.propozycja_waluta",
+        )
     return wiersz
 
 
@@ -812,14 +883,14 @@ def _podpowiedz_podzial_zus(cfg: Konfiguracja, conn: sqlite3.Connection, *, okre
     podpowiedz: dict[str, str] = {}
     try:
         platnika = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzis)
-    except (BankError, NieprawidloweDaneError):
+    except BladProgramuError:
         platnika = Decimal("0")
     if platnika > 0:
         podpowiedz["skladki_zus_platnika"] = f"{platnika:.2f}".replace(".", ",")
     if cfg.forma_prawna == "jdg":
         try:
             zdrowotna = uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzis)
-        except (BankError, NieprawidloweDaneError):
+        except BladProgramuError:
             zdrowotna = Decimal("0")
         if zdrowotna > 0:
             podpowiedz["skladka_zdrowotna"] = f"{zdrowotna:.2f}".replace(".", ",")
@@ -958,7 +1029,6 @@ def zatwierdz_propozycje(
     nie zapisze wpłaty za pusty okres, bo wpłata bez okresu w
     rozliczeniu miesiąca nie ma gdzie się wpisać."""
     from eliczydlo.bank import reguly as bank_reguly
-    from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.podatki import wplaty as podatki_wplaty
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
@@ -967,7 +1037,7 @@ def zatwierdz_propozycje(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _pozycja_do_decyzji(conn, pozycja_id)
-            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn), conn=conn)
             if propozycja is None:
                 raise BankError(
                     f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu: "
@@ -1002,16 +1072,6 @@ def zatwierdz_propozycje(
                 okres_koncowy = None
                 data_koncowa = propozycja.data_wplaty
             else:
-                # Kwota wpłaty to kwota przelewu w walucie rachunku własnego. Wpłata podatku i składki jest w złotych,
-                # a program nie przelicza kwot, więc przelew z innej waluty (albo z rachunku bez waluty) nie wchodzi.
-                waluta_rachunku = bank_dopasowanie.waluta_wyciagu(conn, str(wiersz["rachunek_wlasny"]))
-                if waluta_rachunku != "PLN":
-                    raise BankError(
-                        f"Przelew z rachunku w walucie {waluta_rachunku or 'nieznanej'} nie zapisze się jako "
-                        "wpłata w złotych: program nie przelicza kwot. Rozlicz go ręcznie w złotych "
-                        "albo odrzuć propozycję.",
-                        kod="bank.propozycja_waluta",
-                    )
                 if propozycja.rodzaj == "zus":
                     if korekta_rodzaju is not None:
                         raise BankError(
@@ -1178,7 +1238,7 @@ def odrzuc_propozycje(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _pozycja_do_decyzji(conn, pozycja_id)
-            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn)) is None:
+            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn), conn=conn) is None:
                 raise BankError(
                     f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu do odrzucenia.",
                     kod="bank.brak_propozycji",

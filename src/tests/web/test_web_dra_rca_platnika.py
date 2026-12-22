@@ -28,8 +28,10 @@ from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
     _pesel_nr,
+    _platnik_21_osob_z_dwunastoma_listami,
     _umowa,
     _wlasciciel_jdg,
+    _zasilek,
     przygotuj_mzp_styczen_2027,
 )
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -276,6 +278,9 @@ def test_nkup_w_jdg_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia, baza_ksi
 
 
 def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Kwota, rachunek i rodzaj z wpisu dziennika, nie tylko sygnatura PNG. IX.02 DRA 2026-12 dla JDG
+    to 4876,67 zł (2359,30 właściciel + 2517,37 pracownica, `test_zus_kedu_platnika.py`), na rachunek
+    składkowy z `[zus]`. PNG, który dostał użytkownik, ma sha256 zapisany w tym samym wpisie."""
     _przygotuj(ustawienia, baza_ksiegowa)
     przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
 
@@ -285,6 +290,14 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
     assert "attachment" in odp.headers["content-disposition"]
     assert odp.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany") == przed + 1
+    dane_po = json.loads(
+        baza_ksiegowa.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany'").fetchone()[0]
+    )
+    assert dane_po["rodzaj"] == "skladki_zus_platnika"
+    assert Decimal(dane_po["kwota"]) == Decimal("4876.67")
+    assert dane_po["rachunek"] == _RACHUNEK_ZUS
+    assert "DRA 26M12" in dane_po["tytul"]
+    assert dane_po["sha256"] == hashlib.sha256(odp.content).hexdigest()
 
 
 @pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
@@ -380,6 +393,28 @@ def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, cs
     ).status_code == 400
     assert klient.get("/dra-rca-platnika/zasilek").status_code == 405
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
+def test_zasilek_zus_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Zasiłek wychodzący poza listopad to odmowa bez wiersza, więc ten sam token wraca do poprawionego
+    wysyłania (okres do 4.11), a nie dostaje starej odmowy. Jan jest sam w 2026-01, więc ZUS wypłaca."""
+    kontekst = kontekst_testowy("odmowa zasiłku i poprawka")
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Poprawny", pesel=_pesel_nr(1))
+    baza_ksiegowa.commit()
+    pola = dict(
+        okres=OKRES, umowa_id=str(jan), miesiac_naleznosci="2026-11", okres_od="2026-11-02",
+        przyczyna_100="brak",
+    )
+
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres_do="2026-12-01", **pola)
+    assert "wychodzi poza miesiąc 2026-11" in tekst_strony(odmowa)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+    poprawka = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres_do="2026-11-04", **pola)
+    assert poprawka.status_code == 200, poprawka.text
+    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(poprawka)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
 def test_zasilek_zus_312_z_formularza_zapisuje_rodzaj_i_odmawia_bez_oswiadczenia(
@@ -505,6 +540,77 @@ def test_znacznik_fep_z_cli_zapisuje_wiersz_i_odmawia_bez_podstawy(podmiot_web, 
     )
     assert kod == 1 and "ODMOWA" in wyjscie
     assert wiersze(baza_ksiegowa, "SELECT od_dnia FROM ubezpieczony_fep") == [("2026-11-15",)]
+
+
+@pokrywa_mutacje("zloz_wniosek_wyrownania_macierzynskiego")
+def test_wniosek_wyrownania_z_strony_i_z_cli_ta_sama_odmowa_bez_wiersza(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI: wniosek o wyrównanie do 100 % za miesiąc bez zasiłku 311 idzie przez tę samą usługę.
+    Przy 2 ubezpieczonych ZUS wypłaca zasiłki (art. 61 ust. 1 pkt 2 lit. a), więc wniosek nie ma gdzie wejść: ta sama
+    odmowa w CLI i na stronie, a w bazie zero wierszy wniosku."""
+    kontekst = kontekst_testowy("parytet wniosku o wyrównanie")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    baza_ksiegowa.commit()
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "zasilek-zus", "wniosek-wyrownania", "--umowa", str(anna),
+        "--miesiac", "2026-12", "--data-porodu", "2025-11-20",
+    )
+    assert kod == 1
+    assert "ODMOWA" in wyjscie and "wypłaca ZUS" in wyjscie
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania", okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", data_porodu="2025-11-20",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "wypłaca ZUS" in tekst_strony(odp)
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+
+
+@pokrywa_mutacje("usun_wniosek_wyrownania")
+def test_wniosek_bez_wpisu_cofa_sie_z_strony_zerujac_wyrownanie_na_311(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Wniosek o wyrównanie złożony bez wpisu 311 cofa się z tabeli nieobecności DRA: strona woła tę samą usługę co CLI.
+    Po złożeniu komunikat mówi, że pliku DRA program nie zbuduje. Po cofnięciu wiersz wniosku znika, a wyrównanie schodzi z zasiłku 311."""
+    kontekst = kontekst_testowy("cofnięcie wniosku o wyrównanie na stronie")
+    umowy = _platnik_21_osob_z_dwunastoma_listami(ustawienia.cfg, baza_ksiegowa, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-10",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania", okres="2027-01", umowa_id=str(umowy[0]),
+        miesiac_naleznosci="2026-12", data_porodu="2025-11-20",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "nie zbuduje" in tekst_strony(odp)
+    wniosek_id = wiersze(baza_ksiegowa, "SELECT id FROM wniosek_wyrownania_macierzynskiego")
+    assert wniosek_id == [(1,)]
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania/usun", token=TOKEN_2, okres="2027-01",
+        nieobecnosc_id="1",
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+    assert wiersze(
+        baza_ksiegowa, "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ) == [(None, None)]
 
 
 @pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
@@ -685,3 +791,19 @@ def test_jdg_mzp_rok_2026_otwarty_odmawia_w_cli_i_na_stronie(
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odp)
     assert "kpir zamknij-rok" in tekst_strony(odp)
     assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP).exists()
+
+
+# --- C225#4 (r5): oznaczenie ręczne wynagrodzenia płatnika na stronie DRA i RCA ---
+
+
+@pokrywa_mutacje("oznacz_wynagrodzenie_ujete_recznie")
+def test_ujecie_reczne_na_stronie_bez_odnotowanej_dra_odmawia_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/dra-rca-platnika/ujeto-recznie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "okres": "2026-12"},
+    )
+
+    assert "DRA nie została odnotowana" in tekst_strony(odp)
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'"
+    ).fetchone()[0] == 0

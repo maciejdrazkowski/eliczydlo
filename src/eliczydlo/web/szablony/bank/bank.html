@@ -74,6 +74,10 @@
                     <label><input type="radio" id="m-nie-{{ p.id }}" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
                   </div>
                 </fieldset>
+                <div class="pole">
+                  <label for="dz-{{ p.id }}">Przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku; puste, gdy nieznana). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu</label>
+                  <input type="date" id="dz-{{ p.id }}" name="data_zlecenia">
+                </div>
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
@@ -88,6 +92,49 @@
     <p class="pusty-stan">Nie udało się odczytać pozycji wyciągu {{ okres }}, więc nie wiadomo, czy są rozliczone.</p>
   {% else %}
     <p class="pusty-stan">Wszystkie pozycje wyciągu {{ okres }} są rozliczone.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-bez-daty">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-bez-daty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Zapłaty za faktury zakupu bez daty zlecenia</h2>
+    {% if zaplaty_bez_daty is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif zaplaty_bez_daty %}<span class="plakietka plakietka-uwaga">{{ zaplaty_bez_daty|length }} bez daty</span>{% else %}<span class="plakietka plakietka-ok">wszystkie z datą</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zapłata za fakturę zakupu powyżej 15 000 zł, bez MPP i bez rozliczenia przez nabywcę, nie jest oceniana bez daty zlecenia przelewu: program nie zgaduje rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu. Datę wpisz z potwierdzenia banku.</p>
+  {% if odmowy.bez_daty %}{{ komunikat("blad", "Nie udało się odczytać zapłat bez daty zlecenia: " ~ odmowy.bez_daty) }}{% endif %}
+  {% if zaplaty_bez_daty %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="zaplaty-bez-daty">
+        <thead><tr><th scope="col">Data waluty</th><th scope="col">Opis</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura zakupu</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for z in zaplaty_bez_daty %}
+          <tr>
+            <td data-label="Data waluty">{{ z.data }}</td>
+            <td data-label="Opis">{{ z.opis }}</td>
+            <td data-label="Kwota" class="liczba">{{ z.kwota }} zł</td>
+            <td data-label="Faktura zakupu">#{{ z.faktura }}</td>
+            <td class="kolumna-akcji">
+              <form method="post" action="/bank/data-zlecenia" hx-post="/bank/data-zlecenia" hx-target="#wynik-zlecenia-{{ z.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ z.id }}">
+                <div class="pole">
+                  <label for="dz-zaplata-{{ z.id }}">Data zlecenia przelewu (RRRR-MM-DD)</label>
+                  <input type="date" id="dz-zaplata-{{ z.id }}" name="data_zlecenia" required>
+                </div>
+                <button type="submit">Ustaw datę zlecenia</button>
+              </form>
+              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite" data-pokaz-odmowe></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif zaplaty_bez_daty is none %}
+    <p class="pusty-stan">Nie udało się odczytać zapłat bez daty zlecenia, więc nie wiadomo, czy któraś czeka na datę.</p>
+  {% else %}
+    <p class="pusty-stan">Wszystkie zapłaty za faktury zakupu mają datę zlecenia przelewu.</p>
   {% endif %}
 </section>
 
@@ -319,6 +366,55 @@
     <p class="pusty-stan">Nie udało się odczytać sald wyciągów, więc nie wiadomo, czy łańcuch jest spójny.</p>
   {% else %}
     <p class="pusty-stan">Łańcuch sald wyciągów jest spójny. Wyciągi CSV nie mają sald i nie biorą udziału w tej kontroli.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-roznic">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-roznic"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Różnice kursowe: kwota w walucie faktury</h2>
+    {% if roznice is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif roznice %}<span class="plakietka plakietka-uwaga">{{ roznice|length }} zapłat do sprawdzenia</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zapłaty z rachunku w złotych za faktury w walucie obcej. Wiersze sprzed migracji 0280 mają w tej kolumnie całe brutto faktury, więc trzeba je sprawdzić i wpisać kwotę z przelewu. Poprawka działa tylko na ostatnią zapłatę faktury; KPiR dostaje storno starego wpisu i nowy wpis.</p>
+  {% if odmowy.roznice %}{{ komunikat("blad", "Nie udało się odczytać różnic kursowych: " ~ odmowy.roznice) }}{% endif %}
+  {% if roznice %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="roznice-kursowe">
+        <thead><tr><th scope="col">Wiersz</th><th scope="col">Faktura</th><th scope="col">Data</th><th scope="col" class="liczba">Pokryte w walucie</th></tr></thead>
+        <tbody>
+        {% for w in roznice %}
+          <tr>
+            <td data-label="Wiersz">#{{ w.id }}</td>
+            <td data-label="Faktura">Faktura {{ w.typ }} {{ w.faktura }}, brutto {{ w.brutto }}</td>
+            <td data-label="Data">{{ w.data }}</td>
+            <td data-label="Pokryte w walucie" class="liczba">{{ w.kwota_waluty }}</td>
+          </tr>
+          {% if w.poprawialny %}
+          <tr>
+            <td colspan="4">
+              <form method="post" action="/bank/roznica/popraw" hx-post="/bank/roznica/popraw" hx-target="#wynik-roznica-{{ w.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ w.token }}">
+                <input type="hidden" name="roznica_id" value="{{ w.id }}">
+                <div class="pole">
+                  <label for="kr-{{ w.id }}">Kwota w walucie faktury, którą pokrywa ta zapłata z rachunku w złotych (nie więcej niż zostało z faktury)</label>
+                  <input type="text" id="kr-{{ w.id }}" name="kwota_waluty" inputmode="decimal" placeholder="np. 500,00" required>
+                </div>
+                <button type="submit">Popraw kwotę</button>
+              </form>
+              <div id="wynik-roznica-{{ w.id }}" aria-live="polite" data-pokaz-odmowe></div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4"><p class="przypis">Nie jest ostatnią zapłatą tej faktury, więc program nie poprawi tego wiersza.</p></td></tr>
+          {% endif %}
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif roznice is none %}
+    <p class="pusty-stan">Nie udało się odczytać różnic kursowych.</p>
+  {% else %}
+    <p class="pusty-stan">Brak zapłat z rachunku w złotych za faktury w walucie obcej.</p>
   {% endif %}
 </section>
 

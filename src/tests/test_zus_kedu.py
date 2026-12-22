@@ -185,6 +185,7 @@ def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
         data_urodzenia="1975-03-15",
         zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
         podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu=None,
     )
 
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
@@ -744,6 +745,7 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
         symbol="s",
         wersja="1",
         termin_przesylania="6",
+        podstawa_er=Decimal("0.00"),
     )
     pola.update(zmiany)
     return kedu.DaneDRA(**pola)
@@ -796,6 +798,7 @@ def test_wakacje_skladki_z_budzetu_w_kolumnie_budzetu():
         _dane_dra(
             okres="2026-12",
             podstawa_spol=Decimal("5652.00"),
+            podstawa_er=Decimal("5652.00"),
             emerytalne=Decimal("1103.27"),
             rentowe=Decimal("452.16"),
             wypadkowe=Decimal("94.39"),
@@ -813,6 +816,73 @@ def test_wakacje_skladki_z_budzetu_w_kolumnie_budzetu():
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
+def test_wyczerpany_limit_zostawia_er_zerowe_bez_odmowy():
+    """Roczny limit 30-krotności wyczerpany (art. 19 ust. 3 u.s.u.s.): podstawa emerytalna i rentowa to 0,00,
+    więc E i R są zerowe, a X.02 niesie 0,00. Wypadkowa 501,00 zł (30 000,00 zł × 1,67 %) i pełna podstawa
+    30 000,00 zł idą do X.04. Odmowa „zerowe składki” nie może tego blokować."""
+    xml = kedu.buduj_xml(
+        _dane_dra(
+            okres="2026-11",
+            podstawa_spol=Decimal("30000.00"),
+            podstawa_er=Decimal("0.00"),
+            podstawa_chorobowej_spol=Decimal("0.00"),
+            emerytalne=Decimal("0.00"),
+            rentowe=Decimal("0.00"),
+            wypadkowe=Decimal("501.00"),
+        ),
+        katalog_xsd=XSD_DIR,
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "30000.00"
+
+
+def test_x02_niesie_przycieta_podstawe_er_a_x04_pelna():
+    """Podstawa 5 652,00 zł cięta limitem do 5 000,00 zł: X.02 (E/R) to 5 000,00 zł, X.04 (wypadkowa) to pełna 5 652,00 zł."""
+    xml = kedu.buduj_xml(
+        _dane_dra(
+            okres="2026-11",
+            podstawa_spol=Decimal("5652.00"),
+            podstawa_er=Decimal("5000.00"),
+            podstawa_chorobowej_spol=Decimal("5652.00"),
+            emerytalne=Decimal("488.00"),
+            rentowe=Decimal("75.00"),
+            wypadkowe=Decimal("94.39"),
+        ),
+        katalog_xsd=XSD_DIR,
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "5000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "5652.00"
+
+
+def test_zerowa_skladka_er_przy_dodatniej_podstawie_er_odmawia():
+    """Podstawa E/R 5 000,00 zł bez emerytalnej (zero) to niespójny zestaw, a nie wynik limitu: odmowa z nazwą składki."""
+    with pytest.raises(NieprawidloweDaneError, match="emerytalne"):
+        kedu.buduj_xml(
+            _dane_dra(
+                podstawa_spol=Decimal("5000.00"),
+                podstawa_er=Decimal("5000.00"),
+                emerytalne=Decimal("0.00"),
+                rentowe=Decimal("75.00"),
+                wypadkowe=Decimal("83.50"),
+            ),
+            katalog_xsd=XSD_DIR,
+        )
+
+
+def test_skladka_er_przy_zerowej_podstawie_er_odmawia():
+    """Podstawa E/R zero (limit wyczerpany), a emerytalna 488,00 zł: to sprzeczne, więc odmowa."""
+    with pytest.raises(NieprawidloweDaneError, match="podstawa emerytalno-rentowa wynosi zero"):
+        kedu.buduj_xml(
+            _dane_dra(
+                podstawa_spol=Decimal("30000.00"),
+                podstawa_er=Decimal("0.00"),
+                emerytalne=Decimal("488.00"),
+                wypadkowe=Decimal("501.00"),
+            ),
+            katalog_xsd=XSD_DIR,
+        )
 
 
 # --- SHA-256 pliku złożonego w rejestrze złożeń ---
@@ -942,9 +1012,14 @@ def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
 def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path):
     """Pełny ZUS od 14. lipca 2026 z najniższą podstawą 5 652,00 zł: DRA za lipiec liczy składki
     z podstawy proporcjonalnej do dni (art. 18 ust. 9 u.s.u.s.), 5 652,00 × 18 / 31 = 3 281,81 zł.
-    Ręczna suma za ten miesiąc nie jest potrzebna, więc program jej nie przyjmuje."""
+    Ręczna suma za ten miesiąc nie jest potrzebna, więc program jej nie przyjmuje.
+    Ręcznie: emerytalna 3 281,81 × 19,52 % = 640,61 zł, rentowa × 8 % = 262,54 zł, wypadkowa
+    × 1,67 % = 54,81 zł; zdrowotna to minimum 9 % z 4 806,00 zł = 432,54 zł. IX.02 = 957,96 + 432,54."""
     _plik, cfg, conn = _baza(
-        tmp_path, zakres=("emerytalne", "zdrowotne"), podstawa_deklarowana="5652.00"
+        tmp_path,
+        zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu=None,
     )
     with pytest.raises(NieprawidloweDaneError, match="program liczy sam"):
         podatki_skladki_spoleczne.zapisz_skladke_reczna(
@@ -954,7 +1029,17 @@ def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path)
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
     conn.close()
     assert wynik.sciezka.is_file()
-    assert b">3281.81<" in wynik.sciezka.read_bytes()
+    x = wynik.xml
+    assert wynik.do_zaplaty == Decimal("1390.50")
+    # Podstawa proporcjonalna idzie do X.02 i X.04, składki liczone od niej do bloku IV.
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "3281.81"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "640.61"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p2") == "262.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "54.81"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p23") == "54.81"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "957.96"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "1390.50"
 
 
 OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
@@ -1019,31 +1104,40 @@ def test_data_urodzenia_z_peselu_testowego():
     assert kedu.data_urodzenia_z_pesel(PESEL_TESTOWY) == date(1944, 5, 14)
 
 
-def test_termin_zgloszenia_z_soboty_przesuwa_sie_na_poniedzialek():
-    # 2.01.2027 + 7 dni = 9.01.2027, sobota. Koniec terminu w sobotę przechodzi na następny dzień roboczy
-    # (art. 57 § 4 KPA przez art. 123 u.s.u.s.): niedziela 10.01, poniedziałek 11.01.2027.
+def test_termin_zgloszenia_ustawowy_w_sobote_przesuwa_terminarz_na_poniedzialek():
+    """2.01.2027 + 7 dni = 9.01.2027, sobota. `kedu` zwraca datę ustawową; przesunięcie na poniedziałek 11.01
+    (art. 57 § 4 KPA przez art. 123 u.s.u.s.) robi `najblizsze`, a `data_ustawowa` zostaje 9.01."""
     assert date(2027, 1, 9).weekday() == 5
     termin = kedu.termin_zgloszenia(date(2027, 1, 2), "ZUA")
-    assert termin == (date(2027, 1, 11), "ZUA")
+    assert termin == (date(2027, 1, 9), "ZUA")
     wynik = najblizsze(
         date(2027, 1, 1),
         reguly_cykliczne=(),
-        terminy_jednorazowe=(),
-        terminy_jednorazowe_nieprzesuwane=[termin],
+        terminy_jednorazowe=[termin],
     )
-    assert [(t.data, t.opis) for t in wynik] == [(date(2027, 1, 11), "ZUA")]
+    assert [(t.data, t.data_ustawowa, t.opis) for t in wynik] == [(date(2027, 1, 11), date(2027, 1, 9), "ZUA")]
 
 
 def test_termin_zgloszenia_z_dnia_wolnego_przesuwa_sie_za_swieta_i_weekend():
-    # 17.12.2026 + 7 dni = 24.12.2026 (czwartek, Wigilę wolna od 2025 r.). 25.12 piątek (święto), 26.12 sobota i
+    # 17.12.2026 + 7 dni = 24.12.2026 (czwartek, Wigilia wolna od 2025 r.). 25.12 piątek (święto), 26.12 sobota i
     # święto, 27.12 niedziela: pierwszy dzień roboczy to poniedziałek 28.12.2026.
     assert date(2026, 12, 24).weekday() == 3 and date(2026, 12, 28).weekday() == 0
-    assert kedu.termin_zgloszenia(date(2026, 12, 17), "ZUA") == (date(2026, 12, 28), "ZUA")
+    wynik = najblizsze(
+        date(2026, 12, 17),
+        reguly_cykliczne=(),
+        terminy_jednorazowe=[kedu.termin_zgloszenia(date(2026, 12, 17), "ZUA")],
+    )
+    assert [(t.data, t.data_ustawowa) for t in wynik] == [(date(2026, 12, 28), date(2026, 12, 24))]
 
 
 def test_termin_wyrejestrowania_z_soboty_przesuwa_sie_na_poniedzialek():
     # Ostatni dzień tytułu 2.01.2027 (sobota) + 7 dni = 9.01.2027, sobota: termin przechodzi na 11.01.2027.
-    assert kedu.termin_wyrejestrowania(date(2027, 1, 2), "ZWUA") == (date(2027, 1, 11), "ZWUA")
+    wynik = najblizsze(
+        date(2027, 1, 3),
+        reguly_cykliczne=(),
+        terminy_jednorazowe=[kedu.termin_wyrejestrowania(date(2027, 1, 2), "ZWUA")],
+    )
+    assert [(t.data, t.data_ustawowa) for t in wynik] == [(date(2027, 1, 11), date(2027, 1, 9))]
 
 
 def test_termin_zgloszenia_7_dni_od_umowy_od_4_stycznia():
@@ -1369,6 +1463,7 @@ def _baza_mzp(tmp_path: Path, *, forma: str = "liniowy"):
         kod_tytulu="05 90 00",
         zakres=ZAKRES_MZP,
         podstawa_deklarowana=PODSTAWA_MZP,
+        podstawa_er_z_etatu=None,
         od=date(2025, 1, 1),
         forma_profilu=forma,
     )
@@ -1668,3 +1763,100 @@ def test_cli_zlozenia_dodaj_nie_przyjmuje_zrodla_program(tmp_path: Path, capsys)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     assert conn.execute("SELECT zrodlo FROM zlozenie").fetchall() == [("recznie",)]
     conn.close()
+
+
+def test_chorobowa_z_dzialalnosci_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Etat 4 806,00 zł równy minimum wynagrodzenia z 2026 r. wyłącza z działalności obowiązkowe
+    emerytalne i rentowe (art. 9 ust. 1 i 1a u.s.u.s.), więc dobrowolne chorobowe z działalności
+    (art. 11 ust. 2) nie ma podstawy: DRA za wrzesień 2026 nie powstaje."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu="4806.00",
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_chorobowa_z_dzialalnosci_przy_etacie_ponizej_minimum_zostaje(tmp_path: Path):
+    """Etat o grosz niższy od minimum (4 805,99 zł) nie wyłącza emerytalnej i rentowej z działalności
+    (art. 9 ust. 1a u.s.u.s.), więc dobrowolne chorobowe zostaje. Składka 5 652,00 zł × 2,45 % = 138,47 zł,
+    jak w teście bez etatu."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu="4805.99",
+    )
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "138.47"
+
+
+def test_preferencyjne_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Kod 05 70 00 z podstawą preferencyjną 1 441,80 zł (30 % minimalnego wynagrodzenia) i chorobowym, przy etacie
+    4 806,00 zł w 2026 r. Etat równy minimum wyłącza emerytalną i rentową z działalności (art. 9 ust. 1 i 1a),
+    a dobrowolne chorobowe z działalności tego wymaga (art. 11 ust. 2). Ulga nie znosi tej odmowy, więc DRA za
+    wrzesień 2026 nie powstaje."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        kod_tytulu="05 70 00",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="1441.80",
+        podstawa_er_z_etatu="4806.00",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ustawy o systemie ubezpieczeń społecznych",
+        byly_pracodawca=False,
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_mzp_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Kod 05 90 00 (Mały ZUS Plus) z podstawą MZP na 2026 r., chorobowym i etatem 4 806,00 zł (minimum 2026).
+    Tak jak przy 05 70: etat od minimum wyłącza E i R z działalności (art. 9 ust. 1 i 1a), a dobrowolne chorobowe
+    tego wymaga (art. 11 ust. 2). Ulga `maly_zus_plus` jest zapisana, więc odmowa idzie z kontroli chorobowej, a nie z
+    brakującej ulgi. DRA za wrzesień 2026 nie powstaje. Ulga MZP nie przyjmuje odpowiedzi o byłego pracodawcę."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        kod_tytulu="05 90 00",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="3000.00",
+        podstawa_er_z_etatu="4806.00",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert not _sciezka(cfg, "2026-09").exists()

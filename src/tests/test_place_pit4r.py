@@ -153,7 +153,8 @@ def _rok_2026(
     )
     if z_zleceniem:
         umowa_zlecenia = _umowa(
-            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", pit2=False
+            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", pit2=False,
+            naleznosc_umowy_tekst="3000,00",
         )
         if kraj_zleceniobiorcy is not None:
             # Rezydencja przed pozycją: zaliczka liczy się w dniu dodania pozycji, więc tak jak w programie.

@@ -13,19 +13,23 @@ Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 
 import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
@@ -121,7 +125,7 @@ def test_umowa_od_4_stycznia_daje_zua_z_terminem_11_stycznia(tmp_path, conn, kon
     assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "011000"
     assert wynik.data == date(2027, 1, 4)
     assert wynik.termin == date(2027, 1, 11) and not wynik.po_terminie
-    assert wynik.sciezka.name == f"ZUA-umowa-{umowa_id}-2027-01-04.xml"
+    assert wynik.sciezka.name == f"ZUA-umowa-{umowa_id}-2027-01-04-011000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     # Pracownik: I p1 zaznaczone, data powstania w VI p1 i VII p1, chorobowe obowiązkowe (VI p4), I p3 pusta.
@@ -153,14 +157,18 @@ def test_umowa_bez_nazwiska_rodowego_odmawia_z_nazwa_pola_i_bez_pliku(tmp_path, 
     assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
 
 
-def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_przesuwa_sie_na_11_stycznia(tmp_path, conn, kontekst):
+def test_umowa_od_2_stycznia_termin_przesuniety_z_soboty_na_poniedzialek(tmp_path, conn, kontekst):
+    """Termin 2.01 + 7 dni = 9.01.2027 (sobota). Koniec terminu w sobotę przechodzi na dzień roboczy (art. 57 § 4 KPA,
+    art. 123 u.s.u.s.), więc to poniedziałek 11.01.2027. Zapis na 9.01 zostałby w rejestrze jako termin minął."""
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
+    assert date(2027, 1, 11).weekday() == 0
 
     _umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-02", dzis=date(2027, 1, 2))
 
     assert wynik.data == date(2027, 1, 2)
-    assert wynik.termin == date(2027, 1, 11) and wynik.termin.weekday() == 0 and not wynik.po_terminie
+    assert wynik.termin == date(2027, 1, 11)
+    assert not wynik.po_terminie
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -199,7 +207,7 @@ def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn, konte
 
     assert wynik.kod_tytulu == "011000" and wynik.data == date(2027, 1, 4)
     assert wynik.termin == date(2027, 1, 11)
-    assert wynik.sciezka.name == "ZUA-wlasciciel-2027-01-04.xml"
+    assert wynik.sciezka.name == "ZUA-wlasciciel-2027-01-04-011000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -290,7 +298,7 @@ def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
 
     assert wynik.data == date(2027, 1, 1)
     assert wynik.termin == date(2027, 1, 7)
-    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -319,7 +327,7 @@ def test_zwua_wlasciciela_bez_tytulu_idzie_za_zakonczony_okres(tmp_path, conn):
     assert wynik.kod_tytulu.replace(" ", "") == "051000"
     assert wynik.data == date(2027, 1, 1)
     assert wynik.termin == date(2027, 1, 7)
-    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -380,6 +388,223 @@ def test_odrzucone_zgloszenie_nie_blokuje_poprawionego_pliku(tmp_path, conn, kon
     assert poprawiony.sha256 != pierwszy.sha256
     assert poprawiony.sciezka.read_bytes() == poprawiony.xml
     _zxsd_ok(cfg, poprawiony.sciezka)
+
+
+def _dwa_zakonczone_tytuly_wlasciciela(conn) -> tuple[int, int]:
+    """Dwa zakończone tytuły właściciela: 05 10 00 od 1.01.2026 do 31.12.2026 (starszy) i 05 70 00 od 1.01.2027 do
+    30.06.2027 (nowszy). Zwraca numery okresów w kolejności (starszy, nowszy)."""
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for kod, od, do in (
+        ("05 10 00", date(2026, 1, 1), date(2026, 12, 31)),
+        ("05 70 00", date(2027, 1, 1), date(2027, 6, 30)),
+    ):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
+    conn.commit()
+    okresy = podatki_ubezpieczenie.okresy_osoby(conn, uid)
+    return okresy[1].id, okresy[0].id
+
+
+def test_zwua_nowszy_zlozony_odmowa_wymienia_starszy_tytul(tmp_path, conn, kontekst):
+    """Najnowszy zakończony tytuł (05 70 do 30.06.2027) ma już złożone ZWUA. Odmowa wymienia starszy zakończony tytuł
+    bez złożonego ZWUA: kod 05 10 00, ostatni dzień 31.12.2026 i numer okresu, oraz mówi, jak go wskazać."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    starszy, _nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10))
+
+    assert blad.value.kod == "zus.zgloszenie_zlozone"
+    komunikat = str(blad.value)
+    assert f"okres {starszy}: kod 05 10 00, ostatni dzień 2026-12-31" in komunikat
+    assert "zus wyrejestrowanie --przyczyna KOD --okres ID" in komunikat
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zwua_wskazany_starszy_okres_buduje_plik_z_jego_kodem_i_data(tmp_path, conn, kontekst):
+    """Ten sam stan co wyżej, ale okres wskazany numerem: plik ZWUA z kodem 051000 i dniem wyrejestrowania 1.01.2027.
+    Ręcznie: ostatni dzień 31.12.2026, wyrejestrowanie 1.01.2027, termin 7.01.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    starszy, _nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=starszy,
+    )
+
+    assert wynik.kod_tytulu.replace(" ", "") == "051000"
+    assert wynik.data == date(2027, 1, 1)
+    assert wynik.termin == date(2027, 1, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zwua_wskazany_okres_ze_zlozonym_zwua_odmawia(tmp_path, conn, kontekst):
+    """Wskazany numer okresu, którego ZWUA jest już złożone, dostaje odmowę tym samym kodem co sprawdzenie domyślne."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _starszy, nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=nowszy,
+        )
+    assert blad.value.kod == "zus.zgloszenie_zlozone"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zwua_okres_spoza_kartoteki_wlasciciela_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path, forma="jdg")
+    _dwa_zakonczone_tytuly_wlasciciela(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=999999,
+        )
+    assert blad.value.kod == "zus.zgloszenie_okres_obcy"
+
+
+def _zaleglosc_zua_umowy(cfg, conn, umowa_id: int, dzisiaj: date) -> list:
+    return [
+        p
+        for p in uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj).pozycje
+        if p.obowiazek == f"ZUS ZUA, umowa nr {umowa_id}"
+    ]
+
+
+def test_dwa_okresy_wlasciciela_zwua_zdejmuje_tylko_swoj(tmp_path, conn, kontekst):
+    """Właściciel ma dwa okresy: 05 10 od 1.01.2026 do 31.12.2026 i 05 70 od 1.01.2027, a działalność kończy się 30.09.2027
+    (`data_zakonczenia` z configu). ZWUA za pierwszy okres, odnotowany poza programem z identyfikatorem
+    `wlasciciel-2027-01-01-051000`, nie zdejmuje ZWUA za drugi: jego identyfikator to `wlasciciel-2027-10-01-057000`.
+    Ręcznie: wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2027, 9, 30)
+    _wlasciciel_z_tytulem_zakonczonym_i_nowym(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-01-07",
+        identyfikator="wlasciciel-2027-01-01-051000",
+    )
+
+    assert uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator="wlasciciel-2027-01-01-051000")
+    assert not uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator="wlasciciel-2027-10-01-057000")
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 10, 1))
+
+    assert wynik.data == date(2027, 10, 1)
+    assert wynik.termin == date(2027, 10, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-10-01-057000.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zua_zlozone_z_pliku_bez_kodu_w_nazwie_nie_wraca_jako_zalegle(tmp_path, conn, kontekst):
+    """Wydane wersje zapisywały `ZUA-umowa-<id>-2027-01-04.xml`, bez kodu tytułu, a dziennik niósł nazwę, kod i skrót.
+    Złożenie odnotowane tym plikiem dalej zdejmuje ZUA umowy 011000 z 4.01.2027, a nie zdejmuje 041100 z tej samej daty."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    assert len(_zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20))) == 1
+    stary = tmp_path / f"ZUA-umowa-{umowa_id}-2027-01-04.xml"
+    stary.write_bytes(b"<KEDU>zgloszenie z wydanej wersji</KEDU>")
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="zgloszenie_zus_zapisane",
+            encja="zgloszenie_zus",
+            dane_po={
+                "rodzaj": "ZUA",
+                "plik": stary.name,
+                "sha256": hashlib.sha256(stary.read_bytes()).hexdigest(),
+                "kod_tytulu": "011000",
+                "data": "2027-01-04",
+                "termin": "2027-01-11",
+            },
+        )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10", plik_zlozony=stary,
+    )
+
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20)) == []
+    assert not uslugi_zus.zgloszenie_zlozone(
+        cfg, conn, rodzaj="ZUA", identyfikator=f"umowa-{umowa_id}-2027-01-04-041100"
+    )
+
+
+def test_korekta_daty_umowy_otwiera_zua_na_nowo(tmp_path, conn, kontekst):
+    """Umowa od 4.01.2027 odnotowana z identyfikatorem `umowa-<id>-2027-01-04-011000` nie ma zaległości. Korekta
+    daty na 1.02.2027 daje inny identyfikator, więc ZUA wraca na listę: 1.02 + 7 dni = 8.02.2027 (poniedziałek),
+    a dziś 10.02.2027 jest po terminie."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10",
+        identyfikator=f"umowa-{umowa_id}-2027-01-04-011000",
+    )
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 2, 10)) == []
+
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2027-02-01", obowiazuje_do_tekst=None, wynagradzany=True, kod_tytulu="011000",
+        kup="podstawowe", pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False, wymiar_etatu="1/1",
+        pit2_platnikow=1, wniosek_31c=False,
+    )
+
+    assert [p.termin for p in _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 2, 10))] == [date(2027, 2, 8)]
+
+
+def test_zmiana_kodu_0110_na_0411_otwiera_zua_na_nowo(tmp_path, conn, kontekst):
+    """Pracownik (0110) od 4.01.2027 odnotowany z identyfikatorem `umowa-<id>-2027-01-04-011000`. Umowa zlecenia (0411)
+    od tej samej daty to inny kod przy tej samej dacie, więc to nowe zgłoszenie: `umowa-<id>-2027-01-04-041100`
+    nie jest odnotowany. Ręcznie: termin 4.01 + 7 dni = 11.01.2027, a dziś 20.01.2027 jest po terminie."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10",
+        identyfikator=f"umowa-{umowa_id}-2027-01-04-011000",
+    )
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20)) == []
+
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2027-01-04", obowiazuje_do_tekst=None, wynagradzany=True, kod_tytulu="041100",
+        kup="procent20", pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False,
+        pit2_platnikow=1, wniosek_31c=False,
+    )
+
+    assert [p.termin for p in _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20))] == [date(2027, 1, 11)]
+
+
+def test_instrukcja_dla_pliku_z_programu_niesie_identyfikator_i_plik(tmp_path, conn, kontekst):
+    """Plik z programu odnotowany samym identyfikatorem nie jest chroniony przed nadpisaniem: ochroną jest skrót pliku
+    zapisany w rejestrze (`_zapisz_zgloszenie`). Instrukcja po zapisie i instrukcja terminu mają więc `--identyfikator`
+    razem z `--plik-zlozony`; sam identyfikator zostaje dla zgłoszenia złożonego poza programem."""
+    cfg = _cfg(tmp_path)
+    umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+    ident = f"umowa-{umowa_id}-2027-01-04-011000"
+
+    assert wynik.identyfikator == ident
+    assert f"--identyfikator {ident} --zlozono <data> --plik-zlozony {wynik.sciezka}" in uslugi_zus.opis_zgloszenia(wynik)
+
+    opisy = [o for _data, o in uslugi_zus.terminy_zgloszen_zus(cfg, conn) if f"umowa nr {umowa_id} " in o]
+    assert len(opisy) == 1
+    assert f"--identyfikator {ident} --plik-zlozony <ścieżka z dane/eksport/> --zlozono <data>" in opisy[0]
 
 
 def _zlecenie_z_chorobowym(cfg, conn, kontekst, od: str = "2027-01-04") -> int:

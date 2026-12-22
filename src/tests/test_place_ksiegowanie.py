@@ -152,7 +152,7 @@ def spolka(tmp_path: Path):
 
 
 def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True,
-           ppk="nie_uczestniczy") -> int:
+           ppk="nie_uczestniczy", naleznosc_umowy_tekst: str | None = None) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -170,6 +170,7 @@ def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True,
         ppk=ppk,
         dobrowolne_chorobowe=False,
         wymiar_etatu="1/1" if rodzaj == "umowa_o_prace" else None,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
     )
 
 
@@ -315,7 +316,8 @@ def test_jdg_zlecenie_wpis_kpir_w_dniu_dowodu_niezaleznie_od_wyplaty(jdg):
     Wpis: miesiąc i data dowodu 2026-12-09, kol. 14 = 3000,00, kol. 16 = 3000,00."""
     cfg, conn = jdg
     umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                   kod="041100", kup="procent20", pit2=False)
+                   kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11")
 
@@ -337,7 +339,8 @@ def test_jdg_zlecenie_w_zamknietym_miesiacu_dowodu_to_odmowa(jdg):
     """Dzień dowodu wyznacza miesiąc wpisu, więc to on musi być otwarty."""
     cfg, conn = jdg
     umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                   kod="041100", kup="procent20", pit2=False)
+                   kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11")
     conn.execute(
@@ -357,7 +360,8 @@ def test_jdg_zlecenie_z_rachunkiem_dowodem_jest_rachunek(jdg):
     dzień zatwierdzenia (2026-12-09). Kol. 14 = 3000,00; wiązanie w kolumnie zleceń."""
     cfg, conn = jdg
     umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                   kod="041100", kup="procent20", pit2=False)
+                   kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11",
@@ -386,7 +390,8 @@ def test_jdg_lista_mieszana_dwa_wpisy_kpir(jdg):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
@@ -417,7 +422,8 @@ def test_jdg_lista_mieszana_bez_rachunku_dowodem_zatwierdzenie(jdg):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
@@ -438,7 +444,8 @@ def test_jdg_lista_mieszana_pracownik_po_terminie_dwa_wpisy_w_miesiacach_kosztu(
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
@@ -461,7 +468,8 @@ def test_jdg_lista_mieszana_zamkniety_miesiac_zlecenia_odmawia_obu_wpisow(jdg):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
@@ -482,9 +490,10 @@ def test_jdg_rachunki_zlecen_rozne_to_odmowa(jdg):
     """Jeden wpis KPiR wiąże jedną datę dowódu: dwa rachunki z różnych dni to odmowa."""
     cfg, conn = jdg
     pierwszy = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                      kod="041100", kup="procent20", pit2=False)
+                      kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     drugi = _umowa(cfg, conn, pesel=PESEL_DRUGI_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                   kod="041100", kup="procent20", pit2=False)
+                   kod="041100", kup="procent20", pit2=False, naleznosc_umowy_tekst="1500,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pierwszy, "3000,00"), (drugi, "1500,00")],
@@ -501,9 +510,10 @@ def test_jdg_rachunek_tylko_na_czesci_zlecen_to_odmowa(jdg):
     """Rachunek na jednej z dwóch pozycji zleceń to odmowa: drugi wpis nie ma dowodu."""
     cfg, conn = jdg
     pierwszy = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                      kod="041100", kup="procent20", pit2=False)
+                      kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     drugi = _umowa(cfg, conn, pesel=PESEL_DRUGI_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                   kod="041100", kup="procent20", pit2=False)
+                   kod="041100", kup="procent20", pit2=False, naleznosc_umowy_tekst="1500,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pierwszy, "3000,00"), (drugi, "1500,00")],
@@ -600,7 +610,8 @@ def test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu(spolka):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
@@ -704,7 +715,8 @@ def test_spolka_dekret_ppk_wplata_pracodawcy_w_405_i_rozrachunek_w_240(spolka):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True, ppk="uczestniczy")
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
@@ -784,6 +796,53 @@ def test_spolka_ponowne_zaksieguj_to_odmowa_bez_duplikatu(spolka):
     assert _liczba_dekretow(conn) == liczba
 
 
+def test_spolka_storno_dekretu_listy_odpina_liste_i_pozwala_zaksiegowac_ponownie(spolka):
+    """Storno dekretu listy z klienta (`uslugi.ksiegi.stornuj_dekret`) zdejmuje koszt z ksiąg i
+    odpina dekret od listy. Obroty storna to ręcznie odwrócone obroty dekretu z
+    `test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu`: 404 Wn 9000,00 daje −9000,00, a 405 Wn
+    1769,70 daje −1769,70 i tak dalej. Lista wraca do niezaksięgowanej, więc da się ją zaksięgować
+    ponownie. Przed poprawką dekret zostawał na liście i ponowne księgowanie było odmową."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10",
+    )
+    _zaksieguj(cfg, conn, lista_id)
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0]
+
+    storno_id = uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno listy"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 15),
+        opis="Storno listy płac",
+    )
+
+    assert _obroty_dekretu(conn, storno_id) == {
+        ("404", "Wn"): -900000,
+        ("405", "Wn"): -176970,
+        ("230", "Ma"): -658703,
+        ("225", "Ma"): -363567,
+        ("224", "Ma"): -54700,
+    }
+    assert conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is None
+
+    _zaksieguj(cfg, conn, lista_id)
+    assert conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is not None
+
+
 def test_spolka_zamkniety_okres_to_odmowa_bez_dekretu(spolka):
     cfg, conn = spolka
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
@@ -825,7 +884,8 @@ def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg
     cfg, conn = jdg
     cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 11, 30)
     umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                   kod="041100", kup="procent20", pit2=False)
+                   kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11")
 

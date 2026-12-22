@@ -503,7 +503,7 @@ def test_brak_daty_rozpoczecia_bez_ksiag_odmawia_zamiast_zgadywac(tmp_path: Path
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     with pytest.raises(PodatkiError) as blad:
         podatki_cit.zaliczka(
-            conn, okres=okres, miesiac="2027-04", poczatek_dzialalnosci=None
+            conn, okres=okres, miesiac="2027-04", poczatek_dzialalnosci=None, poprzedni_miesiac="2027-03"
         )
     assert blad.value.kod == "podatki.cit_brak_danych_roku_poprzedniego"
     assert "data_rozpoczecia" in str(blad.value)

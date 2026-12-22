@@ -6,6 +6,7 @@ from __future__ import annotations
 from eliczydlo.bledy import PodatkiError
 import sys
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -124,7 +125,7 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
     assert "program odmawia" in opis
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
+def test_gotowosc_roku_2028_bez_modulu_i_z_czternastoma_brakami():
     """Nowe braki rokolarne to stawka FGŚP od płac E2a (art. 29 ust. 2
     ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
     minimalne wynagrodzenie i minimalna stawka godzinowa, FP z FS (dwa klucze), próg sprzedaży konsumentom
@@ -164,6 +165,8 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
             rejestr_regul.MINIMALNE_WYNAGRODZENIE,
             tuple(range(1, 13)),
         ),
+        # Okno z końcem 31.12.2027 (limit IKZE z obwieszczenia MRPiPS): na 2028 program odmawia, więc brak
+        # trwa cały rok. Ulga internetowa ma zakres historyczny, więc na 2028 nie jest brakiem.
         (
             rejestr_regul.PIT_IKZE_LIMIT_JDG,
             tuple(range(1, 13)),
@@ -196,6 +199,8 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     # więc brak idzie od lutego; limit wygasł 31 grudnia, więc od stycznia.
     assert "minimalne_wynagrodzenie" in opis
     assert "limit_zwolnienia_vat_art113" in opis
+    assert "pit_ikze_limit_jdg" in opis
+    assert "pit_internet_limit" not in opis
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
     assert "skladka_zdrowotna_minimum" in opis
@@ -231,3 +236,19 @@ def test_braki_roku_2026_i_2027():
             klucz=rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW, miesiace=tuple(range(1, 13))
         ),
     )
+
+def test_estonski_stawki_i_pomniejszenie_od_2022_nie_2021():
+    # Dz.U. 2021 poz. 2105, art. 89: ustawa wchodzi w życie 1.01.2022 r., a punkty zmieniające art. 28o ust. 1
+    # i art. 30a ust. 19 nie są w wyjątkach. Ryczałt za 2021 r. liczy się więc na brzmieniu sprzed zmiany,
+    # którego program nie zna: odmawia, zamiast liczyć 10 %/20 % i pomniejszenie 90 %/70 %.
+    # Dla 2022 r.: podstawa 100 000 zł x 10 % = 10 000 zł ryczałtu; pomniejszenie 90 % z 10 000 zł = 9 000 zł.
+    assert rejestr_regul.wartosc(rejestr_regul.CIT_EST_STAWKA_MALY, date(2022, 6, 1)) == Decimal("0.10")
+    assert rejestr_regul.wartosc(rejestr_regul.PIT_EST_POMNIEJSZENIE_MALY, date(2022, 6, 1)) == Decimal("0.90")
+    for klucz in (
+        rejestr_regul.CIT_EST_STAWKA_MALY,
+        rejestr_regul.CIT_EST_STAWKA_POZOSTALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_MALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_POZOSTALY,
+    ):
+        with pytest.raises(PodatkiError):
+            rejestr_regul.wartosc(klucz, date(2021, 12, 31))

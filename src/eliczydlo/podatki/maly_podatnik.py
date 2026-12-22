@@ -219,6 +219,27 @@ def wymagaj_maly_podatnik_vat(
         )
 
 
+def wymagaj_sprzedazy_roku_w_limicie(conn: sqlite3.Connection, *, rok: int, do_miesiaca: int) -> None:
+    """Odmowa, gdy sprzedaż roku `rok` od stycznia do miesiąca `do_miesiaca` włącznie przekracza limit VAT.
+
+    Art. 99 ust. 5 ustawy o VAT: przekroczenie kwoty z art. 2 pkt 25 w pierwszym albo drugim miesiącu kwartału
+    przenosi ten kwartał na deklaracje miesięczne, a w trzecim dopiero następny kwartał. Dlatego podaje się miesiąc
+    drugi kwartału. Limit liczy się kursem roku (brak kursu to odmowa, nie zgadywanie), a przy zerowej sprzedaży kursu
+    nie trzeba: każdy dodatni limit ją mieści.
+    """
+    obrot = obrot_sprzedazy_vat_okresow(conn, od=f"{rok:04d}-01", do=f"{rok:04d}-{do_miesiaca:02d}")
+    if obrot == 0:
+        return
+    klucz = klucz_limitu_vat(conn, rok=rok)
+    if obrot > limit_zl(conn, klucz=klucz, rok=rok):
+        raise PodatkiError(
+            f"Sprzedaż z VAT w {rok} r. do {rok}-{do_miesiaca:02d} wynosi {obrot} zł, powyżej "
+            f"{_OPIS_LIMITU_VAT[klucz]} na {rok} r. (art. 99 ust. 5 ustawy o VAT), więc JPK_V7K za ten kwartał "
+            "nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
+            kod="jpk.v7k_sprzedaz_roku_powyzej_limitu",
+        )
+
+
 def obrot_roku_poprzedniego_pewny(
     conn: sqlite3.Connection, *, rok: int, od_dzialalnosci: date | None = None
 ) -> Decimal:
@@ -280,11 +301,14 @@ def obrot_sprzedazy_vat_okresow(conn: sqlite3.Connection, *, od: str, do: str) -
     włącznie (RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
     a do wartości sprzedaży wchodzi tak samo (art. 2 pkt 25 ustawy o VAT).
 
+    Faktura do paragonu (typ FP) dokumentuje sprzedaż już ujętą w raporcie kasy, więc jej wiersza nie dolicza się
+    drugi raz (art. 109 ust. 3d ustawy o VAT; tak samo `DaneOkresuJPK._sprzedaz_w_deklaracji`).
+
     Suma w Decimal: kolumny są tekstem, a SQL `SUM` nad tekstem liczyłby na floatach."""
     kolumny = ", ".join(_KOLUMNY_SPRZEDAZY_BRUTTO)
     wiersze = conn.execute(
-        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
-        (od, do),
+        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ? AND typ_dokumentu IS NOT ?",
+        (od, do, "FP"),
     ).fetchall()
     wiersze += conn.execute(
         "SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres BETWEEN ? AND ?", (od, do)

@@ -366,6 +366,17 @@ def test_usuniecie_malzonka_osobno_wysyla_pola_puste_a_odznaczenie_przywraca_zap
     assert dialog.wartosci()["malzonek_osobno_skladki_spoleczne"] == "5000.00"
 
 
+def test_stan_cywilny_ma_trzy_stany_i_zapisany_slub_wraca_jako_wybrany(qtbot):
+    """Okno pokazuje „bez zmiany” i trzy stany; zapisany `slub_w_trakcie_roku` wraca jako wybrany i idzie do usługi."""
+    dialog = DialogDanePit36(ROK, zapisane={"stan_cywilny": "slub_w_trakcie_roku"})
+    qtbot.addWidget(dialog)
+
+    wartosci_pozycji = [dialog._stan.itemData(i) for i in range(dialog._stan.count())]
+    assert wartosci_pozycji == ["", "malzenstwo_caly_rok", "slub_w_trakcie_roku", "inny"]
+    assert dialog._stan.currentData() == "slub_w_trakcie_roku"
+    assert dialog.wartosci()["stan_cywilny"] == "slub_w_trakcie_roku"
+
+
 def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):

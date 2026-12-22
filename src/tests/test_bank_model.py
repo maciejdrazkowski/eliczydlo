@@ -150,6 +150,48 @@ def test_unique_hash_pozycji_na_poziomie_bazy_jest_ostatnia_linia_obrony(conn):
         )
 
 
+def test_ta_sama_operacja_bez_salda_na_dwoch_rachunkach_daje_dwa_wiersze(conn):
+    # Bez salda i referencji o tożsamości decyduje rachunek własny. Bez niego druga opłata z innego
+    # rachunku w osobnym imporcie wyglądałaby jak duplikat i nie trafiłaby do bazy.
+    oplata_a = _przykladowa_pozycja(
+        rachunek_wlasny="PL61109010140000071219812874", kwota=Decimal("-15.00"),
+        opis="Oplata za prowadzenie rachunku", saldo_po=None,
+    )
+    oplata_b = _przykladowa_pozycja(
+        rachunek_wlasny="PL27114020040000300201355387", kwota=Decimal("-15.00"),
+        opis="Oplata za prowadzenie rachunku", saldo_po=None,
+    )
+    bank_model.importuj(conn, [oplata_a])
+    raport = bank_model.importuj(conn, [oplata_b])
+    assert raport.pominiete_duplikaty == 0
+    assert len(raport.zaimportowane) == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+def test_ta_sama_operacja_bez_salda_z_innym_rachunkiem_kontrahenta_daje_dwa_wiersze(conn):
+    pierwsza = _przykladowa_pozycja(
+        kwota=Decimal("-15.00"), saldo_po=None, kontrahent_rachunek="11111111111111111111111111",
+    )
+    druga = _przykladowa_pozycja(
+        kwota=Decimal("-15.00"), saldo_po=None, kontrahent_rachunek="22222222222222222222222222",
+    )
+    bank_model.importuj(conn, [pierwsza])
+    raport = bank_model.importuj(conn, [druga])
+    assert raport.pominiete_duplikaty == 0
+    assert len(raport.zaimportowane) == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+def test_ta_sama_operacja_bez_salda_z_innym_opisem_daje_dwa_wiersze(conn):
+    pierwsza = _przykladowa_pozycja(kwota=Decimal("-15.00"), saldo_po=None, opis="Oplata za prowadzenie rachunku")
+    druga = _przykladowa_pozycja(kwota=Decimal("-15.00"), saldo_po=None, opis="Oplata za wydanie karty")
+    bank_model.importuj(conn, [pierwsza])
+    raport = bank_model.importuj(conn, [druga])
+    assert raport.pominiete_duplikaty == 0
+    assert len(raport.zaimportowane) == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
 # Wiersz zapisany przed normalizacją numeru rachunku własnego: numer szedł do hasha tak, jak wpisano go
 # w pliku albo w poleceniu. Klucz poniżej liczymy ręcznie (sha256 składników rozdzielonych `|`), nie
 # funkcją programu, więc test nie zgadza się z implementacją z definicji.

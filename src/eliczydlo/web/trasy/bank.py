@@ -161,9 +161,19 @@ def _strona(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: rozjazdy sald wyciągów")
         )
     )
+    zaplaty, odmowa_zaplat = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_zaplaty_bez_daty_zlecenia(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez daty zlecenia")
+        )
+    )
     reguly, odmowa_regul = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_reguly_bankowe(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
+        )
+    )
+    roznice, odmowa_roznic = odczyt_lub_odmowa(
+        lambda: polecenia.wiersze_roznic_do_poprawy(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: różnice kursowe")
         )
     )
     kontekst: dict[str, Any] = {
@@ -177,6 +187,8 @@ def _strona(
             "decyzje": odmowa_decyzji,
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
+            "bez_daty": odmowa_zaplat,
+            "roznice": odmowa_roznic,
         },
         "stan": None,
         "nawigacja_miesiaca": nawigacja_okresu(okres, sciezka=EKRAN.sciezka),
@@ -187,6 +199,8 @@ def _strona(
         "decyzje": None,
         "rozjazdy": None,
         "reguly": None,
+        "zaplaty_bez_daty": None,
+        "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
@@ -243,6 +257,32 @@ def _strona(
             }
             for r in reguly
         ]
+    if zaplaty is not None:
+        kontekst["zaplaty_bez_daty"] = [
+            {
+                "id": str(z.pozycja_id),
+                "data": z.data_waluty.isoformat(),
+                "kwota": kwota(z.kwota),
+                "opis": z.opis,
+                "faktura": str(z.faktura_zakupu_id),
+                "token": operacje.nowy_token(),
+            }
+            for z in zaplaty
+        ]
+    if roznice is not None:
+        kontekst["roznice"] = [
+            {
+                "id": str(w.roznica_id),
+                "faktura": w.numer_faktury,
+                "typ": "zakupu" if w.typ == "zakup" else "sprzedaży",
+                "data": w.data_platnosci.isoformat(),
+                "kwota_waluty": f"{w.kwota_waluty} {w.waluta}",
+                "brutto": f"{w.brutto} {w.waluta}",
+                "poprawialny": w.poprawialny,
+                "token": operacje.nowy_token(),
+            }
+            for w in roznice
+        ]
     kontekst["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)
 
@@ -297,7 +337,10 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
             )
             return {"tekst": f"{tekst} {przejrzenie}".strip()}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_dopasuj", token_operacji, wykonaj)
+        # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
 
 
@@ -310,6 +353,7 @@ def rozstrzygnij(
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
+    data_zlecenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -349,6 +393,7 @@ def rozstrzygnij(
                 kurs_platnosci=kurs.strip() or None,
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
+                data_zlecenia=data_zlecenia.strip() or None,
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
             return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
@@ -363,6 +408,80 @@ def rozstrzygnij(
             odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/data-zlecenia")
+def data_zlecenia_zaplaty(
+    request: Request,
+    pozycja_id: str = Form(""),
+    data_zlecenia: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Uzupełnienie daty zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Ta sama usługa co
+    `bank zlecenie`; pusta albo zła data to odmowa przed zapisem."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if not data_zlecenia.strip():
+        raise HTTPException(status_code=400, detail="Podaj datę zlecenia przelewu (RRRR-MM-DD).")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustaw_date_zlecenia(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                data_zlecenia=data_zlecenia.strip(),
+                kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — data zlecenia"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: data zlecenia {data_zlecenia.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_data_zlecenia:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/roznica/popraw")
+def popraw_roznice(
+    request: Request,
+    roznica_id: str = Form(""),
+    kwota_waluty: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (jak CLI `bank roznica-kursowa popraw`):
+    ta sama usługa co okno. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty."""
+    if not roznica_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wiersza różnicy.")
+    wiersz = int(roznica_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            poprawa = polecenia.popraw_kwote_roznicy(
+                kon.cfg,
+                kon.conn,
+                wiersz,
+                kwota_waluty=kwota_waluty.strip(),
+                kontekst=kon.kontekst(f"strona: różnica kursowa wiersz #{wiersz}, kwota w walucie"),
+            )
+            if not poprawa.zmieniono:
+                return {
+                    "tekst": f"Wiersz różnicy #{wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności są już takie; nic nie zapisano."
+                }
+            return {"tekst": f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_roznica:{wiersz}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/domknij-rozrachunki")
@@ -382,7 +501,10 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
                 tekst += f" Pozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
             return {"tekst": tekst}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
+        # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
 
 
@@ -528,7 +650,7 @@ def zatwierdz_propozycje(
     """Zatwierdzenie JEDNEJ propozycji wpisu (jak CLI `bank propozycje
     zatwierdz`): dla podatku tworzy wpłatę w ewidencji `wplata`, dla przelewu ZUS
     tworzy po wpłacie na każdy rodzaj składki z podziału, dla prowizji zapisuje
-    klasyfikację. Puste pola korekt znaczą „wedź z propozycji"; okres/rodzaj
+    klasyfikację. Puste pola korekt znaczą „weź z propozycji"; okres/rodzaj
     wpłaty nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
