@@ -24,6 +24,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import hashlib
+import json
 import os
 import sqlite3
 from collections.abc import Mapping
@@ -3215,12 +3216,41 @@ def wylicz_podstawe_mzp(
     )
 
 
+def _wartosc_z_dziennika(wpis: sqlite3.Row, klucz: str) -> object:
+    """Pole z `dane_po`, a gdy go tam nie ma, z `dane_przed` (usunięcie niesie stan przed)."""
+    for napis in (wpis["dane_po"], wpis["dane_przed"]):
+        if napis is None:
+            continue
+        dane: dict[str, object] = json.loads(napis)
+        if klucz in dane:
+            return dane[klucz]
+    return None
+
+
 def pobierz_historie_ubezpieczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, ubezpieczony_id: int
 ) -> tuple[WpisHistorii, ...]:
-    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby."""
+    """`Pokaż pełną historię` (profile ubezpieczeniowe) — wpisy dziennika jednej osoby:
+    jej założenie, okresy, ulgi, podstawy z etatu i podstawy Małego ZUS Plus.
+
+    Okres ma własny numer w `encja_id`. Ulga i podstawy niosą numer okresu albo osoby
+    w `dane`, nie w `encja_id`, więc wiąże je dopiero to pole. Ulga usunięta nie ma
+    już wiersza w tabeli, ale jej wpis dalej wskazuje okres, więc zostaje w historii."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    wiersze = dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id)
+    okresy = {o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)}
+    wiersze: list[sqlite3.Row] = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
+    for okres_id in sorted(okresy):
+        wiersze += dziennik.wpisy_encji(conn, encja="okres_ubezpieczenia", encja_id=okres_id)
+    wiersze += [
+        w
+        for w in dziennik.wpisy(conn, "ulga_skladkowa")
+        if _wartosc_z_dziennika(w, "okres_ubezpieczenia_id") in okresy
+    ]
+    for encja in ("podstawa_etatu", "podstawa_mzp_roku"):
+        wiersze += [
+            w for w in dziennik.wpisy(conn, encja) if _wartosc_z_dziennika(w, "ubezpieczony_id") == ubezpieczony_id
+        ]
+    wiersze.sort(key=lambda w: int(w["id"]))
     return tuple(
         WpisHistorii(
             id=w["id"],
