@@ -1431,6 +1431,7 @@ def _strona_szczegolow(
         "braki": bool(w.braki_ksiegowania),
         "oznaczenia_brak": w.oznaczenia_brak,
         "offline": w.status == "offline",
+        "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
@@ -1445,6 +1446,7 @@ def _strona_szczegolow(
             "tor_ksiegi": tor_ksiegi,
             "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
+            "token_kurs": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
@@ -1754,6 +1756,26 @@ def _oznaczenia_dokonczenia(
         except BladFormularzaFakturyError as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
     return gtu_wynik, tak_nie(tp, "Nabywca jest podmiotem powiązanym (TP)")
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/kurs")
+def uzupelnij_kurs(request: Request, faktura_id: int, token_operacji: str = Form("")) -> Response:
+    """Kurs KPiR faktury sprzedaży w walucie bez kursu. Kurs z NBP idzie przez kolejkę (strona nie ma sieci),
+    a zapis robi worker tą samą funkcją co CLI `kurs uzupelnij --sprzedaz`."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_sprzedazy_kurs_uzupelnij",
+                {"faktura_id": faktura_id, "z_nbp": True},
+                kontekst=kon.kontekst(f"strona: kurs NBP faktury sprzedaży id {faktura_id}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.post("/faktury-sprzedaz/{faktura_id}/dokoncz")

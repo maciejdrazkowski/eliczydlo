@@ -70,6 +70,7 @@ RODZAJE: frozenset[str] = frozenset(
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
         "faktura_kurs_uzupelnij",
+        "faktura_sprzedazy_kurs_uzupelnij",
         "faktura_zakup_zadekretuj",
         "maly_podatnik_kurs",
         "srodek_przyjmij",
@@ -220,6 +221,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "tabela_vat": "str?",
         "z_nbp": "bool?",
     },
+    # Kurs KPiR faktury sprzedaży bierze się tylko z NBP.
+    "faktura_sprzedazy_kurs_uzupelnij": {"faktura_id": "int", "z_nbp": "bool?"},
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
     # Dekret zakupu w walucie obcej bierze kurs NBP dnia operacji, więc zapis idzie przez kolejkę.
     # Proporcja idzie napisem z formularza (`0,5` albo `50%`), a adapter parsuje ją jak przy odliczeniu.

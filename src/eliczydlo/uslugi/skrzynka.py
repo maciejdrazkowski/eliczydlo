@@ -5584,6 +5584,44 @@ def _pozycje_kursow_zakupu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, .
     )
 
 
+def _pozycje_kursow_sprzedazy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura sprzedaży w walucie obcej bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Kurs
+    NBP z dnia przed końcem okresu wchodzi do faktury po tym dniu (`kurs uzupelnij --sprzedaz`), a dopiero wtedy
+    powstaje wpis w KPiR. Do tego czasu pozycja przypomina, że KPiR czeka."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT id, numer, nabywca_nazwa, waluta, brutto FROM faktura_sprzedazy "
+            "WHERE waluta <> 'PLN' AND kurs_pit_nbp IS NULL AND seria <> 'ZAL' "
+            "AND status IN ('wyslana', 'przyjeta', 'offline') ORDER BY data_wystawienia, id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kurs:sprzedaz-bez-kursu:{w['id']}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Faktura sprzedaży w walucie bez kursu KPiR",
+            zdanie=(
+                f"Faktura sprzedaży {w['numer']} ({w['nabywca_nazwa'] or 'bez nazwy'}, "
+                f"{w['brutto']} {w['waluta']}) nie ma kursu KPiR: to usługa okresowa wystawiona przed końcem okresu. "
+                "Kurs NBP z dnia przed końcem okresu wpisuje się po tym dniu, a wpis do KPiR powstanie dopiero z kursem."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Faktury sprzedaży",
+            cel_nawigacji="Faktury sprzedaży",
+            naprawa=(
+                f"python -m eliczydlo kurs uzupelnij --sprzedaz --faktura {w['id']} --z-nbp, "
+                f"potem python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {w['id']}"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zakup powyżej progu art. 22d ust. 1 PIT, oznaczony jako środek trwały,
     bez powiązanego środka i bez decyzji „to nie środek”. Jego koszt w KPiR
@@ -6987,6 +7025,7 @@ def skrzynka_pracy(
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
+        ("Kursy sprzedaży", lambda: _pozycje_kursow_sprzedazy(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),

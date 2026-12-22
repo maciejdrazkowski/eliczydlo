@@ -6297,10 +6297,42 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
     return 0
 
 
+def _polecenie_kurs_uzupelnij_sprzedazy(args: argparse.Namespace) -> int:
+    """`kurs uzupelnij --sprzedaz --faktura ID --z-nbp`: uzupełnia kurs KPiR faktury sprzedaży, którą wystawiono
+    bez kursu (usługa okresowa przed końcem okresu). Wpis do KPiR dopisuje `faktury dokoncz-ksiegowanie`."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.uzupelnij_kurs_sprzedazy(
+            cfg,
+            conn,
+            args.faktura,
+            kontekst=_kontekst(cfg, "kurs uzupelnij --sprzedaz"),
+            z_nbp=args.z_nbp,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    kurs = str(wynik.kurs).replace(".", ",")
+    print(
+        f"Uzupełniono kurs KPiR faktury sprzedaży {wynik.numer_faktury}: {kurs} "
+        f"(z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()})."
+    )
+    print(f"  netto w złotych dla KPiR: {wynik.netto_pln_kpir} zł")
+    print(f"  wpis do KPiR: python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {args.faktura}")
+    return 0
+
+
 def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     """`kurs uzupelnij --faktura ID (--z-nbp | --kurs K --tabela T)`: uzupełnia kurs NBP
     faktury zakupu w walucie, której odbiór z KSeF go nie zapisał. Okno i strona wołają
-    tę samą funkcję (`klienci.polecenia.uzupelnij_kurs_zakupu`)."""
+    tę samą funkcję (`klienci.polecenia.uzupelnij_kurs_zakupu`). Z `--sprzedaz` idzie do faktury sprzedaży."""
+    if args.sprzedaz:
+        return _polecenie_kurs_uzupelnij_sprzedazy(args)
     from eliczydlo.bledy import NieprawidloweDaneError
     from eliczydlo.klienci import polecenia
 
@@ -7179,7 +7211,7 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
         print()
         print(f"  faktura {f.numer} (id={f.faktura_id}), status {f.status}")
         print(f"    numer KSeF:  {f.nr_ksef or '(brak — tryb offline24)'}")
-        print(f"    kwota netto: {f.netto}")
+        print(f"    kwota netto: {'brak kursu KPiR (kurs uzupelnij --sprzedaz)' if f.netto is None else f.netto}")
         # W torze ksiąg `czego_brakuje` mówi „wpisu w KPiR" nawet, gdy
         # naprawdę brakuje dekretu — pole jest współdzielone z torem
         # KPiR (`FakturaNiezaksiegowana`, ten sam kształt w obu torach).
@@ -23103,7 +23135,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "uzupelnij",
         help="uzupełnij kurs NBP faktury zakupu, którego odbiór z KSeF nie pobrał (NBP nie odpowiedział)",
     )
-    uzupelnij_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    uzupelnij_parser.add_argument(
+        "--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu (z --sprzedaz: id faktury sprzedaży)"
+    )
+    uzupelnij_parser.add_argument(
+        "--sprzedaz",
+        action="store_true",
+        help="faktura sprzedaży w walucie bez kursu KPiR (usługa okresowa wystawiona przed końcem okresu); tylko z --z-nbp",
+    )
     uzupelnij_parser.add_argument(
         "--z-nbp",
         action="store_true",

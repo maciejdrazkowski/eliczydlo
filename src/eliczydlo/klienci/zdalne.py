@@ -705,6 +705,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "pobierz_kurs_nbp": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "uzupelnij_kurs_zakupu": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "uzupelnij_kurs_sprzedazy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Kurs euro małego podatnika z NBP: sieć po stronie serwera, okno przesyła tylko rok.
     "potwierdz_kurs_malego_podatnika": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),

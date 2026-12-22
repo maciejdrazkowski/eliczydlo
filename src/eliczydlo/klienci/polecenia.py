@@ -3081,6 +3081,23 @@ def uzupelnij_kurs_zakupu(
     )
 
 
+def uzupelnij_kurs_sprzedazy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    z_nbp: bool = False,
+    client: "httpx.Client | None" = None,
+) -> uslugi_kursy.WynikUzupelnieniaKursuSprzedazy:
+    """Kurs KPiR faktury sprzedaży w walucie wystawionej bez niego (usługa okresowa przed końcem okresu).
+    CLI `kurs uzupelnij --sprzedaz`, okno i strona (kolejka `faktura_sprzedazy_kurs_uzupelnij`) wołają tę
+    samą funkcję."""
+    return uslugi_kursy.uzupelnij_kurs_sprzedazy(
+        cfg, conn, faktura_id, kontekst=kontekst, z_nbp=z_nbp, client=client
+    )
+
+
 def komunikat_kosztu_faktury(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
