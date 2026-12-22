@@ -1366,7 +1366,7 @@ def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqli
             f"Składnik {srodek_trwaly_id} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc limit odpisu "
             "nie wie, czy obowiązuje. Podaj napęd dla samochodu osobowego (`ksiegi amortyzacja samochod --srodek "
             f"{srodek_trwaly_id} --naped ...`) albo `srodki-trwale uzupelnij --id {srodek_trwaly_id} "
-            "--kategoria-samochodu nie_osobowy` dla samochodu nieosobowego.",
+            "--kategoria-samochodu nie_osobowy --rok-eksportu RRRR` dla samochodu nieosobowego.",
             kod="ksiegi.samochod_bez_odpowiedzi",
         )
     if not osobowy:

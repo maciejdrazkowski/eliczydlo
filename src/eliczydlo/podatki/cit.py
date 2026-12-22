@@ -821,8 +821,10 @@ def _koszt_podatkowy_raty(
         # KST 745 bez odpowiedzi: NULL nie jest „nieosobowy”, a bez odpowiedzi nie wiadomo, czy limit obowiązuje.
         raise NieprawidloweDaneError(
             f"Składnik {skladnik['id']} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc korekta CIT nie "
-            f"może policzyć limitu odpisu za {rata.miesiac}. Program nie zgaduje: podaj odpowiedź poleceniem "
-            f"`srodki-trwale uzupelnij --id {skladnik['id']} --kategoria-samochodu <a|b|c|nie_osobowy>`.",
+            f"może policzyć limitu odpisu za {rata.miesiac}. Podaj napęd dla samochodu osobowego "
+            f"(`ksiegi amortyzacja samochod --srodek {skladnik['id']} --naped ...`) albo `srodki-trwale uzupelnij "
+            f"--id {skladnik['id']} --kategoria-samochodu nie_osobowy --rok-eksportu {rata.miesiac[:4]}` dla "
+            "samochodu nieosobowego.",
             kod="podatki.cit_samochod_bez_odpowiedzi",
         )
     rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])

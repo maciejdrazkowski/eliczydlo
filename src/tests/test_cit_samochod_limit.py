@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import osoba
@@ -450,4 +450,21 @@ def test_korekta_cit_745_bez_odpowiedzi_odmawia_zamiast_kosztu_pelnego(spolka) -
             conn, okres=uslugi_cit.okres_po_id(conn, okres_id), na_dzien=_KONIEC
         )
     assert blad.value.kod == "podatki.cit_samochod_bez_odpowiedzi"
-    assert "kategoria-samochodu" in str(blad.value)
+    # Spółka nie podaje lit. a–c, więc odmowa wskazuje napęd albo „nie_osobowy”, z wymaganym rokiem eksportu.
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+    assert "--kategoria-samochodu nie_osobowy --rok-eksportu 2027`" in str(blad.value)
+
+
+def test_odpis_745_bez_odpowiedzi_podaje_wykonalne_polecenia(spolka) -> None:
+    """Odpis spółki od KŚT 745 bez odpowiedzi odmawia przed zapisem i podaje oba polecenia z wymaganymi opcjami."""
+    conn, _ = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.14")
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+        )
+    assert blad.value.kod == "ksiegi.samochod_bez_odpowiedzi"
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+    assert "--kategoria-samochodu nie_osobowy --rok-eksportu RRRR`" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0

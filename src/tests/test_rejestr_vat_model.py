@@ -652,8 +652,8 @@ def _zloz_jpk_recznie(conn, okres: str) -> None:
 
 
 def test_p6_w_zlozonym_okresie_wplywu_dostaje_zdanie_o_okresie_vat(conn):
-    # Ręcznie: wpływ 10.03.2027 (wt), wykonanie 5.03.2027 (pt). Okres odliczenia to max(wpływ, wykonanie), czyli
-    # marzec 2027. JPK_V7M za marzec złożony, więc wiersz nie wchodzi do złożonego pliku: program moówi o tym wprost.
+    # Ręcznie: wpływ 10.03.2027 (śr), wykonanie 5.03.2027 (pt). Okres odliczenia to max(wpływ, wykonanie), czyli
+    # marzec 2027. JPK_V7M za marzec złożony, więc wiersz nie wchodzi do złożonego pliku: program mówi o tym wprost.
     faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
     _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
     _zloz_jpk_recznie(conn, "2027-03")
@@ -662,7 +662,19 @@ def test_p6_w_zlozonym_okresie_wplywu_dostaje_zdanie_o_okresie_vat(conn):
     zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id)
     assert zdanie is not None
     assert "2027-03" in zdanie
-    assert "poza tym programem" in zdanie
+    assert "jpk v7m --okres 2027-03" in zdanie
+    assert "jpk v7k --okres 2027-03" in zdanie
+
+
+def test_zakup_bez_odliczenia_w_zlozonym_okresie_nie_dostaje_zdania(conn):
+    # Ten sam układ co wyżej (wpływ 10.03.2027, JPK_V7M za marzec złożony), ale wiersz ma prawo `brak`:
+    # do JPK nie wchodzi, więc nie ma czego korygować.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    assert rv.ostrzezenie_okresu_zakupu(conn, faktura_id) is None
 
 
 def test_p6_w_otwartym_okresie_nie_dostaje_zdania(conn):
