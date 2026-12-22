@@ -320,18 +320,37 @@ def test_rozdzial_odmawia_kwoty_z_ulamkiem_grosza_i_niedodatniej(conn):
     assert _liczba_przydzialow(conn) == 0
 
 
-def test_odpowiedz_mpp_z_rozdzialu_dotyczy_tylko_faktury_ktora_jej_wymaga(conn, tmp_path):
+@pytest.mark.parametrize(("odpowiedz", "znacznik_mpp", "znacznik_zwyklej"), [(True, 1, 1), (False, 0, None)])
+def test_odpowiedz_tak_o_mpp_obejmuje_caly_przelew_a_nie_tylko_fakture_z_obowiazkiem(
+    conn, tmp_path, odpowiedz, znacznik_mpp, znacznik_zwyklej
+):
     # Faktura 24 600,00 zł (VAT 4 600,00 zł, P_18A = 1) wymaga odpowiedzi. Faktura 230,00 zł (P_18A = 0) nie.
-    # Jedna odpowiedź „tak” na przelew 24 830,00 zł: pierwsza dostaje 1, druga zostaje bez znacznika (NULL).
+    # Przelew 24 830,00 zł jest jeden: „tak” znaczy, że obie zapłacono w MPP. Przy „nie” zwykła faktura zostaje
+    # bez znacznika (NULL), bo o nią program nie pytał.
     mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="MPP-1", brutto="24600.00", vat="4600.00", p18a="1")
     zwykla = _faktura_zakupu_p18a(conn, tmp_path, nr="ZW-1", brutto="230.00", vat="39.76", p18a="0")
     pozycja = _wydatek(conn, kwota="-24830.00", data="2027-01-05")
 
     dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(mpp, Decimal("24600.00")), (zwykla, Decimal("230.00"))], zaplata_mpp=odpowiedz
+    )
+
+    assert _znaczniki(conn) == [(mpp, znacznik_mpp), (zwykla, znacznik_zwyklej)]
+
+
+def test_vat_przelewu_rowny_sumie_z_faktura_bez_obowiazku_mpp_idzie_do_obu(conn, tmp_path):
+    # Przelew 24 830,00 zł, /VAT/ 4 639,76 zł = 4 600,00 (P_18A = 1) + 39,76 (P_18A = 0): każda faktura dostaje
+    # swój VAT. Gdyby zwykła faktura straciła odpowiedź „tak”, kwota /VAT/ nie pasowałaby do żadnej.
+    mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="SU-1", brutto="24600.00", vat="4600.00", p18a="1")
+    zwykla = _faktura_zakupu_p18a(conn, tmp_path, nr="SU-2", brutto="230.00", vat="39.76", p18a="0")
+    pozycja = _wydatek(conn, kwota="-24830.00", data="2027-01-05", opis="PRZELEW /VAT/4639,76")
+    dop.rozdziel_zaplate_zakupu(
         conn, pozycja, przydzialy=[(mpp, Decimal("24600.00")), (zwykla, Decimal("230.00"))], zaplata_mpp=True
     )
 
-    assert _znaczniki(conn) == [(mpp, 1), (zwykla, None)]
+    zaplaty = {z.faktura_zakupu_id: z.vat_mpp for z in jpk_dane._zaplaty_mpp(conn)}
+    assert zaplaty == {mpp: Decimal("4600.00"), zwykla: Decimal("39.76")}
+    assert jpk_dane._zakupy_bez_znacznika_mpp(conn) == ()
 
 
 def test_rozdzial_bez_odpowiedzi_mpp_odmawia_przed_zapisem(conn, tmp_path):
@@ -405,18 +424,18 @@ def test_jpk_przydzialy_mpp_rozdzielaja_vat_przelewu_na_faktury(conn, tmp_path, 
 
 def test_znacznik_mpp_rozdzielonej_zaplaty_zmienia_tylko_wskazany_przydzial(conn, tmp_path):
     # Przelew 24 830,00 zł: faktura MPP 24 600,00 zł (P_18A = 1) i zwykła 230,00 zł (P_18A = 0). Odpowiedź „tak”
-    # daje znacznik 1 pierwszej i NULL drugiej. Zmiana na „nie” dotyczy tylko pierwszej: druga zostaje NULL.
+    # daje znacznik 1 obu, bo przelew jest jeden. Zmiana na „nie” dotyczy tylko wskazanej: druga zostaje z 1.
     mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="UZ-1", brutto="24600.00", vat="4600.00", p18a="1")
     zwykla = _faktura_zakupu_p18a(conn, tmp_path, nr="UZ-2", brutto="230.00", vat="39.76", p18a="0")
     pozycja = _wydatek(conn, kwota="-24830.00", data="2027-01-05")
     dop.rozdziel_zaplate_zakupu(
         conn, pozycja, przydzialy=[(mpp, Decimal("24600.00")), (zwykla, Decimal("230.00"))], zaplata_mpp=True
     )
-    assert _znaczniki(conn) == [(mpp, 1), (zwykla, None)]
+    assert _znaczniki(conn) == [(mpp, 1), (zwykla, 1)]
 
     dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=False, faktura_id=mpp)
 
-    assert _znaczniki(conn) == [(mpp, 0), (zwykla, None)]
+    assert _znaczniki(conn) == [(mpp, 0), (zwykla, 1)]
     dane_przed, dane_po = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_mpp_ustawiony' "
         "ORDER BY id DESC LIMIT 1"
@@ -431,7 +450,11 @@ def test_znacznik_mpp_rozdzielonej_zaplaty_zmienia_tylko_wskazany_przydzial(conn
     with pytest.raises(BankError) as obca:
         dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=True, faktura_id=999999)
     assert obca.value.kod == "bank.mpp_nie_przydzial"
-    assert _znaczniki(conn) == [(mpp, 0), (zwykla, None)]
+    assert _znaczniki(conn) == [(mpp, 0), (zwykla, 1)]
+
+    # Wskazana faktura bez obowiązku MPP też przyjmuje odpowiedź, tak jak pojedyncza zapłata.
+    dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=False, faktura_id=zwykla)
+    assert _znaczniki(conn) == [(mpp, 0), (zwykla, 0)]
 
 
 def test_prognoza_zostawia_reszte_po_przydziale_a_oplacona_znika(conn):

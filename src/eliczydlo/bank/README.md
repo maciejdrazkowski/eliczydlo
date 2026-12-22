@@ -163,7 +163,8 @@ automatu. Pozycja rozdzielona nie da się rozstrzygnąć ani przypisaniem, ani �
 - faktura jest już opłacona albo przydział przekracza resztę brutto (`bank.faktura_juz_oplacona`,
   `bank.nadplata_faktury`). Reszta odejmuje też przydziały rozdziału.
 
-`zaplata_mpp` to jedna odpowiedź na przelew, stosowana tylko do faktur, które jej wymagają: P_18A = 1 powyżej
+`zaplata_mpp` to jedna odpowiedź na przelew. „Tak” zapisuje się przy każdej jego fakturze, także bez obowiązku MPP,
+bo przelew w MPP jest jeden. „Nie” zapisuje się tylko przy fakturach, które wymagają odpowiedzi: P_18A = 1 powyżej
 progu albo P_18A nieodczytany, gdy opis wyciągu nie niesie `/VAT/` z kwotą tej faktury. Każdy przydział zapisuje
 swój znacznik w `zaplata_mpp`. Brak odpowiedzi przy takiej fakturze odmawia `bank.mpp_brak_odpowiedzi`, tak jak przy pojedynczym przypisaniu,
 gdy P_18A = 1 powyżej progu albo gdy faktura w walucie obcej nie ma kursu, więc nie wiadomo, czy próg jest

@@ -1089,11 +1089,12 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
 def _odpowiedz_mpp_dla_przydzialu(
     conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int, zaplata_mpp: bool | None
 ) -> bool | None:
-    """Odpowiedź z przelewu na pytanie o MPP, zastosowana tylko do faktury, która jej wymaga: albo
-    obowiązek MPP nie jest pewny (brak odczytu P_18A, brak `/VAT/`), albo opis już odpowiada. Faktura bez obowiązku
-    i bez `/VAT/` dostaje `None`, a odpowiedź na nią nie wpływa na zapis."""
-    if zaplata_mpp is None:
-        return None
+    """Odpowiedź z przelewu na pytanie o MPP dla jednej faktury rozdziału. „Tak” obejmuje każdą fakturę, bo przelew
+    w MPP jest jeden: bez znacznika przy fakturze bez obowiązku MPP komunikat o koszcie kazałby zmniejszyć koszt,
+    choć zapłacono w MPP. „Nie” dostaje tylko faktura, która wymaga odpowiedzi (obowiązek jest albo nie jest pewny,
+    albo opis już odpowiada); pozostałe zostają bez znacznika (`None`)."""
+    if zaplata_mpp is not False:
+        return zaplata_mpp
     if _brak_odpowiedzi_mpp(conn, pozycja, faktura_id):
         return zaplata_mpp
     return zaplata_mpp if _ustal_zaplate_mpp(conn, pozycja, faktura_id, None) is not None else None
@@ -1379,8 +1380,8 @@ def _ustaw_znacznik_przydzialu(
     zaplata_mpp: bool,
 ) -> None:
     """Znacznik MPP przydziału jednej faktury rozdzielonej zapłaty. Zmienia tylko ten przydział, a w dzienniku jest
-    jego wartość przed i po. Odpowiedź stosuje się tylko do faktury, która jej wymaga (`_odpowiedz_mpp_dla_przydzialu`),
-    tak jak przy rozdziale. Bez wskazania faktury program nie wybiera jej sam."""
+    jego wartość przed i po. Odpowiedź dotyczy wskazanej faktury, więc zapisuje się tak jak przy pojedynczej
+    zapłacie. Bez wskazania faktury program nie wybiera jej sam."""
     pozycja_id = wiersz["id"]
     if faktura_id is None:
         raise BankError(
@@ -1394,8 +1395,7 @@ def _ustaw_znacznik_przydzialu(
             f"Zapłata id={pozycja_id} nie ma przydziału dla faktury id={faktura_id}.",
             kod="bank.mpp_nie_przydzial",
         )
-    odpowiedz = _odpowiedz_mpp_dla_przydzialu(conn, wiersz, faktura_id, zaplata_mpp)
-    znacznik = _ustal_zaplate_mpp(conn, wiersz, faktura_id, odpowiedz)
+    znacznik = _ustal_zaplate_mpp(conn, wiersz, faktura_id, zaplata_mpp)
     conn.execute(
         "UPDATE wyciag_pozycja_przypisanie_zakup SET zaplata_mpp = ? WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
         (znacznik, pozycja_id, faktura_id),
