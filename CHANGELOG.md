@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dywidenda wspólnika będącego osobą prawną nie jest zapisywana jako 19 % z PIT: program odmawia przed zapisem (podatek dla spółki to CIT, art. 22 CIT), a wpis rezydencji „osoba prawna” nie przypisuje osobie prawnej wypłat już rozliczonych z PIT (bez rezydencji albo jako osoba fizyczna).
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
 - Okres ubezpieczenia: zamknięty okres z błędną datą końca można poprawić (okno, strona, CLI). Zmiana przelicza tylko miesiące w poprawianym zakresie, a rozliczony miesiąc wymaga potwierdzenia korekty DRA, tak jak przy zamknięciu.
 - Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
