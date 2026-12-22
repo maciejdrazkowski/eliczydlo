@@ -209,7 +209,7 @@ def _wymaga_przed_koncem_ksiegi(cfg: Konfiguracja, conn: sqlite3.Connection, dat
     """Przychód nie wchodzi po końcu księgi JDG: po zakończeniu działalności albo po dniu przed wpisem do KRS,
     czyli wcześniejszej z tych dat (`podatki_cit.koniec_kpir`). Ta sama granica co dla wpisu KPiR, więc przychód
     z późniejszej daty nie trafia do zaliczek i PIT-28 po tym, jak działalność przestała istnieć."""
-    koniec = podatki_cit.koniec_kpir(cfg, conn)
+    koniec = podatki_cit.koniec_kpir(cfg, conn, ksiega_kpir=cfg.rodzaj_ksiegi == "kpir")
     if koniec is not None and data_uzyskania > koniec:
         raise NieprawidloweDaneError(
             f"Data uzyskania {data_uzyskania.isoformat()} jest po końcu ewidencji JDG ({koniec.isoformat()}): "
