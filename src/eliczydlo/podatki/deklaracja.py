@@ -156,6 +156,8 @@ class WynikMiesiaca:
     #: Kwota za miesiąc wpisana ręcznie (pierwszy niepełny miesiąc, zob.
     #: `skladki_spoleczne.odliczenie_miesiaca`), a nie wyliczona z kartoteki.
     skladki_reczne: bool = False
+    #: Wakacje składkowe za `miesiac` (art. 17a): składki z budżetu, odliczenie z działalności to zero.
+    skladki_wakacje: bool = False
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -739,6 +741,7 @@ def wylicz_narastajaco(
     miesiac_poprzedni: str | None = None
     wynik_docelowy: WynikMiesiaca | None = None
     skladka_zaplacona_poprzednia = Decimal("0")
+    odliczenie_spol_poprzednie = Decimal("0")
 
     for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
         # Tryb składek społecznych rozstrzyga się PER MIESIĄC z kartoteki
@@ -762,8 +765,15 @@ def wylicz_narastajaco(
         zawieszony = _miesiac_zawieszony(conn, miesiac)
         przychod = _suma_przychodu_miesiaca(conn, miesiac)
         koszty = _suma_kosztow_miesiaca(conn, miesiac)
+        # Składki społeczne odliczane kasowo, jak w zeznaniu rocznym (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT):
+        # zaliczka miesiąca odlicza przyrost sumy wpłat zapisanych do jego końca, a nie składkę należną za
+        # miesiąc. Składka nieopłacona nie zmniejsza podstawy, a wpłata zmniejsza ją w miesiącu wpłaty.
+        odliczenie_spol_narastajaco = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=rok_efektywny, do_miesiaca=miesiac
+        )
+        odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
         dochod_miesiac = obliczenia.dochod(
-            przychod, koszty, Decimal("0"), Decimal("0"), tryb_miesiaca.odliczenie_pit
+            przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
         )
         # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
         # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
@@ -920,10 +930,12 @@ def wylicz_narastajaco(
                 skladki_spoleczne_miesiac=tryb_miesiaca.odliczenie_pit,
                 kod_tytulu_skladek=tryb_miesiaca.kod_tytulu,
                 skladki_reczne=tryb_miesiaca.reczna,
+                skladki_wakacje=tryb_miesiaca.wakacje,
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca
         skladka_zaplacona_poprzednia = skladka_zaplacona_narastajaco
+        odliczenie_spol_poprzednie = odliczenie_spol_narastajaco
         skladka_narastajaco_poprzednia = skladka_narastajaco
         miesiac_poprzedni = miesiac
 

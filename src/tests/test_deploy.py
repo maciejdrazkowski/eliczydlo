@@ -288,6 +288,8 @@ def test_timery_maja_nazwy_ktore_czyta_program(cfg_serwera):
 POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
     {
         ("firma", "adres"),
+        ("faktura", "logo"),
+        ("faktura", "znak_wodny"),
         ("podatnik", "data_urodzenia"),
         ("podatnik", "email"),
         ("podatnik", "adres_zamieszkania"),
@@ -426,6 +428,54 @@ def test_caddy_przekazuje_do_gniazda_web_z_csp():
     )
     # `?`: Caddy dokłada CSP tylko, gdy aplikacja nie wysłała własnej
     assert "?Content-Security-Policy \"default-src 'self'\"" in aktywne
+
+
+def _limity_caddy(tekst: str) -> dict[str, int]:
+    """Limit `max_size` każdego `handle` z pliku Caddy; klucz `""` to ogólny `handle {`."""
+    limity: dict[str, int] = {}
+    sciezka: str | None = None
+    for linia in tekst.splitlines():
+        l = linia.strip()
+        if not l or l.startswith("#"):
+            continue
+        if l == "handle {":
+            sciezka = ""
+        elif l.startswith("handle /"):
+            sciezka = l.removeprefix("handle ").removesuffix(" {")
+        elif l.startswith("max_size ") and sciezka is not None:
+            limity[sciezka] = int(l.split()[1].removesuffix("MiB")) * 1024 * 1024
+    return limity
+
+
+def _limit_caddy_dla(sciezka: str, limity: dict[str, int]) -> int:
+    """Caddy dopasowuje `handle` w kolejności: dokładna ścieżka, potem wzorzec `/x/*`, potem ogólny."""
+    if sciezka in limity:
+        return limity[sciezka]
+    for wzorzec, limit in limity.items():
+        if wzorzec.endswith("/*") and sciezka.startswith(wzorzec[:-1]):
+            return limit
+    return limity[""]
+
+
+def test_caddy_przepuszcza_co_aplikacja_przyjmuje_na_kazdej_trasie_wgrywania():
+    """Caddy odrzuca żądanie przed aplikacją, więc jego limit trasy nie może być mniejszy od
+    limitu aplikacji: pliku z `Ekran.limity_wgrywania` plus narzut multipart.
+
+    Ręcznie: podgląd JPK to 8 MiB + 64 KiB = 8 448 KiB i musi mieścić się w 9 MiB (9 216 KiB);
+    wyciąg albo umowa to 1 MiB + 64 KiB = 1 088 KiB, pod 2 MiB. Przed poprawką `/vat-jpk/podglad-plik`,
+    `/bank/csv` i `/dokumenty/umowa` szły pod ogólnym 1 MiB i Caddy odrzucał pliki, które aplikacja przyjmuje.
+    """
+    from eliczydlo.web import ekrany, limity
+
+    limity_caddy = _limity_caddy((DEPLOY / "caddy" / "eliczydlo.caddy").read_text(encoding="utf-8"))
+    limity_aplikacji = ekrany.limity_wgrywania(ekrany.zaladuj())
+    assert limity_aplikacji
+
+    for sciezka, limit in limity_aplikacji.items():
+        wymagany = limit + limity.NARZUT_MULTIPART
+        assert _limit_caddy_dla(sciezka, limity_caddy) >= wymagany, sciezka
+    assert limity_aplikacji["/vat-jpk/podglad-plik"] + limity.NARZUT_MULTIPART == 8448 * 1024
+    assert _limit_caddy_dla("/vat-jpk/podglad-plik", limity_caddy) == 9 * 1024 * 1024
 
 
 # --- instaluj.sh: jednostki podmiotu i DNS proxy ----------------------------------------------------
@@ -730,6 +780,26 @@ def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():
     zatrzymanie = odinstaluj.index("systemctl stop 'eliczydlo-*.slice'")
     assert zatrzymanie < odinstaluj.index('rm -rf "$UNITY"/eliczydlo-*')
     assert SLICE_ZDALNE.startswith("eliczydlo-") and SLICE_ZDALNE.endswith(".slice")
+
+
+def test_slice_rodzica_obniza_cala_galaz_zdalna_wobec_system_slice():
+    """Wagi działają tylko między rodzeństwem. `eliczydlo-zdalne.slice` jest dzieckiem `eliczydlo.slice`,
+    a bez pliku rodzica systemd tworzy go z wagą 100 i gałąź zdalna dzieli procesor z `system.slice` po połowie.
+    Ręcznie, przy pełnym obciążeniu: 100 / (100 + 100) = 50 % bez pliku, 20 / (20 + 100) ≈ 16,7 % z wagą 20."""
+    assert SLICE_ZDALNE.removesuffix("-zdalne.slice") + ".slice" == "eliczydlo.slice"
+    rodzic = _sekcje(SYSTEMD / "eliczydlo.slice")
+    sekcja = dict(rodzic["Slice"])
+    assert sekcja["CPUWeight"] == "20"
+    assert sekcja["IOWeight"] == "20"
+    assert "Service" not in rodzic
+
+
+def test_odinstalowanie_zabiera_tez_slice_rodzica():
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    odinstaluj = tekst.split("\nodinstaluj() {\n", 1)[1].split("\n}\n", 1)[0]
+    zatrzymanie = odinstaluj.index("systemctl stop 'eliczydlo-*.slice' eliczydlo.slice")
+    assert zatrzymanie < odinstaluj.index('rm -rf "$UNITY"/eliczydlo-*')
+    assert '"$UNITY"/eliczydlo.slice' in odinstaluj[zatrzymanie:]
 
 
 # Wzorce nie mogą pasować do samych siebie, bo skan obejmuje też ten plik.
