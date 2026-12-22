@@ -295,6 +295,8 @@ class EkranFakturyZaliczkowej(QWidget):
             self._odswiez_zaliczki()
             return
         self._pokaz_wystawienie(wynik)
+        # Wystawiona zaliczka jest już w bazie, więc lista zaliczek bez przychodu czyta się od nowa.
+        self._odswiez_zaliczki()
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
         if zastrzezenie is None:
             self._wyczysc_dane()

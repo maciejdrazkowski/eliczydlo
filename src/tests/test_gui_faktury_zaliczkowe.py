@@ -327,6 +327,35 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
     assert ekran._tryb_vat.currentText() == ""
 
 
+def test_po_wystawieniu_zaliczki_lista_bez_przychodu_sie_odswieza(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """N4: po udanym wystawieniu ZAL ekran czyta listę zaliczek bez przychodu od nowa, więc nowa zaliczka
+    pojawia się na niej bez zamykania okna. Przed poprawką odświeżenie nie było zlecane ani po sukcesie,
+    ani po zastrzeżeniu KSeF, więc lista pokazywała stan sprzed wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    wywolania: list[None] = []
+    monkeypatch.setattr(ekran, "_odswiez_zaliczki", lambda: wywolania.append(None))
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/2",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000BB",
+        ostrzezenia_bialej_listy=[],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+    )
+    wynik = SimpleNamespace(wystawienie=wystawienie, odmowa_kpir=None, nie_dokonczono=None, ostrzezenie_zapisu=None)
+
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+
+    assert len(wywolania) == 1
+
+
 def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadka_okien_bledu):
     """Wynik innego ekranu, który dociera przez wspólny sygnał, nie wpisuje „Dokument wystawiony.” i nie
     odblokowuje przycisku wystawienia."""
