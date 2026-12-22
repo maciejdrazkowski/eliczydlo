@@ -662,8 +662,8 @@ def test_zlozony_plik_nietykalny_przy_zmienionych_kwotach(tmp_path: Path):
         zlozono="2026-10-20 10:00",
         plik_zlozony=wynik.sciezka,
     )
-    # Te same dane dają te same bajty: ponowne generowanie przechodzi.
-    assert uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS).sha256 == wynik.sha256
+    # Dzień później, te same dane: data wypełnienia (XIII p1) idzie z pliku złożonego, więc bajty są te same.
+    assert uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=date(2026, 10, 31)).sha256 == wynik.sha256
     # Zmiana kwot: odmowa, złożony plik zostaje pod swoją nazwą.
     _wpis_kpir(conn, "2026-08", "10005.00", "0.00")
     with pytest.raises(NieprawidloweDaneError, match="już złożona"):
