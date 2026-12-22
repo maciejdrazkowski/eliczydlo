@@ -1294,6 +1294,7 @@ def _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, *, od="2026-11-01", do="
         okres_do_tekst=do,
         przyczyna=przyczyna,
         czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        dni_u_innych_platnikow_tekst="0",
     )
 
 
@@ -1378,7 +1379,7 @@ def test_limit_chorobowego_liczy_sie_na_osobe_nie_na_umowe(tmp_path, conn, konte
     wynik = uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_dec, umowa_id=umowa_b, rodzaj="choroba",
         okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-10", przyczyna="brak",
-        czas_pracy_tekst=czas_pracy_tak("2026-12"),
+        czas_pracy_tekst=czas_pracy_tak("2026-12"), dni_u_innych_platnikow_tekst="0",
     )
     assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
 

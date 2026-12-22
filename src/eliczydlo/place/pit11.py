@@ -133,11 +133,10 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
         "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, p.ryczalt_zlecenia, "
-        "z.rodzaj AS rodzaj_152_154, l.miesiac_naleznosci AS miesiac_naleznosci "
+        "p.rodzaj_152_154 AS rodzaj_152_154, l.miesiac_naleznosci AS miesiac_naleznosci "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-        "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
         f"WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? AND {SQL_ZALICZKA_REZYDENTA} "
         "ORDER BY u.ubezpieczony_id, p.id",
         (str(rok),),
@@ -181,7 +180,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
             zwolniony_zasilek_148=_kwota_podzialu(w["zwolniony_zasilek_148"]),
             zwolniony_zasilek_152_154=_kwota_podzialu(w["zwolniony_zasilek_152_154"]),
-            rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
+            rodzaj_152_154=w["rodzaj_152_154"],
         )
         for w in wiersze
     ]

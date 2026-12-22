@@ -200,3 +200,35 @@ def test_zalacznik_cit8o_bez_rzedow_odmowa():
             wzor_dla_roku(2026), okres_od=date(2026, 1, 1), okres_do=date(2026, 12, 31), rzedy=()
         )
     assert blad.value.kod == "podatki.cit8o_liczba_rzedow"
+
+
+def test_zalacznik_cit8o_z_dwiema_stratami_niesie_rzedy_i_sumy():
+    # Strata 2024: poniesiona 100 000 zł, wcześniej odliczona 0, w 2026 odliczenie 30 000 zł (poz. 120–123).
+    # Strata 2025: poniesiona 50 000 zł, wcześniej odliczona 10 000 zł, w 2026 odliczenie 20 000 zł (poz. 124–127).
+    # Suma do odliczenia ręcznie: 30 000 + 20 000 = 50 000 zł (poz. 140 i 159). Poz. 122 jest pusta, bo wcześniejsze
+    # odliczenie zero to pominięcie pozycji.
+    zalacznik = cit8o_xml.buduj_zalacznik(
+        wzor_dla_roku(2026),
+        okres_od=date(2026, 1, 1),
+        okres_do=date(2026, 12, 31),
+        rzedy=(
+            cit8o_xml.RzadStraty(2024, D(100000), D(0), D(30000)),
+            cit8o_xml.RzadStraty(2025, D(50000), D(10000), D(20000)),
+        ),
+    )
+    ns = {"d": wzor_dla_roku(2026).przestrzen_nazw_cit8o}
+
+    def wartosc(nazwa: str) -> str | None:
+        wynik = zalacznik.xpath(f"d:PozycjeSzczegolowe/d:{nazwa}", namespaces=ns)
+        return wynik[0].text if wynik else None
+
+    assert wartosc("P_120") == "2024"
+    assert wartosc("P_121") == "100000.00"
+    assert wartosc("P_122") is None
+    assert wartosc("P_123") == "30000.00"
+    assert wartosc("P_124") == "2025"
+    assert wartosc("P_125") == "50000.00"
+    assert wartosc("P_126") == "10000.00"
+    assert wartosc("P_127") == "20000.00"
+    assert wartosc("P_140") == "50000.00"
+    assert wartosc("P_159") == "50000.00"
