@@ -956,7 +956,7 @@ def _rozepnij_zaplaty(
             encja_id=roznica_id,
             dane_przed={"pozycja_id": pozycja_id, "kpir_wpis_id": wpis_id, "faktura_zakupu_id": faktura_zakupu_id},
         )
-    for pozycja_id in pozycje:
+    for pozycja_id, _, _ in pozycje:
         conn.execute(
             "UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL, pewnosc_dopasowania = NULL, zaplata_mpp = NULL, "
             "data_zlecenia = NULL "
