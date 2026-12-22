@@ -219,7 +219,9 @@ def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrz
 ):
     """Zapłata z rachunku w złotych 783,00 zł za 180,00 EUR, środek przyjęty 12.10, zapłata też 12.10. Różnica
     783,00 - 775,80 = 7,20 zł koryguje cenę nabycia (art. 22g ust. 5), więc bez zgody strona odmawia, a po zgodzie
-    wiersz powstaje bez wpisu KPiR, a ostrzeżenie z kwotą 7,20 zł zostaje na ekranie (bez przeładowania, które by je zgubiło)."""
+    wiersz powstaje bez wpisu KPiR, a ostrzeżenie z kwotą 7,20 zł zostaje na ekranie (bez przeładowania, które by je zgubiło).
+    Rachunek PL0 jest w złotych, więc kurs NBP nie jest potrzebny i zlecenie idzie od razu, bez kolejki."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa)
     _srodek_przyjety(baza_ksiegowa, faktura_id, "2026-10-12")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-783.00"), data_waluty="2026-10-12", opis="Zaplata DA-0001")

@@ -24,7 +24,7 @@ import pytest
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import rozrachunki
-from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError
+from eliczydlo.bledy import BankError, KpirError, KsefError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -33,6 +33,7 @@ from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.worker import rodzaje
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -1563,6 +1564,53 @@ def test_reprezentacji_nie_zmienia_sie_po_zaplacie_z_roznica(conn, tmp_path):
 
     assert blad.value.kod == "kpir.reprezentacja_z_roznica_kursowa"
     assert conn.execute("SELECT reprezentacja FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] == 0
+
+
+def test_poprawka_kwoty_za_srodek_niesie_ostrzezenie_z_nowa_kwota(conn, tmp_path):
+    """Faktura 180,00 EUR (netto_pln 775,80 zł), środek przyjęty 12.10, zapłata 12.10 za 783,00 zł po zgodzie: wiersz
+    775,80 / 783,00, różnica 7,20 zł bez wpisu KPiR. Poprawka kwoty w walucie na 150,00 EUR daje część NBP
+    775,80 x 150 / 180 = 646,50 zł, więc różnica 783,00 - 646,50 = 136,50 zł. Wynik nosi tę nową kwotę, a KPiR nie ma wpisu."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    _srodek_przyjety(conn, faktura_id, "2026-10-12")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"), potwierdz_srodek_trwaly=True
+    )
+
+    wynik = uslugi_bank.popraw_kwote_roznicy(
+        cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("150.00"), kontekst=kontekst_testowy()
+    )
+
+    assert wynik.zmieniono is True
+    assert len(wynik.ostrzezenia) == 1
+    assert "136,50" in wynik.ostrzezenia[0]
+    assert "7,20" not in wynik.ostrzezenia[0]
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "646.50", "783.00", None)]
+    assert _kpir(conn) == []
+
+
+def test_pominiecie_faktury_z_roznica_kursowa_odmawia_przed_zapisem(conn, tmp_path):
+    """Faktura 180,00 EUR zapłacona 10.10 za 783,00 zł ma wpis różnicy 7,20 zł w KPiR (kol. 15). Pominięcie i jego
+    cofnięcie odmawiają kodem `ksef.pominiecie_z_roznica_kursowa` przed zapisem: nie ma wiersza pominiecie_faktury_zakupu
+    i KPiR zostaje taki sam."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-10", opis="Zaplata DA-0001")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+    kpir_przed = _kpir(conn)
+    assert kpir_przed == [("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
+
+    with pytest.raises(KsefError) as pomin:
+        uslugi_ksef.pomin_fakture_zakupu(cfg, conn, faktura_id, powod="test", kontekst=kontekst_testowy())
+    assert pomin.value.kod == "ksef.pominiecie_z_roznica_kursowa"
+
+    with pytest.raises(KsefError) as cofnij:
+        uslugi_ksef.cofnij_pominiecie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
+    assert cofnij.value.kod == "ksef.pominiecie_z_roznica_kursowa"
+
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+    assert _kpir(conn) == kpir_przed
 
 
 def _cfg(tmp_path) -> Konfiguracja:
