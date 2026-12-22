@@ -4891,10 +4891,14 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
         if wynik.dekret_id is not None:
             print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
-    elif wynik.kpir_wpis_id is not None:
-        print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
-    elif zastrzezenie is None:
-        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+    else:
+        if wynik.kpir_wpis_id is not None:
+            print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
+        elif zastrzezenie is None and args.faktury_polecenie == "zaliczka":
+            print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+        # Ryczałt nie ma KPiR, więc bez tego zdania rozliczenie nie mówi, gdzie wpisać przychód.
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
     if zastrzezenie is not None:
         for linia in zastrzezenie.splitlines():
             print(f"  {linia}")
