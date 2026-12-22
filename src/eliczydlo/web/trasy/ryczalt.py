@@ -352,7 +352,7 @@ def post_zaliczka(
             return {
                 "tekst": f"Za {wynik.miesiac}: przychód ewidencji {formaty.kwota(wynik.przychod)}, "
                 f"odliczenie {udzial} % składki zdrowotnej {formaty.kwota(wynik.odliczenie_zdrowotnej)}, "
-                f"zaliczka {formaty.kwota(wynik.zaliczka)}."
+                f"zaliczka {formaty.kwota(wynik.zaliczka)}. {uslugi_ryczalt.TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE}"
             }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka", token_operacji, wykonaj)
@@ -388,7 +388,8 @@ def post_zaliczka_kwartalna(
             )
             return {
                 "tekst": f"Za {wynik.rok} r., kwartał {wynik.kwartal}: zaliczka {formaty.kwota(wynik.zaliczka)}, "
-                f"termin {wynik.termin.isoformat()}. Podstawa: {wynik.podstawa}. Tytuł przelewu: {wynik.tytul_przelewu}."
+                f"termin {wynik.termin.isoformat()}. Podstawa: {wynik.podstawa}. Tytuł przelewu: {wynik.tytul_przelewu}. "
+                f"{uslugi_ryczalt.TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE}"
             }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_zaliczka_kwartalna", token_operacji, wykonaj)

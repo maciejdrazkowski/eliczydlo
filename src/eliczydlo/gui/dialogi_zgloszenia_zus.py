@@ -1,15 +1,14 @@
 """Panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy” (tor OBA: JDG i spółka).
 
-Wybór: rodzaj (ZUA, ZZA, ZWUA albo ZPA), osoba (właściciel albo umowa z kartoteki płacowej),
-przy ZWUA kod przyczyny wyrejestrowania, przy ZPA data wpisu, organ i data powstania składek.
+Wybór: rodzaj (ZUA, ZZA albo ZWUA), osoba (właściciel albo umowa z kartoteki płacowej),
+przy ZWUA kod przyczyny wyrejestrowania.
 Przycisk woła `polecenia.zapisz_zgloszenie_zus` na wątku roboczym, czyli usługę `zgloszenie_zus`,
 którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika` i `zus zgloszenie-platnika`. Okno niczego
 nie liczy i nie składa XML: pokazuje ścieżkę pliku, SHA-256 i wydruk kontrolny bez PESEL-u
 i nazwiska. Odmowa wraca wyjątkiem domenowym: router błędów pokazuje okno, a panel zostawia ten sam
 komunikat pod przyciskiem.
 
-ZPA pojawia się tylko w spółce (`[firma] forma_prawna = "sp_zoo"`). Zgłoszenie nie idzie do ZUS:
-wysyłkę i wpis w rejestrze robi człowiek w ePłatniku."""
+Spółka z KRS nie zgłasza ZPA: dane uzupełniające idą do US (NIP-8), więc panel tego rodzaju nie oferuje."""
 
 from __future__ import annotations
 
@@ -21,7 +20,6 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -55,7 +53,6 @@ class PanelZgloszeniaZus(QGroupBox):
         super().__init__("Zgłoszenia ZUS (KEDU 5.7) do ePłatnika", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
-        self._spolka = polecenia.zpa_dostepne(cfg)
         self.ostatni_plik: PlikZgloszeniaKedu | None = None
 
         self._wybor_rodzaju = QComboBox()
@@ -63,8 +60,6 @@ class PanelZgloszeniaZus(QGroupBox):
         self._wybor_rodzaju.addItem("ZUA (ubezpieczenia społeczne i zdrowotne)", "ZUA")
         self._wybor_rodzaju.addItem("ZZA (tylko ubezpieczenie zdrowotne)", "ZZA")
         self._wybor_rodzaju.addItem("ZWUA (wyrejestrowanie)", "ZWUA")
-        if self._spolka:
-            self._wybor_rodzaju.addItem("ZPA (zgłoszenie płatnika spółki)", "ZPA")
 
         self._wybor_osoby = QComboBox()
         self._wybor_osoby.setObjectName("zgloszenie_zus_osoba")
@@ -78,15 +73,6 @@ class PanelZgloszeniaZus(QGroupBox):
             self._wybor_przyczyny.addItem(f"kod {kod}", kod)
         self._wybor_przyczyny.setToolTip("Kod przyczyny z wykazu załącznika nr 24 do DU/2026/518 (blok IV p3).")
 
-        self._pole_data_wpisu = QLineEdit()
-        self._pole_data_wpisu.setObjectName("zgloszenie_zus_data_wpisu")
-        self._pole_data_wpisu.setPlaceholderText("data wpisu do KRS (RRRR-MM-DD)")
-        self._pole_organ = QLineEdit()
-        self._pole_organ.setObjectName("zgloszenie_zus_organ")
-        self._pole_organ.setPlaceholderText("organ rejestrowy, np. Sąd Rejonowy")
-        self._pole_data_skladek = QLineEdit()
-        self._pole_data_skladek.setObjectName("zgloszenie_zus_data_skladek")
-        self._pole_data_skladek.setPlaceholderText("data powstania obowiązku składek (RRRR-MM-DD)")
 
         self._przycisk = QPushButton("Zapisz plik zgłoszenia")
         self._przycisk.setObjectName("zgloszenie_zus_przycisk")
@@ -121,18 +107,8 @@ class PanelZgloszeniaZus(QGroupBox):
         uklad_wyboru.addWidget(self._wybor_przyczyny)
         uklad_wyboru.addStretch()
 
-        self._pasek_zpa = QWidget()
-        uklad_zpa = QHBoxLayout(self._pasek_zpa)
-        uklad_zpa.setContentsMargins(0, 0, 0, 0)
-        uklad_zpa.addWidget(QLabel("Wpis KRS:"))
-        uklad_zpa.addWidget(self._pole_data_wpisu)
-        uklad_zpa.addWidget(self._pole_organ)
-        uklad_zpa.addWidget(self._pole_data_skladek)
-        uklad_zpa.addStretch()
-
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_wyboru)
-        uklad.addWidget(self._pasek_zpa)
         uklad.addWidget(self._przycisk)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._sciezka)
@@ -171,9 +147,7 @@ class PanelZgloszeniaZus(QGroupBox):
 
     def _aktualizuj_pola(self) -> None:
         rodzaj = self._rodzaj()
-        self._wybor_osoby.setEnabled(rodzaj != "ZPA")
         self._wybor_przyczyny.setVisible(rodzaj == "ZWUA")
-        self._pasek_zpa.setVisible(rodzaj == "ZPA")
 
     def _zapisz(self) -> None:
         rodzaj = self._rodzaj()
@@ -189,9 +163,6 @@ class PanelZgloszeniaZus(QGroupBox):
             umowa_id=None if osoba in (None, _OSOBA_WLASCICIEL, _OSOBA_WSPOLNIK) else int(osoba),
             wspolnik=osoba == _OSOBA_WSPOLNIK,
             kod_przyczyny=str(self._wybor_przyczyny.currentData() or ""),
-            data_wpisu_tekst=self._pole_data_wpisu.text(),
-            organ=self._pole_organ.text().strip(),
-            data_skladek_tekst=self._pole_data_skladek.text(),
             opis=f"Zgłoszenie ZUS {rodzaj}",
         )
 

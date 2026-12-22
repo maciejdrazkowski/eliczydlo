@@ -771,7 +771,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     assert zapisany[0] == "rozliczeniowy-25"
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
@@ -785,7 +785,7 @@ def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == przed
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
@@ -802,7 +802,7 @@ def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar,
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk") == 0
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Nierozstrzygnięta próba JPK_V7K ma na stronie własny formularz zamknięcia. Jego POST zamyka
     wiersz w `proba_wysylki_jpk_v7k` (tabela V7K), a nie w V7M. Bez formularza nie ma drogi wyjścia."""
@@ -847,3 +847,71 @@ def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia
         "SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
     ).fetchone()
     assert tuple(wiersz) == ("odrzucone", 1)
+
+
+def test_wysylka_v7m_za_okres_czynny_nie_zalezy_od_dzisiejszego_statusu_vat(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Okres 2026-09 jest czynny (profil `firma_czynna`), a dzisiejszy status VAT podatnika to zwolniony.
+    Dzisiejszy status podmieniamy, bo `pobierz_status_vat_biezacy` bierze prawdziwą datę dnia i test byłby
+    zależny od kalendarza. Stan metody jest z okresu (art. 99 ust. 1 ustawy o VAT), więc zadanie wysyłki
+    powstaje (200). Przed poprawką trasa odmawiała 409 „VAT nie dotyczy” na podstawie dzisiejszego statusu."""
+    monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *_, **__: "zwolniony")
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
+    odp = klient.post("/vat-jpk/wyslij", data=dane)
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_wyslij_v7m"
+    assert json.loads(wiersz[1])["okres"] == OKRES
+
+
+def test_zakupy_przed_utrata_na_stronie_biora_rok_okresu_a_nie_roku_z_zegara(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Scenariusz z `test_vat_utrata_cd`: utrata 05.08.2026, zakup Z1 (wpływ 03.08, VAT 920,00) sprzed utraty.
+    Strona za sierpień 2026, otwarta 15.01.2027 (zegar 1.10.2026 + 106 dni), ma w sekcji zakupów pokazać Z1,
+    bo korekta z art. 91 ust. 7d idzie w deklaracji za okres zmiany. Przed poprawką lista brała rok z zegara
+    (2027) i była pusta."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolęslawcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _scenariusz_utraty(baza_ksiegowa)
+    zegar.przesun(days=106)
+    zaloguj(klient, zegar)
+
+    strona = klient.get("/vat-jpk?okres=2026-08")
+
+    assert strona.status_code == 200
+    sekcja = re.search(r'id="zakupy-przed-utrata".*?</section>', strona.text, re.S)
+    assert sekcja is not None, "brak sekcji zakupów sprzed utraty"
+    assert "F/Z1" in sekcja.group(0)
+    assert "920,00 zł" in sekcja.group(0)
+
+
+def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Sprzedaż za wrzesień 2026: 1000,00 zł netto i 230,00 zł VAT (23 %), bez zakupów. Plik za wrzesień
+    zapisany z zamrożonym zegarem (1.10.2026) niesie P_37 = 1000, P_38 = 230, P_48 = 0 i P_51 = 230 (do zapłaty:
+    należny 230 minus naliczony 0). Formularz wysyłki ma pokazać datę powstania pliku i te kwoty z pliku.
+    Przed poprawką sekcji nie było."""
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    sekcja = re.search(r'id="zapisany-plik-v7m".*?</section>', strona.text, re.S)
+    assert sekcja is not None, strona.text[:300]
+    assert "wygenerowano 2026-10-01" in sekcja.group(0)
+    assert "P_37: <strong>1000 zł</strong>" in sekcja.group(0)
+    assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
