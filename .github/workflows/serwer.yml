@@ -94,6 +94,9 @@ jobs:
         run: |
           # Checkout runnera należy do innego użytkownika niż root.
           git config --system --add safe.directory "$ADRES_REPO"
+          # Na tagu checkout runnera jest odłączony od gałęzi, a krok 13 robi `pull --ff-only` na klonie. `switch -C`
+          # tworzy main na commicie z GITHUB_SHA; na pushu do main to ten sam commit, więc nic się nie zmienia.
+          git -C "$ADRES_REPO" switch -C main
           git clone "$ADRES_REPO" /usr/local/src/eliczydlo
           [ "$(git -C /usr/local/src/eliczydlo rev-parse HEAD)" = "$GITHUB_SHA" ]
           {
