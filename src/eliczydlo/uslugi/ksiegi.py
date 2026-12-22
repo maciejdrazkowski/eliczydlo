@@ -1398,9 +1398,13 @@ ZRODLO_OSWIADCZENIE = "oswiadczenie"
 class OcenaJednostki:
     """Status jednostki i wielkości, na których stoi, oraz pozycje do zrobienia
     przed zatwierdzeniem. `obowiazek_badania` to `None`, gdy brakuje kursu
-    z dnia bilansowego roku poprzedniego: program nie zgaduje kursu."""
+    z dnia bilansowego roku poprzedniego: program nie zgaduje kursu.
+
+    `pewnie_co_najmniej_mala` odróżnia „nieustalona” od niepewnej małej: przy mikro niepewnym
+    i małej pewnej załącznik 5 jest jeszcze możliwy."""
 
     kategoria: str
+    pewnie_co_najmniej_mala: bool
     biezacy: DaneProgow
     zrodlo_zatrudnienia: str
     poprzedni: DaneProgow | None
@@ -1532,6 +1536,7 @@ def _ocena(
     kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)
     return OcenaJednostki(
         kategoria=kategoria,
+        pewnie_co_najmniej_mala=ksiegi_sprawozdanie.pewnie_co_najmniej_mala(biezacy, poprzedni, mala=mala),
         biezacy=biezacy,
         zrodlo_zatrudnienia=zrodlo,
         poprzedni=poprzedni,
@@ -1584,6 +1589,7 @@ def progi_jednostki(
         )
     return OcenaJednostki(
         kategoria=ocena.kategoria,
+        pewnie_co_najmniej_mala=ocena.pewnie_co_najmniej_mala,
         biezacy=ocena.biezacy,
         zrodlo_zatrudnienia=ocena.zrodlo_zatrudnienia,
         poprzedni=ocena.poprzedni,
@@ -1960,11 +1966,19 @@ def sprawozdanie_xml(
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
-    if ocena.kategoria == "nieustalona":
+    # Odmowa przy niepewnej małej to zawsze. Niepewna jest też mikro, gdy mała jest pewna: wtedy
+    # zał. 5 (dla mikro i małej) powstaje, a zał. 4 (dla mikro) nie ma pewnej podstawy i odmawia.
+    if ocena.kategoria == "nieustalona" and not ocena.pewnie_co_najmniej_mala:
         raise KsiegiError(
             "Nie da się ustalić, czy jednostka jest mikro czy mała: w roku obrotowym i w roku poprzedzającym "
             "wielkości przekraczają progi w różnym stopniu, a o statusie decyduje rok wcześniejszy, którego "
             "program nie ma w księgach. Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
+            kod="ksiegi.xml_status_nieustalony",
+        )
+    if ocena.kategoria == "nieustalona" and spr.zalacznik == "4":
+        raise KsiegiError(
+            "Polityka wskazuje załącznik nr 4 (jednostka mikro), a nie da się ustalić, czy jednostka jest mikro: "
+            "mała jest pewna, mikro nie. Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
             kod="ksiegi.xml_status_nieustalony",
         )
     if ocena.kategoria == "inna":
