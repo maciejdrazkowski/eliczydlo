@@ -148,6 +148,25 @@ def test_v7k_przy_sprzedazy_ponad_limit_jest_odmowa(conn):
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
 
 
+def test_generuj_jpk_v7k_odmawia_przy_sprzedazy_ponad_limit(conn, tmp_path):
+    """R114#1: samo generowanie JPK_V7K ma odmówić, a nie tylko funkcja sprawdzająca. Sprzedaż 2026 to
+    8 700 000,00 zł brutto przy kursie 4,30; limit 2 mln euro x 4,30 = 8 600 000 zł, więc 8 700 000 zł go przekracza.
+    Bez odmowy w `jpk/v7k.py` (wołanie `wymagaj_maly_podatnik_vat` przed zbieraniem danych) powstałby plik XML
+    i wiersz `jpk_v7k_deklaracja`. `generuj` czyta z `cfg` tylko `data_rozpoczecia`, zanim dojdzie do odmowy."""
+    from types import SimpleNamespace
+
+    from eliczydlo.jpk import v7k as jpk_v7k
+
+    _potwierdz(conn, "4.30")
+    _sprzedaz_2026(conn, "8700000.00")
+    cfg = SimpleNamespace(data_rozpoczecia=date(2020, 1, 1))
+    with pytest.raises(PodatkiError) as blad:
+        jpk_v7k.generuj(conn, cfg, "2027-03")  # type: ignore[arg-type]
+    assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
 def test_v7k_przy_sprzedazy_rownej_limitowi_przechodzi(conn):
     _potwierdz(conn, "4.30")
     _sprzedaz_2026(conn, "8600000.00")
