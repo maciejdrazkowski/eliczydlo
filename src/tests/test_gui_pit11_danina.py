@@ -305,11 +305,11 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
     def _exec_wypelniony(self):
         self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
         self._nip.setText("5252248481")
-        self._przychod.setText("12000,00")
-        self._koszty.setText("0,00")
+        self._przychod.setText("15000,00")
+        self._koszty.setText("3000,00")
         self._dochod.setText("12000,00")
-        self._zaliczka.setText("0,00")
-        self._skladki.setText("0,00")
+        self._zaliczka.setText("1500,00")
+        self._skladki.setText("1800,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(ekran_modul._DodajInformacjeDialog, "exec", _exec_wypelniony)
@@ -325,13 +325,18 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
     # Dowód w bazie, nie tylko w tabeli: druga informacja od płatnika zapisana.
     def _odczyt(c):
         return c.execute(
-            "SELECT platnik_nazwa, rodzaj_informacji FROM informacja_pit ORDER BY id"
+            "SELECT platnik_nazwa, rodzaj_informacji, przychod, koszty_uzyskania, dochod, zaliczka, "
+            "skladki_spoleczne FROM informacja_pit ORDER BY id"
         ).fetchall()
 
-    assert _z_dysku(sciezka_bazy, _odczyt) == [
+    wiersze = _z_dysku(sciezka_bazy, _odczyt)
+    assert [w[:2] for w in wiersze] == [
         ("Pracodawca testowy", "PIT-11"),
         ("Pracodawca Testowy Sp. z o.o.", "PIT-11"),
     ]
+    # Pięć kwot dodanej informacji są różne, więc zamienione pola widać: przychód 15000, koszty 3000,
+    # dochód 15000 - 3000 = 12000, zaliczka 1500, składki 1800.
+    assert wiersze[1][2:] == ("15000.00", "3000.00", "12000.00", "1500.00", "1800.00")
 
 
 def test_usuniecie_zaznaczonej_informacji_znika_z_tabeli_i_bazy(
@@ -361,6 +366,36 @@ def test_usuniecie_zaznaczonej_informacji_znika_z_tabeli_i_bazy(
         return c.execute("SELECT count(*) FROM informacja_pit").fetchone()[0]
 
     assert _z_dysku(sciezka_bazy, _liczba) == 0
+
+
+def test_usuniecie_odpowiedzia_nie_nie_wysyla_zlecenia_i_zostawia_informacje(
+    qtbot, watek_pelny_rok, monkeypatch
+):
+    """Odpowiedź Nie w pytaniu o usunięcie: żadne zlecenie nie idzie do wątku bazy, wiersz zostaje
+    w tabeli, a w bazie zostaje jedna informacja (PIT-11 wpisany w fixturze)."""
+    cfg, watek, sciezka_bazy = watek_pelny_rok
+    ekran = EkranPit11Danina(cfg, watek)
+    qtbot.addWidget(ekran)
+    _wczytaj_rok(qtbot, ekran, wierszy=1)
+
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: QMessageBox.StandardButton.No),
+    )
+    zlecenia: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(a))
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_usun.isEnabled()
+    ekran._przycisk_usun.click()
+
+    assert zlecenia == []
+    assert ekran._tabela.rowCount() == 1
+
+    def _liczba(c):
+        return c.execute("SELECT count(*) FROM informacja_pit").fetchone()[0]
+
+    assert _z_dysku(sciezka_bazy, _liczba) == 1
 
 
 def test_wydruk_daniny_z_ekranu_zapisuje_plik_deklaracji(
@@ -405,11 +440,11 @@ def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(
     def _exec_wypelniony(self):
         self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
         self._nip.setText("5252248481")
-        self._przychod.setText("12000,00")
-        self._koszty.setText("0,00")
+        self._przychod.setText("15000,00")
+        self._koszty.setText("3000,00")
         self._dochod.setText("12000,00")
-        self._zaliczka.setText("0,00")
-        self._skladki.setText("0,00")
+        self._zaliczka.setText("1500,00")
+        self._skladki.setText("1800,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(ekran_modul._DodajInformacjeDialog, "exec", _exec_wypelniony)
