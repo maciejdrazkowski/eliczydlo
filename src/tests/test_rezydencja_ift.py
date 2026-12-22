@@ -27,12 +27,22 @@ from eliczydlo.uslugi import ift as uslugi_ift
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
 @pytest.fixture
 def spolka(dwa_podmioty_jdg_i_spolka):
     wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def jdg(dwa_podmioty_jdg_i_spolka):
+    wynik = dwa_podmioty_jdg_i_spolka.jdg
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     conn.row_factory = sqlite3.Row
@@ -161,6 +171,60 @@ def test_jdg_odmawia_rezydencji(dwa_podmioty_jdg_i_spolka):
         conn.close()
 
 
+def _wyplac_z_listy_jdg(cfg, conn, umowa_id: int, brutto: str) -> None:
+    """Zatwierdzona lista JDG za czerwiec 2026 r., wypłata 10.06.2026 r. (ten sam przebieg co `_wyplac_z_listy`)."""
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista", nip=NIP_TESTOWY),
+        miesiac_tekst="2026-06",
+        data_wyplaty_tekst="2026-06-10",
+        numer_tekst="6/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja", nip=NIP_TESTOWY),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto,
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zatwierdzenie", nip=NIP_TESTOWY),
+        lista_id=lista_id,
+        dzisiaj=date(2026, 6, 10),
+    )
+
+
+def test_jdg_wpisuje_rezydencje_osoby_z_umowy_i_daje_ift1r(jdg):
+    """JDG nie ma wspólników, więc dywidendy i odsetki jej nie dotyczą, ale dzieło dla osoby z CZ tak. Rezydencję
+    wpisuje się przy osobie z kartoteki płacowej. Dzieło 3 000 zł: ryczałt 20 % = 600 zł (art. 29 ust. 1 pkt 1 PIT).
+    Płatnik JDG z art. 41 ust. 4 PIT wykazuje to w IFT-1R (art. 42 ust. 2 pkt 2 PIT)."""
+    cfg, conn = jdg
+    umowa_id = _umowa_dzielo(cfg, conn, nip=NIP_TESTOWY)
+    osoba = _osoba_umowy(conn, umowa_id)
+    uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY),
+        odbiorca="Ludmila Testova",
+        osoba="fizyczna",
+        kraj="CZ",
+        ubezpieczony_id=osoba,
+    )
+    _wyplac_z_listy_jdg(cfg, conn, umowa_id, "3000.00")
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
+    assert [(w.wspolnik, w.rodzaj, str(w.kwota), str(w.pit)) for w in zestawienie.ift1r] == [
+        ("Ludmila Testova", "dzielo", "3000", "600")
+    ]
+    assert [r.odbiorca for r in uslugi_rezydencja.lista(conn)] == ["Ludmila Testova"]
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, DZIEN_ZESTAWIENIA)
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent"]
+
+
 def test_przypadek_1_dywidenda_nierezydent_osoba_fizyczna_daje_ift1r(spolka):
     cfg, conn = spolka
     _ustaw(cfg, conn)
@@ -268,12 +332,12 @@ def test_odsetki_bez_certyfikatu_nie_maja_notki(spolka):
     assert wynik.ostrzezenia == ()
 
 
-def _umowa_dzielo(cfg, conn) -> int:
+def _umowa_dzielo(cfg, conn, nip: str = NIP_TESTOWY_SPOLKA) -> int:
     """Umowa o dzieło bez składek (art. 6 ust. 1 pkt 4 ustawy o systemie ubezpieczeń społecznych)."""
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
-        kontekst=kontekst_testowy("umowa", nip=NIP_TESTOWY_SPOLKA),
+        kontekst=kontekst_testowy("umowa", nip=nip),
         imie="Ludmila",
         nazwisko="Testova",
         pesel=PESEL_TESTOWY,
@@ -416,7 +480,7 @@ def test_lista_rezydencji_po_nazwie(spolka):
     _ustaw(cfg, conn, odbiorca="Zeta", kraj="DE")
     _ustaw(cfg, conn, odbiorca="Alfa", osoba="prawna", kraj="NL")
 
-    lista = uslugi_rezydencja.lista(cfg, conn)
+    lista = uslugi_rezydencja.lista(conn)
 
     assert [(r.odbiorca, r.kraj) for r in lista] == [("Alfa", "NL"), ("Zeta", "DE")]
 

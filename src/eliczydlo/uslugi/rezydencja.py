@@ -141,11 +141,14 @@ def ustaw(
     certyfikat bez pary dat, certyfikat dla Polski, ważność przed wystawieniem, powiązanie z osobą
     z kartoteki, która nie istnieje, nie jest fizyczna, ma inną nazwę albo ma już wpis pod inną nazwą,
     albo gdy nazwa ma już powiązanie z inną osobą albo wpis bez powiązania o innych danych.
-    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania; zdjęcie jest jawne: `odlacz=True`."""
-    wymagaj_spolki_wspolnika(cfg)
+    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania; zdjęcie jest jawne: `odlacz=True`.
+    Wpis bez powiązania z kartoteką (wspólnik) jest tylko dla spółki z o.o.; JDG wpisuje osobę z umowy przez `ubezpieczony_id`."""
     odbiorca_n = _odbiorca(odbiorca)
     osoba_n = _osoba(osoba)
     kraj_n = _kraj(kraj)
+    if ubezpieczony_id is None and _powiazanie_odbiorcy(conn, odbiorca_n) is None:
+        # Dywidenda i odsetki wspólnika są tylko spółki. JDG wpisuje rezydencję osoby z kartoteki płacowej (umowa).
+        wymagaj_spolki_wspolnika(cfg)
     if odlacz and ubezpieczony_id is not None:
         raise NieprawidloweDaneError(
             "Podaj numer osoby albo zdjęcie powiązania (--odlacz), nie oba naraz.",
@@ -338,7 +341,6 @@ def wszystkie(conn: sqlite3.Connection) -> dict[str, Rezydencja]:
     return {r.odbiorca: r for r in (_z_wiersza(tuple(w)) for w in wiersze)}
 
 
-def lista(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[Rezydencja, ...]:
-    wymagaj_spolki_wspolnika(cfg)
+def lista(conn: sqlite3.Connection) -> tuple[Rezydencja, ...]:
     wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy ORDER BY odbiorca").fetchall()
     return tuple(_z_wiersza(tuple(w)) for w in wiersze)
