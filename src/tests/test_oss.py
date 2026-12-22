@@ -4,6 +4,7 @@ kursy w testach są fikcyjne (test nie zna prawdziwego kursu EBC)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -12,7 +13,7 @@ import pytest
 from eliczydlo.bledy import OssError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz
@@ -312,7 +313,7 @@ def test_prog_w_roku_2027_przekroczony_dostawa_z_15_03(cfg_i_baza):
         kurs=Decimal("4.30"),
         cena=Decimal("8000"),
     )
-    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    # Bez rejestracji: dostawa przechodzi wyłącznie dlatego, że próg (47 300 zł > 42 000 zł) czyni ją zagraniczną.
     sprzedaz.sprawdz_sprzedaz(conn, dostawa)  # stawka DE wpisana ręcznie: przechodzi
 
 
@@ -848,3 +849,28 @@ def test_zlozenie_viu_do_dzien_po_koncu_kwartalu_przechodzi(cfg_i_baza):
     wpis_id = uslugi_oss.zloz_deklaracje(conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 1))
     assert wpis_id > 0
     assert conn.execute("SELECT okres FROM zlozenie WHERE id = ?", (wpis_id,)).fetchone()[0] == "2027-03"
+
+
+# --- próg: granica i dostawa tuż pod progiem (bez rejestracji) ----------------------------
+
+
+def test_dostawa_tuz_pod_progiem_ze_stawka_panstwa_odmawia(cfg_i_baza):
+    """Próg to suma powyżej 42 000 zł. Przed dostawą 2027 r.: 9 700 EUR x 4,30 = 41 710 zł. Dostawa 10 EUR
+    (43,00 zł) daje 41 753 zł, czyli pod progiem: sprzedaż krajowa, więc stawka państwa to odmowa. Dostawa
+    100 EUR (430,00 zł) daje 42 140 zł, czyli próg przekroczony: ta sama stawka przechodzi."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2026-06-10", netto="8000.00", waluta="EUR", kurs_nbp="4.30")
+    _sprzedaz(conn, 2, data="2027-02-10", netto="9700.00", waluta="EUR", kurs_nbp="4.30")
+    stawka = OssPozycja("wsto", Decimal("19"), "DE: 19 %")
+    pod_progiem = _dane(
+        pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=date(2027, 3, 15),
+        waluta="EUR", kurs=Decimal("4.30"), cena=Decimal("10"),
+    )
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, pod_progiem)
+    assert blad.value.kod == "oss.stawka_przy_sprzedazy_krajowej"
+    ponad_progiem = _dane(
+        pozycje=(_pozycja("np I", oss=stawka),), nabywca_kod="DE", data=date(2027, 3, 15),
+        waluta="EUR", kurs=Decimal("4.30"), cena=Decimal("100"),
+    )
+    sprzedaz.sprawdz_sprzedaz(conn, ponad_progiem)
