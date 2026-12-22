@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
@@ -395,7 +395,7 @@ def _spolka_bez_odpowiedzi(conn) -> None:
 def test_spolka_bez_odpowiedzi_odmawia_jpk_i_wskazuje_kartoteke_spolki(conn):
     _spolka_bez_odpowiedzi(conn)
 
-    with pytest.raises(uslugi_jpk.VatJpkError) as blad:
+    with pytest.raises(VatJpkError) as blad:
         uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7M")
 
     assert "vat-spolki popraw" in str(blad.value)
