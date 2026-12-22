@@ -1333,6 +1333,12 @@ def zaksieguj_odpis_amortyzacyjny(
                     "więc nkup z limitu odpisu nie ma gdzie wejść.",
                     kod="ksiegi.okres_nieznany",
                 )
+        if samochod is not None and klucz is not None and dzien is not None and not rejestr_regul.obowiazuje_klucz(klucz, dzien):
+            raise KsiegiError(
+                f"Za {miesiac} program nie ma limitu samochodu osobowego: reguły limitu obowiązują od 1.01.2026. Odpis bez "
+                "limitu nie wejdzie do ewidencji różnic, więc nie księguje się go. Nadwyżkę trzeba policzyć poza programem.",
+                kod="ksiegi.limit_bez_reguly",
+            )
         wynik = ksiegi_amortyzacja.zaksieguj_odpis(
             conn,
             srodek_trwaly_id=srodek_trwaly_id,
@@ -1367,11 +1373,12 @@ def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac
     osobowy = kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"])
     if osobowy is None:
         # Bez odpowiedzi nie wiadomo, czy limit obowiązuje. Poniżej najniższego limitu każda odpowiedź daje pełny
-        # koszt, więc odpis idzie bez limitu; powyżej odpis odmawia przed zapisem, bo odpowiedź decyduje o kosztach.
+        # koszt, więc odpis idzie bez limitu. Powyżej, albo gdy na ten miesiąc nie ma reguły limitu, odpis odmawia przed
+        # zapisem, bo odpowiedź decyduje o kosztach, a program nie zgaduje limitu.
         najnizszy = podatki_cit.najnizszy_limit_samochodu(
             date.fromisoformat(wiersz["data_przyjecia"]), _ostatni_dzien_miesiaca(miesiac)
         )
-        if Decimal(str(wiersz["wartosc_poczatkowa"])) <= najnizszy:
+        if najnizszy is not None and Decimal(str(wiersz["wartosc_poczatkowa"])) <= najnizszy:
             return None
         raise KsiegiError(
             f"Składnik {srodek_trwaly_id} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc limit odpisu "
@@ -1463,8 +1470,22 @@ class _OdpisPonadLimit:
     miesiac: str
     dekret_id: int
     okres_id: int
+    okres_do: date
+    zamkniety: bool
     dzien: date
     nkup: Decimal
+
+
+@dataclass(frozen=True)
+class _PrzegladOdpisow:
+    """Odpisy bez nkup przed podaniem napędu: te z nadwyżką ponad limit oraz miesiące, za które reguly limitu w programie nie ma."""
+
+    ponad_limit: tuple[_OdpisPonadLimit, ...]
+    bez_reguly: tuple[str, ...]
+
+
+def _symbol_745(kst: str) -> bool:
+    return kpir_kst.symbol_wykazu(kst).startswith(kpir_kst.SYMBOL_SAMOCHOD_ELEKTRYCZNY)
 
 
 def _ma_odpisy(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
@@ -1476,14 +1497,30 @@ def _ma_odpisy(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
     )
 
 
-def _odpisy_ponad_limit(
+def naped_samochodu_do_wpisu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
+    """Czy składnik przyjmuje napęd i emisję CO2 samochodu osobowego. Jedna reguła dla usługi (odmowa), strony
+    (formularz) i okna: KŚT 741 zawsze; KŚT 745 z odpowiedzią „osobowy” albo bez odpowiedzi; KŚT 745 z „nieosobowy”
+    tylko bez odpisów, bo zmiana odpowiedzi po odpisie zmieniłaby koszt odpisów już w księgach. Pozostałe KŚT: nie."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+    if wiersz is None:
+        return False
+    odpowiedz = kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"])
+    if odpowiedz is not False:
+        return True
+    return _symbol_745(wiersz["kst"]) and not _ma_odpisy(conn, srodek_trwaly_id)
+
+
+def _przeglad_odpisow(
     conn: sqlite3.Connection, *, srodek_trwaly_id: int, naped: str, emisja_co2: int | None
-) -> tuple[_OdpisPonadLimit, ...]:
-    """Odpisy zaksięgowane przed podaniem napędu, których nadwyżka ponad limit nie jest w ewidencji różnic.
+) -> _PrzegladOdpisow:
+    """Odpisy zaksięgowane przed podaniem napędu, bez nkup, z podziałem na te z nadwyżką ponad limit i te, za które
+    reguły limitu w programie nie ma.
 
     Liczy tymi samymi funkcjami co zaksięgowanie odpisu, z napędu i emisji z polecenia (zapis jeszcze nie
     nastąpił; plan i daty nie zależą od napędu). Pomija miesiąc, którego dekret ma już nkup, i odpis mieszczący
-    się w limicie. Odpisy bez dekretu (KPiR) nie mają czego wiązać z nkup, więc tu ich nie ma."""
+    się w limicie. Miesiąc bez reguły nie dostaje kwoty ani polecenia: program nie ma limitu za ten dzień.
+    Odpisy bez dekretu (KPiR) nie mają czego wiązać z nkup, więc tu ich nie ma."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT wartosc_poczatkowa, data_przyjecia FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
@@ -1495,13 +1532,17 @@ def _odpisy_ponad_limit(
         "WHERE srodek_trwaly_id = ? AND dekret_id IS NOT NULL ORDER BY miesiac",
         (srodek_trwaly_id,),
     ).fetchall()
-    wynik: list[_OdpisPonadLimit] = []
+    ponad: list[_OdpisPonadLimit] = []
+    bez_reguly: list[str] = []
     for miesiac, dekret_id in odpisy:
         if conn.execute(
             "SELECT 1 FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup' LIMIT 1", (dekret_id,)
         ).fetchone() is not None:
             continue
         dzien = _ostatni_dzien_miesiaca(miesiac)
+        if not rejestr_regul.obowiazuje_klucz(klucz, dzien):
+            bez_reguly.append(miesiac)
+            continue
         nadwyzka = _nadwyzka_odpisu(
             conn,
             srodek_trwaly_id=srodek_trwaly_id,
@@ -1518,38 +1559,63 @@ def _odpisy_ponad_limit(
                 f"Dzień {dzien.isoformat()} nie należy do żadnego okresu obrotowego, więc nkup odpisu {miesiac} nie ma gdzie wejść.",
                 kod="ksiegi.okres_nieznany",
             )
-        wynik.append(
+        ponad.append(
             _OdpisPonadLimit(
                 miesiac=miesiac,
                 dekret_id=int(dekret_id),
                 okres_id=okres.id,
+                okres_do=okres.data_do,
+                zamkniety=ksiegi_zamkniecie.czy_zamkniety(conn, okres.id),
                 dzien=dzien,
                 nkup=nadwyzka.nkup,
             )
         )
-    return tuple(wynik)
+    return _PrzegladOdpisow(ponad_limit=tuple(ponad), bez_reguly=tuple(bez_reguly))
 
 
-def _zdanie_odpisow_ponad_limit(srodek_trwaly_id: int, odpisy: tuple[_OdpisPonadLimit, ...]) -> str | None:
-    """Gotowe zdanie dla okna, strony i CLI: miesiące, łączna nadwyżka i polecenia, którymi właściciel ją dopisuje.
-
-    Jedno polecenie na miesiąc, bo nkup wiąże się z dekretem odpisu (`--dekret`): storno odpisu zdejmuje wtedy
-    ten nkup, a ponowne liczenie nie zgłosi miesiąca, który już ma nkup. `None`, gdy nie ma czego wymieniać."""
-    if not odpisy:
-        return None
-    miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in odpisy)
-    razem = sum((o.nkup for o in odpisy), Decimal("0"))
-    polecenia = " ".join(
-        f"`cit roznica dodaj --okres {o.okres_id} --data {o.dzien.isoformat()} --rodzaj nkup "
-        f"--kwota {formatuj_kwote(o.nkup)} --dekret {o.dekret_id} "
-        f'--opis "Odpis {o.miesiac} powyżej limitu samochodu osobowego (składnik {srodek_trwaly_id})" '
-        f'--podstawa-prawna "{PODSTAWA_NKUP_LIMIT_ODPISU}"`.'
-        for o in odpisy
-    )
-    return (
-        f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie "
-        f"{formatuj_kwote(razem)} zł. Program nie dopisuje tej różnicy sam: dopisz ją poleceniami {polecenia}"
-    )
+def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | None:
+    """Gotowe zdanie dla okna, strony i CLI po zapisie napędu. Trzy grupy, każda z innym skutkiem:
+    okres otwarty daje kwotę i polecenie `cit roznica dodaj` z numerem dekretu (`--dekret`: storno odpisu zdejmuje
+    wtedy ten nkup, a ponowne liczenie nie zgłosi miesiąca, który już go ma); okres zamknięty daje kwotę bez
+    polecenia, bo ewidencji w nim się nie zmienia; miesiąc bez reguły limitu daje samą nazwę miesiąca. Gdy koniec
+    okresu już minął, dochodzi wskazówka o korekcie CIT-8. `None`, gdy nie ma czego wymieniać."""
+    otwarte = [o for o in przeglad.ponad_limit if not o.zamkniety]
+    zamkniete = [o for o in przeglad.ponad_limit if o.zamkniety]
+    czesci: list[str] = []
+    if otwarte:
+        dzis = _dzis()
+        miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in otwarte)
+        razem = sum((o.nkup for o in otwarte), Decimal("0"))
+        polecenia = " ".join(
+            f"`cit roznica dodaj --okres {o.okres_id} --data {o.dzien.isoformat()} --rodzaj nkup "
+            f"--kwota {formatuj_kwote(o.nkup)} --dekret {o.dekret_id} "
+            f'--opis "Odpis {o.miesiac} powyżej limitu samochodu osobowego (składnik {srodek_trwaly_id})" '
+            f'--podstawa-prawna "{PODSTAWA_NKUP_LIMIT_ODPISU}"`.'
+            for o in otwarte
+        )
+        czesc = (
+            f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
+            f"Program nie dopisuje tej różnicy sam: dopisz ją poleceniami {polecenia} "
+            "W oknie i na stronie wpisuje się te same wartości w formularzu korekty CIT, razem z numerem dekretu odpisu."
+        )
+        if any(o.okres_do < dzis for o in otwarte):
+            czesc += " Okres obrotowy już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę."
+        czesci.append(czesc)
+    if zamkniete:
+        miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in zamkniete)
+        razem = sum((o.nkup for o in zamkniete), Decimal("0"))
+        czesci.append(
+            f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
+            "Ich okres obrotowy jest zamknięty, więc ewidencji różnic w nim już się nie zmienia i program tej różnicy "
+            "nie dopisze. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem."
+        )
+    if przeglad.bez_reguly:
+        czesci.append(
+            f"Za {', '.join(przeglad.bez_reguly)} program nie ma limitu samochodu osobowego (reguły obowiązują od 1.01.2026), "
+            "więc nadwyżki ponad limit nie policzy. Nadwyżkę trzeba policzyć poza programem; gdy CIT-8 za ten rok jest złożony, "
+            "złóż jego korektę."
+        )
+    return " ".join(czesci) or None
 
 
 def ustaw_dane_samochodu(
@@ -1578,22 +1644,20 @@ def ustaw_dane_samochodu(
             f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.",
             kod="ksiegi.skladnik_nieznany",
         )
-    odpowiedz = kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"])
-    if odpowiedz is False:
+    if not naped_samochodu_do_wpisu(conn, srodek_trwaly_id):
         zdanie_odmowy = (
             f"Napęd dotyczy samochodu osobowego (KŚT 741 albo 745 z odpowiedzią osobowy). "
             f"Składnik {srodek_trwaly_id} nim nie jest."
         )
-        if not kpir_kst.symbol_wykazu(wiersz["kst"]).startswith(kpir_kst.SYMBOL_SAMOCHOD_ELEKTRYCZNY):
+        if not _symbol_745(wiersz["kst"]):
             raise NieprawidloweDaneError(zdanie_odmowy, kod="ksiegi.nie_samochod")
-        # KŚT 745 z „nieosobowy”: zmiana na osobowy przy odpisie zmieniłaby koszt odpisów już w księgach, a nie
-        # ma tu storna, więc przy odpisie odpowiedź zostaje.
-        if _ma_odpisy(conn, srodek_trwaly_id):
-            raise NieprawidloweDaneError(
-                zdanie_odmowy + " Składnik ma zaksięgowane odpisy, więc odpowiedzi „nieosobowy” nie zmienia się "
-                "przy wpisie napędu; odpisy zdejmuje się stornem.",
-                kod="ksiegi.nieosobowy_z_odpisami",
-            )
+        # KŚT 745 z „nieosobowy” przy odpisach: zmiana na osobowy zmieniłaby koszt odpisów już w księgach, a nie ma tu
+        # storna, więc odpowiedź zostaje.
+        raise NieprawidloweDaneError(
+            zdanie_odmowy + " Składnik ma zaksięgowane odpisy, więc odpowiedzi „nieosobowy” nie zmienia się "
+            "przy wpisie napędu; odpisy zdejmuje się stornem.",
+            kod="ksiegi.nieosobowy_z_odpisami",
+        )
     if naped not in podatki_cit.NAPEDY_SAMOCHODU:
         raise NieprawidloweDaneError(
             f"Rodzaj napędu „{naped}” nie istnieje. Dozwolone: "
@@ -1615,9 +1679,9 @@ def ustaw_dane_samochodu(
     # ta odmowa dotyczy tylko napędu i emisji, więc sprawdza samą kategorię.
     podatki_cit.kategoria_limitu_samochodu(naped, emisja_co2)
     with operacja(conn, kontekst):
-        odpisy = _odpisy_ponad_limit(conn, srodek_trwaly_id=srodek_trwaly_id, naped=naped, emisja_co2=emisja_co2)
+        przeglad = _przeglad_odpisow(conn, srodek_trwaly_id=srodek_trwaly_id, naped=naped, emisja_co2=emisja_co2)
         dane_odpisow: list[dict[str, str | int]] = [
-            {"miesiac": o.miesiac, "dekret_id": o.dekret_id, "kwota": str(o.nkup)} for o in odpisy
+            {"miesiac": o.miesiac, "dekret_id": o.dekret_id, "kwota": str(o.nkup)} for o in przeglad.ponad_limit
         ]
         ksiegi_amortyzacja.ustaw_dane_samochodu(
             conn,
@@ -1625,8 +1689,9 @@ def ustaw_dane_samochodu(
             emisja_co2=emisja_co2,
             naped=naped,
             odpisy_ponad_limit=dane_odpisow,
+            miesiace_bez_reguly=list(przeglad.bez_reguly),
         )
-    return _zdanie_odpisow_ponad_limit(srodek_trwaly_id, odpisy)
+    return _zdanie_odpisow(srodek_trwaly_id, przeglad)
 
 
 # ---------------------------------------------------------------------

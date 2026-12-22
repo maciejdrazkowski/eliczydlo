@@ -739,6 +739,42 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
         watek.wait()
 
 
+def test_korekta_z_okna_przekazuje_numer_dekretu_odpisu(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Pole „Numer dekretu odpisu” idzie do adaptera jako `dekret_id`, a puste pole daje `None`. Ten sam numer
+    wypisuje zdanie po zapisie napędu, więc okno nie zgaduje dekretu, tylko przekazuje to, co wpisał właściciel."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="")
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 78
+
+        monkeypatch.setattr(polecenia, "dodaj_roznice_cit", _spy_adapter)
+
+        ekran._pole_dekret_odpisu.setText("123")
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_DODAJ, timeout=10000):
+            ekran._ujmij_korekte()
+        assert wolania[-1]["dekret_id"] == 123
+
+        ekran._pole_dekret_odpisu.clear()
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_DODAJ, timeout=10000):
+            ekran._ujmij_korekte()
+        assert wolania[-1]["dekret_id"] is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_roznice_pokazuja_okres_wybrany_na_liscie(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):

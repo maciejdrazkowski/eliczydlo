@@ -8346,6 +8346,16 @@ def _emisja_co2(tekst: str) -> int | None:
     return int(surowy)
 
 
+def pokaz_naped_samochodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, srodek_trwaly_id: int, *, kontekst: Kontekst
+) -> bool:
+    """Czy na karcie składnika pokazać formularz napędu i CO2. Tylko księgi handlowe; o składniku rozstrzyga
+    `uslugi.ksiegi.naped_samochodu_do_wpisu`, ta sama reguła co odmowa zapisu, więc strona nic nie liczy."""
+    return uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) and uslugi_ksiegi.naped_samochodu_do_wpisu(
+        conn, srodek_trwaly_id
+    )
+
+
 def ustaw_dane_samochodu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -91,6 +91,8 @@
       </select></div>
       <div class="pole"><label for="roznica-rok">Rok ujęcia w księgach (RRRR), tylko koszt spoza ksiąg ujęty w księgach lat ubiegłych (K_6)</label>
       <input type="text" id="roznica-rok" name="rok_ujecia" pattern="[0-9]{4}" placeholder="RRRR"></div>
+      <div class="pole"><label for="roznica-dekret">Numer dekretu odpisu, tylko nkup z odpisu samochodu osobowego (puste, gdy nie dotyczy)</label>
+      <input type="text" id="roznica-dekret" name="dekret" pattern="[0-9]*" placeholder="np. 123"></div>
       <button type="submit">Ujmij korektę</button>
     </form>
     <div id="wynik-roznica" aria-live="polite"></div>

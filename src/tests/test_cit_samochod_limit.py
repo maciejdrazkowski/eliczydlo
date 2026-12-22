@@ -11,6 +11,8 @@ Każda wartość oczekiwana jest policzona ręcznie z przepisu, w komentarzu prz
 from __future__ import annotations
 
 import json
+import re
+import shlex
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -18,16 +20,21 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.__main__ import main
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
+from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.wejscie import operacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
@@ -664,3 +671,234 @@ def test_nieosobowy_745_z_odpisem_odmawia_i_nic_nie_zmienia(spolka) -> None:
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'"
     ).fetchone()[0] == wpisow_przed
+
+
+# ---------------------------------------------------------------------
+# Odpisy z 2025 r. (bez reguł limitu w programie), okres zamknięty, polecenie z zdania przez CLI
+# ---------------------------------------------------------------------
+
+_START_2025 = date(2025, 1, 1)
+#: Zakup 10.06.2025: rok przed 2026 r., więc klucz lit. c to dotychczasowe 150 000 zł (od 1.01.2026 w rejestrze).
+_ZAKUP_2025 = date(2025, 6, 10)
+
+
+@pytest.fixture
+def spolka_2025(tmp_path: Path):
+    """Spółka z okresami 2025 i 2026. Reguły limitu samochodu w programie zaczynają się 1.01.2026, więc 2025 to rok
+    bez reguły. Zwraca (conn, plik konfiguracji, id okresu 2025, id okresu 2026)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START_2025,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_2025 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2025", data_od=_START_2025, data_do=date(2025, 12, 31)
+    )
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START_2025)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_2025)
+    yield conn, wynik.plik_config, okres_2025, okres_2026
+    conn.close()
+
+
+def _odpis_przed_napedem(conn: sqlite3.Connection, srodek_id: int, miesiac: str) -> None:
+    """Odpis w stanie sprzed napędu (wersja 0.1.0 nie znała limitu): rata bilansowa z dekretem, bez nkup.
+    Te same funkcje i ta sama koperta co `zaksieguj_odpis_amortyzacyjny`, bez sprawdzania samochodu, bo
+    ten stan jest wprost tym, co zostawia wersja bez napędu."""
+    with operacja(conn, kontekst_testowy(f"odpis {miesiac} przed napędem")), transakcja(conn):
+        ksiegi_amortyzacja.zaksieguj_odpis(conn, srodek_trwaly_id=srodek_id, miesiac=miesiac)
+
+
+def _zamknij_okres_jako_pieczec(conn: sqlite3.Connection, okres_id: int) -> None:
+    """Pieczęć zamknięcia okresu, czyli wiersz `zamkniecie_okresu`, który zapisuje `zamknij_okres`. Pełne zamknięcie
+    wymaga kompletnych ksiąg całego okresu, a te testy sprawdzają tylko skutek pieczęci dla ewidencji różnic."""
+    polityka_id = uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka"),
+        obowiazuje_od=_START_2025,
+        uchwala_data=date(2024, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    conn.execute(
+        "INSERT INTO zamkniecie_okresu (okres_id, suma_kontrolna, wersja_regul, polityka_id, wynik_finansowy) "
+        "VALUES (?, 'test', 'test', ?, '0')",
+        (okres_id, polityka_id),
+    )
+    conn.commit()
+
+
+def test_napęd_po_odpisach_z_2025_zapisuje_sie_i_wymienia_miesiace_bez_reguly(spolka_2025, monkeypatch) -> None:
+    # KŚT 741 za 200 000 zł, stawka 20 %. Odpisy listopad i grudzień 2025 oraz styczeń 2026 księgowane bez napędu.
+    # Styczeń 2026 (rata 200 000 × 0,20 / 12 = 3 333,33 zł): limit lit. c dla samochodu przyjętego przed 2026 r.
+    # to 150 000 zł, udział 150 000 / 200 000 = 0,75, koszt 3 333,33 × 0,75 = 2 499,9975 zł, zaokrąglone do grosza:
+    # 2 500,00 zł, nkup 3 333,33 − 2 500,00 = 833,33 zł. Za 2025 r. reguły w programie nie ma: bez kwoty, tylko wymienione.
+    conn, _, _, okres_2026 = spolka_2025
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2026, 6, 1))
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    for miesiac in ("2025-11", "2025-12", "2026-01"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+
+    assert tuple(
+        conn.execute("SELECT naped_samochodu, emisja_co2 FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    ) == ("spalinowy", 120)
+    assert zdanie is not None
+    assert "Za 2025-11, 2025-12 program nie ma limitu samochodu osobowego" in zdanie
+    assert "2026-01 (833,33 zł)" in zdanie
+    assert "2025-11 (" not in zdanie and "2025-12 (" not in zdanie
+    dane_po = _dane_po_ostatniego_ustawienia(conn)
+    assert dane_po["miesiace_bez_reguly"] == ["2025-11", "2025-12"]
+    assert [(o["miesiac"], o["kwota"]) for o in dane_po["odpisy_ponad_limit"]] == [("2026-01", "833.33")]
+    assert _nkupy(conn, okres_2026) == []
+
+
+def test_zamkniety_okres_podaje_kwote_bez_polecenia_i_odmawia_korekty(spolka_2025) -> None:
+    # Ten sam samochód, odpis styczeń 2026 (833,33 zł, jak wyżej), okres 2026 zamknięty.
+    conn, _, _, okres_2026 = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2026-01")
+    _zamknij_okres_jako_pieczec(conn, okres_2026)
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+
+    assert zdanie is not None
+    assert "2026-01 (833,33 zł)" in zdanie
+    assert "Ich okres obrotowy jest zamknięty" in zdanie
+    assert "`cit roznica dodaj" not in zdanie
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 0
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst_testowy("korekta po zamknięciu"),
+            okres_id=okres_2026,
+            data_ujecia=date(2026, 1, 31),
+            rodzaj="nkup",
+            kwota=Decimal("833.33"),
+            opis="Odpis 2026-01 powyżej limitu samochodu osobowego",
+            podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
+        )
+    assert blad.value.kod == "podatki.cit_roznica_okres_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 0
+
+
+def test_zdanie_po_koncu_okresu_dopisuje_wskazowke_o_korekcie_cit8(spolka_2025, monkeypatch) -> None:
+    conn, _, _, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2026-01")
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2026, 6, 1))
+    przed_koncem = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    po_koncu = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+
+    assert przed_koncem is not None and "`cit roznica dodaj" in przed_koncem
+    assert "jeżeli CIT-8" not in przed_koncem
+    assert po_koncu is not None and "`cit roznica dodaj" in po_koncu
+    assert "Okres obrotowy już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę." in po_koncu
+
+
+def test_odpis_i_korekta_cit_za_2025_z_napedem_odmawiaja_przed_zapisem(spolka_2025) -> None:
+    # Samochód z napędem, ale za 2025 r. bez reguły: program nie liczy limitu, więc odpis i korekta CIT odmawiają.
+    conn, _, _, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis 2025"), srodek_trwaly_id=srodek_id, miesiac="2025-11"
+        )
+    assert blad.value.kod == "ksiegi.limit_bez_reguly"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+    conn.row_factory = sqlite3.Row
+    skladnik = conn.execute("SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    rata = RataAmortyzacji(
+        miesiac="2025-11", kwota_bilansowa=Decimal("0"), kwota_podatkowa=Decimal("3333.33"),
+        zaksiegowany=False, dekret_id=None,
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad_cit:
+        podatki_cit._koszt_podatkowy_raty(skladnik, rata)
+    assert blad_cit.value.kod == "podatki.cit_limit_bez_reguly"
+
+
+def test_745_bez_odpowiedzi_w_2025_odmawia_jak_przed_regula(spolka_2025) -> None:
+    # KŚT 745 bez odpowiedzi w 2025 r.: nie wiadomo, czy limit obowiązuje, a reguły na ten rok nie ma, więc odmowa
+    # z podpowiedzią (odpis i korekta CIT), a nie `podatki.brak_reguly`.
+    conn, _, _, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst_testowy("odpis 2025"), srodek_trwaly_id=srodek_id, miesiac="2025-11"
+        )
+    assert blad.value.kod == "ksiegi.samochod_bez_odpowiedzi"
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+    conn.row_factory = sqlite3.Row
+    skladnik = conn.execute("SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    rata = RataAmortyzacji(
+        miesiac="2025-11", kwota_bilansowa=Decimal("0"), kwota_podatkowa=Decimal("5000.00"),
+        zaksiegowany=False, dekret_id=None,
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad_cit:
+        podatki_cit._koszt_podatkowy_raty(skladnik, rata)
+    assert blad_cit.value.kod == "podatki.cit_samochod_bez_odpowiedzi"
+
+
+@pytest.mark.parametrize(
+    ("data_przyjecia", "wartosc", "miesiac"),
+    [
+        # Najniższy limit od 1.01.2026 to 100 000 zł (lit. c): wartość równa limitowi nie przekracza go.
+        (date(2026, 1, 15), "100000", "2026-02"),
+        # Samochód przyjęty w 2025 r. ma 150 000 zł do odpisu w 2026 r.: wartość równa limitowi też przechodzi.
+        (_ZAKUP_2025, "150000", "2026-01"),
+    ],
+)
+def test_745_bez_odpowiedzi_rowna_limitowi_ksieguje_bez_nkup(spolka_2025, data_przyjecia: date, wartosc: str, miesiac: str) -> None:
+    conn, _, _, okres_2026 = spolka_2025
+    srodek_id = _przyjmij(conn, kst="745", wartosc=wartosc, stawka="0.20", data_przyjecia=data_przyjecia)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek_id, miesiac=miesiac
+    )
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 1
+    assert _nkupy(conn, okres_2026) == []
+
+
+def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymienic(spolka_2025) -> None:
+    # KŚT 741 za 200 000 zł przyjęty 15.01.2026, stawka 20 %, odpis luty 2026 (rata 3 333,33 zł) bez napędu.
+    # Limit lit. c od 2026 r. to 100 000 zł, udział 100 000 / 200 000 = 0,5, koszt 3 333,33 × 0,5 = 1 666,665 zł,
+    # zaokrąglone do grosza: 1 666,67 zł, nkup 3 333,33 − 1 666,67 = 1 666,66 zł.
+    conn, plik_config, _, okres_2026 = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=date(2026, 1, 15))
+    _odpis_przed_napedem(conn, srodek_id, "2026-02")
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+
+    assert zdanie is not None and "2026-02 (1666,66 zł)" in zdanie
+    polecenia = re.findall(r"`([^`]+)`", zdanie)
+    assert len(polecenia) == 1
+    kod = main(["--config", str(plik_config), *shlex.split(polecenia[0])])
+    assert kod == 0
+
+    nkupy = _nkupy(conn, okres_2026)
+    dekret_odpisu = conn.execute(
+        "SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0]
+    assert [(n.kwota, n.dekret_id, n.podstawa_prawna) for n in nkupy] == [
+        (Decimal("1666.66"), dekret_odpisu, PODSTAWA_NKUP_LIMIT_ODPISU)
+    ]
+    assert _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120) is None

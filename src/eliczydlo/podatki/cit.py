@@ -196,10 +196,15 @@ def klucz_limitu_samochodu(naped: str | None, emisja_co2: int | None, data_przyj
     return _klucz_limitu_kategorii(kategoria_limitu_samochodu(naped, emisja_co2), data_przyjecia)
 
 
-def najnizszy_limit_samochodu(data_przyjecia: date, na_dzien: date) -> Decimal:
-    """Najniższy limit samochodu osobowego (lit. c) obowiązujący na dzień. Od tego limitu zależy, czy składnik
-    KŚT 745 bez odpowiedzi o samochód osobowy wymaga odpowiedzi: poniżej niego każda odpowiedź daje pełny koszt."""
-    return rejestr_regul.wartosc(_klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
+def najnizszy_limit_samochodu(data_przyjecia: date, na_dzien: date) -> Decimal | None:
+    """Najniższy limit samochodu osobowego (lit. c) obowiązujący na dzień, albo `None`, gdy reguły na ten dzień
+    w programie nie ma (reguły limitu są od 1.01.2026; program nie zgaduje limitu sprzed tej daty). Od tego limitu
+    zależy, czy składnik KŚT 745 bez odpowiedzi o samochód osobowy wymaga odpowiedzi: poniżej niego każda odpowiedź
+    daje pełny koszt."""
+    klucz = _klucz_limitu_kategorii("c", data_przyjecia)
+    if not rejestr_regul.obowiazuje_klucz(klucz, na_dzien):
+        return None
+    return rejestr_regul.wartosc(klucz, na_dzien)
 
 
 @dataclass(frozen=True)
@@ -624,6 +629,12 @@ def zapisz_roznice(
             "korekty bierze się z jej RODZAJU, nie ze znaku kwoty — minus "
             "odwróciłby korektę po cichu.", kod="podatki.cit_roznica"
         )
+    if ksiegi_zamkniecie.czy_zamkniety(conn, okres_id):
+        raise NieprawidloweDaneError(
+            "Okres obrotowy jest zamknięty: ewidencji różnic podatkowych już się w nim nie zmienia, więc korekty "
+            "nie da się tu dopisać. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem.",
+            kod="podatki.cit_roznica_okres_zamkniety",
+        )
     grosze = na_grosze(kwota)
 
     with transakcja(conn):
@@ -951,8 +962,9 @@ def _koszt_podatkowy_raty(
     data_przyjecia = date.fromisoformat(skladnik["data_przyjecia"])
     if osobowy is None:
         # KST 745 bez odpowiedzi: NULL nie jest „nieosobowy”. Poniżej najniższego limitu każda odpowiedź daje pełny
-        # koszt, więc rata idzie w całości; powyżej nie wiadomo, czy limit obowiązuje.
-        if Decimal(str(skladnik["wartosc_poczatkowa"])) <= najnizszy_limit_samochodu(data_przyjecia, dzien):
+        # koszt, więc rata idzie w całości; bez reguły na ten dzień albo powyżej nie wiadomo, czy limit obowiązuje.
+        najnizszy = najnizszy_limit_samochodu(data_przyjecia, dzien)
+        if najnizszy is not None and Decimal(str(skladnik["wartosc_poczatkowa"])) <= najnizszy:
             return rata.kwota_podatkowa
         raise NieprawidloweDaneError(
             f"Składnik {skladnik['id']} (KŚT 745) nie ma odpowiedzi, czy samochód jest osobowy, więc korekta CIT nie "
@@ -962,14 +974,18 @@ def _koszt_podatkowy_raty(
             "samochodu nieosobowego.",
             kod="podatki.cit_samochod_bez_odpowiedzi",
         )
+    klucz = klucz_limitu_samochodu(skladnik["naped_samochodu"], skladnik["emisja_co2"], data_przyjecia)
+    if not rejestr_regul.obowiazuje_klucz(klucz, dzien):
+        raise NieprawidloweDaneError(
+            f"Składnik {skladnik['id']} jest samochodem osobowym, ale program nie ma limitu odpisu za {rata.miesiac}: "
+            "reguły limitu obowiązują od 1.01.2026. Nadwyżkę ponad limit trzeba policzyć poza programem, a gdy CIT-8 "
+            "za ten rok jest złożony, złożyć jego korektę.",
+            kod="podatki.cit_limit_bez_reguly",
+        )
     return kpir_srodki_trwale.koszt_samochodu(
         rata.kwota_podatkowa,
         Decimal(str(skladnik["wartosc_poczatkowa"])),
-        klucz_limitu_samochodu(
-            skladnik["naped_samochodu"],
-            skladnik["emisja_co2"],
-            data_przyjecia,
-        ),
+        klucz,
         dzien,
     )
 

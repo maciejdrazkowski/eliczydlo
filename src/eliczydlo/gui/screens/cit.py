@@ -661,6 +661,8 @@ class EkranCit(QWidget):
         self._pole_rok_ujecia.setPlaceholderText("RRRR (koszt ujęty w księgach lat ubiegłych, K_6)")
         self._pole_roznica_opis = QLineEdit()
         self._pole_roznica_podstawa = QLineEdit()
+        self._pole_dekret_odpisu = QLineEdit()
+        self._pole_dekret_odpisu.setPlaceholderText("np. 123 (tylko nkup z odpisu samochodu)")
         self._pola_korekty = (
             self._pole_roznica_data,
             self._pole_roznica_kwota,
@@ -668,6 +670,7 @@ class EkranCit(QWidget):
             self._pole_roznica_opis,
             self._pole_roznica_podstawa,
             self._pole_rok_ujecia,
+            self._pole_dekret_odpisu,
         )
         for pole in self._pola_korekty:
             pole.textChanged.connect(self._pola_korekty_zmienione)
@@ -691,6 +694,7 @@ class EkranCit(QWidget):
             ("Podstawa prawna:", self._pole_roznica_podstawa),
             ("Charakter przychodu niepodatkowego:", self._wybor_charakteru),
             ("Rok ujęcia w księgach (K_6):", self._pole_rok_ujecia),
+            ("Numer dekretu odpisu:", self._pole_dekret_odpisu),
         ):
             wiersz_opis.addWidget(QLabel(etykieta))
             wiersz_opis.addWidget(kontrolka, 1)
@@ -810,6 +814,11 @@ class EkranCit(QWidget):
         if rok_tekst and not rok_tekst.isdigit():
             QMessageBox.warning(self, "Korekta dochodu", "Rok ujęcia w księgach ma postać RRRR.")
             return
+        dekret_tekst = self._pole_dekret_odpisu.text().strip()
+        if dekret_tekst and not (dekret_tekst.isascii() and dekret_tekst.isdigit() and int(dekret_tekst) > 0):
+            QMessageBox.warning(self, "Korekta dochodu", "Numer dekretu odpisu ma być liczbą dodatnią albo pusty.")
+            return
+        dekret_id = int(dekret_tekst) if dekret_tekst else None
         self._przycisk_dodaj_roznice.setEnabled(False)
         self._zaslona.pokaz("Ujmowanie korekty…")
         # `opis` w `wyslij` to etykieta operacji, a `opis` korekty idzie do adaptera. Adapter
@@ -826,6 +835,7 @@ class EkranCit(QWidget):
             dzisiaj=date.today(),
             charakter=str(self._wybor_charakteru.currentData() or "") or None,
             rok_ujecia_w_ksiegach=int(rok_tekst) if rok_tekst else None,
+            dekret_id=dekret_id,
         )
         self._kontekst.wyslij(
             self._watek, _POL_ROZNICA_DODAJ, polecenie, opis=f"Korekta dochodu: {rodzaj}"

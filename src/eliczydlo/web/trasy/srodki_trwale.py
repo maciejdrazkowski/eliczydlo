@@ -26,7 +26,6 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
-from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir.srodki_trwale import (
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
@@ -204,12 +203,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
             # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
-            # Ta sama funkcja co usługa odpisu: KŚT 741 zawsze, KŚT 745 z kategorią albo z odpowiedzią „osobowy”.
-            # Bez odpowiedzi (None) formularz też się pokazuje, bo odmowa odpisu właśnie prosi o podanie napędu.
-            "pokaz_naped_samochodu": (
-                kst_slownik.odpowiedz_samochod_osobowy(cel.kst, cel.kategoria_samochodu, cel.samochod_osobowy) is not False
-                and prowadzi_ksiegi_handlowe(kon.cfg)
-            ),
+            # O składniku rozstrzyga usługa, ta sama reguła co odmowa zapisu (KŚT 745 z „nieosobowy” tylko bez odpisów).
+            "pokaz_naped_samochodu": polecenia.pokaz_naped_samochodu(kon.cfg, kon.conn, cel.id, kontekst=kontekst),
         }
         widok["plan"] = [
             {

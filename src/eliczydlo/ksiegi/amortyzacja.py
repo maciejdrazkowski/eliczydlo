@@ -162,6 +162,7 @@ def ustaw_dane_samochodu(
     emisja_co2: int | None,
     naped: str,
     odpisy_ponad_limit: list[dict[str, str | int]],
+    miesiace_bez_reguly: list[str],
 ) -> None:
     """Wpisuje składnikowi rodzaj napędu i emisję CO2 samochodu osobowego.
 
@@ -170,8 +171,8 @@ def ustaw_dane_samochodu(
     emisja przy spalinowym) robi usługa, która ma dostęp do słownika KŚT. Tu zapis i ślad
     w dzienniku ze stanem przed i po; odpisy już zaksięgowane zostają nietknięte.
 
-    `odpisy_ponad_limit` to miesiące i kwoty nadwyżki, które usługa policzyła przed zapisem; dziennik
-    zapisuje je w tej samej operacji. Ta funkcja niczego nie liczy."""
+    `odpisy_ponad_limit` to miesiące i kwoty nadwyżki, a `miesiace_bez_reguly` miesiące, za które program nie ma
+    limitu; usługa policzyła je przed zapisem, dziennik zapisuje je w tej samej operacji. Ta funkcja niczego nie liczy."""
     with transakcja(conn):
         wiersz = _skladnik(conn, srodek_trwaly_id)
         przed = {
@@ -196,6 +197,7 @@ def ustaw_dane_samochodu(
                 "naped_samochodu": naped,
                 "samochod_osobowy": 1,
                 "odpisy_ponad_limit": odpisy_ponad_limit,
+                "miesiace_bez_reguly": miesiace_bez_reguly,
             },
         )
 
