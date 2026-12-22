@@ -341,7 +341,7 @@ def wylicz(
     # Odliczenia od dochodu z PIT/O części B (art. 26 ust. 1 pkt 2b, 6a i 9). Ich suma
     # nie może przekroczyć dochodu po składkach, więc program odmawia, zamiast ją obcinać.
     darowizny = _darowizny_pozycje(ulgi)
-    darowizny_razem = pit36_ulgi.darowizny_do_odliczenia(ulgi, rok, dochod_po_skladkach)
+    darowizny_razem = pit36_ulgi.darowizny_do_odliczenia(ulgi, rok, dochod_przed_skladkami)
     ikze = pit36_ulgi.ikze_do_odliczenia(ulgi, rok)
     internet = pit36_ulgi.ulga_internetowa(ulgi, rok)
     odliczenia_od_dochodu = darowizny_razem + ikze + internet

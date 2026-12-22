@@ -613,6 +613,53 @@ def test_darowizna_w_limicie_idzie_do_poz_11_i_pozycji_odliczen(conn: sqlite3.Co
     assert _pit_o_pozycja(xml, "P_D5") == "1000.00"
 
 
+def test_dziecko_urodzone_w_roku_odmawia_za_miesiace_przed_urodzeniem():
+    # Urodzone 15.11.2026: małoletnie są listopad i grudzień, czyli 2 miesiące. Dwanaście to błąd, bo przed
+    # urodzeniem nie było władzy rodzicielskiej (art. 27f ust. 2). Przed poprawką program przyjmował 12 miesięcy.
+    with pytest.raises(PodatkiError, match="w 2 miesiącach") as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(data_urodzenia=date(2026, 11, 15), miesiace=12),),
+            rok=ROK,
+            malzonek_wpisany=False,
+            dochod_podatnika=Decimal("50000"),
+            dochod_malzonka=Decimal("0"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
+
+
+def test_dziecko_urodzone_w_roku_dostaje_ulge_za_miesiace_od_urodzenia():
+    # Urodzone 15.11.2026, 2 miesiące: 92,67 × 2 = 185,34 zł (art. 27f ust. 1 i 2).
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(data_urodzenia=date(2026, 11, 15), miesiace=2),),
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("50000"),
+        dochod_malzonka=Decimal("0"),
+    )
+    assert ulga.przysluguje_podatnik == Decimal("185.34")
+
+
+def test_darowizna_odrebna_nie_wchodzi_do_limitu_6_procent(conn: sqlite3.Connection):
+    # Dochód 50 000 zł, darowizna z odrębnej ustawy 10 000 zł (P_21). Limit 6 % (3 000 zł) dotyczy tylko
+    # art. 26 ust. 1 pkt 9 lit. a–e, więc nie ma odmowy. Ręcznie: dochód po odliczeniu 50 000 − 10 000 = 40 000 zł,
+    # podatek 40 000 × 12 % − 3 600 = 1 200 zł. Przed poprawką suma 10 000 zł przekraczała 3 000 zł i program odmawiał.
+    _rok_z_przychodem(conn, "50000.00")
+    darowizna = pit36_ulgi.Darowizna(
+        id=1,
+        rodzaj="odrebna",
+        nazwa_obdarowanego="Parafia",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota=Decimal("10000.00"),
+    )
+
+    xml = _xml_z_ulgami(conn, None, _ulgi(darowizny=(darowizna,)))
+
+    assert _pit_o_pozycja(xml, "P_21") == "10000.00"
+    assert _pozycja(xml, "P_290") == "40000.00"
+    assert _pozycja(xml, "P_306") == "1200"
+
+
 def test_ulga_dzieci_kolejnosc_stawek_i_suma_dla_czterech_dzieci():
     # Cztery dzieci po 12 miesięcy, od najstarszego: 92,67, 92,67, 166,67, 225 zł miesięcznie.
     # Roczne: 1 112,04 + 1 112,04 + 2 000,04 + 2 700,00 = 6 924,12 zł (art. 27f ust. 2 pkt 3).
