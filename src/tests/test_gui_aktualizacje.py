@@ -19,6 +19,7 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo import __version__
+from eliczydlo.bledy import OknoError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import okno_glowne
 from eliczydlo.gui.okno_glowne import (
@@ -200,6 +201,59 @@ def test_nowe_wydanie_przy_starcie_zostaje_na_pasku_bez_modala(
     )
     assert len(zapadka_okien_bledu) == przed_exec, (
         "startowe sprawdzenie nie może otwierać modala przez .exec"
+    )
+
+
+def test_okno_zleca_sprawdzenie_ze_wlasna_wersja(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Okno dodaje do zlecenia swoją `__version__`. W trybie zdalnym zlecenie wykonuje serwer,
+    więc bez tego argumentu porównano by wersję procesu serwera, a nie okna."""
+    zebrane: list[object] = []
+
+    def atrapa(cfg, conn, *, kontekst, wersja_okna=None):
+        zebrane.append(wersja_okna)
+        return WynikSprawdzenia(
+            lokalna=wersja_okna,
+            najnowsza=__version__,
+            nazwa_wydania=None,
+            adres=None,
+            opublikowana=None,
+            jest_nowa=False,
+            blad=None,
+        )
+
+    monkeypatch.setattr(okno_glowne.polecenia, "sprawdz_aktualizacje_programu", atrapa)
+    okno = _okno(qtbot, pomost_zadan, watek_gotowy)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_AKTUALIZACJA):
+        okno._sprawdz_aktualizacje(przy_starcie=False)
+    qtbot.waitUntil(lambda: zebrane != [], timeout=3000)
+
+    assert zebrane == [__version__]
+
+
+def test_blad_sprawdzenia_przy_starcie_zostaje_w_pasku_bez_okna(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Start bez połączenia z serwerem (tryb zdalny): usługa odmawia zapisem, a odmowa ma zostać
+    w pasku statusu. Okno błędu na starcie blokowałoby otwarcie programu, a wersja nie jest do pracy."""
+    wywolania: list[tuple[object, ...]] = []
+    monkeypatch.setattr(okno_glowne, "pokaz_blad_domenowy", lambda *a, **k: wywolania.append(a))
+    okno = _okno(qtbot, pomost_zadan, watek_gotowy)
+
+    okno._blad_sprawdzenia_startowego(
+        _POL_AKTUALIZACJA_START,
+        OknoError(
+            "Okno nie ma połączenia z serwerem i pracuje tylko do odczytu.",
+            kod="okno.tylko_do_odczytu",
+        ),
+    )
+
+    assert wywolania == []
+    assert (
+        "Sprawdzenie nowej wersji się nie powiodło: Okno nie ma połączenia z serwerem"
+        in okno._naglowek.status.text()
     )
 
 

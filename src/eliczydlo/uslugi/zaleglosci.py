@@ -927,6 +927,32 @@ def zaleglosci(
             )
         )
 
+    # Składki społeczne właściciela JDG poza DRA: stoją na rachunku składkowym, bez listy płac. Ta sama reguła
+    # i kwota co w płatnościach miesiąca (`uslugi.rozliczenie._zobowiazanie_skladek_spolecznych_jdg`).
+    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        try:
+            if not uslugi_rozliczenie.skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
+                continue
+            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
+            nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
+            continue
+        brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres)
+        if brakuje <= 0:
+            continue
+        pozycje.append(
+            _pozycja(
+                uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres),
+                brakuje=brakuje,
+            )
+        )
+
     # Zaliczki PIT płatnika (PIT-4) są w obu torach: wypłata z zatwierdzonej listy
     # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).
     for okres, sume in sorted(place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).items()):
