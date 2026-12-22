@@ -283,11 +283,15 @@ def dochod_podstawy_skladki(
     przyrost wpłat zapisanych do jego końca (`odliczenie_zaplacone_do_miesiaca`), więc składka
     nieopłacona nie zmniejsza podstawy. Pkt 4 odejmuje dochody ustalone za miesiące poprzedzające.
     Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy dochodów 0: strata nie jest odejmowana
-    drugi raz, bo już siedzi w sumie narastającej. Przed rozpoczęciem działalności wynik to 0."""
+    drugi raz, bo już siedzi w sumie narastającej. Przed rozpoczęciem działalności wynik to 0.
+
+    Wynik to kwota w groszach: wydruk i DRA pokazują ją z dwoma miejscami po przecinku, a suma
+    kwot z księgi bez kwantyzacji zostawiałaby miejsca dziesiętne zależne od tego, czy składki
+    były wpisane."""
     poczatek = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     start = start_w_roku_docelowym(f"{poczatek.year:04d}-{poczatek.month:02d}", miesiac)
     if start > miesiac:
-        return Decimal("0")
+        return Decimal("0.00")
     narastajaco = Decimal("0")
     suma_dochodow = Decimal("0")
     dochod = Decimal("0")
@@ -311,7 +315,7 @@ def dochod_podstawy_skladki(
         )
         dochod = max(Decimal("0"), narastajaco - suma_dochodow)
         suma_dochodow += dochod
-    return dochod
+    return dochod.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _zmiana_formy_od_stycznia(
