@@ -573,6 +573,8 @@ def test_polecenie_z_potwierdzeniem_bez_dialogu_jest_odmowa_a_po_dialogu_przecho
 def test_zapis_z_command_id_idzie_do_serwera_z_tym_identyfikatorem(qtbot, okno, monkeypatch):
     # Ponowienie po `brak` niesie `command_id` poprzedniej próby. Serwer rezerwuje ten identyfikator i odmawia
     # drugiego wykonania. Bez przekazania łącze dostawało nowy UUID, czyli drugie wykonanie by przeszło.
+    from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+
     widziane: list[object] = []
     oryginalne = okno.lacze.wykonaj
 
