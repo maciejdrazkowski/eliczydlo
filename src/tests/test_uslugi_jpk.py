@@ -2111,6 +2111,10 @@ def test_v7k_odmawia_gdy_rodzaj_nieznany_a_suma_moze_przekroczyc_prog(tmp_path, 
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
     assert info.value.kod == "jpk.v7k_zal15_nieznany_rodzaj"
+    # Komunikat wymienia fakturę z pozycją bez rodzaju i podaje polecenie, którym ją oznaczyć.
+    assert "FV/2026/8, pozycja 1:" in str(info.value)
+    assert "faktury rodzaj-zal15 --faktura " in str(info.value)
+    assert "--lp 1 --rodzaj <towar|usluga>" in str(info.value)
 
 
 def test_v7k_trzeci_miesiac_kwartalu_nie_blokuje_jego_deklaracji(tmp_path, conn):

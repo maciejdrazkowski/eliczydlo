@@ -446,15 +446,28 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
             "i składaj JPK_V7M za okresy od tego kwartału.",
             kod="jpk.v7k_zal15_towary",
         )
+    bez_rodzaju = conn.execute(
+        "SELECT f.id, f.numer, p.lp FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.zalacznik_15 = 1 AND p.towar_zal15 IS NULL AND f.status IN ({znaki}) "
+        "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ? "
+        "ORDER BY f.id, p.lp",
+        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, okres),
+    ).fetchall()
+    polecenia = "\n".join(
+        f"  {numer}, pozycja {lp}: python -m eliczydlo faktury rodzaj-zal15 --faktura {faktura_id} "
+        f"--lp {lp} --rodzaj <towar|usluga>"
+        for faktura_id, numer, lp in bez_rodzaju
+    )
     raise VatJpkError(
         f"Program nie może rozstrzygnąć metody kwartalnej za {okres}: w miesiącu {naruszenie.miesiac} pozycje "
         f"z załącznika nr 15 bez oznaczenia towar/usługa mają {naruszenie.nieznane} zł netto, a razem z towarami "
         f"{naruszenie.towary + naruszenie.nieznane} zł przekraczają próg {prog} zł (art. 99 ust. 3a pkt 2 ustawy "
         "o VAT, t.j. Dz.U. 2026 poz. 1263). Program nie zgaduje, które z nich są towarami.\n"
         f"CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” od {od_kwartalu} "
-        "i składaj JPK_V7M za okresy od tego kwartału. "
-        "Oznaczenie towar/usługa podaje się przy wystawianiu faktury, w szablonie cyklicznym, planie, kartotece "
-        "i fakturze zaliczkowej; wystawionych faktur program nie zmienia.",
+        "i składaj JPK_V7M za okresy od tego kwartału, albo oznacz rodzaj każdej pozycji poleceniem poniżej. "
+        "Rodzaj podaje się też w formularzu, szablonie, planie albo kartotece, zanim faktura zostanie wystawiona.\n"
+        f"Faktury z pozycją bez rodzaju w tym okresie:\n{polecenia}",
         kod="jpk.v7k_zal15_nieznany_rodzaj",
     )
 

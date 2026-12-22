@@ -4784,7 +4784,7 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
         help="pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej",
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
@@ -7085,6 +7085,31 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         print(f"  {zaliczka.numer}: wpis w KPiR id={zaliczka.kpir_wpis_id}, netto {zaliczka.netto} zł")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
+    return 0
+
+
+def _polecenie_faktury_rodzaj_zal15(args: argparse.Namespace) -> int:
+    """`faktury rodzaj-zal15` — oznaczenie pozycji wystawionej faktury z załącznika nr 15 jako towar albo usługa.
+    Ta sama funkcja co okno i strona: `klienci.polecenia.ustaw_rodzaj_zal15_faktury`."""
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_rodzaj_zal15_faktury(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "faktury rodzaj-zal15"),
+            faktura_id=args.faktura,
+            lp=args.lp,
+            rodzaj=args.rodzaj,
+        )
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Faktura id={args.faktura}, pozycja {args.lp}: rodzaj {args.rodzaj} z załącznika nr 15 zapisany.")
     return 0
 
 
@@ -20117,15 +20142,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
         help=(
             "jedna pozycja faktury, powtórz --pozycja dla każdej kolejnej "
             "(np. usługa, licencja i szkolenie to zwykle "
             "trzy osobne pozycje, nie jedna). Format: "
-            "'Laptop:1:szt:2000.00:23:tak' — ostatni, opcjonalny "
+            "'Laptop:1:szt:2000.00:23:tak' — szósty, opcjonalny "
             "człon (domyślnie 'nie') oznacza przynależność do załącznika "
             "nr 15 ustawy o VAT (obowiązkowy MPP powyżej 15 000 zł brutto "
-            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT)."
+            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT). Siódmy człon [:TOWAR] "
+            "(`towar` albo `usluga`) podajesz tylko przy załączniku nr 15; bez niego rodzaj zostaje nieznany."
         ),
     )
     wystaw_parser.add_argument(
@@ -20443,7 +20469,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         default=[],
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
         help="pozycja szablonu, ten sam format co `faktury wystaw --pozycja`; powtarzaj",
     )
     cykliczne_dodaj_parser.add_argument(
@@ -20707,6 +20733,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
     )
     wykonanie_zaliczki_parser.set_defaults(faktury_polecenie="wykonanie-zaliczki")
+
+    rodzaj_zal15_parser = faktury_sub.add_parser(
+        "rodzaj-zal15",
+        help="oznacz pozycję wystawionej faktury z załącznika nr 15 jako towar albo usługę (próg kwartalnego JPK_V7K)",
+    )
+    rodzaj_zal15_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury sprzedaży")
+    rodzaj_zal15_parser.add_argument(
+        "--lp", type=int, required=True, metavar="N", help="numer pozycji na fakturze (lp)"
+    )
+    rodzaj_zal15_parser.add_argument(
+        "--rodzaj", required=True, choices=("towar", "usluga"), help="towar albo usluga; bez wyboru program nie zgaduje"
+    )
+    rodzaj_zal15_parser.set_defaults(faktury_polecenie="rodzaj-zal15")
 
     dokoncz_parser = faktury_sub.add_parser(
         "dokoncz-ksiegowanie",
@@ -24987,6 +25026,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "faktury_polecenie", None) == "dokoncz-ksiegowanie"
     ):
         return _polecenie_faktury_dokoncz_ksiegowanie(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "rodzaj-zal15":
+        return _polecenie_faktury_rodzaj_zal15(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wykonanie-zaliczki":
         return _polecenie_faktury_wykonanie_zaliczki(args)

@@ -1443,6 +1443,7 @@ def _strona_szczegolow(
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
             "token_srodowisko": operacje.nowy_token(),
+            "token_rodzaj_zal15": operacje.nowy_token(),
         },
         status=status,
     )
@@ -1538,6 +1539,39 @@ def srodowisko_offline(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_srodowisko_offline", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Środowisko offline, faktura {w.numer}")
+        return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/rodzaj-zal15")
+def rodzaj_zal15(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    lp: str = Form(""),
+    rodzaj: str = Form(""),
+) -> Response:
+    """Rodzaj (towar albo usługa) pozycji z załącznikiem nr 15 wystawionej faktury: ta sama funkcja co
+    `faktury rodzaj-zal15`. Numer pozycji i rodzaj idzą z formularza bez wartości domyślnej; odmowa usługi
+    wraca pełną stroną i nic nie zapisuje."""
+    if not lp.strip().isdigit() or int(lp.strip()) < 1:
+        raise HTTPException(status_code=400, detail="Numer pozycji (lp) to liczba od 1.")
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        numer_lp = int(lp.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.ustaw_rodzaj_zal15_faktury(
+                kon.cfg,
+                kon.conn,
+                faktura_id=faktura_id,
+                lp=numer_lp,
+                rodzaj=rodzaj.strip(),
+                kontekst=kon.kontekst(f"strona: rodzaj zal. 15 pozycji {numer_lp}, faktura {w.numer}"),
+            )
+            return {"tekst": f"Faktura {w.numer}: pozycja {numer_lp} oznaczona jako {rodzaj.strip()} z załącznika nr 15."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_rodzaj_zal15", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Rodzaj z załącznika nr 15, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
 

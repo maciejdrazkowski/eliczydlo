@@ -2374,6 +2374,21 @@ def zadeklaruj_przypadek_offline(
     )
 
 
+def ustaw_rodzaj_zal15_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    lp: int,
+    rodzaj: str,
+) -> None:
+    """Oznaczenie pozycji wystawionej faktury z załącznika nr 15 jako towar albo usługa: ta sama usluga co
+    `faktury rodzaj-zal15`, okno i strona. Program nie zgaduje rodzaju; odmowy zostają w `uslugi.faktury`."""
+    del cfg
+    uslugi_faktury.ustaw_rodzaj_zal15(conn, kontekst=kontekst, faktura_id=faktura_id, lp=lp, rodzaj=rodzaj)
+
+
 def ustaw_srodowisko_offline(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -450,6 +450,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "rozstrzygnij_probe_ksef_recznie",
     "zadeklaruj_przypadek_offline",
     "ustaw_srodowisko_offline",
+    "ustaw_rodzaj_zal15_faktury",
     "rozstrzygnij_rozjazd_salda_bankowy",
     "skoryguj_przychod_ryczalt",
     "ustaw_najem_prywatny_ryczalt",
