@@ -244,6 +244,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_spis_zakonczenia": Wpis("remanenty", "4"),
     "zapisz_przeksztalcenia": Wpis("remanenty", "4"),
     "zapisz_spis_przeksztalcenia": Wpis("remanenty", "4"),
+    "korekta_przeksztalcenia": Wpis("remanenty", "4"),
     "eksportuj_remanenty": Wpis("remanenty", "4"),
     "zarejestruj_zalacznik_roczny": Wpis("rozliczenie_roczne", "4"),
     # Wersja dla strony (bajty z przeglądarki zamiast ścieżki z QFileDialog).

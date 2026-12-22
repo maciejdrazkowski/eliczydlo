@@ -376,6 +376,85 @@ def test_zapis_wpisu_idzie_do_dziennika_w_tej_samej_transakcji(tmp_path, conn: s
     assert wpisy == 1
 
 
+def test_korekta_poprawia_date_i_zostawia_obie_w_dzienniku(tmp_path, conn: sqlite3.Connection):
+    """Wpis 1.07.2027 poprawiony na 15.06.2027 (R205#3, część 2). Ręcznie: dzień przed 15.06.2027 to 14.06.2027,
+    więc ostatni dzień KPiR JDG to 2027-06-14. Bez funkcji `korekta` test jest czerwony (brak funkcji)."""
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+    wynik = uslugi_przeksztalcenie.korekta(
+        cfg, conn, date(2027, 6, 15), kontekst=kontekst_testowy("korekta wpisu")
+    )
+    assert wynik.data_poprzednia == WPIS
+    assert wynik.data_wpisu == date(2027, 6, 15)
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2027, 6, 15)
+    assert wynik.konsekwencje[0].startswith("Ostatni dzień KPiR JDG: 2027-06-14.")
+    wiersze = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie.korekta'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    przed, po = wiersze[0]
+    assert "2027-07-01" in przed and "2027-06-15" in po
+
+
+def test_korekta_na_ta_sama_date_odmawia_bez_zmiany(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.korekta(cfg, conn, WPIS, kontekst=kontekst_testowy("korekta wpisu"))
+    assert blad.value.kod == "przeksztalcenie.korekta_bez_zmiany"
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie.korekta'"
+    ).fetchone()[0] == 0
+
+
+def test_korekta_na_date_z_przyszlosci_odmawia_bez_zmiany_wiersza(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Dziś 22.12.2026: korekta na 2.07.2027 to data z przyszłości, więc odmowa, a stara data zostaje."""
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.korekta(cfg, conn, date(2027, 7, 2), kontekst=kontekst_testowy("korekta wpisu"))
+    assert blad.value.kod == "przeksztalcenie.data_z_przyszlosci"
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS
+
+
+def test_korekta_przed_startem_dzialalnosci_odmawia(tmp_path, conn: sqlite3.Connection):
+    """Start działalności 14.07.2026: 13.07.2026 to data sprzed startu, więc odmowa przed zmianą."""
+    cfg = _cfg(tmp_path)
+    _zapisz_wpis(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.korekta(cfg, conn, date(2026, 7, 13), kontekst=kontekst_testowy("korekta wpisu"))
+    assert blad.value.kod == "przeksztalcenie.data_przed_startem"
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS
+
+
+def test_korekta_bez_wpisu_odmawia_z_kodem(tmp_path, conn: sqlite3.Connection):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.korekta(
+            _cfg(tmp_path), conn, date(2027, 6, 15), kontekst=kontekst_testowy("korekta wpisu")
+        )
+    assert blad.value.kod == "przeksztalcenie.brak_wpisu"
+
+
+def test_korekta_nie_rusza_daty_ze_spisem_na_starym_dniu(tmp_path, conn: sqlite3.Connection):
+    """Spis z natury zapisany na 1.07.2027 (remanent końcowy tego dnia) blokuje korektę: remanent nie przesuwa się."""
+    cfg = _cfg(tmp_path)
+    _remanent_poczatkowy(conn)
+    _zapisz_wpis(cfg, conn)
+    uslugi_przeksztalcenie.zapisz_spis(
+        cfg,
+        conn,
+        ("Towar:1:szt:4000:23:oba",),
+        kontekst=kontekst_testowy("spis na dzień wpisu"),
+        spis_pusty=False,
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.korekta(cfg, conn, date(2027, 6, 15), kontekst=kontekst_testowy("korekta wpisu"))
+    assert blad.value.kod == "przeksztalcenie.korekta_spis_zapisany"
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS
+
+
 def test_konfiguracja_bez_formy_nie_przechodzi(tmp_path):
     cfg = Konfiguracja(
         katalog_glowny=tmp_path,

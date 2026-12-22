@@ -7,6 +7,7 @@ pokazuje początek ksiąg, termin ich otwarcia w skrzynce i stawkę CIT. Ta sama
 wołający.
 
 Datę wpisu człowiek wpisuje tą usługą (CLI, okno, strona), bo program jej z niczego nie wyprowadzi.
+Błędnie wpisaną datę poprawia `korekta`, z wpisem w dzienniku, który niesie datę poprzednią i nową.
 Program nie przenosi zobowiązań ani rozliczeń między podmiotami; sukcesja i tytuł wspólnika są
 komunikatem do sprawdzenia."""
 
@@ -30,6 +31,9 @@ from eliczydlo.uslugi.wejscie import operacja
 #: Termin otwarcia ksiąg na dzień zmiany formy prawnej (art. 12 ust. 1 pkt 3 ustawy o rachunkowości).
 DNI_NA_OTWARCIE_KSIAG = 15
 
+#: Fraza potwierdzenia korekty daty wpisu. Wpisuje ją człowiek w CLI i na stronie; okno potwierdza dialogiem.
+FRAZA_KOREKTY = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
+
 _SUKCESJA = (
     "Sukcesja: jednoosobowa spółka powstała z przekształcenia wstępuje w przewidziane w przepisach "
     "prawa podatkowego prawa przekształcanego przedsiębiorcy związane z działalnością, z wyjątkiem praw, "
@@ -47,6 +51,15 @@ _WSPOLNIK = (
 class WynikPrzeksztalcenia:
     data_wpisu: date
     #: Co z dnia wpisu wynika. Tekst gotowy dla ekranu i CLI.
+    konsekwencje: tuple[str, ...]
+    dziennik_id: int
+
+
+@dataclass(frozen=True)
+class WynikKorekty:
+    #: Data wpisu sprzed poprawki (zostaje w dzienniku jako `dane_przed`).
+    data_poprzednia: date
+    data_wpisu: date
     konsekwencje: tuple[str, ...]
     dziennik_id: int
 
@@ -118,23 +131,9 @@ def _dzisiaj() -> date:
     return date.today()
 
 
-def zapisz(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    data_wpisu: date,
-    *,
-    kontekst: Kontekst,
-) -> WynikPrzeksztalcenia:
-    """Zapisuje datę wpisu do KRS w dzienniku zdarzeń i w tabeli `przeksztalcenie`.
-
-    Druga data to decyzja, której program nie podejmuje, więc odmawia. W bazie JDG data nie może
-    wypadać przed rozpoczęciem działalności. Wpis do KRS to zdarzenie, które już zaszło, więc data
-    późniejsza niż dziś to pomyłka i odmawia się jej przed zapisem."""
-    if podatki_cit.wpis_przeksztalcenia(conn) is not None:
-        raise NieprawidloweDaneError(
-            "Wpis przekształcenia jest już w bazie. Druga data to decyzja, której program nie podejmuje.",
-            kod="przeksztalcenie.juz_zapisany",
-        )
+def _sprawdz_date_wpisu(cfg: Konfiguracja, conn: sqlite3.Connection, data_wpisu: date) -> None:
+    """Sprawdzian daty wspólny dla zapisu i korekty: nie z przyszłości, w bazie JDG nie przed rozpoczęciem
+    działalności i bez wpisów KPiR na tę datę albo po niej. Program nie przesuwa wpisów KPiR, więc odmawia."""
     dzisiaj = _dzisiaj()
     if data_wpisu > dzisiaj:
         raise NieprawidloweDaneError(
@@ -162,6 +161,25 @@ def zapisz(
                 "więc popraw datę albo najpierw wpisy.",
                 kod="przeksztalcenie.kpir_po_dacie",
             )
+
+
+def zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_wpisu: date,
+    *,
+    kontekst: Kontekst,
+) -> WynikPrzeksztalcenia:
+    """Zapisuje datę wpisu do KRS w dzienniku zdarzeń i w tabeli `przeksztalcenie`.
+
+    Druga data to decyzja, której program nie podejmuje, więc odmawia. Datę sprawdza `_sprawdz_date_wpisu`,
+    ta sama reguła co przy korekcie."""
+    if podatki_cit.wpis_przeksztalcenia(conn) is not None:
+        raise NieprawidloweDaneError(
+            "Wpis przekształcenia jest już w bazie. Druga data to decyzja, której program nie podejmuje.",
+            kod="przeksztalcenie.juz_zapisany",
+        )
+    _sprawdz_date_wpisu(cfg, conn, data_wpisu)
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(
@@ -192,6 +210,57 @@ def _wymagaj_wpisu(conn: sqlite3.Connection) -> date:
             kod="przeksztalcenie.brak_wpisu",
         )
     return wpis
+
+
+def korekta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_nowa: date,
+    *,
+    kontekst: Kontekst,
+) -> WynikKorekty:
+    """Poprawia błędnie wpisaną datę wpisu do KRS. Ta sama data co zapisany wpis to nic do poprawy, więc odmowa.
+    Nową datę sprawdza `_sprawdz_date_wpisu`, jak przy zapisie. Odmowa także wtedy, gdy na dotychczasowej dacie
+    leży zapisany spis z natury (remanent końcowy): program nie przesuwa remanentu, więc zmiana daty zostawiłaby go
+    na złym dniu. Zmiana idzie w jednej transakcji z wpisem w dzienniku, który niesie datę poprzednią i nową."""
+    stara = _wymagaj_wpisu(conn)
+    if data_nowa == stara:
+        raise NieprawidloweDaneError(
+            f"Wpis przekształcenia jest już na {stara.isoformat()}; nie ma czego poprawiać.",
+            kod="przeksztalcenie.korekta_bez_zmiany",
+        )
+    _sprawdz_date_wpisu(cfg, conn, data_nowa)
+    spis = conn.execute(
+        "SELECT 1 FROM remanent WHERE typ = 'koncowy' AND data = ?",
+        (stara.isoformat(),),
+    ).fetchone()
+    if spis is not None:
+        raise NieprawidloweDaneError(
+            f"Na dzień {stara.isoformat()} jest zapisany spis z natury (remanent końcowy). Program nie przesuwa "
+            "remanentu, więc nie zmieni daty wpisu, na której stoi spis.",
+            kod="przeksztalcenie.korekta_spis_zapisany",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE przeksztalcenie SET data_wpisu_krs = ? WHERE id = 1",
+                (data_nowa.isoformat(),),
+            )
+            wpis_id = dziennik.zapisz(
+                conn,
+                "przeksztalcenie.korekta",
+                "przeksztalcenie",
+                dane_przed={"data_wpisu_krs": stara.isoformat()},
+                dane_po={"data_wpisu_krs": data_nowa.isoformat()},
+            )
+    return WynikKorekty(
+        data_poprzednia=stara,
+        data_wpisu=data_nowa,
+        konsekwencje=konsekwencje(
+            cfg.rodzaj_ksiegi, data_nowa, podatki_cit.koniec_wylaczenia_9_procent(conn, data_nowa)
+        ),
+        dziennik_id=wpis_id,
+    )
 
 
 def wykaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:

@@ -8017,6 +8017,16 @@ def zapisz_przeksztalcenia(
     return uslugi_przeksztalcenie.zapisz(cfg, conn, data_wpisu, kontekst=kontekst)
 
 
+def korekta_przeksztalcenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_wpisu: date,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_przeksztalcenie.WynikKorekty:
+    return uslugi_przeksztalcenie.korekta(cfg, conn, data_wpisu, kontekst=kontekst)
+
+
 def zapisz_spis_przeksztalcenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

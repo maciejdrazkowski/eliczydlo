@@ -70,6 +70,33 @@ def test_drugi_wpis_to_409_i_zostaje_jeden_wiersz(klient, csrf_sesji, ustawienia
     assert wiersze(ustawienia, "SELECT data_wpisu_krs FROM przeksztalcenie") == [("2026-07-01",)]
 
 
+_AKCJA_KOREKTY = "/skrzynka/przeksztalcenie/korekta"
+_FRAZA_KOREKTY = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("korekta_przeksztalcenia")
+def test_korekta_wpisu_w_bazie_spolki(klient, csrf_sesji, ustawienia: Any, forma_prawna) -> None:
+    token = token_formularza(_strona(klient), _AKCJA)
+    assert klient.post(_AKCJA, data=_dane(csrf_sesji, token), follow_redirects=False).status_code == 303
+    token_korekty = token_formularza(_strona(klient), _AKCJA_KOREKTY)
+
+    odp = klient.post(
+        _AKCJA_KOREKTY,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token_korekty,
+            "data": "2026-06-30",
+            "potwierdzenie": _FRAZA_KOREKTY,
+        },
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert wiersze(ustawienia, "SELECT data_wpisu_krs FROM przeksztalcenie") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "przeksztalcenie.korekta") == 1
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_sekcja_przeksztalcenia_jest_na_skrzynce_spolki(klient, csrf_sesji, ustawienia: Any, forma_prawna) -> None:
     assert _SEKCJA in _strona(klient)

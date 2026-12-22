@@ -8049,6 +8049,28 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
             for zdanie in wynik.konsekwencje:
                 print(f"  - {zdanie}")
             return 0
+        if polecenie == "korekta":
+            try:
+                data = date.fromisoformat(args.data)
+            except ValueError:
+                print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                return 1
+            if args.potwierdz != uslugi_przeksztalcenie.FRAZA_KOREKTY:
+                print(
+                    f"BŁĄD: korekta daty wpisu wymaga potwierdzenia: --potwierdz \"{uslugi_przeksztalcenie.FRAZA_KOREKTY}\"."
+                )
+                return 1
+            wynik = uslugi_przeksztalcenie.korekta(
+                cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie korekta")
+            )
+            print(
+                f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} na "
+                f"{wynik.data_wpisu.isoformat()} (id={wynik.dziennik_id}); w dzienniku są obie daty."
+            )
+            print("Z tej daty wynika:")
+            for zdanie in wynik.konsekwencje:
+                print(f"  - {zdanie}")
+            return 0
         if polecenie == "stan":
             stan = uslugi_przeksztalcenie.stan(cfg, conn)
             if stan.data_wpisu is None:
@@ -22764,6 +22786,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     przeksztalcenie_zapisz_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wpisu spółki do KRS"
+    )
+    przeksztalcenie_korekta_parser = przeksztalcenie_sub.add_parser(
+        "korekta", help="poprawia błędnie wpisaną datę wpisu do KRS (z potwierdzeniem, ślad w dzienniku)"
+    )
+    przeksztalcenie_korekta_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="poprawny dzień wpisu spółki do KRS"
+    )
+    przeksztalcenie_korekta_parser.add_argument(
+        "--potwierdz",
+        default="",
+        metavar="FRAZA",
+        help='wpisz dosłownie: "KORYGUJ WPIS PRZEKSZTAŁCENIA"',
     )
     przeksztalcenie_spis_parser = przeksztalcenie_sub.add_parser(
         "spis",
