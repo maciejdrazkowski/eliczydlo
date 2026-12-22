@@ -637,6 +637,31 @@ def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
     return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA}
 
 
+#: Odpowiedzi o kwotę należności (art. 30 ust. 1 pkt 5a ustawy o PIT). Dotyczą ryczałtu, nie składek DRA.
+_POLA_KWOTY: frozenset[str] = frozenset({"kwota_naleznosci", "nie_okresla_kwoty"})
+
+
+def _zmiana_pol_dla_dra(
+    stara: kartoteka.UmowaPlacowa,
+    dane_przed: dict[str, object],
+    dane_po: dict[str, object],
+    *,
+    kwota: str | None,
+    nie_okresla: bool,
+) -> bool:
+    """Czy korekta rusza pola z DRA (`_zmienione_czesci`). Uzupełnienie braku odpowiedzi o kwotę (z braku na kwotę
+    albo na „umowa nie określa kwoty”) nie jest zmianą dla DRA: przy braku odpowiedzi program odmawia każdej pozycji
+    w progu, a pozycja powyżej progu nie idzie ryczałtem przy żadnej kwocie, więc uzupełnienie nie zmienia flagi
+    żadnej zapisanej pozycji. Zmiana odpowiedzi już podanej (kwota na inną kwotę albo na „nie określa”) zostaje zmianą."""
+    uzupelnia = stara.kwota_naleznosci is None and not stara.nie_okresla_kwoty and (kwota is not None or nie_okresla)
+    przed = _bez_okresu(dane_przed)
+    po = _bez_okresu(dane_po)
+    if uzupelnia:
+        przed = {k: v for k, v in przed.items() if k not in _POLA_KWOTY}
+        po = {k: v for k, v in po.items() if k not in _POLA_KWOTY}
+    return przed != po
+
+
 def _uzupelnia_wymiar_1_1(
     stara: kartoteka.UmowaPlacowa,
     pola: _Pola,
@@ -1011,7 +1036,7 @@ def skoryguj_umowe_placowa(
             _zmienione_czesci(
                 (stara.obowiazuje_od, stara.obowiazuje_do),
                 (pola.od, pola.do),
-                zmiana_pol=_bez_okresu(dane_przed) != _bez_okresu(dane_po),
+                zmiana_pol=_zmiana_pol_dla_dra(stara, dane_przed, dane_po, kwota=kwota, nie_okresla=nie_okresla),
             ),
         )
 
