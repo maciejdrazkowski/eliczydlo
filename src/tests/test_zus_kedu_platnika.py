@@ -3274,7 +3274,7 @@ def test_zlozenie_dra_w_wakacjach_poleceniem_platnika_zapisuje_zlozenie(tmp_path
 
 
 def test_okno_dra_wakacji_nadal_idzie_droga_platnika(tmp_path, monkeypatch):
-    """Okno (`odnotuj_zlozenie_dra_kedu`) w miesiącu wakacji wola `odnotuj_zlozenie_dra_rca`, a nie zwykły wpis.
+    """Okno (`odnotuj_zlozenie_dra_kedu`) w miesiącu wakacji woła `odnotuj_zlozenie_dra_rca`, a nie zwykły wpis.
     Odmowa ręcznego wpisu z okna ogólnego jest w teście wyżej."""
     _plik_config, cfg, conn = _baza(tmp_path)
     oznacz_podmiot(conn)
