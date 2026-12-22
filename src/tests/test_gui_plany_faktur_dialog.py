@@ -323,3 +323,32 @@ def test_wznow_bez_zgody_nic_nie_zleca(dialog, zlecenia, monkeypatch):
     dialog._wznow()
 
     assert zlecenia == []
+
+
+def test_odmowa_na_pytaniu_o_wysylke_bez_art_9a_nie_zleca_wystawienia(dialog, zlecenia, monkeypatch):
+    """Plan bez ostrzeżenia art. 9a: jedyna zgoda przed KSeF to pytanie o wysyłkę.
+    Odmowa na nim nie zleca nic, mimo że okno już wie, że plan jest czysty."""
+    pytania = _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [False])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert pytania == []
+    assert len(potwierdzenia) == 1
+    assert zlecenia == []
+
+
+def test_odmowa_na_pytaniu_o_wysylke_po_zgodzie_na_9a_nie_zleca_wystawienia(
+    dialog, zlecenia, monkeypatch
+):
+    """Zgoda na art. 9a nie zastępuje ostatniej zgody: odmowa przy wysyłce też nic nie zleca."""
+    pytania = _pytania(monkeypatch, [TAK])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [False])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(_podglad("Nabywca jest na liście pracodawców."))
+
+    assert len(pytania) == 1
+    assert len(potwierdzenia) == 1
+    assert zlecenia == []
