@@ -544,3 +544,15 @@ def test_odmowa_wycofuje_wszystko_razem(cfg, conn, kontekst):
         )
 
     assert dziennik.wpisy(conn, encja="zamkniecie_miesiaca") == []
+
+
+def test_brama_odmawia_miesiaca_przed_poczatkiem_ksiegi(cfg, conn, kontekst):
+    """Księga zaczyna się 14.07.2026 (`cfg`), więc `2026-06` nie ma czego zamknąć. Ekran odmawia tego
+    od dawna (`poza_zakresem_ksiegi`); bramka przepuszczała, a pieczęci nie da się cofnąć.
+    Dowód po stronie zapisu: zero wierszy w `zamkniecie_miesiaca`.
+    """
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, "2026-06", kontekst=kontekst)
+
+    assert odmowa.value.kod == "rozliczenie.miesiac_poza_zakresem"
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_miesiaca").fetchone()[0] == 0
