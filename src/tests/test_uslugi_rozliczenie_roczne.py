@@ -343,7 +343,7 @@ def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, c
 
     tytuly = [element.tytul for element in dane.brakujace]
     assert uslugi_podatki.POZYCJA_REMANENT_KONCOWY in tytuly
-    assert "Dokumenty grudniowe" in tytuly
+    assert "Dokumenty za grudzień 2026" in tytuly
     etykiety = [element.etykieta_akcji for element in dane.brakujace]
     assert "Dodaj remanent końcowy" in etykiety
 
@@ -664,3 +664,24 @@ def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path):
     assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 6, 29))
     assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK, 7, 1))
     assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK + 1, 1, 1)) == ""
+
+
+def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, conn):
+    """Uwaga 24: działalność zakończona 30.06.2026 ma rozliczenie czekające na domknięcie czerwca, a nie grudnia.
+    Ręcznie: 1.07.2026 rok już nie trwa, więc brama pyta o czerwiec 2026 i nie wspomina grudnia; karta brakujących
+    elementów ma „Dokumenty za czerwiec 2026”. Przed zakończeniem (29.06) kompletność jest niedostępna do
+    zakończenia działalności 30.06, a nie do końca roku."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
+    _rok_z_wpisami(conn, ROK)
+
+    po_zakonczeniu = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 7, 1))
+
+    assert "czerwiec 2026" in po_zakonczeniu.brama
+    assert "grudzień" not in po_zakonczeniu.brama
+    assert "Dokumenty za czerwiec 2026" in [element.tytul for element in po_zakonczeniu.brakujace]
+
+    przed_zakonczeniem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 29))
+    kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+    assert "zakończeniu działalności 2026-06-30" in kompletnosc.powod

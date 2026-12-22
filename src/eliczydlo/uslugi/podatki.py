@@ -3804,7 +3804,7 @@ def _pozycja_kompletnosc_dokumentow(
     zostaje KPiR-owa — to jest lista kontrolna rozliczenia rocznego PIT,
     poza zakresem.
 
-    Dopóki rok trwa, status jest „Niedostępne przed końcem roku” —
+    Dopóki rok trwa (a przy działalności zakończonej w tym roku — dopóki ona się nie skończy), status jest „Niedostępne przed końcem roku” —
     grudniowe dokumenty jeszcze nie przyszły, więc każda odpowiedź o
     kompletności byłaby odpowiedzią na pytanie zadane za wcześnie
     (ekran pokazuje w tym miejscu tę plakietkę).
@@ -3819,13 +3819,19 @@ def _pozycja_kompletnosc_dokumentow(
     „Wymaga uzupełnienia” — twierdzenie węższe („rejestr nie jest
     czysty”) i prawdziwe, zamiast szerszego i niesprawdzonego."""
     opis = OPISY_POZYCJI[POZYCJA_KOMPLETNOSC_DOKUMENTOW]
-    if dzis <= date(rok, 12, 31):
+    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    if dzis <= koniec:
+        kiedy = (
+            f"zakończeniu roku {rok}"
+            if koniec == date(rok, 12, 31)
+            else f"zakończeniu działalności {koniec.isoformat()}"
+        )
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_KOMPLETNOSC_DOKUMENTOW,
             opis=opis,
             status=STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU,
             powod=(
-                f"Pełna kompletność będzie dostępna po zakończeniu roku {rok} "
+                f"Pełna kompletność będzie dostępna po {kiedy} "
                 f"(dziś {dzis.isoformat()})."
             ),
         )
@@ -3869,6 +3875,23 @@ def _pozycja_kompletnosc_dokumentow(
     )
 
 
+_MIESIACE_PELNE: tuple[str, ...] = (
+    "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec",
+    "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień",
+)
+
+
+def _koniec_rozliczenia_rocznego(cfg: Konfiguracja, rok: int) -> date:
+    """Dzień, po którym czeka rozliczenie roczne roku `rok`: koniec działalności w tym roku z configu, a w pozostałych
+    latach 31.12. To ten sam warunek co `uslugi.kpir.powod_trwania_roku` i co miesiące, których domknięcia
+    `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` żąda. Tabela nazw miesięcy jest własna, bo
+    `uslugi.podsumowanie` ciągnie `uslugi.rozliczenie`, a tego importu tu nie chcemy."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and koniec.year == rok:
+        return koniec
+    return date(rok, 12, 31)
+
+
 def _brama_rozliczenia_rocznego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3884,8 +3907,8 @@ def _brama_rozliczenia_rocznego(
     Kolejność sprawdzeń (brama „po zamknięciu grudnia” i stan 8 ekranu)
     nie jest dowolna: rok już
     zamknięty wyklucza wszystko inne, rok jeszcze trwający wyklucza
-    pytanie o grudzień, a `waliduj_kompletnosc_roku` ma sens dopiero
-    wtedy, gdy grudzień jest domknięty. Każde sprawdzenie to DOKŁADNIE
+    pytanie o ostatni miesiąc roku, a `waliduj_kompletnosc_roku` ma sens dopiero
+    wtedy, gdy ten miesiąc jest domknięty (grudzień albo miesiąc zakończenia działalności). Każde sprawdzenie to DOKŁADNIE
     ta bramka, którą i tak zawoła `uslugi.kpir.zamknij_rok_i_eksportuj`
     — ekran pokazuje ją wcześniej, nie wymyśla własnej."""
     if rok_zamkniety:
@@ -3898,9 +3921,10 @@ def _brama_rozliczenia_rocznego(
     powod = uslugi_kpir.powod_trwania_roku(cfg, rok, dzis)
     if powod:
         return powod
-    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
+    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         return (
-            f"Dostępne po zaksięgowaniu wszystkich dokumentów za grudzień {rok} "
+            f"Dostępne po zaksięgowaniu wszystkich dokumentów za {_MIESIACE_PELNE[koniec.month - 1]} {koniec.year} "
             "oraz zamknięciu miesiąca."
         )
     try:
@@ -3928,13 +3952,15 @@ def _brakujace_elementy(
                 etykieta_akcji="Dodaj remanent końcowy",
             )
         )
-    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
+    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    nazwa = f"{_MIESIACE_PELNE[koniec.month - 1]} {koniec.year}"
+    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         brakujace.append(
             BrakujacyElement(
-                tytul="Dokumenty grudniowe",
+                tytul=f"Dokumenty za {nazwa}",
                 opis=(
                     "Rozliczenie roczne będzie dostępne po zaksięgowaniu "
-                    f"wszystkich dokumentów za grudzień {rok} i zamknięciu "
+                    f"wszystkich dokumentów za {nazwa} i zamknięciu "
                     "tego miesiąca."
                 ),
                 etykieta_akcji="Przejdź do rozliczenia miesiąca",
