@@ -547,29 +547,44 @@ class _ZamknijOkresDialog(QDialog):
 
 
 class _PodstawaOkresuDialog(QDialog):
-    """„Popraw podstawę okresu”: zadeklarowana podstawa składek społecznych; pusta to brak deklaracji."""
+    """„Popraw podstawę okresu”: pole pokazuje obecną podstawę. Pusta podstawa usuwa deklarację, więc przy
+    zadeklarowanej podstawie wymaga zaznaczenia „Usuń zadeklarowaną podstawę”; samo OK jej nie kasuje."""
 
-    def __init__(self, opis_okresu: str, parent=None) -> None:
+    def __init__(self, opis_okresu: str, obecna_podstawa: str = "", parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Popraw podstawę okresu")
-        self._podstawa = QLineEdit()
-        self._podstawa.setPlaceholderText("np. 5652,00; puste = brak deklaracji")
+        self._ma_deklaracje = bool(obecna_podstawa)
+        self._podstawa = QLineEdit(obecna_podstawa)
+        self._podstawa.setPlaceholderText("np. 5652,00")
         self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
+        self._usun_deklaracje = QCheckBox("Usuń zadeklarowaną podstawę (pole puste)")
+        self._usun_deklaracje.setVisible(self._ma_deklaracje)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
         uklad_formularza.addRow("Podstawa deklarowana (zł):", self._podstawa)
+        uklad_formularza.addRow("", self._usun_deklaracje)
         uklad_formularza.addRow("", self._potwierdzenie_korekty)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if self._ma_deklaracje and not self.podstawa() and not self._usun_deklaracje.isChecked():
+            QMessageBox.warning(
+                self,
+                "Brak podstawy",
+                "Okres ma zadeklarowaną podstawę. Wpisz nową kwotę albo zaznacz „Usuń zadeklarowaną podstawę”.",
+            )
+            return
+        self.accept()
 
     def podstawa(self) -> str:
         return self._podstawa.text().strip()
@@ -1453,8 +1468,10 @@ class EkranProfileUbezpieczeniowe(QWidget):
         okres = self._zaznaczony_okres()
         if okres is None:
             return
+        # Pole otwiera się z obecną podstawą (już sformatowaną w modelu), bez zgadywania kwoty na ekranie.
+        obecna = "" if okres.podstawa_deklarowana is None else okres.podstawa_deklarowana_tekst
         dialog = _PodstawaOkresuDialog(
-            f"{okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", parent=self
+            f"{okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", obecna_podstawa=obecna, parent=self
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

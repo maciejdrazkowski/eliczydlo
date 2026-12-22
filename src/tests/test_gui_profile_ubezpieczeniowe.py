@@ -1197,6 +1197,64 @@ def test_przycisk_popraw_podstawe_okresu_zapisuje_po_potwierdzeniu_korekty(qtbot
     )
 
 
+def test_popraw_podstawe_otwiera_sie_z_obecna_kwota_okresu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Dialog „Popraw podstawę okresu” pokazuje zadeklarowane 5652,00 zł, zanim właściciel cokolwiek wpisze.
+    Przed poprawką pole startowało puste, a OK bez wpisu kasowało deklarację.
+
+    MUTACJA-DOWOD: powrót do pustego startu (`obecna_podstawa=""`) zostawia `otwarte` z pustym napisem i asercja czerwieni się."""
+
+    def przygotuj(conn):
+        osoba = _zapisz_osobe_wprost(conn)
+        _zapisz_okres_wprost(conn, ubezpieczony_id=osoba, podstawa_deklarowana="5652.00")
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    otwarte: list[str] = []
+
+    def otworz(self):
+        otwarte.append(self.podstawa())
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(_PodstawaOkresuDialog, "exec", otworz)
+    ekran._popraw_podstawe_okresu()
+
+    assert otwarte == ["5652,00"]
+
+
+def test_popraw_podstawe_pusta_przy_deklaracji_odmawia_bez_zaznaczenia(qtbot, monkeypatch):
+    """Pusta podstawa przy zadeklarowanej nie usuwa deklaracji po samym OK (Enter). Dialog odmawia, zostaje otwarty,
+    a usunięcie wymaga zaznaczenia „Usuń zadeklarowaną podstawę”.
+
+    MUTACJA-DOWOD: podpięcie OK wprost pod `accept` (jak przed poprawką) zamyka dialog przy pustym polu: asercja czerwieni się."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _PodstawaOkresuDialog("05 11 00, od 2026-01-01", "5652,00")
+    qtbot.addWidget(dialog)
+    dialog._podstawa.setText("")
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._usun_deklaracje.setChecked(True)
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
+    assert dialog.podstawa() == ""
+
+
+def test_popraw_podstawe_pusta_bez_deklaracji_przechodzi(qtbot, monkeypatch):
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _PodstawaOkresuDialog("05 11 00, od 2026-01-01")
+    qtbot.addWidget(dialog)
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == []
+
+
 def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, watek_okna, monkeypatch):
     """R070#2: „+ Składki za miesiąc…” zapisuje wiersz `skladka_reczna_miesiaca` za 2026-07 z kwotą 1234,56 zł
     (ręcznie: 1234.56, ta sama liczba co w test_adapter_zapisz_skladke_reczna_mutuje). Zasiew jak w tym

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Profil ubezpieczeniowy: „Popraw podstawę okresu” otwiera się z obecną podstawą okresu. Pusta podstawa przy zadeklarowanej nie kasuje deklaracji po samym OK: trzeba zaznaczyć „Usuń zadeklarowaną podstawę”.
 - Profil podatkowy: po zapisaniu i po cofnięciu zerowej sprzedaży VAT okno mówi, za który rok, tak jak CLI.
 - Bank: dialog „Dodaj rachunek” wymaga waluty w postaci trzech wielkich liter (np. PLN). Pusta albo zapisana małymi literami waluta zatrzymuje dialog z komunikatem, zamiast zamykać go i odrzucać zapis.
 - Profil podatkowy: nowy profil i zaplanowana zmiana bez daty „Obowiązuje od” nie zamykają już dialogu. Dialog wskazuje brakującą datę i zostaje otwarty z wpisanymi polami.
