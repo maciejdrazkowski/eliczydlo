@@ -209,6 +209,8 @@ rachunek_skladkowy = ""
 # odmawia zwrócić wartość, dopóki pole nie zostanie wypełnione. Wartość
 # poniżej jest fikcyjna.
 kwota_przychodu_2024 = ""
+# Kwota za 2025 r. (wysyłka w 2027 r.). Pusta, dopóki nie ma zeznania za ten rok.
+kwota_przychodu_2025 = ""
 # Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu w JPK_V7M); lista w KodyUrzedowSkarbowych_v8-0E.xsd.
 # core.config odmawia zwrócić wartość, dopóki pole jest puste.
 kod_urzedu_skarbowego = ""

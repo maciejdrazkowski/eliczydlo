@@ -148,6 +148,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmienione
 
+**Bramka JPK**
+
+- Config z 0.1.0 z adresem bramki `bramka-test.jpk.mf.gov.pl` albo `bramka.jpk.mf.gov.pl` (`[jpk.bramka]`) nie jest już wysyłany pod ten adres. Wysyłka i sprawdzenie statusu odmawiają przed siecią i przed zapisem próby, a komunikat podaje adresy do wpisania. Program nie podmienia adresu po cichu.
+
 **Podatki i VAT**
 
 - Zaplanowanie zmiany i poprawa profilu nie wymagają już formy, statusu VAT, częstotliwości JPK ani danych urzędu.
@@ -234,6 +238,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Błąd usługi VIES nie oznacza już braku rejestracji VAT UE kontrahenta.
 - Odpowiedź bramki JPK bez czytelnej treści kończy się jako „nie zgłoszono” zamiast błędem programu.
 - Biała lista VAT działa pod nowym adresem `wykazpodatnikowvat.mf.gov.pl`. Lista domen proxy idzie na nowy host.
+- JPK_KR_PD bierze D_9 z osoby odpowiedzialnej zapisanej na każdym dekrecie, a nie z jednej wartości `[firma] osoba_odpowiedzialna`: po zmianie osoby w ciągu roku plik wskazuje osobę z dnia zaksięgowania każdego zapisu. Dekret sprzed migracji 0182 bez osoby dostaje wartość z configu, a bez niej program odmawia.
 
 **Faktury i KSeF**
 
@@ -301,6 +306,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Brak danych w `config.toml` pokazuje się w Skrzynce raz, a nie za każdy niezamknięty miesiąc.
 - Skrzynka spółki: zaliczka CIT za ostatni miesiąc nie znika po samym złożeniu CIT-8, dwa okresy obrotowe zaczynające się w tym samym roku nie dzielą jednego złożenia, a polecenie eksportu CIT-8 podaje rok końca okresu.
 - Okno zdalne: dokończenie księgowania faktury sprzedaży bez GTU i TP dociera do serwera.
+- ZUA, ZZA i ZWUA właściciela: końcówka kodu okresu (5. i 6. znak) inna niż 00 musi zgadzać się ze statusem osoby, a gdy nie, zgłoszenie odmawia przed plikiem i mówi, jaki status wpisać (`place osoba status`). Dawniej status zastępował wpisaną końcówkę bez ostrzeżenia: kod 051002 przy statusie 00 dawał plik z 051000.
 - Okno zbycia składnika mówi, co znaczy wpisana kwota.
 - Lista rzeczy do powiązania z dokumentem pokazuje kwotę w walucie tej rzeczy, a nie zawsze w złotych.
 - Strona: nieistniejący dokument daje komunikat zamiast błędu 500, a „Ustawienia firmy” pokazują liczbę dni na zgłoszenie zmiany zamiast znacznika szablonu.
@@ -308,6 +314,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Strona: lista faktur sprzedaży mieści się w karcie, a plakietka „BRAK” w kolumnie Księgi jest cała.
 - Strona VAT i JPK: w nagłówku zostaje wybór miesiąca, a eksport CSV rejestrów sprzedaży i zakupów ma własną kartę pod nagłówkiem.
 - Strona KPiR: korekta VAT po utracie zwolnienia ma własną kartę pod zapisem przychodu, a podtytuł nie mówi już „tylko do odczytu”, skoro ekran ma formularze zapisu.
+- Przy `[baza] migracja_przy_starcie = true` okno, CLI, strona i kolejka robią przed pierwszą migracją po aktualizacji zrzut bazy, tak jak `eliczydlo serwis migruj`. Gdy zrzut się nie uda, baza zostaje bez zmian i program podaje przyczynę.
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
 - Okno: kolumna Kontrahent w fakturach sprzedaży, Sprzedawca w fakturach zakupu i Adres w kontrahentach nie zwężają się do kilkunastu pikseli; tabela przewija się w poziomie.
 - Okno, środki trwałe: nazwa składnika ma czytelne 180 px, a data przyjęcia i stawka są całe; tabela przewija się w poziomie.
