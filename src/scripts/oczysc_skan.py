@@ -137,6 +137,11 @@ def oczysc_strone(bgr: np.ndarray, p: Parametry) -> tuple[np.ndarray, dict]:
     tlo = cv2.morphologyEx(male, cv2.MORPH_CLOSE, jadro)
     tlo = cv2.GaussianBlur(tlo, (0, 0), 6)
     tlo = cv2.resize(tlo, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    # Zamknięcie nie wypełnia ciemnego pola większego od jądra, więc takie pole trafiałoby do tła i zostałoby
+    # wybielone. Tło schodzi więc nie niżej niż 75 % jasności papieru ze strony (95. percentyl kanału).
+    # Cieniowanie skanera zwykle tego nie przekracza, a pole pod tym progiem zostaje atramentem.
+    papier = np.percentile(male, 95, axis=(0, 1)).astype(np.float32)
+    tlo = np.maximum(tlo, 0.75 * papier)
     norm0 = np.clip(bgr.astype(np.float32) / np.maximum(tlo, 1.0) * 255.0, 0.0, 255.0)
     norm0_8 = norm0.astype(np.uint8)
 
