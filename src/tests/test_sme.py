@@ -184,15 +184,32 @@ def _nabywca_sme(kraj: str) -> Podmiot:
     )
 
 
-# Ustawowe dni wolne od pracy w 2026 i 2027, w które NBP nie publikuje tabeli (soboty i niedziele omija cofanie). Daty ręcznie: Wielkanoc 2026 to 5.04, więc poniedziałek 6.04 i Boże Ciało (Wielkanoc+60)
-# 4.06; Wielkanoc 2027 to 28.03, więc poniedziałek 29.03 i Boże Ciało 27.05.
+# Ustawowe dni wolne od pracy w 2026 i 2027, w które NBP nie publikuje tabeli. Soboty i niedziele omija cofanie.
+# Daty policzone ręcznie: Wielkanoc 2026 to 5.04, więc poniedziałek wielkanocny 6.04, a Boże Ciało (Wielkanoc+60)
+# 4.06. Wielkanoc 2027 to 28.03, więc poniedziałek 29.03, a Boże Ciało 27.05.
 _DNI_WOLNE_TESTOWE = frozenset(
     {
-        date(2026, 1, 1), date(2026, 1, 6), date(2026, 4, 6), date(2026, 5, 1), date(2026, 5, 3),
-        date(2026, 6, 4), date(2026, 8, 15), date(2026, 11, 1), date(2026, 11, 11), date(2026, 12, 25),
+        date(2026, 1, 1),
+        date(2026, 1, 6),
+        date(2026, 4, 6),
+        date(2026, 5, 1),
+        date(2026, 5, 3),
+        date(2026, 6, 4),
+        date(2026, 8, 15),
+        date(2026, 11, 1),
+        date(2026, 11, 11),
+        date(2026, 12, 25),
         date(2026, 12, 26),
-        date(2027, 1, 1), date(2027, 1, 6), date(2027, 3, 29), date(2027, 5, 1), date(2027, 5, 3),
-        date(2027, 5, 27), date(2027, 8, 15), date(2027, 11, 1), date(2027, 11, 11), date(2027, 12, 25),
+        date(2027, 1, 1),
+        date(2027, 1, 6),
+        date(2027, 3, 29),
+        date(2027, 5, 1),
+        date(2027, 5, 3),
+        date(2027, 5, 27),
+        date(2027, 8, 15),
+        date(2027, 11, 1),
+        date(2027, 11, 11),
+        date(2027, 12, 25),
         date(2027, 12, 26),
     }
 )
