@@ -9337,7 +9337,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
 
         typ = "sprzedaz" if args.faktura_sprzedaz is not None else "zakup"
         faktura_id = args.faktura_sprzedaz if args.faktura_sprzedaz is not None else args.faktura_zakup
-        pliki = uslugi_bank.zatwierdz_dopasowanie(
+        pliki, uwagi = uslugi_bank.zatwierdz_dopasowanie(
             cfg,
             conn,
             args.pozycja,
@@ -9354,12 +9354,8 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: dopasowana ręcznie do faktury {typ} id={faktura_id}.")
-    if typ == "zakup":
-        from eliczydlo.bank import dopasowanie as bank_dopasowanie
-
-        uwagi = bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, args.pozycja, faktura_id)
-        if uwagi:
-            print(uwagi)
+    if uwagi:
+        print(uwagi)
     _wypisz_eksport(pliki)
     conn.close()
     return 0

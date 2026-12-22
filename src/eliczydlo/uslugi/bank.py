@@ -268,7 +268,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
-) -> list[Path]:
+) -> tuple[list[Path], str]:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
     Bank/CLI `bank rozstrzygnij --pozycja ... --faktura-sprzedaz/-zakup
@@ -279,7 +279,11 @@ def zatwierdz_dopasowanie(
     Mutuje `wyciag_pozycja` (FK + `pewnosc_dopasowania`), więc — jak
     każda mutacja tej tabeli w tym module — kończy się regeneracją
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
-    są w eksporcie)."""
+    są w eksporcie).
+
+    Zwraca eksport oraz uwagi kontroli zakupu (art. 108g i 105a) dla faktury wskazanej przez człowieka.
+    Uwagi są puste, gdy wskazano fakturę sprzedaży albo nie ma czego pokazać. Okno, strona i CLI pokazują
+    je z tej usługi, bo kontrola nie może zależeć od klienta (reguła 4)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
@@ -293,7 +297,8 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
-        return eksportuj_wyciagi(cfg, conn)
+        uwagi = bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id) if typ == "zakup" else ""
+        return eksportuj_wyciagi(cfg, conn), uwagi
 
 
 def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:

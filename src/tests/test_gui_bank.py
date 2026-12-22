@@ -599,7 +599,7 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
     tresc_przed = plik.read_bytes()
     assert b"pewne" not in tresc_przed
 
-    pliki = polecenia.zatwierdz_dopasowanie(
+    pliki, _uwagi = polecenia.zatwierdz_dopasowanie(
         cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
     )
 

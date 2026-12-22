@@ -920,6 +920,9 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_ROZSTRZYGNIJ:
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu()
+            # Zatwierdzenie zwraca (eksport, uwagi kontroli zakupu); „brak dopasowania” nie zwraca nic.
+            if isinstance(wynik, tuple) and wynik[1]:
+                QMessageBox.information(self, "Rozstrzygnięcie pozycji", str(wynik[1]))
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
