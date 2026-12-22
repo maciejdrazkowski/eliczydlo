@@ -1998,14 +1998,16 @@ def _kwoty_vat_wg_metody(
       o wpłacie kwartalnej;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
-    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+    utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False and not utrata:
         return (
             Decimal("0"),
             Decimal("0"),
             Decimal("0"),
             podatki_profil.TEKST_VAT_NIE_DOTYCZY,
         )
-    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    # Po utracie zwolnienia deklaracją miesiąca jest JPK_V7M, więc metoda kwartalna z profilu nie obowiązuje.
+    metoda = False if utrata else podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
         return (
@@ -2449,9 +2451,10 @@ def _pozycja_jpk(
     dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if dotyczy is False:
+        utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
         return PozycjaWysylki(
             nazwa="JPK",
-            podpis="VAT nie dotyczy",
+            podpis="VAT należny: utrata zwolnienia" if utrata else "VAT nie dotyczy",
             etapy=(
                 EtapWysylki("Walidacja", "oczekuje", ""),
                 EtapWysylki("Zatwierdzenie", "oczekuje", ""),
@@ -2459,7 +2462,7 @@ def _pozycja_jpk(
                 EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
             ),
             mozna_wyslac=False,
-            powod_odmowy=podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+            powod_odmowy=TEKST_VAT_UTRATA if utrata else podatki_profil.TEKST_VAT_NIE_DOTYCZY,
         )
     if metoda is None:
         return PozycjaWysylki(
@@ -2630,6 +2633,25 @@ def _termin_wplaty_vat_kwartalnej(rok: int, koniec_kwartalu: int) -> date:
     return _termin_kolejnego_miesiaca(rok, koniec_kwartalu, 25)
 
 
+#: Zdanie o VAT w miesiącu, w którym zwolnienie straciło moc (art. 113 ust. 5 ustawy o VAT): profil
+#: nadal może mówić „zwolniony”, ale VAT jest już należny i deklaracją jest JPK_V7M.
+TEKST_VAT_UTRATA = (
+    "VAT należny: w tym miesiącu zwolnienie z VAT straciło moc (art. 113 ust. 5 ustawy o VAT, "
+    "Dz.U. 2026 poz. 1263). Trzeba złożyć VAT-R i uzupełnić profil podatkowy (czynny, metoda "
+    "miesięczna), żeby program wygenerował JPK_V7M za ten miesiąc."
+)
+
+
+def _vat_utracony_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """`True`, gdy zwolnienie z VAT straciło moc do ostatniego dnia `okres` (status z rejestru sprzedaży,
+    nie z profilu). Ten sam odczyt co w `_zobowiazanie_vat`, żeby wiersze Wysyłki, Wyliczenia i Płatności
+    nie rozchodziły się z kwotą do zapłaty."""
+    rok = int(okres[:4])
+    miesiac = int(okres[5:7])
+    ostatni = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+    return uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, ostatni) == "utrata"
+
+
 def _informacja_vat(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> tuple[str, ...]:
@@ -2645,6 +2667,8 @@ def _informacja_vat(
     z powodem. Ostrzeżenie o 12 miesiącach od rejestracji (art. 99 ust. 3a
     pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+        if _vat_utracony_w_miesiacu(cfg, conn, okres):
+            return (TEKST_VAT_UTRATA,)
         return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
         return ()

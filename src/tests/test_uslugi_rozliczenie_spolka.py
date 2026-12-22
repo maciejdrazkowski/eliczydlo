@@ -1099,3 +1099,29 @@ def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna) -> 
     assert tuple(p.nazwa for p in wyliczenia.pozycje) == ("VAT",)
     assert wyliczenia.razem == Decimal("0")
     assert any("Zaliczka CIT" in zdanie for zdanie in wyliczenia.nie_dotyczy)
+
+
+def test_utrata_zwolnienia_z_vat_nie_jest_vat_nie_dotyczy(spolka, monkeypatch) -> None:
+    """Profil VAT mówi „zwolniony”, ale zwolnienie straciło moc w sierpniu (art. 113 ust. 5 ustawy o VAT).
+    VAT jest wtedy należny i deklaracją jest JPK_V7M, więc ani zdanie informacyjne Płatności, ani wiersz
+    JPK kroku 5 nie mogą mówić „VAT nie dotyczy”: wpłaty i deklaracji by wtedy nie było.
+
+    Status z rejestru sprzedaży i profil zwolniony są tu podstawione monkeypatchem; test sprawdza tylko
+    treść zdań, kwotę należną liczy `_zobowiazanie_vat` i pilnuje ją inny test.
+
+    MUTACJA-DOWOD: powrót do bezwarunkowego `return (TEKST_VAT_NIE_DOTYCZY,)` w `_informacja_vat` daje
+    zdanie „nie dotyczy” i test jest czerwony."""
+    from eliczydlo.podatki import profil as podatki_profil
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *a, **k: False)
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "utrata")
+
+    zdania = uslugi_rozliczenie._informacja_vat(spolka.conn, spolka.cfg, "2026-08")
+    assert zdania == (uslugi_rozliczenie.TEKST_VAT_UTRATA,)
+    assert "VAT należny" in zdania[0]
+    assert "nie dotyczy" not in zdania[0]
+
+    jpk = uslugi_rozliczenie._pozycja_jpk(spolka.conn, spolka.cfg, "2026-08")
+    assert jpk.podpis == "VAT należny: utrata zwolnienia"
+    assert jpk.powod_odmowy == uslugi_rozliczenie.TEKST_VAT_UTRATA
