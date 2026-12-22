@@ -739,9 +739,63 @@ _POLA_POZA_DRA: frozenset[str] = frozenset(
 )
 
 
+#: Pola zwolnienia z FP i FGŚP. Ich zmiana rusza DRA od pierwszego miesiąca, w którym zwolnienie daje inny wynik
+#: (`_czesci_od_zmiany_zwolnienia_fp`), bo miesiące wcześniejsze liczą się tak samo.
+_POLA_ZWOLNIENIA_FP: frozenset[str] = frozenset({"zwolnienie_fp", "zwolnienie_fp_data"})
+
+
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
-    """Stan umowy bez pól, które nie wchodzą do DRA: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
-    return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA}
+    """Stan umowy bez pól, których zmiana nie rusza DRA całego okresu: zmiana okresu, należności i zwolnienia FP
+    to osobne zmiany dla DRA."""
+    return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA and k not in _POLA_ZWOLNIENIA_FP}
+
+
+def _miesiac_po(dzien: date) -> date:
+    return date(dzien.year + dzien.month // 12, dzien.month % 12 + 1, 1)
+
+
+def _zwolniony_fp(rodzaj: str | None, zdarzenie: date | None, urodzenie: date, miesiac: date) -> bool:
+    """Czy zwolnienie z FP i FGŚP działa w `miesiac`. Wiersz sprzed poprawki z niezgodnym wiekiem nie daje
+    zwolnienia: liczenie listy i tak go odrzuca (ValueError w `obliczenia.zwolnienie_fp_w_miesiacu`), a korekta nie zgaduje."""
+    if rodzaj is None or zdarzenie is None:
+        return False
+    if not obliczenia.wiek_zgodny_z_zwolnieniem_fp(rodzaj, urodzenie, zdarzenie):
+        return False
+    return obliczenia.zwolnienie_fp_w_miesiacu(rodzaj, zdarzenie, urodzenie, miesiac)
+
+
+def _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola) -> date | None:
+    """Pierwszy miesiąc, w którym zwolnienie z FP i FGŚP przed korektą i po niej daje inny wynik, albo None.
+    Zwolnienie działa od miesiąca po zdarzeniu przez 12 albo 36 miesięcy, więc sprawdzamy miesiące od pierwszego
+    po najwcześniejszym zdarzeniu do końca najpóźniejszego okresu."""
+    zdarzenia = [d for d in (stara.zwolnienie_fp_data, pola.zwolnienie_fp_data) if d is not None]
+    if not zdarzenia:
+        return None
+    urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    miesiac = _miesiac_po(min(zdarzenia))
+    ostatni = date(max(zdarzenia).year + 4, 1, 1)
+    while miesiac <= ostatni:
+        przed = _zwolniony_fp(stara.zwolnienie_fp, stara.zwolnienie_fp_data, urodzenie, miesiac)
+        po = _zwolniony_fp(pola.zwolnienie_fp, pola.zwolnienie_fp_data, urodzenie, miesiac)
+        if przed != po:
+            return miesiac
+        miesiac = _miesiac_po(miesiac)
+    return None
+
+
+def _czesci_od_zmiany_zwolnienia_fp(
+    pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola
+) -> list[tuple[date, date | None]]:
+    """Części okresu umowy, które zmiana zwolnienia rusza: od pierwszego miesiąca różnicy, w każdym okresie,
+    który umowa miała przed korektą albo ma po niej. Pusta lista, gdy żaden miesiąc się nie zmienia."""
+    pierwszy = _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel, stara, pola)
+    if pierwszy is None:
+        return []
+    czesci: list[tuple[date, date | None]] = []
+    for od, do in ((stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do)):
+        if do is None or do >= pierwszy:
+            czesci.append((max(od, pierwszy), do))
+    return czesci
 
 
 def _uzupelnia_wymiar_1_1(
@@ -753,6 +807,8 @@ def _uzupelnia_wymiar_1_1(
     kup: str,
     pit2: bool,
     ppk: str,
+    naleznosc: Decimal | None,
+    nieokreslona: bool,
 ) -> bool:
     """Czy korekta tylko wpisuje brakujący wymiar 1/1 w umowie sprzed migracji 0104.
 
@@ -776,6 +832,8 @@ def _uzupelnia_wymiar_1_1(
         and stara.zarzad_inny_platnik == pola.zarzad_inny_platnik
         and stara.zwolnienie_fp == pola.zwolnienie_fp
         and stara.zwolnienie_fp_data == pola.zwolnienie_fp_data
+        and stara.naleznosc_umowy == naleznosc
+        and stara.naleznosc_nieokreslona == nieokreslona
         and sorted(stara.zakres) == sorted(pola.zakres)
     )
 
@@ -1149,7 +1207,17 @@ def skoryguj_umowe_placowa(
         zwolnienie_fp=pola.zwolnienie_fp,
         zwolnienie_fp_data=pola.zwolnienie_fp_data,
     )
-    if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
+    if _uzupelnia_wymiar_1_1(
+        stara,
+        pola,
+        rodzaj=rodzaj,
+        wynagradzany=wynagradzany,
+        kup=kup,
+        pit2=pit2,
+        ppk=ppk,
+        naleznosc=naleznosc,
+        nieokreslona=nieokreslona,
+    ):
         _sprawdz_wymiar_w_zlozonej_dra(
             cfg,
             conn,
@@ -1159,14 +1227,13 @@ def skoryguj_umowe_placowa(
             umowa_id=stara.id,
         )
     else:
-        _sprawdz_dra(
-            conn,
-            _zmienione_czesci(
-                (stara.obowiazuje_od, stara.obowiazuje_do),
-                (pola.od, pola.do),
-                zmiana_pol=_bez_okresu(dane_przed) != _bez_okresu(dane_po),
-            ),
+        zmiana_pol = _bez_okresu(dane_przed) != _bez_okresu(dane_po)
+        czesci = _zmienione_czesci(
+            (stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do), zmiana_pol=zmiana_pol
         )
+        if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
+            czesci += _czesci_od_zmiany_zwolnienia_fp(pesel, stara, pola)
+        _sprawdz_dra(conn, czesci)
     _sprawdz_zatwierdzone_poza_okresem(
         conn, umowa_id, (stara.obowiazuje_od, stara.obowiazuje_do), pola.od, pola.do
     )

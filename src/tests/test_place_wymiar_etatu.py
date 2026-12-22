@@ -566,6 +566,87 @@ def test_zwolnienie_bezrobotny_do_30_przechodzi_w_dniu_29_urodzin(tmp_path, conn
     )
 
 
+def test_zwolnienie_fp_przy_zlozonej_dra_za_miesiac_przed_zmiana_przechodzi(tmp_path, conn, kontekst):
+    """Umowa o pracę od 1.01.2026 bez zwolnienia i złożona DRA za marzec 2026. Zwolnienie po powrocie z urlopu
+    (zdarzenie 10.06.2026) zaczyna działać od 1.07.2026, więc marzec płaci tak samo przed i po korekcie i DRA za marzec
+    nie blokuje zmiany. Przed poprawką cały okres umowy wchodził do sprawdzenia i korekta odmawiała."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-03-20"
+    )
+    _skoryguj(
+        cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+    )
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "powrot_z_urlopu", "2026-06-10",
+    )
+
+
+def test_zwolnienie_fp_przy_zlozonej_dra_z_miesiacem_zmiany_odmawia(tmp_path, conn, kontekst):
+    """Ta sama umowa, ale złożona DRA za lipiec 2026, czyli pierwszy miesiąc działania zwolnienia. Zmiana dotyka tej
+    deklaracji, więc korekta odmawia z nazwanym okresem, a zwolnienie w wierszu zostaje puste."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07", zlozono="2026-07-20"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
+        _skoryguj(
+            cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+            zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+        )
+    assert blad.value.kod == "place.dra"
+    assert "2026-07" in str(blad.value)
+    assert conn.execute("SELECT zwolnienie_fp FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_zmiana_daty_zwolnienia_przesuwajacej_start_przed_zlozona_dra_przechodzi(tmp_path, conn, kontekst):
+    """Zwolnienie zapisane ze zdarzeniem 10.06.2026 działa od lipca 2026. Korekta przesuwa zdarzenie na 10.02.2026, więc
+    zwolnienie działa od marca. Złożona DRA za luty 2026 nie ma zmienionego miesiąca i korekta przechodzi. Przed poprawką
+    cały okres od 1.01.2026 wchodził do sprawdzenia, więc DRA za luty blokowała zmianę."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-02", zlozono="2026-02-20"
+    )
+    _skoryguj(
+        cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-02-10",
+    )
+    assert conn.execute("SELECT zwolnienie_fp_data FROM umowa_placowa").fetchone() == ("2026-02-10",)
+
+
+def test_uzupelnienie_z_nieokreslonej_na_kwote_zlecenia_przy_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    """Zlecenie z odpowiedzią „nieokreślona” i złożona DRA za listopad 2026. Korekta wpisuje kwotę 200,00. Kwota nie
+    zmienia składek, a zatwierdzonej pozycji tu nie ma, więc korekta przechodzi i zapisuje 200,00 bez flagi."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20",
+        naleznosc_nieokreslona=True, obowiazuje_od_tekst="2026-01-01",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-11", zlozono="2026-11-20"
+    )
+    _skoryguj(
+        cfg, conn, kontekst, umowa_id,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu=None,
+        obowiazuje_od_tekst="2026-01-01", naleznosc_umowy_tekst="200,00",
+    )
+    kwota, nieokreslona = conn.execute(
+        "SELECT naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa"
+    ).fetchone()
+    assert (Decimal(str(kwota)), nieokreslona) == (Decimal("200"), 0)
+
+
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:
     """Zlecenie od 1.01.2026 (KUP 20 %) i złożona DRA za listopad 2026. Umowa nie ma wpisanego wymiaru."""
     _stopa_od_2025(cfg, conn, kontekst)
