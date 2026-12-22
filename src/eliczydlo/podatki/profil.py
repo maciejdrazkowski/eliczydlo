@@ -389,6 +389,41 @@ def _sprawdz_zmiane_formy_pit(
         )
 
 
+def _pierwszy_dzien_kwartalu(dzien: date) -> date:
+    return date(dzien.year, (dzien.month - 1) // 3 * 3 + 1, 1)
+
+
+def _poczatek_serii_kwartalnej(conn: sqlite3.Connection, poczatek_otwartego: date) -> date:
+    """Początek ciągłej serii profili kwartalnych, która kończy się otwartym profilem. Zmiana urzędu
+    w trakcie kwartalnych nie przerywa deklaracji kwartalnych, więc liczy się od pierwszego profilu serii."""
+    poczatek = poczatek_otwartego
+    while True:
+        poprzedni = conn.execute(
+            "SELECT obowiazuje_od, czestotliwosc_jpk FROM profil_podatkowy WHERE obowiazuje_do = ?",
+            ((poczatek - timedelta(days=1)).isoformat(),),
+        ).fetchone()
+        if poprzedni is None or poprzedni[1] != "kwartalna":
+            return poczatek
+        poczatek = date.fromisoformat(poprzedni[0])
+
+
+def _sprawdz_powrot_na_miesieczne(
+    conn: sqlite3.Connection, *, poczatek_otwartego: date, obowiazuje_od: date
+) -> None:
+    """Powrót z kwartalnych na miesięczne przed upływem 4 kwartałów, za które składano deklaracje
+    kwartalne, nie wchodzi (art. 99 ust. 4 ustawy o VAT). Przejścia wymuszone przekroczeniem progu
+    (art. 99 ust. 3c–3e i 5) program nie rozpoznaje, więc odmawia również ich."""
+    kwartal = _pierwszy_dzien_kwartalu(_poczatek_serii_kwartalnej(conn, poczatek_otwartego))
+    najwczesniej = date(kwartal.year + 1, kwartal.month, 1)
+    if obowiazuje_od < najwczesniej:
+        raise NieprawidloweDaneError(
+            f"Powrót z kwartalnych na miesięczne od {obowiazuje_od.isoformat()} jest możliwy najwcześniej "
+            f"od {najwczesniej.isoformat()}: art. 99 ust. 4 ustawy o VAT pozwala wrócić po upływie 4 kwartałów, "
+            "za które składano deklaracje kwartalne. Program nie rozpoznaje przejścia wymuszonego progiem "
+            "(art. 99 ust. 3c–3e i 5) i również je odmawia.", kod="podatki.profil"
+        )
+
+
 def zaplanuj_zmiane(
     conn: sqlite3.Connection,
     *,
@@ -456,6 +491,15 @@ def zaplanuj_zmiane(
                 nowa=czestotliwosc_jpk,
                 obowiazuje_od=obowiazuje_od,
             )
+            if (
+                otwarty["czestotliwosc_jpk"] == "kwartalna"
+                and czestotliwosc_jpk == "miesieczna"
+                and otwarty["status_vat"] == "czynny"
+                and status_vat == "czynny"
+            ):
+                _sprawdz_powrot_na_miesieczne(
+                    conn, poczatek_otwartego=poczatek_otwartego, obowiazuje_od=obowiazuje_od
+                )
             conn.execute(
                 "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",
                 (dzien_domkniecia.isoformat(), otwarty["id"]),
@@ -1012,7 +1056,8 @@ def obowiazujacy_dla_okresu(
     urzędy — dla całego okresu, także przy generowaniu dokumentu PO jego
     zakończeniu, liczy się urząd z PIERWSZEGO DNIA okresu (art. 18).
     Przeprowadzka PO zakończeniu okresu, a PRZED wygenerowaniem dokumentu
-    za ten okres, nadpisuje to na urząd bieżący (art. 18a) — dlatego
+    za ten okres, nadpisuje to na urząd bieżący (art. 18a), ale tylko wtedy, gdy kod urzędu różni się
+    od kodu z ostatniego dnia okresu — dlatego
     rozstrzygnięcie musi znać `data_wytworzenia`, nie tylko granice
     okresu. Przy dwóch zmianach (jednej w trakcie okresu, drugiej po jego
     końcu) wygrywa ta bliżej `data_wytworzenia`, bo art. 18a patrzy na
@@ -1042,9 +1087,12 @@ def obowiazujacy_dla_okresu(
     if profil_generacji.id == urzad_bazowy.id:
         return urzad_bazowy
     if profil_generacji.obowiazuje_od > ostatni_dzien_okresu:
-        # Zmiana ustanawiająca `profil_generacji` zaszła PO zakończeniu
-        # okresu — art. 18a wygrywa nad art. 18.
-        return profil_generacji
+        # Art. 18a rusza urząd tylko wtedy, gdy zdarzenie po zakończeniu okresu zmieniło właściwość: kod
+        # urzędu z dnia wytworzenia musi różnić się od kodu z ostatniego dnia okresu. Gdy kod się zgadza,
+        # po okresie zdarzenia nie było i urząd zostaje z pierwszego dnia okresu (art. 18).
+        if profil_generacji.kod_urzedu_skarbowego != obowiazujacy(conn, ostatni_dzien_okresu).kod_urzedu_skarbowego:
+            return profil_generacji
+        return urzad_bazowy
     # Zmiana zaszła W TRAKCIE okresu (`profil_generacji` zaczyna się
     # najpóźniej ostatniego dnia okresu) — art. 18 każe trzymać się
     # urzędu z pierwszego dnia okresu mimo to.
